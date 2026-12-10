@@ -92,6 +92,7 @@ MultiPartParser.spool_max_size = 2**26  # spools to disk if payload is 64 MiB or
 
 model_cache = ModelCache(revalidate=settings.model_ttl > 0, max_entries=settings.model_cache_max_entries)
 bound_predictor = BoundPredictor()
+shutdown_hooks: list[Callable[[], None]] = []
 audio_memory_budget = AudioMemoryBudget(settings.transcription_max_memory_mb * 1024 * 1024)
 thread_pool: InferenceExecutor | None = None
 # Model loads run here, never in `thread_pool`: a load waiting for `lock` behind a multi-gigabyte
@@ -176,6 +177,11 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
                 except Exception as error:
                     log.warning(f"Failed to shut down thread pool during shutdown: {error}")
         bound_predictor.close()
+        for hook in shutdown_hooks:
+            try:
+                hook()
+            except Exception as error:
+                log.warning(f"Shutdown hook failed: {error}")
         # Drop strong references held by the cache so Torch/OpenVINO sessions
         # (which may hold multi-GB of pinned GPU memory) are eligible for GC
         # before the worker is respawned. Without this, `del model` only
@@ -710,7 +716,9 @@ async def face_eye_scores(image: bytes = File(), boxes: str = Form()) -> ORJSONR
     )
     assert isinstance(landmarker, FaceLandmarker)
     try:
-        faces = await run(_eye_scores_for_boxes, landmarker, image, parsed)
+        loaded_landmarker = await load(landmarker)
+        assert isinstance(loaded_landmarker, FaceLandmarker)
+        faces = await run(_eye_scores_for_boxes, loaded_landmarker, image, parsed)
     except ModelUnavailableError as error:
         raise HTTPException(503, str(error)) from error
     return ORJSONResponse({"faces": faces})
@@ -1381,8 +1389,32 @@ async def run_inference(
                 message = f"Task {entry['task']} of type {entry['type']} depends on output of {dep}"
                 raise HTTPException(400, message)
         model = await load(model)
+        # Share the model_cache-managed FaceLandmarker loaded via load_pool/download_lock so concurrent
+        # /predict (eyeScores=true) and /face-eye-scores requests never race on the landmark cache directory
+        # or hold duplicate sessions in memory.
+        call_options = dict(entry["options"])
+        if (
+            entry["task"] == ModelTask.FACIAL_RECOGNITION
+            and entry["type"] == ModelType.RECOGNITION
+            and call_options.get("eyeScores")
+        ):
+            landmarker = await model_cache.get(
+                LANDMARK_REPO,
+                ModelType.DETECTION,
+                ModelTask.FACIAL_RECOGNITION,
+                ttl=settings.model_ttl,
+                factory=FaceLandmarker,
+            )
+            assert isinstance(landmarker, FaceLandmarker)
+            try:
+                loaded_landmarker = await load(landmarker)
+                assert isinstance(loaded_landmarker, FaceLandmarker)
+                call_options["landmarker"] = loaded_landmarker
+            except ModelUnavailableError:
+                log.warning("Eye scores skipped: the face landmark model isn't available")
+                call_options["eyeScores"] = False
         if inference_metrics is None:
-            output = await run(model.predict, *inputs, **entry["options"])
+            output = await run(model.predict, *inputs, **call_options)
         else:
             # Only published, built-in identities reach labels. Private names share one bucket.
             name = model.model_name
@@ -1393,7 +1425,7 @@ async def run_inference(
                 task=str(entry["task"]), model=label, provider=provider
             )
             with prediction.time():
-                output = await run(model.predict, *inputs, **entry["options"])
+                output = await run(model.predict, *inputs, **call_options)
         outputs[model.identity] = output
         response[entry["task"]] = output
 

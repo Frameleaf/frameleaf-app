@@ -649,49 +649,78 @@ export class UserService extends BaseService {
     this.logger.log(`Deleting user: ${user.id}`);
 
     this.logger.warn(`Removing user from database: ${user.id}`);
-    // universal storage: shared files this account's assets were primary for are handed on below
+    // universal storage: shared files this account's assets were primary for are handed on per batch
+    // (and any orphaned null-primary shared files left by a prior interrupted batch are swept too).
     const primaryOriginals = (await this.physicalFileRepository.getOriginalIdsWithPrimaryOwnedBy(user.id)) ?? [];
-    const removedAssets = (await this.assetRepository.deleteAll(user.id)) ?? [];
-    // each goes to the oldest remaining asset that references it and follows it to that asset's storage
-    // template path, out of the deleted account's folders (a file nothing references is left to FileDelete)
-    const handovers: JobItem[] = [];
-    for (const physicalFileId of primaryOriginals) {
-      const next = await this.physicalFileRepository.electNextCanonical(physicalFileId);
-      if (next) {
-        handovers.push({ name: JobName.StorageTemplateMigrationSingle, data: { id: next.assetId } });
-      }
-    }
-    if (handovers.length > 0) {
-      await this.jobRepository.queueAll(handovers);
-    }
-    // universal storage: each original goes to the file trash with who held it once nothing references it
+    const orphanedOriginals = (await this.physicalFileRepository.getOriginalIdsWithoutPrimary?.()) ?? [];
+    const handledPrimaryIds = new Set<string>();
     const originals = new Map<string, TrashedOriginal>();
-    const originalJobs: JobItem[] = [];
-    for (const removed of removedAssets) {
-      if (removed.libraryId || removed.isOffline) {
-        continue;
+    const queuedAssetIds = new Set<string>();
+
+    const handoverOriginals = async (physicalFileIds: string[]) => {
+      const handovers: JobItem[] = [];
+      for (const physicalFileId of physicalFileIds) {
+        if (handledPrimaryIds.has(physicalFileId)) continue;
+        handledPrimaryIds.add(physicalFileId);
+        const next = await this.physicalFileRepository.electNextCanonical(physicalFileId);
+        if (next) {
+          handovers.push({ name: JobName.StorageTemplateMigrationSingle, data: { id: next.assetId } });
+        }
       }
-      const original = {
-        checksum: removed.checksum,
-        sizeInBytes: removed.sizeInBytes,
-        ownerId: user.id,
-        assetId: removed.id,
-        originalFileName: removed.originalFileName,
-      };
-      originals.set(removed.originalPath, original);
-      originalJobs.push({
-        name: JobName.FileDelete,
-        data: {
-          files: removed.reservationTemporaryPath
-            ? [removed.originalPath, removed.reservationTemporaryPath]
-            : [removed.originalPath],
-          original: { ...original, path: removed.originalPath, checksum: removed.checksum.toString('hex') },
-        },
-      });
-    }
-    if (originalJobs.length > 0) {
-      await this.jobRepository.queueAll(originalJobs);
-    }
+      if (handovers.length > 0) {
+        await this.jobRepository.queueAll(handovers);
+      }
+    };
+
+    const queueBatchOriginalDeletes = async (
+      batch: {
+        id: string;
+        originalPath: string;
+        originalFileName: string;
+        checksum: Buffer;
+        sizeInBytes: number;
+        reservationTemporaryPath: string | null;
+        libraryId: string | null;
+        isOffline: boolean;
+      }[],
+    ) => {
+      const originalJobs: JobItem[] = [];
+      for (const removed of batch) {
+        if (removed.libraryId || removed.isOffline || queuedAssetIds.has(removed.id)) {
+          continue;
+        }
+        queuedAssetIds.add(removed.id);
+        const original = {
+          checksum: removed.checksum,
+          sizeInBytes: removed.sizeInBytes,
+          ownerId: user.id,
+          assetId: removed.id,
+          originalFileName: removed.originalFileName,
+        };
+        originals.set(removed.originalPath, original);
+        originalJobs.push({
+          name: JobName.FileDelete,
+          data: {
+            files: removed.reservationTemporaryPath
+              ? [removed.originalPath, removed.reservationTemporaryPath]
+              : [removed.originalPath],
+            original: { ...original, path: removed.originalPath, checksum: removed.checksum.toString('hex') },
+          },
+        });
+      }
+      if (originalJobs.length > 0) {
+        await this.jobRepository.queueAll(originalJobs);
+      }
+    };
+
+    const removedAssets =
+      (await this.assetRepository.deleteAll(user.id, async (batch, batchPrimaryIds) => {
+        await handoverOriginals(batchPrimaryIds);
+        await queueBatchOriginalDeletes(batch);
+      })) ?? [];
+    // Finish any remaining handovers/deletes (covers prior interrupted retries and mocked deleteAll in unit tests).
+    await handoverOriginals([...primaryOriginals, ...orphanedOriginals]);
+    await queueBatchOriginalDeletes(removedAssets);
 
     await this.albumRepository.deleteAll(user.id);
     await this.albumUserRepository.forgetRecipient(user.id);

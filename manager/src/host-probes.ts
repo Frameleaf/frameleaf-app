@@ -1,8 +1,9 @@
 import { access, readFile } from 'node:fs/promises';
 import { totalmem } from 'node:os';
-import { command, environment, type Docker } from './docker.js';
+import { command, type Docker } from './docker.js';
 import { containerId } from './contracts.js';
 import { DOCKERMAN_TEMPLATES } from './dockerman.js';
+import { ownControllers } from './host-paths.js';
 import { freeBytes } from './server-check.js';
 import type { Acceleration } from './compose.js';
 
@@ -77,33 +78,36 @@ const free = (port) => new Promise((resolve) => {
 
 /** The real probes. The port helper runs Manager's own image on the host network, as HostAutostart does. */
 export function hostProbes(docker: Docker, directory: string, execute: typeof command = command): HostProbes {
+  let pendingPortCheck: Promise<unknown> = Promise.resolve();
   return {
     dockerFree: () => dockerStorageFree(),
     reaches: (url) =>
       fetch(url, { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(10_000) }).then(() => true, () => false),
     dockermanMapped: () => access(DOCKERMAN_TEMPLATES).then(() => true, () => false),
     memory: () => totalmem() || null,
-    hostFreePorts: async (ports) => {
-      try {
-        const containers = await docker.inventory();
-        const controllers = containers.filter(
-          (c) => c.State.Running && c.Config.Labels?.['app.frameleaf.manager.role'] === 'controller' && environment(c).MANAGER_DATA === directory,
-        );
-        if (controllers.length !== 1 || !/^sha256:[a-f0-9]{64}$/.test(controllers[0].Image)) return null;
-        // A helper left by a Manager restart mid-check is removed first.
-        for (const helper of containers.filter((c) => c.Config.Labels?.['app.frameleaf.manager.portcheck'] === directory))
-          await execute('docker', ['rm', '--force', containerId.parse(helper.Id)]);
-        const output = await execute('docker', [
-          'run', '--rm', '--pull', 'never', '--network', 'host', '--read-only',
-          '--label', `app.frameleaf.manager.portcheck=${directory}`,
-          '--security-opt', 'no-new-privileges', '--cap-drop', 'ALL', '--pids-limit', '32', '--memory', '128m',
-          '--entrypoint', 'node', controllers[0].Image, '-e', hostPortScript, JSON.stringify(ports),
-        ], { timeout: 30_000 });
-        const open = JSON.parse(output.trim());
-        return Array.isArray(open) && open.every((port) => Number.isInteger(port)) ? open : null;
-      } catch {
-        return null;
-      }
+    hostFreePorts: (ports) => {
+      const run = pendingPortCheck.then(async () => {
+        try {
+          const containers = await docker.inventory();
+          const controllers = ownControllers(containers, directory);
+          if (controllers.length !== 1 || !/^sha256:[a-f0-9]{64}$/.test(controllers[0].Image)) return null;
+          // A helper left by a Manager restart mid-check is removed first.
+          for (const helper of containers.filter((c) => c.Config.Labels?.['app.frameleaf.manager.portcheck'] === directory))
+            await execute('docker', ['rm', '--force', containerId.parse(helper.Id)]);
+          const output = await execute('docker', [
+            'run', '--rm', '--pull', 'never', '--network', 'host', '--read-only',
+            '--label', `app.frameleaf.manager.portcheck=${directory}`,
+            '--security-opt', 'no-new-privileges', '--cap-drop', 'ALL', '--pids-limit', '32', '--memory', '128m',
+            '--entrypoint', 'node', controllers[0].Image, '-e', hostPortScript, JSON.stringify(ports),
+          ], { timeout: 30_000 });
+          const open = JSON.parse(output.trim());
+          return Array.isArray(open) && open.every((port) => Number.isInteger(port)) ? open : null;
+        } catch {
+          return null;
+        }
+      });
+      pendingPortCheck = run.catch(() => {});
+      return run;
     },
   };
 }

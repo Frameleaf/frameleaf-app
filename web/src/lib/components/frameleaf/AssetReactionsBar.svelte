@@ -38,6 +38,7 @@
     const targetAsset = assetId;
     const targetAlbum = albumId;
     const id = ++requestId;
+    busy = false;
     if (!targetAsset || !authManager.authenticated) {
       reactions = [];
       return;
@@ -74,6 +75,9 @@
     if (disabled || busy || !currentUserId) {
       return;
     }
+    const targetAsset = assetId;
+    const targetAlbum = albumId;
+    const opId = ++requestId;
     const previous = reactions;
     const removing = myEmoji === emoji;
     busy = true;
@@ -87,19 +91,23 @@
     try {
       if (removing) {
         await deleteAssetReaction({
-          id: assetId,
-          assetReactionContextDto: albumId ? { albumId } : {},
+          id: targetAsset,
+          assetReactionContextDto: targetAlbum ? { albumId: targetAlbum } : {},
         });
       } else {
         await upsertAssetReaction({
-          id: assetId,
-          assetReactionUpsertDto: { emoji, ...(albumId && { albumId }) },
+          id: targetAsset,
+          assetReactionUpsertDto: { emoji, ...(targetAlbum && { albumId: targetAlbum }) },
         });
       }
     } catch {
-      reactions = previous;
+      if (opId === requestId) {
+        reactions = previous;
+      }
     } finally {
-      busy = false;
+      if (opId === requestId) {
+        busy = false;
+      }
     }
   };
 </script>

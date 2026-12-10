@@ -78,7 +78,11 @@ class FaceRecognizer(InferenceModel):
         super().unload()
 
     def _predict(
-        self, inputs: NDArray[np.uint8] | bytes | Image.Image, faces: FaceDetectionOutput, eyeScores: bool = False
+        self,
+        inputs: NDArray[np.uint8] | bytes | Image.Image,
+        faces: FaceDetectionOutput,
+        eyeScores: bool = False,
+        landmarker: FaceLandmarker | None = None,
     ) -> FacialRecognitionOutput:
         if faces["boxes"].shape[0] == 0:
             return []
@@ -92,21 +96,25 @@ class FaceRecognizer(InferenceModel):
         embeddings = batches[0] if len(batches) == 1 else np.concatenate(batches, axis=0)
         output = self.postprocess(faces, embeddings)
         if eyeScores:
-            self._add_eye_scores(image, faces, output)
+            self._add_eye_scores(image, faces, output, landmarker=landmarker)
         return output
 
     def _add_eye_scores(
-        self, image: NDArray[np.uint8], faces: FaceDetectionOutput, output: FacialRecognitionOutput
+        self,
+        image: NDArray[np.uint8],
+        faces: FaceDetectionOutput,
+        output: FacialRecognitionOutput,
+        landmarker: FaceLandmarker | None = None,
     ) -> None:
         """FL-843: `eyesOpen` and `eyeSharpness` on each face, only when the request asks (`eyeScores`)."""
-        landmarker = self.landmarker
-        if landmarker is None:
+        active_landmarker = landmarker or self.landmarker
+        if active_landmarker is None:
             with self._landmarker_lock:
                 if self.landmarker is None:
                     self.landmarker = FaceLandmarker(cache_dir=self.cache_dir.parent / "buffalo_l-landmarks")
-                landmarker = self.landmarker
+                active_landmarker = self.landmarker
         try:
-            points = landmarker.predict(image, faces["boxes"])
+            points = active_landmarker.predict(image, faces["boxes"])
         except ModelUnavailableError:
             # The faces still count; their eye scores stay empty until the landmark model can be fetched.
             log.warning("Eye scores skipped: the face landmark model isn't available")

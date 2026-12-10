@@ -395,7 +395,9 @@ async function renderHdrMaster(recipe, context) {
         'no_audio',
         'The engine wrote no sound for this project, so the HDR master would be silent.',
       );
-    const plan = audioPlan(recipe.target, sound, new Set(renderer.encoders ?? ['aac']));
+    const plan = audioPlan(recipe.target, sound, new Set(renderer.encoders ?? ['aac']), {
+      stereo: recipe.audio === 'stereo',
+    });
     audio = { path: engineOutput, stream: 0, codecArgs: plan.args };
   }
   const output = path.join(folder, `export${recipe.target.extension}`);
@@ -447,7 +449,9 @@ async function renderHdrMaster(recipe, context) {
 async function secondPass(recipe, master, { probe, folder, lease, ffmpeg, renderer }) {
   const masterAudio =
     (await probe(master, { signal: lease.signal })).streams.find((stream) => stream.codec_type === 'audio') ?? null;
-  const audio = audioPlan(recipe.target, masterAudio, new Set(renderer.encoders ?? ['libopus']));
+  const audio = audioPlan(recipe.target, masterAudio, new Set(renderer.encoders ?? ['libopus']), {
+    stereo: recipe.audio === 'stereo',
+  });
   if (audio.refusal) throw new BundledRefusal('unsupported_audio', audio.refusal);
   if (recipe.target.kind === 'audio' && !masterAudio) {
     throw new BundledRefusal('no_audio', 'The engine wrote no sound for this project, so there is nothing to export.');

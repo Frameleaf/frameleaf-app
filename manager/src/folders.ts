@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import { mkdir, readFile, readdir, realpath, stat } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import { Refusal } from './contracts.js';
@@ -74,8 +75,55 @@ const volume = (path: string) => {
   const parts = path.split('/').slice(1);
   return `/${parts.slice(0, unraid() && ['disks', 'remotes', 'rootshare'].includes(parts[1]) ? 3 : 2).join('/')}`;
 };
-/** Whether Manager can reach `path`: it is inside one of the folders mapped into it. */
-export const insideMappedFolders = (path: string) => holders(resolve(path)).length > 0;
+/** Allowed roots for Server Backup & Restore: broad folders, plus explicit roots on explicit-folder Docker installs. */
+const mappedFolderRoots = () => {
+  const roots = new Set<string>();
+  const explicit = [
+    process.env.MANAGER_STORAGE_ROOTS,
+    process.env.MANAGER_DATABASE_ROOTS,
+    process.env.MANAGER_MOUNT_ROOTS,
+    process.env.MANAGER_EXTERNAL_ROOTS,
+    process.env.MANAGER_BACKUP_ROOT,
+  ]
+    .filter(Boolean)
+    .flatMap((value) => split(value!));
+  const useBroad =
+    !!process.env.MANAGER_FOLDER_ROOT ||
+    ['unraid', 'truenas'].includes(process.env.MANAGER_PLATFORM ?? '') ||
+    explicit.length === 0;
+  if (useBroad) {
+    for (const root of broadRootList()) roots.add(resolve(root));
+  }
+  for (const root of explicit) roots.add(resolve(root));
+  return [...roots];
+};
+/** Synchronous real-target resolution (same ancestor walk as `realTarget`) so symlink escapes cannot bypass path checks. */
+export function realTargetSync(path: string): string {
+  const normalized = resolve(path);
+  let existing = normalized;
+  for (;;) {
+    try {
+      const real = realpathSync(existing);
+      return join(real, relative(existing, normalized));
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException)?.code;
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') return normalized;
+      const parent = dirname(existing);
+      if (parent === existing) return normalized;
+      existing = parent;
+    }
+  }
+}
+/** Whether Manager can reach `path`: both its lexical path and its symlink-resolved target stay inside mapped folders. */
+export const insideMappedFolders = (path: string) => {
+  const normalized = resolve(path);
+  const roots = mappedFolderRoots();
+  if (!roots.some((root) => within(normalized, root))) return false;
+  const real = realTargetSync(normalized);
+  if (real === normalized || sameFiles(normalized, real)) return true;
+  const realRoots = roots.map((root) => realTargetSync(root));
+  return realRoots.some((root) => within(real, root));
+};
 
 /** The location variables a new install no longer sets. An install that sets its roots is left alone. */
 export function applyFolderDefaults(env: Record<string, string | undefined> = process.env): void {

@@ -50,6 +50,7 @@ import { startupSummary } from 'src/utils/startup-summary.js';
 @Injectable()
 export class ServerService extends BaseService {
   private static readonly STORAGE_BREAKDOWN_TTL_MS = 5 * 60 * 1000;
+  private static readonly STORAGE_BREAKDOWN_COLD_WAIT_MS = 2000;
   private storageBreakdownCache: { at: number; value: ServerStorageBreakdownDto } | null = null;
   private storageBreakdownPending: Promise<ServerStorageBreakdownDto | undefined> | null = null;
   /** Marks config-file servers as set up, logs feature flags and the startup summary, and loads the identity key. */
@@ -229,9 +230,34 @@ export class ServerService extends BaseService {
 
   private async getStorageBreakdown(): Promise<ServerStorageBreakdownDto | undefined> {
     const now = Date.now();
-    if (this.storageBreakdownCache && now - this.storageBreakdownCache.at < ServerService.STORAGE_BREAKDOWN_TTL_MS) {
+    if (this.storageBreakdownCache) {
+      if (now - this.storageBreakdownCache.at >= ServerService.STORAGE_BREAKDOWN_TTL_MS) {
+        // Stale-while-revalidate: serve the cached breakdown immediately and refresh in the background
+        // so user-facing GET /api/server/storage requests never stall on recursive folder walks.
+        void this.refreshStorageBreakdown();
+      }
       return this.storageBreakdownCache.value;
     }
+    // Cold start: bound how long an HTTP request waits for the initial folder walk; on large NAS libraries
+    // the walk finishes in the background and warms the cache for subsequent calls.
+    const pending = this.refreshStorageBreakdown();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        pending,
+        new Promise<undefined>((resolve) => {
+          timer = setTimeout(() => resolve(undefined), ServerService.STORAGE_BREAKDOWN_COLD_WAIT_MS);
+          timer.unref?.();
+        }),
+      ]);
+    } finally {
+      if (timer) {
+        clearTimeout(timer);
+      }
+    }
+  }
+
+  private refreshStorageBreakdown(): Promise<ServerStorageBreakdownDto | undefined> {
     if (this.storageBreakdownPending) {
       return this.storageBreakdownPending;
     }

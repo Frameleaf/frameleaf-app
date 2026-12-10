@@ -17,13 +17,21 @@ export async function folderSize(root: string): Promise<FolderSize | null> {
     const entries = await opendir(folder).catch(() => null);
     if (!entries) continue;
     for await (const entry of entries) {
+      if (
+        entry.isSymbolicLink() ||
+        entry.isFIFO() ||
+        entry.isSocket() ||
+        entry.isBlockDevice() ||
+        entry.isCharacterDevice()
+      ) {
+        continue;
+      }
       const path = join(folder, entry.name);
-      if (entry.isDirectory()) {
-        const info = await lstat(path).catch(() => null);
-        if (info?.dev === top.dev) pending.push(path);
-      } else if (entry.isFile()) {
-        const info = await lstat(path).catch(() => null);
-        if (!info) continue;
+      const info = await lstat(path).catch(() => null);
+      if (!info) continue;
+      if (info.isDirectory()) {
+        if (info.dev === top.dev) pending.push(path);
+      } else if (info.isFile()) {
         total.files++;
         total.bytes += info.size;
       }

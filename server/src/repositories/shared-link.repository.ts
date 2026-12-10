@@ -437,6 +437,47 @@ export class SharedLinkRepository {
   }
 
   /**
+   * FL-887: atomically enforces `uploadLimit` and records the upload under a per-link transaction
+   * advisory lock so concurrent multi-file uploads cannot exceed the link's item limit.
+   * Returns true if recorded (or already present), false if the link has reached `limit`.
+   */
+  async recordUploadWithinLimit(
+    linkId: string,
+    assetId: string,
+    uploaderName: string | null,
+    limit: number,
+  ): Promise<boolean> {
+    return this.uploadDb()
+      .transaction()
+      .execute(async (tx) => {
+        await sql`select pg_advisory_xact_lock(hashtext(${`shared_link_upload:${linkId}`}))`.execute(tx);
+        const existing = await tx
+          .selectFrom('shared_link_upload')
+          .select('assetId')
+          .where('linkId', '=', linkId)
+          .where('assetId', '=', assetId)
+          .executeTakeFirst();
+        if (existing) {
+          return true;
+        }
+        const { count } = await tx
+          .selectFrom('shared_link_upload')
+          .select(sql<number>`count(*)::int`.as('count'))
+          .where('linkId', '=', linkId)
+          .executeTakeFirstOrThrow();
+        if (count >= limit) {
+          return false;
+        }
+        await tx
+          .insertInto('shared_link_upload')
+          .values({ linkId, assetId, uploaderName })
+          .onConflict((oc) => oc.columns(['linkId', 'assetId']).doNothing())
+          .execute();
+        return true;
+      });
+  }
+
+  /**
    * FL-887: the link's upload log, newest first. Items in the Trash, and those a Locked rule moved into the owner's
    * Locked folder, drop out, as they do from the album.
    */

@@ -46,7 +46,7 @@
 
   const dirty = $derived(name.trim() !== user.name || email.trim() !== user.email);
   const hasUsername = $derived(!!user.username);
-  const valid = $derived(name.trim().length > 0 && (email.trim().length > 0 || hasUsername));
+  const valid = $derived(name.trim().length > 0 && (email.trim().length > 0 || (hasUsername && !user.email)));
   const hasPhoto = $derived(!!user.profileImagePath);
 
   const reloadUser = async () => {

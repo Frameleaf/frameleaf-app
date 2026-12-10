@@ -224,8 +224,10 @@
       sort,
     ),
   );
+  let reloading = $state(false);
+  let reloadFailed = $state(false);
   /** FL-1412 (M13): nobody at all, so nothing to find, sort or hide: the page is its empty state. */
-  const nobody = $derived(!nextPage && !serverFiltered && people.length === 0);
+  const nobody = $derived(!nextPage && !serverFiltered && !reloading && !reloadFailed && people.length === 0);
   const summary = $derived(
     [
       $t('frameleaf_people_count', { values: { count: visible.length } }),
@@ -327,6 +329,10 @@
     const changed = new Map<string, PersonResponseDto>();
     changedDuringReload = changed;
     loadingMore = false;
+    if (!quiet) {
+      reloading = true;
+      reloadFailed = false;
+    }
     try {
       const all: PeopleListItemDto[] = [];
       const known = new Set<string>();
@@ -367,13 +373,19 @@
       scanning = stillScanning;
       loadedPages = Math.max(1, pagesRead);
       nextPage = hasMore ? pagesRead + 1 : null;
+      serverFiltered = appliedSearch !== '';
+      reloadFailed = false;
     } catch (error) {
       if (!quiet && current()) {
+        reloadFailed = true;
         handleError(error, $t('errors.failed_to_load_people'));
       }
     } finally {
       if (changedDuringReload === changed) {
         changedDuringReload = undefined;
+      }
+      if (!quiet && generation === loadGeneration) {
+        reloading = false;
       }
     }
   };
@@ -431,7 +443,9 @@
     }
     const timer = setTimeout(() => {
       appliedSearch = trimmed;
-      serverFiltered = trimmed !== '';
+      if (trimmed !== '') {
+        serverFiltered = true;
+      }
       void reloadPeople({ pages: 1 });
     }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);

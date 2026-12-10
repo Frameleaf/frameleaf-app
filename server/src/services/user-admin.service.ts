@@ -5,6 +5,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { isDeepStrictEqual } from 'node:util';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -36,6 +37,7 @@ import {
   UserStatus,
 } from 'src/enum.js';
 import { EmailTemplate } from 'src/repositories/email.repository.js';
+import { LegacyContactRepository } from 'src/repositories/legacy-contact.repository.js';
 import { PasskeyRepository } from 'src/repositories/passkey.repository.js';
 import { UserFindOptions } from 'src/repositories/user.repository.js';
 import { AuthService, type LoginDetails } from 'src/services/auth.service.js';
@@ -98,6 +100,11 @@ export class UserAdminService extends BaseService {
   /** FL-836: an administrator removes someone's passkeys. */
   @Inject(PasskeyRepository)
   private passkeyRepository!: PasskeyRepository;
+
+  /** FL-814 / FL-833: converting an account to a child removes any legacy contact and waiting claims. */
+  @Optional()
+  @Inject(LegacyContactRepository)
+  private legacyContactRepository?: LegacyContactRepository;
 
   /** FL-721 (spec §10): the admin user response shows whether Locked encryption is on, nothing else. */
   private async mapAdmin(user: UserAdmin): Promise<UserAdminResponseDto> {
@@ -339,6 +346,15 @@ export class UserAdminService extends BaseService {
     } else if (user.accountKind === AccountKind.Child && accountKind !== AccountKind.Child) {
       // no longer a child: guardians are gone, and sharing with them is an ordinary partnership they can end
       await this.userRepository.setGuardians(id, []);
+    }
+    if (accountKind === AccountKind.Child && user.accountKind !== AccountKind.Child && this.legacyContactRepository) {
+      const { revoked } = await this.legacyContactRepository.withOwnerLock(id, async (locked) => {
+        await locked.cancelWaitingClaims(id);
+        const revokedReleases = await locked.revokeUnfinishedReleases(id);
+        await locked.removeContact(id);
+        return { revoked: revokedReleases };
+      });
+      await this.lockedEncryption.onLegacyReleasesRevoked(id, revoked);
     }
 
     // FL-814: an end date already passed signs the account out now, not at the next nightly check

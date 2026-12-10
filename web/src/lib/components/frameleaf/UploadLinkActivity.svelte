@@ -42,25 +42,41 @@
   const fullDate = (at: string) => formatDateTime(at, { dateStyle: 'full' }, $locale ?? undefined);
   const when = (at: string) => formatDateTime(at, { dateStyle: 'medium', timeStyle: 'short' }, $locale ?? undefined);
 
-  const load = async () => {
+  let loadGeneration = 0;
+  const load = async (targetId = link.id) => {
+    const generation = ++loadGeneration;
     loading = true;
     failed = false;
     try {
-      visits = groupUploadVisits(await getSharedLinkUploads({ id: link.id }));
+      const result = groupUploadVisits(await getSharedLinkUploads({ id: targetId }));
+      if (generation === loadGeneration && open && link.id === targetId) {
+        visits = result;
+      }
     } catch {
-      failed = true;
+      if (generation === loadGeneration && open && link.id === targetId) {
+        failed = true;
+      }
     } finally {
-      loading = false;
+      if (generation === loadGeneration) {
+        loading = false;
+      }
     }
   };
 
-  let wasOpen = false;
+  let loadedForId: string | undefined;
   $effect(() => {
-    if (open && !wasOpen) {
-      current = undefined;
-      void load();
+    const targetId = link.id;
+    if (open) {
+      if (loadedForId !== targetId) {
+        loadedForId = targetId;
+        current = undefined;
+        visits = [];
+        void load(targetId);
+      }
+    } else if (loadedForId !== undefined) {
+      loadedForId = undefined;
+      loadGeneration++;
     }
-    wasOpen = open;
   });
 
   const itemsOf = (visit: UploadVisit) => {

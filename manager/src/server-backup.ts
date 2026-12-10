@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { CloudError } from './cloud-link.js';
 import { Refusal } from './contracts.js';
+import { realTargetSync, sameFiles } from './folders.js';
 import { reasonOf, type CloudBackup, type Session } from './server-backup-cloud.js';
 import { RECORD, type Job, type Message, type Outcome, type Progress, type Reply, type Role, type Target } from './server-backup-worker.js';
 import type { Store } from './store.js';
@@ -134,9 +135,9 @@ export class ServerBackup {
       /** Whether Manager may read and restore this path: inside the folders mapped into it. */
       inside: (path: string) => boolean;
       /** Protected whatever the owner chooses: Manager's own recovery points. */
-      always: string[];
+      always: string[] | (() => string[]);
       /** Where a copy of Manager's own settings database is written before each backup, so it is always protected. */
-      managerState?: string;
+      managerState?: string | null | (() => string | null);
       /** The photo server's key folder (`<photo library>/frameleaf/identity`), when there is a photo server. */
       photoKeys?: () => string | null;
     },
@@ -191,28 +192,66 @@ export class ServerBackup {
     return { target: { kind: 'cloud', ...session.place, limitMbps: this.saved().settings.limitMbps }, session };
   }
 
+  private alwaysPaths(): string[] {
+    return typeof this.options.always === 'function' ? this.options.always() : this.options.always;
+  }
+
+  private managerStatePath(): string | null {
+    const value = typeof this.options.managerState === 'function' ? this.options.managerState() : this.options.managerState;
+    return value ?? null;
+  }
+
+  private insideApproved(folder: string): boolean {
+    const normalized = resolve(folder);
+    if (!this.options.inside(normalized)) return false;
+    const real = realTargetSync(normalized);
+    if (real !== normalized && !sameFiles(normalized, real) && !this.options.inside(real)) return false;
+    return true;
+  }
+
   /**
    * What every backup protects whatever the owner chooses. One that sits inside a chosen folder (the photo
    * library's keys, once the owner adds the whole library) is protected there already and is not added again.
    */
   private included(chosen: string[]): { path: string; role: Role }[] {
     const keys = this.options.photoKeys?.() ?? null;
+    const managerState = this.managerStatePath();
     return [
-      ...this.options.always.map((path) => ({ path, role: 'recovery' as const })),
-      ...(this.options.managerState ? [{ path: this.options.managerState, role: 'manager' as const }] : []),
-      ...(keys && this.options.inside(keys) && existsSync(keys) ? [{ path: resolve(keys), role: 'photo-key' as const }] : []),
+      ...this.alwaysPaths().map((path) => ({ path, role: 'recovery' as const })),
+      ...(managerState ? [{ path: managerState, role: 'manager' as const }] : []),
+      ...(keys && this.insideApproved(keys) && existsSync(keys) ? [{ path: resolve(keys), role: 'photo-key' as const }] : []),
     ].filter((item) => item.role !== 'photo-key' || !chosen.some((folder) => within(item.path, folder)));
   }
 
   /** Every folder must be one Manager can read, and none may sit inside another: that would store files twice. */
   private checked(settings: Settings): Settings {
     const folders = [...new Set(settings.folders.map((folder) => resolve(folder)))];
-    for (const folder of folders) {
-      if (!this.options.inside(folder)) throw new Refusal('server_backup_folder_outside', 409, folder);
-      // Only the photo library's keys may sit inside a chosen folder (the library itself); they are then not added twice.
-      const own = this.included([]).filter((item) => within(folder, item.path) || (item.role !== 'photo-key' && within(item.path, folder)));
-      if (folders.some((other) => other !== folder && (within(folder, other) || within(other, folder))) || own.length > 0)
+    const realFolders = folders.map((folder) => realTargetSync(folder));
+    const includedItems = this.included([]).map((item) => ({
+      ...item,
+      resolved: resolve(item.path),
+      real: realTargetSync(item.path),
+    }));
+    const dataReal = process.env.MANAGER_DATA ? realTargetSync(process.env.MANAGER_DATA) : null;
+    for (let i = 0; i < folders.length; i++) {
+      const folder = folders[i];
+      const real = realFolders[i];
+      if (!this.insideApproved(folder)) throw new Refusal('server_backup_folder_outside', 409, folder);
+      if (dataReal && (within(real, dataReal) || within(dataReal, real)))
         throw new Refusal('server_backup_folders_overlap', 409, folder);
+      // Only the photo library's keys may sit inside a chosen folder (the library itself); they are then not added twice.
+      const own = includedItems.filter(
+        (item) =>
+          within(folder, item.resolved) ||
+          within(real, item.real) ||
+          (item.role !== 'photo-key' && (within(item.resolved, folder) || within(item.real, real))),
+      );
+      const overlapsOther = folders.some(
+        (other, j) =>
+          j !== i &&
+          (within(folder, other) || within(other, folder) || within(real, realFolders[j]) || within(realFolders[j], real)),
+      );
+      if (overlapsOther || own.length > 0) throw new Refusal('server_backup_folders_overlap', 409, folder);
     }
     return { ...settings, folders };
   }
@@ -336,90 +375,108 @@ export class ServerBackup {
     }
   }
 
-  private async launch(kind: RunKind, trigger: Run['trigger'], rootKey: string, work: (target: Target, session: Session | null) => Job): Promise<Run> {
+  private async launch(
+    kind: RunKind,
+    trigger: Run['trigger'],
+    rootKey: string,
+    work: (target: Target, session: Session | null) => Job,
+    prepare?: () => Promise<void>,
+  ): Promise<Run> {
     if (this.child || this.starting) throw new Refusal('server_backup_busy');
     this.starting = true;
-    let placed: Awaited<ReturnType<ServerBackup['place']>>;
+    let session: Session | null = null;
+    let settledRegistered = false;
     try {
+      if (prepare) await prepare();
       // Cloud's lease is lost: stop at once, without the tidy ending a stop by hand gets.
-      placed = await this.place(kind === 'backup' ? 'backup' : 'restore', rootKey, () => {
+      const placed = await this.place(kind === 'backup' ? 'backup' : 'restore', rootKey, () => {
         this.cause = 'cloud_lease_lost';
         this.child?.kill('SIGKILL');
       });
+      session = placed.session;
+      const job = work(placed.target, session);
+      const value: Omit<Run, 'id'> = { kind, trigger, state: 'running', startedAt: Date.now(), finishedAt: null, progress: null, outcome: null, error: null };
+      const { lastInsertRowid } = this.store.db.prepare('INSERT INTO server_backup_runs (value) VALUES (?)').run(JSON.stringify(value));
+      const run: Run = { ...value, id: Number(lastInsertRowid) };
+      // Built: the worker sits beside this file as JavaScript. Under tsx (tests) it is still TypeScript.
+      const self = fileURLToPath(import.meta.url);
+      const worker = self.replace(/server-backup\.(ts|js)$/, 'server-backup-worker.$1');
+      const child = fork(worker, { execArgv: self.endsWith('.ts') ? ['--import', 'tsx'] : [], stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
+      this.child = child;
+      this.current = run;
+      this.stopping = false;
+      this.cause = null;
+      this.pace = null;
+      let saved = 0;
+      const settle = (change: Partial<Run>) => {
+        if (this.current !== run) return;
+        Object.assign(run, change, { finishedAt: Date.now() });
+        this.saveRun(run);
+        this.child = null;
+        this.current = null;
+        this.repository = null;
+        const done = run.outcome?.kind === 'backup' ? run.outcome : null;
+        void session?.end(
+          kind === 'backup'
+            ? { startedAt: run.startedAt, state: run.state === 'running' ? 'failed' : run.state, bytes: done?.storedBytes ?? 0, files: done?.files ?? 0, problems: done?.problems ?? 0, snapshot: done?.snapshot ?? null, error: run.error }
+            : undefined,
+        );
+      };
+      settledRegistered = true;
+      const failure = (message: string): Partial<Run> =>
+        this.cause ? { state: 'failed', error: this.cause } : this.stopping || message === 'stopped' ? { state: 'stopped' } : { state: 'failed', error: message };
+      child.on('message', (message: Message) => {
+        if (message.type === 'progress') {
+          const now = Date.now();
+          if (this.pace && now > this.pace.at) {
+            const perSecond = ((message.progress.bytes - this.pace.bytes) / (now - this.pace.at)) * 1000;
+            this.pace = { at: now, bytes: message.progress.bytes, perSecond: this.pace.perSecond ? this.pace.perSecond * 0.7 + perSecond * 0.3 : perSecond };
+          } else this.pace ??= { at: now, bytes: message.progress.bytes, perSecond: 0 };
+          run.progress = message.progress;
+          // The page reads progress from memory; the journal only needs it now and then.
+          if (now - saved > 5000) {
+            saved = now;
+            this.saveRun(run);
+          }
+        } else if (message.type === 'done') {
+          if (message.outcome.kind === 'backup') {
+            const { snapshot, time, sizes } = message.outcome;
+            this.save({ sizes, snapshots: [...this.saved().snapshots.filter((item) => item.key !== snapshot), { key: snapshot, time }] });
+            // Retention may have removed older backups; the list is read again from storage when next browsed.
+            if (message.outcome.removed > 0) void this.refreshSnapshots().catch(() => undefined);
+          }
+          settle({ state: 'done', outcome: message.outcome });
+        } else if (message.type === 'ask') {
+          const { id, ask } = message;
+          const reply = (answer: Omit<Reply, 'type' | 'id'>) => child.connected && child.send({ type: 'answer', id, ...answer } satisfies Reply);
+          // Only a run on Cloud storage asks, and it always has a session.
+          (ask.what === 'credentials' ? session!.credentials(ask.operation, ask.renew) : session!.record(ask.stored)).then(
+            (value) => reply({ value }),
+            (error: unknown) => reply({ error: ask.what === 'record' ? 'cloud_record_failed' : reasonOf(error) }),
+          );
+        } else settle(failure(message.message));
+      });
+      child.on('exit', () => settle(failure('worker_exited')));
+      // A worker that could not start never exits, and an 'error' nobody listens for would end Manager mid-operation.
+      child.on('error', () => {
+        if (this.current !== run) return;
+        settle(failure('worker_exited'));
+        child.kill('SIGKILL');
+      });
+      child.send(job);
+      return run;
+    } catch (error) {
+      if (session && !settledRegistered) {
+        void session.end(
+          kind === 'backup'
+            ? { startedAt: Date.now(), state: 'failed', bytes: 0, files: 0, problems: 0, snapshot: null, error: 'worker_start_failed' }
+            : undefined,
+        );
+      }
+      throw error;
     } finally {
       this.starting = false;
     }
-    const { session } = placed;
-    const job = work(placed.target, session);
-    const value: Omit<Run, 'id'> = { kind, trigger, state: 'running', startedAt: Date.now(), finishedAt: null, progress: null, outcome: null, error: null };
-    const { lastInsertRowid } = this.store.db.prepare('INSERT INTO server_backup_runs (value) VALUES (?)').run(JSON.stringify(value));
-    const run: Run = { ...value, id: Number(lastInsertRowid) };
-    // Built: the worker sits beside this file as JavaScript. Under tsx (tests) it is still TypeScript.
-    const self = fileURLToPath(import.meta.url);
-    const worker = self.replace(/server-backup\.(ts|js)$/, 'server-backup-worker.$1');
-    const child = fork(worker, { execArgv: self.endsWith('.ts') ? ['--import', 'tsx'] : [], stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
-    this.child = child;
-    this.current = run;
-    this.stopping = false;
-    this.cause = null;
-    this.pace = null;
-    let saved = 0;
-    const settle = (change: Partial<Run>) => {
-      if (this.current !== run) return;
-      Object.assign(run, change, { finishedAt: Date.now() });
-      this.saveRun(run);
-      this.child = null;
-      this.current = null;
-      this.repository = null;
-      const done = run.outcome?.kind === 'backup' ? run.outcome : null;
-      void session?.end(
-        kind === 'backup'
-          ? { startedAt: run.startedAt, state: run.state === 'running' ? 'failed' : run.state, bytes: done?.storedBytes ?? 0, files: done?.files ?? 0, problems: done?.problems ?? 0, snapshot: done?.snapshot ?? null, error: run.error }
-          : undefined,
-      );
-    };
-    const failure = (message: string): Partial<Run> =>
-      this.cause ? { state: 'failed', error: this.cause } : this.stopping || message === 'stopped' ? { state: 'stopped' } : { state: 'failed', error: message };
-    child.on('message', (message: Message) => {
-      if (message.type === 'progress') {
-        const now = Date.now();
-        if (this.pace && now > this.pace.at) {
-          const perSecond = ((message.progress.bytes - this.pace.bytes) / (now - this.pace.at)) * 1000;
-          this.pace = { at: now, bytes: message.progress.bytes, perSecond: this.pace.perSecond ? this.pace.perSecond * 0.7 + perSecond * 0.3 : perSecond };
-        } else this.pace ??= { at: now, bytes: message.progress.bytes, perSecond: 0 };
-        run.progress = message.progress;
-        // The page reads progress from memory; the journal only needs it now and then.
-        if (now - saved > 5000) {
-          saved = now;
-          this.saveRun(run);
-        }
-      } else if (message.type === 'done') {
-        if (message.outcome.kind === 'backup') {
-          const { snapshot, time, sizes } = message.outcome;
-          this.save({ sizes, snapshots: [...this.saved().snapshots.filter((item) => item.key !== snapshot), { key: snapshot, time }] });
-          // Retention may have removed older backups; the list is read again from storage when next browsed.
-          if (message.outcome.removed > 0) void this.refreshSnapshots().catch(() => undefined);
-        }
-        settle({ state: 'done', outcome: message.outcome });
-      } else if (message.type === 'ask') {
-        const { id, ask } = message;
-        const reply = (answer: Omit<Reply, 'type' | 'id'>) => child.connected && child.send({ type: 'answer', id, ...answer } satisfies Reply);
-        // Only a run on Cloud storage asks, and it always has a session.
-        (ask.what === 'credentials' ? session!.credentials(ask.operation, ask.renew) : session!.record(ask.stored)).then(
-          (value) => reply({ value }),
-          (error: unknown) => reply({ error: ask.what === 'record' ? 'cloud_record_failed' : reasonOf(error) }),
-        );
-      } else settle(failure(message.message));
-    });
-    child.on('exit', () => settle(failure('worker_exited')));
-    // A worker that could not start never exits, and an 'error' nobody listens for would end Manager mid-operation.
-    child.on('error', () => {
-      if (this.current !== run) return;
-      settle(failure('worker_exited'));
-      child.kill('SIGKILL');
-    });
-    child.send(job);
-    return run;
   }
 
   async backUp(trigger: Run['trigger'] = 'you', now = new Date()): Promise<Run> {
@@ -427,19 +484,24 @@ export class ServerBackup {
     if (!saved.on) throw new Refusal('server_backup_off');
     // ponytail: thinning old backups rides along once a week (Sunday's run); give it its own schedule if owners ask.
     const rootKey = await this.rootKey(false);
-    await this.saveManagerState();
     const included = this.included(saved.settings.folders);
-    return this.launch('backup', trigger, rootKey, (target, session) => ({
-      kind: 'backup',
-      target,
+    return this.launch(
+      'backup',
+      trigger,
       rootKey,
-      folders: [...included.map((item) => item.path), ...saved.settings.folders],
-      roles: Object.fromEntries(included.map((item) => [item.path, item.role])),
-      exclusions: saved.settings.exclusions,
-      retention: saved.settings.retention,
-      prune: trigger === 'schedule' && wall(now, saved.settings.timeZone).sunday,
-      ...(session?.sequence ? { sequence: session.sequence } : {}),
-    }));
+      (target, session) => ({
+        kind: 'backup',
+        target,
+        rootKey,
+        folders: [...included.map((item) => item.path), ...saved.settings.folders],
+        roles: Object.fromEntries(included.map((item) => [item.path, item.role])),
+        exclusions: saved.settings.exclusions,
+        retention: saved.settings.retention,
+        prune: trigger === 'schedule' && wall(now, saved.settings.timeZone).sunday,
+        ...(session?.sequence ? { sequence: session.sequence } : {}),
+      }),
+      () => this.saveManagerState(),
+    );
   }
 
   /**
@@ -448,7 +510,8 @@ export class ServerBackup {
    * Only what is safe to carry over is read: the backup settings and the automatic-updates choice.
    */
   restoredSettings() {
-    const file = this.options.managerState && join(this.options.managerState, 'manager.sqlite');
+    const managerState = this.managerStatePath();
+    const file = managerState && join(managerState, 'manager.sqlite');
     if (!file || !existsSync(file) || this.runs(100).some((run) => run.kind === 'backup')) return null;
     let db: DatabaseSync | null = null;
     try {
@@ -459,7 +522,7 @@ export class ServerBackup {
       };
       const settings = Settings.safeParse((read(KEY) as Saved | null)?.settings);
       if (!settings.success) return null;
-      const folders = settings.data.folders.map((path) => ({ path, reachable: this.options.inside(path) && existsSync(path) }));
+      const folders = settings.data.folders.map((path) => ({ path, reachable: this.insideApproved(path) && existsSync(path) }));
       return { settings: settings.data, folders, autoUpdate: typeof read('auto-update') === 'boolean' ? (read('auto-update') as boolean) : null };
     } catch {
       return null;
@@ -480,7 +543,7 @@ export class ServerBackup {
 
   /** A consistent copy of Manager's settings database, written beside it and moved into place whole. */
   private async saveManagerState() {
-    const folder = this.options.managerState;
+    const folder = this.managerStatePath();
     if (!folder) return;
     await mkdir(folder, { recursive: true, mode: 0o700 });
     const copy = join(folder, 'manager.sqlite.part');
@@ -501,7 +564,7 @@ export class ServerBackup {
       .parse(input);
     for (const item of items) {
       const place = into === null ? sep + item.join(sep) : resolve(into);
-      if (item.includes('..') || item.includes('.') || !this.options.inside(place)) throw new Refusal('server_backup_folder_outside', 409, place);
+      if (item.includes('..') || item.includes('.') || !this.insideApproved(place)) throw new Refusal('server_backup_folder_outside', 409, place);
     }
     const rootKey = await this.rootKey(false);
     return this.launch('restore', 'you', rootKey, (target) => ({ kind: 'restore', target, rootKey, snapshot, items, into: into === null ? null : resolve(into) }));

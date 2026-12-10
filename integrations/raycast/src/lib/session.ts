@@ -51,12 +51,18 @@ function oauthClient(endpoints?: Endpoints) {
   });
 }
 
-let endpointsPromise: Promise<Endpoints> | undefined;
-const endpointsFor = (origin: string) =>
-  (endpointsPromise ??= discover(fetch, origin).catch((error) => {
-    endpointsPromise = undefined;
-    throw error;
-  }));
+const endpointsByOrigin = new Map<string, Promise<Endpoints>>();
+const endpointsFor = (origin: string) => {
+  let pending = endpointsByOrigin.get(origin);
+  if (!pending) {
+    pending = discover(fetch, origin).catch((error) => {
+      endpointsByOrigin.delete(origin);
+      throw error;
+    });
+    endpointsByOrigin.set(origin, pending);
+  }
+  return pending;
+};
 
 async function saveTokens(client: OAuth.PKCEClient, tokens: Tokens) {
   await client.setTokens({

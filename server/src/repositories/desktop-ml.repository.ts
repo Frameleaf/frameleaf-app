@@ -320,11 +320,11 @@ export class DesktopMlRepository {
     if (slots !== undefined && (!Number.isSafeInteger(slots) || slots < 1)) return [];
     if (!Number.isSafeInteger(requestedMax) || requestedMax < 1 || requestedMax > 16) return [];
     const multiLease = slots !== undefined || requestedMax > 1;
-    return this.db.transaction().execute(async (db) => {
+    const claimed = await this.db.transaction().execute(async (db) => {
       const worker = await this.device(db, grant, true);
-      if (!worker) return [];
+      if (!worker) return { claims: [] as DesktopMlClaim[], workerOwnerId: undefined as string | undefined };
       const readyKeys = modelKeys.filter((key) => worker.modelKeys.includes(key));
-      if (readyKeys.length === 0) return [];
+      if (readyKeys.length === 0) return { claims: [] as DesktopMlClaim[], workerOwnerId: worker.ownerId };
       // Preserve real qualification identity for qualification-based workers while allowing direct-mode sessions.
       const liveQualifications = await db
         .selectFrom('desktop_worker_qualification')
@@ -353,7 +353,7 @@ export class DesktopMlRepository {
         const held = await this.heldModelKeys(db, grant);
         totalHeld = held.length;
         // Whatever the settings and the desktop say, one desktop never holds more than this.
-        if (totalHeld >= MAX_DESKTOP_LEASES) return [];
+        if (totalHeld >= MAX_DESKTOP_LEASES) return { claims: [] as DesktopMlClaim[], workerOwnerId: worker.ownerId };
         limits = await queueLimits(db);
         for (const key of held) {
           const workload = workloadOf(key);
@@ -363,7 +363,7 @@ export class DesktopMlRepository {
           const workload = workloadOf(key);
           return (heldByWorkload.get(workload) ?? 0) < (limits[workload] ?? 1);
         });
-        if (openKeys.length === 0) return [];
+        if (openKeys.length === 0) return { claims: [] as DesktopMlClaim[], workerOwnerId: worker.ownerId };
       }
       const busy = multiLease
         ? undefined
@@ -386,35 +386,38 @@ export class DesktopMlRepository {
           .selectAll()
           .where('id', '=', busy.id)
           .executeTakeFirstOrThrow();
-        if (attempt.workerSessionId !== grant.sessionId) return [];
+        if (attempt.workerSessionId !== grant.sessionId)
+          return { claims: [] as DesktopMlClaim[], workerOwnerId: worker.ownerId };
         const task = await db
           .selectFrom('desktop_ml_task')
           .select(taskColumns)
           .where('id', '=', attempt.taskId)
           .executeTakeFirstOrThrow();
-        if (task.ownerId !== worker.ownerId && !household) return [];
+        if (task.ownerId !== worker.ownerId && !household)
+          return { claims: [] as DesktopMlClaim[], workerOwnerId: worker.ownerId };
         const matchedKey = readyKeys.find((key) => matchesKey(task, key));
-        if (!matchedKey) return [];
+        if (!matchedKey) return { claims: [] as DesktopMlClaim[], workerOwnerId: worker.ownerId };
         const qual =
           (attempt.qualificationId
             ? liveQualifications.find((row) => row.id === attempt.qualificationId)
             : undefined) ?? qualificationFor(matchedKey);
-        const inputBase64 = await this.readInlineInput(db, task, worker.ownerId, inlineInputMaxBytes, authorizeInput);
-        return [
-          {
-            task,
-            attempt,
-            qualificationId: attempt.qualificationId ?? qual?.id ?? null,
-            workerModelKey: matchedKey,
-            qualificationExpiresAt: qual ? new Date(qual.expiresAt) : null,
-            resumed: true,
-            ...(inputBase64 !== undefined && { inputBase64 }),
-          },
-        ];
+        return {
+          workerOwnerId: worker.ownerId,
+          claims: [
+            {
+              task,
+              attempt,
+              qualificationId: attempt.qualificationId ?? qual?.id ?? null,
+              workerModelKey: matchedKey,
+              qualificationExpiresAt: qual ? new Date(qual.expiresAt) : null,
+              resumed: true,
+            },
+          ],
+        };
       }
 
       const maxBatch = multiLease ? Math.min(requestedMax, slots ?? requestedMax, MAX_DESKTOP_LEASES - totalHeld) : 1;
-      if (maxBatch <= 0) return [];
+      if (maxBatch <= 0) return { claims: [] as DesktopMlClaim[], workerOwnerId: worker.ownerId };
 
       const claims: DesktopMlClaim[] = [];
       const claimedTaskIds: string[] = [];
@@ -528,13 +531,6 @@ export class DesktopMlRepository {
             generation: attempt.generation,
             attemptId: attempt.id,
           };
-          const inputBase64 = await this.readInlineInput(
-            db,
-            updatedTask,
-            worker.ownerId,
-            inlineInputMaxBytes,
-            authorizeInput,
-          );
           claims.push({
             task: updatedTask,
             attempt,
@@ -542,7 +538,6 @@ export class DesktopMlRepository {
             workerModelKey,
             qualificationExpiresAt: qual ? new Date(qual.expiresAt) : null,
             resumed: false,
-            ...(inputBase64 !== undefined && { inputBase64 }),
           });
         }
         if (!multiLease || !saturatedAnyWorkload) break;
@@ -551,35 +546,55 @@ export class DesktopMlRepository {
           return (heldByWorkload.get(workload) ?? 0) < (limits[workload] ?? 1);
         });
       }
-      return claims;
+      return { claims, workerOwnerId: worker.ownerId };
     });
+
+    if (inlineInputMaxBytes > 0 && claimed.claims.length > 0 && claimed.workerOwnerId) {
+      await this.attachInlineInputs(claimed.claims, claimed.workerOwnerId, inlineInputMaxBytes, authorizeInput);
+    }
+    return claimed.claims;
   }
 
-  private async readInlineInput(
-    db: Transaction<DesktopMlDatabase>,
-    task: TaskMetadata,
+  /**
+   * Reads inline task inputs in a separate post-commit read transaction so authorizeInput (which locks
+   * desktop_clip_index FOR SHARE) never runs while holding desktop_device/desktop_ml_task FOR UPDATE,
+   * and wraps each authorizeInput call in a SAVEPOINT so a SQL error never poisons the transaction (25P02).
+   */
+  private async attachInlineInputs(
+    claims: DesktopMlClaim[],
     workerOwnerId: string,
     inlineInputMaxBytes: number,
     authorizeInput?: (task: TaskMetadata, tx: Transaction<DB>) => Promise<void>,
-  ): Promise<string | undefined> {
-    if (inlineInputMaxBytes <= 0) return;
-    // Keep cross-account household inputs on the separate GET /input path so lock checks cannot race batch commit.
-    if (task.ownerId !== workerOwnerId) return;
-    const inlineRow = await db
-      .selectFrom('desktop_ml_task')
-      .select('input')
-      .where('id', '=', task.id)
-      .where(sql<boolean>`input IS NOT NULL AND octet_length(input) <= ${inlineInputMaxBytes}`)
-      .executeTakeFirst();
-    if (!inlineRow?.input) return;
-    if (authorizeInput) {
-      try {
-        await authorizeInput(task, db);
-      } catch {
-        return;
+  ): Promise<void> {
+    // Keep cross-account household inputs on the separate GET /input path.
+    const eligible = claims.filter((claim) => claim.task.ownerId === workerOwnerId);
+    if (eligible.length === 0) return;
+    await this.db.transaction().execute(async (db) => {
+      const hasSql = typeof (db as { executeQuery?: unknown })?.executeQuery === 'function';
+      for (const claim of eligible) {
+        if (authorizeInput) {
+          if (hasSql) await sql`SAVEPOINT inline_input_auth`.execute(db);
+          try {
+            await authorizeInput(claim.task, db as unknown as Transaction<DB>);
+            if (hasSql) await sql`RELEASE SAVEPOINT inline_input_auth`.execute(db);
+          } catch {
+            if (hasSql) await sql`ROLLBACK TO SAVEPOINT inline_input_auth`.execute(db);
+            continue;
+          }
+        }
+        const inlineRow = await db
+          .selectFrom('desktop_ml_task')
+          .select('input')
+          .where('id', '=', claim.task.id)
+          .where('state', '=', 'running')
+          .where('attemptId', '=', claim.attempt.id)
+          .where(sql<boolean>`input IS NOT NULL AND octet_length(input) <= ${inlineInputMaxBytes}`)
+          .executeTakeFirst();
+        if (inlineRow?.input) {
+          claim.inputBase64 = inlineRow.input.toString('base64');
+        }
       }
-    }
-    return inlineRow.input.toString('base64');
+    });
   }
 
   /** The model key of each task this desktop holds a live lease for. */

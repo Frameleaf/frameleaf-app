@@ -7,7 +7,7 @@ from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
 
 from frameleaf_ml.config import log
 from frameleaf_ml.models.clip.hugging_face import HubClipModel
@@ -40,14 +40,20 @@ class BaseCLIPVisualEncoder(HubClipModel):
         sizes: list[tuple[int, int]] = []
         for item in inputs:
             # Decode and transform one image at a time so large batches never retain full-res RGB buffers.
-            image = decode_pil(item)
+            try:
+                image = decode_pil(item)
+            except (UnidentifiedImageError, OSError, SyntaxError) as error:
+                raise ValueError("Batch contains an invalid image") from error
             try:
                 if image.width == 0 or image.height == 0:
                     raise ValueError("Image has zero width or height")
                 sizes.append((image.width, image.height))
                 transformed.append(self.transform(image))
+            except (UnidentifiedImageError, OSError, SyntaxError) as error:
+                raise ValueError("Batch contains an invalid image") from error
             finally:
-                image.close()
+                if image is not item:
+                    image.close()
                 del image
 
         if len(transformed) == 1:
@@ -57,15 +63,19 @@ class BaseCLIPVisualEncoder(HubClipModel):
 
         session_inputs = self.session.get_inputs()
         batch_dim = session_inputs[0].shape[0] if session_inputs and session_inputs[0].shape else 1
-        supports_batch = not isinstance(batch_dim, int) or batch_dim < 0 or batch_dim == len(transformed)
+        raw_providers = getattr(self.session, "providers", ())
+        providers = raw_providers if isinstance(raw_providers, (list, tuple, set)) else ()
+        provider_supports_batch = (
+            "MIGraphXExecutionProvider" not in providers and "OpenVINOExecutionProvider" not in providers
+        )
+        supports_batch = provider_supports_batch and (
+            not isinstance(batch_dim, int) or batch_dim < 0 or batch_dim == len(transformed)
+        )
         if supports_batch:
-            batched_feed = {
-                key: np.concatenate([item[key] for item in transformed], axis=0) for key in transformed[0]
-            }
+            batched_feed = {key: np.concatenate([item[key] for item in transformed], axis=0) for key in transformed[0]}
             outputs: NDArray[np.float32] = self.session.run(None, batched_feed)[0]
             return [
-                (serialize_np_array(row), width, height)
-                for row, (width, height) in zip(outputs, sizes, strict=True)
+                (serialize_np_array(row), width, height) for row, (width, height) in zip(outputs, sizes, strict=True)
             ]
 
         return [

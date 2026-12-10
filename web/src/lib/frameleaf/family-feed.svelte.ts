@@ -12,14 +12,18 @@ export const isKnownFeedKind = (kind: string): boolean => KNOWN_FEED_KINDS.has(k
 
 /** Where clicking the target album/space of a feed item leads, if any. */
 export const feedTargetHref = (item: Pick<FeedItemDto, 'album' | 'space'>): string | null => {
-  const container = item.space ?? item.album;
-  return container ? Route.viewAlbum({ id: container.id }) : null;
+  if (item.space) {
+    return Route.viewSharedSpace({ id: item.space.id });
+  }
+  return item.album ? Route.viewAlbum({ id: item.album.id }) : null;
 };
 
 /** Where clicking one photo thumbnail in a feed item leads. */
 export const feedAssetHref = (item: Pick<FeedItemDto, 'album' | 'space'>, assetId: string): string => {
-  const container = item.space ?? item.album;
-  return container ? Route.viewAlbumAsset({ albumId: container.id, assetId }) : Route.viewAsset({ id: assetId });
+  if (item.space) {
+    return Route.viewSharedSpaceAsset({ spaceId: item.space.id, assetId });
+  }
+  return item.album ? Route.viewAlbumAsset({ albumId: item.album.id, assetId }) : Route.viewAsset({ id: assetId });
 };
 
 /** Formats the server's unseen badge count (capped at 100 on the server -> "99+"). */

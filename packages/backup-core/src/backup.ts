@@ -201,11 +201,24 @@ export async function backup(
       }
       const earlier = before.get(now.name);
       if (now.unreadable !== undefined) {
-        // One entry that can't be looked at today keeps what it held in the last backup.
+        // One entry that can't be looked at today keeps what it held in the last backup,
+        // only when every blob it references is still held in the repository.
         problems.push({ path: child, message: now.unreadable });
         if (earlier) {
-          entries.push(earlier);
-          if (await held(earlier)) {
+          if (earlier.type === 'symlink') {
+            entries.push(earlier);
+          } else if (earlier.type === 'file') {
+            if (await held(earlier)) {
+              entries.push(earlier);
+              stats.files++;
+              stats.bytes += earlier.size;
+              options.onKept?.(child, earlier.size);
+            }
+          } else if (earlier.type === 'dir' && repository.has('tree', earlier.tree)) {
+            entries.push(earlier);
+            stats.folders++;
+            stats.files += earlier.files ?? 0;
+            stats.bytes += earlier.size;
             options.onKept?.(child, earlier.size);
           }
         }

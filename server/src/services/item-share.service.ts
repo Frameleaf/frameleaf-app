@@ -100,6 +100,7 @@ export class ItemShareService extends BaseService {
     for (const row of added) {
       counts.set(row.sharedWithId, (counts.get(row.sharedWithId) ?? 0) + 1);
     }
+    const senderName = auth.user.name || (await this.userRepository.get(auth.user.id, {}))?.name || 'Someone';
     for (const [userId, count] of counts) {
       await this.recordAccountEvent({
         userId: auth.user.id,
@@ -112,7 +113,7 @@ export class ItemShareService extends BaseService {
         await this.eventRepository.emit('ItemShare', {
           ownerId: auth.user.id,
           userId,
-          senderName: auth.user.name,
+          senderName,
           count,
           link: link ?? null,
           ...(fromAutomation && { fromAutomation }),

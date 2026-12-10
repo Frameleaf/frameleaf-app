@@ -318,7 +318,7 @@ export class LegacyContactRepository {
     return (
       this.db
         .insertInto('legacy_claim')
-        .values({ ...values, notifiedAt: new Date() })
+        .values({ ...values, notifiedAt: null })
         // the partial unique index is matched by its literal predicate; a bound parameter would not match it
         .onConflict((oc) =>
           oc

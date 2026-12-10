@@ -155,11 +155,12 @@ class FaceBoundPredictor(BoundPredictor):
         return entry
 
     @staticmethod
-    def _run_faces(entry: _FaceBoundEntry, spec: ModelBindingSpec, image: bytes, score: float) -> dict[str, Any]:
+    def _run_faces(
+        entry: _FaceBoundEntry, spec: ModelBindingSpec, payload: PillowImage.Image, score: float
+    ) -> dict[str, Any]:
         with private_runtime_cache(Path(entry.directory.name)):
             entry.detector.load(allow_download=False)
             entry.recognizer.load(allow_download=False)
-            payload = decode_pil(image)
             faces = entry.recognizer.predict(payload, entry.detector.predict(payload, minScore=score))
         value = _normalize_face_result(
             {"facial-recognition": faces, "imageWidth": payload.width, "imageHeight": payload.height}
@@ -225,29 +226,39 @@ class FaceBoundPredictor(BoundPredictor):
         with PillowImage.open(BytesIO(image)) as header:
             if not header.width or not header.height or header.width * header.height > 16 * 1024 * 1024:
                 raise ValueError("face_binding_input_invalid")
-        cache = Path(settings.cache_folder)
-        if cache.is_symlink():
-            raise ValueError("face_binding_cache_invalid")
-        key = (spec.model_key, str(cache.resolve()))
-        entry = self._acquire_faces(spec, cache)
-        generation = entry.generation
-        value: dict[str, Any] | None = None
-        failure: _BoundEntryFailure | None = None
-        unidentified = False
+        # Decode before acquiring the cached face sessions so truncated/corrupt images fail validation
+        # without invalidating healthy warm ONNX sessions or holding the read lock during decode.
         try:
+            decoded_image = decode_pil(image)
+        except (UnidentifiedImageError, OSError, SyntaxError, ValueError) as error:
+            _scrub_exception(error)
+            raise UnidentifiedImageError("face_binding_input_invalid") from None
+        try:
+            cache = Path(settings.cache_folder)
+            if cache.is_symlink():
+                raise ValueError("face_binding_cache_invalid")
+            key = (spec.model_key, str(cache.resolve()))
+            entry = self._acquire_faces(spec, cache)
+            generation = entry.generation
+            value: dict[str, Any] | None = None
+            failure: _BoundEntryFailure | None = None
+            unidentified = False
             try:
-                value = self._run_faces(entry, spec, image, score)
-            except UnidentifiedImageError as error:
-                _scrub_exception(error)
-                unidentified = True
-            except Exception as error:
-                _scrub_exception(error)
-                failure = _BoundEntryFailure(key, generation)
+                try:
+                    value = self._run_faces(entry, spec, decoded_image, score)
+                except UnidentifiedImageError as error:
+                    _scrub_exception(error)
+                    unidentified = True
+                except Exception as error:
+                    _scrub_exception(error)
+                    failure = _BoundEntryFailure(key, generation)
+            finally:
+                # Drop all request-owned references to cached sessions before releasing the read lock,
+                # so a waiting writer cannot clean up their runtime directory while this thread retains them.
+                del entry
+                self._rwlock.release_read()
         finally:
-            # Drop all request-owned references to cached sessions before releasing the read lock,
-            # so a waiting writer cannot clean up their runtime directory while this thread retains them.
-            del entry
-            self._rwlock.release_read()
+            decoded_image.close()
         if unidentified:
             raise UnidentifiedImageError("face_binding_input_invalid")
         if failure is not None:

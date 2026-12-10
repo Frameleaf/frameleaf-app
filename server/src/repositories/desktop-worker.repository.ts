@@ -364,36 +364,61 @@ export class DesktopWorkerRepository {
     const parsed = models.parse(modelKeys);
     const keys = [...new Set(parsed)].sort();
     if (keys.length > 64) return;
-    let updatedSequence: number | undefined;
-    const result = await this.db
-      .transaction()
-      .setIsolationLevel('read committed')
-      .execute(async (db) => {
-        const worker = await lockDesktopWorker(db, grant, { exclusiveDevice: true, exclusiveSession: true });
-        if (!worker) return;
-        if (sequence !== undefined) {
-          const previous = this.lastReadySequence.get(grant.sessionId) ?? 0;
-          if (sequence < previous) return worker.modelKeys;
-          updatedSequence = sequence;
-        }
-        const finalKeys = beforeCommit ? await beforeCommit(db as unknown as Transaction<DB>, keys) : keys;
-        const normalized = [...new Set(models.parse(finalKeys))].sort();
-        if (normalized.length > 64) return;
-        await db
-          .updateTable('desktop_worker_session')
-          .set({ modelKeys: sql<string[]>`${normalized}::jsonb`, lastSeenAt: sql<Date>`clock_timestamp()` })
-          .where('id', '=', grant.sessionId)
-          .execute();
-        return normalized;
-      });
-    if (result !== undefined && updatedSequence !== undefined) {
-      if (this.lastReadySequence.size >= 1024 && !this.lastReadySequence.has(grant.sessionId)) {
-        const oldest = this.lastReadySequence.keys().next().value;
-        if (oldest !== undefined) this.lastReadySequence.delete(oldest);
+    class RollbackWithResult extends Error {
+      constructor(readonly value: string[] | undefined) {
+        super('rollback');
       }
-      this.lastReadySequence.set(grant.sessionId, updatedSequence);
     }
-    return result;
+    let previousSequence: number | undefined;
+    let recordedSequence: number | undefined;
+    try {
+      return await this.db
+        .transaction()
+        .setIsolationLevel('read committed')
+        .execute(async (db) => {
+          // Run beforeCommit (e.g. CLIP index admission taking pg_advisory_xact_lock(912741, 1) and
+          // desktop_clip_index FOR UPDATE) BEFORE lockDesktopWorker (desktop_device FOR UPDATE) to match
+          // the canonical lock order across activation, publication, and input reading and avoid 40P01 deadlocks.
+          const finalKeys = beforeCommit ? await beforeCommit(db as unknown as Transaction<DB>, keys) : keys;
+          const normalized = [...new Set(models.parse(finalKeys))].sort();
+          if (normalized.length > 64) throw new RollbackWithResult(undefined);
+          const worker = await lockDesktopWorker(db, grant, { exclusiveDevice: true, exclusiveSession: true });
+          if (!worker) throw new RollbackWithResult(undefined);
+          if (sequence !== undefined) {
+            const previous = this.lastReadySequence.get(grant.sessionId) ?? 0;
+            if (sequence < previous) throw new RollbackWithResult(worker.modelKeys);
+            previousSequence = this.lastReadySequence.get(grant.sessionId);
+          }
+          await db
+            .updateTable('desktop_worker_session')
+            .set({ modelKeys: sql<string[]>`${normalized}::jsonb`, lastSeenAt: sql<Date>`clock_timestamp()` })
+            .where('id', '=', grant.sessionId)
+            .execute();
+          // Record the sequence while still holding desktop_worker_session FOR NO KEY UPDATE so a concurrent
+          // request waiting on the row lock cannot unblock after COMMIT and observe a stale sequence.
+          if (sequence !== undefined) {
+            if (this.lastReadySequence.size >= 1024 && !this.lastReadySequence.has(grant.sessionId)) {
+              const oldest = this.lastReadySequence.keys().next().value;
+              if (oldest !== undefined) this.lastReadySequence.delete(oldest);
+            }
+            this.lastReadySequence.set(grant.sessionId, sequence);
+            recordedSequence = sequence;
+          }
+          return normalized;
+        });
+    } catch (error) {
+      if (recordedSequence !== undefined && this.lastReadySequence.get(grant.sessionId) === recordedSequence) {
+        if (previousSequence === undefined) {
+          this.lastReadySequence.delete(grant.sessionId);
+        } else {
+          this.lastReadySequence.set(grant.sessionId, previousSequence);
+        }
+      }
+      if (error instanceof RollbackWithResult) {
+        return error.value;
+      }
+      throw error;
+    }
   }
 
   async consume(

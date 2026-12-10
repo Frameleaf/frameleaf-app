@@ -27,6 +27,7 @@ type DockerManContainer = {
     Devices?: { PathOnHost: string; PathInContainer: string; CgroupPermissions: string }[];
     DeviceRequests?: { Driver: string; Count: number; DeviceIDs: string[] | null; Capabilities: string[][]; Options?: Record<string, string> }[];
     DeviceCgroupRules?: string[]; GroupAdd?: string[];
+    Mounts?: { Type: string; Target?: string; TmpfsOptions?: { SizeBytes?: number; Mode?: number } }[];
     PortBindings: Record<string, { HostIp: string; HostPort: string }[] | null>;
   };
   Mounts: { Type: string; Source?: string; Name?: string; Destination: string; RW: boolean; Propagation?: string }[];
@@ -60,6 +61,14 @@ export function dockermanTemplate(container: DockerManContainer): string {
     if (!key.startsWith('net.unraid.docker.')) option('label', `${key}=${value}`);
   }
   for (const mount of container.Mounts) {
+    if (mount.Type === 'tmpfs') {
+      if (!mount.Destination || /[,\n]/.test(mount.Destination)) throw new Refusal('dockerman_unsupported_mount');
+      const spec = host.Mounts?.find((m) => m.Type === 'tmpfs' && m.Target === mount.Destination)?.TmpfsOptions;
+      option('mount', `type=tmpfs,target=${mount.Destination}` +
+        (spec?.SizeBytes !== undefined ? `,tmpfs-size=${spec.SizeBytes}` : '') +
+        (spec?.Mode !== undefined ? `,tmpfs-mode=${spec.Mode.toString(8)}` : ''));
+      continue;
+    }
     if (!['bind', 'volume'].includes(mount.Type)) throw new Refusal('dockerman_unsupported_mount');
     const source = mount.Type === 'volume' ? mount.Name : mount.Source;
     if (!source || /[,\n]/.test(source + mount.Destination)) throw new Refusal('dockerman_unsupported_mount');

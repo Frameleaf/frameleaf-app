@@ -95,7 +95,17 @@ export class UserGroupService extends BaseService {
   }
 
   async unshareAlbum(auth: AuthDto, id: string, albumId: string): Promise<void> {
-    await this.requireGroupShare(auth, id, albumId);
+    await this.requireAccess({ auth, permission: Permission.AlbumShare, ids: [albumId] });
+    // An album owner who was removed from the group (or received ownership later) must still be able to
+    // revoke a grant currently on their own album; non-members only get 404 when no grant exists.
+    if (!auth.user.isAdmin && !(await this.albumUserRepository.isUserGroupMember(id, auth.user.id))) {
+      const existing = await this.albumUserRepository.getGroupGrants({ albumIds: [albumId], groupIds: [id] });
+      if (existing.length === 0) {
+        throw new NotFoundException('Group not found');
+      }
+    } else {
+      await this.findOrFail(id);
+    }
     await this.reconcile(auth, [albumId], id);
   }
 
@@ -202,7 +212,18 @@ export class UserGroupService extends BaseService {
     const members = await this.albumUserRepository.getUserGroupMembers(ids);
     const grants = withAlbums ? await this.albumUserRepository.getGroupGrants({ groupIds: ids }) : [];
     const albums = new Map<string, { albumName: string; kind: string }>();
-    for (const albumId of new Set(grants.map(({ albumId }) => albumId))) {
+    const missingAlbumIds: string[] = [];
+    for (const grant of grants) {
+      if (albums.has(grant.albumId)) {
+        continue;
+      }
+      if (grant.albumName !== undefined && grant.albumKind !== undefined) {
+        albums.set(grant.albumId, { albumName: grant.albumName, kind: grant.albumKind });
+      } else {
+        missingAlbumIds.push(grant.albumId);
+      }
+    }
+    for (const albumId of new Set(missingAlbumIds)) {
       const album = await this.albumRepository.getById(albumId, { withAssets: false });
       if (album) {
         albums.set(albumId, { albumName: album.albumName, kind: album.kind });

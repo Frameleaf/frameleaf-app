@@ -618,7 +618,7 @@ export async function renderCompose(
         passwordMount,
       ],
       healthcheck: {
-        test: ['CMD-SHELL', 'pg_isready -U frameleaf -d frameleaf'],
+        test: ['CMD-SHELL', 'pg_isready --host=127.0.0.1 -U frameleaf -d frameleaf'],
         interval: '5s',
         timeout: '5s',
         retries: 60,

@@ -47,6 +47,7 @@
     mdiImageMultipleOutline,
     mdiPencilOutline,
   } from '@mdi/js';
+  import { untrack } from 'svelte';
   import { locale, t } from 'svelte-i18n';
 
   let { id, users = [] }: { id: string; users?: UserAdminResponseDto[] } = $props();
@@ -55,26 +56,27 @@
   /** Every other group's name, so Rename can refuse one that is taken. */
   let otherNames = $state<string[]>([]);
   let failed = $state(false);
+  let loadGeneration = 0;
 
-  const load = async () => {
+  const load = async (wanted = id) => {
+    const generation = ++loadGeneration;
     failed = false;
-    const wanted = id;
     if (group?.id !== wanted) {
       group = undefined;
     }
     try {
       const result = await getUserGroupAdmin({ id: wanted });
-      if (wanted === id) {
+      if (generation === loadGeneration && wanted === id) {
         group = result;
       }
     } catch {
-      if (wanted === id) {
+      if (generation === loadGeneration && wanted === id) {
         failed = true;
       }
     }
     try {
       const all = await getAllUserGroupsAdmin();
-      if (wanted === id) {
+      if (generation === loadGeneration && wanted === id) {
         otherNames = all.filter((other) => other.id !== wanted).map(({ name }) => name);
       }
     } catch {
@@ -82,8 +84,12 @@
     }
   };
   $effect(() => {
-    void id;
-    void load();
+    const wanted = id;
+    // Untrack `load()` so reading `group?.id` before the first await does not subscribe this effect to `group`.
+    untrack(() => void load(wanted));
+    return () => {
+      loadGeneration++;
+    };
   });
 
   const byId = $derived(new Map(users.map((user) => [user.id, user])));

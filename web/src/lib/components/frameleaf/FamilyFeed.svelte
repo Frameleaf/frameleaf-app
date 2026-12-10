@@ -46,12 +46,16 @@
     }
   };
 
+  let feedGeneration = 0;
+
   const load = async () => {
+    const generation = ++feedGeneration;
     loading = true;
+    loadingMore = false;
     loadFailed = false;
     try {
       const page = await getFeed({ take: PAGE_SIZE });
-      if (!mounted) {
+      if (!mounted || generation !== feedGeneration) {
         return;
       }
       items = page?.items ?? [];
@@ -59,24 +63,26 @@
       const newest = items[0]?.createdAt;
       void markSeen(newest);
     } catch {
-      if (mounted) {
+      if (mounted && generation === feedGeneration) {
         loadFailed = true;
       }
     } finally {
-      if (mounted) {
+      if (mounted && generation === feedGeneration) {
         loading = false;
       }
     }
   };
 
   const loadMore = async () => {
-    if (!nextCursor || loadingMore) {
+    if (!nextCursor || loadingMore || loading) {
       return;
     }
+    const generation = feedGeneration;
+    const cursor = nextCursor;
     loadingMore = true;
     try {
-      const page = await getFeed({ before: nextCursor, take: PAGE_SIZE });
-      if (!mounted) {
+      const page = await getFeed({ before: cursor, take: PAGE_SIZE });
+      if (!mounted || generation !== feedGeneration) {
         return;
       }
       const seen = new Set(items.map((item) => item.id));
@@ -85,7 +91,7 @@
     } catch {
       // leave existing items intact
     } finally {
-      if (mounted) {
+      if (mounted && generation === feedGeneration) {
         loadingMore = false;
       }
     }

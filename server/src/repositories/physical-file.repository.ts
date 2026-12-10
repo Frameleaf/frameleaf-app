@@ -689,6 +689,25 @@ export class PhysicalFileRepository {
     return rows.map(({ id }) => id);
   }
   /**
+   * Shared stored originals whose primary asset was already deleted (canonicalAssetId IS NULL) but that
+   * still have at least one referencing asset — catches partial-batch user-delete retries.
+   */
+  async getOriginalIdsWithoutPrimary(): Promise<string[]> {
+    const rows = await this.db
+      .selectFrom('physical_file')
+      .select('physical_file.id')
+      .where('physical_file.type', '=', PhysicalFileType.Original)
+      .where('physical_file.canonicalAssetId', 'is', null)
+      .where((eb) =>
+        eb.exists(
+          eb.selectFrom('asset').select('asset.id').whereRef('asset.physicalOriginalFileId', '=', 'physical_file.id'),
+        ),
+      )
+      .orderBy('physical_file.id')
+      .execute();
+    return rows.map(({ id }) => id);
+  }
+  /**
    * Universal storage primary handover: once a shared original's primary asset is gone (its
    * `canonicalAssetId` was set null by the asset's removal), the oldest remaining asset that references
    * the file becomes primary, live assets before trashed ones. The generated files the new primary

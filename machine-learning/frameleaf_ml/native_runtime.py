@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import hmac
 import os
 import sys
@@ -125,6 +126,9 @@ def create_native_app(binding: "NativeBinding | NativeBindingSet | None") -> Fas
 
     app.add_exception_handler(InferenceBusy, main.inference_busy)
     app.get("/ping")(main.ping)
+    # Serialize Qwen GGUF subprocesses so higher uvicorn concurrency for ONNX never spawns parallel
+    # multi-GB llama-server processes on desktop machines.
+    qwen_lock = asyncio.Lock()
 
     @app.post("/predict", dependencies=[Depends(main.update_state)])
     async def predict(
@@ -153,7 +157,8 @@ def create_native_app(binding: "NativeBinding | NativeBindingSet | None") -> Fas
                 from .native_qwen import predict_qwen
 
                 assert image is not None
-                output, _ = await predict_qwen(qwen.cache, qwen.spec.models[0].name, image, qwen.qwen_binary)
+                async with qwen_lock:
+                    output, _ = await predict_qwen(qwen.cache, qwen.spec.models[0].name, image, qwen.qwen_binary)
                 response = JSONResponse(output)
             else:
                 response = await main.predict(entries=selected, image=image, text=text, mask=None)

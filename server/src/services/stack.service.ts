@@ -71,6 +71,7 @@ export class StackService extends BaseService {
         takenAfter: new Date(taken - window),
         takenBefore: new Date(taken + window),
         withStacked: true,
+        ...this.nsfwOptions(auth),
       },
     );
     const others = items.filter(
