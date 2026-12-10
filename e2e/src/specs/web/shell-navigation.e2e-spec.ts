@@ -87,6 +87,7 @@ test.describe('Frameleaf shell navigation (FL-30)', () => {
       'All albums',
       'All shared',
       'Shared links',
+      'Family feed',
       'Library care',
       'Automations',
       'Trash',
@@ -301,7 +302,7 @@ test.describe('Frameleaf shell navigation (FL-30)', () => {
       page.getByRole('img', { name: 'Frameleaf', exact: true }).or(page.getByText('Frameleaf', { exact: true })),
     ).toBeVisible();
 
-    await page.getByLabel('Email', { exact: true }).fill(loginDto.admin.email);
+    await page.getByLabel('Email or username', { exact: true }).fill(loginDto.admin.email);
     await page.getByLabel('Password', { exact: true }).fill(loginDto.admin.password);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await page.waitForURL(at('/favorites'));
