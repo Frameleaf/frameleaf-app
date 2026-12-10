@@ -96,6 +96,7 @@
   } from '$lib/frameleaf/fullscreen';
   import type { ViewerPosition } from '$lib/frameleaf/viewer-position';
   import ActivityStatus from './ActivityStatus.svelte';
+  import AssetReactionsBar from '$lib/components/frameleaf/AssetReactionsBar.svelte';
   import DetailPanel from './DetailPanel.svelte';
   import ImagePanoramaViewer from './ImagePanoramaViewer.svelte';
   import OcrButton from './OcrButton.svelte';
@@ -2121,6 +2122,12 @@
           numberOfLikes={activityManager.likeCount}
           onFavorite={handleFavorite}
         />
+      </div>
+    {/if}
+
+    {#if authManager.authenticated && !authManager.isSharedLink && $slideshowState === SlideshowState.None && !assetViewerManager.isShowEditor}
+      <div class="fl-viewer-float absolute inset-s-6 bottom-6 z-10" data-viewer-chrome>
+        <AssetReactionsBar assetId={asset.id} albumId={album?.id} compact />
       </div>
     {/if}
 

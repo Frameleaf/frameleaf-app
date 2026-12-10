@@ -246,6 +246,9 @@
         return { tone: 'warn', text: $t('frameleaf_users_status_deleted') };
       }
       case 'active': {
+        if (user.accessEndsAt && new Date(user.accessEndsAt).getTime() <= Date.now()) {
+          return { tone: 'warn', text: $t('frameleaf_users_status_access_ended') };
+        }
         if (user.uploadsPaused) {
           return { tone: 'off', text: $t('frameleaf_users_status_paused') };
         }
@@ -384,10 +387,19 @@
   {@const status = statusOf(user)}
   {@const quota = accountQuotaUsage(user)}
   {@const used = user.quotaUsageInBytes ?? 0}
+  {@const identity = user.email || user.username || ''}
+  {@const roleText =
+    user.accountKind === 'child'
+      ? $t('frameleaf_userpage_kind_child')
+      : user.accountKind === 'guest'
+        ? $t('frameleaf_userpage_kind_guest')
+        : user.isAdmin
+          ? $t('frameleaf_users_role_admin')
+          : $t('frameleaf_userpage_role_member')}
   <Item
     name={user.id === selfId ? $t('frameleaf_users_you', { values: { name: user.name } }) : user.name}
     tag={isSupporter(user) ? supporter : undefined}
-    detail="{user.email} · {user.isAdmin ? $t('frameleaf_users_role_admin') : $t('frameleaf_userpage_role_member')}"
+    detail="{identity} · {roleText}"
     tone={status.tone}
     status={status.text}
     note={joined(user)}
@@ -428,7 +440,7 @@
 {#if selected}
   {#key selected}
     <div class="person" bind:this={pageElement}>
-      <UserDetail id={selected} />
+      <UserDetail id={selected} {users} />
     </div>
   {/key}
 {:else if selectedGroup}
@@ -458,7 +470,7 @@
       description={$t('frameleaf_userpage_add_description')}
       back={{ href: Route.users(), label: $t('frameleaf_settings_area_users') }}
     />
-    <AddPerson onDone={onCreateClose} />
+    <AddPerson {users} onDone={onCreateClose} />
   </div>
 {:else}
   <PageHeading

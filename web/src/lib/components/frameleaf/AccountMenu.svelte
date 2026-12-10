@@ -229,7 +229,7 @@
               </span>
             {/if}
           </strong>
-          <span>{authManager.user.email}</span>
+          <span>{authManager.user.email || authManager.user.username || ''}</span>
         </div>
       </div>
       <hr />

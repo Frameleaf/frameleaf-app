@@ -9,6 +9,7 @@
   import AutomationActivity from './AutomationActivity.svelte';
   import AutomationConditions from './AutomationConditions.svelte';
   import AutomationPreview from './AutomationPreview.svelte';
+  import AutomationTreeEditor from './AutomationTreeEditor.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
@@ -16,17 +17,23 @@
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
   import Toggle from '$lib/components/frameleaf/Toggle.svelte';
   import WorkflowAutomation from '$lib/components/frameleaf/WorkflowAutomation.svelte';
+  import { buildActionIndexMap, reconcileSavedDraftIds } from '$lib/frameleaf/automation-tree';
   import { automationTriggerLabel, libraryRunConfirmation } from '$lib/frameleaf/automations';
   import '$lib/frameleaf/automations.css';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import {
     cloneJson,
+    countTreeNodes,
+    draftActions,
     draftFromWorkflow,
+    draftHasBlocks,
+    draftNodes,
     draftToCreateDto,
     draftToUpdateDto,
     exportDraft,
     exportFileName,
     findMethod,
+    withDraftTree,
     workflowProblems,
     type WorkflowDraft,
     type WorkflowProblem,
@@ -79,6 +86,9 @@
   // svelte-ignore state_referenced_locally
   let stored = $state(workflow);
   let tab = $state<'build' | 'activity'>('build');
+  /** FL-1975: Simple card view vs Advanced branching editor; definitions with blocks open in Advanced. */
+  // svelte-ignore state_referenced_locally
+  let mode = $state<'simple' | 'advanced'>(workflow?.needsAdvanced || draftHasBlocks(initial) ? 'advanced' : 'simple');
   let error = $state('');
   let saving = $state(false);
   /** "Saved", after a save, until the next change. */
@@ -122,19 +132,32 @@
   const triggers = $derived(pluginManager.triggers);
   const eventTriggers = $derived(pluginManager.eventTriggers);
   const problems = $derived(workflowProblems(draft, methods, triggers, eventTriggers));
+  const nodes = $derived(draftNodes(draft));
+  const actions = $derived(draftActions(draft));
+  const hasBlocks = $derived(draftHasBlocks(draft));
+  const actionIndices = $derived(buildActionIndexMap(nodes));
+  const totalNodes = $derived(countTreeNodes(nodes));
   /**
-   * A step whose method is not installed is kept and saved as it is (the server marks the automation as
-   * needing attention), so it warns where the step is listed and does not stop a save.
+   * A step whose method is not installed (or an unknown block kind) is kept and saved as it is (the
+   * server marks the automation as needing attention), so it warns where listed and does not stop a save.
    */
   const unavailable = (problem: WorkflowProblem) =>
-    problem.step !== undefined && !findMethod(methods, draft.steps[problem.step]?.method ?? '');
+    !!problem.unavailable || (problem.step !== undefined && !findMethod(methods, actions[problem.step]?.method ?? ''));
   const blocking = $derived(problems.filter((problem) => !unavailable(problem)));
-  const generalProblems = $derived(problems.filter((problem) => problem.step === undefined));
+  const generalProblems = $derived(
+    problems.filter((problem) => problem.step === undefined && problem.blockId === undefined),
+  );
   const dirty = $derived(JSON.stringify(draft) !== saved);
   $effect(() => onDirtyChange?.(dirty));
   const isEvent = $derived(eventTriggers.some((item) => item.trigger === draft.trigger));
   const triggerChoices = $derived([...triggers, ...eventTriggers].map((item) => item.trigger as string));
   const scheduled = $derived(draft.trigger === 'Schedule' || !!draft.schedule);
+  // an automation with blocks cannot be edited in Simple
+  $effect(() => {
+    if (hasBlocks && mode !== 'advanced') {
+      mode = 'advanced';
+    }
+  });
 
   const update = (next: WorkflowDraft) => {
     draft = next;
@@ -160,7 +183,9 @@
    * event starts has no photos to run on, and one with a problem that stops a save is not offered. A step
    * that is not installed does not stop a save, but the server refuses to run it, so it is not offered either.
    */
-  const missingMethod = $derived(draft.steps.some((step) => !findMethod(methods, step.method)));
+  const missingMethod = $derived(
+    actions.some((step) => !findMethod(methods, step.method)) || problems.some((problem) => !!problem.unavailable),
+  );
   const libraryRunHidden = $derived(isEvent || blocking.length > 0 || missingMethod);
   const runsOnLibrary = $derived(backfill && !libraryRunHidden);
   // the checkbox is hidden then; it must not come back ticked
@@ -200,7 +225,10 @@
       // what is saved is the draft as it is now; an edit made while saving stays unsaved
       const sent = JSON.stringify(draft);
       const response = stored
-        ? await updateWorkflow({ id: stored.id, workflowUpdateDto: draftToUpdateDto(draft) })
+        ? await updateWorkflow({
+            id: stored.id,
+            workflowUpdateDto: draftToUpdateDto(draft, { sendTree: stored.needsAdvanced }),
+          })
         : await createWorkflow({ workflowCreateDto: draftToCreateDto(draft) });
       // the stored copy has the server's step ids; the next save must send them, or every step would be
       // stored again as a new one and lose what the server keeps by id (its stored credentials)
@@ -209,13 +237,7 @@
         draft = fresh;
       } else {
         // edited while saving: the edits stay unsaved, and the steps that were saved get their ids
-        draft = {
-          ...draft,
-          steps: draft.steps.map((step, index) => {
-            const match = fresh.steps[index];
-            return !step.id && match?.id && match.method === step.method ? { ...step, id: match.id } : step;
-          }),
-        };
+        draft = reconcileSavedDraftIds(draft, fresh);
       }
       saved = JSON.stringify(fresh);
       stored = response;
@@ -321,12 +343,27 @@
     </Button>
   </header>
 
-  {#if stored}
-    <div class="tabs" role="group" aria-label={$t('automation_tabs')}>
-      <Button pressed={tab === 'build'} onclick={() => (tab = 'build')}>{$t('automation_tab_build')}</Button>
-      <Button pressed={tab === 'activity'} onclick={() => (tab = 'activity')}>{$t('automation_tab_activity')}</Button>
-    </div>
-  {/if}
+  <div class="toolbar">
+    {#if stored}
+      <div class="tabs" role="group" aria-label={$t('automation_tabs')}>
+        <Button pressed={tab === 'build'} onclick={() => (tab = 'build')}>{$t('automation_tab_build')}</Button>
+        <Button pressed={tab === 'activity'} onclick={() => (tab = 'activity')}>{$t('automation_tab_activity')}</Button>
+      </div>
+    {/if}
+    {#if tab === 'build'}
+      <div class="mode-switch" role="group" aria-label={$t('automation_editor_mode')}>
+        <Button pressed={mode === 'simple'} disabled={hasBlocks} onclick={() => (mode = 'simple')}>
+          {$t('automation_mode_simple')}
+        </Button>
+        <Button pressed={mode === 'advanced'} onclick={() => (mode = 'advanced')}>
+          {$t('automation_mode_advanced')}
+        </Button>
+      </div>
+      {#if hasBlocks}
+        <span class="au-muted">{$t('automation_mode_simple_locked')}</span>
+      {/if}
+    {/if}
+  </div>
 
   {#if error}<p role="alert" class="au-problem">{error}</p>{/if}
   {#if justSaved}<p role="status" class="au-muted">{$t('automation_saved')}</p>{/if}
@@ -394,7 +431,23 @@
         <li>
           <section class="au-card" aria-labelledby="{uid}-do">
             <h2 id="{uid}-do"><Icon icon={mdiCheckCircleOutline} size="18" aria-hidden />{$t('automation_do_this')}</h2>
-            <AutomationActions {draft} {methods} {problems} onChange={update} />
+            {#if mode === 'advanced'}
+              <AutomationTreeEditor
+                {nodes}
+                {methods}
+                {problems}
+                {actionIndices}
+                {totalNodes}
+                allowBlocks={!isEvent}
+                timezone={capabilities?.timezone ?? null}
+                loadFailed={capabilitiesFailed}
+                retrying={capabilitiesLoading}
+                onRetry={loadCapabilities}
+                onChange={(nextNodes) => update(withDraftTree(draft, nextNodes))}
+              />
+            {:else}
+              <AutomationActions {draft} {methods} {problems} onChange={update} />
+            {/if}
           </section>
         </li>
       </ol>
@@ -464,7 +517,14 @@
   .description:focus-visible {
     border-color: var(--fl-border);
   }
-  .tabs {
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--fl-space-3);
+  }
+  .tabs,
+  .mode-switch {
     display: flex;
     gap: var(--fl-space-2);
   }

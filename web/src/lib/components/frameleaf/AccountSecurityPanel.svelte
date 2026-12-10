@@ -266,7 +266,7 @@
       ? $t('frameleaf_users_password_change_required')
       : $t('frameleaf_users_password_no_change_required')}
   >
-    {#if featureFlagsManager.value.email}
+    {#if featureFlagsManager.value.email && user.email}
       <Button disabled={!canResetPassword || sendingLink} onclick={sendLink}>
         {$t('frameleaf_users_password_link')}
       </Button>

@@ -145,7 +145,7 @@ describe('login mandatory-change routing', () => {
       });
       render(Page, { data: data(false) as never });
       expect(await screen.findByRole('button', { name: 'Sign in with a passkey' })).toBeInTheDocument();
-      expect(screen.getByLabelText('Email')).toHaveAttribute('autocomplete', 'username webauthn');
+      expect(screen.getByLabelText('Email or username')).toHaveAttribute('autocomplete', 'username webauthn');
     });
 
     it('is not offered in a browser without passkeys', async () => {
@@ -200,7 +200,7 @@ describe('login mandatory-change routing', () => {
   ])('carries the page asked for (%s) through first-time setup (FL-146, FL-30)', async (continueUrl, expected) => {
     vi.mocked(login).mockResolvedValue({ isAdmin: false, isOnboarded: false, shouldChangePassword: false } as never);
     render(Page, { data: { ...data(false), continueUrl: new URL(continueUrl, location.origin) } } as never);
-    await fireEvent.input(screen.getByLabelText('Email'), { target: { value: 'user@example.test' } });
+    await fireEvent.input(screen.getByLabelText('Email or username'), { target: { value: 'user@example.test' } });
     await fireEvent.input(screen.getByLabelText('Password'), { target: { value: 'password' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     await waitFor(() => expect(goto).toHaveBeenCalledWith(expected));
@@ -209,7 +209,7 @@ describe('login mandatory-change routing', () => {
   it('routes a password login to the forced password screen before continuing', async () => {
     vi.mocked(login).mockResolvedValue(forced as never);
     render(Page, { data: data(false) } as never);
-    await fireEvent.input(screen.getByLabelText('Email'), { target: { value: 'user@example.test' } });
+    await fireEvent.input(screen.getByLabelText('Email or username'), { target: { value: 'user@example.test' } });
     await fireEvent.input(screen.getByLabelText('Password'), { target: { value: 'temporary' } });
     await fireEvent.click(screen.getByRole('checkbox', { name: 'Keep me signed in' }));
     await fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
@@ -238,7 +238,7 @@ describe('login mandatory-change routing', () => {
   it.each(['admin@localhost', 'me@nas'])('lets the server validate a single-label address (%s)', async (email) => {
     vi.mocked(login).mockResolvedValue({ ...forced, shouldChangePassword: false } as never);
     render(Page, { data: data(false) } as never);
-    await fireEvent.input(screen.getByLabelText('Email'), { target: { value: ` ${email} ` } });
+    await fireEvent.input(screen.getByLabelText('Email or username'), { target: { value: ` ${email} ` } });
     await fireEvent.input(screen.getByLabelText('Password'), { target: { value: 'secret' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     await waitFor(() =>
@@ -562,7 +562,7 @@ describe('abandoned sign-in work', () => {
       const pending = deferredPromise<LoginResponseDto>();
       vi.mocked(login).mockReturnValue(pending.promise);
       const view = render(Page, { data: data(false) } as never);
-      await fireEvent.input(screen.getByLabelText('Email'), { target: { value: 'user@example.test' } });
+      await fireEvent.input(screen.getByLabelText('Email or username'), { target: { value: 'user@example.test' } });
       await fireEvent.input(screen.getByLabelText('Password'), { target: { value: 'secret' } });
       await fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
       view.unmount();
@@ -597,7 +597,7 @@ describe('abandoned sign-in work', () => {
     vi.mocked(login).mockResolvedValue(user);
     vi.mocked(goto).mockReturnValue(navigated.promise);
     const view = render(Page, { data: data(false) } as never);
-    await fireEvent.input(screen.getByLabelText('Email'), { target: { value: 'user@example.test' } });
+    await fireEvent.input(screen.getByLabelText('Email or username'), { target: { value: 'user@example.test' } });
     await fireEvent.input(screen.getByLabelText('Password'), { target: { value: 'secret' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     await waitFor(() => expect(goto).toHaveBeenCalledOnce());
@@ -692,7 +692,7 @@ describe('Two-step sign-in (FL-831)', () => {
   const signIn = async () => {
     vi.mocked(login).mockResolvedValue(challenge as never);
     render(Page, { data: data(false) } as never);
-    await fireEvent.input(screen.getByLabelText('Email'), { target: { value: 'taylor@example.test' } });
+    await fireEvent.input(screen.getByLabelText('Email or username'), { target: { value: 'taylor@example.test' } });
     await fireEvent.input(screen.getByLabelText('Password'), { target: { value: 'secret' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     return screen.findByRole('heading', { level: 1, name: en.frameleaf_two_step_code_title });
@@ -795,7 +795,29 @@ describe('Two-step sign-in (FL-831)', () => {
       await screen.findByRole('heading', { level: 1, name: en.frameleaf_two_step_expired_title }),
     ).toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_two_step_expired_action }));
-    expect(await screen.findByLabelText('Email')).toHaveValue('taylor@example.test');
+    expect(await screen.findByLabelText('Email or username')).toHaveValue('taylor@example.test');
     expect(screen.getByLabelText('Password')).toHaveValue('');
+  });
+
+  it('signs in with a username without an @ sign (FL-790)', async () => {
+    vi.mocked(login).mockResolvedValue({
+      userId: 'child-1',
+      userEmail: '',
+      name: 'Sam',
+      shouldChangePassword: false,
+      isAdmin: false,
+      isOnboarded: true,
+    } as never);
+    render(Page, { data: data(false) } as never);
+    const input = screen.getByLabelText('Email or username');
+    expect(input).toHaveAttribute('type', 'text');
+    await fireEvent.input(input, { target: { value: 'sam' } });
+    await fireEvent.input(screen.getByLabelText('Password'), { target: { value: 'correct horse battery' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    await waitFor(() =>
+      expect(login).toHaveBeenCalledWith({
+        loginCredentialDto: expect.objectContaining({ email: 'sam', password: 'correct horse battery' }),
+      }),
+    );
   });
 });

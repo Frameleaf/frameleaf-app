@@ -27,6 +27,7 @@
   } from '$lib/frameleaf/creators';
   import { creatorsDownloads } from '$lib/frameleaf/creators-downloads.svelte';
   import { creatorsStore } from '$lib/frameleaf/creators-store.svelte';
+  import { feedUnseen } from '$lib/frameleaf/family-feed.svelte';
   import { savedSearchesStore } from '$lib/stores/saved-searches.svelte';
   import { menuButtonId } from '$lib/components/shared-components/navigation-bar/NavigationBar.svelte';
   import { sidebarStore } from '$lib/stores/sidebar.svelte';
@@ -213,6 +214,11 @@
     const scope = workspaceScope;
     untrack(() => void refreshAlbums(scope));
   });
+  onMount(() => {
+    if (authManager.authenticated) {
+      void feedUnseen.refresh();
+    }
+  });
   onDestroy(
     // the session store dropped what it held (it listens first); this rail asks again
     onLibraryAccessChange(() => {
@@ -220,8 +226,10 @@
       countsRequest++;
       boardsCounts = {};
       boardsAlbums = [];
+      feedUnseen.clear();
       if (authManager.authenticated) {
         void refreshAlbums();
+        void feedUnseen.refresh();
         if (boards) {
           void refreshBoardsCounts();
         }
@@ -1140,6 +1148,7 @@
   nested: boolean,
   attrs?: Record<string, unknown>,
   zone = '',
+  badge?: string,
 )}
   <!-- Only the row whose menu was opened: two rename fields for one album would blur each other shut. -->
   {#if typeof icon !== 'string' && renaming === icon.id && renameZone === zone}
@@ -1152,7 +1161,7 @@
       class:fl-current={current}
       aria-current={current ? 'page' : undefined}
       title={iconOnly || nested ? label : undefined}
-      aria-label={iconOnly ? label : undefined}
+      aria-label={iconOnly ? (badge ? `${label} (${badge})` : label) : undefined}
       data-album-id={typeof icon === 'string' ? undefined : icon.id}
       data-sveltekit-preload-data="hover"
       {...typeof icon === 'string' ? {} : (attrs ?? moveAttrs(icon))}
@@ -1166,7 +1175,11 @@
         <AlbumMark icon={icon.icon} color={icon.color} size="1.25em" class="fl-icon" />
       {/if}
       {#if !iconOnly}<span class="fl-label">{label}</span>{/if}
-      {#if boards && typeof icon !== 'string' && !iconOnly}<small class="fl-count">{icon.itemCount}</small>{/if}
+      {#if !iconOnly && badge}
+        <small class="fl-count">{badge}</small>
+      {:else if boards && typeof icon !== 'string' && !iconOnly}
+        <small class="fl-count">{icon.itemCount}</small>
+      {/if}
     </a>
   {/if}
 {/snippet}
@@ -1178,6 +1191,9 @@
     destination.href,
     isDestinationCurrent(new URL(page.url.href), destination),
     false,
+    undefined,
+    '',
+    destination.id === 'feed' ? feedUnseen.badge : undefined,
   )}
 {/snippet}
 

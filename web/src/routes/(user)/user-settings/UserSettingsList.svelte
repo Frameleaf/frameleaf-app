@@ -15,6 +15,8 @@
     'connected-apps': () => import('$lib/components/frameleaf/access/ConnectedAppsSection.svelte'),
     // FL-824: your own sign-ins and account changes, newest first (FL-808).
     'account-activity': () => import('$lib/components/frameleaf/settings/security/AccountActivity.svelte'),
+    // FL-833: trusted legacy contact and access requests.
+    'legacy-contact': () => import('$lib/components/frameleaf/settings/security/LegacyContactPage.svelte'),
     'download-settings': () => import('./DownloadSettings.svelte'),
     // FL-922: how long new shared links last by default.
     'shared-link-defaults': () => import('./SharedLinkDefaults.svelte'),

@@ -382,6 +382,13 @@ export const USER_SETTINGS_AREAS: readonly {
     descriptionKey: 'frameleaf_le_subtitle',
     icon: mdiShieldKeyOutline,
   },
+  // FL-833: legacy contact for emergency access to a library after a waiting period.
+  {
+    key: 'legacy-contact',
+    titleKey: 'frameleaf_legacy_title',
+    descriptionKey: 'frameleaf_legacy_subtitle',
+    icon: mdiShieldAccountOutline,
+  },
   // FL-158: Your preferences → Frameleaf account (settings-catalog.mjs:1815-1828).
   {
     key: 'frameleaf-account',

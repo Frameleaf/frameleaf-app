@@ -13,6 +13,7 @@
     "/(user)/documents/[[photos=photos]]/[[assetId=id]]": 794737,
     "/(user)/explore": 706572,
     "/(user)/favorites/[[photos=photos]]/[[assetId=id]]": 887105,
+    "/(user)/feed": 645813,
     "/(user)/folders/[[photos=photos]]/[[assetId=id]]": 807322,
     "/(user)/locked/[[photos=photos]]/[[assetId=id]]": 888085,
     "/(user)/map/[[photos=photos]]/[[assetId=id]]": 1017810,
@@ -98,7 +99,7 @@
     "/photography/pay/[slug]": 470267,
     "/photography/sign/[token]": 471129,
     "/studio/[id]": 487004,
-    "messages/automations": 6738,
+    "messages/automations": 7251,
     "messages/boards": 4653,
     "messages/clients": 22054,
     "messages/core": 191311,
@@ -680,6 +681,17 @@
       "routes": {
         "/(user)/albums": 16364,
         "messages/core": 4521
+      }
+    },
+    {
+      "added": 1,
+      "bytes": 513,
+      "date": "2026-12-10",
+      "raised": 1,
+      "reason": "FL-1975: Automations Advanced branching editor copy in messages/automations and the new Family feed route (FL-861)",
+      "removed": 0,
+      "routes": {
+        "messages/automations": 513
       }
     }
   ]

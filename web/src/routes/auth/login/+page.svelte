@@ -290,10 +290,10 @@
     if (!alive || loading) {
       return;
     }
-    // The server validates the address (it accepts single-label hosts such as admin@localhost).
+    // The server validates the address or username (FL-790: a value without @ signs in by username).
     const address = email.trim();
     if (!address) {
-      errorMessage = $t('frameleaf_auth_error_email_required');
+      errorMessage = $t('frameleaf_auth_error_email_or_username_required');
       errorField = 'email';
       return;
     }
@@ -563,18 +563,20 @@
               <Icon icon={mdiAlertCircleOutline} size="16" /><span>{errorMessage}</span>
             </p>{/if}
           <div class="auth-field">
-            <label for="auth-email">{$t('frameleaf_auth_email')}</label>
+            <label for="auth-email">{$t('frameleaf_auth_email_or_username')}</label>
             <!-- svelte-ignore a11y_autofocus (first sign-in field) -->
             <input
               id="auth-email"
               name="email"
-              type="email"
-              inputmode="email"
+              type="text"
+              autocapitalize="none"
+              autocorrect="off"
+              spellcheck="false"
               autocomplete={passkeysHere ? 'username webauthn' : 'username'}
               autofocus
               bind:value={email}
               aria-invalid={(!!errorMessage && (errorField === 'email' || errorField === 'both')) || undefined}
-              placeholder={$t('frameleaf_auth_email_placeholder')}
+              placeholder={$t('frameleaf_auth_email_or_username_placeholder')}
             />
           </div>
           <AuthPasswordField

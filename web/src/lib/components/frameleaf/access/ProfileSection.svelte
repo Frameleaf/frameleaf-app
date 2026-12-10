@@ -45,7 +45,8 @@
   let fileInput: HTMLInputElement | undefined = $state();
 
   const dirty = $derived(name.trim() !== user.name || email.trim() !== user.email);
-  const valid = $derived(name.trim().length > 0 && email.trim().length > 0);
+  const hasUsername = $derived(!!user.username);
+  const valid = $derived(name.trim().length > 0 && (email.trim().length > 0 || hasUsername));
   const hasPhoto = $derived(!!user.profileImagePath);
 
   const reloadUser = async () => {
@@ -140,7 +141,14 @@
     saving = true;
     const isCurrent = authManager.captureSession();
     try {
-      const updated = await updateMyUser({ userUpdateMeDto: { name: name.trim(), email: email.trim() } });
+      const trimmedEmail = email.trim();
+      const updated = await updateMyUser({
+        userUpdateMeDto: {
+          name: name.trim(),
+          ...(trimmedEmail && trimmedEmail !== user.email && { email: trimmedEmail }),
+          ...(!hasUsername && trimmedEmail === user.email && { email: trimmedEmail }),
+        },
+      });
       if (!isCurrent()) {
         return;
       }
@@ -228,13 +236,18 @@
           onChange={(value) => (name = value)}
         />
       </Row>
+      {#if user.username}
+        <Row label={$t('frameleaf_userpage_username')} help={$t('frameleaf_prefs_profile_username_help')}>
+          <span class="value">{user.username}</span>
+        </Row>
+      {/if}
       <Row label={$t('frameleaf_prefs_profile_email')} help={$t('frameleaf_prefs_profile_email_help')}>
         <Field
           label={$t('frameleaf_prefs_profile_email')}
           type="email"
           value={email}
           disabled={saving}
-          invalid={email.trim().length === 0}
+          invalid={!hasUsername && email.trim().length === 0}
           autocomplete="email"
           onChange={(value) => (email = value)}
         />

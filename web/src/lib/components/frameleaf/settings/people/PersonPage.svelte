@@ -35,16 +35,22 @@
   import { Route } from '$lib/route';
   import { handleUpdateUserAdmin } from '$lib/services/user-admin.service';
   import { copyToClipboard } from '$lib/utils';
-  import type {
-    SessionResponseDto,
-    UserAdminResponseDto,
-    UserPreferencesResponseDto,
-    UserPreferencesUpdateDto,
+  import {
+    AccountKind,
+    searchUsersAdmin,
+    setChildPassword,
+    type SessionResponseDto,
+    type UserAdminResponseDto,
+    type UserPreferencesResponseDto,
+    type UserPreferencesUpdateDto,
   } from '@frameleaf/sdk';
+  import { toastManager } from '@frameleaf/ui';
+  import { handleError } from '$lib/utils/handle-error';
   import { t } from 'svelte-i18n';
 
   type Props = {
     user: UserAdminResponseDto;
+    users?: UserAdminResponseDto[];
     preferences: UserPreferencesResponseDto;
     sessions: SessionResponseDto[];
     savePreferences: (update: UserPreferencesUpdateDto) => Promise<UserPreferencesResponseDto>;
@@ -52,16 +58,48 @@
     onPreferencesSaved?: () => void;
     onOpenPrivacy?: () => void;
   };
-  let { user, preferences, sessions, savePreferences, loadPreferences, onPreferencesSaved, onOpenPrivacy }: Props =
-    $props();
+  let {
+    user,
+    users: providedUsers,
+    preferences,
+    sessions,
+    savePreferences,
+    loadPreferences,
+    onPreferencesSaved,
+    onOpenPrivacy,
+  }: Props = $props();
+
+  const MAX_USERNAME_LENGTH = 64;
+  const normalizeKind = (kind?: string): AccountKind =>
+    kind === AccountKind.Child
+      ? AccountKind.Child
+      : kind === AccountKind.Guest
+        ? AccountKind.Guest
+        : AccountKind.Standard;
+  const toDateInput = (iso?: string | null) => (iso ? iso.slice(0, 10) : '');
+  const sameIds = (a: readonly string[], b: readonly string[]) =>
+    a.length === b.length && [...a].sort().every((value, index) => value === [...b].sort()[index]);
 
   const live = $derived(accountLifecycle(user) === 'active');
   const selfId = $derived(authManager.authenticated ? authManager.user.id : undefined);
   const isSelf = $derived(selfId === user.id);
+  const isGuardianOfChild = $derived(
+    user.accountKind === AccountKind.Child && !!selfId && (user.guardianIds ?? []).includes(selfId),
+  );
+
+  let loadedUsers = $state<UserAdminResponseDto[]>([]);
+  const allUsers = $derived(providedUsers ?? loadedUsers);
+  const adultCandidates = $derived(
+    allUsers.filter((item) => item.id !== user.id && !item.deletedAt && item.accountKind !== AccountKind.Child),
+  );
 
   // ---- About: one form, saved together ----
   let name = $state('');
   let email = $state('');
+  let username = $state('');
+  let accountKind = $state<AccountKind>(AccountKind.Standard);
+  let guardianIds = $state<string[]>([]);
+  let accessEndsDate = $state('');
   let isAdmin = $state(false);
   let space = $state<number | null>(null);
   let storageLabel = $state('');
@@ -69,6 +107,10 @@
   const reset = () => {
     name = user.name;
     email = user.email;
+    username = user.username ?? '';
+    accountKind = normalizeKind(user.accountKind);
+    guardianIds = [...(user.guardianIds ?? [])];
+    accessEndsDate = toDateInput(user.accessEndsAt);
     isAdmin = user.isAdmin;
     space = gbOfBytes(user.quotaSizeInBytes);
     storageLabel = user.storageLabel ?? '';
@@ -77,27 +119,92 @@
     void user;
     reset();
   });
+  $effect(() => {
+    if (!providedUsers && accountKind === AccountKind.Child && loadedUsers.length === 0) {
+      void (async () => {
+        try {
+          const list = await searchUsersAdmin({ withDeleted: false });
+          if (Array.isArray(list)) {
+            loadedUsers = list;
+          }
+        } catch {
+          // guardians stay as stored
+        }
+      })();
+    }
+  });
+
+  const savedKind = $derived(normalizeKind(user.accountKind));
+  const savedEndDate = $derived(toDateInput(user.accessEndsAt));
+  const accessExpired = $derived(!!user.accessEndsAt && new Date(user.accessEndsAt).getTime() <= Date.now());
+  const trimmedEmail = $derived(email.trim());
+  const trimmedUsername = $derived(username.trim());
+  const hasEmail = $derived(trimmedEmail.includes('@'));
+  const usernameInvalid = $derived(
+    trimmedUsername.length > 0 && (trimmedUsername.includes('@') || trimmedUsername.length > MAX_USERNAME_LENGTH),
+  );
   const changed = $derived(
     name !== user.name ||
       email !== user.email ||
+      username !== (user.username ?? '') ||
+      accountKind !== savedKind ||
+      (accountKind === AccountKind.Child && !sameIds(guardianIds, user.guardianIds ?? [])) ||
+      accessEndsDate !== savedEndDate ||
       isAdmin !== user.isAdmin ||
       space !== gbOfBytes(user.quotaSizeInBytes) ||
       storageLabel !== (user.storageLabel ?? ''),
   );
-  const valid = $derived(name.trim().length > 0 && email.includes('@'));
+  const valid = $derived(
+    name.trim().length > 0 &&
+      (hasEmail || (trimmedUsername.length > 0 && !usernameInvalid)) &&
+      (!trimmedEmail || hasEmail) &&
+      !usernameInvalid &&
+      (accountKind !== AccountKind.Child || guardianIds.length > 0),
+  );
+
+  const toggleGuardian = (id: string) => {
+    guardianIds = guardianIds.includes(id) ? guardianIds.filter((other) => other !== id) : [...guardianIds, id];
+  };
 
   const save = async () => {
     saving = true;
     try {
+      const nextEndIso = accessEndsDate ? new Date(`${accessEndsDate}T23:59:59`).toISOString() : null;
       await handleUpdateUserAdmin(user, {
         ...(name !== user.name && { name: name.trim() }),
-        ...(email !== user.email && { email: email.trim() }),
-        ...(isAdmin !== user.isAdmin && { isAdmin }),
+        ...(email !== user.email && { email: trimmedEmail || null }),
+        ...(username !== (user.username ?? '') && { username: trimmedUsername || null }),
+        ...(accountKind !== savedKind && { accountKind }),
+        ...(accountKind === AccountKind.Child &&
+          (accountKind !== savedKind || !sameIds(guardianIds, user.guardianIds ?? [])) && { guardianIds }),
+        ...(accessEndsDate !== savedEndDate && { accessEndsAt: nextEndIso }),
+        ...(isAdmin !== user.isAdmin && { isAdmin: accountKind === AccountKind.Child ? false : isAdmin }),
         ...(space !== gbOfBytes(user.quotaSizeInBytes) && { quotaSizeInBytes: bytesOfGb(space) }),
         ...(storageLabel !== (user.storageLabel ?? '') && { storageLabel: storageLabel.trim() || null }),
       });
     } finally {
       saving = false;
+    }
+  };
+
+  // ---- Guardian child password reset (FL-814) ----
+  let childPassword = $state('');
+  let childPasswordOpen = $state(false);
+  let settingChildPassword = $state(false);
+  const submitChildPassword = async () => {
+    if (childPassword.length < 8 || settingChildPassword) {
+      return;
+    }
+    settingChildPassword = true;
+    try {
+      await setChildPassword({ id: user.id, userChildPasswordDto: { password: childPassword } });
+      childPassword = '';
+      childPasswordOpen = false;
+      toastManager.primary($t('frameleaf_userpage_child_password_saved', { values: { name: user.name } }));
+    } catch (error) {
+      handleError(error, $t('errors.unable_to_reset_password'));
+    } finally {
+      settingChildPassword = false;
     }
   };
 
@@ -184,10 +291,15 @@
 
 <KitPage>
   <Section title={$t('frameleaf_userpage_about')}>
+    {#if accessExpired}
+      <Notice tone="warn" title={$t('frameleaf_userpage_access_ended_title')}>
+        {$t('frameleaf_userpage_access_ended_body')}
+      </Notice>
+    {/if}
     <Row label={$t('frameleaf_userpage_name')}>
       <Field label={$t('frameleaf_userpage_name')} value={name} disabled={!live} onChange={(value) => (name = value)} />
     </Row>
-    <Row label={$t('frameleaf_userpage_email')} help={$t('frameleaf_userpage_email_help')}>
+    <Row label={$t('frameleaf_userpage_email')} help={$t('frameleaf_userpage_email_optional_help')}>
       <Field
         wide
         type="email"
@@ -197,21 +309,95 @@
         onChange={(value) => (email = value)}
       />
     </Row>
+    <Row label={$t('frameleaf_userpage_username')} help={$t('frameleaf_userpage_username_help')}>
+      <div class="field-col">
+        <Field
+          label={$t('frameleaf_userpage_username')}
+          value={username}
+          disabled={!live}
+          invalid={usernameInvalid}
+          onChange={(value) => (username = value)}
+        />
+        {#if usernameInvalid}
+          <p class="error" role="alert">{$t('frameleaf_userpage_username_invalid')}</p>
+        {/if}
+      </div>
+    </Row>
     <Row
-      label={$t('frameleaf_userpage_role')}
-      help={isSelf ? $t('frameleaf_userpage_role_self') : $t('frameleaf_userpage_role_help')}
+      label={$t('frameleaf_userpage_kind')}
+      help={accountKind === AccountKind.Child
+        ? $t('frameleaf_userpage_kind_child_help')
+        : accountKind === AccountKind.Guest
+          ? $t('frameleaf_userpage_kind_guest_help')
+          : $t('frameleaf_userpage_kind_standard_help')}
     >
       <SegmentedControl
-        label={$t('frameleaf_userpage_role')}
-        value={isAdmin ? 'admin' : 'member'}
-        disabled={!live || !canChangeRole(user, selfId ?? '')}
+        label={$t('frameleaf_userpage_kind')}
+        value={accountKind}
+        disabled={!live || isSelf}
         options={[
-          { value: 'member', label: $t('frameleaf_userpage_role_member') },
-          { value: 'admin', label: $t('frameleaf_userpage_role_admin') },
+          { value: AccountKind.Standard, label: $t('frameleaf_userpage_kind_standard') },
+          { value: AccountKind.Child, label: $t('frameleaf_userpage_kind_child') },
+          { value: AccountKind.Guest, label: $t('frameleaf_userpage_kind_guest') },
         ]}
-        onChange={(value) => (isAdmin = value === 'admin')}
+        onChange={(value) => {
+          accountKind = value as AccountKind;
+          if (accountKind === AccountKind.Child) {
+            isAdmin = false;
+          }
+        }}
       />
     </Row>
+    {#if accountKind === AccountKind.Child}
+      <Row label={$t('frameleaf_userpage_guardians')} help={$t('frameleaf_userpage_guardians_help')}>
+        <div class="guardians" role="group" aria-label={$t('frameleaf_userpage_guardians')}>
+          {#each adultCandidates as candidate (candidate.id)}
+            <label class="guardian-option">
+              <input
+                type="checkbox"
+                disabled={!live}
+                checked={guardianIds.includes(candidate.id)}
+                onchange={() => toggleGuardian(candidate.id)}
+              />
+              <span>{candidate.name}</span>
+            </label>
+          {/each}
+        </div>
+      </Row>
+    {/if}
+    {#if accountKind === AccountKind.Guest || accessEndsDate}
+      <Row label={$t('frameleaf_userpage_access_ends')} help={$t('frameleaf_userpage_access_ends_help')}>
+        <div class="date-row">
+          <input
+            type="date"
+            class="date-input"
+            aria-label={$t('frameleaf_userpage_access_ends')}
+            disabled={!live}
+            bind:value={accessEndsDate}
+          />
+          {#if accessEndsDate && live}
+            <Button variant="quiet" onclick={() => (accessEndsDate = '')}>{$t('clear')}</Button>
+          {/if}
+        </div>
+      </Row>
+    {/if}
+    {#if accountKind !== AccountKind.Child}
+      <Row
+        label={$t('frameleaf_userpage_role')}
+        help={isSelf ? $t('frameleaf_userpage_role_self') : $t('frameleaf_userpage_role_help')}
+      >
+        <SegmentedControl
+          label={$t('frameleaf_userpage_role')}
+          value={isAdmin ? 'admin' : 'member'}
+          disabled={!live || !canChangeRole(user, selfId ?? '')}
+          options={[
+            { value: 'member', label: $t('frameleaf_userpage_role_member') },
+            { value: 'admin', label: $t('frameleaf_userpage_role_admin') },
+          ]}
+          onChange={(value) => (isAdmin = value === 'admin')}
+        />
+      </Row>
+    {/if}
     <Row label={$t('frameleaf_userpage_space')} help={spaceHelp}>
       <SpacePicker
         label={$t('frameleaf_userpage_space_for', { values: { name: user.name } })}
@@ -249,6 +435,41 @@
         <DesktopMemberApproval userId={user.id} />
       {/if}
     </AccountSecurityPanel>
+    {#if isGuardianOfChild && live}
+      <Row label={$t('frameleaf_userpage_child_password_title')} help={$t('frameleaf_userpage_child_password_help')}>
+        {#if childPasswordOpen}
+          <div class="child-pw">
+            <Field
+              type="password"
+              label={$t('frameleaf_userpage_child_password_new')}
+              value={childPassword}
+              disabled={settingChildPassword}
+              onChange={(value) => (childPassword = value)}
+            />
+            <Button
+              variant="primary"
+              disabled={childPassword.length < 8 || settingChildPassword}
+              onclick={() => void submitChildPassword()}
+            >
+              {$t('save')}
+            </Button>
+            <Button
+              disabled={settingChildPassword}
+              onclick={() => {
+                childPassword = '';
+                childPasswordOpen = false;
+              }}
+            >
+              {$t('cancel')}
+            </Button>
+          </div>
+        {:else}
+          <Button onclick={() => (childPasswordOpen = true)}>
+            {$t('frameleaf_userpage_child_password_action')}
+          </Button>
+        {/if}
+      </Row>
+    {/if}
   </Section>
 
   <Section
@@ -324,5 +545,54 @@
   .id {
     font-size: var(--fl-font-small);
     word-break: break-all;
+  }
+  .field-col {
+    display: grid;
+    justify-items: end;
+    gap: var(--fl-space-1);
+  }
+  .error {
+    margin: 0;
+    color: var(--fl-danger);
+    font-size: var(--fl-font-callout);
+  }
+  .guardians {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--fl-space-2);
+    justify-content: flex-end;
+  }
+  .guardian-option {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--fl-space-2);
+    min-height: var(--fl-control-height);
+    padding: 0 var(--fl-space-3);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-control);
+    background: var(--fl-canvas);
+    color: var(--fl-text);
+    font-size: var(--fl-font-callout);
+    cursor: pointer;
+  }
+  .date-row,
+  .child-pw {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--fl-space-2);
+  }
+  .date-input {
+    height: var(--fl-control-height);
+    padding: 0 var(--fl-space-3);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-control);
+    background: var(--fl-canvas);
+    color: var(--fl-text);
+    font: inherit;
+  }
+  .date-input:focus-visible {
+    outline: var(--fl-focus-ring);
+    outline-offset: var(--fl-focus-offset);
   }
 </style>
