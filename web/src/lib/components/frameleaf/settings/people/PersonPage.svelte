@@ -169,8 +169,19 @@
       (hasEmail || (trimmedUsername.length > 0 && !usernameInvalid)) &&
       (!trimmedEmail || hasEmail) &&
       !usernameInvalid &&
-      (accountKind !== AccountKind.Child || guardianIds.length > 0),
+      (accountKind !== AccountKind.Child || guardianIds.length > 0) &&
+      !endsInPast,
   );
+  /** Today in this browser's time zone, as a date field writes it. */
+  const today = new Date().toLocaleDateString('sv');
+  /** A newly chosen end date can't have passed; one already stored (an ended guest) is left to be moved forward. */
+  const endsInPast = $derived(!!accessEndsDate && accessEndsDate !== savedEndDate && accessEndsDate < today);
+  /** "Extend a month": a month after the end date, or after today when that has passed. */
+  const extend = () => {
+    const from = new Date(`${accessEndsDate > today ? accessEndsDate : today}T12:00:00`);
+    from.setMonth(from.getMonth() + 1);
+    accessEndsDate = from.toLocaleDateString('sv');
+  };
 
   const toggleGuardian = (id: string) => {
     guardianIds = guardianIds.includes(id) ? guardianIds.filter((other) => other !== id) : [...guardianIds, id];
@@ -188,7 +199,7 @@
         ...(accountKind === AccountKind.Child &&
           (accountKind !== savedKind || !sameIds(guardianIds, user.guardianIds ?? [])) && { guardianIds }),
         ...(accessEndsDate !== savedEndDate && { accessEndsAt: nextEndIso }),
-        ...(isAdmin !== user.isAdmin && { isAdmin: accountKind === AccountKind.Child ? false : isAdmin }),
+        ...(isAdmin !== user.isAdmin && { isAdmin: accountKind === AccountKind.Standard && isAdmin }),
         ...(space !== gbOfBytes(user.quotaSizeInBytes) && { quotaSizeInBytes: bytesOfGb(space) }),
         ...(storageLabel !== (user.storageLabel ?? '') && { storageLabel: storageLabel.trim() || null }),
       });
@@ -352,7 +363,7 @@
         ]}
         onChange={(value) => {
           accountKind = value as AccountKind;
-          if (accountKind === AccountKind.Child) {
+          if (accountKind !== AccountKind.Standard) {
             isAdmin = false;
           }
         }}
@@ -382,16 +393,36 @@
             type="date"
             class="date-input"
             aria-label={$t('frameleaf_userpage_access_ends')}
+            aria-invalid={endsInPast}
             disabled={!live}
             bind:value={accessEndsDate}
           />
+          {#if live}
+            <Button onclick={extend}>{$t('frameleaf_userpage_extend')}</Button>
+          {/if}
           {#if accessEndsDate && live}
             <Button variant="quiet" onclick={() => (accessEndsDate = '')}>{$t('clear')}</Button>
           {/if}
         </div>
+        {#if endsInPast}
+          <p class="error" role="alert">{$t('frameleaf_userpage_access_ends_past')}</p>
+        {/if}
       </Row>
     {/if}
-    {#if accountKind !== AccountKind.Child}
+    {#if accountKind !== AccountKind.Standard}
+      <Row
+        label={$t('frameleaf_userpage_role')}
+        help={accountKind === AccountKind.Child
+          ? $t('frameleaf_userpage_child_role')
+          : $t('frameleaf_userpage_guest_role')}
+      >
+        <span class="value">
+          {accountKind === AccountKind.Child
+            ? $t('frameleaf_userpage_kind_child')
+            : $t('frameleaf_userpage_kind_guest')}
+        </span>
+      </Row>
+    {:else}
       <Row
         label={$t('frameleaf_userpage_role')}
         help={isSelf ? $t('frameleaf_userpage_role_self') : $t('frameleaf_userpage_role_help')}
@@ -560,6 +591,10 @@
     display: grid;
     justify-items: end;
     gap: var(--fl-space-1);
+  }
+  .value {
+    color: var(--fl-muted);
+    font-size: var(--fl-font-callout);
   }
   .error {
     margin: 0;

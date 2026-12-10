@@ -108,7 +108,7 @@ const isUsernameTaken = (error: unknown) => getServerErrorMessage(error) === 'Us
 /** `onEmailTaken` / `onUsernameTaken` let a form say it on the field instead of in a toast. */
 export const handleCreateUserAdmin = async (
   dto: UserAdminCreateDto,
-  options?: { onEmailTaken?: () => void; onUsernameTaken?: () => void },
+  options?: { onEmailTaken?: () => void; onUsernameTaken?: () => void; onFailed?: () => void },
 ) => {
   const $t = await getFormatter();
 
@@ -128,8 +128,10 @@ export const handleCreateUserAdmin = async (
       if (options?.onUsernameTaken) {
         options.onUsernameTaken();
       } else {
-        handleError(error, $t('frameleaf_userpage_username_taken'));
+        handleError(error, $t('frameleaf_userpage_username_taken', { values: { name: dto.username ?? '' } }));
       }
+    } else if (options?.onFailed) {
+      options.onFailed();
     } else {
       handleError(error, $t('errors.unable_to_create_user'));
     }

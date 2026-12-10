@@ -102,18 +102,25 @@
   let added = $state<{ user: UserAdminResponseDto; password?: string; link?: boolean }>();
   let copied = $state(false);
 
+  /** Nothing was added, and not because the email or username is taken: said at the top until they try again. */
+  let failed = $state(false);
+  /** Today in this browser's time zone, as a date field writes it; a guest can't end before it. */
+  const today = new Date().toLocaleDateString('sv');
+  const endsInPast = $derived(accountKind === AccountKind.Guest && !!accessEndsDate && accessEndsDate < today);
+
   const providerOn = $derived(featureFlagsManager.value.oauth);
   const valid = $derived(
     name.trim().length > 0 &&
       (hasEmail || (trimmedUsername.length > 0 && !usernameInvalid)) &&
       (!trimmedEmail || hasEmail) &&
       !usernameInvalid &&
-      (accountKind !== AccountKind.Child || guardianIds.length > 0),
+      (accountKind !== AccountKind.Child || guardianIds.length > 0) &&
+      !endsInPast,
   );
 
   const setAccountKind = (kind: AccountKind) => {
     accountKind = kind;
-    if (kind === AccountKind.Child) {
+    if (kind !== AccountKind.Standard) {
       isAdmin = false;
     }
     if (kind === AccountKind.Guest && !spaceTouched) {
@@ -155,6 +162,7 @@
 
   const add = async () => {
     saving = true;
+    failed = false;
     try {
       const password = first === 'password' ? makePassword() : undefined;
       const accessEndsAt =
@@ -165,11 +173,11 @@
         {
           name: name.trim(),
           ...(trimmedEmail && { email: trimmedEmail }),
-          ...(trimmedUsername && { username: trimmedUsername }),
+          ...(!hasEmail && trimmedUsername && { username: trimmedUsername }),
           ...(accountKind !== AccountKind.Standard && { accountKind }),
           ...(accountKind === AccountKind.Child && { guardianIds }),
           ...(accessEndsAt && { accessEndsAt }),
-          isAdmin: accountKind === AccountKind.Child ? false : isAdmin,
+          isAdmin: accountKind === AccountKind.Standard && isAdmin,
           avatarColor: colour,
           quotaSizeInBytes: accountKind === AccountKind.Guest && !spaceTouched ? 0 : bytesOfGb(space),
           storageLabel: storageLabel.trim() || null,
@@ -182,6 +190,7 @@
         {
           onEmailTaken: () => (emailTaken = true),
           onUsernameTaken: () => (usernameTaken = true),
+          onFailed: () => (failed = true),
         },
       );
       if (user) {
@@ -223,54 +232,9 @@
   {:else}
     <!-- The page heading says "Add a person" and what it means (UsersSection), so the card is only "About". -->
     <Section title={$t('frameleaf_userpage_about')}>
-      <Row label={$t('frameleaf_userpage_name')}>
-        <Field
-          label={$t('frameleaf_userpage_name')}
-          value={name}
-          placeholder="Alex"
-          onChange={(value) => (name = value)}
-        />
-      </Row>
-      <Row label={$t('frameleaf_userpage_email')} help={$t('frameleaf_userpage_email_optional_help')}>
-        <div class="field">
-          <Field
-            wide
-            type="email"
-            label={$t('frameleaf_userpage_email')}
-            value={email}
-            placeholder="alex@example.test"
-            invalid={emailTaken}
-            describedBy={emailTaken ? 'add-person-email-taken' : undefined}
-            onChange={(value) => {
-              email = value;
-              emailTaken = false;
-            }}
-          />
-          {#if emailTaken}
-            <p id="add-person-email-taken" class="error" role="alert">{$t('frameleaf_userpage_email_taken')}</p>
-          {/if}
-        </div>
-      </Row>
-      <Row label={$t('frameleaf_userpage_username')} help={$t('frameleaf_userpage_username_help')}>
-        <div class="field">
-          <Field
-            label={$t('frameleaf_userpage_username')}
-            value={username}
-            placeholder="alex"
-            invalid={usernameTaken || usernameInvalid}
-            describedBy={usernameTaken || usernameInvalid ? 'add-person-username-error' : undefined}
-            onChange={(value) => {
-              username = value;
-              usernameTaken = false;
-            }}
-          />
-          {#if usernameTaken}
-            <p id="add-person-username-error" class="error" role="alert">{$t('frameleaf_userpage_username_taken')}</p>
-          {:else if usernameInvalid}
-            <p id="add-person-username-error" class="error" role="alert">{$t('frameleaf_userpage_username_invalid')}</p>
-          {/if}
-        </div>
-      </Row>
+      {#if failed}
+        <Notice tone="warn" title={$t('frameleaf_userpage_add_failed')} />
+      {/if}
       <Row
         label={$t('frameleaf_userpage_kind')}
         help={accountKind === AccountKind.Child
@@ -288,6 +252,14 @@
             { value: AccountKind.Guest, label: $t('frameleaf_userpage_kind_guest') },
           ]}
           onChange={(value) => setAccountKind(value as AccountKind)}
+        />
+      </Row>
+      <Row label={$t('frameleaf_userpage_name')}>
+        <Field
+          label={$t('frameleaf_userpage_name')}
+          value={name}
+          placeholder="Alex"
+          onChange={(value) => (name = value)}
         />
       </Row>
       {#if accountKind === AccountKind.Child}
@@ -312,15 +284,69 @@
       {/if}
       {#if accountKind === AccountKind.Guest}
         <Row label={$t('frameleaf_userpage_access_ends')} help={$t('frameleaf_userpage_access_ends_help')}>
-          <input
-            type="date"
-            class="date-input"
-            aria-label={$t('frameleaf_userpage_access_ends')}
-            bind:value={accessEndsDate}
-          />
+          <div class="field">
+            <input
+              type="date"
+              class="date-input"
+              aria-label={$t('frameleaf_userpage_access_ends')}
+              aria-invalid={endsInPast}
+              aria-describedby={endsInPast ? 'add-person-ends-past' : undefined}
+              min={today}
+              bind:value={accessEndsDate}
+            />
+            {#if endsInPast}
+              <p id="add-person-ends-past" class="error" role="alert">{$t('frameleaf_userpage_access_ends_past')}</p>
+            {/if}
+          </div>
         </Row>
       {/if}
-      {#if accountKind !== AccountKind.Child}
+      <Row label={$t('frameleaf_userpage_email_optional')} help={$t('frameleaf_userpage_email_optional_help')}>
+        <div class="field">
+          <Field
+            wide
+            type="email"
+            label={$t('frameleaf_userpage_email')}
+            value={email}
+            placeholder="alex@example.test"
+            invalid={emailTaken}
+            describedBy={emailTaken ? 'add-person-email-taken' : undefined}
+            onChange={(value) => {
+              email = value;
+              emailTaken = false;
+            }}
+          />
+          {#if emailTaken}
+            <p id="add-person-email-taken" class="error" role="alert">{$t('frameleaf_userpage_email_taken')}</p>
+          {/if}
+        </div>
+      </Row>
+      {#if !hasEmail}
+        <Row label={$t('frameleaf_userpage_username')} help={$t('frameleaf_userpage_username_help')}>
+          <div class="field">
+            <Field
+              label={$t('frameleaf_userpage_username')}
+              value={username}
+              placeholder="alex"
+              invalid={usernameTaken || usernameInvalid}
+              describedBy={usernameTaken || usernameInvalid ? 'add-person-username-error' : undefined}
+              onChange={(value) => {
+                username = value.replaceAll(/\s/g, '');
+                usernameTaken = false;
+              }}
+            />
+            {#if usernameTaken}
+              <p id="add-person-username-error" class="error" role="alert">
+                {$t('frameleaf_userpage_username_taken', { values: { name: trimmedUsername } })}
+              </p>
+            {:else if usernameInvalid}
+              <p id="add-person-username-error" class="error" role="alert">
+                {$t('frameleaf_userpage_username_invalid')}
+              </p>
+            {/if}
+          </div>
+        </Row>
+      {/if}
+      {#if accountKind === AccountKind.Standard}
         <Row label={$t('frameleaf_userpage_role')} help={$t('frameleaf_userpage_role_help')}>
           <SegmentedControl
             label={$t('frameleaf_userpage_role')}
@@ -353,7 +379,7 @@
         help={first === 'link'
           ? $t('frameleaf_userpage_first_link_help')
           : first === 'password'
-            ? $t('frameleaf_userpage_first_password_help')
+            ? `${hasEmail ? '' : `${$t('frameleaf_userpage_first_link_needs_email')} `}${$t('frameleaf_userpage_first_password_help')}`
             : $t('frameleaf_userpage_first_provider_help')}
       >
         <SegmentedControl

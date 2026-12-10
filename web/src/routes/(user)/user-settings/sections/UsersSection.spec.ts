@@ -121,6 +121,31 @@ describe('Users manager (FL-71, AccountsLibraries.jsx)', () => {
     expect(state.goto).toHaveBeenLastCalledWith('/user-settings?area=users&section=accounts&new=1');
   });
 
+  it('says who is a child and who looks after them, and when a guest ends (FL-827)', async () => {
+    vi.mocked(searchUsersAdmin).mockResolvedValue([
+      person({ id: 'parent-1', name: 'Taylor', email: 'taylor@example.test', isAdmin: true }),
+      person({
+        id: 'kid-1',
+        name: 'Alex',
+        email: '',
+        username: 'alex',
+        accountKind: 'child',
+        guardianIds: ['parent-1'],
+      }),
+      person({
+        id: 'guest-1',
+        name: 'Sam',
+        email: 'sam@example.test',
+        accountKind: 'guest',
+        accessEndsAt: '2999-01-31T12:00:00.000Z',
+      }),
+    ] as UserAdminResponseDto[]);
+    render(UsersSection);
+
+    expect(await screen.findByText('Username alex · Child, guardian Taylor')).toBeInTheDocument();
+    expect(screen.getByText(/^sam@example\.test · Guest until 31 Jan 2999$/)).toBeInTheDocument();
+  });
+
   it('says when each person was last active, from the server statistics', async () => {
     state.url = new URL('http://localhost/user-settings?area=users&section=accounts');
     vi.mocked(searchUsersAdmin).mockResolvedValue([person({})]);
