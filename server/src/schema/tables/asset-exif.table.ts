@@ -1,6 +1,7 @@
 import {
   AfterInsertTrigger,
   AfterUpdateTrigger,
+  BeforeUpdateTrigger,
   Column,
   ForeignKeyColumn,
   Index,
@@ -11,8 +12,13 @@ import {
 import type { Generated, Timestamp } from '@frameleaf/sql-tools';
 import type { ImageEncodingInfo } from 'src/dtos/image-encoding.dto.js';
 import { LockableProperty } from 'src/database.js';
-import { TimelineChangeTrigger, UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
-import { asset_exif_landmark_match, photo_location_invalidate } from 'src/schema/functions.js';
+import { TimelineChangeTrigger, UpdateIdColumn } from 'src/decorators.js';
+import {
+  asset_exif_landmark_match,
+  photo_location_invalidate,
+  updated_at,
+  updated_at_if_changed,
+} from 'src/schema/functions.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 
 @Table('asset_exif')
@@ -41,7 +47,10 @@ import { AssetTable } from 'src/schema/tables/asset.table.js';
   name: 'asset_exif_rating_order_idx',
   expression: '(COALESCE(rating, 0)) DESC, "assetId"',
 })
-@UpdatedAtTrigger('asset_exif_updatedAt')
+@BeforeUpdateTrigger({ name: 'asset_exif_updatedAt', scope: 'row', function: updated_at_if_changed })
+// Migration 1796125000000 scopes this trigger to `BEFORE UPDATE OF "updatedAt"` so explicit touch updates
+// (`SET "updatedAt" = ...`) always advance `updatedAt` and `updateId` while no-op EXIF re-writes stay HOT.
+@BeforeUpdateTrigger({ name: 'asset_exif_updatedAt_touch', scope: 'row', function: updated_at })
 @AfterInsertTrigger({
   name: 'asset_exif_landmark_match_insert',
   scope: 'row',

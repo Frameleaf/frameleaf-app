@@ -161,7 +161,7 @@ export class VideoMomentFrameTable {
   name: 'video_moment_frame_index',
   using: 'hnsw',
   expression: `embedding vector_cosine_ops`,
-  with: `ef_construction = 300, m = 16`,
+  with: `ef_construction = 128, m = 16`,
   synchronize: false,
 })
 @Index({

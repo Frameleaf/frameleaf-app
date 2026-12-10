@@ -14,7 +14,7 @@ import { DesktopClipProducerTable } from 'src/schema/tables/desktop-clip-index.t
   name: 'clip_description_index',
   using: 'hnsw',
   expression: `embedding vector_cosine_ops`,
-  with: `ef_construction = 300, m = 16`,
+  with: `ef_construction = 128, m = 16`,
   synchronize: false,
 })
 @Index({
