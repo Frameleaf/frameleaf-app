@@ -38,6 +38,7 @@ import {
 } from 'src/repositories/machine-learning.repository.js';
 import { parseDesktopModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
 import * as cloudDisclosure from 'src/utils/frameleaf-cloud.js';
+import * as lockedRead from 'src/utils/locked-read.js';
 import {
   RestorationInferenceInput,
   RestorationInferenceOptions,
@@ -1832,14 +1833,17 @@ describe(MachineLearningRepository.name, () => {
         message: expect.stringMatching(/failed with status 500/),
       });
 
-      // 1 merged attempt + 3 individual fallbacks.
+      // 1 merged attempt + 3 individual fallbacks; failed batch attempt is recorded before replay.
       expect(fetch).toHaveBeenCalledTimes(4);
-      expect(clipRecord).toHaveBeenCalledTimes(1);
-      expect(clipRecord).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success' }));
-      expect(faceRecord).toHaveBeenCalledTimes(1);
-      expect(faceRecord).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success' }));
-      expect(ocrRecord).toHaveBeenCalledTimes(1);
-      expect(ocrRecord).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'failure' }));
+      expect(clipRecord).toHaveBeenCalledTimes(2);
+      expect(clipRecord).toHaveBeenNthCalledWith(1, expect.objectContaining({ outcome: 'failure' }));
+      expect(clipRecord).toHaveBeenNthCalledWith(2, expect.objectContaining({ outcome: 'success' }));
+      expect(faceRecord).toHaveBeenCalledTimes(2);
+      expect(faceRecord).toHaveBeenNthCalledWith(1, expect.objectContaining({ outcome: 'failure' }));
+      expect(faceRecord).toHaveBeenNthCalledWith(2, expect.objectContaining({ outcome: 'success' }));
+      expect(ocrRecord).toHaveBeenCalledTimes(2);
+      expect(ocrRecord).toHaveBeenNthCalledWith(1, expect.objectContaining({ outcome: 'failure' }));
+      expect(ocrRecord).toHaveBeenNthCalledWith(2, expect.objectContaining({ outcome: 'failure' }));
     });
 
     it('falls back only for a task missing from a 200 coalesced response without re-running healthy tasks', async () => {
@@ -1949,16 +1953,18 @@ describe(MachineLearningRepository.name, () => {
     });
 
     it('micro-batches concurrent distinct-image encodeImage calls into one /predict-batch request preserving order', async () => {
-      const fetch = vi.fn().mockResolvedValue(
-        jsonResponse({
-          results: [
-            { [ModelTask.SEARCH]: '[1]', imageWidth: 10, imageHeight: 10 },
-            { [ModelTask.SEARCH]: '[2]', imageWidth: 10, imageHeight: 10 },
-            { [ModelTask.SEARCH]: '[3]', imageWidth: 10, imageHeight: 10 },
-            { [ModelTask.SEARCH]: '[4]', imageWidth: 10, imageHeight: 10 },
-          ],
-        }),
-      );
+      const fetch = vi.fn().mockImplementation((_url: URL | string, init: RequestInit) => {
+        const blobs = (init.body as FormData).getAll('images') as Blob[];
+        return Promise.resolve(
+          jsonResponse({
+            results: blobs.map((blob) => ({
+              [ModelTask.SEARCH]: `[size:${blob.size}]`,
+              imageWidth: 10,
+              imageHeight: 10,
+            })),
+          }),
+        );
+      });
       vi.stubGlobal('fetch', fetch);
 
       const records = extraImagePaths.map(() => vi.fn());
@@ -1968,7 +1974,7 @@ describe(MachineLearningRepository.name, () => {
         ),
       );
 
-      expect(embeddings).toEqual(['[1]', '[2]', '[3]', '[4]']);
+      expect(embeddings).toEqual(['[size:10]', '[size:11]', '[size:12]', '[size:13]']);
       expect(fetch).toHaveBeenCalledTimes(1);
       expect(String(fetch.mock.calls[0][0])).toBe(`${localUrl}/predict-batch`);
       const form = fetch.mock.calls[0][1].body as FormData;
@@ -2190,6 +2196,223 @@ describe(MachineLearningRepository.name, () => {
         `${localUrl}/predict-bound`,
       ]);
       boundRepo.onModuleDestroy();
+    });
+
+    it('rechecks authority after file I/O and prevents upload when revoked during reads or singleton fallback', async () => {
+      const fetch = vi
+        .fn()
+        .mockResolvedValue(jsonResponse({ [ModelTask.SEARCH]: '[0.1]', imageWidth: 10, imageHeight: 10 }));
+      vi.stubGlobal('fetch', fetch);
+
+      let revoked = false;
+      const readSpy = vi.spyOn(lockedRead, 'readPlainFile').mockImplementation(() => {
+        revoked = true;
+        return Promise.resolve(Buffer.alloc(10, 1));
+      });
+      try {
+        const selA = selection(MlDestinationKind.Local, localUrl);
+        const selB = selection(MlDestinationKind.Local, localUrl);
+        selA.endpoint.assertAuthority = () =>
+          revoked ? Promise.reject(new Error('revoked-during-read')) : Promise.resolve();
+        selB.endpoint.assertAuthority = () =>
+          revoked ? Promise.reject(new Error('revoked-during-read')) : Promise.resolve();
+
+        const settled = await Promise.allSettled([
+          sut.encodeImage(selA, extraImagePaths[0], clipConfig),
+          sut.encodeImage(selB, extraImagePaths[1], clipConfig),
+        ]);
+
+        expect(settled.every((item) => item.status === 'rejected')).toBe(true);
+        expect(fetch).not.toHaveBeenCalled();
+
+        // Singleton fallback also rechecks authority right before upload.
+        revoked = false;
+        let authCalls = 0;
+        const selC = selection(MlDestinationKind.Local, localUrl);
+        const selD = selection(MlDestinationKind.Local, localUrl);
+        selC.endpoint.assertAuthority = () => Promise.reject(new Error('revoked-c'));
+        selD.endpoint.assertAuthority = () => {
+          authCalls++;
+          // First check passes during batch prep; second check (inside predictDirect after file read) revokes.
+          return authCalls >= 2 ? Promise.reject(new Error('revoked-on-singleton-fallback')) : Promise.resolve();
+        };
+
+        const fallbackSettled = await Promise.allSettled([
+          sut.encodeImage(selC, extraImagePaths[0], clipConfig),
+          sut.encodeImage(selD, extraImagePaths[1], clipConfig),
+        ]);
+        expect(fallbackSettled.every((item) => item.status === 'rejected')).toBe(true);
+        expect(fetch).not.toHaveBeenCalled();
+      } finally {
+        readSpy.mockRestore();
+      }
+    });
+
+    it('keeps caller cancellation active through post-response authority waits', async () => {
+      const fetch = vi.fn().mockResolvedValue(
+        jsonResponse({
+          results: [
+            { [ModelTask.SEARCH]: '[a]', imageWidth: 10, imageHeight: 10 },
+            { [ModelTask.SEARCH]: '[b]', imageWidth: 10, imageHeight: 10 },
+          ],
+        }),
+      );
+      vi.stubGlobal('fetch', fetch);
+
+      const authGate = Promise.withResolvers<void>();
+      let authCallsA = 0;
+      const recordA = vi.fn();
+      const recordB = vi.fn();
+      const selA = selection(MlDestinationKind.Local, localUrl, recordA);
+      const selB = selection(MlDestinationKind.Local, localUrl, recordB);
+      selA.endpoint.assertAuthority = async () => {
+        authCallsA++;
+        if (authCallsA === 2) {
+          await authGate.promise;
+        }
+      };
+
+      const abortB = new AbortController();
+      const ctxB = { claim: { data: {}, safeToRetry: true }, signal: abortB.signal } as QueueExecution;
+
+      const pending = Promise.allSettled([
+        sut.encodeImage(selA, extraImagePaths[0], clipConfig),
+        queueExecution.run(ctxB, () => sut.encodeImage(selB, extraImagePaths[1], clipConfig)),
+      ]);
+
+      await vi.waitFor(() => expect(authCallsA).toBe(2));
+      abortB.abort(new Error('canceled-during-post-auth'));
+      authGate.resolve();
+
+      const [resA, resB] = await pending;
+      expect(resA).toEqual({ status: 'fulfilled', value: '[a]' });
+      expect(resB.status).toBe('rejected');
+      expect(recordA).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success' }));
+      expect(recordB).toHaveBeenCalledTimes(1);
+      expect(recordB).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'failure' }));
+    });
+
+    it('checks caller authority before reporting 503 ml_worker_busy on coalesced batches', async () => {
+      let revokedB = false;
+      const fetch = vi.fn().mockImplementation(() => {
+        revokedB = true;
+        return Promise.resolve(jsonResponse({ detail: 'ml_worker_busy' }, 503));
+      });
+      vi.stubGlobal('fetch', fetch);
+
+      const ctxA = { claim: { data: {}, safeToRetry: true }, signal: new AbortController().signal } as QueueExecution;
+      const ctxB = { claim: { data: {}, safeToRetry: true }, signal: new AbortController().signal } as QueueExecution;
+      const selA = selection(MlDestinationKind.Local, localUrl);
+      const selB = selection(MlDestinationKind.Local, localUrl);
+      selB.endpoint.assertAuthority = () =>
+        revokedB ? Promise.reject(new Error('authority-revoked-before-busy')) : Promise.resolve();
+
+      const [resA, resB] = await Promise.allSettled([
+        queueExecution.run(ctxA, () => sut.encodeImage(selA, extraImagePaths[0], clipConfig)),
+        queueExecution.run(ctxB, () => sut.encodeImage(selB, extraImagePaths[1], clipConfig)),
+      ]);
+
+      expect(resA.status).toBe('rejected');
+      expect(resB.status).toBe('rejected');
+      expect((resB as PromiseRejectedResult).reason).toMatchObject({
+        message: expect.stringContaining('authority-revoked-before-busy'),
+      });
+      expect(ctxA.dependencyReason).toBe('destination-capacity');
+      expect(ctxB.dependencyReason).toBeUndefined();
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not defer a healthy leader CLIP job when a sibling image fails with LockedKeyUnavailableError', async () => {
+      const fetch = vi
+        .fn()
+        .mockResolvedValue(jsonResponse({ [ModelTask.SEARCH]: '[healthy]', imageWidth: 10, imageHeight: 10 }));
+      vi.stubGlobal('fetch', fetch);
+
+      const originalReadPlainFile = lockedRead.readPlainFile;
+      const readSpy = vi.spyOn(lockedRead, 'readPlainFile').mockImplementation(async (path) => {
+        if (path === extraImagePaths[1]) {
+          const error = new lockedRead.LockedKeyUnavailableError(['owner-b']);
+          lockedRead.deferForLockedKey(error);
+          throw error;
+        }
+        return originalReadPlainFile(path);
+      });
+      try {
+        const ctxA = {
+          claim: { id: 'job-a', attempt: 1, data: {}, safeToRetry: true },
+          signal: new AbortController().signal,
+        } as unknown as QueueExecution;
+        const ctxB = {
+          claim: { id: 'job-b', attempt: 1, data: {}, safeToRetry: true },
+          signal: new AbortController().signal,
+        } as unknown as QueueExecution;
+
+        const [resA, resB] = await Promise.allSettled([
+          queueExecution.run(ctxA, () =>
+            sut.encodeImage(selection(MlDestinationKind.Local, localUrl), extraImagePaths[0], clipConfig),
+          ),
+          queueExecution.run(ctxB, () =>
+            sut.encodeImage(selection(MlDestinationKind.Local, localUrl), extraImagePaths[1], clipConfig),
+          ),
+        ]);
+
+        expect(resA).toEqual({ status: 'fulfilled', value: '[healthy]' });
+        expect(resB.status).toBe('rejected');
+        expect((resB as PromiseRejectedResult).reason).toBeInstanceOf(lockedRead.LockedKeyUnavailableError);
+        expect(ctxA.dependencyReason).toBeUndefined();
+        expect(ctxB.dependencyReason).toBe('locked-key-unavailable');
+      } finally {
+        readSpy.mockRestore();
+        lockedRead.clearLockedDeferrals();
+      }
+    });
+
+    it('excludes a CLIP image canceled during sibling file I/O before dispatching /predict-batch', async () => {
+      const fetch = vi.fn().mockImplementation((_url: URL | string, init: RequestInit) => {
+        const blobs = (init.body as FormData).getAll('images') as Blob[];
+        return Promise.resolve(
+          jsonResponse({
+            results: blobs.map((blob) => ({
+              [ModelTask.SEARCH]: `[size:${blob.size}]`,
+              imageWidth: 10,
+              imageHeight: 10,
+            })),
+          }),
+        );
+      });
+      vi.stubGlobal('fetch', fetch);
+
+      const abortB = new AbortController();
+      const originalReadPlainFile = lockedRead.readPlainFile;
+      const readSpy = vi.spyOn(lockedRead, 'readPlainFile').mockImplementation(async (path) => {
+        const buf = await originalReadPlainFile(path);
+        if (path === extraImagePaths[2]) {
+          // Caller B aborts while C's image is being read (after B's image was already read).
+          abortB.abort(new Error('canceled-before-dispatch'));
+        }
+        return buf;
+      });
+      try {
+        const ctxB = { claim: { data: {}, safeToRetry: true }, signal: abortB.signal } as QueueExecution;
+        const [resA, resB, resC] = await Promise.allSettled([
+          sut.encodeImage(selection(MlDestinationKind.Local, localUrl), extraImagePaths[0], clipConfig),
+          queueExecution.run(ctxB, () =>
+            sut.encodeImage(selection(MlDestinationKind.Local, localUrl), extraImagePaths[1], clipConfig),
+          ),
+          sut.encodeImage(selection(MlDestinationKind.Local, localUrl), extraImagePaths[2], clipConfig),
+        ]);
+
+        expect(resA).toEqual({ status: 'fulfilled', value: '[size:10]' });
+        expect(resB.status).toBe('rejected');
+        expect(resC).toEqual({ status: 'fulfilled', value: '[size:12]' });
+        expect(fetch).toHaveBeenCalledTimes(1);
+        const uploadedSizes = ((fetch.mock.calls[0][1].body as FormData).getAll('images') as Blob[]).map(
+          (blob) => blob.size,
+        );
+        expect(uploadedSizes).toEqual([10, 12]);
+      } finally {
+        readSpy.mockRestore();
+      }
     });
   });
 });

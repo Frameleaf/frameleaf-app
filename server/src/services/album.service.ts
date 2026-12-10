@@ -115,15 +115,21 @@ export const ALBUM_MOVE_OWNER_ONLY =
 /** FL-809: the most people an album offers as chips. */
 const ALBUM_PEOPLE_LIMIT = 50;
 
-/** FL-1297: when each viewer variant's stored album numbers were last refreshed. */
-const summaryRefreshAt = new Map<string, number>();
-/** Viewer variants being refreshed now: requests never queue a second run behind the first. */
-const summaryRefreshRunning = new Set<string>();
+/** FL-1297: when each viewer variant's stored album numbers were last checked, per album id. */
+const summaryRefreshAt = new Map<string, Map<string, number>>();
+interface SummaryRefreshRun {
+  inFlightIds: Set<string>;
+  queued: Map<string, AlbumSummary | undefined>;
+  options: AlbumReadOptions;
+}
+/** Viewer variants being refreshed now: overlapping requests fold newly requested IDs into the active run. */
+const summaryRefreshRunning = new Map<string, SummaryRefreshRun>();
 /** The newest change a summary has already re-read, per viewer and album, so one inside the look-back counts once. */
 const summaryChangesRead = new Map<string, number>();
 let summarySweepAt = 0;
 const SUMMARY_REFRESH_INTERVAL_MS = 15_000;
 const SUMMARY_REFRESH_MAX_ENTRIES = 1000;
+const SUMMARY_REFRESH_MAX_ALBUMS_PER_VIEWER = 10_000;
 /** Albums recomputed per query. Small enough that no single read of a large library is slow. */
 const SUMMARY_REFRESH_CHUNK = 200;
 /** Recomputed even with no change seen, for hiding rules that change no item. */
@@ -215,6 +221,35 @@ export class AlbumService extends BaseService {
     return { metadata, pending: new Set(albumIds.filter((id) => !stored.has(id))) };
   }
 
+  private touchSummaryRefreshViewer(viewerKey: string, now: number): Map<string, number> {
+    let refreshedByAlbum = summaryRefreshAt.get(viewerKey);
+    if (!refreshedByAlbum) {
+      if (summaryRefreshAt.size >= SUMMARY_REFRESH_MAX_ENTRIES) {
+        const oldest = summaryRefreshAt.keys().next().value;
+        if (oldest !== undefined) {
+          summaryRefreshAt.delete(oldest);
+        }
+      }
+      refreshedByAlbum = new Map<string, number>();
+    } else {
+      summaryRefreshAt.delete(viewerKey);
+    }
+    summaryRefreshAt.set(viewerKey, refreshedByAlbum);
+    if (refreshedByAlbum.size > SUMMARY_REFRESH_MAX_ALBUMS_PER_VIEWER) {
+      for (const [id, checkedAt] of refreshedByAlbum) {
+        if (now - checkedAt >= SUMMARY_REFRESH_INTERVAL_MS) {
+          refreshedByAlbum.delete(id);
+        }
+      }
+      while (refreshedByAlbum.size > SUMMARY_REFRESH_MAX_ALBUMS_PER_VIEWER) {
+        const oldestAlbum = refreshedByAlbum.keys().next().value;
+        if (oldestAlbum === undefined) break;
+        refreshedByAlbum.delete(oldestAlbum);
+      }
+    }
+    return refreshedByAlbum;
+  }
+
   /**
    * Recomputes only the summaries that need it, without holding up the list that noticed. The first
    * read of a large library starts it at once and the rows appear chunk by chunk.
@@ -226,42 +261,97 @@ export class AlbumService extends BaseService {
     options: AlbumReadOptions,
     stored: Map<string, AlbumSummary>,
   ) {
-    const now = Date.now();
-    const recentlyRefreshed = now - (summaryRefreshAt.get(viewerKey) ?? 0) < SUMMARY_REFRESH_INTERVAL_MS;
-    if (summaryRefreshRunning.has(viewerKey) || (stored.size === albumIds.length && recentlyRefreshed)) {
+    if (albumIds.length === 0) {
       return;
     }
-    if (summaryRefreshAt.size >= SUMMARY_REFRESH_MAX_ENTRIES && !summaryRefreshAt.has(viewerKey)) {
-      const oldest = summaryRefreshAt.keys().next().value;
-      if (oldest !== undefined) {
-        summaryRefreshAt.delete(oldest);
+    const now = Date.now();
+    const refreshedByAlbum = summaryRefreshAt.get(viewerKey);
+    const idsToCheck: string[] = [];
+    for (const id of albumIds) {
+      const recentlyRefreshed = now - (refreshedByAlbum?.get(id) ?? 0) < SUMMARY_REFRESH_INTERVAL_MS;
+      if (stored.has(id) && recentlyRefreshed) {
+        continue;
       }
+      idsToCheck.push(id);
     }
-    summaryRefreshAt.delete(viewerKey);
-    summaryRefreshAt.set(viewerKey, now);
-    summaryRefreshRunning.add(viewerKey);
+    if (idsToCheck.length === 0) {
+      return;
+    }
+
+    const activeRun = summaryRefreshRunning.get(viewerKey);
+    if (activeRun) {
+      activeRun.options = options;
+      for (const id of idsToCheck) {
+        if (!activeRun.inFlightIds.has(id)) {
+          activeRun.queued.set(id, stored.get(id));
+        }
+      }
+      return;
+    }
+
+    const viewerMap = this.touchSummaryRefreshViewer(viewerKey, now);
+    for (const id of idsToCheck) {
+      viewerMap.delete(id);
+      viewerMap.set(id, now);
+    }
+
+    const run: SummaryRefreshRun = {
+      inFlightIds: new Set(idsToCheck),
+      queued: new Map(),
+      options,
+    };
+    summaryRefreshRunning.set(viewerKey, run);
+
     const refresh = async () => {
       try {
-        const { due, changes } = await this.summariesToRefresh(viewerKey, albumIds, stored, now);
-        for (const ids of chunk(due, SUMMARY_REFRESH_CHUNK)) {
-          // Taken before the read, so a change made while it runs still counts as newer than this row.
-          const computedAt = new Date();
-          const metadata = await this.albumRepository.getMetadataForIds(ids, options);
-          await this.albumSummaryRepository.upsert(viewerKey, computedAt, ids, metadata);
-          for (const id of ids) {
-            if (changes.has(id)) {
-              summaryChangesRead.set(`${viewerKey}:${id}`, changes.get(id)!);
+        let currentIds = idsToCheck;
+        let currentStored = stored;
+        let currentNow = now;
+        while (currentIds.length > 0) {
+          const { due, changes } = await this.summariesToRefresh(viewerKey, currentIds, currentStored, currentNow);
+          for (const ids of chunk(due, SUMMARY_REFRESH_CHUNK)) {
+            // Taken before the read, so a change made while it runs still counts as newer than this row.
+            const computedAt = new Date();
+            const metadata = await this.albumRepository.getMetadataForIds(ids, run.options);
+            await this.albumSummaryRepository.upsert(viewerKey, computedAt, ids, metadata);
+            for (const id of ids) {
+              if (changes.has(id)) {
+                summaryChangesRead.set(`${viewerKey}:${id}`, changes.get(id)!);
+              }
             }
           }
-        }
-        if (now - summarySweepAt > SUMMARY_MAX_AGE_MS) {
-          summarySweepAt = now;
-          await this.albumSummaryRepository.deleteComputedBefore(new Date(now - SUMMARY_ABANDONED_AFTER_MS));
-        }
-        for (const [key, time] of summaryChangesRead) {
-          if (now - time > 2 * SUMMARY_CHANGE_MARGIN_MS) {
-            summaryChangesRead.delete(key);
+          if (currentNow - summarySweepAt > SUMMARY_MAX_AGE_MS) {
+            summarySweepAt = currentNow;
+            await this.albumSummaryRepository.deleteComputedBefore(new Date(currentNow - SUMMARY_ABANDONED_AFTER_MS));
           }
+          for (const [key, time] of summaryChangesRead) {
+            if (currentNow - time > 2 * SUMMARY_CHANGE_MARGIN_MS) {
+              summaryChangesRead.delete(key);
+            }
+          }
+
+          if (run.queued.size === 0) {
+            break;
+          }
+          currentNow = Date.now();
+          const map = this.touchSummaryRefreshViewer(viewerKey, currentNow);
+          const nextIds: string[] = [];
+          const nextStored = new Map<string, AlbumSummary>();
+          for (const [id, row] of run.queued) {
+            if (row) {
+              nextStored.set(id, row);
+              if (currentNow - (map.get(id) ?? 0) < SUMMARY_REFRESH_INTERVAL_MS) {
+                continue;
+              }
+            }
+            map.delete(id);
+            map.set(id, currentNow);
+            nextIds.push(id);
+          }
+          run.queued.clear();
+          run.inFlightIds = new Set(nextIds);
+          currentIds = nextIds;
+          currentStored = nextStored;
         }
       } finally {
         summaryRefreshRunning.delete(viewerKey);

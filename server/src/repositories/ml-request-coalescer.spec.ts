@@ -528,6 +528,102 @@ describe(MlRequestCoalescer.name, () => {
     cleanup();
   });
 
+  it('flushes immediately when solo CLIP layers on a multi-task image reach maxClipBatchSize', async () => {
+    vi.useFakeTimers();
+    const leaderGate = Promise.withResolvers<void>();
+    const { executor, sameImageBatches, clipBatches } = makeExecutor({
+      executeSingle: async (item) => {
+        if (item.request.meta === 'leader') await leaderGate.promise;
+        item.resolve(`single:${item.request.meta}`);
+      },
+    });
+    const sut = new MlRequestCoalescer(executor, {
+      windowMs: 50,
+      maxClipBatchSize: 2,
+      sameImageFlushThreshold: 4,
+    });
+
+    const leader = sut.submit<string>({
+      endpointKey: 'ep-1',
+      imagePath: '/img/leader.jpg',
+      taskKey: 'ocr',
+      clipModelName: null,
+      meta: 'leader',
+    });
+    await Promise.resolve();
+
+    // Queue CLIP + OCR + CLIP + CLIP on the same image while leader is active:
+    // Layer 0 merges CLIP+OCR, leaving 2 solo CLIP layers that already satisfy maxClipBatchSize=2.
+    const pending = Promise.all([
+      sut.submit<string>({
+        endpointKey: 'ep-1',
+        imagePath: '/img/a.jpg',
+        taskKey: 'clip',
+        clipModelName: 'm1',
+        meta: 'c1',
+      }),
+      sut.submit<string>({
+        endpointKey: 'ep-1',
+        imagePath: '/img/a.jpg',
+        taskKey: 'ocr',
+        clipModelName: null,
+        meta: 'o1',
+      }),
+      sut.submit<string>({
+        endpointKey: 'ep-1',
+        imagePath: '/img/a.jpg',
+        taskKey: 'clip',
+        clipModelName: 'm1',
+        meta: 'c2',
+      }),
+      sut.submit<string>({
+        endpointKey: 'ep-1',
+        imagePath: '/img/a.jpg',
+        taskKey: 'clip',
+        clipModelName: 'm1',
+        meta: 'c3',
+      }),
+    ]);
+
+    // Must flush on microtask without advancing the 50 ms timer or releasing the leader.
+    await expect(pending).resolves.toEqual(['same-image:c1', 'same-image:o1', 'clip-batch:m1:c2', 'clip-batch:m1:c3']);
+    expect(sameImageBatches).toHaveLength(1);
+    expect(clipBatches).toHaveLength(1);
+    expect(clipBatches[0].items.map((item) => item.request.meta)).toEqual(['c2', 'c3']);
+
+    leaderGate.resolve();
+    await expect(leader).resolves.toBe('single:leader');
+  });
+
+  it('falls back to defaults when numeric options are non-finite', async () => {
+    const { executor, clipBatches } = makeExecutor();
+    const sut = new MlRequestCoalescer(executor, {
+      windowMs: NaN,
+      maxClipBatchSize: NaN,
+      sameImageFlushThreshold: Infinity,
+    });
+
+    await expect(
+      Promise.all([
+        sut.submit<string>({
+          endpointKey: 'ep-1',
+          imagePath: '/img/1.jpg',
+          taskKey: 'clip',
+          clipModelName: 'm1',
+          meta: '1',
+        }),
+        sut.submit<string>({
+          endpointKey: 'ep-1',
+          imagePath: '/img/2.jpg',
+          taskKey: 'clip',
+          clipModelName: 'm1',
+          meta: '2',
+        }),
+      ]),
+    ).resolves.toEqual(['clip-batch:m1:1', 'clip-batch:m1:2']);
+    expect(clipBatches).toHaveLength(1);
+  });
+
   it('distributeBytes splits integer totals without losing or double-counting bytes', () => {
     expect([0, 1, 2].map((i) => distributeBytes(10, i, 3))).toEqual([4, 3, 3]);
     expect([0, 1, 2, 3].map((i) => distributeBytes(4, i, 4))).toEqual([1, 1, 1, 1]);
