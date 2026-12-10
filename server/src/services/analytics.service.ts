@@ -340,12 +340,14 @@ export class AnalyticsService {
       !!entry && now.getTime() - entry.readAt < REPORT_REUSE_MS && entry.report.history.lastObservedAt === observedIso;
 
     // A fresh full report already satisfies a summary-only request with zero database work.
+    const summaryEntry = this.reports.get(`${fullKey}:summary`);
     let kept = summaryOnly && isFresh(this.reports.get(fullKey)) ? this.reports.get(fullKey) : this.reports.get(key);
     if (!isFresh(kept)) {
       const pendingKey = `${key}:${observedIso ?? 'none'}`;
       let pending = this.pendingReports.get(pendingKey);
       if (!pending) {
-        pending = this.readReport(auth, dto, resolved, now, lastObservedAt).finally(() => {
+        const reusableSummary = !summaryOnly && isFresh(summaryEntry) ? summaryEntry!.report : undefined;
+        pending = this.readReport(auth, dto, resolved, now, lastObservedAt, reusableSummary).finally(() => {
           if (this.pendingReports.get(pendingKey) === pending) {
             this.pendingReports.delete(pendingKey);
           }
@@ -381,42 +383,48 @@ export class AnalyticsService {
     { scope, label, ownerId }: ResolvedScope,
     now: Date,
     lastObservedAt: Date | null,
+    cachedSummary?: KeptReport,
   ): Promise<{ report: KeptReport; settled: boolean }> {
     const window = analyticsWindow(dto.range, now);
     const scopeKey = analyticsScopeKey(scope);
     const isHost = scope.kind === AnalyticsScopeKind.Host;
     const summaryOnly = dto.summaryOnly === true;
+    const reuseSummary =
+      !summaryOnly &&
+      cachedSummary &&
+      cachedSummary.from === window.from &&
+      cachedSummary.through === window.through &&
+      cachedSummary.series.length === window.buckets.length
+        ? cachedSummary
+        : undefined;
 
     // FL-79: people, places and file names are the owner's own; nobody else (an administrator, the
     // whole server) is told them, and Locked people and pets stay unnamed while the session is locked
     const readsOwnScope = !!ownerId && ownerId === auth.user.id;
     let settled = true;
     // Only scan asset additions when the collected growth series has leading gaps to rebuild.
-    const growthPromise = this.analyticsRepository
-      .getSamples(scopeKey, GROWTH_SERIES, parseIsoDay(window.from))
-      .then(async (samples) => {
-        const bound = bindGrowth(window.buckets, samples);
-        const firstRead = bound.findIndex((row) => row.observedAt !== null);
-        if (firstRead <= 0) {
-          return bound;
-        }
-        const added = await this.analyticsRepository.getAddedByDay(scope, window.from, window.through);
-        return backfillGrowth(window.buckets, bound, added);
-      });
+    const growthPromise = reuseSummary
+      ? Promise.resolve(null)
+      : this.analyticsRepository.getSamples(scopeKey, GROWTH_SERIES, parseIsoDay(window.from)).then(async (samples) => {
+          const bound = bindGrowth(window.buckets, samples);
+          const firstRead = bound.findIndex((row) => row.observedAt !== null);
+          if (firstRead <= 0) {
+            return bound;
+          }
+          const added = await this.analyticsRepository.getAddedByDay(scope, window.from, window.through);
+          return backfillGrowth(window.buckets, bound, added);
+        });
 
-    const [inventory, physical, arrivals, captures, cameras, albums, processing, growth, insights, retention] =
+    const [inventory, physical, arrivals, captures, albums, processing, growth, insights, retention] =
       await Promise.all([
-        this.analyticsRepository.getInventory(scope),
-        this.analyticsRepository.getPhysical(scope),
+        reuseSummary ? Promise.resolve(null) : this.analyticsRepository.getInventory(scope),
+        reuseSummary ? Promise.resolve(null) : this.analyticsRepository.getPhysical(scope),
         summaryOnly
           ? Promise.resolve([])
           : this.analyticsRepository.getArrivalsByDay(scope, window.from, window.through),
         summaryOnly
           ? Promise.resolve([])
           : this.analyticsRepository.getCapturesByDay(scope, window.from, window.through),
-        summaryOnly
-          ? Promise.resolve([])
-          : this.analyticsRepository.getCameras(scope, getHiddenContentQueryOptions(auth)),
         summaryOnly ? Promise.resolve([]) : this.analyticsRepository.getAlbums(scope, auth.user.id),
         !summaryOnly && isHost
           ? this.analyticsRepository.getProcessingByDay(window.from, window.through)
@@ -437,10 +445,15 @@ export class AnalyticsService {
                 seenLabels: seen.labels,
               });
             }),
-        this.getRetention(),
+        reuseSummary ? Promise.resolve(null) : this.getRetention(),
       ]);
 
-    const items = inventory.photos + inventory.videos;
+    // `getInsights` computes cameras from the same filtered temp table; only fall back if absent (e.g. unit-test stubs).
+    const cameras = summaryOnly
+      ? []
+      : (insights?.cameras ?? (await this.analyticsRepository.getCameras(scope, getHiddenContentQueryOptions(auth))));
+
+    const items = reuseSummary ? reuseSummary.summary.items : inventory!.photos + inventory!.videos;
     const arrivalTotals = sumIntoBuckets(window.buckets, arrivals, ['photos', 'videos'] as const);
     const processingTotals = processing
       ? sumIntoBuckets(window.buckets, processing, ['completed', 'failed'] as const)
@@ -455,11 +468,17 @@ export class AnalyticsService {
       videos: arrivalTotals[index].videos,
       completed: processingTotals ? processingTotals[index].completed : null,
       failed: processingTotals ? processingTotals[index].failed : null,
-      items: growth[index][AnalyticsSeriesId.LibraryItems],
-      logicalBytes: growth[index][AnalyticsSeriesId.LibraryLogicalBytes],
-      physicalBytes: growth[index][AnalyticsSeriesId.LibraryPhysicalBytes],
-      observedAt: growth[index].observedAt?.toISOString() ?? null,
-      rebuilt: growth[index].rebuilt === true,
+      items: reuseSummary ? reuseSummary.series[index].items : growth![index][AnalyticsSeriesId.LibraryItems],
+      logicalBytes: reuseSummary
+        ? reuseSummary.series[index].logicalBytes
+        : growth![index][AnalyticsSeriesId.LibraryLogicalBytes],
+      physicalBytes: reuseSummary
+        ? reuseSummary.series[index].physicalBytes
+        : growth![index][AnalyticsSeriesId.LibraryPhysicalBytes],
+      observedAt: reuseSummary
+        ? reuseSummary.series[index].observedAt
+        : (growth![index].observedAt?.toISOString() ?? null),
+      rebuilt: reuseSummary ? reuseSummary.series[index].rebuilt : growth![index].rebuilt === true,
     }));
 
     const capturedByDay = new Map(captures.map((row) => [row.day, row.items]));
@@ -483,7 +502,7 @@ export class AnalyticsService {
     const costed = processing?.reduce((sum, row) => sum + row.costed, 0) ?? 0;
     const cost = processing?.reduce((sum, row) => sum + row.costUsd, 0) ?? 0;
 
-    const favorite = inventory.favoritePhotos + inventory.favoriteVideos;
+    const favorite = reuseSummary ? 0 : inventory!.favoritePhotos + inventory!.favoriteVideos;
     const metadataRow = (
       field: 'captureDate' | 'location' | 'cameraModel' | 'aiDescription' | 'checksum',
       present: number,
@@ -507,69 +526,77 @@ export class AnalyticsService {
         scopes: [...definition.scopes],
         available: definition.scopes.includes(scope.kind),
       })),
-      summary: {
-        items,
-        photos: inventory.photos,
-        videos: inventory.videos,
-        raw: inventory.raw,
-        files: inventory.files,
-        unmeasuredFiles: inventory.unmeasuredFiles,
-        logicalBytes: inventory.logicalBytes,
-        uploadedLogicalBytes: inventory.uploadedLogicalBytes,
-        externalLogicalBytes: inventory.externalLogicalBytes,
-        physicalBytes: physical.physicalBytes,
-        uploadedPhysicalBytes: physical.uploadedPhysicalBytes,
-        externalPhysicalBytes: physical.externalPhysicalBytes,
-        savedBytes: Math.max(0, inventory.logicalBytes - physical.physicalBytes),
-        duplicateReferences: physical.sharedReferences,
-      },
-      history: {
-        state: historyState(lastObservedAt, now),
-        lastObservedAt: lastObservedAt?.toISOString() ?? null,
-        staleAfterHours: ANALYTICS_STALE_AFTER_HOURS,
-        dayRetentionDays: retention.dayRetentionDays,
-        weekRetentionDays: retention.weekRetentionDays,
-      },
+      summary: reuseSummary
+        ? reuseSummary.summary
+        : {
+            items,
+            photos: inventory!.photos,
+            videos: inventory!.videos,
+            raw: inventory!.raw,
+            files: inventory!.files,
+            unmeasuredFiles: inventory!.unmeasuredFiles,
+            logicalBytes: inventory!.logicalBytes,
+            uploadedLogicalBytes: inventory!.uploadedLogicalBytes,
+            externalLogicalBytes: inventory!.externalLogicalBytes,
+            physicalBytes: physical!.physicalBytes,
+            uploadedPhysicalBytes: physical!.uploadedPhysicalBytes,
+            externalPhysicalBytes: physical!.externalPhysicalBytes,
+            savedBytes: Math.max(0, inventory!.logicalBytes - physical!.physicalBytes),
+            duplicateReferences: physical!.sharedReferences,
+          },
+      history: reuseSummary
+        ? reuseSummary.history
+        : {
+            state: historyState(lastObservedAt, now),
+            lastObservedAt: lastObservedAt?.toISOString() ?? null,
+            staleAfterHours: ANALYTICS_STALE_AFTER_HOURS,
+            dayRetentionDays: retention!.dayRetentionDays,
+            weekRetentionDays: retention!.weekRetentionDays,
+          },
       series,
       days,
       cameras: groupCameras(cameras.map((row) => ({ name: cameraName(row.make, row.model), count: row.items }))),
-      metadata: [
-        metadataRow('captureDate', inventory.withCaptureDate),
-        metadataRow('location', inventory.withLocation),
-        metadataRow('cameraModel', inventory.withCameraModel),
-        metadataRow('aiDescription', inventory.withAiDescription),
-        metadataRow('checksum', items),
-      ],
-      views: [
-        {
-          view: 'timeline',
-          photos: inventory.timelinePhotos,
-          videos: inventory.timelineVideos,
-          total: inventory.timelinePhotos + inventory.timelineVideos,
-          overlaps: false,
-        },
-        {
-          view: 'favorites',
-          photos: inventory.favoritePhotos,
-          videos: inventory.favoriteVideos,
-          total: favorite,
-          overlaps: true,
-        },
-        {
-          view: 'archive',
-          photos: inventory.archivePhotos,
-          videos: inventory.archiveVideos,
-          total: inventory.archivePhotos + inventory.archiveVideos,
-          overlaps: false,
-        },
-        {
-          view: 'trash',
-          photos: inventory.trashPhotos,
-          videos: inventory.trashVideos,
-          total: inventory.trashPhotos + inventory.trashVideos,
-          overlaps: false,
-        },
-      ],
+      metadata: reuseSummary
+        ? reuseSummary.metadata
+        : [
+            metadataRow('captureDate', inventory!.withCaptureDate),
+            metadataRow('location', inventory!.withLocation),
+            metadataRow('cameraModel', inventory!.withCameraModel),
+            metadataRow('aiDescription', inventory!.withAiDescription),
+            metadataRow('checksum', items),
+          ],
+      views: reuseSummary
+        ? reuseSummary.views
+        : [
+            {
+              view: 'timeline',
+              photos: inventory!.timelinePhotos,
+              videos: inventory!.timelineVideos,
+              total: inventory!.timelinePhotos + inventory!.timelineVideos,
+              overlaps: false,
+            },
+            {
+              view: 'favorites',
+              photos: inventory!.favoritePhotos,
+              videos: inventory!.favoriteVideos,
+              total: favorite,
+              overlaps: true,
+            },
+            {
+              view: 'archive',
+              photos: inventory!.archivePhotos,
+              videos: inventory!.archiveVideos,
+              total: inventory!.archivePhotos + inventory!.archiveVideos,
+              overlaps: false,
+            },
+            {
+              view: 'trash',
+              photos: inventory!.trashPhotos,
+              videos: inventory!.trashVideos,
+              total: inventory!.trashPhotos + inventory!.trashVideos,
+              overlaps: false,
+            },
+          ],
       albums: {
         total: albumRows.length,
         owned: albumRows.filter((album) => album.owned).length,

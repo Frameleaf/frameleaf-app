@@ -12,6 +12,7 @@
    */
   import AnalyticsRing from '$lib/components/frameleaf/analytics/AnalyticsRing.svelte';
   import CountUp from '$lib/components/frameleaf/CountUp.svelte';
+  import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
   import AnalyticsSparkline from '$lib/components/frameleaf/analytics/AnalyticsSparkline.svelte';
   import { analyticsFormats, captureSpan, type Translate } from '$lib/frameleaf/analytics';
   import { locale } from '$lib/stores/preferences.store';
@@ -27,8 +28,8 @@
   } from '@mdi/js';
   import { t, type Translations } from 'svelte-i18n';
 
-  type Props = { report: AnalyticsReportResponseDto; kicker: string };
-  let { report, kicker }: Props = $props();
+  type Props = { report: AnalyticsReportResponseDto; kicker: string; loadingDetails?: boolean };
+  let { report, kicker, loadingDetails = false }: Props = $props();
 
   const tr: Translate = (key, values) => $t(key as Translations, { values });
   const f = $derived(analyticsFormats($locale, tr));
@@ -85,11 +86,15 @@
   <div class="kpis">
     <div class="kpi">
       <span>{$t('frameleaf_analytics_added_period')}</span>
-      <strong>+<CountUp value={added} format={f.number} /></strong>
-      <AnalyticsSparkline
-        values={report.series.map((row) => row.photos + row.videos)}
-        label={$t('frameleaf_analytics_sparkline_label', { values: { count: report.series.length } })}
-      />
+      {#if loadingDetails}
+        <Skeleton variant="text" lines={2} width="7rem" />
+      {:else}
+        <strong>+<CountUp value={added} format={f.number} /></strong>
+        <AnalyticsSparkline
+          values={report.series.map((row) => row.photos + row.videos)}
+          label={$t('frameleaf_analytics_sparkline_label', { values: { count: report.series.length } })}
+        />
+      {/if}
     </div>
     <div class="kpi kpi-ring">
       {#if used === null}

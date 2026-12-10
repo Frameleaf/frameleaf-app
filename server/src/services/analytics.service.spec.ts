@@ -396,10 +396,14 @@ describe(AnalyticsService.name, () => {
       expect(analyticsRepository.getAddedByDay).not.toHaveBeenCalled();
       expect(labels).not.toHaveBeenCalled();
 
-      // A subsequent full read computes insights without being served the summary-only cache entry.
+      // A subsequent full read computes insights while reusing the fresh summary's inventory/physical/growth reads.
       const full = await sut.getReport(admin(), { scope: 'all', range: AnalyticsRange.Year });
       expect(full.insights).toBeDefined();
-      expect(analyticsRepository.getInventory).toHaveBeenCalledTimes(2);
+      expect(full.summary.items).toBe(100);
+      expect(analyticsRepository.getInventory).toHaveBeenCalledTimes(1);
+      expect(analyticsRepository.getPhysical).toHaveBeenCalledTimes(1);
+      expect(analyticsRepository.getSamples).toHaveBeenCalledTimes(1);
+      expect(analyticsRepository.getInsights).toHaveBeenCalledTimes(1);
 
       // Once a fresh full report is cached, a summary-only request reuses it with no extra DB work.
       const reused = await sut.getReport(admin(), {
@@ -408,7 +412,25 @@ describe(AnalyticsService.name, () => {
         summaryOnly: true,
       });
       expect(reused.summary.items).toBe(100);
-      expect(analyticsRepository.getInventory).toHaveBeenCalledTimes(2);
+      expect(reused.insights).toBeDefined();
+      expect(analyticsRepository.getInventory).toHaveBeenCalledTimes(1);
+    });
+
+    it('reuses cameras returned inside getInsights without running a separate getCameras scan', async () => {
+      analyticsRepository.getInsights.mockResolvedValueOnce(
+        insightRows({
+          cameras: [
+            { make: 'Fujifilm', model: 'X-T5', items: 70 },
+            { make: null, model: null, items: 30 },
+          ],
+        }),
+      );
+      const report = await sut.getReport(admin(), { scope: 'all', range: AnalyticsRange.Year });
+      expect(analyticsRepository.getCameras).not.toHaveBeenCalled();
+      expect(report.cameras).toEqual([
+        { kind: 'model', name: 'Fujifilm X-T5', count: 70 },
+        { kind: 'unknown', name: null, count: 30 },
+      ]);
     });
   });
 
