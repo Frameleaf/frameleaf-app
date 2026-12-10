@@ -774,6 +774,12 @@ export class JobRepository {
   getJobCountsForDisplay(name: QueueName): Promise<JobCounts> {
     return this.store.countsForDisplay(name);
   }
+  /** Failed counts across all queues plus waiting/paused counts for manually paused queues (`AttentionService`). */
+  getAttentionCounts(
+    pausedQueues: readonly QueueName[] = [],
+  ): Promise<Map<QueueName, { failed: number; paused: number }>> {
+    return this.store.attentionCounts(pausedQueues);
+  }
   /** Held work counts unless `includeHeld` is false. */
   hasUnfinishedWork(name: QueueName, options: { includeHeld?: boolean } = {}): Promise<boolean> {
     return this.store.hasUnfinishedWork(name, options.includeHeld ?? true);

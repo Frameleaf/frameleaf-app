@@ -483,6 +483,7 @@ export class CloudBackupService {
   private schedule?: ScheduleLock<SystemConfig>;
   /** FL-1337: the managed lost-original reads of this process, one after another (each rotates the key). */
   private managedLostOriginalReads: Promise<unknown> = Promise.resolve();
+  private managedUsageRefresh: Promise<FrameleafCloudBackup> | null = null;
   /** FL-164: the last manifest a restore list read, so paging through it reads the bucket once. */
   private manifestCache?: { bucketRef: string; key: string; binding: string; manifest: CloudBackupManifest };
   private readonly maintenance: CloudBackupMaintenance;
@@ -556,11 +557,36 @@ export class CloudBackupService {
       readCloudLink(this.gatewayDeps()),
     ]);
     const settings = config.frameleafCloud.cloudBackup;
-    const metadata = stored?.target === 'managed' ? await this.refreshManagedUsage(stored, link.linked) : stored;
+    let metadata = stored;
+    if (stored?.target === 'managed') {
+      if (stored.managed?.usage) {
+        // Stale-while-revalidate: serve the cached managed usage right away and refresh from Frameleaf Cloud
+        // in the background so Overview and Backup status never block on external network latency.
+        if (link.linked && Date.now() - Date.parse(stored.managed.checkedAt) >= MANAGED_USAGE_REFRESH_MS) {
+          void this.refreshManagedUsageCoalesced(stored, link.linked);
+        }
+      } else {
+        metadata = await this.refreshManagedUsageCoalesced(stored, link.linked);
+      }
+    }
     const configured = !!metadata && settings.enabled && settings.target !== 'off';
-    const activeRow = active ? await this.operations.getOfKind(active.id, KIND) : undefined;
-    const restoreRow = activeRestore ? await this.operations.getOfKind(activeRestore.id, RESTORE_KIND) : undefined;
     const usage = metadata?.managed?.usage;
+    const [activeRow, restoreRow, keyLoaded, coverage, bucketUsage, drill] = await Promise.all([
+      active ? this.operations.getOfKind(active.id, KIND) : Promise.resolve(undefined),
+      activeRestore ? this.operations.getOfKind(activeRestore.id, RESTORE_KIND) : Promise.resolve(undefined),
+      metadata
+        ? this.loadKeyOrAsk(metadata)
+            .then(Boolean)
+            .catch(() => false)
+        : Promise.resolve(false),
+      metadata ? this.coverage.state().catch(() => null) : Promise.resolve(null),
+      usage
+        ? Promise.resolve({ objects: usage.objects, bytes: usage.bytesCurrent })
+        : metadata
+          ? this.ownBucketUsage(metadata.bucketRef)
+          : Promise.resolve(null),
+      this.drillStatus(configured),
+    ]);
 
     return {
       configured,
@@ -573,22 +599,18 @@ export class CloudBackupService {
       claimedAt: metadata?.claimedAt ?? null,
       keyMode: metadata?.keyMode ?? null,
       keyFingerprint: metadata?.keyFingerprint ?? null,
-      keyLoaded: metadata ? !!(await this.loadKeyOrAsk(metadata).catch(() => null)) : false,
+      keyLoaded,
       lastRun: metadata?.lastRun ? this.mapLastRun(metadata.lastRun) : null,
-      coverage: metadata ? await this.coverage.state().catch(() => null) : null,
+      coverage,
       lastSuccessAt: metadata?.lastSuccessAt ?? null,
       lastManifestKey: metadata?.lastManifestKey ?? null,
-      usage: usage
-        ? { objects: usage.objects, bytes: usage.bytesCurrent }
-        : metadata
-          ? await this.ownBucketUsage(metadata.bucketRef)
-          : null,
+      usage: bucketUsage,
       activeRun: activeRow ? this.mapActiveRun(activeRow) : null,
       activeRestore: restoreRow ? this.mapActiveRestore(restoreRow) : null,
       lastRestore: metadata?.lastRestore ? this.mapLastRestore(metadata.lastRestore) : null,
       lastVerify: metadata?.lastVerify ? { ...metadata.lastVerify, error: metadata.lastVerify.error ?? null } : null,
       lastPrune: metadata?.lastPrune ?? null,
-      ...(await this.drillStatus(configured)),
+      ...drill,
       managed: metadata?.managed
         ? {
             storageId: metadata.managed.storageId ?? null,
@@ -716,6 +738,19 @@ export class CloudBackupService {
       readOnly,
       readOnlyReason: readOnly ? (metadata.managed?.readOnlyReason ?? null) : null,
     };
+  }
+
+  private refreshManagedUsageCoalesced(metadata: FrameleafCloudBackup, linked: boolean): Promise<FrameleafCloudBackup> {
+    if (this.managedUsageRefresh) {
+      return this.managedUsageRefresh;
+    }
+    const pending = this.refreshManagedUsage(metadata, linked).finally(() => {
+      if (this.managedUsageRefresh === pending) {
+        this.managedUsageRefresh = null;
+      }
+    });
+    this.managedUsageRefresh = pending;
+    return pending;
   }
 
   /**

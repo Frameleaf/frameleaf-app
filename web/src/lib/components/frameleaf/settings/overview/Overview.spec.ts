@@ -111,6 +111,7 @@ describe('Overview (FL-363)', () => {
     sdk.getAnalyticsReport.mockReturnValue(new Promise((resolve) => (arrive = resolve)));
     render(Overview);
     expect(await screen.findByRole('heading', { name: 'Everything is working' })).toBeInTheDocument();
+    expect(sdk.getAnalyticsReport).toHaveBeenCalledWith({ scope: 'all', range: 'year', summaryOnly: true });
     expect(screen.getByText('40 GB free')).toBeInTheDocument();
     expect(screen.queryByText('Count now')).not.toBeInTheDocument();
     expect(screen.queryByText(/so far\./)).not.toBeInTheDocument();

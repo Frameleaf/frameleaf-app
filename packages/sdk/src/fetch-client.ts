@@ -24838,6 +24838,8 @@ export type AnalyticsQueryDto = {
     range?: AnalyticsRange;
     /** `all` (the whole server, administrators only), `account:<id>` or `library:<id>` */
     scope?: string;
+    /** When true, skip full dashboard insights and per-day breakdowns and return only summary, growth series and host breakdown */
+    summaryOnly?: boolean;
 };
 export type AssetDevelopCleanup = {
     /** Pixelate: block size as a fraction of the original image's shorter side */
@@ -31377,16 +31379,18 @@ export function getAlbumVersions({ assetId, id }: {
 /**
  * Retrieve library analytics
  */
-export function getAnalyticsReport({ range, scope }: {
+export function getAnalyticsReport({ range, scope, summaryOnly }: {
     range?: AnalyticsRange;
     scope?: string;
+    summaryOnly?: boolean;
 }, opts?: Oazapfts.RequestOpts) {
     return oazapfts.ok(oazapfts.fetchJson<{
         status: 200;
         data: AnalyticsReportResponseDto;
     }>(`/analytics${QS.query(QS.explode({
         range,
-        scope
+        scope,
+        summaryOnly
     }))}`, {
         ...opts
     }));

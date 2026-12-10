@@ -1087,6 +1087,55 @@ export class SqlQueueStore {
   }
 
   /**
+   * FL-421: only the counts `AttentionService` needs across every queue: failed jobs on any queue, and
+   * waiting/paused jobs on the queues passed in `pausedQueues`. Non-edit queues skip retained `completed`
+   * and `active` history completely via `job_queue_state_idx` in one parallel round.
+   */
+  async attentionCounts(
+    pausedQueues: readonly QueueName[] = [],
+  ): Promise<Map<QueueName, { failed: number; paused: number }>> {
+    const editQueues = [QueueName.Editor, QueueName.VideoConversion] as const;
+    const pausedRegular = pausedQueues.filter(
+      (name) => name !== QueueName.Editor && name !== QueueName.VideoConversion,
+    );
+    const [failedRows, pausedRows, editorCounts, videoCounts] = await Promise.all([
+      sql<{ queue: string; failed: number }>`
+        select queue, count(*)::int as failed
+        from job
+        where queue <> all(${editQueues}::text[])
+          and state in ('failed', 'needs_attention', 'blocked')
+        group by queue
+      `.execute(this.db),
+      pausedRegular.length > 0
+        ? sql<{ queue: string; paused: number }>`
+            select queue, count(*)::int as paused
+            from job
+            where queue = any(${pausedRegular}::text[])
+              and state in ('pending', 'waiting')
+              and ("availableAt" <= now() or "availableAt" = ${HELD})
+            group by queue
+          `.execute(this.db)
+        : Promise.resolve({ rows: [] as Array<{ queue: string; paused: number }> }),
+      this.counts(QueueName.Editor),
+      this.counts(QueueName.VideoConversion),
+    ]);
+    const result = new Map<QueueName, { failed: number; paused: number }>();
+    const add = (queue: QueueName, patch: Partial<{ failed: number; paused: number }>) => {
+      const current = result.get(queue) ?? { failed: 0, paused: 0 };
+      result.set(queue, { failed: patch.failed ?? current.failed, paused: patch.paused ?? current.paused });
+    };
+    for (const row of failedRows.rows) {
+      add(row.queue as QueueName, { failed: row.failed });
+    }
+    for (const row of pausedRows.rows) {
+      add(row.queue as QueueName, { paused: row.paused });
+    }
+    add(QueueName.Editor, { failed: editorCounts.failed, paused: editorCounts.waiting + editorCounts.paused });
+    add(QueueName.VideoConversion, { failed: videoCounts.failed, paused: videoCounts.waiting + videoCounts.paused });
+    return result;
+  }
+
+  /**
    * FL-1480: whether a job the overnight run queued on this queue is not finished: one carrying that night's mark,
    * or one of a run the night opened. Held jobs wait for someone else and are left out.
    */

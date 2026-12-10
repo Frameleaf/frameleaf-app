@@ -647,18 +647,13 @@
     }
   };
 
+  // The settings change history, loaded when its area opens and reloaded after saves while open.
   $effect(() => {
-    if (!settingsDraft) {
+    if (!settingsDraft || area !== 'history') {
       return;
     }
     void settingsDraft.revision;
     untrack(() => void loadHistory());
-  });
-
-  $effect(() => {
-    if (settingsDraft && area === 'history') {
-      untrack(() => void loadHistory());
-    }
   });
 
   // FL-71 (CC-10): every account's own preference history, read when the area opens.

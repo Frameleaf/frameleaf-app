@@ -42,8 +42,6 @@ import { getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
 import { quietHoursHolds } from 'src/utils/overnight.js';
 import { serverTimeZone } from 'src/utils/server-time-zone.js';
 
-/** Queues are read a few at a time, as the queue list does, so a read never fills the database pool. */
-const QUEUE_BATCH = 4;
 /** The Overview counts what was fixed in the last week. */
 const FIXED_WINDOW_DAYS = 7;
 const BACKUP_STAMP = /\d{8}T\d{6}/;
@@ -343,24 +341,33 @@ export class AttentionService {
   }
 
   private async work(config: SystemConfig): Promise<SignalResult> {
-    const pause = await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafLibraryMovePause);
+    const [pause, overnight, pausedQueues] = await Promise.all([
+      this.systemMetadataRepository.get(SystemMetadataKey.FrameleafLibraryMovePause),
+      this.systemMetadataRepository.get(SystemMetadataKey.OvernightSequence),
+      this.jobRepository.getPausedQueues(),
+    ]);
     const held = new Set(pause?.queues);
-    const overnight = await this.systemMetadataRepository.get(SystemMetadataKey.OvernightSequence);
     const quiet = quietHoursHolds(overnight, config.nightlyTasks, serverTimeZone(config.server));
     const names = Object.values(QueueName);
-    const queues: QueueFacts[] = [];
-    for (let offset = 0; offset < names.length; offset += QUEUE_BATCH) {
-      const batch = await Promise.all(
-        names.slice(offset, offset + QUEUE_BATCH).map(async (name) => {
-          const [counts, paused] = await Promise.all([
-            this.jobRepository.getJobCounts(name),
-            this.jobRepository.isPaused(name),
-          ]);
-          return { name, counts, paused, heldByMove: held.has(name), heldByQuietHours: quiet.has(name) };
-        }),
-      );
-      queues.push(...batch);
-    }
+    const pausedUnheld = names.filter((name) => pausedQueues.has(name) && !held.has(name) && !quiet.has(name));
+    const byQueue = await this.jobRepository.getAttentionCounts(pausedUnheld);
+    const queues: QueueFacts[] = names.map((name) => {
+      const counts = byQueue.get(name);
+      return {
+        name,
+        counts: {
+          active: 0,
+          completed: 0,
+          delayed: 0,
+          waiting: 0,
+          failed: counts?.failed ?? 0,
+          paused: counts?.paused ?? 0,
+        },
+        paused: pausedQueues.has(name),
+        heldByMove: held.has(name),
+        heldByQuietHours: quiet.has(name),
+      };
+    });
     return workSignal(queues);
   }
 

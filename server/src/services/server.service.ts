@@ -50,7 +50,7 @@ import { startupSummary } from 'src/utils/startup-summary.js';
 @Injectable()
 export class ServerService extends BaseService {
   private static readonly STORAGE_BREAKDOWN_TTL_MS = 5 * 60 * 1000;
-  private static readonly STORAGE_BREAKDOWN_COLD_WAIT_MS = 2000;
+  private static readonly STORAGE_BREAKDOWN_COLD_WAIT_MS = 500;
   private storageBreakdownCache: { at: number; value: ServerStorageBreakdownDto } | null = null;
   private storageBreakdownPending: Promise<ServerStorageBreakdownDto | undefined> | null = null;
   /** Marks config-file servers as set up, logs feature flags and the startup summary, and loads the identity key. */

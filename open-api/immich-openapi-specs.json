@@ -17250,6 +17250,15 @@
               "default": "all",
               "type": "string"
             }
+          },
+          {
+            "name": "summaryOnly",
+            "required": false,
+            "in": "query",
+            "description": "When true, skip full dashboard insights and per-day breakdowns and return only summary, growth series and host breakdown",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -94503,6 +94512,10 @@
             "default": "all",
             "description": "`all` (the whole server, administrators only), `account:<id>` or `library:<id>`",
             "type": "string"
+          },
+          "summaryOnly": {
+            "description": "When true, skip full dashboard insights and per-day breakdowns and return only summary, growth series and host breakdown",
+            "type": "boolean"
           }
         },
         "type": "object"

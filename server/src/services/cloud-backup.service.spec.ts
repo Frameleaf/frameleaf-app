@@ -799,6 +799,61 @@ describe(CloudBackupService.name, () => {
         managed: { refusal: 'new refusal', quotaBytes: 10, usage: { bytesCurrent: 2 } },
       });
     });
+
+    it('returns cached managed usage immediately from getStatus while refreshing stale usage in the background', async () => {
+      const before = claim({
+        target: 'managed',
+        managed: {
+          checkedAt: '2000-01-01T00:00:00.000Z',
+          readOnly: false,
+          readOnlyReason: null,
+          quotaBytes: 100,
+          usage: {
+            measuredAt: '2000-01-01T00:00:00.000Z',
+            bytesCurrent: 42,
+            objects: 3,
+            allowanceBytes: 100,
+            extraBlocks: 0,
+          },
+        },
+      });
+      metadata[SystemMetadataKey.FrameleafCloudBackup] = before;
+      metadata[SystemMetadataKey.SystemConfig] = enabledConfig('managed');
+      mocks.config.getEnv.mockReturnValue(
+        mockEnvData({ frameleafCloud: { ...mockEnvData({}).frameleafCloud, url: 'https://cloud.test' } }),
+      );
+      metadata[SystemMetadataKey.FrameleafCloudLink] = {
+        status: 'linked',
+        cloudUrl: 'https://cloud.test',
+        instanceId: before.instanceId,
+        accountId: 'acc-1',
+        linkedAt: '2026-01-01T00:00:00.000Z',
+      };
+      vi.spyOn(internal(), 'managedApi').mockResolvedValue({ api: 'https://cloud.test', token: 'synthetic' });
+      const { promise, resolve } = Promise.withResolvers<unknown>();
+      cloudBackup.usage.mockReturnValue(promise);
+
+      // getStatus must resolve immediately with the cached usage without awaiting the outbound Frameleaf Cloud call.
+      const status = await sut.getStatus();
+      expect(status.usage).toEqual({ objects: 3, bytes: 42 });
+      await vi.waitFor(() => expect(cloudBackup.usage).toHaveBeenCalledOnce());
+
+      resolve({
+        includedBytes: 100,
+        readOnly: false,
+        readOnlyReason: null,
+        measuredAt: '2026-10-01T00:00:00.000Z',
+        bytesCurrent: 99,
+        objects: 7,
+        allowanceBytes: 100,
+        extraBlocks: 0,
+      });
+      await vi.waitFor(() =>
+        expect(metadata[SystemMetadataKey.FrameleafCloudBackup]).toMatchObject({
+          managed: { usage: { bytesCurrent: 99, objects: 7 } },
+        }),
+      );
+    });
   });
 
   describe('ordinary checkpoint claim authority', () => {
