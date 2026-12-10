@@ -304,18 +304,16 @@ test('Operations review, adopt cutover, canonical checkpoint, and pre-takeover r
       store,
       docker,
       releases as never,
-      backups as never,
+      { ...backups, status: async () => ({ configured: false, unlocked: false }) } as never,
       [mediaDir, externalDir],
       databaseStorage as never,
-      undefined,
-      {
-        dockerFree: async () => 50 * 1024 ** 3,
-        reaches: async () => true,
-        dockermanMapped: async () => false,
-        memory: () => 16 * 1024 ** 3,
-        hostFreePorts: async () => [],
-      },
     );
+    operations.probes = {
+      dockerFree: async () => 50 * 1024 ** 3,
+      reaches: async () => true,
+      dockermanMapped: async () => false,
+      memory: () => 16 * 1024 ** 3,
+    };
 
     const discovered = await operations.discover();
     assert.equal(discovered.existingServers.length, 1);
@@ -505,9 +503,20 @@ test('failed adopt before server start can recover original containers safely', 
       },
       verify: async () => {},
     };
-    const operations = new Operations(store, docker, releases as never, { initialize: async () => {}, snapshot: async () => 'b'.repeat(64) } as never, [mediaDir, externalDir], databaseStorage as never, undefined, {
-      dockerFree: async () => 50 * 1024 ** 3, reaches: async () => true, dockermanMapped: async () => false, memory: () => 16 * 1024 ** 3, hostFreePorts: async () => [],
-    });
+    const operations = new Operations(
+      store,
+      docker,
+      releases as never,
+      { initialize: async () => {}, snapshot: async () => 'b'.repeat(64), status: async () => ({ configured: false, unlocked: false }) } as never,
+      [mediaDir, externalDir],
+      databaseStorage as never,
+    );
+    operations.probes = {
+      dockerFree: async () => 50 * 1024 ** 3,
+      reaches: async () => true,
+      dockermanMapped: async () => false,
+      memory: () => 16 * 1024 ** 3,
+    };
     const discovered = await operations.discover();
     const reviewed = await operations.review({
       kind: 'adopt', name: 'Recoverable', tag: 'frameleaf-v1.3.8', sourceId: discovered.existingServers[0].id, databaseRoot: dbRoot, port: 2283, ml: true, lifecycle: 'docker-only',

@@ -1817,6 +1817,10 @@ export class Operations {
     if (source) {
       await this.step(operation, 'review-source', async () => {
         await this.discovery.revalidate(source);
+        if (review.input.kind === 'adopt') {
+          const status = await this.backups.status();
+          if (status.configured && !status.unlocked) throw new Refusal('recovery_key_required');
+        }
         // A backup might have expired while images downloaded. Re-evaluate immediately before stopping.
         const backup = recentBackup(await sourceBackups(this.docker, source), source);
         if (review.backup && (!backup || backup.sha256 !== review.backup.sha256))
@@ -4110,8 +4114,12 @@ export class Operations {
       });
       await this.step(operation, 'cancel-source', async () => {
         if (common) await this.fencing.recover(common.fence, installation);
-        else if (installation.sourceId)
-          await this.fencing.recover(this.store.get<Source>(`source:${installation.sourceId}`)!, installation);
+        else if (installation.sourceId) {
+          const pinned = typeof operation.input.reviewId === 'string'
+            ? this.store.get<Review>(`review:${operation.input.reviewId}`)?.source
+            : undefined;
+          await this.fencing.recover(pinned ?? this.store.get<Source>(`source:${installation.sourceId}`)!, installation);
+        }
         return true;
       });
       await this.step(operation, 'cancel-archive-stack', async () => {

@@ -35,11 +35,15 @@ const publishedPort = (c: Container, port: number): number | null => {
   const value = Number(c.HostConfig?.PortBindings?.[`${port}/tcp`]?.[0]?.HostPort);
   return value > 0 ? value : null;
 };
-/** Where the server listens inside its own container: FRAMELEAF_PORT/IMMICH_PORT and HOST, else defaults. */
-export function versionUrl(env: Record<string, string | undefined>): string {
-  const rawPort = env.FRAMELEAF_PORT ?? env.IMMICH_PORT ?? '';
-  const port = /^\d{1,5}$/.test(rawPort) && Number(rawPort) <= 65535 ? Number(rawPort) : 2283;
-  const host = env.FRAMELEAF_HOST ?? env.IMMICH_HOST ?? '';
+/** Internal TCP port the server listens on: FRAMELEAF_PORT (Frameleaf only), IMMICH_PORT, else 2283. */
+function listenerPort(env: Record<string, string | undefined>, frameleaf = false): number {
+  const rawPort = (frameleaf ? env.FRAMELEAF_PORT : undefined) ?? env.IMMICH_PORT ?? '';
+  return /^\d{1,5}$/.test(rawPort) && Number(rawPort) <= 65535 ? Number(rawPort) : 2283;
+}
+/** Where the server listens inside its own container: PORT and HOST env vars, else defaults. */
+export function versionUrl(env: Record<string, string | undefined>, frameleaf = false): string {
+  const port = listenerPort(env, frameleaf);
+  const host = (frameleaf ? env.FRAMELEAF_HOST : undefined) ?? env.IMMICH_HOST ?? '';
   const address = ['', '0.0.0.0', '::', '[::]'].includes(host) || !isIP(host) ? '127.0.0.1' : isIP(host) === 6 ? `[${host}]` : host;
   return `http://${address}:${port}/api/server/version`;
 }
@@ -53,7 +57,6 @@ const SECRETS = [
   'FRAMELEAF_CONFIG_FILE',
   'IMMICH_CONFIG_FILE',
 ];
-const SAFE_ENV = ['TZ', 'FRAMELEAF_MEDIA_LOCATION', 'IMMICH_MEDIA_LOCATION', 'FRAMELEAF_LOG_LEVEL', 'IMMICH_LOG_LEVEL'];
 export const COMPATIBLE_SETTINGS = [
   'ffmpeg',
   'image',
@@ -215,7 +218,7 @@ export class Discovery {
       port: Number(url?.port || env.DB_PORT || 5432),
       // Only DB_URL parts are percent-encoded; plain DB_* values are used as-is, as Immich does.
       name: url?.pathname.slice(1) ? decodeURIComponent(url.pathname.slice(1)) : env.DB_DATABASE_NAME || (frameleaf ? 'frameleaf' : 'immich'),
-      user: url?.username ? decodeURIComponent(url.username) : env.DB_USERNAME || (frameleaf ? 'frameleaf' : 'postgres'),
+      user: url?.username ? decodeURIComponent(url.username) : env.DB_USERNAME || 'postgres',
       password: url?.password ? decodeURIComponent(url.password) : env.DB_PASSWORD || '',
     };
     // Any port: Manager reaches the database from inside its own container or on its network.
@@ -239,14 +242,17 @@ export class Discovery {
       await this.docker
         .node(
           app.Id,
-          `fetch(process.argv[1],{headers:{'x-gallery-app':'frameleaf-manager'}}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(v=>process.stdout.write('v'+v.major+'.'+v.minor+'.'+v.patch)).catch(()=>process.exit(1))`,
-          [versionUrl(env)],
+          frameleaf
+            ? `fetch(process.argv[1],{headers:{'x-gallery-app':'frameleaf-manager'}}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(v=>process.stdout.write('v'+v.major+'.'+v.minor+'.'+v.patch+(v.prereleaseName?'-'+v.prereleaseName:''))).catch(()=>process.exit(1))`
+            : `fetch(process.argv[1],{headers:{'x-gallery-app':'frameleaf-manager'}}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(v=>process.stdout.write('v'+v.major+'.'+v.minor+'.'+v.patch)).catch(()=>process.exit(1))`,
+          [versionUrl(env, frameleaf)],
         )
         .catch(() => {
           throw new Refusal('source_version_unreachable');
         })
     ).trim();
-    if (!/^v\d+\.\d+\.\d+$/.test(version)) throw new Refusal('unknown_source_version');
+    if (!(frameleaf ? /^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/ : /^v\d+\.\d+\.\d+$/).test(version))
+      throw new Refusal('unknown_source_version');
     const project = app.Config.Labels?.['com.docker.compose.project'] ?? null;
     const workers = containers.filter(
       (c) =>
@@ -288,7 +294,7 @@ export class Discovery {
       product,
       ...(gallery && { gallery }),
       ...(frameleaf && {
-        port: publishedPort(app, 2283),
+        port: publishedPort(app, listenerPort(env, true)),
         ml: workers.some((c) => /machine-learning/i.test(c.Config.Image)),
       }),
       version,
@@ -296,7 +302,13 @@ export class Discovery {
       workers: workers.map((c) => c.Id),
       database,
       mounts: mappings,
-      environment: Object.fromEntries(SAFE_ENV.filter((k) => env[k]).map((k) => [k, env[k]])),
+      environment: Object.fromEntries(
+        [
+          ['TZ', env.TZ],
+          ['IMMICH_MEDIA_LOCATION', (frameleaf ? env.FRAMELEAF_MEDIA_LOCATION : undefined) ?? env.IMMICH_MEDIA_LOCATION],
+          ['IMMICH_LOG_LEVEL', (frameleaf ? env.FRAMELEAF_LOG_LEVEL : undefined) ?? env.IMMICH_LOG_LEVEL],
+        ].filter((pair): pair is [string, string] => !!pair[1]),
+      ),
       settings,
       settingsAuthority: configFile ? 'file' : 'database',
       unsupportedSettings: frameleaf ? [] : unsupportedSettings(settings),

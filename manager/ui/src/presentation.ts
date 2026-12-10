@@ -321,7 +321,7 @@ const refusals: Record<string, string> = {
   adopt_release_older_than_server:
     'Choose a Frameleaf release that matches or is newer than your existing Frameleaf server.',
   adopt_verification_failed:
-    'The copied database counts did not match your existing Frameleaf server. Your original containers were kept untouched.',
+    'The copied database counts did not match your existing Frameleaf server. Your original photos and database were kept, and the original app remains stopped. Cancel this operation to restore its restart settings, then start it again from Docker.',
   use_adopt_for_frameleaf_server:
     'This container is already a Frameleaf server. Use Add to Manager instead of Import.',
   not_a_frameleaf_server: 'Select an existing Frameleaf server to add to Manager.',

@@ -634,6 +634,17 @@
     bootstrapped = false;
     requests.clear();
   }
+  function selectExistingServer(target: any) {
+    sourceId = target.id;
+    libraryName = target.project || 'My library';
+    port =
+      target.port && !otherInstallations.some((i: any) => i.appPort === target.port)
+        ? target.port
+        : (dashboard?.suggestedPort ?? 2283);
+    ml = typeof target.ml === 'boolean' ? target.ml : hasGpu(dashboard?.host?.acceleration);
+    const matching = releases.find((r) => r.tag === `frameleaf-${target.version}`);
+    tag = matching?.tag ?? releases[0]?.tag ?? '';
+  }
   async function choose(value: 'install' | 'import' | 'adopt') {
     kind = value;
     // An import or adoption keeps the existing port (the old containers stop first) unless another managed library uses it.
@@ -653,14 +664,7 @@
     if (value === 'import' || value === 'adopt') await loadSources();
     if (value === 'adopt') {
       const target = existingServers.find((item) => item.id === sourceId) ?? existingServers[0];
-      if (target) {
-        sourceId = target.id;
-        if (target.project) libraryName = target.project;
-        if (target.port && !otherInstallations.some((i: any) => i.appPort === target.port)) port = target.port;
-        if (typeof target.ml === 'boolean') ml = target.ml;
-        const matching = releases.find((r) => r.tag === `frameleaf-${target.version}`);
-        if (matching) tag = matching.tag;
-      }
+      if (target) selectExistingServer(target);
     }
     await go(value === 'install' ? 'fresh' : value);
     if (value === 'install') void loadDrives();
@@ -1184,7 +1188,7 @@
           {#if step === 0}
             {@render heading('Add your existing Frameleaf server', 'Manager keeps your photos where they are and copies the database into managed storage. Your original containers and database files are kept untouched for recovery.')}
             {#if !existingServers.length}{@render notice('No existing Frameleaf server found', 'Make sure your Frameleaf Docker containers are running, then check again.', 'warning')}<button class="button quiet mt16" onclick={() => run(loadSources)}>Find installations</button>{/if}
-            <div class="stack">{#each existingServers as item}<label class="radio-card"><input type="radio" bind:group={sourceId} value={item.id} onchange={() => { if (item.project) libraryName = item.project; if (item.port && !otherInstallations.some((i: any) => i.appPort === item.port)) port = item.port; if (typeof item.ml === 'boolean') ml = item.ml; const matching = releases.find((r) => r.tag === `frameleaf-${item.version}`); if (matching) tag = matching.tag; }}/><div><div class="spread"><strong>{item.project ?? item.id.slice(0, 12)}</strong><span class="badge">Frameleaf {item.version}</span></div><p>{item.summary.assets.toLocaleString()} items · {item.summary.users} users · {item.summary.albums} albums</p><p>{formatBytes(item.summary.databaseBytes)} database · {item.mounts.length} media mappings{item.port ? ` · port ${item.port}` : ''}</p></div></label>{/each}</div>
+            <div class="stack">{#each existingServers as item}<label class="radio-card"><input type="radio" bind:group={sourceId} value={item.id} onchange={() => selectExistingServer(item)}/><div><div class="spread"><strong>{item.project ?? item.id.slice(0, 12)}</strong><span class="badge">Frameleaf {item.version}</span></div><p>{item.summary.assets.toLocaleString()} items · {item.summary.users} users · {item.summary.albums} albums</p><p>{formatBytes(item.summary.databaseBytes)} database · {item.mounts.length} media mappings{item.port ? ` · port ${item.port}` : ''}</p></div></label>{/each}</div>
             {#if existingServer}<section class="card mt16"><div class="card-header"><h2>Preserved media mappings</h2><span class="badge good">{existingServer.mounts.length} mappings preserved</span></div>{@render mappings(existingServer.mounts)}</section><div class="mt24">{@render configuration()}</div>{/if}
             <div class="wizard-footer"><button class="button quiet" onclick={() => run(() => go('welcome'))}><Icon name="back"/>Back</button>{#if checking}<p class="muted checking-note" role="status">Checking the server. This can take up to a minute.</p>{/if}<button class="button primary" disabled={busy || !existingServer || !lifecycle || !tag} onclick={() => run(recheckInstall)}>Check this server</button></div>
           {:else if step === 1}
