@@ -197,11 +197,14 @@ export class MlRequestCoalescer<TMeta> {
     private readonly executor: MlRequestCoalescerExecutor<TMeta>,
     options: MlRequestCoalescerOptions = {},
   ) {
-    this.windowMs = options.windowMs ?? COALESCER_DEFAULT_WINDOW_MS;
-    this.maxClipBatchSize = Math.max(2, options.maxClipBatchSize ?? COALESCER_DEFAULT_MAX_CLIP_BATCH_SIZE);
-    this.sameImageFlushThreshold = Math.max(
+    const normalizeInt = (value: number | undefined, fallback: number, min: number) =>
+      value !== undefined && Number.isFinite(value) ? Math.max(min, Math.trunc(value)) : fallback;
+    this.windowMs = normalizeInt(options.windowMs, COALESCER_DEFAULT_WINDOW_MS, 0);
+    this.maxClipBatchSize = normalizeInt(options.maxClipBatchSize, COALESCER_DEFAULT_MAX_CLIP_BATCH_SIZE, 2);
+    this.sameImageFlushThreshold = normalizeInt(
+      options.sameImageFlushThreshold,
+      COALESCER_DEFAULT_SAME_IMAGE_FLUSH_THRESHOLD,
       2,
-      options.sameImageFlushThreshold ?? COALESCER_DEFAULT_SAME_IMAGE_FLUSH_THRESHOLD,
     );
   }
 
@@ -301,32 +304,53 @@ export class MlRequestCoalescer<TMeta> {
     });
   }
 
-  private shouldFlushImmediately(state: EndpointQueue<TMeta>, endpointKey: string): boolean {
-    const distinctTasksByImage = new Map<string, Set<string>>();
-    for (const entry of state.pending) {
-      let tasks = distinctTasksByImage.get(entry.request.imagePath);
-      if (!tasks) {
-        tasks = new Set();
-        distinctTasksByImage.set(entry.request.imagePath, tasks);
+  private partitionByImageLayers(entries: readonly PendingEntry<TMeta>[]): Map<string, PendingEntry<TMeta>[][]> {
+    const byImage = new Map<string, PendingEntry<TMeta>[][]>();
+    const countsByImage = new Map<string, Map<string, number>>();
+    for (const entry of entries) {
+      let layers = byImage.get(entry.request.imagePath);
+      let taskCounts = countsByImage.get(entry.request.imagePath);
+      if (!layers || !taskCounts) {
+        layers = [];
+        taskCounts = new Map();
+        byImage.set(entry.request.imagePath, layers);
+        countsByImage.set(entry.request.imagePath, taskCounts);
       }
-      tasks.add(entry.request.taskKey);
-      if (tasks.size >= this.sameImageFlushThreshold) {
-        return true;
+      const layerIndex = taskCounts.get(entry.request.taskKey) ?? 0;
+      taskCounts.set(entry.request.taskKey, layerIndex + 1);
+      if (layerIndex === layers.length) {
+        layers.push([entry]);
+      } else {
+        layers[layerIndex].push(entry);
+      }
+    }
+    return byImage;
+  }
+
+  private shouldFlushImmediately(state: EndpointQueue<TMeta>, endpointKey: string): boolean {
+    const byImage = this.partitionByImageLayers(state.pending);
+    for (const layers of byImage.values()) {
+      for (const layer of layers) {
+        if (layer.length >= this.sameImageFlushThreshold) {
+          return true;
+        }
       }
     }
 
     const sample = state.pending[0]?.request.meta;
     if (sample !== undefined && this.executor.canBatchClip(endpointKey, sample)) {
       const soloClipCountByModel = new Map<string, number>();
-      for (const entry of state.pending) {
-        const modelName = entry.request.clipModelName;
-        if (modelName === null) continue;
-        if ((distinctTasksByImage.get(entry.request.imagePath)?.size ?? 0) >= 2) continue;
-        const count = (soloClipCountByModel.get(modelName) ?? 0) + 1;
-        if (count >= this.maxClipBatchSize) {
-          return true;
+      for (const layers of byImage.values()) {
+        for (const layer of layers) {
+          if (layer.length !== 1) continue;
+          const modelName = layer[0].request.clipModelName;
+          if (modelName === null) continue;
+          const count = (soloClipCountByModel.get(modelName) ?? 0) + 1;
+          if (count >= this.maxClipBatchSize) {
+            return true;
+          }
+          soloClipCountByModel.set(modelName, count);
         }
-        soloClipCountByModel.set(modelName, count);
       }
     }
 
@@ -377,20 +401,7 @@ export class MlRequestCoalescer<TMeta> {
 
   private planBatches(active: PendingEntry<TMeta>[], canClipBatch: boolean): PlannedBatch<TMeta>[] {
     // Stage 1: Partition entries per imagePath into layers with distinct top-level task keys.
-    const byImage = new Map<string, PendingEntry<TMeta>[][]>();
-    for (const entry of active) {
-      let layers = byImage.get(entry.request.imagePath);
-      if (!layers) {
-        layers = [];
-        byImage.set(entry.request.imagePath, layers);
-      }
-      let target = layers.find((layer) => layer.every((item) => item.request.taskKey !== entry.request.taskKey));
-      if (!target) {
-        target = [];
-        layers.push(target);
-      }
-      target.push(entry);
-    }
+    const byImage = this.partitionByImageLayers(active);
 
     // Stage 2: Multi-task same-image layers go to `/predict`; solo CLIP entries group for `/predict-batch`.
     const batches: PlannedBatch<TMeta>[] = [];

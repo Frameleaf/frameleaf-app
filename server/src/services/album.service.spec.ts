@@ -2378,6 +2378,73 @@ describe(AlbumService.name, () => {
       expect(mocks.albumSummary.getByIds).not.toHaveBeenCalled();
       expect(mocks.album.getPositions).not.toHaveBeenCalled();
     });
+
+    it('refreshes expired summaries outside an earlier standaloneLimit preview while throttling checked albums', async () => {
+      const auth = AuthFactory.create();
+      const previewAlbum = AlbumFactory.from().owner(auth.user).build();
+      const extraAlbum = AlbumFactory.from().owner(auth.user).build();
+      const staleAt = new Date(Date.now() - 25 * 60 * 60 * 1000);
+
+      mocks.album.getStandalone.mockResolvedValue([getForAlbum(previewAlbum)]);
+      mocks.album.getAll.mockResolvedValue([getForAlbum(previewAlbum), getForAlbum(extraAlbum)]);
+      mocks.album.getPositions.mockResolvedValue(new Map());
+      mocks.album.getBookmarkCounts.mockResolvedValue(new Map());
+      mocks.smartAlbum.getSmartBackedAlbumKinds.mockResolvedValue(new Map());
+      mocks.album.getMetadataForIds.mockResolvedValue([]);
+      mocks.albumSummary.getByIds.mockImplementation((_viewerKey, ids) =>
+        Promise.resolve(ids.map((id) => (id === extraAlbum.id ? storedRow(id, 3, staleAt) : storedRow(id, 2)))),
+      );
+
+      await sut.getTree(auth, { standaloneLimit: 1 });
+      await vi.waitFor(() => expect(mocks.albumSummary.getChangedAt).toHaveBeenCalledTimes(1));
+      expect(mocks.albumSummary.getChangedAt).toHaveBeenCalledWith([previewAlbum.id], expect.any(Date));
+
+      // Opening the full directory immediately afterward must still refresh the expired extra album
+      // without re-checking the already-fresh preview album.
+      await sut.getTree(auth);
+      await vi.waitFor(() => expect(mocks.albumSummary.upsert).toHaveBeenCalledTimes(1));
+      expect(mocks.albumSummary.upsert).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.any(Date),
+        [extraAlbum.id],
+        expect.any(Array),
+      );
+      expect(mocks.albumSummary.getChangedAt).toHaveBeenCalledTimes(1);
+    });
+
+    it('queues newly requested album IDs that arrive while a preview refresh is still active', async () => {
+      const auth = AuthFactory.create();
+      const previewAlbum = AlbumFactory.from().owner(auth.user).build();
+      const extraAlbum = AlbumFactory.from().owner(auth.user).build();
+      const staleAt = new Date(Date.now() - 25 * 60 * 60 * 1000);
+      const firstCheck = Promise.withResolvers<Array<{ albumId: string; changedAt: Date }>>();
+
+      mocks.album.getStandalone.mockResolvedValue([getForAlbum(previewAlbum)]);
+      mocks.album.getAll.mockResolvedValue([getForAlbum(previewAlbum), getForAlbum(extraAlbum)]);
+      mocks.album.getPositions.mockResolvedValue(new Map());
+      mocks.album.getBookmarkCounts.mockResolvedValue(new Map());
+      mocks.smartAlbum.getSmartBackedAlbumKinds.mockResolvedValue(new Map());
+      mocks.album.getMetadataForIds.mockResolvedValue([]);
+      mocks.albumSummary.getByIds.mockImplementation((_viewerKey, ids) =>
+        Promise.resolve(ids.map((id) => (id === extraAlbum.id ? storedRow(id, 5, staleAt) : storedRow(id, 2)))),
+      );
+      mocks.albumSummary.getChangedAt.mockImplementationOnce(() => firstCheck.promise);
+
+      await sut.getTree(auth, { standaloneLimit: 1 });
+      await vi.waitFor(() => expect(mocks.albumSummary.getChangedAt).toHaveBeenCalledTimes(1));
+
+      // Full directory request arrives while the preview refresh is still suspended.
+      await sut.getTree(auth);
+      firstCheck.resolve([]);
+
+      await vi.waitFor(() => expect(mocks.albumSummary.upsert).toHaveBeenCalledTimes(1));
+      expect(mocks.albumSummary.upsert).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.any(Date),
+        [extraAlbum.id],
+        expect.any(Array),
+      );
+    });
   });
 
   describe('custom order (FL-52)', () => {
