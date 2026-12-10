@@ -1750,7 +1750,22 @@ export class AssetRepository {
       .execute();
   }
   @GenerateSql({ params: [DummyValue.UUID] })
-  async deleteAll(ownerId: string): Promise<
+  async deleteAll(
+    ownerId: string,
+    onBatch?: (
+      batch: {
+        id: string;
+        originalPath: string;
+        originalFileName: string;
+        checksum: Buffer;
+        sizeInBytes: number;
+        reservationTemporaryPath: string | null;
+        libraryId: string | null;
+        isOffline: boolean;
+      }[],
+      primaryOriginalIds: string[],
+    ) => Promise<void>,
+  ): Promise<
     {
       id: string;
       originalPath: string;
@@ -1775,7 +1790,7 @@ export class AssetRepository {
     }[] = [];
 
     for (;;) {
-      const batchCount = await this.db.transaction().execute(async (tx) => {
+      const batchResult = await this.db.transaction().execute(async (tx) => {
         const candidates = await sql<{ id: string }>`
           SELECT asset.id
           FROM public.asset asset
@@ -1785,7 +1800,7 @@ export class AssetRepository {
         `.execute(tx);
         const candidateIds = candidates.rows.map(({ id }) => id);
         if (candidateIds.length === 0) {
-          return 0;
+          return { count: 0, batch: [] as typeof removed, primaryOriginalIds: [] as string[] };
         }
         // FL-179: the stacks first, then the assets, the order the single-asset removal and the stack
         // writers use, so neither can wait on the other in a cycle
@@ -1822,8 +1837,18 @@ export class AssetRepository {
           FOR UPDATE OF asset
         `.execute(tx);
         const assets = locked.rows;
+        let primaryOriginalIds: string[] = [];
         if (assets.length > 0) {
           const ids = assets.map(({ id }) => id);
+          if (onBatch) {
+            const primaries = await sql<{ id: string }>`
+              SELECT pf.id
+              FROM public.physical_file pf
+              WHERE pf."canonicalAssetId" = ANY(${ids}::uuid[]) AND pf.type = 'original'
+              ORDER BY pf.id
+            `.execute(tx);
+            primaryOriginalIds = primaries.rows.map(({ id }) => id);
+          }
           await this.retainPreservationLocks(ids, tx);
           await this.smartAlbums.deleteAssets(ids, tx);
           await this.deleteForkDerivedResults(ids, tx);
@@ -1835,31 +1860,18 @@ export class AssetRepository {
           // owned by someone else that point at one of these assets.
           await tx.deleteFrom('stack').where('primaryAssetId', '=', anyUuid(ids)).execute();
           await tx.deleteFrom('asset').where('id', '=', anyUuid(ids)).execute();
-          for (const {
-            id,
-            originalPath,
-            originalFileName,
-            checksum,
-            sizeInBytes,
-            reservationTemporaryPath,
-            libraryId,
-            isOffline,
-          } of assets) {
-            removed.push({
-              id,
-              originalPath,
-              originalFileName,
-              checksum,
-              sizeInBytes,
-              reservationTemporaryPath,
-              libraryId,
-              isOffline,
-            });
-          }
         }
-        return candidateIds.length;
+        return { count: candidateIds.length, batch: assets, primaryOriginalIds };
       });
-      if (batchCount === 0) {
+      if (batchResult.batch.length > 0) {
+        for (const item of batchResult.batch) {
+          removed.push(item);
+        }
+        if (onBatch) {
+          await onBatch(batchResult.batch, batchResult.primaryOriginalIds);
+        }
+      }
+      if (batchResult.count === 0) {
         break;
       }
     }
@@ -3863,8 +3875,17 @@ export class AssetRepository {
         highlightAssetIds: [...item.highlightAssetIds],
         places: [...item.places],
       }));
-    // `datesToCheck` compares against now(), which advances with no DB write; skip caching it.
-    const cacheKey = options.datesToCheck
+    // Skip caching when the query depends on `now()` (`datesToCheck`) or reads unwatched tables
+    // (`asset_metadata` via NSFW/hidden-content/image-enrichment filters, or `asset_origin` via `withPartners: false`)
+    // so newly-flagged NSFW or hidden items are never served from a cached highlight entry.
+    const cacheable =
+      !options.datesToCheck &&
+      !options.excludeNsfw &&
+      !options.hiddenContent &&
+      !options.imageEnrichment &&
+      options.withPartners !== false &&
+      !auth?.hideNsfwAssets;
+    const cacheKey = !cacheable
       ? undefined
       : JSON.stringify([
           auth?.user.id ?? null,
@@ -3888,11 +3909,6 @@ export class AssetRepository {
         }
       }
     }
-    const snapshot = cacheKey
-      ? await this.currentSnapshot().catch(() => {
-          return;
-        })
-      : undefined;
     const scoreTable = sql.table('public.asset_best_photo_score');
     const order = options.order === AssetOrder.Asc ? sql`asc` : sql`desc`;
     const size = grouping === 'year' ? 'YEAR' : 'MONTH';
@@ -3902,7 +3918,7 @@ export class AssetRepository {
         ? sql<Date>`asset."createdAt"`
         : sql<Date>`asset."localDateTime"`;
     const place = sql`coalesce(nullif(trim(e.city), ''), nullif(trim(e.state), ''), nullif(trim(e.country), ''))`;
-    const { rows } = await sql<{
+    const highlightsQuery = sql<{
       timeBucket: string;
       count: string;
       keyAssetId: string | null;
@@ -3958,7 +3974,13 @@ export class AssetRepository {
       from ranked r
       group by r."timeBucket"
       order by r."timeBucket" ${order}
-    `.execute(this.db);
+    `;
+    const snapshot = cacheKey
+      ? await this.currentSnapshot().catch(() => {
+          return;
+        })
+      : undefined;
+    const { rows } = await highlightsQuery.execute(this.db);
     const items = rows.map((row) => ({
       timeBucket: row.timeBucket,
       count: Number(row.count),

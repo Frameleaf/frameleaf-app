@@ -77,7 +77,7 @@ export class FeedRepository {
     { before, take }: { before?: FeedCursor; take: number },
   ): Promise<FeedRow[]> {
     const { rows } = await sql<FeedRow>`
-      ${this.feedSql(viewerId, options, before)}
+      ${this.feedSql(viewerId, options, { snapshot: before?.snapshot, cutoff: before?.cutoff, beforeAt: before?.createdAt })}
       select feed.id, feed.kind, feed."actorId", actor.name as "actorName", feed."albumId",
         album."albumName" as "albumName", album.kind as "albumKind", feed."assetIds", feed.count, feed."createdAt",
         feed.comment, feed.emoji, pg_current_snapshot()::text as snapshot,
@@ -94,7 +94,7 @@ export class FeedRepository {
 
   async countSince(viewerId: string, options: HiddenContentQueryOptions, since: Date | undefined): Promise<number> {
     const { rows } = await sql<{ count: number }>`
-      ${this.feedSql(viewerId, options)}
+      ${this.feedSql(viewerId, options, { since, includeAssetIds: false })}
       select count(*)::int as count from (
         select 1 from feed ${since ? sql`where feed."createdAt" > ${since}::timestamptz` : sql``}
         limit ${FEED_UNSEEN_LIMIT}
@@ -215,7 +215,17 @@ export class FeedRepository {
   private feedSql(
     viewerId: string,
     options: HiddenContentQueryOptions,
-    { snapshot, cutoff }: Pick<FeedCursor, 'snapshot' | 'cutoff'> = {},
+    {
+      snapshot,
+      cutoff,
+      since,
+      beforeAt,
+      includeAssetIds = true,
+    }: Partial<Pick<FeedCursor, 'snapshot' | 'cutoff'>> & {
+      since?: Date;
+      beforeAt?: Date;
+      includeAssetIds?: boolean;
+    } = {},
   ) {
     const viewer = sql`${viewerId}::uuid`;
     const current = sql`pg_snapshot_xmax(pg_current_snapshot())::text::bigint`;
@@ -231,9 +241,24 @@ export class FeedRepository {
       const xid8 = sql`((((${current} >> 32) - (case when ${xmin} > (${current} & 4294967295) then 1 else 0 end)) << 32) | ${xmin})::text::xid8`;
       return sql`and (age(${sql.ref(`${alias}.xmin`)}) >= ${sql.lit(FEED_SNAPSHOT_XID_AGE)} or pg_visible_in_snapshot(${xid8}, ${snapshot}::pg_snapshot))`;
     };
+    // Push time bounds into each branch before GROUP BY so countSince and paginated reads avoid scanning
+    // and aggregating the entire lifetime history. Day-grouped branches keep the whole cursor UTC day intact
+    // so max(createdAt) for that day's groups is never artificially lowered.
+    const timeWindow = (alias: string, groupedByUtcDay: boolean) => {
+      const col = ms(sql.ref(`${alias}.createdAt`));
+      const after = since ? sql`and ${col} > ${since}::timestamptz` : sql``;
+      const before = !beforeAt
+        ? sql``
+        : groupedByUtcDay
+          ? sql`and ${col} < ((date_trunc('day', ${beforeAt}::timestamptz at time zone 'UTC') + interval '1 day') at time zone 'UTC')`
+          : sql`and ${col} <= ${beforeAt}::timestamptz`;
+      return sql`${after} ${before}`;
+    };
     const visible = this.visible('asset', options);
     const assetIds = (order: RawBuilder<unknown>) =>
-      sql`(array_agg(asset.id order by ${order}))[1:${sql.lit(FEED_ASSET_ID_LIMIT)}]`;
+      includeAssetIds
+        ? sql`(array_agg(asset.id order by ${order}))[1:${sql.lit(FEED_ASSET_ID_LIMIT)}]`
+        : sql`'{}'::uuid[]`;
 
     return sql`
       with member_album as (
@@ -256,7 +281,7 @@ export class FeedRepository {
         where ma.kind <> ${SPACE} and asset."ownerId" <> ${viewer}
           and exists (select 1 from album_user owner_member
             where owner_member."albumId" = aa."albumId" and owner_member."userId" = asset."ownerId")
-          and ${visible} ${upTo('aa')}
+          and ${visible} ${upTo('aa')} ${timeWindow('aa', true)}
         group by aa."albumId", asset."ownerId", ${utcDay(sql`aa."createdAt"`)}
 
         union all
@@ -275,7 +300,7 @@ export class FeedRepository {
           inner join shared_space_event event on event."albumId" = ma."albumId"
           cross join lateral unnest(event."assetIds") as item(id)
           where ma.kind = ${SPACE} and event.type = ${sql.lit(SharedSpaceEventType.AssetsAdded)}
-            and event."actorId" is not null and event."actorId" <> ${viewer} ${upTo('event')}
+            and event."actorId" is not null and event."actorId" <> ${viewer} ${upTo('event')} ${timeWindow('event', true)}
           group by event."albumId", event."actorId", ${utcDay(sql`event."createdAt"`)}, item.id
         ) added
         inner join asset on asset.id = added."assetId"
@@ -295,12 +320,12 @@ export class FeedRepository {
         from asset_origin origin
         inner join asset on asset.id = origin."assetId" and asset."ownerId" = ${viewer}
         where origin."ownerId" = ${viewer} and origin."partnerSharedById" <> ${viewer} and ${visible}
-          ${upTo('origin')}
+          ${upTo('origin')} ${timeWindow('origin', true)}
         group by origin."partnerSharedById", ${utcDay(sql`origin."createdAt"`)}
 
         union all
 
-        -- comments and likes in a shared album (a space's are read from its events below)
+        -- comments and likes in a shared album (a space's are read from its events below), on the album or an item still in it
         select case when activity."isLiked" then ${sql.lit(FeedItemKind.Like)} else ${sql.lit(FeedItemKind.Comment)} end,
           'activity:' || activity.id, activity."userId", activity."albumId",
           case when activity."assetId" is null then '{}'::uuid[] else array[activity."assetId"] end,
@@ -310,7 +335,9 @@ export class FeedRepository {
         inner join activity on activity."albumId" = ma."albumId"
         left join asset on asset.id = activity."assetId"
         where ma.kind <> ${SPACE} and activity."userId" is not null and activity."userId" <> ${viewer}
-          and (activity."assetId" is null or ${visible}) ${upTo('activity')}
+          and (activity."assetId" is null or (${visible} and exists (select 1 from album_asset in_album
+            where in_album."albumId" = activity."albumId" and in_album."assetId" = asset.id)))
+          ${upTo('activity')} ${timeWindow('activity', false)}
 
         union all
 
@@ -326,7 +353,7 @@ export class FeedRepository {
         left join asset on asset.id = activity."assetId"
         where ma.kind = ${SPACE}
           and event.type in (${sql.lit(SharedSpaceEventType.Comment)}, ${sql.lit(SharedSpaceEventType.Reply)}, ${sql.lit(SharedSpaceEventType.Like)})
-          and event."actorId" is not null and event."actorId" <> ${viewer} ${upTo('event')}
+          and event."actorId" is not null and event."actorId" <> ${viewer} ${upTo('event')} ${timeWindow('event', false)}
           and (activity."assetId" is null or (${visible} and exists (select 1 from album_asset in_space
             where in_space."albumId" = event."albumId" and in_space."assetId" = asset.id)))
 
@@ -339,7 +366,7 @@ export class FeedRepository {
         from asset_reaction r
         inner join asset on asset.id = r."assetId"
         left join member_album ma on ma."albumId" = r."albumId"
-        where r."userId" <> ${viewer} and ${visible} ${upTo('r')}
+        where r."userId" <> ${viewer} and ${visible} ${upTo('r')} ${timeWindow('r', false)}
           and (
             (ma."albumId" is not null
               and exists (select 1 from album_user au where au."albumId" = r."albumId" and au."userId" = r."userId")

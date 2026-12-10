@@ -31,6 +31,7 @@ import {
 import { BaseService } from 'src/services/base.service.js';
 import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
 import { startPartnerBackfill } from 'src/services/partner-copy.service.js';
+import { CHILD_PARTNER_MESSAGE, isChildAccount } from 'src/utils/account-kind.js';
 import { asDateTimeString } from 'src/utils/date.js';
 import { type SystemNotificationTemplate, renderSystemNotification } from 'src/utils/notification-locale.js';
 import { localeOf } from 'src/utils/preferences.js';
@@ -145,6 +146,10 @@ export class LegacyContactService extends BaseService {
    */
   async set(auth: AuthDto, { contactId, waitDays }: LegacyContactUpdateDto): Promise<LegacyContactResponseDto> {
     const ownerId = auth.user.id;
+    // FL-814: a child account's library can only be shared with their guardians, never via legacy contact
+    if (isChildAccount(auth.user)) {
+      throw new ForbiddenException(CHILD_PARTNER_MESSAGE);
+    }
     if (sameId(contactId, ownerId)) {
       throw new BadRequestException('You cannot be your own legacy contact');
     }
@@ -374,6 +379,14 @@ export class LegacyContactService extends BaseService {
 
     // 2. the partnership starts under the owner's lock, which the revocation (removing the partnership) and
     // every wrap write take too, so neither interleaves with it
+    const owner = await this.userRepository.get(claim.ownerId, {});
+    if (owner && isChildAccount(owner) && !(await this.userRepository.isGuardian(claim.contactId, claim.ownerId))) {
+      const revoked = await this.legacyContactRepository.withOwnerLock(claim.ownerId, (locked) =>
+        locked.revokeUnfinishedReleases(claim.ownerId),
+      );
+      await this.lockedEncryption.onLegacyReleasesRevoked(claim.ownerId, revoked);
+      return false;
+    }
     const started = await this.legacyContactRepository.withOwnerLock(claim.ownerId, async (locked) => {
       // an interrupted release the owner revoked (removed its partnership) is never resumed
       const current = await locked.getClaim(claim.id);

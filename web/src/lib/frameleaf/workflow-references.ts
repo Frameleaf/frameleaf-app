@@ -88,14 +88,15 @@ export const searchWorkflowReferences = async (
     const needle = search?.toLowerCase();
     const users = await searchUsers({}, { signal });
     const self = from.owner;
-    return remember(
+    remember(
       from,
       kind,
-      users
-        .filter((user) => user.id !== self && (!needle || user.name.toLowerCase().includes(needle)))
-        .slice(0, WORKFLOW_REFERENCE_RESULTS)
-        .map((user) => ({ id: user.id, label: user.name })),
+      users.map((user) => ({ id: user.id, label: user.name })),
     );
+    return users
+      .filter((user) => user.id !== self && (!needle || user.name.toLowerCase().includes(needle)))
+      .slice(0, WORKFLOW_REFERENCE_RESULTS)
+      .map((user) => ({ id: user.id, label: user.name }));
   }
   if (kind === 'PlaceId' || kind === 'PresetId') {
     // FL-1973: a person has a handful of named places and presets, read whole and matched here
@@ -104,11 +105,10 @@ export const searchWorkflowReferences = async (
       kind === 'PlaceId'
         ? (await getUserPlaces({ signal })).map((place) => ({ id: place.id, label: place.name }))
         : (await getDevelopPresets({ signal })).map((preset) => ({ id: preset.id, label: preset.name }));
-    return remember(
-      from,
-      kind,
-      items.filter((item) => !needle || item.label.toLowerCase().includes(needle)).slice(0, WORKFLOW_REFERENCE_RESULTS),
-    );
+    remember(from, kind, items);
+    return items
+      .filter((item) => !needle || item.label.toLowerCase().includes(needle))
+      .slice(0, WORKFLOW_REFERENCE_RESULTS);
   }
   // a shared space is an album of the kind "space", and a Board an album kept in Boards; the album
   // picker still lists every album
@@ -137,39 +137,44 @@ export const resolveWorkflowReferences = async (
 ): Promise<WorkflowReference[]> => {
   const from = scope();
   const unknown = [...new Set(ids)].filter((id) => !names.has(key(from.owner, kind, id)));
-  await Promise.all(
-    unknown.map(async (id) => {
+  if (unknown.length > 0) {
+    if (kind === 'PlaceId' || kind === 'PresetId') {
       try {
-        switch (kind) {
-          case 'TagId': {
-            const tag = await getTagById({ id });
-            remember(from, kind, [{ id: tag.id, label: tag.value }]);
-            break;
-          }
-          case 'PlaceId':
-          case 'PresetId': {
-            await searchWorkflowReferences(kind, '');
-            break;
-          }
-          case 'UserId': {
-            const user = (await searchUsers({})).find((candidate) => candidate.id === id);
-            if (user) {
-              remember(from, kind, [{ id: user.id, label: user.name }]);
-            }
-            break;
-          }
-          default: {
-            const [album] = await getAllAlbums({ id });
-            if (album) {
-              remember(from, kind, [{ id: album.id, label: album.albumName }]);
-            }
-          }
-        }
+        await searchWorkflowReferences(kind, '');
       } catch {
         // shown as an unavailable selection
       }
-    }),
-  );
+    } else if (kind === 'UserId') {
+      try {
+        const users = await searchUsers({});
+        remember(
+          from,
+          kind,
+          users.map((user) => ({ id: user.id, label: user.name })),
+        );
+      } catch {
+        // shown as an unavailable selection
+      }
+    } else {
+      await Promise.all(
+        unknown.map(async (id) => {
+          try {
+            if (kind === 'TagId') {
+              const tag = await getTagById({ id });
+              remember(from, kind, [{ id: tag.id, label: tag.value }]);
+            } else {
+              const [album] = await getAllAlbums({ id });
+              if (album) {
+                remember(from, kind, [{ id: album.id, label: album.albumName }]);
+              }
+            }
+          } catch {
+            // shown as an unavailable selection
+          }
+        }),
+      );
+    }
+  }
   if (!current(from)) {
     return [];
   }

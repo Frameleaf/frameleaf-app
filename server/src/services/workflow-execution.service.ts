@@ -51,6 +51,7 @@ import {
   planWorkflowRun,
   redactRunError,
   workflowActions,
+  workflowBlocks,
   workflowIssues,
 } from 'src/utils/workflow-definition.js';
 import {
@@ -150,7 +151,15 @@ const ADDED_TRIGGERS = [WorkflowTrigger.AssetCreate, WorkflowTrigger.AssetMetada
 type SearchedWorkflow = Awaited<ReturnType<WorkflowRepository['search']>>[number];
 
 /** A photo-contents ("looks like") condition needs the photo's smart search embedding to be judged. */
-const matchesByContents = (workflow: SearchedWorkflow) => !!workflow.definition?.source?.semantic;
+const matchesByContents = (workflow: SearchedWorkflow) =>
+  !!workflow.definition?.source?.semantic ||
+  workflowBlocks(workflow.definition?.steps ?? []).some((block) => block.paths.some((path) => !!path.source?.semantic));
+
+type PreparedBranchSource = Awaited<ReturnType<WorkflowService['prepareSource']>>;
+type BatchRunContext = {
+  snapshotAt: Date;
+  preparedBranches: Map<string, Promise<PreparedBranchSource>>;
+};
 
 /** How long one read of the enabled workflows for a trigger is reused (see `enabledWorkflows`). */
 export const ENABLED_WORKFLOWS_CACHE_MS = 5000;
@@ -228,6 +237,7 @@ export class WorkflowExecutionService extends BaseService {
         }
       }
       for (let batch of await this.workflowRepository.pendingBatches()) {
+        const preparedBranches = new Map<string, Promise<PreparedBranchSource>>();
         let item: Awaited<ReturnType<WorkflowRepository['nextBatchItem']>>;
         while ((item = await this.workflowRepository.nextBatchItem(batch.id))) {
           await assertOwned();
@@ -248,20 +258,23 @@ export class WorkflowExecutionService extends BaseService {
             else {
               const currentItem = item;
               const result = await workflowOwnership.run(assertOwned, () =>
-                this.handleAssetTrigger({
-                  workflowId: batch.workflowId,
-                  assetId: currentItem.assetId,
-                  runId: currentItem.id,
-                  executionId: currentItem.attempt ? getAutomaticRetryExecutionId(currentItem.id) : currentItem.id,
-                  attempt: currentItem.attempt,
-                  fromStepId: currentItem.fromStepId ?? undefined,
-                  batchId: batch.id,
-                  runsWhileOff: batch.reason === 'manual',
-                  definitionSha256: batch.definitionSha256,
-                  source,
-                  embedding: batch.embedding ?? undefined,
-                  embeddingKey: batch.embeddingKey ?? undefined,
-                }),
+                this.handleAssetTrigger(
+                  {
+                    workflowId: batch.workflowId,
+                    assetId: currentItem.assetId,
+                    runId: currentItem.id,
+                    executionId: currentItem.attempt ? getAutomaticRetryExecutionId(currentItem.id) : currentItem.id,
+                    attempt: currentItem.attempt,
+                    fromStepId: currentItem.fromStepId ?? undefined,
+                    batchId: batch.id,
+                    runsWhileOff: batch.reason === 'manual',
+                    definitionSha256: batch.definitionSha256,
+                    source,
+                    embedding: batch.embedding ?? undefined,
+                    embeddingKey: batch.embeddingKey ?? undefined,
+                  },
+                  { snapshotAt: batch.snapshotAt, preparedBranches },
+                ),
               );
               if (result === JobStatus.Failed) {
                 const next = await this.workflowRepository.nextBatchItem(batch.id);
@@ -536,11 +549,13 @@ export class WorkflowExecutionService extends BaseService {
 
     // FL-1972: sharing and messages. Sharing keeps every rule a person sharing by hand meets (Locked and
     // hidden items are refused); notify and email only ever reach the automation's owner.
-    const shareAssets = this.wrap<[dto: { assetIds: string[]; userIds: string[] }]>((authDto, ctx, [dto]) =>
-      itemShareService.share(authDto, { assetIds: dto.assetIds, userIds: dto.userIds }, undefined, {
+    const shareAssets = this.wrap<[dto: { assetIds: string[]; userIds: string[] }]>(async (authDto, ctx, [dto]) => {
+      const owner = authDto.user.name ? undefined : await this.userRepository.get(authDto.user.id, {});
+      const shareAuth = owner ? { ...authDto, user: { ...authDto.user, name: owner.name } } : authDto;
+      return itemShareService.share(shareAuth, { assetIds: dto.assetIds, userIds: dto.userIds }, undefined, {
         fromAutomation: true,
-      }),
-    );
+      });
+    });
     type MessageArgs = { workflowId: string; title: string; message?: string };
     const notifyOwner = this.wrap<[dto: MessageArgs]>((authDto, ctx, [dto]) =>
       notificationService.sendAutomationMessage(authDto, { ...dto, channel: 'notify' }),
@@ -990,52 +1005,57 @@ export class WorkflowExecutionService extends BaseService {
   }
 
   @OnJob({ name: JobName.WorkflowAssetTrigger, queue: QueueName.Workflow })
-  handleAssetTrigger(job: JobOf<JobName.WorkflowAssetTrigger>) {
+  handleAssetTrigger(job: JobOf<JobName.WorkflowAssetTrigger>, batchContext?: BatchRunContext) {
     const { assetId } = job;
     return workflowCausation.run(
       job.causation ?? [`chain:${job.runId ?? job.executionId ?? crypto.randomUUID()}`, `${job.workflowId}:${assetId}`],
       () =>
-        this.execute<WorkflowType.AssetV1>(job, [assetId], (type) => {
-          const assetService = BaseService.create(AssetService, this);
+        this.execute<WorkflowType.AssetV1>(
+          job,
+          [assetId],
+          (type) => {
+            const assetService = BaseService.create(AssetService, this);
 
-          switch (type) {
-            case WorkflowType.AssetV1: {
-              return {
-                read: async () => {
-                  const asset = await this.workflowRepository.getForAssetV1(assetId);
-                  // Kysely returns timestamp columns from `jsonObjectFrom` as ISO strings,
-                  // but the SDK declares them as Date. The runtime contract is fine for
-                  // plugin authors (Date constructors accept ISO strings); this cast just
-                  // bridges the type mismatch in upstream's `AssetV1` declaration.
-                  return {
-                    data: { asset } as unknown as WorkflowEventData<typeof type>,
-                    authUserId: asset.ownerId,
-                    entityId: asset.id,
-                  };
-                },
-                write: async (auth, changes) => {
-                  const asset = changes.asset;
-                  if (!asset) {
-                    return;
-                  }
+            switch (type) {
+              case WorkflowType.AssetV1: {
+                return {
+                  read: async () => {
+                    const asset = await this.workflowRepository.getForAssetV1(assetId);
+                    // Kysely returns timestamp columns from `jsonObjectFrom` as ISO strings,
+                    // but the SDK declares them as Date. The runtime contract is fine for
+                    // plugin authors (Date constructors accept ISO strings); this cast just
+                    // bridges the type mismatch in upstream's `AssetV1` declaration.
+                    return {
+                      data: { asset } as unknown as WorkflowEventData<typeof type>,
+                      authUserId: asset.ownerId,
+                      entityId: asset.id,
+                    };
+                  },
+                  write: async (auth, changes) => {
+                    const asset = changes.asset;
+                    if (!asset) {
+                      return;
+                    }
 
-                  await assetService.update(auth, assetId, {
-                    isFavorite: asset.isFavorite,
-                    visibility: asset.visibility,
-                    dateTimeOriginal: asset.exifInfo?.dateTimeOriginal ?? undefined,
-                    // TODO allow setting to null
-                    longitude: asset.exifInfo?.longitude ?? undefined,
-                    // TODO allow setting to null
-                    latitude: asset.exifInfo?.latitude ?? undefined,
-                    // TODO allow setting to null
-                    description: asset.exifInfo?.description ?? undefined,
-                    rating: asset.exifInfo?.rating,
-                  });
-                },
-              } satisfies ExecuteOptions<typeof type>;
+                    await assetService.update(auth, assetId, {
+                      isFavorite: asset.isFavorite,
+                      visibility: asset.visibility,
+                      dateTimeOriginal: asset.exifInfo?.dateTimeOriginal ?? undefined,
+                      // TODO allow setting to null
+                      longitude: asset.exifInfo?.longitude ?? undefined,
+                      // TODO allow setting to null
+                      latitude: asset.exifInfo?.latitude ?? undefined,
+                      // TODO allow setting to null
+                      description: asset.exifInfo?.description ?? undefined,
+                      rating: asset.exifInfo?.rating,
+                    });
+                  },
+                } satisfies ExecuteOptions<typeof type>;
+              }
             }
-          }
-        }),
+          },
+          batchContext,
+        ),
     );
   }
 
@@ -1285,12 +1305,13 @@ export class WorkflowExecutionService extends BaseService {
     job: JobOf<JobName.WorkflowAssetTrigger>,
     assetIds: string[],
     getHandler: (type: T) => ExecuteOptions<T> | undefined,
+    batchContext?: BatchRunContext,
   ): Promise<JobStatus | undefined> {
     const run = { ...job, runId: job.runId ?? crypto.randomUUID() };
     // what is known of the workflow when the run fails
     const known: { logging?: boolean; definition?: unknown } = {};
     try {
-      return await this.executeRun(run, assetIds, getHandler, known);
+      return await this.executeRun(run, assetIds, getHandler, known, batchContext);
     } catch (error) {
       // Once a step has run nothing throws (FL-169), so this failed before the first step.
       await this.recordRunFailure(run, error, known);
@@ -1330,6 +1351,7 @@ export class WorkflowExecutionService extends BaseService {
     assetIds: string[],
     getHandler: (type: T) => ExecuteOptions<T> | undefined,
     known: { logging?: boolean; definition?: unknown },
+    batchContext?: BatchRunContext,
   ): Promise<JobStatus | undefined> {
     const { workflowId, assetId } = job;
     // FL-1970: only the photos of a one-time run on the library (and a manual retry of one) run while the
@@ -1433,8 +1455,22 @@ export class WorkflowExecutionService extends BaseService {
     // ponytail: a block after an action sees the photo as it was before that action ran; deciding at the
     // block needs the retry to resume inside a path
     const workflowService = BaseService.create(WorkflowService, this);
+    const branchSnapshotAt = batchContext?.snapshotAt ?? new Date();
+    const prepareBranchSource = (pathSource: Parameters<WorkflowService['prepareSource']>[0]) => {
+      if (!batchContext) {
+        return workflowService.prepareSource(pathSource, branchSnapshotAt, workflow.ownerId);
+      }
+      const cacheKey = JSON.stringify(pathSource);
+      let pending = batchContext.preparedBranches.get(cacheKey);
+      if (!pending) {
+        pending = workflowService.prepareSource(pathSource, branchSnapshotAt, workflow.ownerId);
+        batchContext.preparedBranches.set(cacheKey, pending);
+        pending.catch(() => batchContext.preparedBranches.delete(cacheKey));
+      }
+      return pending;
+    };
     const plan = await planWorkflowRun(expectedDefinition.steps, async (pathSource) => {
-      const prepared = await workflowService.prepareSource(pathSource, new Date(), workflow.ownerId);
+      const prepared = await prepareBranchSource(pathSource);
       return this.workflowRepository.matchesSource(workflow.ownerId, assetId, prepared.source, prepared.embedding);
     });
     runPath = plan.path.length > 0 ? plan.path : null;

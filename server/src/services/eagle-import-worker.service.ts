@@ -476,15 +476,17 @@ export class EagleImportWorkerService {
       .copyToLibrary(file.handle, file.size, destination, run.signal, () => Promise.resolve())
       .finally(() => file.handle.close());
     // `copyToLibrary` removes a partial copy itself; a whole copy the run can no longer hand to the
-    // upload (the lease went just after it finished) is removed here, so no orphan is left behind.
+    // upload (the lease went just after it finished, or `needsOriginal` threw before uploadAsset took
+    // ownership of the file) is removed here, so no orphan is left behind.
+    const name = eagleFileName(item);
+    let restoring: boolean;
     try {
       this.throwIfReleased(run);
+      restoring = await this.assetMedia.needsOriginal(auth, digest);
     } catch (error) {
       await this.staging.remove(destination);
       throw error;
     }
-    const name = eagleFileName(item);
-    const restoring = await this.assetMedia.needsOriginal(auth, digest);
     const response = await this.assetMedia.uploadAsset(
       auth,
       {

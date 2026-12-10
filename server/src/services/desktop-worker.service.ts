@@ -160,7 +160,11 @@ export class DesktopWorkerService {
                   });
                   if (hasSql) await sql`RELEASE SAVEPOINT desktop_clip_admit`.execute(tx);
                   admittedSpaces.add(space.spaceKey);
-                } catch {
+                } catch (error: unknown) {
+                  const pgCode = (error as { code?: string })?.code;
+                  if (pgCode === '40P01' || pgCode === '40001') {
+                    throw error;
+                  }
                   if (hasSql) await sql`ROLLBACK TO SAVEPOINT desktop_clip_admit`.execute(tx);
                   continue;
                 }

@@ -47,6 +47,8 @@ export type UserGroupGrant = {
   groupName: string;
   groupColor: string | null;
   role: AlbumUserRole;
+  albumName?: string;
+  albumKind?: string;
 };
 /** What reconciling an album with its group grants changed. */
 export type GroupAccessChange = {
@@ -1205,7 +1207,7 @@ export class AlbumUserRepository {
       .execute();
   }
 
-  /** The albums and spaces shared with these groups, with each group's name. */
+  /** The albums and spaces shared with these groups, with each group's name and album metadata. */
   getGroupGrants(filter: { groupIds?: string[]; albumIds?: string[] }): Promise<UserGroupGrant[]> {
     if (filter.groupIds?.length === 0 || filter.albumIds?.length === 0) {
       return Promise.resolve([]);
@@ -1213,13 +1215,17 @@ export class AlbumUserRepository {
     return this.groups
       .selectFrom('album_group_grant')
       .innerJoin('user_group', 'user_group.id', 'album_group_grant.groupId')
+      .innerJoin('album', 'album.id', 'album_group_grant.albumId')
       .select([
         'album_group_grant.albumId',
         'album_group_grant.groupId',
         'user_group.name as groupName',
         'user_group.color as groupColor',
         'album_group_grant.role',
+        'album.albumName as albumName',
+        'album.kind as albumKind',
       ])
+      .where('album.deletedAt', 'is', null)
       .$if(!!filter.groupIds, (qb) => qb.where('album_group_grant.groupId', 'in', filter.groupIds!))
       .$if(!!filter.albumIds, (qb) => qb.where('album_group_grant.albumId', 'in', filter.albumIds!))
       .orderBy('user_group.name')

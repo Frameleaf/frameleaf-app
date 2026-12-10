@@ -21,7 +21,6 @@ import {
   assertMasterSignalling,
   encoderArgs,
   pqDecode,
-  probeMaster,
   rawFrameBytes,
   toRgb48,
   validateHdrPlaneSamples,
@@ -136,6 +135,7 @@ export async function streamHdrMaster({
   });
   // `-t`-free: the picture count is exactly what was piped; copied sound is cut to it below.
   if (audio) args.splice(args.indexOf('-movflags'), 0, '-shortest');
+  signal?.throwIfAborted();
   const meter = createLightMeter();
   const wanted = new Set(sampledFrames(frameCount));
   const references = new Map();
@@ -229,6 +229,10 @@ const decodePlanes = (ffmpeg, file, width, height) => {
 /** Run a media tool to completion, collecting stdout (bounded) and stderr. */
 const collect = (file, args, { signal, maxBytes = 64 * 1024 * 1024 } = {}) =>
   new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
     const child = spawn(file, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     const chunks = [];
     let size = 0;
@@ -243,7 +247,10 @@ const collect = (file, args, { signal, maxBytes = 64 * 1024 * 1024 } = {}) =>
     child.stderr.on('data', (chunk) => {
       stderr = (stderr + chunk).slice(-8192);
     });
-    child.once('error', reject);
+    child.once('error', (error) => {
+      signal?.removeEventListener('abort', abort);
+      reject(error);
+    });
     child.once('close', (code) => {
       signal?.removeEventListener('abort', abort);
       if (signal?.aborted) reject(signal.reason);
@@ -252,6 +259,45 @@ const collect = (file, args, { signal, maxBytes = 64 * 1024 * 1024 } = {}) =>
       else resolve(Buffer.concat(chunks));
     });
   });
+
+/** Async equivalent of probeMaster so HDR verification never blocks the event loop or lease heartbeat. */
+async function probeMasterAsync(ffprobe, file, { signal } = {}) {
+  const run = async (args) => JSON.parse((await collect(ffprobe, args, { signal })).toString('utf8'));
+  const {
+    streams: [stream],
+  } = await run(['-v', 'error', '-select_streams', 'v:0', '-show_streams', '-of', 'json', file]);
+  const { frames } = await run([
+    '-v',
+    'error',
+    '-select_streams',
+    'v:0',
+    '-read_intervals',
+    '%+#1',
+    '-show_frames',
+    '-show_entries',
+    'frame=side_data_list',
+    '-of',
+    'json',
+    file,
+  ]);
+  const sideData = [...(stream.side_data_list ?? []), ...(frames?.[0]?.side_data_list ?? [])];
+  const find = (type) => sideData.find((entry) => entry.side_data_type === type);
+  return {
+    codec: stream.codec_name,
+    profile: stream.profile,
+    pixFmt: stream.pix_fmt,
+    primaries: stream.color_primaries,
+    transfer: stream.color_transfer,
+    matrix: stream.color_space,
+    range: stream.color_range,
+    frames: Number(stream.nb_frames),
+    rFrameRate: stream.r_frame_rate,
+    width: stream.width,
+    height: stream.height,
+    contentLight: find('Content light level metadata'),
+    mastering: find('Mastering display metadata'),
+  };
+}
 
 /**
  * Decode the master back and prove it is what the export promised:
@@ -275,7 +321,8 @@ export async function verifyHdrMaster({
   references,
   signal,
 }) {
-  const probe = probeMaster(ffprobe, file);
+  signal?.throwIfAborted();
+  const probe = await probeMasterAsync(ffprobe, file, { signal });
   assertMasterSignalling(probe, {
     transfer,
     width,
@@ -320,6 +367,7 @@ export async function verifyHdrMaster({
   });
 
   // Ten-bit planes, one frame at a time; only the sampled frames are compared.
+  signal?.throwIfAborted();
   const frameBytes = rawFrameBytes(width, height, 'yuv420p10le');
   const child = spawn(ffmpeg, PLANE_DECODE_ARGS(file), {
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -364,6 +412,10 @@ export async function verifyHdrMaster({
     const code = await closed;
     signal?.throwIfAborted();
     if (code !== 0) throw new Error(`ffmpeg decode exited ${code}: ${stderr.trim()}`);
+  } catch (error) {
+    abort();
+    await closed.catch(() => {});
+    throw signal?.aborted ? signal.reason : error;
   } finally {
     signal?.removeEventListener('abort', abort);
   }

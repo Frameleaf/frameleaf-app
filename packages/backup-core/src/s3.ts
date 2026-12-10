@@ -138,7 +138,13 @@ export function s3Store(options: S3Options): Store {
         },
       );
       outgoing.setTimeout(idleTimeout, () => outgoing.destroy(new Error('The connection went quiet')));
-      outgoing.on('error', reject);
+      const closed = new AbortController();
+      const abortWriter = () => closed.abort();
+      outgoing.on('close', abortWriter);
+      outgoing.on('error', (error) => {
+        abortWriter();
+        reject(error);
+      });
       if (!body) {
         outgoing.end();
         return;
@@ -146,25 +152,36 @@ export function s3Store(options: S3Options): Store {
       const started = Date.now();
       let allowance = 0;
       (async () => {
-        for (let at = 0; at < body.length; at += SLICE) {
-          const slice = body.subarray(at, at + SLICE);
-          if (!outgoing.write(slice)) {
-            await once(outgoing, 'drain');
-          }
+        for (let at = 0; at < body.length; ) {
+          if (closed.signal.aborted || outgoing.destroyed) return;
           const limit = options.uploadLimit?.();
+          // Keep per-slice sleep well below idleTimeout so low speed limits never trip the socket idle timer.
+          const maxSliceForIdle =
+            limit && limit > 0 ? Math.max(1024, Math.min(SLICE, Math.floor((limit * Math.max(1000, idleTimeout / 2)) / 1000))) : SLICE;
+          const slice = body.subarray(at, at + maxSliceForIdle);
+          at += slice.length;
+          if (!outgoing.write(slice)) {
+            await once(outgoing, 'drain', { signal: closed.signal });
+          }
           if (limit && limit > 0) {
             // Each slice earns the time it should have taken; sleeping off the surplus holds the average.
             allowance += (slice.length / limit) * 1000;
             const ahead = started + allowance - Date.now();
             if (ahead > 0) {
-              await sleep(ahead);
+              await sleep(ahead, undefined, { signal: closed.signal });
             }
           } else {
             allowance = Date.now() - started;
           }
         }
-        outgoing.end();
-      })().catch((error: Error) => outgoing.destroy(error));
+        if (!closed.signal.aborted && !outgoing.destroyed) {
+          outgoing.end();
+        }
+      })().catch((error: Error) => {
+        if (!closed.signal.aborted && !outgoing.destroyed) {
+          outgoing.destroy(error);
+        }
+      });
     });
 
   const sendOnce = async (

@@ -5,7 +5,7 @@ import hashlib
 import platform
 import sys
 from collections.abc import Callable, Sequence
-from contextlib import nullcontext
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
@@ -246,7 +246,13 @@ class OrtSession:
             providers = requested
         self.device_id = device_id
         self.providers = providers if providers is not None else self._providers_default
-        self._run_lock = _trt_rtx_lock if TRT_RTX in self.providers else nullcontext()
+        if TRT_RTX in self.providers:
+            self._run_lock: AbstractContextManager[Any] = _trt_rtx_lock
+        elif "DmlExecutionProvider" in self.providers:
+            # DirectML sessions are not thread-safe for concurrent InferenceSession.run() calls.
+            self._run_lock = Lock()
+        else:
+            self._run_lock = nullcontext()
         self.disabled_optimizers = _disabled_optimizers_default(self.providers)
         log.debug(f"Setting disabled_optimizers to {self.disabled_optimizers}")
         self.provider_options = provider_options if provider_options is not None else self._provider_options_default

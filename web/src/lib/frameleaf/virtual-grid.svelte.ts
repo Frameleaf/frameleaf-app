@@ -146,6 +146,15 @@ export class VirtualGridWindow {
         }
       }
       if (frame.clientHeight <= 0 || columns === 0 || cellHeight <= 0) {
+        // If an offscreen ancestor uses `content-visibility: auto`, layout is intentionally skipped
+        // until scrolled near the viewport — keep the bounded initial slice until ResizeObserver fires.
+        if (
+          typeof element.checkVisibility === 'function' &&
+          !element.checkVisibility({ contentVisibilityAuto: true })
+        ) {
+          this.#measured = null;
+          return;
+        }
         // Nothing measurable: mount everything rather than nothing.
         this.#measured = false;
         return;

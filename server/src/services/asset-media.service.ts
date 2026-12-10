@@ -1708,11 +1708,25 @@ export class AssetMediaService extends BaseService {
 
   private async addToSharedLink(sharedLink: AuthSharedLink, assetId: string, uploaderName?: string) {
     // FL-887: every item added through a link goes in its log, with the visitor's name when the link asks for one
-    await this.sharedLinkRepository.recordUpload(
-      sharedLink.id,
-      assetId,
-      (sharedLink.askUploaderName && uploaderName?.trim()) || null,
-    );
+    const uploader = (sharedLink.askUploaderName && uploaderName?.trim()) || null;
+    if (sharedLink.uploadLimit !== null && sharedLink.uploadLimit !== undefined) {
+      const recorded = await this.sharedLinkRepository.recordUploadWithinLimit(
+        sharedLink.id,
+        assetId,
+        uploader,
+        sharedLink.uploadLimit,
+      );
+      if (!recorded) {
+        throw new ForbiddenException({
+          message: SHARED_LINK_FULL_MESSAGE,
+          error: 'Forbidden',
+          statusCode: 403,
+          reason: 'upload_limit',
+        });
+      }
+    } else {
+      await this.sharedLinkRepository.recordUpload(sharedLink.id, assetId, uploader);
+    }
 
     if (!sharedLink.albumId) {
       await this.sharedLinkRepository.addAssets(sharedLink.id, [assetId]);

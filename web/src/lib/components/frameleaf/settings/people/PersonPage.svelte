@@ -76,7 +76,17 @@
       : kind === AccountKind.Guest
         ? AccountKind.Guest
         : AccountKind.Standard;
-  const toDateInput = (iso?: string | null) => (iso ? iso.slice(0, 10) : '');
+  const toDateInput = (iso?: string | null) => {
+    if (!iso) {
+      return '';
+    }
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) {
+      return iso.slice(0, 10);
+    }
+    const pad = (value: number) => String(value).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  };
   const sameIds = (a: readonly string[], b: readonly string[]) =>
     a.length === b.length && [...a].sort().every((value, index) => value === [...b].sort()[index]);
 

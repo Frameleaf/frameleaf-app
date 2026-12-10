@@ -311,13 +311,11 @@ class BoundPredictor:
     def _run_model(
         entry: _BoundEntry,
         spec: ModelBindingSpec,
-        image: bytes | None,
-        text: str | None,
+        payload: Image | str,
         options: dict[str, Any],
     ) -> dict[str, Any]:
         with private_runtime_cache(Path(entry.directory.name)):
             entry.model.load(allow_download=False)
-            payload: Image | str = decode_pil(image) if image is not None else text or ""
             result: dict[str, Any] = {"clip": entry.model.predict(payload, **options)}
         vector = orjson.loads(result["clip"])
         if (
@@ -381,33 +379,46 @@ class BoundPredictor:
         data = image if image is not None else (text or "").encode()
         if not data or len(data) > 16 * 1024 * 1024:
             raise ValueError("producer_input_invalid")
+        decoded_image: Image | None = None
         if image is not None:
             with PillowImage.open(BytesIO(image)) as header:
                 if not header.width or not header.height or header.width * header.height > 16 * 1024 * 1024:
                     raise ValueError("producer_input_invalid")
-        cache = Path(settings.cache_folder)
-        if cache.is_symlink():
-            raise ValueError("producer_cache_invalid")
-        key = (spec.model_key, str(cache.resolve()))
-        entry = self._acquire_model(spec, cache)
-        generation = entry.generation
-        result: dict[str, Any] | None = None
-        failure: _BoundEntryFailure | None = None
-        unidentified = False
-        try:
+            # Decode before acquiring the cached model so truncated/corrupt images fail validation
+            # without invalidating healthy warm ONNX sessions or holding the read lock during decode.
             try:
-                result = self._run_model(entry, spec, image, text, options)
-            except UnidentifiedImageError as error:
+                decoded_image = decode_pil(image)
+            except (UnidentifiedImageError, OSError, SyntaxError, ValueError) as error:
                 _scrub_exception(error)
-                unidentified = True
-            except Exception as error:
-                _scrub_exception(error)
-                failure = _BoundEntryFailure(key, generation)
+                raise UnidentifiedImageError("producer_input_invalid") from None
+        try:
+            cache = Path(settings.cache_folder)
+            if cache.is_symlink():
+                raise ValueError("producer_cache_invalid")
+            key = (spec.model_key, str(cache.resolve()))
+            entry = self._acquire_model(spec, cache)
+            generation = entry.generation
+            result: dict[str, Any] | None = None
+            failure: _BoundEntryFailure | None = None
+            unidentified = False
+            try:
+                try:
+                    payload: Image | str = decoded_image if decoded_image is not None else text or ""
+                    result = self._run_model(entry, spec, payload, options)
+                except UnidentifiedImageError as error:
+                    _scrub_exception(error)
+                    unidentified = True
+                except Exception as error:
+                    _scrub_exception(error)
+                    failure = _BoundEntryFailure(key, generation)
+            finally:
+                # Drop all request-owned references to the cached session before releasing the read lock,
+                # so a waiting writer cannot clean up its runtime directory while this thread retains them.
+                del entry
+                self._rwlock.release_read()
         finally:
-            # Drop all request-owned references to the cached session before releasing the read lock,
-            # so a waiting writer cannot clean up its runtime directory while this thread retains them.
-            del entry
-            self._rwlock.release_read()
+            if decoded_image is not None:
+                decoded_image.close()
         if unidentified:
             raise UnidentifiedImageError("producer_input_invalid")
         if failure is not None:

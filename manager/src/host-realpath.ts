@@ -1,5 +1,6 @@
-import { command, environment, type Docker } from './docker.js';
+import { command, type Docker } from './docker.js';
 import { containerId } from './contracts.js';
+import { ownControllers } from './host-paths.js';
 
 /**
  * FL-1322 Resolves host paths as the host sees them, links included, under a read-only mapping of the host's `/`
@@ -40,32 +41,35 @@ export type HostRealpaths = (paths: string[]) => Promise<(string | null)[] | nul
 
 /** Runs the resolver in Manager's own image with the host's `/` mapped read-only, no network and no write access. */
 export function hostRealpaths(docker: Docker, directory: string, execute: typeof command = command): HostRealpaths {
-  return async (paths) => {
-    try {
-      const containers = await docker.inventory();
-      const controllers = containers.filter(
-        (c) => c.State.Running && c.Config.Labels?.['app.frameleaf.manager.role'] === 'controller' && environment(c).MANAGER_DATA === directory,
-      );
-      if (controllers.length !== 1 || !/^sha256:[a-f0-9]{64}$/.test(controllers[0].Image)) return null;
-      // A helper left by a Manager restart mid-check is removed first.
-      for (const helper of containers.filter((c) => c.Config.Labels?.['app.frameleaf.manager.pathcheck'] === directory))
-        await execute('docker', ['rm', '--force', containerId.parse(helper.Id)]);
-      const output = await execute('docker', [
-        'run', '--rm', '--pull', 'never', '--network', 'none', '--read-only',
-        '--label', `app.frameleaf.manager.pathcheck=${directory}`,
-        '--volume', '/:/host:ro',
-        // Reading folders other users own (an app's 0700 data) needs only DAC_READ_SEARCH; nothing can be written.
-        '--security-opt', 'no-new-privileges', '--cap-drop', 'ALL', '--cap-add', 'DAC_READ_SEARCH',
-        '--pids-limit', '32', '--memory', '128m',
-        '--entrypoint', 'node', controllers[0].Image, '-e', hostRealpathScript, '/host', JSON.stringify(paths),
-      ], { timeout: 60_000 });
-      const resolved = JSON.parse(output.trim());
-      return Array.isArray(resolved) && resolved.length === paths.length &&
-        resolved.every((path) => path === null || (typeof path === 'string' && path.startsWith('/')))
-        ? resolved
-        : null;
-    } catch {
-      return null;
-    }
+  let pending: Promise<unknown> = Promise.resolve();
+  return (paths) => {
+    const run = pending.then(async () => {
+      try {
+        const containers = await docker.inventory();
+        const controllers = ownControllers(containers, directory);
+        if (controllers.length !== 1 || !/^sha256:[a-f0-9]{64}$/.test(controllers[0].Image)) return null;
+        // A helper left by a Manager restart mid-check is removed first.
+        for (const helper of containers.filter((c) => c.Config.Labels?.['app.frameleaf.manager.pathcheck'] === directory))
+          await execute('docker', ['rm', '--force', containerId.parse(helper.Id)]);
+        const output = await execute('docker', [
+          'run', '--rm', '--pull', 'never', '--network', 'none', '--read-only',
+          '--label', `app.frameleaf.manager.pathcheck=${directory}`,
+          '--volume', '/:/host:ro',
+          // Reading folders other users own (an app's 0700 data) needs only DAC_READ_SEARCH; nothing can be written.
+          '--security-opt', 'no-new-privileges', '--cap-drop', 'ALL', '--cap-add', 'DAC_READ_SEARCH',
+          '--pids-limit', '32', '--memory', '128m',
+          '--entrypoint', 'node', controllers[0].Image, '-e', hostRealpathScript, '/host', JSON.stringify(paths),
+        ], { timeout: 60_000 });
+        const resolved = JSON.parse(output.trim());
+        return Array.isArray(resolved) && resolved.length === paths.length &&
+          resolved.every((path) => path === null || (typeof path === 'string' && path.startsWith('/')))
+          ? resolved
+          : null;
+      } catch {
+        return null;
+      }
+    });
+    pending = run.catch(() => {});
+    return run;
   };
 }

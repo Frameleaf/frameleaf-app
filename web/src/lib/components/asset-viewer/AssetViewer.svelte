@@ -108,13 +108,25 @@
   import SlideshowMetadataOverlay from './SlideshowMetadataOverlay.svelte';
 
   let videoViewerModule: Promise<typeof import('./VideoWrapperViewer.svelte')> | undefined;
-  const loadVideoViewer = () => (videoViewerModule ??= import('./VideoWrapperViewer.svelte'));
+  const loadVideoViewer = () =>
+    (videoViewerModule ??= import('./VideoWrapperViewer.svelte').catch((error) => {
+      videoViewerModule = undefined;
+      throw error;
+    }));
 
   let quickEditorModule: Promise<typeof import('$lib/components/frameleaf/editor/QuickEditor.svelte')> | undefined;
-  const loadQuickEditor = () => (quickEditorModule ??= import('$lib/components/frameleaf/editor/QuickEditor.svelte'));
+  const loadQuickEditor = () =>
+    (quickEditorModule ??= import('$lib/components/frameleaf/editor/QuickEditor.svelte').catch((error) => {
+      quickEditorModule = undefined;
+      throw error;
+    }));
 
   let faceTaggerModule: Promise<typeof import('$lib/components/frameleaf/FaceTagger.svelte')> | undefined;
-  const loadFaceTagger = () => (faceTaggerModule ??= import('$lib/components/frameleaf/FaceTagger.svelte'));
+  const loadFaceTagger = () =>
+    (faceTaggerModule ??= import('$lib/components/frameleaf/FaceTagger.svelte').catch((error) => {
+      faceTaggerModule = undefined;
+      throw error;
+    }));
 
   export type AssetCursor = {
     current: AssetResponseDto;

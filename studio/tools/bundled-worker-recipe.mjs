@@ -419,11 +419,13 @@ export const bundledRecipe = (claim, { softwareRenderer, writers }) => {
     ? sealedCaptions(projectGraph, range, cadence, captions.mode === 'sidecar' ? captions.seal : captions.seal.source)
     : null;
 
-  // One engine pass writes MP4/H.264 with nothing to add; every other format is a second ffmpeg pass.
+  // One engine pass writes MP4/H.264 with nothing to add; every other format (and stereo downmix
+  // from mono or multichannel sources) is a second ffmpeg pass.
   // FL-107: an HDR master is the engine's float route encoded by ffmpeg (`hdr`).
+  const downmixStereo = audio === 'stereo' && !!contract.audio && contract.audio.channels !== 2;
   const pass = hdr
     ? 'hdr'
-    : target.id === 'mp4-h264' && captions.mode !== 'embedded'
+    : target.id === 'mp4-h264' && captions.mode !== 'embedded' && !downmixStereo
       ? 'engine'
       : encoder === 'copy'
         ? 'remux'

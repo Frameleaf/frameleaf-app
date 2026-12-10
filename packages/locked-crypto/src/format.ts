@@ -386,6 +386,17 @@ const verifyWithFileKey = async (path: string, fileKey: Buffer, prefix: Buffer, 
  * the SHA-256 of what it decrypts to must equal the SHA-256 of the bytes read from `src`; otherwise
  * `dst` is removed and a `LockedFileCorruptError` is thrown. The digest is returned as `sha256`.
  */
+async function writeFully(handle: FileHandle, bytes: Buffer, position: number): Promise<void> {
+  let offset = 0;
+  while (offset < bytes.length) {
+    const { bytesWritten } = await handle.write(bytes, offset, bytes.length - offset, position + offset);
+    if (bytesWritten === 0) {
+      throw new Error('Short write while writing locked file');
+    }
+    offset += bytesWritten;
+  }
+}
+
 export async function encryptFile(
   src: string,
   dst: string,
@@ -410,7 +421,7 @@ export async function encryptFile(
       await writeOutput(src, dst, async (output) => {
         let position = 0;
         const write = async (bytes: Buffer) => {
-          await output.write(bytes, 0, bytes.length, position);
+          await writeFully(output, bytes, position);
           position += bytes.length;
         };
         await write(Buffer.concat([prefix, recipientList, infoLength, infoCiphertext]));
@@ -515,7 +526,7 @@ export async function decryptFile(src: string, dst: string, privateKey: Buffer):
     await writeOutput(src, dst, async (output) => {
       let position = 0;
       for await (const chunk of stream as AsyncIterable<Buffer>) {
-        await output.write(chunk, 0, chunk.length, position);
+        await writeFully(output, chunk, position);
         position += chunk.length;
       }
     });
@@ -538,12 +549,19 @@ export async function rewrapFile(src: string, dst: string, privateKey: Buffer, r
         header.infoRecord,
       ]);
       await writeOutput(src, dst, async (output) => {
-        await output.write(newHeader, 0, newHeader.length, 0);
+        await writeFully(output, newHeader, 0);
         // The segments are copied as stored, a few at a time.
         const total = expectedFileLength(header) - header.headerLength;
         for (let offset = 0; offset < total; offset += COPY_CHUNK) {
-          const chunk = await readFully(input, Math.min(COPY_CHUNK, total - offset), header.headerLength + offset);
-          await output.write(chunk, 0, chunk.length, newHeader.length + offset);
+          const expected = Math.min(COPY_CHUNK, total - offset);
+          const chunk = await readFully(input, expected, header.headerLength + offset);
+          if (chunk.length !== expected) {
+            throw new Error('Source file changed while it was being rewrapped');
+          }
+          await writeFully(output, chunk, newHeader.length + offset);
+        }
+        if ((await readFully(input, 1, header.headerLength + total)).length > 0) {
+          throw new Error('Source file changed while it was being rewrapped');
         }
       });
     } finally {
