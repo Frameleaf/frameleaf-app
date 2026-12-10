@@ -511,6 +511,102 @@ order by
   "album"."sortOrder" asc nulls last,
   "album"."createdAt" desc
 
+-- AlbumRepository.getStandalone
+select
+  "album".*,
+  (
+    select
+      coalesce(json_agg(agg), '[]')
+    from
+      (
+        select
+          "album_user"."role",
+          (
+            select
+              to_json(obj)
+            from
+              (
+                select
+                  "id",
+                  "name",
+                  coalesce("email", '') as "email",
+                  "avatarColor",
+                  "profileImagePath",
+                  "profileChangedAt"
+                from
+                  (
+                    select
+                      1
+                  ) as "dummy"
+              ) as obj
+          ) as "user"
+        from
+          "album_user"
+          inner join "user" on "user"."id" = "album_user"."userId"
+        where
+          "album_user"."albumId" = "album"."id"
+        order by
+          "album_user"."role",
+          "album_user"."userId" = $1 desc,
+          "user"."name" asc
+      ) as agg
+  ) as "albumUsers",
+  (
+    select
+      coalesce(json_agg(agg), '[]')
+    from
+      (
+        select
+          "shared_link".*
+        from
+          "shared_link"
+        where
+          "shared_link"."albumId" = "album"."id"
+      ) as agg
+  ) as "sharedLinks"
+from
+  "album"
+  inner join "album_user" on "album_user"."albumId" = "album"."id"
+  and "album_user"."userId" = $2
+where
+  "album"."deletedAt" is null
+  and (
+    "album"."libraryScope" in ($3, $4)
+    or exists (
+      select
+      from
+        "album_user"
+      where
+        "album_user"."albumId" = "album"."id"
+        and "album_user"."userId" = $5
+        and "album_user"."role" != $6
+    )
+  )
+  and "album"."kind" = $7
+  and (
+    "album"."parentId" is null
+    or not exists (
+      select
+      from
+        "album" as "parent_album"
+        inner join "album_user" as "parent_user" on "parent_user"."albumId" = "parent_album"."id"
+        and "parent_user"."userId" = $8
+      where
+        "parent_album"."id" = "album"."parentId"
+        and "parent_album"."deletedAt" is null
+        and "parent_album"."kind" = $9
+        and (
+          "parent_album"."libraryScope" in ($10, $11)
+          or "parent_user"."role" != $12
+        )
+    )
+  )
+order by
+  "album"."updatedAt" desc,
+  "album"."id" desc
+limit
+  $13
+
 -- AlbumRepository.getAllIds
 select
   "album"."id"

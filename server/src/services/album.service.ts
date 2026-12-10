@@ -31,6 +31,7 @@ import {
   AlbumStatisticsResponseDto,
   AlbumStatsDto,
   AlbumStatsResponseDto,
+  AlbumTreeQueryDto,
   AlbumTreeResponseDto,
   AlbumVersionsDto,
   AlbumVersionsResponseDto,
@@ -444,9 +445,66 @@ export class AlbumService extends BaseService {
    * with. Access is the same membership rule as `getAll`; partner and shared
    * link rules are unchanged (neither grants album listing).
    */
-  async getTree(auth: AuthDto, dto: AlbumViewDto = {}): Promise<AlbumTreeResponseDto> {
+  async getTree(auth: AuthDto, dto: AlbumTreeQueryDto = {}): Promise<AlbumTreeResponseDto> {
+    if (dto.standaloneLimit !== undefined) {
+      const privacyOptions = this.nsfwOptions(auth);
+      const hiddenPartnerAlbums = await this.hiddenPartnerAlbumIds(auth.user.id);
+      const albums = await this.albumRepository.getStandalone(auth.user.id, {
+        libraryScope: dto.libraryScope ?? LibraryScope.Personal,
+        limit: dto.standaloneLimit,
+        ...(hiddenPartnerAlbums.length > 0 ? { excludeIds: hiddenPartnerAlbums } : {}),
+      });
+      if (albums.length === 0) {
+        return buildAlbumTree([]);
+      }
+      return {
+        collections: [],
+        albums: await this.enrichDirectoryAlbums(auth, albums, privacyOptions, hiddenPartnerAlbums),
+        spaces: [],
+      };
+    }
     const { tree } = await this.loadDirectory(auth, dto);
     return tree;
+  }
+
+  private async enrichDirectoryAlbums(
+    auth: AuthDto,
+    albums: MapAlbumDto[],
+    privacyOptions: AlbumReadOptions,
+    hiddenPartnerAlbums: string[],
+  ): Promise<AlbumResponseDto[]> {
+    const ids = albums.map((album) => album.id);
+    const [stored, smartBackedIds, ruleAlbumIds, rules, recovered, bookmarkCounts, origins, folderSources] =
+      await Promise.all([
+        this.readStoredMetadata(ids, privacyOptions),
+        this.smartAlbumRepository.getSmartBackedAlbumKinds(ids),
+        this.classificationRepository.getRuleAlbumIds(ids),
+        this.classificationRepository.getRules(auth.user.id),
+        this.recoveredAlbumIds(),
+        this.albumRepository.getBookmarkCounts(auth, ids),
+        this.partnerOriginRepository.getOriginLabels('album', ids, auth.user.id),
+        this.folderSources(auth, ids),
+      ]);
+    const ruleByAlbum = new Map(rules.map((rule) => [rule.albumId, rule.id]));
+    const { metadata: albumMetadata, pending } = stored;
+    const safeAlbums = await this.hideNsfwAlbumThumbnails(auth, albums, privacyOptions, albumMetadata);
+
+    const readable = await this.readableParents(auth, safeAlbums);
+    // A parent the directory doesn't list can't be named by its children.
+    for (const id of hiddenPartnerAlbums) {
+      readable.delete(id);
+    }
+
+    return safeAlbums.map((album) => ({
+      ...this.withReadableParent(this.toListItem(album, albumMetadata, pending), readable),
+      bookmarkCount: bookmarkCounts.get(album.id) ?? 0,
+      isSmart: smartBackedIds.has(album.id) || ruleAlbumIds.has(album.id),
+      smartRuleId: ruleByAlbum.get(album.id) ?? null,
+      smartKind: builtInKind(smartBackedIds.get(album.id)),
+      ...(recovered.has(album.id) && { recovered: true }),
+      ...(origins.has(album.id) && { origin: origins.get(album.id) }),
+      ...folderSources.get(album.id),
+    }));
   }
 
   private async loadDirectory(
@@ -455,7 +513,7 @@ export class AlbumService extends BaseService {
   ): Promise<{ tree: AlbumTreeResponseDto; positions: Map<string, number> }> {
     const privacyOptions = this.nsfwOptions(auth);
     const hiddenPartnerAlbums = await this.hiddenPartnerAlbumIds(auth.user.id);
-    let albums: MapAlbumDto[] = await this.albumRepository.getAll(auth.user.id, {
+    const albums: MapAlbumDto[] = await this.albumRepository.getAll(auth.user.id, {
       libraryScope: dto.libraryScope ?? LibraryScope.Personal,
       ...(hiddenPartnerAlbums.length > 0 ? { excludeIds: hiddenPartnerAlbums } : {}),
     });
@@ -463,45 +521,13 @@ export class AlbumService extends BaseService {
       return { tree: buildAlbumTree([]), positions: new Map() };
     }
 
-    const ids = albums.map((album) => album.id);
-    const [stored, smartBackedIds, ruleAlbumIds, rules, positions, recovered, bookmarkCounts, origins, folderSources] =
-      await Promise.all([
-        this.readStoredMetadata(ids, privacyOptions),
-        this.smartAlbumRepository.getSmartBackedAlbumKinds(ids),
-        this.classificationRepository.getRuleAlbumIds(ids),
-        this.classificationRepository.getRules(auth.user.id),
-        this.albumRepository.getPositions(auth.user.id),
-        this.recoveredAlbumIds(),
-        this.albumRepository.getBookmarkCounts(auth, ids),
-        this.partnerOriginRepository.getOriginLabels('album', ids, auth.user.id),
-        this.folderSources(auth, ids),
-      ]);
-    const ruleByAlbum = new Map(rules.map((rule) => [rule.albumId, rule.id]));
-    const { metadata: albumMetadata, pending } = stored;
-    albums = await this.hideNsfwAlbumThumbnails(auth, albums, privacyOptions, albumMetadata);
-
     // Every group comes back in the person's own custom order (FL-52); the client's "Custom order"
     // sort shows it as is, the other sorts re-sort it.
-    const readable = await this.readableParents(auth, albums);
-    // A parent the directory doesn't list can't be named by its children.
-    for (const id of hiddenPartnerAlbums) {
-      readable.delete(id);
-    }
-    const tree = orderAlbumTree(
-      buildAlbumTree(
-        albums.map((album) => ({
-          ...this.withReadableParent(this.toListItem(album, albumMetadata, pending), readable),
-          bookmarkCount: bookmarkCounts.get(album.id) ?? 0,
-          isSmart: smartBackedIds.has(album.id) || ruleAlbumIds.has(album.id),
-          smartRuleId: ruleByAlbum.get(album.id) ?? null,
-          smartKind: builtInKind(smartBackedIds.get(album.id)),
-          ...(recovered.has(album.id) && { recovered: true }),
-          ...(origins.has(album.id) && { origin: origins.get(album.id) }),
-          ...folderSources.get(album.id),
-        })),
-      ),
-      positions,
-    );
+    const [items, positions] = await Promise.all([
+      this.enrichDirectoryAlbums(auth, albums, privacyOptions, hiddenPartnerAlbums),
+      this.albumRepository.getPositions(auth.user.id),
+    ]);
+    const tree = orderAlbumTree(buildAlbumTree(items), positions);
     return { tree, positions };
   }
 

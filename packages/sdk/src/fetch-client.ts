@@ -24810,6 +24810,11 @@ export type AlbumMapMarkerDto = {
     /** Accepted for the shared map settings; has no effect on an album map */
     withSharedAlbums?: boolean;
 };
+export type AlbumTreeQueryDto = {
+    libraryScope?: LibraryViewScope;
+    /** Return only this many standalone albums, ordered by updatedAt descending (collections and spaces are returned empty) */
+    standaloneLimit?: number;
+};
 export type AlbumVersionsDto = {
     /** A photo in the album */
     assetId: string;
@@ -30841,14 +30846,16 @@ export function getAlbumStats({ albumStatsDto }: {
 /**
  * Retrieve the album directory
  */
-export function getAlbumTree({ libraryScope }: {
+export function getAlbumTree({ libraryScope, standaloneLimit }: {
     libraryScope?: LibraryViewScope;
+    standaloneLimit?: number;
 }, opts?: Oazapfts.RequestOpts) {
     return oazapfts.ok(oazapfts.fetchJson<{
         status: 200;
         data: AlbumTreeResponseDto;
     }>(`/albums/tree${QS.query(QS.explode({
-        libraryScope
+        libraryScope,
+        standaloneLimit
     }))}`, {
         ...opts
     }));

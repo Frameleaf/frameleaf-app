@@ -17,6 +17,7 @@ import {
   AlbumStatisticsResponseDto,
   AlbumStatsDto,
   AlbumStatsResponseDto,
+  AlbumTreeQueryDto,
   AlbumTreeResponseDto,
   AlbumUserParamDto,
   AlbumVersionsDto,
@@ -95,7 +96,7 @@ export class AlbumController {
       'Collections with their albums, albums that stand on their own, and shared spaces, for everything the authenticated user owns or is shared with. This compatibility projection flattens nested collections and promotes albums whose parent is not a visible collection. Use /albums/hierarchy for the full hierarchy.',
     history: new HistoryBuilder().added('v3'),
   })
-  getAlbumTree(@Auth() auth: AuthDto, @Query() query: AlbumViewDto): Promise<AlbumTreeResponseDto> {
+  getAlbumTree(@Auth() auth: AuthDto, @Query() query: AlbumTreeQueryDto): Promise<AlbumTreeResponseDto> {
     return this.service.getTree(auth, query);
   }
 

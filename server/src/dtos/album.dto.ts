@@ -183,6 +183,18 @@ const UpdateAlbumSchema = z
 
 const AlbumViewSchema = z.object({ libraryScope: LibraryViewScopeSchema.optional() }).meta({ id: 'AlbumViewDto' });
 
+const AlbumTreeQuerySchema = AlbumViewSchema.extend({
+  standaloneLimit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe(
+      'Return only this many standalone albums, ordered by updatedAt descending (collections and spaces are returned empty)',
+    ),
+}).meta({ id: 'AlbumTreeQueryDto' });
+
 const GetAlbumsSchema = z
   .object({
     libraryScope: LibraryViewScopeSchema.optional(),
@@ -608,6 +620,7 @@ export class AlbumsAddAssetsDto extends createZodDto(AlbumsAddAssetsSchema) {}
 export class AlbumsAddAssetsResponseDto extends createZodDto(AlbumsAddAssetsResponseSchema) {}
 export class UpdateAlbumDto extends createZodDto(UpdateAlbumSchema) {}
 export class AlbumViewDto extends createZodDto(AlbumViewSchema) {}
+export class AlbumTreeQueryDto extends createZodDto(AlbumTreeQuerySchema) {}
 export class GetAlbumsDto extends createZodDto(GetAlbumsSchema) {}
 export class GetAlbumInfoDto extends createZodDto(GetAlbumInfoSchema) {}
 export class AlbumStatisticsResponseDto extends createZodDto(AlbumStatisticsResponseSchema) {}

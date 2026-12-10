@@ -18,7 +18,7 @@ import { columns } from 'src/database.js';
 import { Chunked, ChunkedArray, ChunkedSet, DummyValue, GenerateSql } from 'src/decorators.js';
 import { AlbumUserCreateDto, MapAlbumDto } from 'src/dtos/album.dto.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
-import { AlbumUserRole, AssetType, AssetVisibility, LibraryScope, type LibraryViewScope } from 'src/enum.js';
+import { AlbumKind, AlbumUserRole, AssetType, AssetVisibility, LibraryScope, type LibraryViewScope } from 'src/enum.js';
 import { publicationDatabase } from 'src/queue/transaction.js';
 import { ALBUM_CHANGE_SOFT_DELETED } from 'src/repositories/album-change-run.repository.js';
 import { AlbumOrderRepository } from 'src/repositories/album-order.repository.js';
@@ -708,6 +708,58 @@ export class AlbumRepository {
       }
       return (left.sortOrder ?? 0) - (right.sortOrder ?? 0) || right.createdAt.getTime() - left.createdAt.getTime();
     });
+  }
+  /**
+   * Top standalone albums for lightweight previews (e.g. Explore), ordered by `updatedAt` descending.
+   * Uses the same visibility, scope, and exclusion semantics as `getAll` + `buildAlbumTree`: only
+   * `AlbumKind.Album` rows whose parent is not a visible collection in the same directory.
+   */
+  @GenerateSql({ params: [DummyValue.UUID, { libraryScope: LibraryScope.Personal, limit: 6 }] })
+  async getStandalone(
+    ownerId: string,
+    options: {
+      excludeIds?: string[];
+      libraryScope?: LibraryViewScope;
+      limit: number;
+    },
+  ): Promise<MapAlbumDto[]> {
+    return this.buildListQuery(ownerId, options)
+      .selectAll('album')
+      .select(withAlbumUsers(ownerId))
+      .select(withSharedLink)
+      .where('album.kind', '=', AlbumKind.Album)
+      .where((eb) =>
+        eb.or([
+          eb('album.parentId', 'is', null),
+          eb.not(
+            eb.exists(
+              eb
+                .selectFrom('album as parent_album')
+                .innerJoin('album_user as parent_user', (join) =>
+                  join.onRef('parent_user.albumId', '=', 'parent_album.id').on('parent_user.userId', '=', ownerId),
+                )
+                .whereRef('parent_album.id', '=', 'album.parentId')
+                .where('parent_album.deletedAt', 'is', null)
+                .where('parent_album.kind', '=', AlbumKind.Collection)
+                .$if(!!options.excludeIds?.length, (qb) => qb.where('parent_album.id', 'not in', options.excludeIds!))
+                .$if(!!options.libraryScope, (qb) =>
+                  qb.where((peb) =>
+                    peb.or([
+                      libraryScopePredicate(options.libraryScope!, 'parent_album'),
+                      ...(options.libraryScope === LibraryScope.Personal
+                        ? [peb('parent_user.role', '!=', AlbumUserRole.Owner)]
+                        : []),
+                    ]),
+                  ),
+                ),
+            ),
+          ),
+        ]),
+      )
+      .orderBy('album.updatedAt', 'desc')
+      .orderBy('album.id', 'desc')
+      .limit(options.limit)
+      .execute();
   }
   @GenerateSql({ params: [DummyValue.UUID, { isOwned: true, isShared: true }] })
   async getAllIds(

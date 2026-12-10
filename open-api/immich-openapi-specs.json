@@ -15008,6 +15008,17 @@
             "schema": {
               "$ref": "#/components/schemas/LibraryViewScope"
             }
+          },
+          {
+            "name": "standaloneLimit",
+            "required": false,
+            "in": "query",
+            "description": "Return only this many standalone albums, ordered by updatedAt descending (collections and spaces are returned empty)",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -93056,6 +93067,20 @@
         "required": [
           "userId"
         ],
+        "type": "object"
+      },
+      "AlbumTreeQueryDto": {
+        "properties": {
+          "libraryScope": {
+            "$ref": "#/components/schemas/LibraryViewScope"
+          },
+          "standaloneLimit": {
+            "description": "Return only this many standalone albums, ordered by updatedAt descending (collections and spaces are returned empty)",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
         "type": "object"
       },
       "AlbumTreeResponseDto": {
