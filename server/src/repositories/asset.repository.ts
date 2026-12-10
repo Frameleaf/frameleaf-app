@@ -916,7 +916,7 @@ export class AssetRepository {
       return [];
     }
     const ids = items.map((item) => item.assetId);
-    const dates = items.map((item) => item.dateTimeOriginal);
+    const dates = items.map((item) => item.dateTimeOriginal.toISOString());
     const { rows } = await sql<{ assetId: string; dateTimeOriginal: Date | null; timeZone: string | null }>`
       update asset_exif
       set "dateTimeOriginal" = batch."dateTimeOriginal",
@@ -937,8 +937,8 @@ export class AssetRepository {
       return;
     }
     const ids = items.map(({ id }) => id);
-    const fileCreatedAts = items.map(({ fileCreatedAt }) => fileCreatedAt);
-    const localDateTimes = items.map(({ localDateTime }) => localDateTime);
+    const fileCreatedAts = items.map(({ fileCreatedAt }) => fileCreatedAt.toISOString());
+    const localDateTimes = items.map(({ localDateTime }) => localDateTime.toISOString());
     await sql`
       update asset
       set "fileCreatedAt" = batch."fileCreatedAt",
