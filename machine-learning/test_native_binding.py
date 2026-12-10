@@ -9,7 +9,7 @@ from frameleaf_ml import native_binding as module
 
 
 @pytest.mark.asyncio
-async def test_native_preload_rechecks_binding_around_loading(tmp_path, monkeypatch):
+async def test_native_preload_loads_models_without_rechecking(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from unittest.mock import Mock
 
@@ -19,7 +19,7 @@ async def test_native_preload_rechecks_binding_around_loading(tmp_path, monkeypa
     spec = SimpleNamespace(entries={"clip": {}}, fixture_kind="text")
     binding = module.NativeBinding(spec, tmp_path, "d" * 64)
     events = []
-    binding.check = Mock(side_effect=lambda *args: (events.append("check") or [entry], []))
+    binding.resolve = Mock(side_effect=lambda *args: (events.append("resolve") or [entry], []))
     model = object()
 
     async def get(*args, **kwargs):
@@ -35,10 +35,53 @@ async def test_native_preload_rechecks_binding_around_loading(tmp_path, monkeypa
     monkeypatch.setattr(main.model_cache, "get", get)
     monkeypatch.setattr(main, "load", load)
     await binding.preload()
-    assert events == ["check", "get", "load", "check"]
+    assert events == ["resolve", "get", "load"]
 
 
-def test_one_native_binding_set_selects_exact_roles_and_rechecks_live_authority(tmp_path, monkeypatch):
+@pytest.mark.asyncio
+async def test_native_preload_checks_staged_artifact_identity_once(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    from frameleaf_ml import main
+
+    spec = module.QualificationSpec.model_validate(
+        {
+            "protocolVersion": 1,
+            "modelKey": "clip:a",
+            "provider": "CPUExecutionProvider",
+            "models": [
+                {"name": "ViT-B-32__openai", "task": "clip", "type": "textual", "artifacts": {"model.onnx": "a" * 64}}
+            ],
+            "entries": {"clip": {"textual": {"modelName": "ViT-B-32__openai", "options": {}}}},
+            "preprocessingSha256": "b" * 64,
+            "fixtureFile": "fixture.txt",
+            "fixtureKind": "text",
+            "fixtureSha256": "c" * 64,
+            "expectedOutput": {"clip": "[1,2]"},
+            "minMemoryBytes": 10,
+        }
+    )
+    binding = module.NativeBinding(spec, tmp_path, "")
+
+    def reject_rollback(checked_spec, checked_cache):
+        assert checked_spec is spec
+        assert checked_cache == tmp_path
+        raise ValueError("native_staged_hash_mismatch")
+
+    monkeypatch.setattr(module, "verify_models", reject_rollback)
+    with pytest.raises(ValueError, match="native_staged_hash_mismatch"):
+        await binding.preload()
+
+    verified = Mock(return_value=([], []))
+    monkeypatch.setattr(module, "verify_models", verified)
+    monkeypatch.setattr(main.model_cache, "get", Mock())
+    monkeypatch.setattr(main, "load", Mock())
+    binding.resolve = Mock(return_value=([], []))
+    await binding.preload()
+    verified.assert_called_once_with(spec, tmp_path)
+
+
+def test_one_native_binding_set_selects_exact_roles_directly(tmp_path, monkeypatch):
     def binding(key, kind, options):
         model_type = "textual" if kind == "text" else "visual"
         spec = module.QualificationSpec.model_validate(
@@ -122,7 +165,11 @@ def test_one_native_binding_set_selects_exact_roles_and_rechecks_live_authority(
             )
         )
         reports.append(report)
-    loaded = module.NativeBindingSet.load(specs, reports, tmp_path, "CPUExecutionProvider")
+    monkeypatch.setattr(module, "_entries_for_spec", lambda spec: ([spec.model_key], []))
+    loaded = module.NativeBindingSet.load_direct(specs, tmp_path, "CPUExecutionProvider")
+    assert loaded.resolve(default.spec.entries, "text") == (["default"], [])
+    assert loaded.resolve(english.spec.entries, "text") == (["english"], [])
+    assert loaded.resolve(visual.spec.entries, "image") == (["visual"], [])
     with pytest.raises(ValueError, match="report_invalid"):
         module.NativeBindingSet.load(specs, reports[::-1], tmp_path, "CPUExecutionProvider")
 
@@ -149,15 +196,6 @@ def test_one_native_binding_set_selects_exact_roles_and_rechecks_live_authority(
                 response = client.post("/predict", data={**data, "text": "fixture"})
             assert response.status_code == 200
             assert response.json() == {"role": item.spec.model_key}
-
-        async def changed(**kwargs):
-            facts["fingerprint"] = "e" * 64
-            return main.ORJSONResponse({"role": "must-not-publish"})
-
-        monkeypatch.setattr(main, "predict", changed)
-        response = client.post("/predict", data={"entries": json.dumps(default.spec.entries), "text": "fixture"})
-        assert response.status_code == 409
-        assert "must-not-publish" not in response.text
 
 
 def test_binding_rechecks_artifacts_driver_preprocessing_and_capacity(

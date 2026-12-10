@@ -418,7 +418,10 @@ def test_production_text_pipeline_qualification_binds_artifacts_fixture_and_runt
             assert client.post("/predict", data={**data, "entries": "{}"}).status_code == 409
             original = (textual / "model.onnx").read_bytes()
             (textual / "model.onnx").write_bytes(b"changed after qualification")
-            assert client.post("/predict", data=data).status_code == 409
+            # Production /predict serves from the preloaded session without re-hashing disk files per request.
+            assert client.post("/predict", data=data).status_code == 200
+            with pytest.raises(ValueError, match="native_staged_model_unavailable"):
+                binding.check(spec["entries"], "text")
             (textual / "model.onnx").write_bytes(original)
     changed = {**spec, "preprocessingSha256": "0" * 64}
     assert run(changed).returncode == 1

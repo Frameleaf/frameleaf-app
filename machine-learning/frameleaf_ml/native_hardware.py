@@ -20,6 +20,23 @@ def fingerprint(value: Any) -> str:
     ).hexdigest()
 
 
+_CACHED_PACKAGES: dict[str, str] | None = None
+
+
+def _package_versions() -> dict[str, str]:
+    global _CACHED_PACKAGES
+    if _CACHED_PACKAGES is not None:
+        return dict(_CACHED_PACKAGES)
+    versions: dict[str, str] = {}
+    for package in ("onnxruntime", "onnxruntime-gpu", "onnxruntime-openvino", "numpy", "Pillow", "tokenizers"):
+        try:
+            versions[package] = importlib.metadata.version(package)
+        except importlib.metadata.PackageNotFoundError:
+            pass
+    _CACHED_PACKAGES = versions
+    return dict(versions)
+
+
 def snapshot(device_facts: dict[str, Any] | None = None) -> dict[str, Any]:
     from .native_device import validate_facts
     from .native_ort import current_policy
@@ -29,12 +46,6 @@ def snapshot(device_facts: dict[str, Any] | None = None) -> dict[str, Any]:
         device_facts = policy.observer.facts()
     if device_facts is not None:
         validate_facts(device_facts)
-    versions = {}
-    for package in ("onnxruntime", "onnxruntime-gpu", "onnxruntime-openvino", "numpy", "Pillow", "tokenizers"):
-        try:
-            versions[package] = importlib.metadata.version(package)
-        except importlib.metadata.PackageNotFoundError:
-            pass
     gpus = []
     executable = shutil.which("nvidia-smi")
     if executable:
@@ -67,7 +78,7 @@ def snapshot(device_facts: dict[str, Any] | None = None) -> dict[str, Any]:
         "processor": platform.processor(),
         "python": platform.python_version(),
         "ort": ort.__version__,
-        "packages": versions,
+        "packages": _package_versions(),
         "providers": sorted(ort.get_available_providers()),
         "gpus": gpus,
         "totalMemoryBytes": psutil.virtual_memory().total,
