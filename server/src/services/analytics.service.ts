@@ -216,6 +216,7 @@ const SEEN_LABELS_WAIT_MS = 3000;
 export class AnalyticsService {
   // ponytail: one process's memory, a handful of entries per reader; expired ones go when a new one is read.
   private reports = new Map<string, { report: KeptReport; readAt: number }>();
+  private pendingReports = new Map<string, Promise<{ report: KeptReport; settled: boolean }>>();
 
   constructor(
     private logger: LoggingRepository,
@@ -322,24 +323,36 @@ export class AnalyticsService {
     const resolved = await this.resolveScope(auth, dto.scope);
     const scopeKey = analyticsScopeKey(resolved.scope);
     const isHost = resolved.scope.kind === AnalyticsScopeKind.Host;
+    const summaryOnly = dto.summaryOnly === true;
     // Everything that decides what this reader may see: a Locked session's hidden people, pets and tags,
     // an unlocked session's revealed Locked items, sensitive content, administrator or not.
-    const key = JSON.stringify([
+    const fullKey = JSON.stringify([
       auth.user.id,
       auth.user.isAdmin,
       getHiddenContentQueryOptions(auth),
       scopeKey,
       dto.range,
     ]);
+    const key = summaryOnly ? `${fullKey}:summary` : fullKey;
     const lastObservedAt = await this.analyticsRepository.getLatestObservation(scopeKey);
+    const observedIso = lastObservedAt?.toISOString() ?? null;
+    const isFresh = (entry: { report: KeptReport; readAt: number } | undefined) =>
+      !!entry && now.getTime() - entry.readAt < REPORT_REUSE_MS && entry.report.history.lastObservedAt === observedIso;
 
-    let kept = this.reports.get(key);
-    if (
-      !kept ||
-      now.getTime() - kept.readAt >= REPORT_REUSE_MS ||
-      kept.report.history.lastObservedAt !== (lastObservedAt?.toISOString() ?? null)
-    ) {
-      const { report, settled } = await this.readReport(auth, dto, resolved, now, lastObservedAt);
+    // A fresh full report already satisfies a summary-only request with zero database work.
+    let kept = summaryOnly && isFresh(this.reports.get(fullKey)) ? this.reports.get(fullKey) : this.reports.get(key);
+    if (!isFresh(kept)) {
+      const pendingKey = `${key}:${observedIso ?? 'none'}`;
+      let pending = this.pendingReports.get(pendingKey);
+      if (!pending) {
+        pending = this.readReport(auth, dto, resolved, now, lastObservedAt).finally(() => {
+          if (this.pendingReports.get(pendingKey) === pending) {
+            this.pendingReports.delete(pendingKey);
+          }
+        });
+        this.pendingReports.set(pendingKey, pending);
+      }
+      const { report, settled } = await pending;
       kept = { report, readAt: now.getTime() };
       for (const [other, entry] of this.reports) {
         if (now.getTime() - entry.readAt >= REPORT_REUSE_MS) {
@@ -357,9 +370,9 @@ export class AnalyticsService {
     // originals and database sizes.
     host.breakdown =
       isHost && host.state === AnalyticsState.Measured
-        ? await this.readVolumeBreakdown(host.volumeUsedBytes, kept.report.summary)
+        ? await this.readVolumeBreakdown(host.volumeUsedBytes, kept!.report.summary)
         : null;
-    return { ...kept.report, host };
+    return { ...kept!.report, host };
   }
 
   private async readReport(
@@ -372,37 +385,62 @@ export class AnalyticsService {
     const window = analyticsWindow(dto.range, now);
     const scopeKey = analyticsScopeKey(scope);
     const isHost = scope.kind === AnalyticsScopeKind.Host;
+    const summaryOnly = dto.summaryOnly === true;
 
     // FL-79: people, places and file names are the owner's own; nobody else (an administrator, the
     // whole server) is told them, and Locked people and pets stay unnamed while the session is locked
     const readsOwnScope = !!ownerId && ownerId === auth.user.id;
     let settled = true;
-    const [inventory, physical, arrivals, added, captures, cameras, albums, processing, samples, insights, retention] =
+    // Only scan asset additions when the collected growth series has leading gaps to rebuild.
+    const growthPromise = this.analyticsRepository
+      .getSamples(scopeKey, GROWTH_SERIES, parseIsoDay(window.from))
+      .then(async (samples) => {
+        const bound = bindGrowth(window.buckets, samples);
+        const firstRead = bound.findIndex((row) => row.observedAt !== null);
+        if (firstRead <= 0) {
+          return bound;
+        }
+        const added = await this.analyticsRepository.getAddedByDay(scope, window.from, window.through);
+        return backfillGrowth(window.buckets, bound, added);
+      });
+
+    const [inventory, physical, arrivals, captures, cameras, albums, processing, growth, insights, retention] =
       await Promise.all([
         this.analyticsRepository.getInventory(scope),
         this.analyticsRepository.getPhysical(scope),
-        this.analyticsRepository.getArrivalsByDay(scope, window.from, window.through),
-        this.analyticsRepository.getAddedByDay(scope, window.from, window.through),
-        this.analyticsRepository.getCapturesByDay(scope, window.from, window.through),
-        this.analyticsRepository.getCameras(scope, getHiddenContentQueryOptions(auth)),
-        this.analyticsRepository.getAlbums(scope, auth.user.id),
-        isHost ? this.analyticsRepository.getProcessingByDay(window.from, window.through) : Promise.resolve(null),
-        this.analyticsRepository.getSamples(scopeKey, GROWTH_SERIES, parseIsoDay(window.from)),
-        this.seenLabelsWithin(SEEN_LABELS_WAIT_MS).then((seen) => {
-          settled = seen.settled;
-          return this.analyticsRepository.getInsights(scope, {
-            ownerId: readsOwnScope ? ownerId : null,
-            suppressedPersonIds: auth.hiddenContent?.personIds ?? [],
-            suppressedPetIds: auth.hiddenContent?.petIds ?? [],
-            privacy: getHiddenContentQueryOptions(auth),
-            seenLabels: seen.labels,
-          });
-        }),
+        summaryOnly
+          ? Promise.resolve([])
+          : this.analyticsRepository.getArrivalsByDay(scope, window.from, window.through),
+        summaryOnly
+          ? Promise.resolve([])
+          : this.analyticsRepository.getCapturesByDay(scope, window.from, window.through),
+        summaryOnly
+          ? Promise.resolve([])
+          : this.analyticsRepository.getCameras(scope, getHiddenContentQueryOptions(auth)),
+        summaryOnly ? Promise.resolve([]) : this.analyticsRepository.getAlbums(scope, auth.user.id),
+        !summaryOnly && isHost
+          ? this.analyticsRepository.getProcessingByDay(window.from, window.through)
+          : Promise.resolve(null),
+        growthPromise,
+        summaryOnly
+          ? Promise.resolve(null)
+          : (readsOwnScope
+              ? this.seenLabelsWithin(SEEN_LABELS_WAIT_MS)
+              : Promise.resolve({ labels: undefined, settled: true })
+            ).then((seen) => {
+              settled = seen.settled;
+              return this.analyticsRepository.getInsights(scope, {
+                ownerId: readsOwnScope ? ownerId : null,
+                suppressedPersonIds: auth.hiddenContent?.personIds ?? [],
+                suppressedPetIds: auth.hiddenContent?.petIds ?? [],
+                privacy: getHiddenContentQueryOptions(auth),
+                seenLabels: seen.labels,
+              });
+            }),
         this.getRetention(),
       ]);
 
     const items = inventory.photos + inventory.videos;
-    const growth = backfillGrowth(window.buckets, bindGrowth(window.buckets, samples), added);
     const arrivalTotals = sumIntoBuckets(window.buckets, arrivals, ['photos', 'videos'] as const);
     const processingTotals = processing
       ? sumIntoBuckets(window.buckets, processing, ['completed', 'failed'] as const)
@@ -426,11 +464,13 @@ export class AnalyticsService {
 
     const capturedByDay = new Map(captures.map((row) => [row.day, row.items]));
     const uploadedByDay = new Map(arrivals.map((row) => [row.day, row.photos + row.videos]));
-    const days = windowDays(window).map((date) => ({
-      date,
-      captured: capturedByDay.get(date) ?? 0,
-      uploaded: uploadedByDay.get(date) ?? 0,
-    }));
+    const days = summaryOnly
+      ? []
+      : windowDays(window).map((date) => ({
+          date,
+          captured: capturedByDay.get(date) ?? 0,
+          uploaded: uploadedByDay.get(date) ?? 0,
+        }));
 
     const albumRows = albums.map((album) => ({
       ...album,
@@ -555,7 +595,7 @@ export class AnalyticsService {
         costedAttempts: costed,
         uncostedAttempts: attempts - costed,
       },
-      insights: mapInsights(insights, items, auth.user.isAdmin),
+      ...(insights && { insights: mapInsights(insights, items, auth.user.isAdmin) }),
     };
     return { report, settled };
   }

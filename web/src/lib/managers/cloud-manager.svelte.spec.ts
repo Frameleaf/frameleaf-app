@@ -399,4 +399,29 @@ describe('CloudManager (FL-155)', () => {
     expect(manager.status?.state).toBe('linked');
     stop();
   });
+
+  it('skips product pricing and outbound backup coverage when the listener does not need them', async () => {
+    sdkMock.getCloudStatus.mockResolvedValue(status({ state: CloudLinkState.Linked }));
+    const manager = new CloudManager();
+    const stop = manager.listen({ includeProducts: false, includeBackupCoverage: false });
+    await vi.waitFor(() => expect(manager.status?.state).toBe('linked'));
+    expect(sdkMock.getCloudStatus).toHaveBeenCalledTimes(1);
+    expect(sdkMock.getLicenseStatus).toHaveBeenCalledTimes(1);
+    expect(sdkMock.getLicenseProducts).not.toHaveBeenCalled();
+    expect(sdkMock.getCloudBackupLicenceCoverage).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it('applies local status and licence before a slow backup-coverage response finishes', async () => {
+    sdkMock.getCloudStatus.mockResolvedValue(status({ state: CloudLinkState.Linked }));
+    const coverage = deferredPromise<CloudBackupLicenceCoverageResponseDto>();
+    sdkMock.getCloudBackupLicenceCoverage.mockReturnValueOnce(coverage.promise);
+    const manager = new CloudManager();
+    const pendingRefresh = manager.refresh();
+    await vi.waitFor(() => expect(manager.status?.state).toBe('linked'));
+    expect(manager.backupCoverage).toBeNull();
+    coverage.resolve({ scope: 'all', accounts: [] } as never);
+    await pendingRefresh;
+    expect(manager.backupCoverage?.scope).toBe('all');
+  });
 });

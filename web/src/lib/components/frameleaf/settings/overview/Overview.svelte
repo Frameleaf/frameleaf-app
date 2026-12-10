@@ -125,11 +125,16 @@
    * the checks draw from the quick readings, and the library's size and growth fill in when it arrives.
    */
   let reportLoading = $state(true);
+  let loadRead = 0;
   let reportRead = 0;
   const loadReport = async () => {
     const read = ++reportRead;
     reportLoading = true;
-    const result = await getAnalyticsReport({ scope: 'all', range: AnalyticsRange.Year }).catch(() => null);
+    const result = await getAnalyticsReport({
+      scope: 'all',
+      range: AnalyticsRange.Year,
+      summaryOnly: true,
+    }).catch(() => null);
     // a "Check again" that started since has its own answer coming
     if (read === reportRead) {
       report = result;
@@ -137,9 +142,10 @@
     }
   };
   const load = async () => {
+    const read = ++loadRead;
+    ++reportRead;
     loading = true;
-    void loadReport();
-    const read = reportRead;
+    reportLoading = true;
     const results = await Promise.allSettled([
       getAttention(),
       getStorage(),
@@ -153,7 +159,7 @@
       getCloudBackupStatus(),
     ]);
     // an older load that answers late never replaces a newer one's readings
-    if (read !== reportRead) {
+    if (read !== loadRead) {
       return;
     }
     attention = settled(results[0]);
@@ -169,10 +175,18 @@
     cloudBackup = settled(results[9]);
     failed = !attention && !storage;
     loading = false;
+    // Defer the library summary/growth query until the critical checks have landed so it never
+    // competes for browser sockets or Postgres pool connections during initial render.
+    if (!failed) {
+      void loadReport();
+    } else {
+      reportLoading = false;
+    }
   };
   onMount(() => {
     void load();
-    return cloudManager.listen();
+    // Overview only reads status and licence state; skip unused product pricing and outbound backup-coverage calls.
+    return cloudManager.listen({ includeProducts: false, includeBackupCoverage: false });
   });
 
   const words = ({ key, values }: Words) => $t(key, { values });
