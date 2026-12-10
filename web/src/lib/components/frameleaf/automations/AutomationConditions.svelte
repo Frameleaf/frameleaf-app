@@ -25,9 +25,14 @@
   import { LOOKS_LIKE_FALLBACK_DISTANCE } from '$lib/frameleaf/workflow-source';
   import {
     cloneJson,
+    draftNodes,
     findMethod,
+    isDraftBlock,
     methodSchema,
+    withDraftTree,
     type WorkflowDraft,
+    type WorkflowDraftNode,
+    type WorkflowDraftStep,
     type WorkflowProblem,
   } from '$lib/frameleaf/workflows';
   import { Field, type PluginMethodResponseDto } from '@frameleaf/sdk';
@@ -269,13 +274,44 @@
     changeConditions({ ...draft, source });
   };
 
+  /** Update or remove one action step by its flattened action index, keeping tree and steps in sync. */
+  const mapActionAt = (
+    targetIndex: number,
+    transform: (step: WorkflowDraftStep) => WorkflowDraftStep | null,
+  ): WorkflowDraft => {
+    let cursor = 0;
+    const walk = (nodes: readonly WorkflowDraftNode[]): WorkflowDraftNode[] => {
+      const next: WorkflowDraftNode[] = [];
+      for (const node of nodes) {
+        if (isDraftBlock(node)) {
+          next.push({
+            ...node,
+            paths: node.paths.map((path) => ({ ...path, steps: walk(path.steps) })),
+          });
+        } else {
+          const current = cursor++;
+          if (current === targetIndex) {
+            const replacement = transform(node);
+            if (replacement) {
+              next.push(replacement);
+            }
+          } else {
+            next.push(node);
+          }
+        }
+      }
+      return next;
+    };
+    return withDraftTree(draft, walk(draftNodes(draft)));
+  };
+
   /** A filter step can be turned off and on again; it is kept, with its settings, while it is off. */
   const setStepEnabled = (index: number, enabled: boolean) =>
-    onChange({ ...draft, steps: draft.steps.map((other, i) => (i === index ? { ...other, enabled } : other)) });
+    onChange(mapActionAt(index, (step) => ({ ...step, enabled })));
 
   const removeStep = (index: number) => {
     settingsOpen = null;
-    onChange({ ...draft, steps: draft.steps.filter((_, other) => other !== index) });
+    onChange(mapActionAt(index, () => null));
   };
 </script>
 
@@ -379,12 +415,7 @@
       label={title}
       storedSecrets={step.storedSecrets}
       onChange={(config) =>
-        onChange({
-          ...draft,
-          steps: draft.steps.map((other, i) =>
-            i === index ? { ...step, config: config as Record<string, unknown> } : other,
-          ),
-        })}
+        onChange(mapActionAt(index, (current) => ({ ...current, config: config as Record<string, unknown> })))}
     />
   {/if}
 {/snippet}

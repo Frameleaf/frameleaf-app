@@ -553,12 +553,12 @@
     gap: var(--fl-space-2);
     padding: var(--fl-space-3);
     border: 1px solid var(--fl-border);
-    border-left: 3px solid var(--fl-accent);
+    border-inline-start: 3px solid var(--fl-accent);
     border-radius: var(--fl-radius-control);
     background: var(--fl-panel);
   }
   .path-lane.otherwise {
-    border-left-color: var(--fl-muted);
+    border-inline-start-color: var(--fl-muted);
   }
   .path-label {
     font-size: var(--fl-font-small);

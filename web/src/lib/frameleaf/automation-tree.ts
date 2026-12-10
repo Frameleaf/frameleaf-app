@@ -126,9 +126,77 @@ export function toggleSwitchOtherwise(block: WorkflowDraftBlock): WorkflowDraftB
   return { ...block, paths: [...block.paths, createPath(null)] };
 }
 
+const collectActionIds = (nodes: readonly WorkflowDraftNode[], ids: Set<string>) => {
+  for (const node of nodes) {
+    if (isDraftBlock(node)) {
+      for (const path of node.paths) {
+        collectActionIds(path.steps, ids);
+      }
+    } else if (node.id) {
+      ids.add(node.id);
+    }
+  }
+};
+
+const pairSubmittedActionIds = (
+  sent: readonly WorkflowDraftNode[],
+  fresh: readonly WorkflowDraftNode[],
+  byRef: Map<WorkflowDraftStep, string>,
+) => {
+  for (const [index, sentNode] of sent.entries()) {
+    const freshNode = fresh[index];
+    if (!freshNode) {
+      break;
+    }
+    if (isDraftBlock(sentNode) && isDraftBlock(freshNode) && sentNode.kind === freshNode.kind) {
+      for (const [pathIndex, sentPath] of sentNode.paths.entries()) {
+        const freshPath = freshNode.paths[pathIndex];
+        if (!freshPath) {
+          break;
+        }
+        pairSubmittedActionIds(sentPath.steps, freshPath.steps, byRef);
+      }
+    } else if (
+      !isDraftBlock(sentNode) &&
+      !isDraftBlock(freshNode) &&
+      !sentNode.id &&
+      freshNode.id &&
+      freshNode.method === sentNode.method
+    ) {
+      byRef.set(sentNode, freshNode.id);
+    }
+  }
+};
+
+const reconcileNodesByRef = (
+  current: readonly WorkflowDraftNode[],
+  byRef: Map<WorkflowDraftStep, string>,
+  usedIds: Set<string>,
+): WorkflowDraftNode[] =>
+  current.map((node) => {
+    if (isDraftBlock(node)) {
+      return {
+        ...node,
+        paths: node.paths.map((path) => ({
+          ...path,
+          steps: reconcileNodesByRef(path.steps, byRef, usedIds),
+        })),
+      };
+    }
+    if (!node.id) {
+      const assigned = byRef.get(node);
+      if (assigned && !usedIds.has(assigned)) {
+        usedIds.add(assigned);
+        return { ...node, id: assigned };
+      }
+    }
+    return node;
+  });
+
 const reconcileNodes = (
   current: readonly WorkflowDraftNode[],
   fresh: readonly WorkflowDraftNode[],
+  usedIds: Set<string>,
 ): WorkflowDraftNode[] =>
   current.map((node, index) => {
     const match = fresh[index];
@@ -142,18 +210,37 @@ const reconcileNodes = (
         paths: node.paths.map((path, pathIndex) => {
           const freshPath = match.paths[pathIndex];
           return freshPath
-            ? { ...path, id: path.id ?? freshPath.id, steps: reconcileNodes(path.steps, freshPath.steps) }
+            ? { ...path, id: path.id ?? freshPath.id, steps: reconcileNodes(path.steps, freshPath.steps, usedIds) }
             : path;
         }),
       };
     }
-    if (!isDraftBlock(node) && !isDraftBlock(match) && !node.id && match.id && match.method === node.method) {
+    if (
+      !isDraftBlock(node) &&
+      !isDraftBlock(match) &&
+      !node.id &&
+      match.id &&
+      match.method === node.method &&
+      !usedIds.has(match.id)
+    ) {
+      usedIds.add(match.id);
       return { ...node, id: match.id };
     }
     return node;
   });
 
 /** Reconciles server-assigned ids when the user edited the draft while a save was in flight. */
-export function reconcileSavedDraftIds(current: WorkflowDraft, fresh: WorkflowDraft): WorkflowDraft {
-  return withDraftTree(current, reconcileNodes(draftNodes(current), draftNodes(fresh)));
+export function reconcileSavedDraftIds(
+  current: WorkflowDraft,
+  fresh: WorkflowDraft,
+  sent?: WorkflowDraft,
+): WorkflowDraft {
+  const usedIds = new Set<string>();
+  collectActionIds(draftNodes(current), usedIds);
+  if (sent) {
+    const byRef = new Map<WorkflowDraftStep, string>();
+    pairSubmittedActionIds(draftNodes(sent), draftNodes(fresh), byRef);
+    return withDraftTree(current, reconcileNodesByRef(draftNodes(current), byRef, usedIds));
+  }
+  return withDraftTree(current, reconcileNodes(draftNodes(current), draftNodes(fresh), usedIds));
 }

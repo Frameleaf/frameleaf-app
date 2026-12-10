@@ -228,10 +228,15 @@ const textOrNull = (value: unknown): string | null => {
   return trimmed.length > 0 ? trimmed : null;
 };
 
-const isWorkflowSourceShape = (value: unknown): value is WorkflowSourceDto =>
+export const isWorkflowSourceShape = (value: unknown): value is WorkflowSourceDto =>
   isPlainObject(value) &&
   isPlainObject(value.filter) &&
-  Object.keys(value).every((key) => ['filter', 'semantic', 'rollingDates', 'imageEnrichment'].includes(key));
+  Object.keys(value).every((key) => ['filter', 'semantic', 'rollingDates', 'imageEnrichment'].includes(key)) &&
+  (value.rollingDates === undefined ||
+    (Array.isArray(value.rollingDates) &&
+      value.rollingDates.every(
+        (item) => isPlainObject(item) && typeof item.field === 'string' && typeof item.days === 'number',
+      )));
 
 function validateRawNodes(nodes: unknown[], counted: { count: number }) {
   for (const node of nodes) {
@@ -450,14 +455,15 @@ export function draftFromDocument(raw: unknown, previous?: WorkflowDraft): Workf
 
 const serializeTreeForDocument = (nodes: readonly WorkflowDraftNode[], portable = false): Record<string, unknown>[] =>
   nodes.map((node) => {
+    const extra = portable ? (withoutCredentials(node.extra) as Record<string, unknown>) : node.extra;
     if (isDraftBlock(node)) {
       return {
-        ...node.extra,
+        ...extra,
         ...(node.id && { id: node.id }),
         kind: node.kind,
         ...(node.name !== null && { name: node.name }),
         paths: node.paths.map((path) => ({
-          ...path.extra,
+          ...(portable ? (withoutCredentials(path.extra) as Record<string, unknown>) : path.extra),
           ...(path.id && { id: path.id }),
           ...(path.name !== null && { name: path.name }),
           source: path.source ? cloneJson(path.source) : null,
@@ -466,7 +472,7 @@ const serializeTreeForDocument = (nodes: readonly WorkflowDraftNode[], portable 
       };
     }
     return {
-      ...node.extra,
+      ...extra,
       ...(!portable && node.id && { id: node.id }),
       method: node.method,
       config: portable ? withoutCredentials(node.config) : node.config,
@@ -556,15 +562,18 @@ export function exportDraft(draft: WorkflowDraft): Record<string, unknown> {
 
 const exportShareTreeNodes = (nodes: Record<string, unknown>[]): Record<string, unknown>[] =>
   nodes.map((node) => {
+    const extra = isPlainObject(node.extra)
+      ? (withoutCredentials(cloneJson(node.extra)) as Record<string, unknown>)
+      : {};
     if (isRawBlock(node)) {
       const paths = Array.isArray(node.paths) ? (node.paths as Record<string, unknown>[]) : [];
       return {
-        ...(isPlainObject(node.extra) && cloneJson(node.extra)),
+        ...extra,
         ...(typeof node.id === 'string' && { id: node.id }),
         kind: node.kind,
         ...(typeof node.name === 'string' && node.name.trim() && { name: node.name }),
         paths: paths.map((path) => ({
-          ...(isPlainObject(path.extra) && cloneJson(path.extra)),
+          ...(isPlainObject(path.extra) && (withoutCredentials(cloneJson(path.extra)) as Record<string, unknown>)),
           ...(typeof path.id === 'string' && { id: path.id }),
           ...(typeof path.name === 'string' && path.name.trim() && { name: path.name }),
           source: isPlainObject(path.source) ? cloneJson(path.source) : null,
@@ -573,7 +582,7 @@ const exportShareTreeNodes = (nodes: Record<string, unknown>[]): Record<string, 
       };
     }
     return {
-      ...(isPlainObject(node.extra) && cloneJson(node.extra)),
+      ...extra,
       method: node.method,
       config: withoutCredentials(cloneJson(node.config ?? null)),
       ...(node.enabled === false && { enabled: false }),
@@ -901,6 +910,7 @@ export function workflowProblems(
     problems.push({ message: get(t)('frameleaf_workflows.validation_definition_shape') });
   }
   const blocks = collectBlocks(nodes);
+  const unsupportedActions = new Set<WorkflowDraftStep>();
   if (blocks.length > 0) {
     const supportsPhotos = !!trigger && trigger.types.includes('AssetV1' as (typeof trigger.types)[number]);
     if (!supportsPhotos) {
@@ -913,6 +923,11 @@ export function workflowProblems(
           unavailable: true,
           message: get(t)('automation_problem_block_unavailable', { values: { kind: block.kind } }),
         });
+        for (const path of block.paths) {
+          for (const action of flattenWorkflowActions(path.steps)) {
+            unsupportedActions.add(action);
+          }
+        }
         continue;
       }
       if (block.kind === 'split') {
@@ -936,6 +951,10 @@ export function workflowProblems(
     }
   }
   for (const [index, step] of draftActions(draft).entries()) {
+    // Hidden actions inside unsupported blocks are preserved opaquely on paused saves.
+    if (!draft.enabled && unsupportedActions.has(step)) {
+      continue;
+    }
     const label = get(t)('frameleaf_workflows.validation_step', { values: { number: index + 1 } });
     const method = findMethod(methods, step.method);
     if (!method) {

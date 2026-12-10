@@ -223,13 +223,14 @@
         return;
       }
       // what is saved is the draft as it is now; an edit made while saving stays unsaved
-      const sent = JSON.stringify(draft);
+      const sentDraft = draft;
+      const sent = JSON.stringify(sentDraft);
       const response = stored
         ? await updateWorkflow({
             id: stored.id,
-            workflowUpdateDto: draftToUpdateDto(draft, { sendTree: stored.needsAdvanced }),
+            workflowUpdateDto: draftToUpdateDto(sentDraft, { sendTree: stored.needsAdvanced }),
           })
-        : await createWorkflow({ workflowCreateDto: draftToCreateDto(draft) });
+        : await createWorkflow({ workflowCreateDto: draftToCreateDto(sentDraft) });
       // the stored copy has the server's step ids; the next save must send them, or every step would be
       // stored again as a new one and lose what the server keeps by id (its stored credentials)
       const fresh = draftFromWorkflow(response);
@@ -237,7 +238,7 @@
         draft = fresh;
       } else {
         // edited while saving: the edits stay unsaved, and the steps that were saved get their ids
-        draft = reconcileSavedDraftIds(draft, fresh);
+        draft = reconcileSavedDraftIds(draft, fresh, sentDraft);
       }
       saved = JSON.stringify(fresh);
       stored = response;

@@ -137,9 +137,9 @@
   }
   .reactions.compact {
     padding: var(--fl-space-1) var(--fl-space-2);
-    border: 1px solid var(--fl-viewer-border, rgba(255, 255, 255, 0.14));
+    border: 1px solid var(--fl-viewer-border);
     border-radius: var(--fl-radius-pill);
-    background: var(--fl-viewer-panel, rgba(20, 20, 22, 0.78));
+    background: var(--fl-viewer-panel);
     backdrop-filter: blur(12px);
   }
   .chip {
@@ -162,7 +162,7 @@
   .compact .chip {
     min-height: 1.75rem;
     border-color: transparent;
-    color: var(--fl-viewer-text, #f5f5f7);
+    color: var(--fl-viewer-text);
   }
   .chip:hover:not(:disabled) {
     border-color: var(--fl-accent);

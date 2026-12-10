@@ -358,7 +358,7 @@
   .comment {
     margin: 0;
     padding: var(--fl-space-2) var(--fl-space-3);
-    border-left: 3px solid var(--fl-border-strong, var(--fl-border));
+    border-inline-start: 3px solid var(--fl-border-strong, var(--fl-border));
     background: var(--fl-raised);
     border-radius: 0 var(--fl-radius-control) var(--fl-radius-control) 0;
     font-size: var(--fl-font-callout);

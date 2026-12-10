@@ -17,7 +17,7 @@
     filterEntityIds,
   } from '$lib/frameleaf/search-chips';
   import { describeFilterChips } from '$lib/frameleaf/search-filters';
-  import { cloneJson, emptyDraft, type WorkflowDraft } from '$lib/frameleaf/workflows';
+  import { cloneJson, emptyDraft, isWorkflowSourceShape, type WorkflowDraft } from '$lib/frameleaf/workflows';
   import { Field, type WorkflowSourceDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiPlus } from '@mdi/js';
@@ -61,7 +61,10 @@
       },
     }),
   );
-  const rolling = $derived(source.rollingDates?.find((period) => period.field === 'takenAt'));
+  const sourceValid = $derived(isWorkflowSourceShape(source));
+  const rolling = $derived(
+    Array.isArray(source.rollingDates) ? source.rollingDates.find((period) => period.field === 'takenAt') : undefined,
+  );
   const semantic = $derived(source.semantic);
 
   /** Adapter draft so `WorkflowAutomation` (`part="filters"`) edits this path's `source` directly. */
@@ -99,14 +102,18 @@
     if (key === 'semantic') {
       delete next.semantic;
     } else {
-      next.rollingDates = next.rollingDates?.filter((period) => period.field !== 'takenAt');
+      next.rollingDates = Array.isArray(next.rollingDates)
+        ? next.rollingDates.filter((period) => period.field !== 'takenAt')
+        : [];
     }
     onChange(next);
   };
 
   const setRolling = (days?: number) => {
     const next = cloneJson(source);
-    next.rollingDates = (next.rollingDates ?? []).filter((period) => period.field !== 'takenAt');
+    next.rollingDates = Array.isArray(next.rollingDates)
+      ? next.rollingDates.filter((period) => period.field !== 'takenAt')
+      : [];
     if (days !== undefined) {
       delete (next.filter as Record<string, unknown>).takenAt;
       next.rollingDates.push({ field: Field.TakenAt, days });
@@ -142,7 +149,9 @@
         onRemove={() => removeSource('semantic')}
       />
     {/if}
-    {#if fields.length === 0 && !rolling && !semantic}
+    {#if !sourceValid}
+      <p class="au-problem">{$t('automation_problem_path_source')}</p>
+    {:else if fields.length === 0 && !rolling && !semantic}
       <Chip label={$t('automation_every_photo')} />
     {/if}
   </div>

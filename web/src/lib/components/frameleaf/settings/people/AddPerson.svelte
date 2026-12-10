@@ -157,7 +157,10 @@
     saving = true;
     try {
       const password = first === 'password' ? makePassword() : undefined;
-      const accessEndsAt = accessEndsDate ? new Date(`${accessEndsDate}T23:59:59`).toISOString() : undefined;
+      const accessEndsAt =
+        accountKind === AccountKind.Guest && accessEndsDate
+          ? new Date(`${accessEndsDate}T23:59:59`).toISOString()
+          : undefined;
       const user = await handleCreateUserAdmin(
         {
           name: name.trim(),
