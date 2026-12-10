@@ -214,7 +214,7 @@ export async function backup(
               stats.bytes += earlier.size;
               options.onKept?.(child, earlier.size);
             }
-          } else if (earlier.type === 'dir' && repository.has('tree', earlier.tree)) {
+          } else if (earlier.type === 'dir' && earlier.tree && repository.holds(earlier.tree)) {
             entries.push(earlier);
             stats.folders++;
             stats.files += earlier.files ?? 0;

@@ -3875,8 +3875,17 @@ export class AssetRepository {
         highlightAssetIds: [...item.highlightAssetIds],
         places: [...item.places],
       }));
-    // `datesToCheck` compares against now(), which advances with no DB write; skip caching it.
-    const cacheKey = options.datesToCheck
+    // Skip caching when the query depends on `now()` (`datesToCheck`) or reads unwatched tables
+    // (`asset_metadata` via NSFW/hidden-content/image-enrichment filters, or `asset_origin` via `withPartners: false`)
+    // so newly-flagged NSFW or hidden items are never served from a cached highlight entry.
+    const cacheable =
+      !options.datesToCheck &&
+      !options.excludeNsfw &&
+      !options.hiddenContent &&
+      !options.imageEnrichment &&
+      options.withPartners !== false &&
+      !auth?.hideNsfwAssets;
+    const cacheKey = !cacheable
       ? undefined
       : JSON.stringify([
           auth?.user.id ?? null,
@@ -3966,9 +3975,11 @@ export class AssetRepository {
       group by r."timeBucket"
       order by r."timeBucket" ${order}
     `;
-    // FL-1817: only reuse cached highlights when every table this query reads is watched by timeline_change
-    // (otherwise mutations to unwatched tables like asset_metadata/NSFW or asset_origin could serve stale rows).
-    const snapshot = cacheKey ? await this.timelineSnapshot(highlightsQuery) : undefined;
+    const snapshot = cacheKey
+      ? await this.currentSnapshot().catch(() => {
+          return;
+        })
+      : undefined;
     const { rows } = await highlightsQuery.execute(this.db);
     const items = rows.map((row) => ({
       timeBucket: row.timeBucket,

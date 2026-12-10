@@ -1716,7 +1716,7 @@ export class AssetMediaService extends BaseService {
         uploader,
         sharedLink.uploadLimit,
       );
-      if (recorded === false) {
+      if (!recorded) {
         throw new ForbiddenException({
           message: SHARED_LINK_FULL_MESSAGE,
           error: 'Forbidden',
