@@ -21,6 +21,7 @@ export const operationNames: Record<string, string> = {
   'thumbnails-home': 'Putting thumbnails back with your photos',
   install: 'Setting up Frameleaf',
   import: 'Bringing your library to Frameleaf',
+  adopt: 'Adding your Frameleaf server',
   restore: 'Restoring your library',
   backup: 'Protecting your database',
   update: 'Updating Frameleaf',
@@ -112,6 +113,19 @@ const plans: Record<string, string[]> = {
     'retire-source-services',
     'start-frameleaf',
     'prepare-library',
+  ],
+  adopt: [
+    'preflight',
+    'download-images',
+    'configure',
+    'review-source',
+    'fence-source',
+    'start-database',
+    'copy-current-database',
+    'restore-new-database',
+    'database-backup',
+    'retire-source-services',
+    'start-frameleaf',
   ],
   update: ['download-images', 'stop-application', 'database-checkpoint', 'database-move', 'apply-release'],
   rollback: ['download-images', 'stop-application', 'restore-database', 'start-previous'],
@@ -304,6 +318,13 @@ const refusals: Record<string, string> = {
   release_verification_timeout: 'Checking the release took too long. Try again.',
   release_verification_failed: 'This release did not pass signature and checksum verification, so Manager will not use it.',
   release_architecture_unavailable: 'This release has no images for this server’s processor type.',
+  adopt_release_older_than_server:
+    'Choose a Frameleaf release that matches or is newer than your existing Frameleaf server.',
+  adopt_verification_failed:
+    'The copied database counts did not match your existing Frameleaf server. Your original containers were kept untouched.',
+  use_adopt_for_frameleaf_server:
+    'This container is already a Frameleaf server. Use Add to Manager instead of Import.',
+  not_a_frameleaf_server: 'Select an existing Frameleaf server to add to Manager.',
   source_changed_review_again:
     'The original installation changed after it was reviewed. Review the import again so Manager works from its current settings.',
   port_in_use:
@@ -498,6 +519,7 @@ export const releaseNotesText = (notes: string) =>
 export const setupScreens = [
   'photo-app',
   'import',
+  'adopt',
   'fresh',
   'restore',
   'progress',

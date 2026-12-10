@@ -421,7 +421,11 @@ class Api {
   }
   @Get('sources') async sources() {
     const result = await operations.discover();
-    return { sources: result.sources.map(publicSource), refused: result.refused };
+    return {
+      sources: result.sources.map(publicSource),
+      existingServers: result.existingServers.map(publicSource),
+      refused: result.refused,
+    };
   }
   @Post('source-review') sourceReview(@Body() input: unknown) {
     const { sourceId } = z.object({ sourceId: ReviewInput.shape.sourceId.unwrap() }).strict().parse(input);

@@ -14,13 +14,32 @@ const REPOSITORY = (names: string, noodle: string) =>
   );
 const OFFICIAL = REPOSITORY('server|microservices', 'server');
 const WORKER = REPOSITORY('server|microservices|machine-learning', 'server|ml');
+const FRAMELEAF_SERVER = /^(?:[a-z0-9.-]+(?::\d+)?\/)?(?:[a-z0-9._-]+\/)*frameleaf-server(?::|@)/i;
+const FRAMELEAF_WORKER = /^(?:[a-z0-9.-]+(?::\d+)?\/)?(?:[a-z0-9._-]+\/)*frameleaf-(?:server|machine-learning)(?::|@)/i;
 // Gallery releases before 5.9 keep their own migrations in kysely_migrations, so the image also marks Gallery.
 const GALLERY = /^(?:[a-z0-9.-]+(?::\d+)?\/)?open-noodle\/gallery-server(?::|@)/i;
 export const isSourceServer = (image: string) => OFFICIAL.test(image);
-/** Where the Immich server listens inside its own container: IMMICH_PORT/IMMICH_HOST, else Immich's defaults. */
+/** An unmanaged Frameleaf server container (not already owned by a Manager, not LAN discovery, not a one-off helper). */
+export function isExistingFrameleafServer(c: Container): boolean {
+  if (!FRAMELEAF_SERVER.test(c.Config.Image)) return false;
+  const labels = c.Config.Labels ?? {};
+  if (labels['app.frameleaf.manager'] || labels['app.frameleaf.manager.import'] || labels['app.frameleaf.manager.restore'])
+    return false;
+  if (labels['com.docker.compose.oneoff'] === 'True') return false;
+  if (labels['com.docker.compose.service'] === 'frameleaf-lan-discovery') return false;
+  if ([...(c.Config.Entrypoint ?? []), ...(c.Config.Cmd ?? [])].some((part) => part.includes('frameleaf-lan-discovery')))
+    return false;
+  return true;
+}
+const publishedPort = (c: Container, port: number): number | null => {
+  const value = Number(c.HostConfig?.PortBindings?.[`${port}/tcp`]?.[0]?.HostPort);
+  return value > 0 ? value : null;
+};
+/** Where the server listens inside its own container: FRAMELEAF_PORT/IMMICH_PORT and HOST, else defaults. */
 export function versionUrl(env: Record<string, string | undefined>): string {
-  const port = /^\d{1,5}$/.test(env.IMMICH_PORT ?? '') && Number(env.IMMICH_PORT) <= 65535 ? Number(env.IMMICH_PORT) : 2283;
-  const host = env.IMMICH_HOST ?? '';
+  const rawPort = env.FRAMELEAF_PORT ?? env.IMMICH_PORT ?? '';
+  const port = /^\d{1,5}$/.test(rawPort) && Number(rawPort) <= 65535 ? Number(rawPort) : 2283;
+  const host = env.FRAMELEAF_HOST ?? env.IMMICH_HOST ?? '';
   const address = ['', '0.0.0.0', '::', '[::]'].includes(host) || !isIP(host) ? '127.0.0.1' : isIP(host) === 6 ? `[${host}]` : host;
   return `http://${address}:${port}/api/server/version`;
 }
@@ -31,9 +50,10 @@ const SECRETS = [
   'DB_USERNAME',
   'DB_PASSWORD',
   'DB_DATABASE_NAME',
+  'FRAMELEAF_CONFIG_FILE',
   'IMMICH_CONFIG_FILE',
 ];
-const SAFE_ENV = ['TZ', 'IMMICH_MEDIA_LOCATION', 'IMMICH_LOG_LEVEL'];
+const SAFE_ENV = ['TZ', 'FRAMELEAF_MEDIA_LOCATION', 'IMMICH_MEDIA_LOCATION', 'FRAMELEAF_LOG_LEVEL', 'IMMICH_LOG_LEVEL'];
 export const COMPATIBLE_SETTINGS = [
   'ffmpeg',
   'image',
@@ -145,9 +165,10 @@ export function mediaMappings(app: Container, mediaRoot: string, externalPaths: 
 }
 export class Discovery {
   constructor(private docker: Docker) {}
-  async list(): Promise<{ sources: Source[]; refused: { id: string; code: string }[] }> {
+  async list(): Promise<{ sources: Source[]; existingServers: Source[]; refused: { id: string; code: string }[] }> {
     const containers = await this.docker.inventory(),
       sources: Source[] = [],
+      existingServers: Source[] = [],
       refused: { id: string; code: string }[] = [];
     const seen = new Set<string>();
     for (const app of containers.filter((c) => OFFICIAL.test(c.Config.Image) && c.State.Running)) {
@@ -160,9 +181,21 @@ export class Discovery {
         refused.push({ id: app.Id, code: error instanceof Refusal ? error.code : 'source_inspection_failed' });
       }
     }
-    return { sources, refused };
+    const seenFrameleaf = new Set<string>();
+    for (const app of containers.filter((c) => isExistingFrameleafServer(c) && c.State.Running)) {
+      const project = app.Config.Labels?.['com.docker.compose.project'] ?? app.Id;
+      if (seenFrameleaf.has(project)) continue;
+      seenFrameleaf.add(project);
+      try {
+        existingServers.push(await this.inspect(app, containers));
+      } catch (error) {
+        refused.push({ id: app.Id, code: error instanceof Refusal ? error.code : 'source_inspection_failed' });
+      }
+    }
+    return { sources, existingServers, refused };
   }
   async inspect(app: Container, containers: Container[]): Promise<Source> {
+    const frameleaf = isExistingFrameleafServer(app);
     const env = environment(app);
     for (const key of SECRETS)
       if (env[`${key}_FILE`]) {
@@ -181,8 +214,8 @@ export class Discovery {
       host,
       port: Number(url?.port || env.DB_PORT || 5432),
       // Only DB_URL parts are percent-encoded; plain DB_* values are used as-is, as Immich does.
-      name: url?.pathname.slice(1) ? decodeURIComponent(url.pathname.slice(1)) : env.DB_DATABASE_NAME || 'immich',
-      user: url?.username ? decodeURIComponent(url.username) : env.DB_USERNAME || 'postgres',
+      name: url?.pathname.slice(1) ? decodeURIComponent(url.pathname.slice(1)) : env.DB_DATABASE_NAME || (frameleaf ? 'frameleaf' : 'immich'),
+      user: url?.username ? decodeURIComponent(url.username) : env.DB_USERNAME || (frameleaf ? 'frameleaf' : 'postgres'),
       password: url?.password ? decodeURIComponent(url.password) : env.DB_PASSWORD || '',
     };
     // Any port: Manager reaches the database from inside its own container or on its network.
@@ -217,25 +250,29 @@ export class Discovery {
     const project = app.Config.Labels?.['com.docker.compose.project'] ?? null;
     const workers = containers.filter(
       (c) =>
-        WORKER.test(c.Config.Image) &&
+        (frameleaf
+          ? (FRAMELEAF_WORKER.test(c.Config.Image) || WORKER.test(c.Config.Image)) && !c.Config.Labels?.['app.frameleaf.manager']
+          : WORKER.test(c.Config.Image)) &&
         (project
           ? c.Config.Labels?.['com.docker.compose.project'] === project
           : c.Id === app.Id || databaseCandidates(c, [dbContainer], host).length === 1),
     );
     if (!workers.some((c) => c.Id === app.Id)) workers.push(app);
-    const settings = env.IMMICH_CONFIG_FILE
-      ? JSON.parse(await this.docker.readFile(app.Id, env.IMMICH_CONFIG_FILE))
+    const configFile = frameleaf ? env.FRAMELEAF_CONFIG_FILE || env.IMMICH_CONFIG_FILE : env.IMMICH_CONFIG_FILE;
+    const settings = configFile
+      ? JSON.parse(await this.docker.readFile(app.Id, configFile))
       : (facts.settings ?? null);
     if (settings && (typeof settings !== 'object' || Array.isArray(settings)))
       throw new Refusal('invalid_source_settings');
     const mediaRoot =
+      (frameleaf ? env.FRAMELEAF_MEDIA_LOCATION : undefined) ??
       env.IMMICH_MEDIA_LOCATION ??
       (app.Mounts.some((m) => m.Destination === '/data') ? '/data' : '/usr/src/app/upload');
     const mappings = mediaMappings(app, mediaRoot, facts.paths);
     // DB volumes, secret files and host sockets are never carried across as media mounts.
     if (mappings.some((m) => mounts(dbContainer).some((d) => m.type === d.type && m.source === d.source)))
       throw new Refusal('database_and_media_overlap');
-    const product = facts.noodle || GALLERY.test(app.Config.Image) ? 'Noodle Gallery' : 'Immich';
+    const product = frameleaf ? 'Frameleaf' : facts.noodle || GALLERY.test(app.Config.Image) ? 'Noodle Gallery' : 'Immich';
     // FL-1742: counted now, so the review shows what comes across before anything is stopped. FL-1752: without a
     // readable structure there is no preview here, and reviewedSource refuses the import before Gallery is stopped.
     const gallery =
@@ -250,6 +287,10 @@ export class Discovery {
       // the importer reads its Immich base from the migration ledger.
       product,
       ...(gallery && { gallery }),
+      ...(frameleaf && {
+        port: publishedPort(app, 2283),
+        ml: workers.some((c) => /machine-learning/i.test(c.Config.Image)),
+      }),
       version,
       image: app.Image,
       workers: workers.map((c) => c.Id),
@@ -257,8 +298,8 @@ export class Discovery {
       mounts: mappings,
       environment: Object.fromEntries(SAFE_ENV.filter((k) => env[k]).map((k) => [k, env[k]])),
       settings,
-      settingsAuthority: env.IMMICH_CONFIG_FILE ? 'file' : 'database',
-      unsupportedSettings: unsupportedSettings(settings),
+      settingsAuthority: configFile ? 'file' : 'database',
+      unsupportedSettings: frameleaf ? [] : unsupportedSettings(settings),
       fingerprint: sourceFingerprint([...workers, dbContainer]),
       platform: app.Config.Labels?.['net.unraid.docker.managed'] ? 'unraid' : 'docker',
       postgres: facts.postgres,

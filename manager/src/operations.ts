@@ -70,7 +70,7 @@ async function withDeadline<T>(work: Promise<T>, ms: number): Promise<T | undefi
 }
 export const ReviewInput = z
   .object({
-    kind: z.enum(['install', 'import']),
+    kind: z.enum(['install', 'import', 'adopt']),
     name: z.string().trim().min(1).max(120).optional(),
     tag: releaseTag,
     sourceId: z
@@ -687,8 +687,12 @@ export class Operations {
   }
   async discover() {
     const found = await this.discovery.list();
-    for (const source of found.sources) this.store.set(`source:${source.id}`, source);
-    return { ...found, sources: found.sources.map((source) => this.editedSource(source)) };
+    for (const source of [...found.sources, ...found.existingServers]) this.store.set(`source:${source.id}`, source);
+    return {
+      ...found,
+      sources: found.sources.map((source) => this.editedSource(source)),
+      existingServers: found.existingServers,
+    };
   }
   /** Applies the administrator's settings edit while the source settings it was made against are unchanged. */
   private editedSource(source: Source): Source {
@@ -1176,11 +1180,17 @@ export class Operations {
     } else if (input.kind === 'import') {
       // The source was reviewed on the earlier steps; one that changed since is not a server problem.
       ({ source, backup } = await this.reviewedSource(input.sourceId ?? ''));
+      if (source.product === 'Frameleaf') throw new Refusal('use_adopt_for_frameleaf_server');
+    } else if (input.kind === 'adopt') {
+      ({ source } = await this.reviewedSource(input.sourceId ?? ''));
+      if (source.product !== 'Frameleaf') throw new Refusal('not_a_frameleaf_server');
     } else if (!input.mediaPath) throw new Refusal('media_path_required');
     const checks = await this.installChecks(input, 'review', managerPort, common, source);
     const { compatibility, databaseStorage } = checks;
     const release = !checks.blocked && compatibility
       ? await checks.run('release', async () => {
+          if (input.kind === 'adopt' && source && compareReleases(input.tag, `frameleaf-${source.version}`) < 0)
+            throw new Refusal('adopt_release_older_than_server', 409, `${input.tag} is older than ${source.version}`);
           const value = await this.releases.acquire(input.tag);
           if (!value.nas.platforms.includes(compatibility!.platform)) {
             await rm(value.directory, { recursive: true, force: true });
@@ -1243,10 +1253,15 @@ export class Operations {
         },
       } }),
       requiredBytes: (source?.summary.databaseBytes ?? 1024 ** 3) * 3,
-      downtime: `${source?.product ?? 'The original app'} stays stopped while Frameleaf imports and prepares the library.`,
+      downtime:
+        input.kind === 'adopt'
+          ? 'Your existing Frameleaf containers stop while Manager copies the database into managed PostgreSQL storage and starts the managed stack.'
+          : `${source?.product ?? 'The original app'} stays stopped while Frameleaf imports and prepares the library.`,
       recovery: common
         ? 'Manager verifies the original files before starting Frameleaf. Automatic rollback ends at the recorded writer boundary.'
-        : `Database only. Photos, videos and external libraries stay in place. After Frameleaf writes to media, a database backup alone cannot safely return the library to ${source?.product ?? 'the original app'}.`,
+        : input.kind === 'adopt'
+          ? 'Database only. Photos, videos and external libraries stay in place. Your original Frameleaf containers and database files are kept untouched for recovery.'
+          : `Database only. Photos, videos and external libraries stay in place. After Frameleaf writes to media, a database backup alone cannot safely return the library to ${source?.product ?? 'the original app'}.`,
     };
   }
   /**
@@ -1509,7 +1524,7 @@ export class Operations {
   start(reviewId: string, key: string, bootstrap?: unknown, approvalToken?: string): Operation {
     const prior = this.store.request(undefined, key, { reviewId });
     if (prior) {
-      if (!['install', 'import'].includes(prior.kind)) throw new Refusal('request_key_reused');
+      if (!['install', 'import', 'adopt'].includes(prior.kind)) throw new Refusal('request_key_reused');
       return prior;
     }
     const captured = this.store.history().find((item) => item.id === reviewId && typeof item.input.commonCapture === 'string');
@@ -1714,6 +1729,8 @@ export class Operations {
     await this.step(operation, 'preflight', async () => {
       if (this.installation()) throw new Refusal('installation_already_exists');
       await this.releases.eligible(review.input.tag);
+      if (operation.kind === 'adopt' && review.source && compareReleases(review.input.tag, `frameleaf-${review.source.version}`) < 0)
+        throw new Refusal('adopt_release_older_than_server');
       if (common) await this.fencing.verify(common.fence);
       else if (sourceFence) await this.discovery.revalidate(sourceFence);
       // FL-1317: the review's checks again, so a change since the review still refuses before any download.
@@ -1762,7 +1779,7 @@ export class Operations {
           release: review.input.tag,
           port: review.input.port,
           ml: review.input.ml,
-          origin: sourceFence ? 'new_import' : 'new_library',
+          origin: sourceFence && operation.kind === 'import' ? 'new_import' : 'new_library',
           // FL-1321: thumbnails chosen on a faster drive are the library's second mount (FL-1320's model).
           mounts:
             review.source?.mounts ??
@@ -1820,7 +1837,61 @@ export class Operations {
       await this.docker.compose(this.directory(), installation.project, 'up', ['database']);
       return true;
     });
-    if (source) {
+    if (source && operation.kind === 'adopt') {
+      const dump = join(this.store.directory, 'imports', `${operation.id}.dump`);
+      await this.step(operation, 'copy-current-database', async () => {
+        await this.fencing.verify(source);
+        await mkdir(join(this.store.directory, 'imports'), { recursive: true, mode: 0o700 });
+        try {
+          await stat(dump);
+        } catch {
+          await this.docker.dump(source.database, dump);
+        }
+        await this.docker.verifyDump(source.database, dump);
+        const summary = JSON.parse(
+          await this.docker.sql(
+            source.database,
+            `SELECT json_build_object('users', (SELECT count(*) FROM public.user),
+          'assets', (SELECT count(*) FROM public.asset), 'albums', (SELECT count(*) FROM public.album));`,
+          ),
+        );
+        return { file: dump, sha256: await fileHash(dump), summary };
+      });
+      await this.step(operation, 'restore-new-database', async () => {
+        await this.fencing.verify(source);
+        const database = await this.targetDatabase();
+        await this.docker.verifyDump(database, dump);
+        if (
+          Number(
+            await this.docker.sql(
+              database,
+              `SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE';`,
+            ),
+          ) > 0
+        )
+          throw new Refusal('target_database_not_empty_recovery_required');
+        await this.docker.restore(database, dump);
+        const result = JSON.parse(
+          await this.docker.sql(
+            database,
+            `SELECT json_build_object('users',(SELECT count(*) FROM public.user),
+          'assets',(SELECT count(*) FROM public.asset),'albums',(SELECT count(*) FROM public.album));`,
+          ),
+        );
+        const receipt = operation.receipts['copy-current-database'] as { summary: Record<string, number> };
+        if (['users', 'assets', 'albums'].some((k) => result[k] !== receipt.summary[k]))
+          throw new Refusal('adopt_verification_failed');
+        return { countsMatch: true };
+      });
+      await this.step(operation, 'database-backup', async () => {
+        await this.backups.initialize();
+        const checkpoint = await this.checkpoint(operation, dump, 'frameleaf-canonical');
+        return this.backups.snapshot(checkpoint, operation.id);
+      });
+      await this.step(operation, 'retire-source-services', async () =>
+        (await this.fencing.retireSourceServices(source)).map((s) => ({ role: s.role, name: s.name })),
+      );
+    } else if (source) {
       await this.step(operation, 'capture-fenced-settings', async () => {
         await this.fencing.verify(source);
         const fenced =
@@ -1985,7 +2056,8 @@ export class Operations {
       }
       return true;
     });
-    await this.step(operation, 'prepare-library', async () => this.libraryStatus(true));
+    if (operation.kind === 'adopt') this.store.set('onboarding-finished', Date.now());
+    else await this.step(operation, 'prepare-library', async () => this.libraryStatus(true));
   }
   private async runCommonImport(operation: Operation, common: CommonImportReview, installation: Installation) {
     const destination = installation.mounts.find((mount) => mount.target === '/data');
@@ -2200,7 +2272,11 @@ export class Operations {
       await writeFile(file, randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' });
     }
   }
-  private async checkpoint(operation: Operation, dump?: string): Promise<string> {
+  private async checkpoint(
+    operation: Operation,
+    dump?: string,
+    databaseFormat?: 'immich-source' | 'frameleaf-canonical',
+  ): Promise<string> {
     const path = join(this.store.directory, 'checkpoints', operation.id);
     await mkdir(path, { recursive: true, mode: 0o700 });
     let receipt = operation.receipts['checkpoint-dump'] as { sha256: string } | undefined;
@@ -2236,7 +2312,7 @@ export class Operations {
         dumpSha256: receipt.sha256,
         databasePassword: this.store.get('database-password'),
         mediaIncluded: false,
-        databaseFormat: dump ? 'immich-source' : 'frameleaf-canonical',
+        databaseFormat: databaseFormat ?? (dump ? 'immich-source' : 'frameleaf-canonical'),
       }),
     );
     return path;
