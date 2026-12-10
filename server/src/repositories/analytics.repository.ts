@@ -529,14 +529,18 @@ export class AnalyticsRepository {
     // the item set is read once per report into a temporary table that ends with the transaction
     return this.db.transaction().execute(async (trx) => {
       await sql`create temporary table analytics_insight_items on commit drop as ${items}`.execute(trx);
-      const run = async <T>(query: RawBuilder<unknown>) =>
-        (await sql<T>`with items as (select * from analytics_insight_items) ${query}`.execute(trx)).rows;
+      const run = async <T>(query: RawBuilder<unknown>, ctes?: RawBuilder<unknown>) =>
+        (
+          await sql<T>`with items as (select * from analytics_insight_items)${ctes ? sql`, ${ctes}` : sql``} ${query}`.execute(
+            trx,
+          )
+        ).rows;
       return this.readInsights(run, options);
     });
   }
 
   private async readInsights(
-    run: <T>(query: RawBuilder<unknown>) => Promise<T[]>,
+    run: <T>(query: RawBuilder<unknown>, ctes?: RawBuilder<unknown>) => Promise<T[]>,
     options: AnalyticsInsightOptions,
   ): Promise<AnalyticsInsightRows> {
     const local = sql`(items."localDateTime" at time zone 'UTC')`;
@@ -567,8 +571,13 @@ export class AnalyticsRepository {
         geotagged: string;
       }>(sql`
         select
-          grouping(year, weekday, lens, focal, format, resolution, orientation, make, month, city)::int as gid,
-          year, weekday, hour, lens, focal, format, resolution, orientation, make, model, month, south, city, country,
+          ${
+            withNames
+              ? sql`grouping(year, weekday, lens, focal, format, resolution, orientation, make, month, city)::int`
+              : sql`((grouping(year, weekday, lens, focal, format, resolution, orientation, make)::int << 2) | 3)`
+          } as gid,
+          year, weekday, hour, lens, focal, format, resolution, orientation, make, model,
+          ${withNames ? sql`month, south, city, country` : sql`null::int as month, null::boolean as south, null::text as city, null::text as country`},
           count(*) as count,
           count(*) filter (where located) as geotagged
         from (
@@ -964,7 +973,7 @@ export class AnalyticsRepository {
   }
 
   private async getOwnerPeopleAndPlaces(
-    run: <T>(query: RawBuilder<unknown>) => Promise<T[]>,
+    run: <T>(query: RawBuilder<unknown>, ctes?: RawBuilder<unknown>) => Promise<T[]>,
     { ownerId, suppressedPersonIds, suppressedPetIds }: AnalyticsInsightOptions,
     places: {
       geotagged: number;
@@ -979,34 +988,42 @@ export class AnalyticsRepository {
 
     // Materialize the `asset_face` join once to compute face totals, top people, and total named people in one scan.
     const [faceRows, pets] = await Promise.all([
-      run<{ kind: string; id: string | null; name: string | null; count: string; extra: string }>(sql`
-        with faces as materialized (
-          select f."assetId", f."personGroupId"
-          from asset_face f
-          inner join items on items.id = f."assetId"
-          where f."deletedAt" is null and f."isVisible" is true
-        ),
-        totals as (
-          select count(*)::bigint as faces, count(distinct "assetId")::bigint as "itemsWithFaces" from faces
-        ),
-        named as (
-          select p."personGroupId" as id, p.name, count(distinct f."assetId")::bigint as count
-          from faces f
-          inner join person p on p."personGroupId" = f."personGroupId" and p."ownerId" = ${ownerId}
-          where not p."isHidden" and p.name <> '' and ${notSuppressedPerson}
-          group by p."personGroupId", p.name
-        )
-        select 'totals' as kind, null::uuid as id, null::text as name,
-          totals.faces as count, totals."itemsWithFaces" as extra
-        from totals
-        union all
-        select 'person' as kind, n.id, n.name, n.count, n."namedPeople" as extra
-        from (
-          select id, name, count, count(*) over ()::bigint as "namedPeople"
-          from named
-          order by count desc, name asc
-          limit ${ANALYTICS_TOP_PEOPLE_LIMIT}
-        ) n`),
+      run<{ kind: string; ord: number; id: string | null; name: string | null; count: string; extra: string }>(
+        sql`
+          select 'totals' as kind, 0 as ord, null::uuid as id, null::text as name,
+            totals.faces as count, totals."itemsWithFaces" as extra
+          from totals
+          union all
+          select 'person' as kind, n.ord, n.id, n.name, n.count, n."namedPeople" as extra
+          from (
+            select
+              row_number() over (order by count desc, name asc)::int as ord,
+              id,
+              name,
+              count,
+              count(*) over ()::bigint as "namedPeople"
+            from named
+            order by count desc, name asc
+            limit ${ANALYTICS_TOP_PEOPLE_LIMIT}
+          ) n`,
+        sql`
+          faces as materialized (
+            select f."assetId", f."personGroupId"
+            from asset_face f
+            inner join items on items.id = f."assetId"
+            where f."deletedAt" is null and f."isVisible" is true
+          ),
+          totals as (
+            select count(*)::bigint as faces, count(distinct "assetId")::bigint as "itemsWithFaces" from faces
+          ),
+          named as (
+            select p."personGroupId" as id, p.name, count(distinct f."assetId")::bigint as count
+            from faces f
+            inner join person p on p."personGroupId" = f."personGroupId" and p."ownerId" = ${ownerId}
+            where not p."isHidden" and p.name <> '' and ${notSuppressedPerson}
+            group by p."personGroupId", p.name
+          )`,
+      ),
       run<{ count: string }>(sql`
         select count(distinct pet.id) as count
         from pet_observation po
@@ -1016,7 +1033,9 @@ export class AnalyticsRepository {
     ]);
 
     const totals = faceRows.find((row) => row.kind === 'totals');
-    const topPeople = faceRows.filter((row) => row.kind === 'person' && row.id !== null && row.name !== null);
+    const topPeople = faceRows
+      .filter((row) => row.kind === 'person' && row.id !== null && row.name !== null)
+      .sort((a, b) => a.ord - b.ord);
     const namedPeople = topPeople.length > 0 ? num(topPeople[0].extra) : 0;
 
     const seen = new Set<string>();
