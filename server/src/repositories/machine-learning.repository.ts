@@ -1,4 +1,4 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, OnModuleDestroy, ServiceUnavailableException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { openAsBlob } from 'node:fs';
 import { open, rm, stat } from 'node:fs/promises';
@@ -40,7 +40,7 @@ import {
   MlDestinationKind,
   MlWorkload,
 } from 'src/enum.js';
-import { queueExecution } from 'src/queue/context.js';
+import { jobSignal, queueExecution } from 'src/queue/context.js';
 import { JobDependencyUnavailable, deferJobOnTransientFailure, deferJobUntilDependency } from 'src/queue/dependency.js';
 import { fetchJobText } from 'src/queue/http.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
@@ -50,6 +50,12 @@ import {
 } from 'src/repositories/desktop-clip-index.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MlDestinationRepository } from 'src/repositories/ml-destination.repository.js';
+import {
+  type CoalesceItem,
+  MlRequestCoalescer,
+  createBatchAbortSignal,
+  distributeBytes,
+} from 'src/repositories/ml-request-coalescer.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { type ClipEmbedding, parseBoundClipResult } from 'src/utils/clip-embedding.js';
 import { readConfig } from 'src/utils/config.js';
@@ -730,6 +736,68 @@ export class MachineLearningTransportError extends Error {}
 export const MODEL_RUNTIME_UNAVAILABLE_TTL_MS = 10 * 60 * 1000;
 /** Maximum images sent in a single `/predict-batch` request (matches `MAX_PREDICT_BATCH_IMAGES` in ML). */
 const MAX_PREDICT_BATCH_IMAGES = 16;
+
+/** Internal sentinel thrown when a worker answers 503 `ml_worker_busy` so callers defer in their own queue context. */
+class MlWorkerBusyError extends Error {
+  constructor() {
+    super('Machine learning worker is busy; try again shortly');
+    this.name = 'MlWorkerBusyError';
+  }
+}
+
+/** Fast single-image tasks eligible for same-image cross-task `/predict` coalescing. */
+const COALESCEABLE_IMAGE_TASKS: ReadonlySet<string> = new Set([
+  ModelTask.SEARCH,
+  ModelTask.FACIAL_RECOGNITION,
+  ModelTask.OCR,
+  ModelTask.NSFW_DETECTION,
+  ModelTask.PET_RECOGNITION,
+]);
+
+type CoalesceMeta = {
+  selection: MlSelection;
+  config: MachineLearningRequest;
+};
+
+const endpointCoalesceKey = (endpoint: MlEndpoint): string =>
+  JSON.stringify([endpoint.url, endpoint.authToken ?? null]);
+
+const combineAbortSignals = (a?: AbortSignal, b?: AbortSignal): AbortSignal | undefined => {
+  if (!a) return b;
+  if (!b) return a;
+  return AbortSignal.any([a, b]);
+};
+
+const extractCoalesceMetadata = (
+  config: MachineLearningRequest,
+): { taskKey: string; clipModelName: string | null } | null => {
+  const keys = Object.keys(config);
+  if (keys.length !== 1) return null;
+  const taskKey = keys[0];
+  if (!COALESCEABLE_IMAGE_TASKS.has(taskKey)) return null;
+
+  let clipModelName: string | null = null;
+  if (taskKey === ModelTask.SEARCH) {
+    const taskEntry = (config as Record<string, unknown>)[ModelTask.SEARCH];
+    if (taskEntry && typeof taskEntry === 'object' && !Array.isArray(taskEntry)) {
+      const typeKeys = Object.keys(taskEntry);
+      if (typeKeys.length === 1 && typeKeys[0] === ModelType.VISUAL) {
+        const visual = (taskEntry as Record<string, unknown>)[ModelType.VISUAL];
+        if (
+          visual &&
+          typeof visual === 'object' &&
+          !Array.isArray(visual) &&
+          Object.keys(visual).length === 1 &&
+          typeof (visual as { modelName?: unknown }).modelName === 'string' &&
+          (visual as { modelName: string }).modelName.length > 0
+        ) {
+          clipModelName = (visual as { modelName: string }).modelName;
+        }
+      }
+    }
+  }
+  return { taskKey, clipModelName };
+};
 const clipBatchResponseSchema = z.object({
   results: z.array(
     z.object({
@@ -786,7 +854,7 @@ export const sameEndpoint = (a: MlEndpoint | null, b: MlEndpoint | null) =>
   !!a && !!b && a.url === b.url && (a.authToken ?? null) === (b.authToken ?? null);
 
 @Injectable()
-export class MachineLearningRepository implements RestorationInference {
+export class MachineLearningRepository implements RestorationInference, OnModuleDestroy {
   private _config?: MachineLearningConfig;
   private desktopPoolSelector: DesktopPoolSelector | null = null;
   /** Destination and admitted key → the equivalent key that destination's AI last answered under. */
@@ -803,6 +871,15 @@ export class MachineLearningRepository implements RestorationInference {
   /** Endpoint URL -> when a worker's 404/405 for `/predict-batch` expires before probing again. */
   private batchUnsupported = new Map<string, number>();
   private modelDownloadKey: string | null = null;
+  private readonly coalescer = new MlRequestCoalescer<CoalesceMeta>(
+    {
+      canBatchClip: (_endpointKey, sample) => !this.isBatchUnsupported(sample.selection.endpoint.url),
+      executeSingle: (item) => this.executeCoalescedSingle(item),
+      executeSameImageBatch: (imagePath, items) => this.executeCoalescedSameImageBatch(imagePath, items),
+      executeClipBatch: (modelName, items) => this.executeCoalescedClipBatch(modelName, items),
+    },
+    { maxClipBatchSize: MAX_PREDICT_BATCH_IMAGES },
+  );
 
   private get config(): MachineLearningConfig {
     if (!this._config) {
@@ -830,6 +907,20 @@ export class MachineLearningRepository implements RestorationInference {
   setup(config: MachineLearningConfig) {
     this._config = config;
     this.probeCache.clear();
+  }
+
+  onModuleDestroy() {
+    this.coalescer.clear();
+  }
+
+  private isBatchUnsupported(url: string): boolean {
+    const unsupportedUntil = this.batchUnsupported.get(url);
+    return unsupportedUntil !== undefined && unsupportedUntil > Date.now();
+  }
+
+  private markBatchUnsupported(url: string): void {
+    if (this.batchUnsupported.size >= 256) this.batchUnsupported.clear();
+    this.batchUnsupported.set(url, Date.now() + MODEL_RUNTIME_UNAVAILABLE_TTL_MS);
   }
 
   /** The deployment's own ML URLs from the admin configuration; these back `local` destinations. */
@@ -2194,6 +2285,36 @@ export class MachineLearningRepository implements RestorationInference {
     if (selection.endpoint.cloud) {
       throw new CloudJobsUnavailableError(selection.workload);
     }
+
+    const coalescable = !bound && 'imagePath' in payload ? extractCoalesceMetadata(config) : null;
+    try {
+      if (coalescable && 'imagePath' in payload) {
+        return await this.coalescer.submit<T>({
+          endpointKey: endpointCoalesceKey(selection.endpoint),
+          imagePath: payload.imagePath,
+          taskKey: coalescable.taskKey,
+          clipModelName: coalescable.clipModelName,
+          signal: combineAbortSignals(signal, jobSignal()),
+          meta: { selection, config },
+        });
+      }
+      return await this.predictDirect<T>(selection, payload, config, bound, signal);
+    } catch (error) {
+      if (error instanceof MlWorkerBusyError) {
+        this.refuseBusyWorker();
+      }
+      throw error;
+    }
+  }
+
+  private async predictDirect<T>(
+    selection: MlSelection,
+    payload: ModelPayload,
+    config: MachineLearningRequest,
+    bound?: { binding: Record<string, unknown>; parse: (value: unknown) => T; path?: 'predict-face-bound' },
+    signal?: AbortSignal,
+    preAuthorized = false,
+  ): Promise<T> {
     const formData = await this.getFormData(payload, config);
     if (bound) {
       formData.set('binding', JSON.stringify(bound.binding));
@@ -2214,7 +2335,9 @@ export class MachineLearningRepository implements RestorationInference {
     let response: Response;
     let body: string;
     try {
-      await this.authorize(selection.endpoint);
+      if (!preAuthorized) {
+        await this.authorize(selection.endpoint);
+      }
       ({ response, body } = await fetchJobText(
         new URL(bound?.path ?? (bound ? 'predict-bound' : 'predict'), selection.endpoint.url),
         {
@@ -2253,14 +2376,8 @@ export class MachineLearningRepository implements RestorationInference {
             `cannot do '${this.redact(config)}'. Its build and this server's catalogue must come from one release.`,
         );
       }
-      if (response.status === 503) {
-        let detail: unknown;
-        try {
-          detail = JSON.parse(body)?.detail;
-        } catch {
-          // Unknown errors retain the ordinary failure path.
-        }
-        if (detail === 'ml_worker_busy') this.refuseBusyWorker();
+      if (response.status === 503 && readDetail(body) === 'ml_worker_busy') {
+        throw new MlWorkerBusyError();
       }
       throw new Error(
         `Machine learning request '${this.redact(config)}' to ${target} failed with status ${response.status}: ${response.statusText}`,
@@ -2280,6 +2397,420 @@ export class MachineLearningRepository implements RestorationInference {
     }
     selection.record(usage('success', body.length));
     return JSON.parse(body) as T;
+  }
+
+  private async executeCoalescedSingle(item: CoalesceItem<CoalesceMeta>, preAuthorized = false): Promise<void> {
+    if (item.settled) return;
+    const { selection, config } = item.request.meta;
+    try {
+      const result = await queueExecution.exit(() =>
+        this.predictDirect(
+          selection,
+          { imagePath: item.request.imagePath },
+          config,
+          undefined,
+          item.request.signal,
+          preAuthorized,
+        ),
+      );
+      item.resolve(result);
+    } catch (error) {
+      item.reject(error);
+    }
+  }
+
+  private async executeCoalescedSameImageBatch(imagePath: string, items: CoalesceItem<CoalesceMeta>[]): Promise<void> {
+    const started = Date.now();
+    const active: CoalesceItem<CoalesceMeta>[] = [];
+    for (const item of items) {
+      if (item.settled) continue;
+      const { selection, config } = item.request.meta;
+      try {
+        await this.authorize(selection.endpoint);
+        active.push(item);
+      } catch (error) {
+        this.probeCache.delete(selection.endpoint.url);
+        selection.record({ bytesSent: 0, bytesReceived: 0, durationMs: Date.now() - started, outcome: 'failure' });
+        const target = `${selection.kind} destination ${selection.destinationId}`;
+        item.reject(
+          new Error(
+            `Machine learning request '${this.redact(config)}' to ${target} failed: ${error instanceof Error ? error.message : String(error)}`,
+            { cause: error },
+          ),
+        );
+      }
+    }
+
+    if (active.length === 0) return;
+    if (active.length === 1) {
+      await this.executeCoalescedSingle(active[0], true);
+      return;
+    }
+
+    // FL-721 (spec §8.2): decrypt a sealed image once in memory for this exact path only.
+    let fileBuffer: Buffer;
+    try {
+      fileBuffer = await readPlainFile(imagePath);
+    } catch (error) {
+      for (const item of active) {
+        item.reject(error);
+      }
+      return;
+    }
+
+    const bytesSent = fileBuffer.byteLength;
+    const mergedConfig: Record<string, unknown> = {};
+    for (const item of active) {
+      mergedConfig[item.request.taskKey] = (item.request.meta.config as Record<string, unknown>)[item.request.taskKey];
+    }
+    const formData = new FormData();
+    formData.append('entries', JSON.stringify(mergedConfig));
+    formData.append('image', new Blob([new Uint8Array(fileBuffer)]));
+
+    const endpoint = active[0].request.meta.selection.endpoint;
+    const requestStarted = Date.now();
+    const { signal: batchSignal, cleanup } = createBatchAbortSignal(active, (item, reason) => {
+      if (item.settled) return;
+      const { selection, config } = item.request.meta;
+      selection.record({
+        bytesSent: 0,
+        bytesReceived: 0,
+        durationMs: Date.now() - requestStarted,
+        outcome: 'failure',
+      });
+      const target = `${selection.kind} destination ${selection.destinationId}`;
+      item.reject(
+        new Error(
+          `Machine learning request '${this.redact(config)}' to ${target} failed: ${reason instanceof Error ? reason.message : String(reason)}`,
+          { cause: reason },
+        ),
+      );
+    });
+
+    if (batchSignal.aborted) {
+      cleanup();
+      return;
+    }
+
+    let response: Response;
+    let body: string;
+    try {
+      ({ response, body } = await queueExecution.exit(() =>
+        fetchJobText(new URL('predict', endpoint.url), {
+          method: 'POST',
+          headers: this.authHeaders(endpoint),
+          body: formData,
+          redirect: 'error',
+          signal: batchSignal,
+        }),
+      ));
+    } catch (error) {
+      cleanup();
+      const remaining = active.filter((item) => !item.settled);
+      if (remaining.length === 0) return;
+      this.probeCache.delete(endpoint.url);
+      const durationMs = Date.now() - requestStarted;
+      for (const [index, item] of remaining.entries()) {
+        const { selection, config } = item.request.meta;
+        selection.record({
+          bytesSent: distributeBytes(bytesSent, index, remaining.length),
+          bytesReceived: 0,
+          durationMs,
+          outcome: 'failure',
+        });
+        const target = `${selection.kind} destination ${selection.destinationId}`;
+        const message = `Machine learning request '${this.redact(config)}' to ${target} failed: ${error instanceof Error ? error.message : String(error)}`;
+        item.reject(
+          isConnectionFailure(error)
+            ? new MachineLearningTransportError(message, { cause: error })
+            : new Error(message, { cause: error }),
+        );
+      }
+      return;
+    }
+    cleanup();
+
+    const remaining = active.filter((item) => !item.settled);
+    if (remaining.length === 0) return;
+
+    if (!response.ok) {
+      if (response.status === 503 && readDetail(body) === 'ml_worker_busy') {
+        const durationMs = Date.now() - requestStarted;
+        for (const [index, item] of remaining.entries()) {
+          item.request.meta.selection.record({
+            bytesSent: distributeBytes(bytesSent, index, remaining.length),
+            bytesReceived: distributeBytes(body.length, index, remaining.length),
+            durationMs,
+            outcome: 'failure',
+          });
+          item.reject(new MlWorkerBusyError());
+        }
+        return;
+      }
+
+      // Error isolation: isolate per-task failures by re-dispatching each task individually.
+      await Promise.allSettled(remaining.map((item) => this.executeCoalescedSingle(item)));
+      return;
+    }
+
+    let parsed: Record<string, unknown>;
+    try {
+      const raw: unknown = JSON.parse(body);
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new Error('Invalid JSON object');
+      }
+      parsed = raw as Record<string, unknown>;
+    } catch {
+      await Promise.allSettled(remaining.map((item) => this.executeCoalescedSingle(item)));
+      return;
+    }
+
+    const present: CoalesceItem<CoalesceMeta>[] = [];
+    const missing: CoalesceItem<CoalesceMeta>[] = [];
+    for (const item of remaining) {
+      if (item.settled) continue;
+      const taskKey = item.request.taskKey;
+      if (!Object.hasOwn(parsed, taskKey) || parsed[taskKey] === undefined) {
+        missing.push(item);
+      } else {
+        present.push(item);
+      }
+    }
+
+    const durationMs = Date.now() - requestStarted;
+    for (const [index, item] of present.entries()) {
+      if (item.settled) continue;
+      const taskKey = item.request.taskKey;
+      const { selection, config } = item.request.meta;
+      try {
+        await this.authorize(selection.endpoint);
+      } catch (error) {
+        this.probeCache.delete(selection.endpoint.url);
+        selection.record({
+          bytesSent: distributeBytes(bytesSent, index, present.length),
+          bytesReceived: 0,
+          durationMs,
+          outcome: 'failure',
+        });
+        const target = `${selection.kind} destination ${selection.destinationId}`;
+        item.reject(
+          new Error(
+            `Machine learning request '${this.redact(config)}' to ${target} failed: ${error instanceof Error ? error.message : String(error)}`,
+            { cause: error },
+          ),
+        );
+        continue;
+      }
+      const slice: Record<string, unknown> = { [taskKey]: parsed[taskKey] };
+      if ('imageWidth' in parsed) slice.imageWidth = parsed.imageWidth;
+      if ('imageHeight' in parsed) slice.imageHeight = parsed.imageHeight;
+      selection.record({
+        bytesSent: distributeBytes(bytesSent, index, present.length),
+        bytesReceived: distributeBytes(body.length, index, present.length),
+        durationMs,
+        outcome: 'success',
+      });
+      item.resolve(slice);
+    }
+
+    if (missing.length > 0) {
+      await Promise.allSettled(missing.map((item) => this.executeCoalescedSingle(item)));
+    }
+  }
+
+  private async executeCoalescedClipBatch(modelName: string, items: CoalesceItem<CoalesceMeta>[]): Promise<void> {
+    const started = Date.now();
+    const active: CoalesceItem<CoalesceMeta>[] = [];
+    for (const item of items) {
+      if (item.settled) continue;
+      const { selection, config } = item.request.meta;
+      try {
+        await this.authorize(selection.endpoint);
+        active.push(item);
+      } catch (error) {
+        this.probeCache.delete(selection.endpoint.url);
+        selection.record({ bytesSent: 0, bytesReceived: 0, durationMs: Date.now() - started, outcome: 'failure' });
+        const target = `${selection.kind} destination ${selection.destinationId}`;
+        item.reject(
+          new Error(
+            `Machine learning request '${this.redact(config)}' to ${target} failed: ${error instanceof Error ? error.message : String(error)}`,
+            { cause: error },
+          ),
+        );
+      }
+    }
+
+    if (active.length === 0) return;
+    if (active.length === 1) {
+      await this.executeCoalescedSingle(active[0], true);
+      return;
+    }
+
+    const endpoint = active[0].request.meta.selection.endpoint;
+    if (this.isBatchUnsupported(endpoint.url)) {
+      await Promise.allSettled(active.map((item) => this.executeCoalescedSingle(item, true)));
+      return;
+    }
+
+    // Read each image independently so one missing/unreadable file never fails healthy siblings.
+    const readable: Array<{ item: CoalesceItem<CoalesceMeta>; buffer: Buffer }> = [];
+    for (const item of active) {
+      if (item.settled) continue;
+      try {
+        // FL-721 (spec §8.2): a sealed image is decrypted in memory
+        const buffer = await readPlainFile(item.request.imagePath);
+        readable.push({ item, buffer });
+      } catch (error) {
+        item.reject(error);
+      }
+    }
+
+    if (readable.length === 0) return;
+    if (readable.length === 1) {
+      await this.executeCoalescedSingle(readable[0].item, true);
+      return;
+    }
+
+    const batchConfig: ClipVisualRequest = { [ModelTask.SEARCH]: { [ModelType.VISUAL]: { modelName } } };
+    const formData = new FormData();
+    formData.append('entries', JSON.stringify(batchConfig));
+    for (const [index, { buffer }] of readable.entries()) {
+      formData.append('images', new Blob([new Uint8Array(buffer)]), `frame-${index}.jpg`);
+    }
+
+    const readableItems = readable.map((entry) => entry.item);
+    const requestStarted = Date.now();
+    const { signal: batchSignal, cleanup } = createBatchAbortSignal(readableItems, (item, reason) => {
+      if (item.settled) return;
+      const { selection, config } = item.request.meta;
+      selection.record({
+        bytesSent: 0,
+        bytesReceived: 0,
+        durationMs: Date.now() - requestStarted,
+        outcome: 'failure',
+      });
+      const target = `${selection.kind} destination ${selection.destinationId}`;
+      item.reject(
+        new Error(
+          `Machine learning request '${this.redact(config)}' to ${target} failed: ${reason instanceof Error ? reason.message : String(reason)}`,
+          { cause: reason },
+        ),
+      );
+    });
+
+    if (batchSignal.aborted) {
+      cleanup();
+      return;
+    }
+
+    let response: Response;
+    let body: string;
+    try {
+      ({ response, body } = await queueExecution.exit(() =>
+        fetchJobText(new URL('predict-batch', endpoint.url), {
+          method: 'POST',
+          headers: this.authHeaders(endpoint),
+          body: formData,
+          redirect: 'error',
+          signal: batchSignal,
+        }),
+      ));
+    } catch (error) {
+      cleanup();
+      const remaining = readable.filter(({ item }) => !item.settled);
+      if (remaining.length === 0) return;
+      this.probeCache.delete(endpoint.url);
+      const durationMs = Date.now() - requestStarted;
+      for (const { item, buffer } of remaining) {
+        const { selection, config } = item.request.meta;
+        selection.record({
+          bytesSent: buffer.byteLength,
+          bytesReceived: 0,
+          durationMs,
+          outcome: 'failure',
+        });
+        const target = `${selection.kind} destination ${selection.destinationId}`;
+        const message = `Machine learning request '${this.redact(config)}' to ${target} failed: ${error instanceof Error ? error.message : String(error)}`;
+        item.reject(
+          isConnectionFailure(error)
+            ? new MachineLearningTransportError(message, { cause: error })
+            : new Error(message, { cause: error }),
+        );
+      }
+      return;
+    }
+    cleanup();
+
+    const remaining = readable.filter(({ item }) => !item.settled);
+    if (remaining.length === 0) return;
+
+    if (!response.ok) {
+      if (response.status === 404 || response.status === 405) {
+        this.markBatchUnsupported(endpoint.url);
+        await Promise.allSettled(remaining.map(({ item }) => this.executeCoalescedSingle(item)));
+        return;
+      }
+      if (response.status === 503 && readDetail(body) === 'ml_worker_busy') {
+        const durationMs = Date.now() - requestStarted;
+        for (const [index, { item, buffer }] of remaining.entries()) {
+          item.request.meta.selection.record({
+            bytesSent: buffer.byteLength,
+            bytesReceived: distributeBytes(body.length, index, remaining.length),
+            durationMs,
+            outcome: 'failure',
+          });
+          item.reject(new MlWorkerBusyError());
+        }
+        return;
+      }
+
+      // Error isolation: one corrupt image must never fail healthy siblings in the batch.
+      await Promise.allSettled(remaining.map(({ item }) => this.executeCoalescedSingle(item)));
+      return;
+    }
+
+    let parsed: z.infer<typeof clipBatchResponseSchema>;
+    try {
+      parsed = clipBatchResponseSchema.parse(JSON.parse(body));
+      if (parsed.results.length !== readable.length) {
+        throw new Error('batch result length mismatch');
+      }
+    } catch {
+      await Promise.allSettled(remaining.map(({ item }) => this.executeCoalescedSingle(item)));
+      return;
+    }
+
+    const durationMs = Date.now() - requestStarted;
+    for (const [index, { item, buffer }] of readable.entries()) {
+      if (item.settled) continue;
+      const { selection, config } = item.request.meta;
+      try {
+        await this.authorize(selection.endpoint);
+      } catch (error) {
+        this.probeCache.delete(selection.endpoint.url);
+        selection.record({
+          bytesSent: buffer.byteLength,
+          bytesReceived: 0,
+          durationMs,
+          outcome: 'failure',
+        });
+        const target = `${selection.kind} destination ${selection.destinationId}`;
+        item.reject(
+          new Error(
+            `Machine learning request '${this.redact(config)}' to ${target} failed: ${error instanceof Error ? error.message : String(error)}`,
+            { cause: error },
+          ),
+        );
+        continue;
+      }
+      selection.record({
+        bytesSent: buffer.byteLength,
+        bytesReceived: distributeBytes(body.length, index, readable.length),
+        durationMs,
+        outcome: 'success',
+      });
+      item.resolve(parsed.results[index]);
+    }
   }
 
   private async measure(payload: ModelPayload): Promise<number> {
@@ -2594,11 +3125,11 @@ export class MachineLearningRepository implements RestorationInference {
   }
 
   async encodeImage(selection: MlSelection, imagePath: string, { modelName }: MachineLearningConfig['clip']) {
-    const selected = await this.clipIndex?.selectProfile(modelName, 'image');
+    const selected = this.clipIndex ? await this.clipIndex.selectProfile(modelName, 'image') : undefined;
     if (selected) return this.encodeAdmittedClip(selection, { imagePath }, selected);
     const request = { [ModelTask.SEARCH]: { [ModelType.VISUAL]: { modelName } } };
     const response = await this.predictOrWait<ClipVisualResponse>(selection, { imagePath }, request);
-    if (await this.clipIndex?.getActive()) throw new Error('desktop_clip_index_changed');
+    if (this.clipIndex && (await this.clipIndex.getActive())) throw new Error('desktop_clip_index_changed');
     return response[ModelTask.SEARCH];
   }
 
@@ -2639,8 +3170,7 @@ export class MachineLearningRepository implements RestorationInference {
       return fallbackSequential(imagePaths);
     }
 
-    const unsupportedUntil = this.batchUnsupported.get(selection.endpoint.url);
-    if (unsupportedUntil !== undefined && unsupportedUntil > Date.now()) {
+    if (this.isBatchUnsupported(selection.endpoint.url)) {
       return fallbackSequential(imagePaths);
     }
 
@@ -2717,8 +3247,7 @@ export class MachineLearningRepository implements RestorationInference {
 
     if (!response.ok) {
       if (response.status === 404 || response.status === 405) {
-        if (this.batchUnsupported.size >= 256) this.batchUnsupported.clear();
-        this.batchUnsupported.set(selection.endpoint.url, Date.now() + MODEL_RUNTIME_UNAVAILABLE_TTL_MS);
+        this.markBatchUnsupported(selection.endpoint.url);
         return 'unsupported';
       }
       selection.record(usage('failure', body.length));
