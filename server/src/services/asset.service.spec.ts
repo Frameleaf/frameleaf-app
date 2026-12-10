@@ -1160,6 +1160,21 @@ describe(AssetService.name, () => {
       expect(mocks.asset.update).toHaveBeenCalledWith({ id: asset.id, isFavorite: true });
     });
 
+    it.each([
+      [false, 1],
+      [true, 0],
+    ])('starts favourite automations only for a new favourite (already %s, FL-1974)', async (isFavorite, times) => {
+      const asset = AssetFactory.create({ isFavorite });
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
+      mocks.asset.getByIds.mockResolvedValue([getForAsset(asset)]);
+      mocks.asset.getById.mockResolvedValue(getForAsset(asset));
+      mocks.asset.update.mockResolvedValue(getForAsset(asset));
+
+      await sut.update(authStub.admin, asset.id, { isFavorite: true });
+
+      expect(mocks.event.emit.mock.calls.filter(([name]) => name === 'AssetsFavorited')).toHaveLength(times);
+    });
+
     it('should queue a new thumbnail for people whose featured face became Locked (FL-53)', async () => {
       const asset = AssetFactory.create();
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
@@ -2025,6 +2040,19 @@ describe(AssetService.name, () => {
     );
     beforeEach(() => {
       mocks.asset.findLockGroupIds.mockImplementation((ids) => Promise.resolve(ids));
+    });
+    it('starts favourite automations only for photos that were not favourites yet (FL-1974)', async () => {
+      const already = getForAsset(AssetFactory.create({ ownerId: authStub.admin.user.id, isFavorite: true }));
+      const fresh = getForAsset(AssetFactory.create({ ownerId: authStub.admin.user.id, isFavorite: false }));
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([already.id, fresh.id]));
+      mocks.asset.getByIds.mockResolvedValue([already, fresh]);
+
+      await sut.updateAll(authStub.admin, { ids: [already.id, fresh.id], isFavorite: true });
+
+      expect(mocks.event.emit).toHaveBeenCalledWith('AssetsFavorited', {
+        assetIds: [fresh.id],
+        userId: authStub.admin.user.id,
+      });
     });
     it.each([AssetVisibility.Archive, AssetVisibility.Locked])(
       'admits origin edits before bulk %s writes',

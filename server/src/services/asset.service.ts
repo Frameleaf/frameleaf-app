@@ -406,6 +406,7 @@ export class AssetService extends BaseService {
       ? await this.assetRepository.findLockGroupIds([id, ...(rest.livePhotoVideoId ? [rest.livePhotoVideoId] : [])])
       : [id];
     const admitted = new Set(originIds);
+    const newlyFavorite = dto.isFavorite === true ? await this.notYetFavorite([id]) : [];
     const result = await this.partnerOriginRepository.withOriginEdit('asset', originIds, [], async () => {
       let result: Awaited<ReturnType<AssetService['updateLivePhoto']>>;
       if (rest.livePhotoVideoId !== undefined) {
@@ -494,8 +495,8 @@ export class AssetService extends BaseService {
     if (libraryScope !== undefined) await this.afterLibraryScopeChange(result.scopeIds, auth.user.id);
     await this.eventRepository.emit('AssetChanged', { assetId: id });
     // FL-1974: an automation can start when a photo is marked favourite
-    if (dto.isFavorite === true) {
-      await this.eventRepository.emit('AssetsFavorited', { assetIds: [id], userId: auth.user.id });
+    if (newlyFavorite.length > 0) {
+      await this.eventRepository.emit('AssetsFavorited', { assetIds: newlyFavorite, userId: auth.user.id });
     }
 
     // Locking needs no PIN, but a session without it can no longer read what it just locked (FL-34):
@@ -855,6 +856,7 @@ export class AssetService extends BaseService {
       await this.assertNoPrintBack(ids);
     }
 
+    const newlyFavorite = isFavorite === true ? await this.notYetFavorite(ids) : [];
     const originIds = visibility === AssetVisibility.Locked ? await this.assetRepository.findLockGroupIds(ids) : ids;
     const admitted = new Set(originIds);
     const { locationVideoIds, locked, visibilityIds, scopeIds } = await this.partnerOriginRepository.withOriginEdit(
@@ -1010,9 +1012,8 @@ export class AssetService extends BaseService {
     // place once unlocked. Upstream removed it from all albums when it moved into the Locked folder.
 
     await this.emitAssetsChanged(ids);
-    // ponytail: photos already marked favourite count again; the bulk write does not read the old mark
-    if (isFavorite === true) {
-      await this.eventRepository.emit('AssetsFavorited', { assetIds: ids, userId: auth.user.id });
+    if (newlyFavorite.length > 0) {
+      await this.eventRepository.emit('AssetsFavorited', { assetIds: newlyFavorite, userId: auth.user.id });
     }
     const sidecarFields = [
       dateTimeOriginal,
@@ -1031,6 +1032,12 @@ export class AssetService extends BaseService {
         [...ids, ...locationVideoIds].map((id) => ({ name: JobName.SidecarWrite, data: { id } })),
       );
     }
+  }
+
+  /** FL-1974: read before the write, so a photo that already was a favourite does not start an automation again. */
+  private async notYetFavorite(ids: string[]): Promise<string[]> {
+    const rows = (await this.assetRepository.getByIds(ids)) ?? [];
+    return rows.filter((asset) => !asset.isFavorite).map((asset) => asset.id);
   }
 
   private async afterLibraryScopeChange(ids: string[], ownerId: string): Promise<void> {
