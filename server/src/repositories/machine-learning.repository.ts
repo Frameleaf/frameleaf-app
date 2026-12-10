@@ -2309,6 +2309,68 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     }
   }
 
+  private raceAbort<R>(promise: Promise<R>, signal?: AbortSignal, onAbort?: () => void): Promise<R> {
+    if (!signal) return promise;
+    if (signal.aborted) {
+      void promise.catch(() => {});
+      onAbort?.();
+      return Promise.reject(abortReasonOf(signal));
+    }
+    return new Promise<R>((resolve, reject) => {
+      const handleAbort = () => {
+        void promise.catch(() => {});
+        onAbort?.();
+        reject(abortReasonOf(signal));
+      };
+      signal.addEventListener('abort', handleAbort, { once: true });
+      promise
+        .then((value) => {
+          signal.removeEventListener('abort', handleAbort);
+          resolve(value);
+        })
+        .catch((error) => {
+          signal.removeEventListener('abort', handleAbort);
+          reject(error);
+        });
+    });
+  }
+
+  private attachCoalesceItemAbortListeners(
+    items: readonly CoalesceItem<CoalesceMeta>[],
+    started: number,
+  ): { detachItem: (item: CoalesceItem<CoalesceMeta>) => void; detachAll: () => void } {
+    const cleanups = new Map<CoalesceItem<CoalesceMeta>, () => void>();
+    for (const item of items) {
+      const signal = item.request.signal;
+      if (!signal) continue;
+      if (signal.aborted) {
+        this.rejectCoalescedAbort(item, abortReasonOf(signal), started);
+        continue;
+      }
+      const onAbort = () => {
+        cleanups.delete(item);
+        this.rejectCoalescedAbort(item, abortReasonOf(signal), started);
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      cleanups.set(item, () => signal.removeEventListener('abort', onAbort));
+    }
+    return {
+      detachItem: (item) => {
+        const cleanup = cleanups.get(item);
+        if (cleanup) {
+          cleanups.delete(item);
+          cleanup();
+        }
+      },
+      detachAll: () => {
+        for (const cleanup of cleanups.values()) {
+          cleanup();
+        }
+        cleanups.clear();
+      },
+    };
+  }
+
   private async predictDirect<T>(
     selection: MlSelection,
     payload: ModelPayload,
@@ -2316,27 +2378,57 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     bound?: { binding: Record<string, unknown>; parse: (value: unknown) => T; path?: 'predict-face-bound' },
     signal?: AbortSignal,
   ): Promise<T> {
-    const formData = await this.getFormData(payload, config);
-    if (bound) {
-      formData.set('binding', JSON.stringify(bound.binding));
-      const input = formData.get('image') ?? formData.get('text');
-      const size = input instanceof Blob ? input.size : Buffer.byteLength(input ?? '');
-      if (!size || size > 16 * 1024 * 1024) throw new Error('producer_input_invalid');
-    }
-    const bytesSent = await this.measure(payload);
     const started = Date.now();
-    const usage = (outcome: MlUsage['outcome'], bytesReceived: number): MlUsage => ({
-      bytesSent,
+    const target = `${selection.kind} destination ${selection.destinationId}`;
+    let abortedDuringPrep = false;
+    let formData: FormData;
+    let bytesSent: number;
+    try {
+      formData = await this.raceAbort(this.getFormData(payload, config), signal, () => {
+        abortedDuringPrep = true;
+      });
+      if (bound) {
+        formData.set('binding', JSON.stringify(bound.binding));
+        const input = formData.get('image') ?? formData.get('text');
+        const size = input instanceof Blob ? input.size : Buffer.byteLength(input ?? '');
+        if (!size || size > 16 * 1024 * 1024) throw new Error('producer_input_invalid');
+      }
+      bytesSent = await this.raceAbort(this.measure(payload), signal, () => {
+        abortedDuringPrep = true;
+      });
+    } catch (error) {
+      if (abortedDuringPrep) {
+        this.probeCache.delete(selection.endpoint.url);
+        selection.record({
+          bytesSent: 0,
+          bytesReceived: 0,
+          durationMs: Date.now() - started,
+          outcome: 'failure',
+        });
+        throw new Error(
+          `Machine learning request '${this.redact(config)}' to ${target} failed: ${error instanceof Error ? error.message : String(error)}`,
+          { cause: error },
+        );
+      }
+      throw error;
+    }
+
+    const usage = (outcome: MlUsage['outcome'], bytesReceived: number, sent = bytesSent): MlUsage => ({
+      bytesSent: sent,
       bytesReceived,
       durationMs: Date.now() - started,
       outcome,
     });
-    const target = `${selection.kind} destination ${selection.destinationId}`;
 
+    let fetchAttempted = false;
     let response: Response;
     let body: string;
     try {
-      await this.authorize(selection.endpoint);
+      await this.raceAbort(this.authorize(selection.endpoint), signal);
+      if (signal?.aborted) {
+        throw abortReasonOf(signal);
+      }
+      fetchAttempted = true;
       ({ response, body } = await fetchJobText(
         new URL(bound?.path ?? (bound ? 'predict-bound' : 'predict'), selection.endpoint.url),
         {
@@ -2349,10 +2441,10 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         undefined,
         bound ? 4 * 1024 * 1024 : undefined,
       ));
-      await this.authorize(selection.endpoint);
+      await this.raceAbort(this.authorize(selection.endpoint), signal);
     } catch (error: Error | unknown) {
       this.probeCache.delete(selection.endpoint.url);
-      selection.record(usage('failure', 0));
+      selection.record(usage('failure', 0, fetchAttempted ? bytesSent : 0));
       const message = `Machine learning request '${this.redact(config)}' to ${target} failed: ${error instanceof Error ? error.message : String(error)}`;
       // Only a lost connection is a transport failure. An aborted job (its own deadline or cancellation),
       // an oversized or unreadable answer, or a revoked authority stays an ordinary failure.
@@ -2456,122 +2548,99 @@ export class MachineLearningRepository implements RestorationInference, OnModule
   private async executeCoalescedSameImageBatch(imagePath: string, items: CoalesceItem<CoalesceMeta>[]): Promise<void> {
     await queueExecution.exit(async () => {
       const started = Date.now();
-      const live: CoalesceItem<CoalesceMeta>[] = [];
-      for (const item of items) {
-        if (item.settled) continue;
-        if (item.aborted) {
-          this.rejectCoalescedAbort(item, abortReasonOf(item.request.signal!), started);
-          continue;
-        }
-        live.push(item);
-      }
-
-      if (live.length === 0) return;
-      if (live.length === 1) {
-        await this.executeCoalescedSingle(live[0]);
-        return;
-      }
-
-      // FL-721 (spec §8.2): decrypt a sealed image once in memory for this exact path only.
-      // Runs outside any job's ambient queueExecution so locked-key deferral is registered
-      // in each caller's own predict() catch block.
-      let fileBuffer: Buffer;
-      try {
-        fileBuffer = await readPlainFile(imagePath);
-      } catch (error) {
-        for (const item of live) {
-          if (!item.settled) item.reject(error);
-        }
-        return;
-      }
-
-      // Authorize each caller after file I/O so revocation during decryption prevents upload.
-      const authorized: CoalesceItem<CoalesceMeta>[] = [];
-      for (const item of live) {
-        if (item.settled) continue;
-        if (item.aborted) {
-          this.rejectCoalescedAbort(item, abortReasonOf(item.request.signal!), started);
-          continue;
-        }
-        try {
-          await this.authorize(item.request.meta.selection.endpoint);
-        } catch (error) {
-          this.rejectCoalescedAuthorizeFailure(item, error, 0, Date.now() - started);
-          continue;
-        }
-        if (item.settled) continue;
-        if (item.aborted) {
-          this.rejectCoalescedAbort(item, abortReasonOf(item.request.signal!), started);
-          continue;
-        }
-        authorized.push(item);
-      }
-
-      // Synchronous pass right before FormData construction excludes callers aborted while siblings awaited authorize().
-      const ready: CoalesceItem<CoalesceMeta>[] = [];
-      for (const item of authorized) {
-        if (item.settled) continue;
-        if (item.aborted) {
-          this.rejectCoalescedAbort(item, abortReasonOf(item.request.signal!), started);
-          continue;
-        }
-        ready.push(item);
-      }
-
-      if (ready.length === 0) return;
-      if (ready.length === 1) {
-        await this.executeCoalescedSingle(ready[0]);
-        return;
-      }
-
-      const bytesSent = fileBuffer.byteLength;
-      const mergedConfig: Record<string, unknown> = {};
-      for (const item of ready) {
-        mergedConfig[item.request.taskKey] = (item.request.meta.config as Record<string, unknown>)[
-          item.request.taskKey
-        ];
-      }
-      const formData = new FormData();
-      formData.append('entries', JSON.stringify(mergedConfig));
-      formData.append('image', new Blob([new Uint8Array(fileBuffer)]));
-
-      const endpoint = ready[0].request.meta.selection.endpoint;
-      const requestStarted = Date.now();
-      const { signal: batchSignal, cleanup } = createBatchAbortSignal(ready, (item, reason) => {
-        this.rejectCoalescedAbort(item, reason, requestStarted);
-      });
-      let listenersReleased = false;
-      const releaseListeners = () => {
-        if (!listenersReleased) {
-          listenersReleased = true;
-          cleanup();
-        }
-      };
-
-      const recordBatchFailure = (
-        callers: readonly CoalesceItem<CoalesceMeta>[],
-        bytesReceived: number,
-        durationMs: number,
-      ) => {
-        for (const [index, item] of callers.entries()) {
-          if (item.settled) continue;
-          item.request.meta.selection.record({
-            bytesSent: distributeBytes(bytesSent, index, callers.length),
-            bytesReceived: distributeBytes(bytesReceived, index, callers.length),
-            durationMs,
-            outcome: 'failure',
-          });
-        }
+      const { detachItem, detachAll } = this.attachCoalesceItemAbortListeners(items, started);
+      const replaySingle = (item: CoalesceItem<CoalesceMeta>) => {
+        detachItem(item);
+        return this.executeCoalescedSingle(item);
       };
 
       try {
-        if (batchSignal.aborted) {
+        const live = items.filter((item) => !item.settled);
+        if (live.length === 0) return;
+        if (live.length === 1) {
+          await replaySingle(live[0]);
           return;
         }
+
+        // FL-721 (spec §8.2): decrypt a sealed image once in memory for this exact path only.
+        // Runs outside any job's ambient queueExecution so locked-key deferral is registered
+        // in each caller's own predict() catch block.
+        let fileBuffer: Buffer;
+        try {
+          fileBuffer = await readPlainFile(imagePath);
+        } catch (error) {
+          for (const item of live) {
+            if (!item.settled) item.reject(error);
+          }
+          return;
+        }
+
+        // Authorize each caller concurrently after file I/O so revocation during decryption prevents upload
+        // and one slow authority check does not block sibling callers.
+        const authorized: CoalesceItem<CoalesceMeta>[] = [];
+        await Promise.all(
+          live.map(async (item) => {
+            if (item.settled) return;
+            try {
+              await this.authorize(item.request.meta.selection.endpoint);
+            } catch (error) {
+              if (item.settled) return;
+              this.rejectCoalescedAuthorizeFailure(item, error, 0, Date.now() - started);
+              return;
+            }
+            if (!item.settled) {
+              authorized.push(item);
+            }
+          }),
+        );
+
+        // Synchronous pass right before FormData construction excludes callers settled during authorize().
+        const ready = live.filter((item) => !item.settled && authorized.includes(item));
+        if (ready.length === 0) return;
+        if (ready.length === 1) {
+          await replaySingle(ready[0]);
+          return;
+        }
+
+        const bytesSent = fileBuffer.byteLength;
+        const mergedConfig: Record<string, unknown> = {};
+        for (const item of ready) {
+          mergedConfig[item.request.taskKey] = (item.request.meta.config as Record<string, unknown>)[
+            item.request.taskKey
+          ];
+        }
+        const formData = new FormData();
+        formData.append('entries', JSON.stringify(mergedConfig));
+        formData.append('image', new Blob([new Uint8Array(fileBuffer)]));
+
+        const endpoint = ready[0].request.meta.selection.endpoint;
+        const requestStarted = Date.now();
+        // Per-item settlement is handled by `attachCoalesceItemAbortListeners`; this controller
+        // aborts the shared fetch only if every caller in `ready` cancels.
+        const { signal: batchSignal, cleanup: cleanupFetchAbort } = createBatchAbortSignal(ready, () => {});
+
+        const recordBatchFailure = (
+          callers: readonly CoalesceItem<CoalesceMeta>[],
+          bytesReceived: number,
+          durationMs: number,
+        ) => {
+          for (const [index, item] of callers.entries()) {
+            if (item.settled) continue;
+            item.request.meta.selection.record({
+              bytesSent: distributeBytes(bytesSent, index, callers.length),
+              bytesReceived: distributeBytes(bytesReceived, index, callers.length),
+              durationMs,
+              outcome: 'failure',
+            });
+          }
+        };
 
         let response: Response;
         let body: string;
         try {
+          if (batchSignal.aborted) {
+            return;
+          }
           ({ response, body } = await fetchJobText(new URL('predict', endpoint.url), {
             method: 'POST',
             headers: this.authHeaders(endpoint),
@@ -2580,12 +2649,12 @@ export class MachineLearningRepository implements RestorationInference, OnModule
             signal: batchSignal,
           }));
         } catch (error) {
-          releaseListeners();
           const remaining = ready.filter((item) => !item.settled);
           if (remaining.length === 0) return;
           this.probeCache.delete(endpoint.url);
           const durationMs = Date.now() - requestStarted;
           for (const [index, item] of remaining.entries()) {
+            if (item.settled) continue;
             const { selection, config } = item.request.meta;
             selection.record({
               bytesSent: distributeBytes(bytesSent, index, remaining.length),
@@ -2602,6 +2671,8 @@ export class MachineLearningRepository implements RestorationInference, OnModule
             );
           }
           return;
+        } finally {
+          cleanupFetchAbort();
         }
 
         const remaining = ready.filter((item) => !item.settled);
@@ -2610,35 +2681,34 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         if (!response.ok) {
           const durationMs = Date.now() - requestStarted;
           if (response.status === 503 && readDetail(body) === 'ml_worker_busy') {
-            for (const [index, item] of remaining.entries()) {
-              if (item.settled) continue;
-              const { selection } = item.request.meta;
-              const shareSent = distributeBytes(bytesSent, index, remaining.length);
-              try {
-                await this.authorize(selection.endpoint);
-              } catch (error) {
-                if (item.settled) continue;
-                this.rejectCoalescedAuthorizeFailure(item, error, shareSent, durationMs);
-                continue;
-              }
-              if (item.settled) continue;
-              selection.record({
-                bytesSent: shareSent,
-                bytesReceived: distributeBytes(body.length, index, remaining.length),
-                durationMs,
-                outcome: 'failure',
-              });
-              item.reject(new MlWorkerBusyError());
-            }
+            await Promise.all(
+              remaining.map(async (item, index) => {
+                if (item.settled) return;
+                const { selection } = item.request.meta;
+                const shareSent = distributeBytes(bytesSent, index, remaining.length);
+                try {
+                  await this.authorize(selection.endpoint);
+                } catch (error) {
+                  if (item.settled) return;
+                  this.rejectCoalescedAuthorizeFailure(item, error, shareSent, durationMs);
+                  return;
+                }
+                if (item.settled) return;
+                selection.record({
+                  bytesSent: shareSent,
+                  bytesReceived: distributeBytes(body.length, index, remaining.length),
+                  durationMs,
+                  outcome: 'failure',
+                });
+                item.reject(new MlWorkerBusyError());
+              }),
+            );
             return;
           }
 
           // Record the failed merged attempt before replaying each caller individually.
           recordBatchFailure(remaining, body.length, durationMs);
-          releaseListeners();
-          await Promise.allSettled(
-            remaining.filter((item) => !item.settled).map((item) => this.executeCoalescedSingle(item)),
-          );
+          await Promise.allSettled(remaining.filter((item) => !item.settled).map((item) => replaySingle(item)));
           return;
         }
 
@@ -2651,68 +2721,52 @@ export class MachineLearningRepository implements RestorationInference, OnModule
           parsed = raw as Record<string, unknown>;
         } catch {
           recordBatchFailure(remaining, body.length, Date.now() - requestStarted);
-          releaseListeners();
-          await Promise.allSettled(
-            remaining.filter((item) => !item.settled).map((item) => this.executeCoalescedSingle(item)),
-          );
+          await Promise.allSettled(remaining.filter((item) => !item.settled).map((item) => replaySingle(item)));
           return;
         }
 
-        const present: CoalesceItem<CoalesceMeta>[] = [];
-        const missing: CoalesceItem<CoalesceMeta>[] = [];
-        for (const item of remaining) {
-          if (item.settled) continue;
-          const taskKey = item.request.taskKey;
-          if (!Object.hasOwn(parsed, taskKey) || parsed[taskKey] === undefined) {
-            missing.push(item);
-          } else {
-            present.push(item);
-          }
-        }
-
+        // Allocate the merged attempt across every submitted caller: present tasks resolve after
+        // per-caller reauthorization, while missing tasks record their failed merged share and replay.
         const durationMs = Date.now() - requestStarted;
-        if (present.length === 0) {
-          recordBatchFailure(missing, body.length, durationMs);
-          releaseListeners();
-          await Promise.allSettled(
-            missing.filter((item) => !item.settled).map((item) => this.executeCoalescedSingle(item)),
-          );
-          return;
-        }
-
-        for (const [index, item] of present.entries()) {
-          if (item.settled) continue;
-          const taskKey = item.request.taskKey;
-          const { selection } = item.request.meta;
-          const shareSent = distributeBytes(bytesSent, index, present.length);
-          try {
-            await this.authorize(selection.endpoint);
-          } catch (error) {
-            if (item.settled) continue;
-            this.rejectCoalescedAuthorizeFailure(item, error, shareSent, durationMs);
-            continue;
-          }
-          if (item.settled) continue;
-          const slice: Record<string, unknown> = { [taskKey]: parsed[taskKey] };
-          if ('imageWidth' in parsed) slice.imageWidth = parsed.imageWidth;
-          if ('imageHeight' in parsed) slice.imageHeight = parsed.imageHeight;
-          selection.record({
-            bytesSent: shareSent,
-            bytesReceived: distributeBytes(body.length, index, present.length),
-            durationMs,
-            outcome: 'success',
-          });
-          item.resolve(slice);
-        }
-
-        if (missing.length > 0) {
-          releaseListeners();
-          await Promise.allSettled(
-            missing.filter((item) => !item.settled).map((item) => this.executeCoalescedSingle(item)),
-          );
-        }
+        await Promise.allSettled(
+          remaining.map(async (item, index) => {
+            if (item.settled) return;
+            const taskKey = item.request.taskKey;
+            const { selection } = item.request.meta;
+            const shareSent = distributeBytes(bytesSent, index, remaining.length);
+            const shareReceived = distributeBytes(body.length, index, remaining.length);
+            if (!Object.hasOwn(parsed, taskKey) || parsed[taskKey] === undefined) {
+              selection.record({
+                bytesSent: shareSent,
+                bytesReceived: shareReceived,
+                durationMs,
+                outcome: 'failure',
+              });
+              await replaySingle(item);
+              return;
+            }
+            try {
+              await this.authorize(selection.endpoint);
+            } catch (error) {
+              if (item.settled) return;
+              this.rejectCoalescedAuthorizeFailure(item, error, shareSent, durationMs);
+              return;
+            }
+            if (item.settled) return;
+            const slice: Record<string, unknown> = { [taskKey]: parsed[taskKey] };
+            if ('imageWidth' in parsed) slice.imageWidth = parsed.imageWidth;
+            if ('imageHeight' in parsed) slice.imageHeight = parsed.imageHeight;
+            selection.record({
+              bytesSent: shareSent,
+              bytesReceived: shareReceived,
+              durationMs,
+              outcome: 'success',
+            });
+            item.resolve(slice);
+          }),
+        );
       } finally {
-        releaseListeners();
+        detachAll();
       }
     });
   }
@@ -2720,131 +2774,101 @@ export class MachineLearningRepository implements RestorationInference, OnModule
   private async executeCoalescedClipBatch(modelName: string, items: CoalesceItem<CoalesceMeta>[]): Promise<void> {
     await queueExecution.exit(async () => {
       const started = Date.now();
-      const live: CoalesceItem<CoalesceMeta>[] = [];
-      for (const item of items) {
-        if (item.settled) continue;
-        if (item.aborted) {
-          this.rejectCoalescedAbort(item, abortReasonOf(item.request.signal!), started);
-          continue;
-        }
-        live.push(item);
-      }
-
-      if (live.length === 0) return;
-      if (live.length === 1) {
-        await this.executeCoalescedSingle(live[0]);
-        return;
-      }
-
-      const endpoint = live[0].request.meta.selection.endpoint;
-      if (this.isBatchUnsupported(endpoint.url)) {
-        await Promise.allSettled(live.map((item) => this.executeCoalescedSingle(item)));
-        return;
-      }
-
-      // Read each image independently outside any job's ambient queueExecution so one missing
-      // or locked file never fails or defers healthy siblings.
-      const readable: Array<{ item: CoalesceItem<CoalesceMeta>; buffer: Buffer }> = [];
-      for (const item of live) {
-        if (item.settled) continue;
-        if (item.aborted) {
-          this.rejectCoalescedAbort(item, abortReasonOf(item.request.signal!), started);
-          continue;
-        }
-        try {
-          // FL-721 (spec §8.2): a sealed image is decrypted in memory
-          const buffer = await readPlainFile(item.request.imagePath);
-          readable.push({ item, buffer });
-        } catch (error) {
-          item.reject(error);
-        }
-      }
-
-      // Authorize each caller after file I/O so revocation during file reads prevents upload.
-      const authorized: Array<{ item: CoalesceItem<CoalesceMeta>; buffer: Buffer }> = [];
-      for (const entry of readable) {
-        const { item } = entry;
-        if (item.settled) continue;
-        if (item.aborted) {
-          this.rejectCoalescedAbort(item, abortReasonOf(item.request.signal!), started);
-          continue;
-        }
-        try {
-          await this.authorize(item.request.meta.selection.endpoint);
-        } catch (error) {
-          this.rejectCoalescedAuthorizeFailure(item, error, 0, Date.now() - started);
-          continue;
-        }
-        if (item.settled) continue;
-        if (item.aborted) {
-          this.rejectCoalescedAbort(item, abortReasonOf(item.request.signal!), started);
-          continue;
-        }
-        authorized.push(entry);
-      }
-
-      // Synchronous pass right before FormData construction excludes callers aborted during file I/O or authorize().
-      const ready: Array<{ item: CoalesceItem<CoalesceMeta>; buffer: Buffer }> = [];
-      for (const entry of authorized) {
-        const { item } = entry;
-        if (item.settled) continue;
-        if (item.aborted) {
-          this.rejectCoalescedAbort(item, abortReasonOf(item.request.signal!), started);
-          continue;
-        }
-        ready.push(entry);
-      }
-
-      if (ready.length === 0) return;
-      if (ready.length === 1) {
-        await this.executeCoalescedSingle(ready[0].item);
-        return;
-      }
-
-      const batchConfig: ClipVisualRequest = { [ModelTask.SEARCH]: { [ModelType.VISUAL]: { modelName } } };
-      const formData = new FormData();
-      formData.append('entries', JSON.stringify(batchConfig));
-      for (const [index, { buffer }] of ready.entries()) {
-        formData.append('images', new Blob([new Uint8Array(buffer)]), `frame-${index}.jpg`);
-      }
-
-      const readyItems = ready.map((entry) => entry.item);
-      const requestStarted = Date.now();
-      const { signal: batchSignal, cleanup } = createBatchAbortSignal(readyItems, (item, reason) => {
-        this.rejectCoalescedAbort(item, reason, requestStarted);
-      });
-      let listenersReleased = false;
-      const releaseListeners = () => {
-        if (!listenersReleased) {
-          listenersReleased = true;
-          cleanup();
-        }
-      };
-
-      const recordBatchFailure = (
-        callers: ReadonlyArray<{ item: CoalesceItem<CoalesceMeta>; buffer: Buffer }>,
-        bytesReceived: number,
-        durationMs: number,
-      ) => {
-        for (const [index, { item, buffer }] of callers.entries()) {
-          if (item.settled) continue;
-          item.request.meta.selection.record({
-            bytesSent: buffer.byteLength,
-            bytesReceived: distributeBytes(bytesReceived, index, callers.length),
-            durationMs,
-            outcome: 'failure',
-          });
-        }
+      const { detachItem, detachAll } = this.attachCoalesceItemAbortListeners(items, started);
+      const replaySingle = (item: CoalesceItem<CoalesceMeta>) => {
+        detachItem(item);
+        return this.executeCoalescedSingle(item);
       };
 
       try {
-        if (batchSignal.aborted) {
+        const live = items.filter((item) => !item.settled);
+        if (live.length === 0) return;
+        if (live.length === 1) {
+          await replaySingle(live[0]);
           return;
         }
+
+        const endpoint = live[0].request.meta.selection.endpoint;
+        if (this.isBatchUnsupported(endpoint.url)) {
+          await Promise.allSettled(live.map((item) => replaySingle(item)));
+          return;
+        }
+
+        // Read each image independently outside any job's ambient queueExecution so one missing
+        // or locked file never fails or defers healthy siblings.
+        const readable: Array<{ item: CoalesceItem<CoalesceMeta>; buffer: Buffer }> = [];
+        for (const item of live) {
+          if (item.settled) continue;
+          try {
+            // FL-721 (spec §8.2): a sealed image is decrypted in memory
+            const buffer = await readPlainFile(item.request.imagePath);
+            if (!item.settled) {
+              readable.push({ item, buffer });
+            }
+          } catch (error) {
+            if (!item.settled) item.reject(error);
+          }
+        }
+
+        // Authorize each caller concurrently after file I/O so revocation during reads prevents upload.
+        const authorizedSet = new Set<CoalesceItem<CoalesceMeta>>();
+        await Promise.all(
+          readable.map(async ({ item }) => {
+            if (item.settled) return;
+            try {
+              await this.authorize(item.request.meta.selection.endpoint);
+            } catch (error) {
+              if (item.settled) return;
+              this.rejectCoalescedAuthorizeFailure(item, error, 0, Date.now() - started);
+              return;
+            }
+            if (!item.settled) {
+              authorizedSet.add(item);
+            }
+          }),
+        );
+
+        // Synchronous pass right before FormData construction excludes callers canceled during file I/O or authorize().
+        const ready = readable.filter(({ item }) => !item.settled && authorizedSet.has(item));
+        if (ready.length === 0) return;
+        if (ready.length === 1) {
+          await replaySingle(ready[0].item);
+          return;
+        }
+
+        const batchConfig: ClipVisualRequest = { [ModelTask.SEARCH]: { [ModelType.VISUAL]: { modelName } } };
+        const formData = new FormData();
+        formData.append('entries', JSON.stringify(batchConfig));
+        for (const [index, { buffer }] of ready.entries()) {
+          formData.append('images', new Blob([new Uint8Array(buffer)]), `frame-${index}.jpg`);
+        }
+
+        const readyItems = ready.map((entry) => entry.item);
+        const requestStarted = Date.now();
+        const { signal: batchSignal, cleanup: cleanupFetchAbort } = createBatchAbortSignal(readyItems, () => {});
+
+        const recordBatchFailure = (
+          callers: ReadonlyArray<{ item: CoalesceItem<CoalesceMeta>; buffer: Buffer }>,
+          bytesReceived: number,
+          durationMs: number,
+        ) => {
+          for (const [index, { item, buffer }] of callers.entries()) {
+            if (item.settled) continue;
+            item.request.meta.selection.record({
+              bytesSent: buffer.byteLength,
+              bytesReceived: distributeBytes(bytesReceived, index, callers.length),
+              durationMs,
+              outcome: 'failure',
+            });
+          }
+        };
 
         let response: Response;
         let body: string;
         try {
+          if (batchSignal.aborted) {
+            return;
+          }
           ({ response, body } = await fetchJobText(new URL('predict-batch', endpoint.url), {
             method: 'POST',
             headers: this.authHeaders(endpoint),
@@ -2853,12 +2877,12 @@ export class MachineLearningRepository implements RestorationInference, OnModule
             signal: batchSignal,
           }));
         } catch (error) {
-          releaseListeners();
           const remaining = ready.filter(({ item }) => !item.settled);
           if (remaining.length === 0) return;
           this.probeCache.delete(endpoint.url);
           const durationMs = Date.now() - requestStarted;
           for (const { item, buffer } of remaining) {
+            if (item.settled) continue;
             const { selection, config } = item.request.meta;
             selection.record({
               bytesSent: buffer.byteLength,
@@ -2875,6 +2899,8 @@ export class MachineLearningRepository implements RestorationInference, OnModule
             );
           }
           return;
+        } finally {
+          cleanupFetchAbort();
         }
 
         const remaining = ready.filter(({ item }) => !item.settled);
@@ -2883,25 +2909,27 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         if (!response.ok) {
           const durationMs = Date.now() - requestStarted;
           if (response.status === 503 && readDetail(body) === 'ml_worker_busy') {
-            for (const [index, { item, buffer }] of remaining.entries()) {
-              if (item.settled) continue;
-              const { selection } = item.request.meta;
-              try {
-                await this.authorize(selection.endpoint);
-              } catch (error) {
-                if (item.settled) continue;
-                this.rejectCoalescedAuthorizeFailure(item, error, buffer.byteLength, durationMs);
-                continue;
-              }
-              if (item.settled) continue;
-              selection.record({
-                bytesSent: buffer.byteLength,
-                bytesReceived: distributeBytes(body.length, index, remaining.length),
-                durationMs,
-                outcome: 'failure',
-              });
-              item.reject(new MlWorkerBusyError());
-            }
+            await Promise.all(
+              remaining.map(async ({ item, buffer }, index) => {
+                if (item.settled) return;
+                const { selection } = item.request.meta;
+                try {
+                  await this.authorize(selection.endpoint);
+                } catch (error) {
+                  if (item.settled) return;
+                  this.rejectCoalescedAuthorizeFailure(item, error, buffer.byteLength, durationMs);
+                  return;
+                }
+                if (item.settled) return;
+                selection.record({
+                  bytesSent: buffer.byteLength,
+                  bytesReceived: distributeBytes(body.length, index, remaining.length),
+                  durationMs,
+                  outcome: 'failure',
+                });
+                item.reject(new MlWorkerBusyError());
+              }),
+            );
             return;
           }
 
@@ -2910,10 +2938,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
           }
           // Record the failed batch attempt before isolating per-image failures via /predict.
           recordBatchFailure(remaining, body.length, durationMs);
-          releaseListeners();
-          await Promise.allSettled(
-            remaining.filter(({ item }) => !item.settled).map(({ item }) => this.executeCoalescedSingle(item)),
-          );
+          await Promise.allSettled(remaining.filter(({ item }) => !item.settled).map(({ item }) => replaySingle(item)));
           return;
         }
 
@@ -2925,35 +2950,34 @@ export class MachineLearningRepository implements RestorationInference, OnModule
           }
         } catch {
           recordBatchFailure(remaining, body.length, Date.now() - requestStarted);
-          releaseListeners();
-          await Promise.allSettled(
-            remaining.filter(({ item }) => !item.settled).map(({ item }) => this.executeCoalescedSingle(item)),
-          );
+          await Promise.allSettled(remaining.filter(({ item }) => !item.settled).map(({ item }) => replaySingle(item)));
           return;
         }
 
         const durationMs = Date.now() - requestStarted;
-        for (const [index, { item, buffer }] of ready.entries()) {
-          if (item.settled) continue;
-          const { selection } = item.request.meta;
-          try {
-            await this.authorize(selection.endpoint);
-          } catch (error) {
-            if (item.settled) continue;
-            this.rejectCoalescedAuthorizeFailure(item, error, buffer.byteLength, durationMs);
-            continue;
-          }
-          if (item.settled) continue;
-          selection.record({
-            bytesSent: buffer.byteLength,
-            bytesReceived: distributeBytes(body.length, index, ready.length),
-            durationMs,
-            outcome: 'success',
-          });
-          item.resolve(parsed.results[index]);
-        }
+        await Promise.all(
+          ready.map(async ({ item, buffer }, index) => {
+            if (item.settled) return;
+            const { selection } = item.request.meta;
+            try {
+              await this.authorize(selection.endpoint);
+            } catch (error) {
+              if (item.settled) return;
+              this.rejectCoalescedAuthorizeFailure(item, error, buffer.byteLength, durationMs);
+              return;
+            }
+            if (item.settled) return;
+            selection.record({
+              bytesSent: buffer.byteLength,
+              bytesReceived: distributeBytes(body.length, index, ready.length),
+              durationMs,
+              outcome: 'success',
+            });
+            item.resolve(parsed.results[index]);
+          }),
+        );
       } finally {
-        releaseListeners();
+        detachAll();
       }
     });
   }

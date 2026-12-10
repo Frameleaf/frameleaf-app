@@ -221,7 +221,7 @@ export class AlbumService extends BaseService {
     return { metadata, pending: new Set(albumIds.filter((id) => !stored.has(id))) };
   }
 
-  private touchSummaryRefreshViewer(viewerKey: string, now: number): Map<string, number> {
+  private touchSummaryRefreshViewer(viewerKey: string): Map<string, number> {
     let refreshedByAlbum = summaryRefreshAt.get(viewerKey);
     if (!refreshedByAlbum) {
       if (summaryRefreshAt.size >= SUMMARY_REFRESH_MAX_ENTRIES) {
@@ -235,19 +235,23 @@ export class AlbumService extends BaseService {
       summaryRefreshAt.delete(viewerKey);
     }
     summaryRefreshAt.set(viewerKey, refreshedByAlbum);
-    if (refreshedByAlbum.size > SUMMARY_REFRESH_MAX_ALBUMS_PER_VIEWER) {
-      for (const [id, checkedAt] of refreshedByAlbum) {
-        if (now - checkedAt >= SUMMARY_REFRESH_INTERVAL_MS) {
-          refreshedByAlbum.delete(id);
-        }
-      }
-      while (refreshedByAlbum.size > SUMMARY_REFRESH_MAX_ALBUMS_PER_VIEWER) {
-        const oldestAlbum = refreshedByAlbum.keys().next().value;
-        if (oldestAlbum === undefined) break;
-        refreshedByAlbum.delete(oldestAlbum);
+    return refreshedByAlbum;
+  }
+
+  private pruneSummaryRefreshViewer(refreshedByAlbum: Map<string, number>, now: number): void {
+    if (refreshedByAlbum.size <= SUMMARY_REFRESH_MAX_ALBUMS_PER_VIEWER) {
+      return;
+    }
+    for (const [id, checkedAt] of refreshedByAlbum) {
+      if (now - checkedAt >= SUMMARY_REFRESH_INTERVAL_MS) {
+        refreshedByAlbum.delete(id);
       }
     }
-    return refreshedByAlbum;
+    while (refreshedByAlbum.size > SUMMARY_REFRESH_MAX_ALBUMS_PER_VIEWER) {
+      const oldestAlbum = refreshedByAlbum.keys().next().value;
+      if (oldestAlbum === undefined) break;
+      refreshedByAlbum.delete(oldestAlbum);
+    }
   }
 
   /**
@@ -289,11 +293,12 @@ export class AlbumService extends BaseService {
       return;
     }
 
-    const viewerMap = this.touchSummaryRefreshViewer(viewerKey, now);
+    const viewerMap = this.touchSummaryRefreshViewer(viewerKey);
     for (const id of idsToCheck) {
       viewerMap.delete(id);
       viewerMap.set(id, now);
     }
+    this.pruneSummaryRefreshViewer(viewerMap, now);
 
     const run: SummaryRefreshRun = {
       inFlightIds: new Set(idsToCheck),
@@ -334,7 +339,7 @@ export class AlbumService extends BaseService {
             break;
           }
           currentNow = Date.now();
-          const map = this.touchSummaryRefreshViewer(viewerKey, currentNow);
+          const map = this.touchSummaryRefreshViewer(viewerKey);
           const nextIds: string[] = [];
           const nextStored = new Map<string, AlbumSummary>();
           for (const [id, row] of run.queued) {
@@ -348,6 +353,7 @@ export class AlbumService extends BaseService {
             map.set(id, currentNow);
             nextIds.push(id);
           }
+          this.pruneSummaryRefreshViewer(map, currentNow);
           run.queued.clear();
           run.inFlightIds = new Set(nextIds);
           currentIds = nextIds;

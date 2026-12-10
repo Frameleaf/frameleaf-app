@@ -306,18 +306,23 @@ export class MlRequestCoalescer<TMeta> {
 
   private partitionByImageLayers(entries: readonly PendingEntry<TMeta>[]): Map<string, PendingEntry<TMeta>[][]> {
     const byImage = new Map<string, PendingEntry<TMeta>[][]>();
+    const countsByImage = new Map<string, Map<string, number>>();
     for (const entry of entries) {
       let layers = byImage.get(entry.request.imagePath);
-      if (!layers) {
+      let taskCounts = countsByImage.get(entry.request.imagePath);
+      if (!layers || !taskCounts) {
         layers = [];
+        taskCounts = new Map();
         byImage.set(entry.request.imagePath, layers);
+        countsByImage.set(entry.request.imagePath, taskCounts);
       }
-      let target = layers.find((layer) => layer.every((item) => item.request.taskKey !== entry.request.taskKey));
-      if (!target) {
-        target = [];
-        layers.push(target);
+      const layerIndex = taskCounts.get(entry.request.taskKey) ?? 0;
+      taskCounts.set(entry.request.taskKey, layerIndex + 1);
+      if (layerIndex === layers.length) {
+        layers.push([entry]);
+      } else {
+        layers[layerIndex].push(entry);
       }
-      target.push(entry);
     }
     return byImage;
   }

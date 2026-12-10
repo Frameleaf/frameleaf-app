@@ -1864,15 +1864,23 @@ describe(MachineLearningRepository.name, () => {
       });
       vi.stubGlobal('fetch', fetch);
 
+      const clipRecord = vi.fn();
+      const ocrRecord = vi.fn();
       const [clip, ocr] = await Promise.all([
-        sut.encodeImage(selection(MlDestinationKind.Local, localUrl), imagePath, clipConfig),
-        sut.ocr(selection(MlDestinationKind.Local, localUrl), imagePath, ocrConfig),
+        sut.encodeImage(selection(MlDestinationKind.Local, localUrl, clipRecord), imagePath, clipConfig),
+        sut.ocr(selection(MlDestinationKind.Local, localUrl, ocrRecord), imagePath, ocrConfig),
       ]);
 
       expect(clip).toBe('[0.9]');
       expect(ocr.text).toEqual(['RETRY']);
       // 1 merged + 1 solo fallback for OCR only (clip was NOT re-sent).
       expect(fetch).toHaveBeenCalledTimes(2);
+      expect(clipRecord).toHaveBeenCalledTimes(1);
+      expect(clipRecord).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success' }));
+      // OCR records its failed merged attempt share before succeeding on individual replay.
+      expect(ocrRecord).toHaveBeenCalledTimes(2);
+      expect(ocrRecord).toHaveBeenNthCalledWith(1, expect.objectContaining({ outcome: 'failure' }));
+      expect(ocrRecord).toHaveBeenNthCalledWith(2, expect.objectContaining({ outcome: 'success' }));
     });
 
     it('never coalesces duplicate top-level task keys on the same photo or different auth tokens', async () => {
@@ -2225,11 +2233,12 @@ describe(MachineLearningRepository.name, () => {
         expect(settled.every((item) => item.status === 'rejected')).toBe(true);
         expect(fetch).not.toHaveBeenCalled();
 
-        // Singleton fallback also rechecks authority right before upload.
+        // Singleton fallback also rechecks authority right before upload and records 0 bytesSent.
         revoked = false;
         let authCalls = 0;
+        const recordD = vi.fn();
         const selC = selection(MlDestinationKind.Local, localUrl);
-        const selD = selection(MlDestinationKind.Local, localUrl);
+        const selD = selection(MlDestinationKind.Local, localUrl, recordD);
         selC.endpoint.assertAuthority = () => Promise.reject(new Error('revoked-c'));
         selD.endpoint.assertAuthority = () => {
           authCalls++;
@@ -2242,6 +2251,7 @@ describe(MachineLearningRepository.name, () => {
           sut.encodeImage(selD, extraImagePaths[1], clipConfig),
         ]);
         expect(fallbackSettled.every((item) => item.status === 'rejected')).toBe(true);
+        expect(recordD).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'failure', bytesSent: 0 }));
         expect(fetch).not.toHaveBeenCalled();
       } finally {
         readSpy.mockRestore();
@@ -2259,16 +2269,16 @@ describe(MachineLearningRepository.name, () => {
       );
       vi.stubGlobal('fetch', fetch);
 
-      const authGate = Promise.withResolvers<void>();
-      let authCallsA = 0;
+      const authGateB = Promise.withResolvers<void>();
+      let authCallsB = 0;
       const recordA = vi.fn();
       const recordB = vi.fn();
       const selA = selection(MlDestinationKind.Local, localUrl, recordA);
       const selB = selection(MlDestinationKind.Local, localUrl, recordB);
-      selA.endpoint.assertAuthority = async () => {
-        authCallsA++;
-        if (authCallsA === 2) {
-          await authGate.promise;
+      selB.endpoint.assertAuthority = async () => {
+        authCallsB++;
+        if (authCallsB === 2) {
+          await authGateB.promise;
         }
       };
 
@@ -2280,9 +2290,9 @@ describe(MachineLearningRepository.name, () => {
         queueExecution.run(ctxB, () => sut.encodeImage(selB, extraImagePaths[1], clipConfig)),
       ]);
 
-      await vi.waitFor(() => expect(authCallsA).toBe(2));
+      await vi.waitFor(() => expect(authCallsB).toBe(2));
       abortB.abort(new Error('canceled-during-post-auth'));
-      authGate.resolve();
+      authGateB.resolve();
 
       const [resA, resB] = await pending;
       expect(resA).toEqual({ status: 'fulfilled', value: '[a]' });
@@ -2292,7 +2302,43 @@ describe(MachineLearningRepository.name, () => {
       expect(recordB).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'failure' }));
     });
 
-    it('checks caller authority before reporting 503 ml_worker_busy on coalesced batches', async () => {
+    it('settles a canceled CLIP caller immediately while a sibling file read is still pending', async () => {
+      const fetch = vi
+        .fn()
+        .mockResolvedValue(jsonResponse({ [ModelTask.SEARCH]: '[a]', imageWidth: 10, imageHeight: 10 }));
+      vi.stubGlobal('fetch', fetch);
+
+      const slowReadGate = Promise.withResolvers<void>();
+      const originalReadPlainFile = lockedRead.readPlainFile;
+      const readSpy = vi.spyOn(lockedRead, 'readPlainFile').mockImplementation(async (path) => {
+        if (path === extraImagePaths[0]) {
+          await slowReadGate.promise;
+        }
+        return originalReadPlainFile(path);
+      });
+      try {
+        const abortB = new AbortController();
+        const ctxB = { claim: { data: {}, safeToRetry: true }, signal: abortB.signal } as QueueExecution;
+
+        const promiseA = sut.encodeImage(selection(MlDestinationKind.Local, localUrl), extraImagePaths[0], clipConfig);
+        const promiseB = queueExecution.run(ctxB, () =>
+          sut.encodeImage(selection(MlDestinationKind.Local, localUrl), extraImagePaths[1], clipConfig),
+        );
+
+        await vi.waitFor(() => expect(readSpy).toHaveBeenCalledWith(extraImagePaths[0]));
+        abortB.abort(new Error('canceled-during-sibling-read'));
+        // B must settle immediately without waiting for A's slow file read.
+        await expect(promiseB).rejects.toThrow('canceled-during-sibling-read');
+
+        slowReadGate.resolve();
+        await expect(promiseA).resolves.toBe('[a]');
+      } finally {
+        slowReadGate.resolve();
+        readSpy.mockRestore();
+      }
+    });
+
+    it('checks caller authority concurrently before reporting 503 ml_worker_busy on coalesced batches', async () => {
       let revokedB = false;
       const fetch = vi.fn().mockImplementation(() => {
         revokedB = true;
@@ -2300,25 +2346,36 @@ describe(MachineLearningRepository.name, () => {
       });
       vi.stubGlobal('fetch', fetch);
 
+      const slowAuthA = Promise.withResolvers<void>();
+      let authCallsA = 0;
       const ctxA = { claim: { data: {}, safeToRetry: true }, signal: new AbortController().signal } as QueueExecution;
       const ctxB = { claim: { data: {}, safeToRetry: true }, signal: new AbortController().signal } as QueueExecution;
+      const ctxC = { claim: { data: {}, safeToRetry: true }, signal: new AbortController().signal } as QueueExecution;
       const selA = selection(MlDestinationKind.Local, localUrl);
       const selB = selection(MlDestinationKind.Local, localUrl);
+      const selC = selection(MlDestinationKind.Local, localUrl);
+      selA.endpoint.assertAuthority = async () => {
+        authCallsA++;
+        if (authCallsA === 2) {
+          await slowAuthA.promise;
+        }
+      };
       selB.endpoint.assertAuthority = () =>
         revokedB ? Promise.reject(new Error('authority-revoked-before-busy')) : Promise.resolve();
 
-      const [resA, resB] = await Promise.allSettled([
-        queueExecution.run(ctxA, () => sut.encodeImage(selA, extraImagePaths[0], clipConfig)),
-        queueExecution.run(ctxB, () => sut.encodeImage(selB, extraImagePaths[1], clipConfig)),
-      ]);
+      const promiseA = queueExecution.run(ctxA, () => sut.encodeImage(selA, extraImagePaths[0], clipConfig));
+      const promiseB = queueExecution.run(ctxB, () => sut.encodeImage(selB, extraImagePaths[1], clipConfig));
+      const promiseC = queueExecution.run(ctxC, () => sut.encodeImage(selC, extraImagePaths[2], clipConfig));
 
-      expect(resA.status).toBe('rejected');
-      expect(resB.status).toBe('rejected');
-      expect((resB as PromiseRejectedResult).reason).toMatchObject({
-        message: expect.stringContaining('authority-revoked-before-busy'),
-      });
-      expect(ctxA.dependencyReason).toBe('destination-capacity');
+      // B (revoked) and C (busy) must settle immediately without waiting for A's pending authority check.
+      await expect(promiseB).rejects.toThrow('authority-revoked-before-busy');
+      await expect(promiseC).rejects.toThrow();
       expect(ctxB.dependencyReason).toBeUndefined();
+      expect(ctxC.dependencyReason).toBe('destination-capacity');
+
+      slowAuthA.resolve();
+      await expect(promiseA).rejects.toThrow();
+      expect(ctxA.dependencyReason).toBe('destination-capacity');
       expect(fetch).toHaveBeenCalledTimes(1);
     });
 
