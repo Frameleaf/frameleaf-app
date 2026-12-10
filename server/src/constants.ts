@@ -285,6 +285,7 @@ export const endpointTags: Record<ApiTag, string> = {
   [ApiTag.Bookmarks]: 'Saved web references organized using existing albums and tags.',
   [ApiTag.Feed]:
     'The family feed: new items, comments, likes and emoji reactions from the people you share with, and reactions to items.',
+  [ApiTag.Frames]: 'Photo frames: the curated feed of photos a frame shows.',
   [ApiTag.Activities]: 'An activity is a like or a comment made by a user on an asset or album.',
   [ApiTag.Albums]: 'An album is a collection of assets that can be shared with other users or via shared links.',
   [ApiTag.AlbumSources]:

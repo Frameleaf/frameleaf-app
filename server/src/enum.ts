@@ -3495,6 +3495,7 @@ export enum ApiTag {
   Capture = 'Capture',
   Bookmarks = 'Bookmarks',
   Feed = 'Feed',
+  Frames = 'Frames',
   Activities = 'Activities',
   Albums = 'Albums',
   AlbumSources = 'Album sources',

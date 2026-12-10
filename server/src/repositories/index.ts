@@ -65,6 +65,7 @@ import { EagleLibraryRepository } from 'src/repositories/eagle-library.repositor
 import { EmailRepository } from 'src/repositories/email.repository.js';
 import { EventRepository } from 'src/repositories/event.repository.js';
 import { FeedRepository } from 'src/repositories/feed.repository.js';
+import { FrameRepository } from 'src/repositories/frame.repository.js';
 import { FoundFileRepository } from 'src/repositories/found-file.repository.js';
 import { FrameleafAccountRepository } from 'src/repositories/frameleaf-account.repository.js';
 import { FrameleafCloudBackupRepository } from 'src/repositories/frameleaf-cloud-backup.repository.js';
@@ -210,6 +211,7 @@ export const repositories = [
   LegacyContactRepository,
   BookmarkRepository,
   FeedRepository,
+  FrameRepository,
   DevelopBatchRepository,
   DevelopStyleRepository,
   DesktopClipIndexRepository,
