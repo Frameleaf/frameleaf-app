@@ -73,6 +73,17 @@ export const equivalentDesktopModelKeys = (modelKey: string): readonly string[] 
             .filter((key) => signature(catalogue, key) === own),
         ]),
       ];
+  } else if (inCatalogue && modelKey.startsWith('description:')) {
+    const own = signature(catalogue, modelKey);
+    if (own)
+      keys = [
+        ...new Set([
+          modelKey,
+          ...catalogue.profiles
+            .filter((item) => item.workload === 'description' && signature(catalogue, item.modelKey) === own)
+            .map((item) => item.modelKey),
+        ]),
+      ];
   }
   const frozen = Object.freeze(keys);
   if (inCatalogue) equivalents.set(modelKey, frozen);

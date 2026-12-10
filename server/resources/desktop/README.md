@@ -125,6 +125,12 @@ Bound prediction verifies current artifacts and preprocessing before and after i
 
 Changing the producer implementation changes preprocessing identity. The existing signed CPU runtime and catalogue remain pinned to their independently qualified fc1a632 bytes; this endpoint does not qualify a replacement runtime or authorize model scope. A freshly signed runtime/catalogue, producer-pair/index admission, explicit pool/LAN authority and automatic orchestration remain required. Never relabel existing unknown vectors or reindex on sign-in.
 
+## Epoch 29: direct zero-qualification desktop runtime sources
+
+Epoch 29 appends a twin of every `8f59d32a` profile (60: CPU, CoreML, CUDA and OpenVINO) for runtime source `da044eba` (`da044eba26913a6ee8339ac51071cc03bd244479`, branch `aj/desktop-runtime-accelerated-direct`), and of every `eab83324` profile (17: smart search, faces, text recognition and both photo descriptions) for runtime source `ea52acac` (`ea52acac2cef1bf4e6ba1c8d07f625185ac1194d`, branch `aj/desktop-runtime-cpu-direct`). Each source is its epoch 22 predecessor plus the direct-mode sidecar port (PR #1799 + Qwen subprocess lock): `--spec` without `--qualification-report` via `NativeBindingSet.load_direct`, preloaded binding resolution without per-request disk re-hashing, configurable `MACHINE_LEARNING_REQUEST_THREADS`, and `limit_concurrency=16`.
+
+None of the 75 ONNX profiles change preprocessing identity, so their model keys, fixtures and reference outputs are identical to epoch 22. The two `qwen-gguf` description profiles include `native_binding.py`, `native_runtime.py` and `native_qwen.py` in `preprocessing_identity("qwen-gguf")`, so their preprocessing identity updates to `729694f2…` with new `description:` model keys grouped as equivalent to their epoch 20/22 keys in `equivalentDesktopModelKeys`. Nothing before epoch 29 changes.
+
 ## Epoch 24: the server's own AI after pet recognition per animal (FL-1880)
 
 Epoch 24 appends nine processor profiles for runtime source `2317badd` (`2317baddc5be676dbdebbb93f988c09672fcfba2`, kept on branch `aj/fl-1880-runtime-source`): the image encoder and both text encoders of `ViT-B-16-SigLIP-384__webli`, `ViT-B-32__openai` and `ViT-SO400M-16-SigLIP2-384__webli`. `model-spaces.json` epoch 13 gives each model's three a space. Nothing before them changes.
