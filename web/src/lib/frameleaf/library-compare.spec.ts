@@ -6,7 +6,9 @@ import {
   compareDecisionOf,
   comparePair,
   compareRating,
+  eyeFocusOrigin,
   nextChallenger,
+  pinCompareAsset,
   pushUndo,
 } from '$lib/frameleaf/library-compare';
 
@@ -45,5 +47,31 @@ describe('library compare', () => {
       stack = pushUndo(stack, { assetId: `x${index}`, previous: null });
     }
     expect(stack).toHaveLength(COMPARE_UNDO_LIMIT);
+  });
+
+  it('targets eye coordinates from face bounding boxes with a portrait fallback', () => {
+    expect(eyeFocusOrigin(undefined)).toEqual({ x: 50, y: 36 });
+    expect(
+      eyeFocusOrigin({
+        people: [
+          {
+            faces: [
+              {
+                boundingBoxX1: 200,
+                boundingBoxX2: 400,
+                boundingBoxY1: 100,
+                boundingBoxY2: 300,
+                imageWidth: 1000,
+                imageHeight: 1000,
+              },
+            ],
+          },
+        ],
+      }),
+    ).toEqual({ x: 30, y: 18 });
+  });
+
+  it('reorders a chosen candidate to the pinned slot', () => {
+    expect(pinCompareAsset(['a', 'b', 'c'], 'c')).toEqual(['c', 'a', 'b']);
   });
 });

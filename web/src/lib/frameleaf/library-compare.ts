@@ -11,9 +11,69 @@ export const COMPARE_KEEP_RATING = 5;
 export const COMPARE_REJECT_RATING = -1;
 
 export type CompareDecision = 'keep' | 'reject';
+export type CompareMode = '2up' | '4up' | 'wipe';
+export type ProofingMatte = 'black' | 'gray' | 'paper';
 
 /** One reversible rating change: what the item was before. */
 export type CompareUndo = { assetId: string; previous: number | null };
+
+type FaceLike = {
+  boundingBoxX1: number;
+  boundingBoxX2: number;
+  boundingBoxY1: number;
+  boundingBoxY2: number;
+  imageWidth: number;
+  imageHeight: number;
+};
+
+type AssetWithFaces = {
+  people?: ReadonlyArray<object | { faces?: readonly FaceLike[] }>;
+};
+
+const isFaceLike = (value: unknown): value is FaceLike =>
+  typeof value === 'object' &&
+  value !== null &&
+  'boundingBoxX1' in value &&
+  'boundingBoxX2' in value &&
+  'boundingBoxY1' in value &&
+  'boundingBoxY2' in value &&
+  'imageWidth' in value &&
+  'imageHeight' in value;
+
+/**
+ * Computes the eye-level zoom focal point (0..100%) from the primary detected face bounding box,
+ * falling back to upper-centre framing when no face coordinates are recorded.
+ */
+export const eyeFocusOrigin = (asset: AssetWithFaces | undefined): { x: number; y: number } => {
+  const faces: FaceLike[] = [];
+  for (const person of asset?.people ?? []) {
+    if ('faces' in person && Array.isArray(person.faces)) {
+      for (const face of person.faces) {
+        if (isFaceLike(face)) {
+          faces.push(face);
+        }
+      }
+    }
+  }
+  const face = faces[0];
+  if (face && face.imageWidth > 0 && face.imageHeight > 0) {
+    const cx = ((face.boundingBoxX1 + face.boundingBoxX2) / 2 / face.imageWidth) * 100;
+    const eyeY = ((face.boundingBoxY1 + (face.boundingBoxY2 - face.boundingBoxY1) * 0.38) / face.imageHeight) * 100;
+    return {
+      x: Math.min(95, Math.max(5, Math.round(cx))),
+      y: Math.min(95, Math.max(5, Math.round(eyeY))),
+    };
+  }
+  return { x: 50, y: 36 };
+};
+
+/** Moves the chosen asset id to index 0 so it becomes the pinned reference frame. */
+export const pinCompareAsset = (selection: readonly string[], assetId: string): string[] => {
+  if (!selection.includes(assetId)) {
+    return [...selection];
+  }
+  return [assetId, ...selection.filter((id) => id !== assetId)];
+};
 
 /** The rating a decision writes. Choosing the decision the item already has clears it again. */
 export const compareRating = (decision: CompareDecision, current: number | null | undefined): number | null => {

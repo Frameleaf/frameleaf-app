@@ -13,7 +13,9 @@
    */
   import type { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
   import type { ScrubberMonth, ViewportTopMonth } from '$lib/managers/timeline-manager/types';
+  import { getAssetMediaUrl } from '$lib/utils';
   import type { ScrubberListener } from '$lib/utils/timeline-util';
+  import { AssetMediaSize } from '@frameleaf/sdk';
   import { t } from 'svelte-i18n';
 
   type Props = {
@@ -272,6 +274,26 @@
   let keyboardFocus = $state(false);
   const bubble = $derived(hover?.month ?? (dragging || (thin && keyboardFocus) ? current : null));
   const bubbleFraction = $derived(hover ? hover.fraction : (current?.center ?? 0));
+  const bubbleThumbs = $derived.by(() => {
+    if (!bubble) {
+      return [];
+    }
+    const matched = timelineManager.months?.find((month) => month.title === bubble.title);
+    if (!matched) {
+      return [];
+    }
+    const thumbs: string[] = [];
+    for (const day of matched.timelineDays ?? []) {
+      for (const viewerAsset of day.viewerAssets ?? []) {
+        const asset = viewerAsset.asset;
+        thumbs.push(getAssetMediaUrl({ id: asset.id, size: AssetMediaSize.Thumbnail, cacheKey: asset.thumbhash }));
+        if (thumbs.length >= 3) {
+          return thumbs;
+        }
+      }
+    }
+    return thumbs;
+  });
 </script>
 
 <div
@@ -321,9 +343,21 @@
     {/each}
     <span class="fl-scrub-marker" style:top="{markerFraction * 100}%" aria-hidden="true"></span>
     {#if bubble}
-      <div class="fl-scrub-bubble" style:top="{bubbleFraction * 100}%" aria-hidden="true">
+      <div
+        class="fl-scrub-bubble"
+        class:has-thumbs={bubbleThumbs.length > 0}
+        style:top="{bubbleFraction * 100}%"
+        aria-hidden="true"
+      >
         {bubble.title}
         <small>{$t('items_count', { values: { count: bubble.assetCount } })}</small>
+        {#if bubbleThumbs.length > 0}
+          <div class="fl-scrub-thumbs">
+            {#each bubbleThumbs as src, index (index)}
+              <img {src} alt="" loading="lazy" decoding="async" />
+            {/each}
+          </div>
+        {/if}
       </div>
     {/if}
   </div>
@@ -437,5 +471,27 @@
   }
   .fl-scrub-bubble small {
     color: var(--fl-muted);
+  }
+  .fl-scrub-bubble.has-thumbs {
+    width: 196px;
+    padding: var(--fl-space-2);
+    border-radius: var(--fl-radius-card);
+    background: var(--fl-panel);
+    box-shadow: var(--fl-shadow-2);
+    white-space: normal;
+  }
+  .fl-scrub-thumbs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: var(--fl-space-1);
+    margin-top: var(--fl-space-2);
+    height: 44px;
+  }
+  .fl-scrub-thumbs img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: var(--fl-radius-sm);
+    display: block;
   }
 </style>

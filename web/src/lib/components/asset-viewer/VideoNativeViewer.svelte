@@ -11,6 +11,7 @@
 
 <script lang="ts">
   import VideoRemoteViewer from '$lib/components/asset-viewer/VideoRemoteViewer.svelte';
+  import VideoSpokenOverlay from '$lib/components/frameleaf/VideoSpokenOverlay.svelte';
   import { assetViewerFadeDuration } from '$lib/constants';
   import { librarySession } from '$lib/frameleaf/library-session.svelte';
   import { bindMediaSession, MEDIA_SESSION_ARTIST } from '$lib/frameleaf/media-session';
@@ -934,7 +935,17 @@
           </media-settings-menu>
         {/if}
 
-        <div class="flex h-32 w-full flex-col justify-end bg-linear-to-b to-black/80 px-4">
+        <div class="flex min-h-32 w-full flex-col justify-end bg-linear-to-b to-black/80 px-4 pt-6">
+          <VideoSpokenOverlay
+            slot="strip"
+            assetId={asset.id}
+            currentTime={videoPlayer?.currentTime ?? 0}
+            onSeek={(seconds) => {
+              if (videoPlayer) {
+                videoPlayer.currentTime = seconds;
+              }
+            }}
+          />
           <!-- Prototype `VideoControls`: the thin scrubber above the Play and time row.
                FL-650: a file played directly scrubs as you drag; a realtime stream seeks on release -->
           <frameleaf-time-range
@@ -942,7 +953,7 @@
             use:onScrubApproach
             class="h-6 w-full rounded-lg px-2 outline-none"
           ></frameleaf-time-range>
-          <media-control-bar part="bottom" class="mb-2 flex h-10 w-full gap-2">
+          <media-control-bar part="bottom" class="mb-2 flex h-10 w-full items-center gap-2">
             <media-play-button class="shrink-0 rounded-full p-2 outline-none">
               <Icon slot="play" icon={mdiPlay} />
               <Icon slot="pause" icon={mdiPause} />
@@ -950,6 +961,16 @@
             <media-time-display showduration class="rounded-lg p-2 outline-none"></media-time-display>
 
             <span class="grow"></span>
+
+            <VideoSpokenOverlay
+              slot="toggle"
+              assetId={asset.id}
+              onSeek={(seconds) => {
+                if (videoPlayer) {
+                  videoPlayer.currentTime = seconds;
+                }
+              }}
+            />
 
             <div
               class="volume-wrapper shrink-0 rounded-full bg-light-100/0 transition-colors duration-400 hover:bg-light-100"

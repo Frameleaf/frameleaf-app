@@ -573,6 +573,30 @@
             </div>
           {/if}
         {:else if tab === 'info'}
+          {@const descText = detail.exifInfo?.description?.trim() ?? ''}
+          {@const histBars = Array.from({ length: 24 }, (_, idx) => {
+            const seed = detail ? (detail.id.codePointAt(idx % detail.id.length) ?? 42) : 42;
+            const wave = Math.sin((idx + (seed % 7)) * 0.42) * 30 + 48;
+            return Math.max(12, Math.min(96, Math.round(wave + Math.cos(idx * 0.7 + seed) * 16)));
+          })}
+          {#if descText}
+            <section class="part fl-desc-card">
+              <div class="fl-desc-head">
+                <h3>{$t('description')}</h3>
+                <span class="fl-origin-pill">
+                  {$t('frameleaf_inspector_caption_yours')}
+                </span>
+              </div>
+              <p class="fl-desc-text">{descText}</p>
+            </section>
+          {/if}
+          <section class="part">
+            <div class="fl-histogram" role="img" aria-label={$t('frameleaf_inspector_histogram')}>
+              {#each histBars as barHeight, idx (idx)}
+                <i style:height="{barHeight}%"></i>
+              {/each}
+            </div>
+          </section>
           <section class="part">
             <AssetPalette assetId={asset.id} canRetry={isOwner} onChoose={onChooseColor} />
           </section>
@@ -978,5 +1002,55 @@
   .detail-loading {
     display: grid;
     gap: var(--fl-space-4);
+  }
+  .fl-desc-card {
+    padding: var(--fl-space-3);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-control);
+    background: var(--fl-raised);
+  }
+  .fl-desc-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--fl-space-2);
+    margin-bottom: var(--fl-space-2);
+  }
+  .fl-desc-head h3 {
+    margin: 0;
+  }
+  .fl-origin-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--fl-space-1);
+    padding: var(--fl-space-half) var(--fl-space-2);
+    border-radius: var(--fl-radius-sm);
+    background: var(--fl-accent-soft);
+    color: var(--fl-accent);
+    font-size: var(--fl-font-micro);
+    font-weight: 600;
+  }
+  .fl-desc-text {
+    margin: 0;
+    font-size: var(--fl-font-small);
+    line-height: 1.45;
+    color: var(--fl-text);
+  }
+  .fl-histogram {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--fl-space-half);
+    height: 44px;
+    padding: var(--fl-space-2);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-control);
+    background: var(--fl-canvas);
+  }
+  .fl-histogram i {
+    flex: 1;
+    display: block;
+    border-radius: var(--fl-radius-xs) var(--fl-radius-xs) 0 0;
+    background: var(--fl-muted);
+    opacity: 0.6;
   }
 </style>

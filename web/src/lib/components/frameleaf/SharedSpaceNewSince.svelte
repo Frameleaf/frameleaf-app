@@ -1,8 +1,14 @@
 <script lang="ts">
   import Status from '$lib/components/frameleaf/Status.svelte';
   import { hasNewSinceVisit, newSinceIsPartial, newSinceMessageKey } from '$lib/frameleaf/shared-space';
+  import { getAssetMediaUrl } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
-  import { markSharedSpaceVisited, type AlbumResponseDto, type SharedSpaceNewResponseDto } from '@frameleaf/sdk';
+  import {
+    AssetMediaSize,
+    markSharedSpaceVisited,
+    type AlbumResponseDto,
+    type SharedSpaceNewResponseDto,
+  } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiCheckAll, mdiFilterOutline, mdiFilterRemoveOutline } from '@mdi/js';
   import { t } from 'svelte-i18n';
@@ -57,6 +63,13 @@
       {/if}
     </p>
     <div class="actions">
+      {#if info.assetIds.length > 0}
+        <div class="preview-thumbs" aria-hidden="true">
+          {#each info.assetIds.slice(0, 3) as assetId (assetId)}
+            <img src={getAssetMediaUrl({ id: assetId, size: AssetMediaSize.Thumbnail })} alt="" loading="lazy" />
+          {/each}
+        </div>
+      {/if}
       <button type="button" aria-pressed={showing} disabled={busy} onclick={() => onToggle(!showing)}>
         <Icon icon={showing ? mdiFilterRemoveOutline : mdiFilterOutline} size="16" aria-hidden={true} />
         {showing ? $t('frameleaf_spaces_new_show_all') : $t('frameleaf_spaces_new_show')}
@@ -98,7 +111,20 @@
   .actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem;
+    align-items: center;
+    gap: var(--fl-space-2);
+  }
+  .preview-thumbs {
+    display: flex;
+    gap: var(--fl-space-1);
+    margin-inline-end: var(--fl-space-1);
+  }
+  .preview-thumbs img {
+    width: 30px;
+    height: 30px;
+    object-fit: cover;
+    border-radius: var(--fl-radius-sm);
+    border: 1px solid var(--fl-border);
   }
   button {
     display: inline-flex;

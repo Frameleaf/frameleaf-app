@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { uploadAssetsStore } from '$lib/stores/upload';
@@ -76,17 +76,20 @@ describe('ActivityIndicator', () => {
     expect(screen.queryByTestId('frameleaf-activity-indicator')).toBeNull();
   });
 
-  it('links to Activity with the count, and fills the ring to the measured progress', async () => {
+  it('opens the status popover with a link to Activity and fills the ring to the measured progress', async () => {
     const { container } = render(ActivityIndicator);
     await report({ count: 2, progress: 50 });
 
-    const link = screen.getByRole('link', { name: 'frameleaf_activity_indicator_progress' });
-    expect(link).toHaveAttribute('href', '/activity');
-    expect(link).toHaveTextContent('2');
+    const trigger = screen.getByRole('button', { name: 'frameleaf_activity_indicator_progress' });
+    expect(trigger).toHaveTextContent('2');
     const arc = container.querySelector('.fl-activity-arc')!;
     const ring = Number(arc.getAttribute('stroke-dasharray'));
     expect(Number(arc.getAttribute('stroke-dashoffset'))).toBeCloseTo(ring / 2, 3);
     expect(arc).not.toHaveClass('is-indeterminate');
+
+    await fireEvent.click(trigger);
+    const link = screen.getByRole('link', { name: 'frameleaf_status_open_activity' });
+    expect(link).toHaveAttribute('href', '/activity');
   });
 
   it('counts an administrator’s background work, as Activity’s In progress does', async () => {
@@ -98,7 +101,7 @@ describe('ActivityIndicator', () => {
 
     expect(state.watchRunningJobs).toHaveBeenCalled();
     // One job runs; the two background cards make three in progress.
-    expect(screen.getByRole('link', { name: 'frameleaf_activity_indicator_in_progress' })).toHaveTextContent('3');
+    expect(screen.getByRole('button', { name: 'frameleaf_activity_indicator_in_progress' })).toHaveTextContent('3');
     expect(container.querySelector('.fl-activity-arc')).toHaveClass('is-indeterminate');
   });
 
@@ -110,7 +113,7 @@ describe('ActivityIndicator', () => {
     await report({ count: 0, progress: null });
 
     expect(state.watchCloudWork).toHaveBeenCalled();
-    expect(screen.getByRole('link', { name: 'frameleaf_activity_indicator_in_progress' })).toHaveTextContent('1');
+    expect(screen.getByRole('button', { name: 'frameleaf_activity_indicator_in_progress' })).toHaveTextContent('1');
   });
 
   it('counts a cloud operation once when both its row and the admin’s own job show it', async () => {
@@ -131,14 +134,14 @@ describe('ActivityIndicator', () => {
 
     expect(state.watchRunningJobs).not.toHaveBeenCalled();
     expect(state.watchCloudWork).not.toHaveBeenCalled();
-    expect(screen.getByRole('link', { name: 'frameleaf_activity_indicator' })).toHaveTextContent('1');
+    expect(screen.getByRole('button', { name: 'frameleaf_activity_indicator' })).toHaveTextContent('1');
   });
 
   it('says "in progress" and holds the arc still when nothing counted is running (paused work)', async () => {
     const { container } = render(ActivityIndicator);
     await report({ count: 1, progress: null, running: 0 });
 
-    expect(screen.getByRole('link', { name: 'frameleaf_activity_indicator_in_progress' })).toHaveTextContent('1');
+    expect(screen.getByRole('button', { name: 'frameleaf_activity_indicator_in_progress' })).toHaveTextContent('1');
     expect(container.querySelector('.fl-activity-arc')).not.toHaveClass('is-indeterminate');
   });
 
@@ -146,7 +149,7 @@ describe('ActivityIndicator', () => {
     const { container } = render(ActivityIndicator);
     await report({ count: 1, progress: null });
 
-    expect(screen.getByRole('link', { name: 'frameleaf_activity_indicator' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'frameleaf_activity_indicator' })).toBeInTheDocument();
     expect(container.querySelector('.fl-activity-arc')).toHaveClass('is-indeterminate');
   });
 
@@ -155,8 +158,8 @@ describe('ActivityIndicator', () => {
     await report({ count: 1, progress: 80 });
     await report({ count: 0, progress: null });
 
-    const link = screen.getByRole('link', { name: 'frameleaf_activity_indicator_done' });
-    expect(link).toHaveClass('is-done');
+    const trigger = screen.getByRole('button', { name: 'frameleaf_activity_indicator_done' });
+    expect(trigger).toHaveClass('is-done');
     expect(container.querySelector('.fl-activity-tick')).not.toBeNull();
     expect(container.querySelector('.fl-activity-arc')?.getAttribute('stroke-dashoffset')).toBe('0');
     expect(container.querySelector('.fl-activity-count')).toBeNull();
@@ -173,7 +176,7 @@ describe('ActivityIndicator', () => {
     await report({ count: 3, progress: 10 });
 
     expect(container.querySelector('.fl-activity-tick')).toBeNull();
-    expect(screen.getByRole('link', { name: 'frameleaf_activity_indicator_progress' })).toHaveTextContent('3');
+    expect(screen.getByRole('button', { name: 'frameleaf_activity_indicator_progress' })).toHaveTextContent('3');
     vi.advanceTimersByTime(2000);
     await tick();
     expect(screen.getByTestId('frameleaf-activity-indicator')).toBeInTheDocument();
