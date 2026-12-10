@@ -66,6 +66,12 @@ describe('/server', () => {
         diskUsagePercentage: expect.any(Number),
         diskUse: expect.any(String),
         diskUseRaw: expect.any(Number),
+        breakdown: {
+          originalsBytes: expect.any(Number),
+          encodedVideosBytes: expect.any(Number),
+          thumbnailsBytes: expect.any(Number),
+          backupsBytes: expect.any(Number),
+        },
       });
     });
   });
