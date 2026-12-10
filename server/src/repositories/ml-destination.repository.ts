@@ -507,8 +507,9 @@ export class MlDestinationRepository {
 
   /**
    * FL-456: an approved Frameleaf Desktop helper of an account with desktop assistance is online (seen in
-   * the presence window, `DESKTOP_PRESENCE_SECONDS`) and holds a current qualification. Whether it can take one particular job is
-   * decided when the job is admitted (`DesktopMlService.selectBackgroundPool`).
+   * the presence window, `DESKTOP_PRESENCE_SECONDS`) and has at least one ready model registered on its
+   * active session. Whether it can take one particular job is decided when the job is admitted
+   * (`DesktopMlService.selectBackgroundPool`).
    */
   async hasReadyDesktop(): Promise<boolean> {
     return (await this.getDesktopCounts()).ready > 0;
@@ -522,8 +523,9 @@ export class MlDestinationRepository {
 
   /**
    * Approved Frameleaf Desktop helpers of accounts with desktop assistance, each with whether it is ready
-   * now (online within `DESKTOP_PRESENCE_SECONDS` with a current qualification) and when it last checked in. The
-   * Computers page lists these and the processing order counts them, so both read the same helpers.
+   * now (online within `DESKTOP_PRESENCE_SECONDS` with ready models registered on its active session) and
+   * when it last checked in. The Computers page lists these and the processing order counts them, so both
+   * read the same helpers.
    */
   async getDesktopHelpers(viewerId?: string, hiddenContent?: HiddenContentFilter): Promise<DesktopHelperRow[]> {
     const metadata = await new SystemMetadataRepository(this.db).get(SystemMetadataKey.FrameleafDesktopAssistance);
@@ -537,11 +539,11 @@ export class MlDestinationRepository {
       SELECT d.id, d.name, d.platform, d."userId", u."isAdmin", u.name AS "ownerName", EXISTS (
         SELECT 1 FROM desktop_worker_session w
         JOIN session p ON p.id = w."photoSessionId" AND p."userId" = d."userId"
-        JOIN desktop_worker_qualification q ON q."sessionId" = w.id AND q."deviceId" = d.id
-          AND q."authorizationEpoch" = d."authorizationEpoch" AND q."expiresAt" > clock_timestamp()
         WHERE w."deviceId" = d.id AND w."authorizationEpoch" = d."authorizationEpoch"
           AND w."revokedAt" IS NULL AND w."expiresAt" > clock_timestamp()
           AND w."lastSeenAt" > clock_timestamp() - ${sql.raw(`interval '${DESKTOP_PRESENCE_SECONDS} seconds'`)}
+          AND jsonb_typeof(w."modelKeys") = 'array'
+          AND jsonb_array_length(w."modelKeys") > 0
           AND (p."expiresAt" IS NULL OR p."expiresAt" > clock_timestamp())
       ) AS ready, (
         SELECT max(w."lastSeenAt") FROM desktop_worker_session w
