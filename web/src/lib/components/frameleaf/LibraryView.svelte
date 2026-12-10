@@ -2197,15 +2197,15 @@
                 >
                   {@render toolbar?.()}
                 </ResultsToolbar>
-                {#if libraryChrome && !comparing}
-                  <VisualQueryRibbon
-                    query={session.query}
-                    months={timelineManager?.scrubberMonths ?? []}
-                    onApply={applyFilterPanelQuery}
-                    onOpenSearch={() => openFilterPanel('media')}
-                  />
-                {/if}
               </div>
+              {#if libraryChrome && !comparing}
+                <VisualQueryRibbon
+                  query={session.query}
+                  months={timelineManager?.scrubberMonths ?? []}
+                  onApply={applyFilterPanelQuery}
+                  onOpenSearch={() => openFilterPanel('media')}
+                />
+              {/if}
             {/if}
           {/snippet}
         </LibraryTimeline>
