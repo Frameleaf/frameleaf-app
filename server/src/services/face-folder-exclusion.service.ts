@@ -8,6 +8,7 @@ import {
   FaceFolderExclusionResponseDto,
 } from 'src/dtos/face-folder-exclusion.dto.js';
 import { JobName } from 'src/enum.js';
+import { publicationTransaction } from 'src/queue/transaction.js';
 import { BaseService } from 'src/services/base.service.js';
 import { PersonService } from 'src/services/person.service.js';
 import { asDateTimeString } from 'src/utils/date.js';
@@ -45,31 +46,31 @@ export class FaceFolderExclusionService extends BaseService {
   async create(auth: AuthDto, dto: FaceFolderExclusionCreateDto): Promise<FaceFolderExclusionCreateResponseDto> {
     const ownerId = auth.user.id;
     const pathPrefix = this.requirePrefix(dto.pathPrefix);
-    // The exclusion and the removal commit together under the owner's face-write lock, which a face
-    // publication also takes (`publishDetectedFaces`): faces published before it are removed here, and a
-    // publication after it sees the folder left out.
-    const { exclusion, removed } = await this.personRepository.withMergeWrite(
-      async () => ({
-        exclusion: await this.personRepository.createFaceFolderExclusion(ownerId, pathPrefix),
-        removed: await this.personRepository.removeUnconfirmedFolderFaces(ownerId, pathPrefix),
-      }),
-      ownerId,
-    );
-    // the photos' faces are settled, so the overnight check does not queue them
-    await this.personRepository.markFaceFolderExcludedDetected(ownerId);
+    // The exclusion, the removal and its follow-up work commit together under the owner's face-write lock, which
+    // a face publication also takes (`publishDetectedFaces`): faces published before it are removed here, and a
+    // publication after it sees the folder left out. FL-1945: the follow-up is part of the same transaction, so
+    // faces are never gone with a person's main photo unrepaired or the jobs unqueued; a failure undoes it all.
+    const { exclusion, removed } = await this.personRepository.withMergeWrite(async () => {
+      const exclusion = await this.personRepository.createFaceFolderExclusion(ownerId, pathPrefix);
+      const removed = await this.personRepository.removeUnconfirmedFolderFaces(ownerId, pathPrefix);
+      // the photos' faces are settled, so the overnight check does not queue them
+      await this.personRepository.markFaceFolderExcludedDetected(ownerId);
+      if (removed.faceCount > 0) {
+        const thumbnails = await BaseService.create(PersonService, this).chooseFeaturePhotos(removed.featured);
+        await this.jobRepository.queueAllInTransaction(publicationTransaction.getStore()!, [
+          ...thumbnails,
+          ...removed.assetIds.map((id) => ({ name: JobName.SidecarWrite, data: { id, facesOnly: true } }) as const),
+          { name: JobName.PersonIdentityRefresh, data: { ownerId, assetIds: removed.assetIds } },
+          // people left with no faces go
+          { name: JobName.PersonCleanup },
+        ]);
+      }
+      return { exclusion, removed };
+    }, ownerId);
 
     if (removed.faceCount > 0) {
       this.logger.log(`Removed ${removed.faceCount} unconfirmed faces from ${removed.assetIds.length} assets`);
-      if (removed.featured.length > 0) {
-        await BaseService.create(PersonService, this).createNewFeaturePhoto(removed.featured);
-      }
       await this.emitAssetsChanged(removed.assetIds);
-      await this.jobRepository.queueAll([
-        ...removed.assetIds.map((id) => ({ name: JobName.SidecarWrite, data: { id, facesOnly: true } }) as const),
-        { name: JobName.PersonIdentityRefresh, data: { ownerId, assetIds: removed.assetIds } },
-        // people left with no faces go
-        { name: JobName.PersonCleanup },
-      ]);
     }
 
     return { ...mapExclusion(exclusion), removedFaceCount: removed.faceCount };

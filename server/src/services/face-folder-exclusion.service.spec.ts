@@ -1,5 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { AssetFileType, JobName, JobStatus } from 'src/enum.js';
+import { publicationTransaction } from 'src/queue/transaction.js';
 import { AssetOriginField } from 'src/repositories/partner-origin.repository.js';
 import { FaceFolderExclusionService } from 'src/services/face-folder-exclusion.service.js';
 import { PartnerCopyService } from 'src/services/partner-copy.service.js';
@@ -105,10 +106,11 @@ describe('FL-934 face folder exclusions', () => {
         const featured = [{ ownerId: auth.user.id, personGroupId: newUuid() }];
         const assetIds = [newUuid(), newUuid()];
         let locked = false;
+        const tx = { kind: 'transaction' } as never;
         mocks.person.withMergeWrite.mockImplementation(async (write) => {
           locked = true;
           try {
-            return await write();
+            return await publicationTransaction.run(tx, write);
           } finally {
             locked = false;
           }
@@ -134,12 +136,14 @@ describe('FL-934 face folder exclusions', () => {
         expect(mocks.person.markFaceFolderExcludedDetected).toHaveBeenCalledWith(auth.user.id);
         // the person whose main photo went gets another (none left here, so none)
         expect(mocks.person.getBestFace).toHaveBeenCalledWith(featured[0].personGroupId, auth.user.id);
-        expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        // FL-1945: queued in the removal's own transaction, so the faces never go without this work
+        expect(mocks.job.queueAllInTransaction).toHaveBeenCalledWith(tx, [
           { name: JobName.SidecarWrite, data: { id: assetIds[0], facesOnly: true } },
           { name: JobName.SidecarWrite, data: { id: assetIds[1], facesOnly: true } },
           { name: JobName.PersonIdentityRefresh, data: { ownerId: auth.user.id, assetIds } },
           { name: JobName.PersonCleanup },
         ]);
+        expect(mocks.job.queueAll).not.toHaveBeenCalled();
         // faces never follow out of a folder its owner left out, so partner copies are not touched
         expect(mocks.partnerOrigin.getIdsWithFollowers).not.toHaveBeenCalled();
       });
@@ -153,6 +157,66 @@ describe('FL-934 face folder exclusions', () => {
         });
         expect(mocks.person.markFaceFolderExcludedDetected).toHaveBeenCalledWith(auth.user.id);
         expect(mocks.job.queueAll).not.toHaveBeenCalled();
+        expect(mocks.job.queueAllInTransaction).not.toHaveBeenCalled();
+      });
+
+      it('FL-1945: repairs main photos and queues the follow-up before the removal commits', async () => {
+        const person = { ownerId: auth.user.id, personGroupId: newUuid() };
+        const assetId = newUuid();
+        const order: string[] = [];
+        mocks.person.withMergeWrite.mockImplementation(async (write) => {
+          const result = await write();
+          order.push('commit');
+          return result;
+        });
+        mocks.person.createFaceFolderExclusion.mockResolvedValue(exclusion);
+        mocks.person.removeUnconfirmedFolderFaces.mockResolvedValue({
+          faceCount: 1,
+          assetIds: [assetId],
+          featured: [person],
+        });
+        mocks.person.getBestFace.mockResolvedValue({ id: 'face-2' } as never);
+        mocks.person.update.mockImplementation(() => {
+          order.push('repair');
+          return Promise.resolve({} as never);
+        });
+        mocks.job.queueAllInTransaction.mockImplementation(() => {
+          order.push('queue');
+          return Promise.resolve();
+        });
+
+        await sut.create(auth, { pathPrefix: '/photos/scans/' });
+
+        expect(order).toEqual(['repair', 'queue', 'commit']);
+        expect(mocks.person.update).toHaveBeenCalledWith({
+          ...person,
+          faceAssetId: 'face-2',
+          isFeaturedFaceManual: false,
+        });
+        expect(mocks.job.queueAllInTransaction).toHaveBeenCalledWith(
+          undefined,
+          expect.arrayContaining([{ name: JobName.PersonGenerateThumbnail, data: person }]),
+        );
+      });
+
+      it('FL-1945: a follow-up that cannot be queued fails inside the transaction, so no face is removed', async () => {
+        let committed = false;
+        mocks.person.withMergeWrite.mockImplementation(async (write) => {
+          const result = await write();
+          committed = true;
+          return result;
+        });
+        mocks.person.createFaceFolderExclusion.mockResolvedValue(exclusion);
+        mocks.person.removeUnconfirmedFolderFaces.mockResolvedValue({
+          faceCount: 1,
+          assetIds: [newUuid()],
+          featured: [],
+        });
+        mocks.job.queueAllInTransaction.mockRejectedValue(new Error('queue is down'));
+
+        await expect(sut.create(auth, { pathPrefix: '/photos/scans/' })).rejects.toThrow('queue is down');
+        expect(committed).toBe(false);
+        expect(mocks.event.emit).not.toHaveBeenCalled();
       });
     });
 
