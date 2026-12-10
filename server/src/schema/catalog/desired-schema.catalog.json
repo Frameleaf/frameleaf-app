@@ -15603,7 +15603,7 @@
       "indexes": [
         {
           "name": "clip_description_index",
-          "definition": "CREATE INDEX clip_description_index ON public.smart_search_description USING hnsw (embedding vector_cosine_ops) WITH (ef_construction='300', m='16')",
+          "definition": "CREATE INDEX clip_description_index ON public.smart_search_description USING hnsw (embedding vector_cosine_ops) WITH (ef_construction='128', m='16')",
           "tableName": "smart_search_description",
           "columnNames": [
             "embedding"
@@ -15739,7 +15739,7 @@
       "indexes": [
         {
           "name": "clip_index",
-          "definition": "CREATE INDEX clip_index ON public.smart_search USING hnsw (embedding vector_cosine_ops) WITH (ef_construction='300', m='16')",
+          "definition": "CREATE INDEX clip_index ON public.smart_search USING hnsw (embedding vector_cosine_ops) WITH (ef_construction='128', m='16')",
           "tableName": "smart_search",
           "columnNames": [
             "embedding"
@@ -17352,7 +17352,7 @@
       "indexes": [
         {
           "name": "video_moment_frame_index",
-          "definition": "CREATE INDEX video_moment_frame_index ON public.video_moment_frame_embedding USING hnsw (embedding vector_cosine_ops) WITH (ef_construction='300', m='16')",
+          "definition": "CREATE INDEX video_moment_frame_index ON public.video_moment_frame_embedding USING hnsw (embedding vector_cosine_ops) WITH (ef_construction='128', m='16')",
           "tableName": "video_moment_frame_embedding",
           "columnNames": [
             "embedding"
@@ -26770,7 +26770,7 @@
       "indexes": [
         {
           "name": "face_index",
-          "definition": "CREATE INDEX face_index ON public.face_search USING hnsw (embedding vector_cosine_ops) WITH (ef_construction='300', m='16')",
+          "definition": "CREATE INDEX face_index ON public.face_search USING hnsw (embedding vector_cosine_ops) WITH (ef_construction='128', m='16')",
           "tableName": "face_search",
           "columnNames": [
             "embedding"
@@ -47485,9 +47485,9 @@
         },
         {
           "name": "asset_exif_updatedAt",
-          "definition": "CREATE TRIGGER \"asset_exif_updatedAt\" BEFORE UPDATE ON public.asset_exif FOR EACH ROW EXECUTE FUNCTION updated_at()",
+          "definition": "CREATE TRIGGER \"asset_exif_updatedAt\" BEFORE UPDATE ON public.asset_exif FOR EACH ROW EXECUTE FUNCTION updated_at_if_changed()",
           "tableName": "asset_exif",
-          "functionName": "updated_at",
+          "functionName": "updated_at_if_changed",
           "when": null,
           "synchronize": true,
           "actions": [
@@ -47510,6 +47510,19 @@
           ],
           "timing": "after",
           "scope": "statement"
+        },
+        {
+          "name": "asset_exif_updatedAt_touch",
+          "definition": "CREATE TRIGGER \"asset_exif_updatedAt_touch\" BEFORE UPDATE OF \"updatedAt\" ON public.asset_exif FOR EACH ROW EXECUTE FUNCTION updated_at()",
+          "tableName": "asset_exif",
+          "functionName": "updated_at",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "update"
+          ],
+          "timing": "before",
+          "scope": "row"
         }
       ],
       "constraints": [
@@ -51978,9 +51991,9 @@
         },
         {
           "name": "asset_face_updatedAt",
-          "definition": "CREATE TRIGGER \"asset_face_updatedAt\" BEFORE UPDATE ON public.asset_face FOR EACH ROW EXECUTE FUNCTION updated_at()",
+          "definition": "CREATE TRIGGER \"asset_face_updatedAt\" BEFORE UPDATE ON public.asset_face FOR EACH ROW EXECUTE FUNCTION asset_face_updated_at()",
           "tableName": "asset_face",
-          "functionName": "updated_at",
+          "functionName": "asset_face_updated_at",
           "when": null,
           "synchronize": true,
           "actions": [
@@ -52003,6 +52016,19 @@
           ],
           "timing": "after",
           "scope": "statement"
+        },
+        {
+          "name": "asset_face_updatedAt_touch",
+          "definition": "CREATE TRIGGER \"asset_face_updatedAt_touch\" BEFORE UPDATE OF \"updatedAt\" ON public.asset_face FOR EACH ROW EXECUTE FUNCTION updated_at()",
+          "tableName": "asset_face",
+          "functionName": "updated_at",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "update"
+          ],
+          "timing": "before",
+          "scope": "row"
         }
       ],
       "constraints": [
@@ -58613,9 +58639,9 @@
         },
         {
           "name": "asset_updatedAt",
-          "definition": "CREATE TRIGGER \"asset_updatedAt\" BEFORE UPDATE ON public.asset FOR EACH ROW EXECUTE FUNCTION updated_at()",
+          "definition": "CREATE TRIGGER \"asset_updatedAt\" BEFORE UPDATE ON public.asset FOR EACH ROW EXECUTE FUNCTION updated_at_if_changed()",
           "tableName": "asset",
-          "functionName": "updated_at",
+          "functionName": "updated_at_if_changed",
           "when": null,
           "synchronize": true,
           "actions": [
@@ -58664,6 +58690,19 @@
           ],
           "timing": "after",
           "scope": "statement"
+        },
+        {
+          "name": "asset_updatedAt_touch",
+          "definition": "CREATE TRIGGER \"asset_updatedAt_touch\" BEFORE UPDATE OF \"updatedAt\" ON public.asset FOR EACH ROW EXECUTE FUNCTION updated_at()",
+          "tableName": "asset",
+          "functionName": "updated_at",
+          "when": null,
+          "synchronize": true,
+          "actions": [
+            "update"
+          ],
+          "timing": "before",
+          "scope": "row"
         }
       ],
       "constraints": [
@@ -64820,6 +64859,16 @@
     {
       "name": "connect_event_append",
       "expression": "CREATE OR REPLACE FUNCTION public.connect_event_append(p_owner uuid, p_source text, p_event text, p_asset uuid, p_album uuid, p_version uuid, p_format text)\n RETURNS void\n LANGUAGE plpgsql\nAS $function$\n    DECLARE next_position bigint;\n    BEGIN\n      IF EXISTS (SELECT 1 FROM connect_event WHERE \"ownerId\"=p_owner AND \"sourceId\"=p_source) THEN RETURN; END IF;\n      PERFORM 1 FROM connect_event_stream WHERE \"ownerId\"=p_owner FOR UPDATE;\n      IF NOT FOUND THEN\n        INSERT INTO connect_event_stream (\"ownerId\") VALUES (p_owner) ON CONFLICT DO NOTHING;\n        PERFORM 1 FROM connect_event_stream WHERE \"ownerId\"=p_owner FOR UPDATE;\n      END IF;\n      IF EXISTS (SELECT 1 FROM connect_event WHERE \"ownerId\"=p_owner AND \"sourceId\"=p_source) THEN RETURN; END IF;\n      UPDATE connect_event_stream SET position=position+1 WHERE \"ownerId\"=p_owner RETURNING position INTO next_position;\n      INSERT INTO connect_event (\"ownerId\",position,\"sourceId\",event,\"assetId\",\"albumId\",\"versionId\",format)\n        VALUES (p_owner,next_position,p_source,p_event,p_asset,p_album,p_version,p_format);\n    END$function$\n",
+      "synchronize": true
+    },
+    {
+      "name": "updated_at_if_changed",
+      "expression": "CREATE OR REPLACE FUNCTION public.updated_at_if_changed()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\n    BEGIN\n        IF NEW IS NOT DISTINCT FROM OLD THEN\n            RETURN NEW;\n        END IF;\n        new.\"updatedAt\" = clock_timestamp();\n        new.\"updateId\" = uuidv7();\n        return new;\n    END;$function$\n",
+      "synchronize": true
+    },
+    {
+      "name": "asset_face_updated_at",
+      "expression": "CREATE OR REPLACE FUNCTION public.asset_face_updated_at()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\n    DECLARE\n        old_cmp public.asset_face;\n        new_cmp public.asset_face;\n    BEGIN\n        old_cmp := OLD;\n        new_cmp := NEW;\n        old_cmp.\"eyesOpen\" := NULL;\n        old_cmp.\"eyeSharpness\" := NULL;\n        old_cmp.\"eyeScoreVersion\" := NULL;\n        new_cmp.\"eyesOpen\" := NULL;\n        new_cmp.\"eyeSharpness\" := NULL;\n        new_cmp.\"eyeScoreVersion\" := NULL;\n        IF new_cmp IS NOT DISTINCT FROM old_cmp THEN\n            RETURN NEW;\n        END IF;\n        new.\"updatedAt\" = clock_timestamp();\n        new.\"updateId\" = uuidv7();\n        return new;\n    END;$function$\n",
       "synchronize": true
     }
   ],

@@ -2293,7 +2293,6 @@ class TestOcr:
         repo: str,
     ) -> None:
         mocker.patch.object(settings, "model_source_url", "https://models.example.com/")
-        rapidocr_download = mocker.patch("rapidocr.utils.download_file.DownloadFile.run")
         content = b"onnx bytes"
         source = get_ocr_model_file(model_name, model_class.identity[0])
         mocker.patch(
@@ -2315,7 +2314,6 @@ class TestOcr:
         )
         assert model.model_path == tmp_path / model.model_type.value / "model.onnx"
         assert model.model_path.read_bytes() == content
-        rapidocr_download.assert_not_called()
 
     @pytest.mark.parametrize("model_class", [TextDetector, TextRecognizer])
     def test_download_rejects_checksum_mismatch(

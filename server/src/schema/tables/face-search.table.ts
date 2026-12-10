@@ -6,7 +6,7 @@ import { AssetFaceTable } from 'src/schema/tables/asset-face.table.js';
   name: 'face_index',
   using: 'hnsw',
   expression: `embedding vector_cosine_ops`,
-  with: 'ef_construction = 300, m = 16',
+  with: 'ef_construction = 128, m = 16',
 })
 export class FaceSearchTable {
   @ForeignKeyColumn(() => AssetFaceTable, { onDelete: 'CASCADE', primary: true })

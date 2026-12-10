@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { QueueExecution } from 'src/queue/types.js';
+import type { DesktopClipIndexRepository } from 'src/repositories/desktop-clip-index.repository.js';
 import type { MlDestinationRepository, MlDestinationRow } from 'src/repositories/ml-destination.repository.js';
 import { defaults } from 'src/config.js';
 import { AssetRestorationMode } from 'src/dtos/asset-restoration.dto.js';
@@ -1717,6 +1718,478 @@ describe(MachineLearningRepository.name, () => {
         ),
       ).rejects.toBeInstanceOf(CloudJobsUnavailableError);
       expect(fetch).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('request coalescing and CLIP micro-batching', () => {
+    let extraImagePaths: string[];
+
+    beforeEach(async () => {
+      extraImagePaths = [];
+      for (let i = 0; i < 4; i++) {
+        const path = join(tmpdir(), `frameleaf-ml-coalesce-${i}-${randomUUID()}.webp`);
+        // Distinct byte lengths so per-image bytesSent accounting is verifiable.
+        await writeFile(path, Buffer.alloc(10 + i, i + 1));
+        extraImagePaths.push(path);
+      }
+    });
+
+    afterEach(async () => {
+      vi.useRealTimers();
+      sut.onModuleDestroy();
+      await Promise.all(extraImagePaths.map((path) => rm(path, { force: true })));
+    });
+
+    const clipConfig = { ...defaults.machineLearning.clip };
+    const faceConfig = { modelName: 'buffalo_l', minScore: 0.7 };
+    const ocrConfig = {
+      modelName: 'PP-OCRv5_mobile',
+      minDetectionScore: 0.5,
+      minRecognitionScore: 0.8,
+      maxResolution: 736,
+    };
+    const nsfwConfig = { modelName: 'nsfw-model', threshold: 0.5, device: 'AUTO' };
+
+    it('coalesces concurrent clip, face, ocr, and nsfw tasks on the same photo into one /predict call', async () => {
+      const fetch = vi.fn().mockImplementation(() =>
+        Promise.resolve(
+          jsonResponse({
+            imageWidth: 640,
+            imageHeight: 480,
+            [ModelTask.SEARCH]: '[0.1,0.2,0.3]',
+            [ModelTask.FACIAL_RECOGNITION]: [
+              { boundingBox: { x1: 1, y1: 2, x2: 30, y2: 40 }, embedding: '[0.4,0.5]', score: 0.99 },
+            ],
+            [ModelTask.OCR]: { text: ['HELLO'], box: [0, 0, 10, 10], boxScore: [0.95], textScore: [0.98] },
+            [ModelTask.NSFW_DETECTION]: { isNsfw: false, score: 0.02, labels: { normal: 0.98, nsfw: 0.02 } },
+          }),
+        ),
+      );
+      vi.stubGlobal('fetch', fetch);
+
+      const records = [vi.fn(), vi.fn(), vi.fn(), vi.fn()];
+      const [clip, faces, ocr, nsfw] = await Promise.all([
+        sut.encodeImage(selection(MlDestinationKind.Local, localUrl, records[0]), imagePath, clipConfig),
+        sut.detectFaces(selection(MlDestinationKind.Local, localUrl, records[1]), imagePath, faceConfig),
+        sut.ocr(selection(MlDestinationKind.Local, localUrl, records[2]), imagePath, ocrConfig),
+        sut.detectNsfw(selection(MlDestinationKind.Local, localUrl, records[3]), imagePath, nsfwConfig),
+      ]);
+
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(String(fetch.mock.calls[0][0])).toBe(`${localUrl}/predict`);
+      const entries = JSON.parse(String((fetch.mock.calls[0][1].body as FormData).get('entries')));
+      expect(Object.keys(entries).sort()).toEqual(
+        [ModelTask.SEARCH, ModelTask.FACIAL_RECOGNITION, ModelTask.OCR, ModelTask.NSFW_DETECTION].sort(),
+      );
+
+      expect(clip).toBe('[0.1,0.2,0.3]');
+      expect(faces).toEqual({
+        imageWidth: 640,
+        imageHeight: 480,
+        faces: [{ boundingBox: { x1: 1, y1: 2, x2: 30, y2: 40 }, embedding: '[0.4,0.5]', score: 0.99 }],
+      });
+      expect(ocr).toEqual({ text: ['HELLO'], box: [0, 0, 10, 10], boxScore: [0.95], textScore: [0.98] });
+      expect(nsfw).toEqual({ isNsfw: false, score: 0.02, labels: { normal: 0.98, nsfw: 0.02 } });
+
+      let totalBytesSent = 0;
+      for (const record of records) {
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success' }));
+        totalBytesSent += (record.mock.calls[0][0] as MlUsage).bytesSent;
+      }
+      expect(totalBytesSent).toBe(4);
+    });
+
+    it('isolates per-task failures when a coalesced same-image /predict call returns 500', async () => {
+      const fetch = vi.fn().mockImplementation((_url: URL | string, init: RequestInit) => {
+        const entries = JSON.parse(String((init.body as FormData).get('entries')));
+        const keys = Object.keys(entries);
+        // Merged request fails because OCR is broken; individual CLIP and Face succeed, OCR fails.
+        if (keys.length > 1 || keys.includes(ModelTask.OCR)) {
+          return Promise.resolve(new Response('ocr model failed', { status: 500, statusText: 'Internal Error' }));
+        }
+        if (keys.includes(ModelTask.SEARCH)) {
+          return Promise.resolve(jsonResponse({ imageWidth: 100, imageHeight: 80, [ModelTask.SEARCH]: '[0.7,0.8]' }));
+        }
+        return Promise.resolve(jsonResponse({ imageWidth: 100, imageHeight: 80, [ModelTask.FACIAL_RECOGNITION]: [] }));
+      });
+      vi.stubGlobal('fetch', fetch);
+
+      const clipRecord = vi.fn();
+      const faceRecord = vi.fn();
+      const ocrRecord = vi.fn();
+
+      const results = await Promise.allSettled([
+        sut.encodeImage(selection(MlDestinationKind.Local, localUrl, clipRecord), imagePath, clipConfig),
+        sut.detectFaces(selection(MlDestinationKind.Local, localUrl, faceRecord), imagePath, faceConfig),
+        sut.ocr(selection(MlDestinationKind.Local, localUrl, ocrRecord), imagePath, ocrConfig),
+      ]);
+
+      expect(results[0]).toEqual({ status: 'fulfilled', value: '[0.7,0.8]' });
+      expect(results[1]).toEqual({ status: 'fulfilled', value: { imageWidth: 100, imageHeight: 80, faces: [] } });
+      expect(results[2].status).toBe('rejected');
+      expect((results[2] as PromiseRejectedResult).reason).toMatchObject({
+        message: expect.stringMatching(/failed with status 500/),
+      });
+
+      // 1 merged attempt + 3 individual fallbacks.
+      expect(fetch).toHaveBeenCalledTimes(4);
+      expect(clipRecord).toHaveBeenCalledTimes(1);
+      expect(clipRecord).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success' }));
+      expect(faceRecord).toHaveBeenCalledTimes(1);
+      expect(faceRecord).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success' }));
+      expect(ocrRecord).toHaveBeenCalledTimes(1);
+      expect(ocrRecord).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'failure' }));
+    });
+
+    it('falls back only for a task missing from a 200 coalesced response without re-running healthy tasks', async () => {
+      const fetch = vi.fn().mockImplementation((_url: URL | string, init: RequestInit) => {
+        const entries = JSON.parse(String((init.body as FormData).get('entries')));
+        const keys = Object.keys(entries);
+        if (keys.length > 1) {
+          // Worker answered only clip, omitting ocr.
+          return Promise.resolve(jsonResponse({ imageWidth: 100, imageHeight: 80, [ModelTask.SEARCH]: '[0.9]' }));
+        }
+        return Promise.resolve(
+          jsonResponse({
+            imageWidth: 100,
+            imageHeight: 80,
+            [ModelTask.OCR]: { text: ['RETRY'], box: [], boxScore: [], textScore: [] },
+          }),
+        );
+      });
+      vi.stubGlobal('fetch', fetch);
+
+      const [clip, ocr] = await Promise.all([
+        sut.encodeImage(selection(MlDestinationKind.Local, localUrl), imagePath, clipConfig),
+        sut.ocr(selection(MlDestinationKind.Local, localUrl), imagePath, ocrConfig),
+      ]);
+
+      expect(clip).toBe('[0.9]');
+      expect(ocr.text).toEqual(['RETRY']);
+      // 1 merged + 1 solo fallback for OCR only (clip was NOT re-sent).
+      expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    it('never coalesces duplicate top-level task keys on the same photo or different auth tokens', async () => {
+      const fetch = vi.fn().mockImplementation(() =>
+        Promise.resolve(
+          jsonResponse({
+            imageWidth: 100,
+            imageHeight: 80,
+            [ModelTask.FACIAL_RECOGNITION]: [],
+            [ModelTask.SEARCH]: '[0.1]',
+          }),
+        ),
+      );
+      vi.stubGlobal('fetch', fetch);
+
+      await Promise.all([
+        sut.detectFaces(selection(MlDestinationKind.Local, localUrl), imagePath, { modelName: 'm1', minScore: 0.5 }),
+        sut.detectFaces(selection(MlDestinationKind.Local, localUrl), imagePath, { modelName: 'm2', minScore: 0.8 }),
+      ]);
+      expect(fetch).toHaveBeenCalledTimes(2);
+
+      fetch.mockClear();
+      await Promise.all([
+        sut.encodeImage(
+          selection(MlDestinationKind.Lan, lanUrl, () => {}, 'token-a'),
+          imagePath,
+          clipConfig,
+        ),
+        sut.detectFaces(
+          selection(MlDestinationKind.Lan, lanUrl, () => {}, 'token-b'),
+          imagePath,
+          faceConfig,
+        ),
+      ]);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(fetch.mock.calls.map(([, init]) => (init.headers as Record<string, string>).Authorization).sort()).toEqual(
+        ['Bearer token-a', 'Bearer token-b'],
+      );
+    });
+
+    it('reauthorizes each coalesced caller independently after a merged response arrives', async () => {
+      let revoked = false;
+      const gate = Promise.withResolvers<void>();
+      const fetch = vi.fn().mockImplementation(async () => {
+        await gate.promise;
+        return jsonResponse({
+          imageWidth: 100,
+          imageHeight: 80,
+          [ModelTask.SEARCH]: '[0.1]',
+          [ModelTask.OCR]: { text: ['OK'], box: [], boxScore: [], textScore: [] },
+        });
+      });
+      vi.stubGlobal('fetch', fetch);
+
+      const clipRecord = vi.fn();
+      const ocrRecord = vi.fn();
+      const clipSel = selection(MlDestinationKind.Local, localUrl, clipRecord);
+      const ocrSel = selection(MlDestinationKind.Local, localUrl, ocrRecord);
+      ocrSel.endpoint.assertAuthority = () =>
+        revoked ? Promise.reject(new Error('authority-revoked')) : Promise.resolve();
+
+      const pending = Promise.allSettled([
+        sut.encodeImage(clipSel, imagePath, clipConfig),
+        sut.ocr(ocrSel, imagePath, ocrConfig),
+      ]);
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      revoked = true;
+      gate.resolve();
+
+      const [clipRes, ocrRes] = await pending;
+      expect(clipRes).toEqual({ status: 'fulfilled', value: '[0.1]' });
+      expect(ocrRes.status).toBe('rejected');
+      expect((ocrRes as PromiseRejectedResult).reason).toMatchObject({
+        message: expect.stringContaining('authority-revoked'),
+      });
+      expect(clipRecord).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success' }));
+      expect(ocrRecord).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'failure' }));
+    });
+
+    it('micro-batches concurrent distinct-image encodeImage calls into one /predict-batch request preserving order', async () => {
+      const fetch = vi.fn().mockResolvedValue(
+        jsonResponse({
+          results: [
+            { [ModelTask.SEARCH]: '[1]', imageWidth: 10, imageHeight: 10 },
+            { [ModelTask.SEARCH]: '[2]', imageWidth: 10, imageHeight: 10 },
+            { [ModelTask.SEARCH]: '[3]', imageWidth: 10, imageHeight: 10 },
+            { [ModelTask.SEARCH]: '[4]', imageWidth: 10, imageHeight: 10 },
+          ],
+        }),
+      );
+      vi.stubGlobal('fetch', fetch);
+
+      const records = extraImagePaths.map(() => vi.fn());
+      const embeddings = await Promise.all(
+        extraImagePaths.map((path, index) =>
+          sut.encodeImage(selection(MlDestinationKind.Local, localUrl, records[index]), path, clipConfig),
+        ),
+      );
+
+      expect(embeddings).toEqual(['[1]', '[2]', '[3]', '[4]']);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(String(fetch.mock.calls[0][0])).toBe(`${localUrl}/predict-batch`);
+      const form = fetch.mock.calls[0][1].body as FormData;
+      expect(form.getAll('images')).toHaveLength(4);
+      for (const [index, record] of records.entries()) {
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success', bytesSent: 10 + index }));
+      }
+    });
+
+    it.each([404, 405])(
+      'falls back to individual /predict on /predict-batch %i and remembers batchUnsupported for concurrent encodeImage',
+      async (status) => {
+        const fetch = vi.fn().mockImplementation((url: URL | string) => {
+          if (String(url).endsWith('/predict-batch')) {
+            return Promise.resolve(new Response('Not Found', { status }));
+          }
+          return Promise.resolve(jsonResponse({ [ModelTask.SEARCH]: '[0.5]', imageWidth: 10, imageHeight: 10 }));
+        });
+        vi.stubGlobal('fetch', fetch);
+
+        const first = await Promise.all(
+          extraImagePaths
+            .slice(0, 3)
+            .map((path) => sut.encodeImage(selection(MlDestinationKind.Lan, lanUrl), path, clipConfig)),
+        );
+        expect(first).toEqual(['[0.5]', '[0.5]', '[0.5]']);
+        expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
+          `${lanUrl}/predict-batch`,
+          `${lanUrl}/predict`,
+          `${lanUrl}/predict`,
+          `${lanUrl}/predict`,
+        ]);
+
+        fetch.mockClear();
+        const second = await Promise.all(
+          extraImagePaths
+            .slice(0, 3)
+            .map((path) => sut.encodeImage(selection(MlDestinationKind.Lan, lanUrl), path, clipConfig)),
+        );
+        expect(second).toEqual(['[0.5]', '[0.5]', '[0.5]']);
+        expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
+          `${lanUrl}/predict`,
+          `${lanUrl}/predict`,
+          `${lanUrl}/predict`,
+        ]);
+      },
+    );
+
+    it('isolates 1 corrupt image in a concurrent CLIP micro-batch so 3 healthy images still succeed', async () => {
+      const fetch = vi.fn().mockImplementation((url: URL | string, init: RequestInit) => {
+        if (String(url).endsWith('/predict-batch')) {
+          return Promise.resolve(
+            new Response('Batch contains an invalid image', { status: 400, statusText: 'Bad Request' }),
+          );
+        }
+        const image = (init.body as FormData).get('image') as Blob;
+        // Image index 1 has length 11 (corrupt); images 0, 2, 3 have lengths 10, 12, 13 (healthy).
+        if (image.size === 11) {
+          return Promise.resolve(new Response('Invalid image', { status: 400, statusText: 'Bad Request' }));
+        }
+        return Promise.resolve(
+          jsonResponse({ [ModelTask.SEARCH]: `[size:${image.size}]`, imageWidth: 10, imageHeight: 10 }),
+        );
+      });
+      vi.stubGlobal('fetch', fetch);
+
+      const records = extraImagePaths.map(() => vi.fn());
+      const settled = await Promise.allSettled(
+        extraImagePaths.map((path, index) =>
+          sut.encodeImage(selection(MlDestinationKind.Local, localUrl, records[index]), path, clipConfig),
+        ),
+      );
+
+      expect(settled[0]).toEqual({ status: 'fulfilled', value: '[size:10]' });
+      expect(settled[1].status).toBe('rejected');
+      expect((settled[1] as PromiseRejectedResult).reason).toMatchObject({
+        message: expect.stringMatching(/failed with status 400/),
+      });
+      expect(settled[2]).toEqual({ status: 'fulfilled', value: '[size:12]' });
+      expect(settled[3]).toEqual({ status: 'fulfilled', value: '[size:13]' });
+
+      // 1 failed batch + 4 individual fallbacks.
+      expect(fetch).toHaveBeenCalledTimes(5);
+      expect(records[0]).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success' }));
+      expect(records[1]).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'failure' }));
+      expect(records[2]).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success' }));
+      expect(records[3]).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success' }));
+    });
+
+    it('propagates 503 ml_worker_busy to every caller queue context without fanning out retries', async () => {
+      const fetch = vi.fn().mockResolvedValue(jsonResponse({ detail: 'ml_worker_busy' }, 503));
+      vi.stubGlobal('fetch', fetch);
+
+      const ctxA = {
+        claim: { data: {}, safeToRetry: true },
+        signal: new AbortController().signal,
+      } as QueueExecution;
+      const ctxB = {
+        claim: { data: {}, safeToRetry: true },
+        signal: new AbortController().signal,
+      } as QueueExecution;
+
+      const settled = await Promise.allSettled([
+        queueExecution.run(ctxA, () =>
+          sut.encodeImage(selection(MlDestinationKind.Local, localUrl), extraImagePaths[0], clipConfig),
+        ),
+        queueExecution.run(ctxB, () =>
+          sut.encodeImage(selection(MlDestinationKind.Local, localUrl), extraImagePaths[1], clipConfig),
+        ),
+      ]);
+
+      expect(settled.every((item) => item.status === 'rejected')).toBe(true);
+      expect(ctxA.dependencyReason).toBe('destination-capacity');
+      expect(ctxB.dependencyReason).toBe('destination-capacity');
+      // Must NOT fan out retries against an already-full worker.
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('resolves isolated and concurrent calls under vi.useFakeTimers() with zero delay', async () => {
+      vi.useFakeTimers();
+      const fetch = vi.fn().mockImplementation((url: URL | string) => {
+        if (String(url).endsWith('/predict-batch')) {
+          return Promise.resolve(
+            jsonResponse({
+              results: [
+                { [ModelTask.SEARCH]: '[a]', imageWidth: 10, imageHeight: 10 },
+                { [ModelTask.SEARCH]: '[b]', imageWidth: 10, imageHeight: 10 },
+              ],
+            }),
+          );
+        }
+        return Promise.resolve(jsonResponse({ [ModelTask.SEARCH]: '[solo]', imageWidth: 10, imageHeight: 10 }));
+      });
+      vi.stubGlobal('fetch', fetch);
+
+      await expect(
+        sut.encodeImage(selection(MlDestinationKind.Local, localUrl), extraImagePaths[0], clipConfig),
+      ).resolves.toBe('[solo]');
+      await expect(
+        Promise.all([
+          sut.encodeImage(selection(MlDestinationKind.Local, localUrl), extraImagePaths[0], clipConfig),
+          sut.encodeImage(selection(MlDestinationKind.Local, localUrl), extraImagePaths[1], clipConfig),
+        ]),
+      ).resolves.toEqual(['[a]', '[b]']);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('never coalesces desktop, cloud, or admitted-profile bound CLIP requests', async () => {
+      const desktopFace = vi.fn().mockResolvedValue({ imageWidth: 10, imageHeight: 10, 'facial-recognition': [] });
+      const desktopOcr = vi.fn().mockResolvedValue({
+        imageWidth: 10,
+        imageHeight: 10,
+        ocr: { text: [], box: [], boxScore: [], textScore: [] },
+      });
+      const fetch = vi.fn();
+      vi.stubGlobal('fetch', fetch);
+
+      await Promise.all([
+        sut.detectFaces({ ...selection(MlDestinationKind.Local, localUrl), desktopFace }, imagePath, faceConfig),
+        sut.ocr({ ...selection(MlDestinationKind.Local, localUrl), desktopOcr }, imagePath, ocrConfig),
+      ]);
+      expect(desktopFace).toHaveBeenCalledTimes(1);
+      expect(desktopOcr).toHaveBeenCalledTimes(1);
+      expect(fetch).not.toHaveBeenCalled();
+
+      const cloud: MlSelection = {
+        destinationId: 'destination-frameleaf-cloud',
+        kind: MlDestinationKind.FrameleafCloud,
+        workload: MlWorkload.Clip,
+        endpoint: FRAMELEAF_CLOUD_ENDPOINT,
+        record: vi.fn(),
+      };
+      await expect(
+        Promise.all([
+          sut.encodeImage(cloud, extraImagePaths[0], clipConfig),
+          sut.encodeImage(cloud, extraImagePaths[1], clipConfig),
+        ]),
+      ).rejects.toBeInstanceOf(CloudJobsUnavailableError);
+      expect(fetch).not.toHaveBeenCalled();
+
+      // Admitted desktop CLIP profile always routes to /predict-bound, never /predict-batch.
+      const imageProfile = parseDesktopModelCatalogue(
+        JSON.parse(readFileSync(new URL('../../resources/desktop/model-catalogue.json', import.meta.url), 'utf8')),
+      ).profiles.find((profile) => profile.workload === 'clip' && profile.spec.fixtureKind === 'image')!;
+      const boundEmbedding = JSON.stringify(Array.from({ length: imageProfile.embeddingDimensions! }, () => 0.1));
+      const boundFetch = vi.fn().mockImplementation(() =>
+        Promise.resolve(
+          jsonResponse({
+            protocolVersion: 1,
+            modelKey: imageProfile.modelKey,
+            preprocessingSha256: imageProfile.spec.preprocessingSha256,
+            result: { imageWidth: 10, imageHeight: 10, clip: boundEmbedding },
+          }),
+        ),
+      );
+      vi.stubGlobal('fetch', boundFetch);
+      const clipIndex = {
+        selectProfile: vi.fn().mockResolvedValue({ binding: { revisionId: 'rev-1' }, profile: imageProfile }),
+        assertCurrent: vi.fn().mockResolvedValue(undefined),
+        getActive: vi.fn().mockResolvedValue(undefined),
+      } as unknown as DesktopClipIndexRepository;
+      const boundRepo = new MachineLearningRepository(
+        LoggingRepository.create(),
+        undefined,
+        undefined,
+        undefined,
+        clipIndex,
+      );
+      boundRepo.setup({ ...defaults.machineLearning, urls: [localUrl] });
+
+      const clipSel = { ...selection(MlDestinationKind.Local, localUrl), workload: MlWorkload.Clip };
+      await Promise.all([
+        boundRepo.encodeImage(clipSel, extraImagePaths[0], clipConfig),
+        boundRepo.encodeImage(clipSel, extraImagePaths[1], clipConfig),
+      ]);
+      expect(boundFetch.mock.calls.map(([url]) => String(url))).toEqual([
+        `${localUrl}/predict-bound`,
+        `${localUrl}/predict-bound`,
+      ]);
+      boundRepo.onModuleDestroy();
     });
   });
 });

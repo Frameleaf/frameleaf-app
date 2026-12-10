@@ -2329,6 +2329,55 @@ describe(AlbumService.name, () => {
         othersRulesViewerId: owner.id,
       });
     });
+
+    it('uses the lightweight standalone preview path when standaloneLimit is set', async () => {
+      const hiddenCollection = newUuid();
+      const first = AlbumFactory.from({ parentId: hiddenCollection }).build();
+      const { user: owner } = first.albumUsers.find(({ role }) => role === AlbumUserRole.Owner)!;
+      const second = AlbumFactory.from().owner(owner).build();
+      const auth = AuthFactory.create(owner);
+      mocks.album.getStandalone.mockResolvedValue([getForAlbum(first), getForAlbum(second)]);
+      mocks.albumSummary.getByIds.mockResolvedValue([storedRow(first.id, 4), storedRow(second.id, 2)]);
+      mocks.smartAlbum.getSmartBackedAlbumKinds.mockResolvedValue(new Map([[second.id, 'food']]));
+      mocks.album.getBookmarkCounts.mockResolvedValue(new Map([[first.id, 3]]));
+      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([hiddenCollection]));
+      mocks.partnerOrigin.getPartnerAlbumIds.mockResolvedValue([hiddenCollection]);
+      mocks.user.getMetadata.mockResolvedValue([
+        { key: UserMetadataKey.Preferences, value: { albums: { showPartnerAlbums: false } } },
+      ]);
+
+      const tree = await sut.getTree(auth, { standaloneLimit: 6 });
+
+      expect(mocks.album.getStandalone).toHaveBeenCalledWith(owner.id, {
+        libraryScope: LibraryScope.Personal,
+        limit: 6,
+        excludeIds: [hiddenCollection],
+      });
+      expect(mocks.album.getAll).not.toHaveBeenCalled();
+      expect(mocks.album.getPositions).not.toHaveBeenCalled();
+      expect(tree.collections).toEqual([]);
+      expect(tree.spaces).toEqual([]);
+      expect(tree.albums.map(({ id, parentId }) => ({ id, parentId }))).toEqual([
+        { id: first.id, parentId: null },
+        { id: second.id, parentId: null },
+      ]);
+      expect(tree.albums[0]).toMatchObject({ assetCount: 4, bookmarkCount: 3, isSmart: false });
+      expect(tree.albums[1]).toMatchObject({ assetCount: 2, bookmarkCount: 0, isSmart: true, smartKind: 'food' });
+    });
+
+    it('returns empty groups without reading metadata when standaloneLimit finds no albums', async () => {
+      const auth = AuthFactory.create();
+      mocks.album.getStandalone.mockResolvedValue([]);
+
+      await expect(sut.getTree(auth, { standaloneLimit: 6 })).resolves.toEqual({
+        collections: [],
+        albums: [],
+        spaces: [],
+      });
+      expect(mocks.album.getAll).not.toHaveBeenCalled();
+      expect(mocks.albumSummary.getByIds).not.toHaveBeenCalled();
+      expect(mocks.album.getPositions).not.toHaveBeenCalled();
+    });
   });
 
   describe('custom order (FL-52)', () => {
