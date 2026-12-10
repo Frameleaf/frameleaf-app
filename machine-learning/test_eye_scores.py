@@ -126,6 +126,7 @@ def test_faces_are_unchanged_without_eye_scores(mocker: MockerFixture) -> None:
 
 def test_eye_scores_are_added_when_asked(mocker: MockerFixture) -> None:
     points = points_for([open_eye(170, 230, 16), open_eye(255, 225, 16)])
+    mocker.patch.object(FaceLandmarker, "download")
     mocker.patch.object(FaceLandmarker, "load")
     mocker.patch.object(FaceLandmarker, "predict", return_value=points[None])
     faces = recognizer(mocker).predict(face_image(255), FACES, eyeScores=True)
@@ -171,6 +172,7 @@ def png(image: np.ndarray) -> bytes:
 
 def test_eye_scores_for_stored_boxes(deployed_app: Any, mocker: MockerFixture) -> None:
     points = points_for([open_eye(170, 230, 16), open_eye(255, 225, 16)])
+    mocker.patch.object(FaceLandmarker, "download")
     mocker.patch.object(FaceLandmarker, "load")
     predict = mocker.patch.object(FaceLandmarker, "predict", return_value=points[None])
     response = deployed_app.post(
@@ -210,6 +212,7 @@ def test_eye_scores_caches_landmarker_in_model_cache(deployed_app: Any, mocker: 
     from frameleaf_ml.models.facial_recognition.landmarks import LANDMARK_REPO
 
     points = points_for([open_eye(170, 230, 16), open_eye(255, 225, 16)])
+    mocker.patch.object(FaceLandmarker, "download")
     mocker.patch.object(FaceLandmarker, "load")
     mocker.patch.object(FaceLandmarker, "predict", return_value=points[None])
     response = deployed_app.post(
