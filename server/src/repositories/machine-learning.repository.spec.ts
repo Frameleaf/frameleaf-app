@@ -483,6 +483,18 @@ describe(MachineLearningRepository.name, () => {
         });
         expect(second).toEqual(['[0.9,0.8]', '[0.9,0.8]']);
         expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([`${lanUrl}/predict`, `${lanUrl}/predict`]);
+
+        fetch.mockClear();
+        const progress = vi.fn().mockResolvedValue(undefined);
+        const third = await sut.encodeImages(
+          selection(MlDestinationKind.Lan, lanUrl),
+          [imagePath, imagePath, imagePath],
+          { ...defaults.machineLearning.clip },
+          undefined,
+          progress,
+        );
+        expect(third).toEqual(['[0.9,0.8]', '[0.9,0.8]', '[0.9,0.8]']);
+        expect(progress).toHaveBeenCalledTimes(2);
       },
     );
 

@@ -32,13 +32,28 @@ class BaseCLIPVisualEncoder(HubClipModel):
         res: NDArray[np.float32] = self.session.run(None, self.transform(image))[0][0]
         return serialize_np_array(res)
 
-    def predict_batch(self, inputs: Sequence[Image.Image | bytes]) -> list[str]:
+    def predict_batch_with_sizes(self, inputs: Sequence[Image.Image | bytes]) -> list[tuple[str, int, int]]:
         if not inputs:
             return []
         self.load()
-        transformed = [self.transform(decode_pil(item)) for item in inputs]
+        transformed: list[dict[str, NDArray[np.float32]]] = []
+        sizes: list[tuple[int, int]] = []
+        for item in inputs:
+            # Decode and transform one image at a time so large batches never retain full-res RGB buffers.
+            image = decode_pil(item)
+            try:
+                if image.width == 0 or image.height == 0:
+                    raise ValueError("Image has zero width or height")
+                sizes.append((image.width, image.height))
+                transformed.append(self.transform(image))
+            finally:
+                image.close()
+                del image
+
         if len(transformed) == 1:
-            return [serialize_np_array(self.session.run(None, transformed[0])[0][0])]
+            embedding = serialize_np_array(self.session.run(None, transformed[0])[0][0])
+            width, height = sizes[0]
+            return [(embedding, width, height)]
 
         session_inputs = self.session.get_inputs()
         batch_dim = session_inputs[0].shape[0] if session_inputs and session_inputs[0].shape else 1
@@ -48,9 +63,18 @@ class BaseCLIPVisualEncoder(HubClipModel):
                 key: np.concatenate([item[key] for item in transformed], axis=0) for key in transformed[0]
             }
             outputs: NDArray[np.float32] = self.session.run(None, batched_feed)[0]
-            return [serialize_np_array(row) for row in outputs]
+            return [
+                (serialize_np_array(row), width, height)
+                for row, (width, height) in zip(outputs, sizes, strict=True)
+            ]
 
-        return [serialize_np_array(self.session.run(None, feed)[0][0]) for feed in transformed]
+        return [
+            (serialize_np_array(self.session.run(None, feed)[0][0]), width, height)
+            for feed, (width, height) in zip(transformed, sizes, strict=True)
+        ]
+
+    def predict_batch(self, inputs: Sequence[Image.Image | bytes]) -> list[str]:
+        return [embedding for embedding, _, _ in self.predict_batch_with_sizes(inputs)]
 
     @abstractmethod
     def transform(self, image: Image.Image) -> dict[str, NDArray[np.float32]]:

@@ -6,6 +6,7 @@ import re
 import sys
 import threading
 import time
+import weakref
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
@@ -3952,3 +3953,35 @@ class TestPredictBatch:
             files=[("images", ("bad.png", b"not-an-image", "image/png"))],
         )
         assert response.status_code == 400
+
+    def test_predict_batch_decodes_incrementally_without_retaining_full_images(
+        self,
+        deployed_app: TestClient,
+        mocker: MockerFixture,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        encoder = self._make_encoder("batch")
+        live_images: list[weakref.ref[Image.Image]] = []
+        max_live = 0
+        original_transform = encoder.transform
+
+        def tracking_transform(image: Image.Image) -> dict[str, np.ndarray]:
+            nonlocal max_live
+            live_images.append(weakref.ref(image))
+            max_live = max(max_live, sum(ref() is not None for ref in live_images))
+            return original_transform(image)
+
+        # Use monkeypatch instead of MagicMock so call_args_list does not retain decoded Image references.
+        monkeypatch.setattr(encoder, "transform", tracking_transform)
+        mocker.patch("frameleaf_ml.main.model_cache.get", return_value=encoder)
+
+        entries = orjson.dumps({"clip": {"visual": {"modelName": "ViT-B-32__openai"}}}).decode()
+        files = [
+            ("images", (f"f{i}.png", _png_bytes(10 + i, 6 + i, (10, 20, 30)), "image/png"))
+            for i in range(4)
+        ]
+        response = deployed_app.post("/predict-batch", data={"entries": entries}, files=files)
+
+        assert response.status_code == 200
+        assert len(response.json()["results"]) == 4
+        assert max_live == 1

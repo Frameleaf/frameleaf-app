@@ -2612,14 +2612,19 @@ export class MachineLearningRepository implements RestorationInference {
     imagePaths: readonly string[],
     clipConfig: MachineLearningConfig['clip'],
     signal?: AbortSignal,
+    onProgress?: () => Promise<void> | void,
   ): Promise<ClipEmbedding[]> {
     if (imagePaths.length === 0) return [];
     if (imagePaths.length === 1) return [await this.encodeImage(selection, imagePaths[0], clipConfig)];
 
     const fallbackSequential = async (paths: readonly string[]) => {
       const results: ClipEmbedding[] = [];
-      for (const imagePath of paths) {
+      for (const [index, imagePath] of paths.entries()) {
         signal?.throwIfAborted();
+        if (index > 0) {
+          await onProgress?.();
+          signal?.throwIfAborted();
+        }
         results.push(await this.encodeImage(selection, imagePath, clipConfig));
       }
       return results;
@@ -2642,6 +2647,10 @@ export class MachineLearningRepository implements RestorationInference {
     const embeddings: ClipEmbedding[] = [];
     for (let offset = 0; offset < imagePaths.length; offset += MAX_PREDICT_BATCH_IMAGES) {
       signal?.throwIfAborted();
+      if (offset > 0) {
+        await onProgress?.();
+        signal?.throwIfAborted();
+      }
       const chunk = imagePaths.slice(offset, offset + MAX_PREDICT_BATCH_IMAGES);
       if (chunk.length === 1) {
         embeddings.push(await this.encodeImage(selection, chunk[0], clipConfig));

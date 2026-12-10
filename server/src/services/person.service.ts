@@ -483,8 +483,15 @@ export class PersonService extends BaseService {
         evidenceByPerson.values().flatMap(({ person, other }) => [...person, ...other].map((face) => face.assetId)),
       ),
     ];
-    const assets = allAssetIds.length > 0 ? await this.personRepository.getAssetsForFaceBoxes(allAssetIds) : [];
-    const assetById = new Map(assets.map((asset) => [asset.id, asset]));
+    let assetById = new Map<string, Awaited<ReturnType<PersonRepository['getAssetsForFaceBoxes']>>[number]>();
+    if (allAssetIds.length > 0) {
+      try {
+        const assets = await this.personRepository.getAssetsForFaceBoxes(allAssetIds);
+        assetById = new Map(assets.map((asset) => [asset.id, asset]));
+      } catch {
+        // Preserve per-face fallback to fractionBox(face) when batch metadata lookup fails.
+      }
+    }
 
     const mapEvidence = (faces: Awaited<ReturnType<PersonRepository['getSplitEvidence']>>) =>
       Promise.all(

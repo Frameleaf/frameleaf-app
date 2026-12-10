@@ -263,27 +263,62 @@ export class VideoMomentIndexService {
       return { state: EnrichmentItemState.Completed, reasonKey: 'current' };
     }
 
+    let claimLost = false;
     try {
       const selection = await this.select(MlWorkload.Clip, options.destinationId, options.jobId ?? assetId);
       const clipConfig = { ...config.machineLearning.clip, modelName };
       const embeddings: { frameId: string; embedding: ClipEmbedding }[] = [];
       let lastHeartbeatAt = -Infinity;
+      const renewClaim = async (controller?: AbortController): Promise<boolean> => {
+        if (!options.heartbeat) {
+          return true;
+        }
+        const ok = await options.heartbeat();
+        if (!ok) {
+          claimLost = true;
+          controller?.abort(new Error('video moment index claim lost'));
+          return false;
+        }
+        lastHeartbeatAt = Date.now();
+        return true;
+      };
       for (let offset = 0; offset < pending.length; offset += INDEX_FRAME_BATCH_SIZE) {
-        if (options.heartbeat) {
-          if (!(await options.heartbeat())) {
-            return CLAIM_LOST;
-          }
-          lastHeartbeatAt = Date.now();
+        if (!(await renewClaim())) {
+          return CLAIM_LOST;
         }
         const batch = pending.slice(offset, offset + INDEX_FRAME_BATCH_SIZE);
-        const batchEmbeddings =
-          batch.length > 1 && typeof this.machineLearning.encodeImages === 'function'
-            ? await this.machineLearning.encodeImages(
-                selection,
-                batch.map((frame) => frame.path),
-                clipConfig,
-              )
+        let batchEmbeddings: ClipEmbedding[] | undefined;
+        if (batch.length > 1 && typeof this.machineLearning.encodeImages === 'function') {
+          const controller = new AbortController();
+          const keepAliveTimer = options.heartbeat
+            ? setInterval(() => {
+                if (claimLost || Date.now() - lastHeartbeatAt < INDEX_HEARTBEAT_INTERVAL_MS) {
+                  return;
+                }
+                void renewClaim(controller).catch(() => {});
+              }, INDEX_HEARTBEAT_INTERVAL_MS).unref()
             : undefined;
+          try {
+            batchEmbeddings = await this.machineLearning.encodeImages(
+              selection,
+              batch.map((frame) => frame.path),
+              clipConfig,
+              controller.signal,
+              async () => {
+                if (!(await renewClaim(controller))) {
+                  throw new Error('video moment index claim lost');
+                }
+              },
+            );
+          } finally {
+            if (keepAliveTimer) {
+              clearInterval(keepAliveTimer);
+            }
+          }
+          if (claimLost) {
+            return CLAIM_LOST;
+          }
+        }
         if (Array.isArray(batchEmbeddings)) {
           if (batchEmbeddings.length !== batch.length) {
             throw new Error(`Expected ${batch.length} frame embeddings, received ${batchEmbeddings.length}`);
@@ -294,11 +329,13 @@ export class VideoMomentIndexService {
           continue;
         }
         for (const [index, frame] of batch.entries()) {
-          if (index > 0 && options.heartbeat && Date.now() - lastHeartbeatAt >= INDEX_HEARTBEAT_INTERVAL_MS) {
-            if (!(await options.heartbeat())) {
-              return CLAIM_LOST;
-            }
-            lastHeartbeatAt = Date.now();
+          if (
+            index > 0 &&
+            options.heartbeat &&
+            Date.now() - lastHeartbeatAt >= INDEX_HEARTBEAT_INTERVAL_MS &&
+            !(await renewClaim())
+          ) {
+            return CLAIM_LOST;
           }
           embeddings.push({
             frameId: frame.id,
@@ -322,6 +359,9 @@ export class VideoMomentIndexService {
         ? { state: EnrichmentItemState.Failed, reasonKey: 'source-changed' }
         : { state: EnrichmentItemState.Completed };
     } catch (error) {
+      if (claimLost) {
+        return CLAIM_LOST;
+      }
       return { state: EnrichmentItemState.Failed, reasonKey: 'model-error', message: errorMessage(error) };
     }
   }

@@ -283,6 +283,8 @@ describe(VideoMomentIndexService.name, () => {
         expect.objectContaining({ destinationId: mlDestinationStub.local.id }),
         sixFrames.map(({ path }) => path),
         expect.objectContaining({ modelName: 'ViT-B-32__openai' }),
+        expect.any(AbortSignal),
+        expect.any(Function),
       );
       expect(mocks.machineLearning.encodeImage).not.toHaveBeenCalled();
       expect(moments.publishIndex).toHaveBeenCalledWith(
@@ -290,6 +292,33 @@ describe(VideoMomentIndexService.name, () => {
         sixFrames.map(({ id }, index) => ({ frameId: id, embedding: `[0.${index}]` })),
         { embeddingModel: 'ViT-B-32__openai', embeddingDestinationId: mlDestinationStub.local.id },
       );
+    });
+
+    it('renews the claim during encodeImages sequential fallback and stops on claim loss', async () => {
+      const fourFrames = Array.from({ length: 4 }, (_, index) => frame(index, index + 1));
+      moments.getFrames.mockResolvedValue(fourFrames);
+      const heartbeat = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValue(false);
+      let progressCalls = 0;
+      mocks.machineLearning.encodeImages.mockImplementation(async (_selection, paths, _config, signal, onProgress) => {
+        const results: string[] = [];
+        for (const index of paths.keys()) {
+          signal?.throwIfAborted();
+          if (index > 0) {
+            progressCalls++;
+            await onProgress?.();
+            signal?.throwIfAborted();
+          }
+          results.push(`[0.${index}]`);
+        }
+        return results;
+      });
+
+      const outcome = await sut.runIndexStage(assetId, { destinationId: mlDestinationStub.local.id, heartbeat });
+
+      expect(outcome).toEqual(expect.objectContaining({ state: EnrichmentItemState.Failed, reasonKey: 'stage-error' }));
+      expect(progressCalls).toBe(2);
+      expect(heartbeat).toHaveBeenCalledTimes(3);
+      expect(moments.publishIndex).not.toHaveBeenCalled();
     });
 
     it('stops before the next batch when the plan has lost its claim', async () => {
