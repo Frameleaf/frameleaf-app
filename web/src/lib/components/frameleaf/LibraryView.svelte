@@ -2200,7 +2200,7 @@
                 {#if libraryChrome && !comparing}
                   <VisualQueryRibbon
                     query={session.query}
-                    months={timelineManager.scrubberMonths}
+                    months={timelineManager?.scrubberMonths ?? []}
                     onApply={applyFilterPanelQuery}
                     onOpenSearch={() => openFilterPanel('media')}
                   />

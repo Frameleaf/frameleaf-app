@@ -14,6 +14,7 @@
     writeSpokenOverlayEnabled,
     type SpokenOverlayCue,
   } from '$lib/frameleaf/video-spoken-overlay';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
   import { getVideoMoments } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiClosedCaption, mdiClosedCaptionOutline, mdiCreation } from '@mdi/js';
@@ -48,7 +49,10 @@
   });
 
   $effect(() => {
-    if (slot !== 'strip' || !assetId) {
+    const isSharedLink = Boolean(authManager.params?.key || authManager.params?.slug);
+    if (slot !== 'strip' || !assetId || !enabled || !authManager.authenticated || isSharedLink) {
+      cues = [];
+      activeCueId = null;
       return;
     }
     let alive = true;
