@@ -235,11 +235,13 @@ describe('mapped external originals', () => {
     });
     await importer.run();
     const inserted = statements.find(({ sql }) => sql.startsWith('INSERT INTO public."asset"'))!;
-    expect(JSON.parse(String(inserted.values[0]))).toMatchObject({
-      originalPath: targetPath,
-      checksum: String.raw`\x${createHash('sha1').update(`path:${targetPath}`).digest('hex')}`,
-      checksumAlgorithm: 'sha1-path',
-    });
+    expect(JSON.parse(String(inserted.values[0]))).toEqual([
+      expect.objectContaining({
+        originalPath: targetPath,
+        checksum: String.raw`\x${createHash('sha1').update(`path:${targetPath}`).digest('hex')}`,
+        checksumAlgorithm: 'sha1-path',
+      }),
+    ]);
   });
 
   it('rechecks independent copy ownership before dispatch or activation', async () => {
@@ -558,5 +560,167 @@ describe('a lost Immich original records what Immich knew', () => {
     const { importer, written } = setup([]);
     await (importer as unknown as { rememberSourceRoots(): Promise<void> }).rememberSourceRoots();
     expect(written.find((entry) => entry.roots)?.roots).toEqual([join(directory, 'source')]);
+  });
+});
+
+describe('batched jsonb_populate_recordset SQL execution', () => {
+  const createRecordingImporter = (
+    onQuery?: (sql: string, values: unknown[]) => Promise<ImportRow[]> | ImportRow[] | undefined,
+  ) => {
+    const statements: { sql: string; values: unknown[] }[] = [];
+    const db: ImportDatabase = {
+      query: async (sql, values = []) => {
+        await Promise.resolve();
+        statements.push({ sql, values });
+        const custom = await onQuery?.(sql, values);
+        if (custom !== undefined) return custom;
+        if (sql.includes('pg_try_advisory_lock')) return [{ acquired: true }];
+        return [];
+      },
+      transaction: async (body) => body(db),
+    };
+    const importer = new ImmichImportService(db, db, { ...config });
+    return { importer, statements };
+  };
+
+  it('batches copyTable inserts, asset metadata work rows, and non-null deferred reference patches', async () => {
+    const { importer, statements } = createRecordingImporter();
+    vi.spyOn(importer, 'preflight').mockResolvedValue({
+      sourceVersion: '3.2.4',
+      sourceCommit: 'fixture',
+      notImported: [],
+      fingerprint: 'same',
+      status: 'fresh',
+      embeddings: [],
+    });
+    vi.spyOn(importer.source, 'batches').mockImplementation(async function* (table) {
+      await Promise.resolve();
+      if (table === 'asset') {
+        yield [
+          {
+            row: { id: 'a1', ownerId: 'u1', livePhotoVideoId: null, stackId: null },
+            cursor: ['a1'],
+          },
+          {
+            row: { id: 'a2', ownerId: 'u1', livePhotoVideoId: 'a1', stackId: null },
+            cursor: ['a2'],
+          },
+          {
+            row: { id: 'a3', ownerId: 'u1', livePhotoVideoId: null, stackId: 's1' },
+            cursor: ['a3'],
+          },
+        ];
+      } else if (table === 'album_user') {
+        yield [
+          { row: { albumId: 'al1', userId: 'u1', role: 'owner' }, cursor: ['al1', 'u1'] },
+          { row: { albumId: 'al1', userId: 'u2', role: 'viewer' }, cursor: ['al1', 'u2'] },
+        ];
+      }
+    });
+
+    await importer.run();
+
+    const assetInserts = statements.filter(({ sql }) => sql.startsWith('INSERT INTO public."asset"'));
+    expect(assetInserts).toHaveLength(1);
+    expect(assetInserts[0].sql).toContain('jsonb_populate_recordset(NULL::public."asset"');
+    expect(JSON.parse(String(assetInserts[0].values[0]))).toEqual([
+      { id: 'a1', ownerId: 'u1', livePhotoVideoId: null, stackId: null },
+      { id: 'a2', ownerId: 'u1', livePhotoVideoId: null, stackId: null },
+      { id: 'a3', ownerId: 'u1', livePhotoVideoId: null, stackId: null },
+    ]);
+
+    const workInserts = statements.filter(({ sql }) => sql.includes('INSERT INTO public.frameleaf_immich_import_work'));
+    expect(workInserts).toHaveLength(1);
+    expect(JSON.parse(String(workInserts[0].values[0]))).toEqual(['a1', 'a2', 'a3']);
+
+    const assetPatches = statements.filter(({ sql }) => sql.startsWith('UPDATE public."asset" d SET'));
+    expect(assetPatches).toHaveLength(1);
+    expect(assetPatches[0].sql).toContain('jsonb_populate_recordset(NULL::public."asset"');
+    // Row a1 had all-null deferred columns and is skipped; projected rows carry only keys and deferred columns.
+    expect(JSON.parse(String(assetPatches[0].values[0]))).toEqual([
+      { id: 'a2', livePhotoVideoId: 'a1', stackId: null },
+      { id: 'a3', livePhotoVideoId: null, stackId: 's1' },
+    ]);
+
+    const albumUserInserts = statements.filter(({ sql }) => sql.startsWith('INSERT INTO public."album_user"'));
+    expect(albumUserInserts).toHaveLength(1);
+    expect(JSON.parse(String(albumUserInserts[0].values[0]))).toHaveLength(2);
+  });
+
+  it('chunks batches over 500 rows and splits consecutive rows with different column sets', async () => {
+    const { importer, statements } = createRecordingImporter();
+    vi.spyOn(importer, 'preflight').mockResolvedValue({
+      sourceVersion: '3.2.4',
+      sourceCommit: 'fixture',
+      notImported: [],
+      fingerprint: 'same',
+      status: 'fresh',
+      embeddings: [],
+    });
+    const many = Array.from({ length: 505 }, (_, i) => ({
+      row: { albumId: 'al1', userId: `u-${i}`, role: 'viewer' },
+      cursor: ['al1', `u-${i}`],
+    }));
+    vi.spyOn(importer.source, 'batches').mockImplementation(async function* (table) {
+      await Promise.resolve();
+      if (table === 'album_user') {
+        yield many;
+      } else if (table === 'tag') {
+        yield [
+          { row: { id: 't1', value: 'nature' }, cursor: ['t1'] },
+          { row: { id: 't2', value: 'travel', color: '#fff' }, cursor: ['t2'] },
+        ];
+      }
+    });
+
+    await importer.run();
+
+    const albumUserInserts = statements.filter(({ sql }) => sql.startsWith('INSERT INTO public."album_user"'));
+    expect(albumUserInserts).toHaveLength(2);
+    expect(JSON.parse(String(albumUserInserts[0].values[0]))).toHaveLength(500);
+    expect(JSON.parse(String(albumUserInserts[1].values[0]))).toHaveLength(5);
+
+    const tagInserts = statements.filter(({ sql }) => sql.startsWith('INSERT INTO public."tag"'));
+    expect(tagInserts).toHaveLength(2);
+    expect(tagInserts[0].sql).not.toContain('"color"');
+    expect(tagInserts[1].sql).toContain('"color"');
+  });
+
+  it('verifies batches in one jsonb_populate_recordset query and rejects partial batch mismatches', async () => {
+    let matchedCount = '2';
+    const { importer, statements } = createRecordingImporter((sql) => {
+      if (sql.includes('AS matched')) return [{ matched: matchedCount }];
+      if (sql.includes('dispatched_at IS NULL')) return [{ count: '0' }];
+      if (sql.includes('FROM public."album_user"')) return [{ count: '2' }];
+      if (sql.includes('count(*)')) return [{ count: '0' }];
+      return;
+    });
+    vi.spyOn(importer, 'preflight').mockResolvedValue({
+      sourceVersion: '3.2.4',
+      sourceCommit: 'fixture',
+      notImported: [],
+      fingerprint: 'same',
+      status: 'verifying',
+      embeddings: [],
+    });
+    vi.spyOn(importer.source, 'preflight').mockResolvedValue('same');
+    vi.spyOn(importer.source, 'batches').mockImplementation(async function* (table) {
+      await Promise.resolve();
+      if (table === 'album_user') {
+        yield [
+          { row: { albumId: 'al1', userId: 'u1', role: 'owner' }, cursor: ['al1', 'u1'] },
+          { row: { albumId: 'al1', userId: 'u2', role: 'viewer' }, cursor: ['al1', 'u2'] },
+        ];
+      }
+    });
+
+    await importer.verify(() => Promise.resolve());
+    const verifyQueries = statements.filter(({ sql }) => sql.includes('AS matched'));
+    expect(verifyQueries).toHaveLength(1);
+    expect(verifyQueries[0].sql).toContain('jsonb_populate_recordset(NULL::public."album_user"');
+    expect(JSON.parse(String(verifyQueries[0].values[0]))).toHaveLength(2);
+
+    matchedCount = '1';
+    await expect(importer.verify(() => Promise.resolve())).rejects.toThrow('DESTINATION_ROW_OR_PERMISSION_MISMATCH');
   });
 });

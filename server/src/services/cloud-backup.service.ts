@@ -3798,18 +3798,7 @@ export class CloudBackupService {
     const made: Array<{ assetId: string; ownerId: string; stack: CloudBackupAssetDetails['stack'] }> = [];
     let { recreated, detailsRestored } = result;
 
-    const originalsByAssetId = new Map<string, CloudBackupRestoreFile>();
-    const sidecarsByAssetId = new Map<string, CloudBackupRestoreFile>();
-    for (const file of files) {
-      if (!file.inPlace || !file.assetId) {
-        continue;
-      }
-      if (file.role === 'original' && !originalsByAssetId.has(file.assetId)) {
-        originalsByAssetId.set(file.assetId, file);
-      } else if (file.role === 'sidecar' && !sidecarsByAssetId.has(file.assetId)) {
-        sidecarsByAssetId.set(file.assetId, file);
-      }
-    }
+    const { originalsByAssetId, sidecarsByAssetId } = this.indexInPlaceRestoreFiles(files);
 
     for (const assetId of assetIds) {
       const asset = manifest.assets[assetId];
@@ -4437,6 +4426,25 @@ export class CloudBackupService {
     );
   }
 
+  private indexInPlaceRestoreFiles(files: CloudBackupRestoreFile[]): {
+    originalsByAssetId: Map<string, CloudBackupRestoreFile>;
+    sidecarsByAssetId: Map<string, CloudBackupRestoreFile>;
+  } {
+    const originalsByAssetId = new Map<string, CloudBackupRestoreFile>();
+    const sidecarsByAssetId = new Map<string, CloudBackupRestoreFile>();
+    for (const file of files) {
+      if (!file.inPlace || !file.assetId) {
+        continue;
+      }
+      if (file.role === 'original' && !originalsByAssetId.has(file.assetId)) {
+        originalsByAssetId.set(file.assetId, file);
+      } else if (file.role === 'sidecar' && !sidecarsByAssetId.has(file.assetId)) {
+        sidecarsByAssetId.set(file.assetId, file);
+      }
+    }
+    return { originalsByAssetId, sidecarsByAssetId };
+  }
+
   private async restoreOwnerLibrary(
     operation: MediaOperation,
     claimToken: string,
@@ -4447,9 +4455,10 @@ export class CloudBackupService {
   ): Promise<CloudBackupRestoreResult> {
     const owner = snapshot.owner!;
     let { recreated, detailsRestored } = result;
+    const { originalsByAssetId, sidecarsByAssetId } = this.indexInPlaceRestoreFiles(files);
     for (const assetId of snapshot.assetIds ?? []) {
       const jobs: OwnerRestoreDetailsContext['jobs'] = [];
-      const originalFile = files.find((file) => file.assetId === assetId && file.role === 'original' && file.inPlace);
+      const originalFile = originalsByAssetId.get(assetId);
       if (!originalFile) throw new Error('Owner restore original unavailable');
       await this.withOwnerRestoreFile(operation, claimToken, manifest, snapshot, originalFile, () =>
         Promise.resolve('skipped'),
@@ -4509,12 +4518,10 @@ export class CloudBackupService {
                 await assertOwnerRestoreFile(originalFile.target, evidence.identity);
                 return { recreated: 0, detailsRestored: changed ? 1 : 0 };
               }
-              const original = files.find(
-                (file) => file.assetId === assetId && file.role === 'original' && file.inPlace,
-              );
+              const original = originalsByAssetId.get(assetId);
               if (!original) throw new Error('Owner restore destination unavailable');
               const record = readRecord(asset)!;
-              const sidecar = files.find((file) => file.assetId === assetId && file.role === 'sidecar' && file.inPlace);
+              const sidecar = sidecarsByAssetId.get(assetId);
               const made = await this.details.recreate(
                 {
                   assetId,

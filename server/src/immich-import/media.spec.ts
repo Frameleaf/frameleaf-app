@@ -316,6 +316,56 @@ describe('offline media verification', () => {
       'MEDIA_SYMLINK_ESCAPE',
     );
   });
+
+  it('reads each independent-copy file once in a single pass for sha1, sha256, and unchecksummed media', async () => {
+    const source = join(directory, 'source', 'photo.jpg');
+    const target = join(directory, 'target', 'photo.jpg');
+    const bytes = 'single-pass-hash-bytes';
+    await writeFile(source, bytes);
+    await writeFile(target, bytes);
+    const sha1 = createHash('sha1').update(bytes).digest('hex');
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const roots = [{ source: join(directory, 'source'), target: join(directory, 'target') }];
+    const handle = await open(source);
+    const reads = vi.spyOn(Object.getPrototypeOf(handle), 'createReadStream');
+    await handle.close();
+    try {
+      const receipt = vi.fn();
+      await expect(verifyMediaFile(source, roots, sha1, 'sha1', undefined, receipt)).resolves.toBe(target);
+      expect(reads).toHaveBeenCalledTimes(2);
+      expect(receipt).toHaveBeenCalledWith(sha256);
+
+      reads.mockClear();
+      await expect(verifyMediaFile(source, roots, sha256, 'sha256')).resolves.toBe(target);
+      expect(reads).toHaveBeenCalledTimes(2);
+
+      reads.mockClear();
+      await expect(verifyMediaFile(source, roots)).resolves.toBe(target);
+      expect(reads).toHaveBeenCalledTimes(2);
+    } finally {
+      reads.mockRestore();
+    }
+  });
+
+  it('checks sha1-path checksums in Manager in-place mode without reading file content', async () => {
+    const root = join(directory, 'source');
+    const path = join(root, 'external.jpg');
+    await writeFile(path, 'external');
+    const roots = [{ source: root, target: root }];
+    const handle = await open(path);
+    const reads = vi.spyOn(Object.getPrototypeOf(handle), 'createReadStream');
+    await handle.close();
+    try {
+      const valid = createHash('sha1').update(`path:${path}`).digest('hex');
+      await expect(verifyMediaFile(path, roots, valid, 'sha1-path', manager)).resolves.toBe(path);
+      await expect(verifyMediaFile(path, roots, '0'.repeat(40), 'sha1-path', manager)).rejects.toThrow(
+        'ORIGINAL_CHECKSUM_MISMATCH',
+      );
+      expect(reads).not.toHaveBeenCalled();
+    } finally {
+      reads.mockRestore();
+    }
+  });
 });
 
 describe('mapInOrder', () => {

@@ -390,6 +390,15 @@ interface TimelineCalendarCursor {
 }
 /** FL-1592: how many whole timeline summaries (one per user and set of filters) each process keeps */
 const CALENDAR_PAGE_CACHE_SIZE = 32;
+/** How many distinct compiled timeline query shapes keep their watched-table EXPLAIN check in memory. */
+const TIMELINE_PLAN_CACHE_SIZE = 128;
+/** How many curated timeline highlight responses each process keeps in memory. */
+const TIMELINE_HIGHLIGHTS_CACHE_SIZE = 32;
+/**
+ * Upper bound on reusing cached timeline highlights so updates to unwatched auxiliary tables
+ * (such as `asset_best_photo_score`) still surface promptly while watched tables invalidate immediately.
+ */
+const TIMELINE_HIGHLIGHTS_TTL_MS = 60 * 1000;
 /** FL-1792: how often a stored summary served from memory marks itself used, so eviction keeps what is read */
 const TIMELINE_SUMMARY_TOUCH_MS = 60 * 60 * 1000;
 /** FL-1792: how many stored summaries (sets of filters) each person keeps; the least recently used go first */
@@ -582,6 +591,17 @@ export class AssetRepository {
   private readonly calendarSnapshots = new Map<string, { snapshot: string; takenAt: number }>();
   /** FL-1817: the tables whose writes `timeline_change` notes, read once per process */
   private timelineWatchedTables?: Promise<Set<string>>;
+  /** Bounded cache of whether a compiled timeline query shape only reads `timeline_change`-watched tables. */
+  private readonly timelinePlanWatchedCache = new Map<string, boolean>();
+  /** Bounded in-memory cache for `getTimelineHighlights`, keyed by viewer/session/privacy/filter parameters. */
+  private readonly timelineHighlightsCache = new Map<
+    string,
+    {
+      items: TimelineHighlightItem[];
+      snapshot: { snapshot: string; takenAt: number };
+      cachedAt: number;
+    }
+  >();
   /** FL-1817: the snapshot the next prune of `timeline_change` may delete below, once it is old enough */
   private timelinePruneFloor?: { snapshot: string; takenAt: number };
   /** FL-1792: when each stored summary last marked itself used from this process */
@@ -888,6 +908,45 @@ export class AssetRepository {
       .where('assetId', '=', assetId)
       .returning(['assetId', 'dateTimeOriginal', 'timeZone'])
       .executeTakeFirst();
+  }
+  /** Batched variant of {@link setDateTimeOriginal} for bulk durable date shifts. */
+  @ChunkedArray()
+  async setDateTimeOriginals(items: Array<{ assetId: string; dateTimeOriginal: Date }>) {
+    if (items.length === 0) {
+      return [];
+    }
+    const ids = items.map((item) => item.assetId);
+    const dates = items.map((item) => item.dateTimeOriginal.toISOString());
+    const { rows } = await sql<{ assetId: string; dateTimeOriginal: Date | null; timeZone: string | null }>`
+      update asset_exif
+      set "dateTimeOriginal" = batch."dateTimeOriginal",
+          "lockedProperties" = nullif(
+            array(select distinct unnest(asset_exif."lockedProperties" || array['dateTimeOriginal', 'timeZone']::varchar[])),
+            '{}'
+          )
+      from unnest(${ids}::uuid[], ${dates}::timestamptz[]) as batch("assetId", "dateTimeOriginal")
+      where asset_exif."assetId" = batch."assetId"
+      returning asset_exif."assetId", asset_exif."dateTimeOriginal", asset_exif."timeZone"
+    `.execute(this.db);
+    return rows;
+  }
+  /** Batch per-asset `fileCreatedAt` and `localDateTime` updates without per-row round-trips. */
+  @Chunked()
+  async updateDateTimes(items: Array<{ id: string; fileCreatedAt: Date; localDateTime: Date }>): Promise<void> {
+    if (items.length === 0) {
+      return;
+    }
+    const ids = items.map(({ id }) => id);
+    const fileCreatedAts = items.map(({ fileCreatedAt }) => fileCreatedAt.toISOString());
+    const localDateTimes = items.map(({ localDateTime }) => localDateTime.toISOString());
+    await sql`
+      update asset
+      set "fileCreatedAt" = batch."fileCreatedAt",
+          "localDateTime" = batch."localDateTime"
+      from unnest(${ids}::uuid[], ${fileCreatedAts}::timestamptz[], ${localDateTimes}::timestamptz[])
+        as batch(id, "fileCreatedAt", "localDateTime")
+      where asset.id = batch.id
+    `.execute(this.db);
   }
   @GenerateSql({ params: [DummyValue.UUID, ['description']] })
   unlockProperties(assetId: string, properties: LockableProperty[], kysely: Kysely<DB> = this.db) {
@@ -3591,11 +3650,19 @@ export class AssetRepository {
   }
   /**
    * FL-1817: the current snapshot when every table `query` reads is one `timeline_change` watches, else
-   * undefined (that summary is then never reused unread). Read from the plan, so a filter or rule that starts
-   * reading a new table makes its timelines slower, never stale.
+   * undefined (that summary is then never reused unread). Read from the plan once per compiled SQL shape
+   * (bounded LRU), so continuous imports/ML do not re-run `EXPLAIN (FORMAT JSON)` on every bucket miss,
+   * while any filter or rule that starts reading a new table produces a distinct SQL shape and is re-checked.
    */
   private async timelineSnapshot(query: RawBuilder<unknown>) {
     try {
+      const planKey = createHash('sha256').update(query.compile(this.db).sql).digest('hex');
+      const cachedAllWatched = this.timelinePlanWatchedCache.get(planKey);
+      if (cachedAllWatched !== undefined) {
+        this.timelinePlanWatchedCache.delete(planKey);
+        this.timelinePlanWatchedCache.set(planKey, cachedAllWatched);
+        return cachedAllWatched ? await this.currentSnapshot() : undefined;
+      }
       this.timelineWatchedTables ??= sql<{ relname: string }>`
         select distinct c.relname from pg_trigger t
         join pg_class c on c.oid = t.tgrelid
@@ -3618,7 +3685,14 @@ export class AssetRepository {
         }
       };
       walk(rows.map((row) => row['QUERY PLAN']));
-      if (read.size === 0 || read.values().some((table) => !watched.has(table))) {
+      const allWatched = read.size > 0 && !read.values().some((table) => !watched.has(table));
+      this.timelinePlanWatchedCache.delete(planKey);
+      this.timelinePlanWatchedCache.set(planKey, allWatched);
+      for (const old of this.timelinePlanWatchedCache.keys()) {
+        if (this.timelinePlanWatchedCache.size <= TIMELINE_PLAN_CACHE_SIZE) break;
+        this.timelinePlanWatchedCache.delete(old);
+      }
+      if (!allWatched) {
         return;
       }
       return await this.currentSnapshot();
@@ -3632,7 +3706,8 @@ export class AssetRepository {
   private async currentSnapshot() {
     const takenAt = Date.now();
     const { rows } = await sql<{ snapshot: string }>`select pg_current_snapshot()::text as snapshot`.execute(this.db);
-    return { snapshot: rows[0].snapshot, takenAt };
+    const snapshot = rows[0]?.snapshot;
+    return snapshot ? { snapshot, takenAt } : undefined;
   }
 
   /**
@@ -3782,6 +3857,42 @@ export class AssetRepository {
     auth: AuthDto | undefined,
     { grouping, highlightCount, withPlaces }: TimelineHighlightOptions,
   ): Promise<TimelineHighlightItem[]> {
+    const cloneHighlights = (items: TimelineHighlightItem[]): TimelineHighlightItem[] =>
+      items.map((item) => ({
+        ...item,
+        highlightAssetIds: [...item.highlightAssetIds],
+        places: [...item.places],
+      }));
+    // `datesToCheck` compares against now(), which advances with no DB write; skip caching it.
+    const cacheKey = options.datesToCheck
+      ? undefined
+      : JSON.stringify([
+          auth?.user.id ?? null,
+          auth?.sharedLink?.id ?? null,
+          !!auth?.session?.hasElevatedPermission,
+          !!auth?.hideNsfwAssets,
+          options,
+          { grouping, highlightCount, withPlaces },
+        ]);
+    if (cacheKey) {
+      const cached = this.timelineHighlightsCache.get(cacheKey);
+      if (cached && Date.now() - cached.cachedAt < TIMELINE_HIGHLIGHTS_TTL_MS) {
+        const unchangedSince = await this.timelineUnchangedSince(cached.snapshot);
+        if (unchangedSince) {
+          if (this.timelineHighlightsCache.get(cacheKey) === cached) {
+            cached.snapshot = unchangedSince;
+            this.timelineHighlightsCache.delete(cacheKey);
+            this.timelineHighlightsCache.set(cacheKey, cached);
+          }
+          return cloneHighlights(cached.items);
+        }
+      }
+    }
+    const snapshot = cacheKey
+      ? await this.currentSnapshot().catch(() => {
+          return;
+        })
+      : undefined;
     const scoreTable = sql.table('public.asset_best_photo_score');
     const order = options.order === AssetOrder.Asc ? sql`asc` : sql`desc`;
     const size = grouping === 'year' ? 'YEAR' : 'MONTH';
@@ -3848,13 +3959,22 @@ export class AssetRepository {
       group by r."timeBucket"
       order by r."timeBucket" ${order}
     `.execute(this.db);
-    return rows.map((row) => ({
+    const items = rows.map((row) => ({
       timeBucket: row.timeBucket,
       count: Number(row.count),
       keyAssetId: row.keyAssetId,
       highlightAssetIds: row.highlightAssetIds ?? [],
       places: row.places ?? [],
     }));
+    if (cacheKey && snapshot) {
+      this.timelineHighlightsCache.delete(cacheKey);
+      this.timelineHighlightsCache.set(cacheKey, { items, snapshot, cachedAt: Date.now() });
+      for (const old of this.timelineHighlightsCache.keys()) {
+        if (this.timelineHighlightsCache.size <= TIMELINE_HIGHLIGHTS_CACHE_SIZE) break;
+        this.timelineHighlightsCache.delete(old);
+      }
+    }
+    return cloneHighlights(items);
   }
   @GenerateSql(
     { params: [DummyValue.TIME_BUCKET, { withStacked: true }, { user: { id: DummyValue.UUID } }] },

@@ -254,14 +254,19 @@ const unchanged = (before: BigIntStats, after: BigIntStats): boolean =>
   before.mtimeNs === after.mtimeNs &&
   before.ctimeNs === after.ctimeNs &&
   before.nlink === after.nlink;
-const fileDigests = async (file: FileHandle): Promise<{ sha1: string; sha256: string }> => {
-  const sha1 = createHash('sha1');
+const HASH_HIGH_WATER_MARK = 1024 * 1024;
+const fileDigests = async (file: FileHandle, includeSha1: boolean): Promise<{ sha1?: string; sha256: string }> => {
+  const sha1 = includeSha1 ? createHash('sha1') : null;
   const sha256 = createHash('sha256');
-  for await (const chunk of file.createReadStream({ start: 0, autoClose: false })) {
-    sha1.update(chunk);
+  for await (const chunk of file.createReadStream({
+    start: 0,
+    autoClose: false,
+    highWaterMark: HASH_HIGH_WATER_MARK,
+  })) {
+    sha1?.update(chunk);
     sha256.update(chunk);
   }
-  return { sha1: sha1.digest('hex'), sha256: sha256.digest('hex') };
+  return { ...(sha1 && { sha1: sha1.digest('hex') }), sha256: sha256.digest('hex') };
 };
 
 /** Opens and hashes are read-only in both independent-copy and Manager in-place modes. */
@@ -282,6 +287,45 @@ export const verifyMediaFile = async (
   const resolvedRoots = usableCache ?? (await resolveVerifiedMediaRoots(roots, policy));
   const mapping = earlyMapping ?? mapMediaPath(path, roots, policy);
   const resolvedRoot = resolvedRoots.resolved.get(mapping.root);
+  if (inPlace) {
+    if (mapping.source !== mapping.target) {
+      throw new ImportRefused('MANAGER_MEDIA_LOCATIONS_MUST_BE_UNCHANGED');
+    }
+    const [source, sourceRoot, targetRoot] = await Promise.all([
+      realpath(mapping.source),
+      resolvedRoot ? Promise.resolve(resolvedRoot.source) : realpath(mapping.root.source),
+      resolvedRoot ? Promise.resolve(resolvedRoot.target) : realpath(mapping.root.target),
+    ]);
+    if (!beneath(sourceRoot, source) || !beneath(targetRoot, source)) {
+      throw new ImportRefused('MEDIA_SYMLINK_ESCAPE');
+    }
+    // In place, source and target are the same read-only file, so open and verify once without reading content:
+    // the background original-file check compares it with Immich's checksum later.
+    const sourceFile = await open(source, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const before = await sourceFile.stat({ bigint: true });
+      if (!before.isFile()) {
+        throw new ImportRefused('MEDIA_FILE_MISMATCH');
+      }
+      const [sourcePathAfter, sourceResolvedAfter] = await Promise.all([
+        stat(mapping.source, { bigint: true }),
+        realpath(mapping.source),
+      ]);
+      if (!unchanged(before, sourcePathAfter) || sourceResolvedAfter !== source) {
+        throw new ImportRefused('MEDIA_CHANGED_OR_MISMATCHED');
+      }
+      if (checksum && algorithm === 'sha1-path' && pathChecksum(path) !== checksum.replace(/^\\x/u, '')) {
+        throw new ImportRefused('ORIGINAL_CHECKSUM_MISMATCH');
+      }
+      // An in-place file is identified by its size and nanosecond modification time. Device and inode numbers
+      // stay out: a remount after a host restart can renumber them (FUSE shares such as Unraid's /mnt/user, NFS),
+      // which would wrongly refuse a resume. Same-file identity is still checked on every read above.
+      onVerified?.(`stat:${before.size}:${before.mtimeNs}`);
+      return mapping.target;
+    } finally {
+      await sourceFile.close();
+    }
+  }
   const [source, target, sourceRoot, targetRoot] = await Promise.all([
     realpath(mapping.source),
     realpath(mapping.target),
@@ -299,20 +343,18 @@ export const verifyMediaFile = async (
         sourceFile.stat({ bigint: true }),
         targetFile.stat({ bigint: true }),
       ]);
-      if (inPlace && (source !== target || !sameFile(before, targetBefore))) {
-        throw new ImportRefused('MANAGER_MEDIA_LOCATIONS_MUST_BE_UNCHANGED');
-      }
-      if (!inPlace && (source === target || sameFile(before, targetBefore) || targetBefore.nlink !== 1n)) {
+      if (source === target || sameFile(before, targetBefore) || targetBefore.nlink !== 1n) {
         throw new ImportRefused('DESTINATION_MEDIA_MUST_BE_INDEPENDENT_COPY');
       }
       if (!before.isFile() || !targetBefore.isFile() || before.size !== targetBefore.size) {
         throw new ImportRefused('MEDIA_FILE_MISMATCH');
       }
-      // In place, source and target were just proven to be one file and Manager mounts it read-only, so the
-      // import reads no content: the background original-file check compares it with Immich's checksum later.
-      const [sourceDigest, targetDigest] = inPlace
-        ? [null, null]
-        : await Promise.all([fileDigests(sourceFile), fileDigests(targetFile)]);
+      // Target only needs SHA-256 to prove copy equality; source only adds SHA-1 when verifying a SHA-1 original.
+      const needSourceSha1 = Boolean(checksum) && algorithm === 'sha1';
+      const [sourceDigest, targetDigest] = await Promise.all([
+        fileDigests(sourceFile, needSourceSha1),
+        fileDigests(targetFile, false),
+      ]);
       const [after, targetAfter, sourcePathAfter, targetPathAfter, sourceResolvedAfter, targetResolvedAfter] =
         await Promise.all([
           sourceFile.stat({ bigint: true }),
@@ -323,7 +365,7 @@ export const verifyMediaFile = async (
           realpath(mapping.target),
         ]);
       if (
-        sourceDigest?.sha256 !== targetDigest?.sha256 ||
+        sourceDigest.sha256 !== targetDigest.sha256 ||
         !unchanged(before, after) ||
         !unchanged(targetBefore, targetAfter) ||
         !unchanged(before, sourcePathAfter) ||
@@ -333,23 +375,20 @@ export const verifyMediaFile = async (
       ) {
         throw new ImportRefused('MEDIA_CHANGED_OR_MISMATCHED');
       }
-      if (checksum && (sourceDigest || algorithm === 'sha1-path')) {
+      if (checksum) {
         const actual =
           algorithm === 'sha1-path'
             ? pathChecksum(path)
             : algorithm === 'sha1'
-              ? sourceDigest?.sha1
+              ? sourceDigest.sha1
               : algorithm === 'sha256'
-                ? sourceDigest?.sha256
+                ? sourceDigest.sha256
                 : null;
         if (actual !== checksum.replace(/^\\x/u, '')) {
           throw new ImportRefused('ORIGINAL_CHECKSUM_MISMATCH');
         }
       }
-      // A copy is identified by its content; an in-place file by its size and nanosecond modification time. Device
-      // and inode numbers stay out: a remount after a host restart can renumber them (FUSE shares such as Unraid's
-      // /mnt/user, NFS), which would wrongly refuse a resume. Same-file identity is still checked on every read above.
-      onVerified?.(sourceDigest?.sha256 ?? `stat:${before.size}:${before.mtimeNs}`);
+      onVerified?.(sourceDigest.sha256);
       return mapping.target;
     } finally {
       await targetFile.close();

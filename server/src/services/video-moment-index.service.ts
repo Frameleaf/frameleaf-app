@@ -137,6 +137,12 @@ const CHOSEN_VIDEO_HITS_CAP = 10_000;
 /** Hits this close together are one moment: neighbouring frames of one scene are not separate things to find. */
 export const SAME_MOMENT_MS = 5000;
 
+/** Frames sent per CLIP batch request so one video indexes in one round-trip without monopolising the destination. */
+const INDEX_FRAME_BATCH_SIZE = 8;
+
+/** Minimum interval between claim heartbeats during per-frame fallback encoding. */
+const INDEX_HEARTBEAT_INTERVAL_MS = 5000;
+
 type MomentSearchHit = VideoMomentSearchResponseDto['hits'][number];
 
 /** A text search's encoded words and how near a frame must be to match them. */
@@ -257,21 +263,85 @@ export class VideoMomentIndexService {
       return { state: EnrichmentItemState.Completed, reasonKey: 'current' };
     }
 
+    let claimLost = false;
     try {
       const selection = await this.select(MlWorkload.Clip, options.destinationId, options.jobId ?? assetId);
+      const clipConfig = { ...config.machineLearning.clip, modelName };
       const embeddings: { frameId: string; embedding: ClipEmbedding }[] = [];
-      // One frame at a time: the frames are small, and a video must not monopolise the destination.
-      for (const frame of pending) {
-        if (options.heartbeat && !(await options.heartbeat())) {
+      let lastHeartbeatAt = -Infinity;
+      const renewClaim = async (controller?: AbortController): Promise<boolean> => {
+        if (!options.heartbeat) {
+          return true;
+        }
+        const ok = await options.heartbeat();
+        if (!ok) {
+          claimLost = true;
+          controller?.abort(new Error('video moment index claim lost'));
+          return false;
+        }
+        lastHeartbeatAt = Date.now();
+        return true;
+      };
+      for (let offset = 0; offset < pending.length; offset += INDEX_FRAME_BATCH_SIZE) {
+        if (!(await renewClaim())) {
           return CLAIM_LOST;
         }
-        embeddings.push({
-          frameId: frame.id,
-          embedding: await this.machineLearning.encodeImage(selection, frame.path, {
-            ...config.machineLearning.clip,
-            modelName,
-          }),
-        });
+        const batch = pending.slice(offset, offset + INDEX_FRAME_BATCH_SIZE);
+        let batchEmbeddings: ClipEmbedding[] | undefined;
+        if (batch.length > 1 && typeof this.machineLearning.encodeImages === 'function') {
+          const controller = new AbortController();
+          const keepAliveTimer = options.heartbeat
+            ? setInterval(() => {
+                if (claimLost || Date.now() - lastHeartbeatAt < INDEX_HEARTBEAT_INTERVAL_MS) {
+                  return;
+                }
+                void renewClaim(controller).catch(() => {});
+              }, INDEX_HEARTBEAT_INTERVAL_MS).unref()
+            : undefined;
+          try {
+            batchEmbeddings = await this.machineLearning.encodeImages(
+              selection,
+              batch.map((frame) => frame.path),
+              clipConfig,
+              controller.signal,
+              async () => {
+                if (!(await renewClaim(controller))) {
+                  throw new Error('video moment index claim lost');
+                }
+              },
+            );
+          } finally {
+            if (keepAliveTimer) {
+              clearInterval(keepAliveTimer);
+            }
+          }
+          if (claimLost) {
+            return CLAIM_LOST;
+          }
+        }
+        if (Array.isArray(batchEmbeddings)) {
+          if (batchEmbeddings.length !== batch.length) {
+            throw new Error(`Expected ${batch.length} frame embeddings, received ${batchEmbeddings.length}`);
+          }
+          for (const [index, frame] of batch.entries()) {
+            embeddings.push({ frameId: frame.id, embedding: batchEmbeddings[index] });
+          }
+          continue;
+        }
+        for (const [index, frame] of batch.entries()) {
+          if (
+            index > 0 &&
+            options.heartbeat &&
+            Date.now() - lastHeartbeatAt >= INDEX_HEARTBEAT_INTERVAL_MS &&
+            !(await renewClaim())
+          ) {
+            return CLAIM_LOST;
+          }
+          embeddings.push({
+            frameId: frame.id,
+            embedding: await this.machineLearning.encodeImage(selection, frame.path, clipConfig),
+          });
+        }
       }
       const publish = () =>
         this.moments.publishIndex(assetId, embeddings, {
@@ -289,6 +359,9 @@ export class VideoMomentIndexService {
         ? { state: EnrichmentItemState.Failed, reasonKey: 'source-changed' }
         : { state: EnrichmentItemState.Completed };
     } catch (error) {
+      if (claimLost) {
+        return CLAIM_LOST;
+      }
       return { state: EnrichmentItemState.Failed, reasonKey: 'model-error', message: errorMessage(error) };
     }
   }

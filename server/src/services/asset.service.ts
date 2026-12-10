@@ -936,11 +936,23 @@ export class AssetService extends BaseService {
             asset,
           ]),
         );
+        const dateTimeUpdates = new Map<string, { id: string; fileCreatedAt: Date; localDateTime: Date }>();
         for (const { assetId, dateTimeOriginal, timeZone } of updatedDateTimes) {
-          await this.assetRepository.update({
-            id: assetId,
-            ...getAssetDateTimeUpdates(dateTimeOriginal?.toISOString(), timeZone, previousClocks.get(assetId)),
-          });
+          const update = getAssetDateTimeUpdates(
+            dateTimeOriginal?.toISOString(),
+            timeZone,
+            previousClocks.get(assetId),
+          );
+          if (update.fileCreatedAt && update.localDateTime) {
+            dateTimeUpdates.set(assetId, {
+              id: assetId,
+              fileCreatedAt: update.fileCreatedAt,
+              localDateTime: update.localDateTime,
+            });
+          }
+        }
+        if (dateTimeUpdates.size > 0) {
+          await this.assetRepository.updateDateTimes(dateTimeUpdates.values().toArray());
         }
 
         await this.partnerOriginRepository.markOverridden('asset', ids, getAssetEditFields(dto), auth.user.id);
@@ -1023,9 +1035,13 @@ export class AssetService extends BaseService {
 
   private async afterLibraryScopeChange(ids: string[], ownerId: string): Promise<void> {
     await this.notifyAssetsUpdated(ids, ownerId);
+    const thumbnailJobs: { name: JobName.AssetGenerateThumbnails; data: { id: string; notify: true } }[] = [];
     for (const { id, libraryScope } of await this.assetRepository.getByIds(ids)) {
       if (libraryScope === LibraryScope.Design) this.websocketRepository.clientSend('on_asset_delete', ownerId, id);
-      else await this.jobRepository.queue({ name: JobName.AssetGenerateThumbnails, data: { id, notify: true } });
+      else thumbnailJobs.push({ name: JobName.AssetGenerateThumbnails, data: { id, notify: true } });
+    }
+    if (thumbnailJobs.length > 0) {
+      await this.jobRepository.queueAll(thumbnailJobs);
     }
   }
 
@@ -1193,21 +1209,33 @@ export class AssetService extends BaseService {
     const fields = [AssetOriginField.DateTimeOriginal];
     await this.partnerOriginRepository.withOriginEdit('asset', ids, [], async () => {
       const previousClocks = new Map((await this.assetRepository.getByIds(ids)).map((asset) => [asset.id, asset]));
+      const shiftById = new Map<string, { assetId: string; dateTimeOriginal: Date }>();
       for (const { id, from } of items) {
         // FL-936: a year or a decade has no clock to shift
         if (previousClocks.get(id)?.dateAccuracy) {
           continue;
         }
-        const updated = await this.assetRepository.setDateTimeOriginal(id, new Date(from.getTime() + minutes * 60_000));
-        if (updated) {
-          await this.assetRepository.update({
-            id,
-            ...getAssetDateTimeUpdates(
-              updated.dateTimeOriginal?.toISOString(),
-              updated.timeZone,
-              previousClocks.get(id),
-            ),
-          });
+        shiftById.set(id, { assetId: id, dateTimeOriginal: new Date(from.getTime() + minutes * 60_000) });
+      }
+      if (shiftById.size > 0) {
+        const updatedRows = await this.assetRepository.setDateTimeOriginals(shiftById.values().toArray());
+        const dateTimeUpdates: Array<{ id: string; fileCreatedAt: Date; localDateTime: Date }> = [];
+        for (const updated of updatedRows) {
+          const update = getAssetDateTimeUpdates(
+            updated.dateTimeOriginal?.toISOString(),
+            updated.timeZone,
+            previousClocks.get(updated.assetId),
+          );
+          if (update.fileCreatedAt && update.localDateTime) {
+            dateTimeUpdates.push({
+              id: updated.assetId,
+              fileCreatedAt: update.fileCreatedAt,
+              localDateTime: update.localDateTime,
+            });
+          }
+        }
+        if (dateTimeUpdates.length > 0) {
+          await this.assetRepository.updateDateTimes(dateTimeUpdates);
         }
       }
       await this.partnerOriginRepository.markOverridden('asset', ids, fields, auth.user.id);

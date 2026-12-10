@@ -455,6 +455,7 @@ describe(AssetService.name, () => {
     it('does not list a Live Photo video that another still keeps in Photos (FL-1986)', async () => {
       const { sut, ctx } = setup();
       ctx.getMock(JobRepository).queue.mockResolvedValue();
+      ctx.getMock(JobRepository).queueAll.mockResolvedValue();
       const { user } = await ctx.newUser();
       const { asset: motion } = await ctx.newAsset({
         ownerId: user.id,

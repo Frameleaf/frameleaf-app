@@ -1039,6 +1039,8 @@ where
   "key" = $1
 
 -- AssetRepository.getTimelineHighlights
+select
+  pg_current_snapshot()::text as snapshot
 with
   asset as (
     (

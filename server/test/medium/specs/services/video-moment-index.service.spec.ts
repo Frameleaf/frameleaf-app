@@ -64,6 +64,18 @@ const setup = () => {
   });
   machineLearning.probe.mockResolvedValue(mlProbeStub.healthy);
   machineLearning.encodeImage.mockImplementation(() => Promise.resolve(newEmbedding()));
+  machineLearning.encodeImages.mockImplementation(async (selection, imagePaths, clipConfig, signal, onProgress) => {
+    const results = [];
+    for (const [index, imagePath] of imagePaths.entries()) {
+      signal?.throwIfAborted();
+      if (index > 0) {
+        await onProgress?.();
+        signal?.throwIfAborted();
+      }
+      results.push(await machineLearning.encodeImage(selection, imagePath, clipConfig));
+    }
+    return results;
+  });
   machineLearning.clipCacheKey.mockResolvedValue('legacy');
 
   // Library workloads are routed to a healthy local destination, as in the unit tests (FL-110). The

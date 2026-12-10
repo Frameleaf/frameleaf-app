@@ -425,6 +425,8 @@ export class DuplicateService extends BaseService {
         }
       }
 
+      let mergedExifUpdate: ResolveRequest['exifUpdate'] & { tags?: string[] } = exifUpdate;
+
       if (mergedTagIds.length > 0) {
         const allowedTagIds = await this.checkAccess({
           auth,
@@ -437,15 +439,15 @@ export class DuplicateService extends BaseService {
             idsToKeep.map((assetId) => this.tagRepository.replaceAssetTags(assetId, [...allowedTagIds])),
           );
 
-          await this.assetRepository.updateAllExif(idsToKeep, { tags: mergedTagValues });
+          mergedExifUpdate = { ...exifUpdate, tags: mergedTagValues };
         }
       }
 
       const hasExifUpdate = Object.keys(exifUpdate).length > 0;
       const hasTagUpdate = mergedTagIds.length > 0;
 
-      if (hasExifUpdate) {
-        await this.assetRepository.updateAllExif(idsToKeep, exifUpdate);
+      if (Object.keys(mergedExifUpdate).length > 0) {
+        await this.assetRepository.updateAllExif(idsToKeep, mergedExifUpdate);
       }
 
       if (hasExifUpdate || hasTagUpdate) {

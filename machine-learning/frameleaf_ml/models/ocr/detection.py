@@ -2,13 +2,13 @@ import math
 from functools import cached_property
 from typing import Any
 
+import cv2
 import numpy as np
 from numpy.typing import NDArray
 from PIL import Image
 
 from frameleaf_ml.models.base import InferenceModel
 from frameleaf_ml.schemas import ModelFormat, ModelSession, ModelTask, ModelType
-from frameleaf_ml.sessions.ort import OrtSession
 
 from .postprocess import DBPostProcess
 from .schemas import TextDetectionOutput
@@ -33,7 +33,7 @@ class TextDetector(InferenceModel):
 
     def _load(self) -> ModelSession:
         # TODO: support other runtime sessions
-        return OrtSession(self.model_path)
+        return self._make_session(self.model_path)
 
     def _predict(
         self, inputs: Image.Image, maxResolution: int = 736, minScore: float = 0.5, scoreMode: str = "fast"
@@ -61,14 +61,11 @@ class TextDetector(InferenceModel):
         ratio = min(max_resolution / min(img.height, img.width), 1.0)
         resize_h = max(self._round32(img.height * ratio), 32)
         resize_w = max(self._round32(img.width * ratio), 32)
-        resized = (
-            img
-            if img.size == (resize_w, resize_h)
-            else img.resize((resize_w, resize_h), resample=Image.Resampling.LANCZOS)
-        )
-        if resized.mode != "RGB":
-            resized = resized.convert("RGB")
-        array = np.asarray(resized)
+        rgb = img if img.mode == "RGB" else img.convert("RGB")
+        array = np.asarray(rgb)
+        if img.size != (resize_w, resize_h):
+            interpolation = cv2.INTER_AREA if resize_h < img.height or resize_w < img.width else cv2.INTER_LINEAR
+            array = cv2.resize(array, (resize_w, resize_h), interpolation=interpolation)
         if self.raw_input:
             return array[None], (resize_h, resize_w)
         # reverse plane order gets the BGR swap and the CHW transpose for free

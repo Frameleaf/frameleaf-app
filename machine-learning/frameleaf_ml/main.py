@@ -26,6 +26,7 @@ from fastapi.responses import PlainTextResponse, StreamingResponse
 from huggingface_hub.errors import HfHubHTTPError
 from onnxruntime.capi.onnxruntime_pybind11_state import InvalidProtobuf, NoSuchFile
 from PIL import Image as PILImage
+from PIL import UnidentifiedImageError
 from PIL.Image import Image
 from pydantic import BaseModel, Field, ValidationError
 from starlette.formparsers import MultiPartParser
@@ -36,6 +37,7 @@ from frameleaf_ml import allocator
 from frameleaf_ml.models import assistant_planner, generative_edit, get_model_deps
 from frameleaf_ml.models.base import InferenceModel, ModelDownloadError, ModelRuntimeUnavailable, ModelUnavailableError
 from frameleaf_ml.models.clip.hugging_face import inspect_custom_clip_model
+from frameleaf_ml.models.clip.visual import BaseCLIPVisualEncoder
 from frameleaf_ml.models.constants import SUPPORTED_PROVIDERS, get_model_source, is_custom_clip_model
 from frameleaf_ml.models.facial_recognition.landmarks import LANDMARK_REPO, FaceLandmarker, eye_scores, grey_image
 from frameleaf_ml.models.musicgen import MusicGenModel
@@ -433,6 +435,7 @@ def _inference_stream_error(task: ModelTask, message: str) -> bytes:
 
 # Each of these routes has a fixed task. The generic /predict route can contain several tasks.
 _INFERENCE_ROUTES = {
+    "/predict-batch": ModelTask.SEARCH,
     "/predict-bound": ModelTask.SEARCH,
     "/predict-face-bound": ModelTask.FACIAL_RECOGNITION,
     "/face-eye-scores": ModelTask.FACIAL_RECOGNITION,
@@ -743,6 +746,93 @@ async def predict(
                 raise HTTPException(400, "The mask must be the same size as the image")
         response = await run_inference(inputs, entries, decoded_mask)
         return ORJSONResponse(response)
+
+
+MAX_PREDICT_BATCH_IMAGES = 16
+MAX_PREDICT_BATCH_IMAGE_BYTES = 16 * 1024 * 1024
+
+
+def _validate_batch_headers(raw_images: list[bytes]) -> None:
+    """Validate image headers lazily without decoding full pixel buffers into memory."""
+    for raw in raw_images:
+        with PILImage.open(io.BytesIO(raw)) as header:
+            if header.width == 0 or header.height == 0:
+                raise ValueError("Image has zero width or height")
+
+
+@app.post("/predict-batch", dependencies=[Depends(update_state)])
+async def predict_batch(
+    entries: InferenceEntries = Depends(get_entries),
+    images: list[UploadFile] = File(),
+) -> ORJSONResponse:
+    """Batch CLIP visual encoding for multiple frames in a single HTTP request."""
+    without_deps, with_deps = entries
+    if (
+        with_deps
+        or len(without_deps) != 1
+        or without_deps[0]["task"] != ModelTask.SEARCH
+        or without_deps[0]["type"] != ModelType.VISUAL
+    ):
+        raise HTTPException(400, "Batch prediction supports a single CLIP visual entry")
+    if not 1 <= len(images) <= MAX_PREDICT_BATCH_IMAGES:
+        raise HTTPException(400, f"A batch request requires between 1 and {MAX_PREDICT_BATCH_IMAGES} images")
+
+    raw_images: list[bytes] = []
+    for upload in images:
+        if upload.size is not None and upload.size > MAX_PREDICT_BATCH_IMAGE_BYTES:
+            raise HTTPException(400, "Image exceeds maximum batch item size")
+        data = await upload.read()
+        if not data or len(data) > MAX_PREDICT_BATCH_IMAGE_BYTES:
+            raise HTTPException(400, "Image is empty or exceeds maximum batch item size")
+        raw_images.append(data)
+
+    try:
+        await run(_validate_batch_headers, raw_images)
+    except InferenceBusy:
+        raise
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    except Exception as error:
+        raise HTTPException(400, "Batch contains an invalid image") from error
+
+    entry = without_deps[0]
+    model = await model_cache.get(
+        entry["name"], entry["type"], entry["task"], ttl=settings.model_ttl, **entry["options"]
+    )
+    if isinstance(model, InferenceModel) and (reason := await _missing_runtime(model)) is not None:
+        _refuse_missing_runtime(entry["name"], reason)
+    model = await load(model)
+    if not isinstance(model, BaseCLIPVisualEncoder):
+        raise HTTPException(400, "Batch prediction supports CLIP visual models only")
+
+    try:
+        if inference_metrics is None:
+            encoded = await run(model.predict_batch_with_sizes, raw_images)
+        else:
+            name = model.model_name
+            label = name if get_model_source(name) is not None and not is_custom_clip_model(name) else "other"
+            providers = getattr(getattr(model, "session", None), "providers", [])
+            provider = next((p for p in providers if p in SUPPORTED_PROVIDERS), model.model_format.value)
+            prediction = inference_metrics.inference_duration.labels(
+                task=str(entry["task"]), model=label, provider=provider
+            )
+            with prediction.time():
+                encoded = await run(model.predict_batch_with_sizes, raw_images)
+    except InferenceBusy:
+        raise
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    except UnidentifiedImageError as error:
+        raise HTTPException(400, "Batch contains an invalid image") from error
+
+    return ORJSONResponse(
+        {
+            "results": [
+                {ModelTask.SEARCH.value: embedding, "imageHeight": height, "imageWidth": width}
+                for embedding, width, height in encoded
+            ]
+        }
+    )
 
 
 @app.get("/transcribe/info")

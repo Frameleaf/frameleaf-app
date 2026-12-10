@@ -17,6 +17,8 @@ export const newAssetRepositoryMock = (): Mocked<RepositoryInterface<AssetReposi
     clearLocation: vitest.fn(),
     updateDateTimeOriginal: vitest.fn().mockResolvedValue([]),
     setDateTimeOriginal: vitest.fn(),
+    setDateTimeOriginals: vitest.fn().mockResolvedValue([]),
+    updateDateTimes: vitest.fn(),
     getCaptureDate: vitest.fn(),
     unlockProperties: vitest.fn().mockResolvedValue([]),
     upsertJobStatus: vitest.fn(),

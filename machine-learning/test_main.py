@@ -6,6 +6,7 @@ import re
 import sys
 import threading
 import time
+import weakref
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
@@ -3868,3 +3869,119 @@ def test_a_new_lifespan_never_judges_idleness_by_an_earlier_lifespans_last_call(
                 assert client.get("/ping").status_code == 200
         kill.assert_not_called()
     assert len(tasks) == 1 and tasks[0].cancelled(), "the idle task must not outlive its lifespan"
+
+
+def _png_bytes(width: int = 8, height: int = 6, color: tuple[int, int, int] = (20, 40, 60)) -> bytes:
+    buf = BytesIO()
+    Image.new("RGB", (width, height), color=color).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+class TestPredictBatch:
+    def _make_encoder(self, batch_dim: int | str | None) -> OpenClipVisualEncoder:
+        session = mock.Mock()
+        session.get_inputs.return_value = [SimpleNamespace(name="image", shape=(batch_dim, 3, 4, 4))]
+
+        def fake_run(_: Any, feed: dict[str, np.ndarray]) -> list[np.ndarray]:
+            batch = feed["image"]
+            n = batch.shape[0]
+            return [np.arange(n * 3, dtype=np.float32).reshape(n, 3)]
+
+        session.run.side_effect = fake_run
+        encoder = OpenClipVisualEncoder("ViT-B-32__openai", session=session)
+        encoder.size = 4
+        encoder.resampling = Image.Resampling.BICUBIC
+        encoder.mean = np.array([0.0, 0.0, 0.0], dtype=np.float32)
+        encoder.std = np.array([1.0, 1.0, 1.0], dtype=np.float32)
+        return encoder
+
+    @pytest.mark.parametrize(
+        ("batch_dim", "expected_runs"),
+        [("batch", 1), (None, 1), (1, 3)],
+    )
+    def test_predict_batch_encodes_multiple_images_in_order(
+        self,
+        deployed_app: TestClient,
+        mocker: MockerFixture,
+        batch_dim: int | str | None,
+        expected_runs: int,
+    ) -> None:
+        encoder = self._make_encoder(batch_dim)
+        mocker.patch("frameleaf_ml.main.model_cache.get", return_value=encoder)
+
+        entries = orjson.dumps({"clip": {"visual": {"modelName": "ViT-B-32__openai"}}}).decode()
+        files = [
+            ("images", ("f0.png", _png_bytes(10, 6, (10, 20, 30)), "image/png")),
+            ("images", ("f1.png", _png_bytes(12, 8, (40, 50, 60)), "image/png")),
+            ("images", ("f2.png", _png_bytes(14, 10, (70, 80, 90)), "image/png")),
+        ]
+        response = deployed_app.post("/predict-batch", data={"entries": entries}, files=files)
+
+        assert response.status_code == 200
+        body = response.json()
+        assert len(body["results"]) == 3
+        assert [(item["imageWidth"], item["imageHeight"]) for item in body["results"]] == [
+            (10, 6),
+            (12, 8),
+            (14, 10),
+        ]
+        for item in body["results"]:
+            assert isinstance(item["clip"], str) and item["clip"].startswith("[")
+        assert encoder.session.run.call_count == expected_runs
+
+    def test_predict_batch_rejects_non_clip_visual_entry(self, deployed_app: TestClient) -> None:
+        entries = orjson.dumps({"clip": {"textual": {"modelName": "ViT-B-32__openai"}}}).decode()
+        response = deployed_app.post(
+            "/predict-batch",
+            data={"entries": entries},
+            files=[("images", ("f0.png", _png_bytes(), "image/png"))],
+        )
+        assert response.status_code == 400
+
+    def test_predict_batch_rejects_more_than_max_images(self, deployed_app: TestClient) -> None:
+        entries = orjson.dumps({"clip": {"visual": {"modelName": "ViT-B-32__openai"}}}).decode()
+        png = _png_bytes()
+        files = [("images", (f"f{i}.png", png, "image/png")) for i in range(17)]
+        response = deployed_app.post("/predict-batch", data={"entries": entries}, files=files)
+        assert response.status_code == 400
+
+    def test_predict_batch_rejects_invalid_image_bytes(self, deployed_app: TestClient) -> None:
+        entries = orjson.dumps({"clip": {"visual": {"modelName": "ViT-B-32__openai"}}}).decode()
+        response = deployed_app.post(
+            "/predict-batch",
+            data={"entries": entries},
+            files=[("images", ("bad.png", b"not-an-image", "image/png"))],
+        )
+        assert response.status_code == 400
+
+    def test_predict_batch_decodes_incrementally_without_retaining_full_images(
+        self,
+        deployed_app: TestClient,
+        mocker: MockerFixture,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        encoder = self._make_encoder("batch")
+        live_images: list[weakref.ref[Image.Image]] = []
+        max_live = 0
+        original_transform = encoder.transform
+
+        def tracking_transform(image: Image.Image) -> dict[str, np.ndarray]:
+            nonlocal max_live
+            live_images.append(weakref.ref(image))
+            max_live = max(max_live, sum(ref() is not None for ref in live_images))
+            return original_transform(image)
+
+        # Use monkeypatch instead of MagicMock so call_args_list does not retain decoded Image references.
+        monkeypatch.setattr(encoder, "transform", tracking_transform)
+        mocker.patch("frameleaf_ml.main.model_cache.get", return_value=encoder)
+
+        entries = orjson.dumps({"clip": {"visual": {"modelName": "ViT-B-32__openai"}}}).decode()
+        files = [
+            ("images", (f"f{i}.png", _png_bytes(10 + i, 6 + i, (10, 20, 30)), "image/png"))
+            for i in range(4)
+        ]
+        response = deployed_app.post("/predict-batch", data={"entries": entries}, files=files)
+
+        assert response.status_code == 200
+        assert len(response.json()["results"]) == 4
+        assert max_live == 1

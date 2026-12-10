@@ -52,3 +52,92 @@ it('retains the single-pair SQL contract used by reassignment', async () => {
     await db.destroy();
   }
 });
+
+describe('PersonRepository merge/split hot-path optimizations', () => {
+  it('uses indexed asset_face.updateId alongside updatedAt in hasFaceChangesSince and getPeopleForSplitCheck', async () => {
+    const { db, queries } = scriptedKysely();
+    try {
+      const repo = new PersonRepository(db);
+      const since = new Date('2026-11-10T00:00:00.000Z');
+      await repo.hasFaceChangesSince(since);
+      await repo.getPeopleForSplitCheck(12, since);
+      expect(queries[0].sql).toContain('"asset_face"."updateId" >=');
+      expect(queries[0].sql).toContain('"asset_face"."updatedAt" >');
+      expect(queries[1].sql).toContain('limit $3');
+      expect(queries[1].sql).toContain('asset_face."updateId" >=');
+    } finally {
+      await db.destroy();
+    }
+  });
+
+  it('pre-normalizes person centres and uses inner product in refreshMergeCandidates', async () => {
+    const { db, queries } = scriptedKysely();
+    try {
+      await new PersonRepository(db).refreshMergeCandidates(viewer, 0.5);
+      const insert = queries.find((q) => q.sql.includes('insert into person_merge_candidate'))!;
+      expect(insert.sql).toContain('l2_normalize(sample.embedding)');
+      expect(insert.sql).toContain('vector_norm(sample.embedding) > 0');
+      expect(insert.sql).toContain('order by asset_face."assetId", asset_face.id');
+      expect(insert.sql).toContain('a.embedding <#> b.embedding');
+    } finally {
+      await db.destroy();
+    }
+  });
+
+  it('batches split face counts and split evidence into one query each', async () => {
+    const p1 = '33333333-3333-4333-8333-333333333333';
+    const p2 = '55555555-5555-4555-8555-555555555555';
+    const { db, queries } = scriptedKysely((q) => {
+      if (q.sql.includes('count(af.id)')) {
+        return { rows: [{ personGroupId: p1, total: 9, faceIds: ['f1', 'f2', 'f3'] }] };
+      }
+      if (q.sql.includes('row_number() over')) {
+        return {
+          rows: [
+            {
+              personGroupId: p1,
+              other: false,
+              faceId: 'm1',
+              assetId: 'a1',
+              imageWidth: 100,
+              imageHeight: 100,
+              boundingBoxX1: 0,
+              boundingBoxY1: 0,
+              boundingBoxX2: 50,
+              boundingBoxY2: 50,
+            },
+            {
+              personGroupId: p1,
+              other: true,
+              faceId: 'f1',
+              assetId: 'a2',
+              imageWidth: 100,
+              imageHeight: 100,
+              boundingBoxX1: 0,
+              boundingBoxY1: 0,
+              boundingBoxX2: 50,
+              boundingBoxY2: 50,
+            },
+          ],
+        };
+      }
+      return { rows: [] };
+    });
+    try {
+      const repo = new PersonRepository(db);
+      const candidates = [
+        { personGroupId: p1, faceIds: ['f1', 'f2', 'f3'] },
+        { personGroupId: p2, faceIds: [] },
+      ];
+      const counts = await repo.getSplitFaceCountsBatch(candidates);
+      expect(counts.get(p1)).toEqual({ total: 9, faceIds: ['f1', 'f2', 'f3'] });
+      const evidence = await repo.getSplitEvidenceBatch(viewer, candidates);
+      expect(evidence.get(p1)?.person).toHaveLength(1);
+      expect(evidence.get(p1)?.other).toHaveLength(1);
+      expect(evidence.get(p2)).toEqual({ person: [], other: [] });
+      expect(queries).toHaveLength(2);
+    } finally {
+      await db.destroy();
+    }
+  });
+});
