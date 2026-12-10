@@ -424,4 +424,13 @@ describe('CloudManager (FL-155)', () => {
     await pendingRefresh;
     expect(manager.backupCoverage?.scope).toBe('all');
   });
+
+  it('handles an undefined backup-coverage return without failing refresh', async () => {
+    sdkMock.getCloudStatus.mockResolvedValue(status({ state: CloudLinkState.Linked }));
+    sdkMock.getCloudBackupLicenceCoverage.mockReturnValueOnce(undefined as never);
+    const manager = new CloudManager();
+    await manager.refresh();
+    expect(manager.status?.state).toBe('linked');
+    expect(manager.backupCoverage).toBeNull();
+  });
 });

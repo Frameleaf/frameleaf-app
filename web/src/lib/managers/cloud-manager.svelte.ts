@@ -155,7 +155,7 @@ export class CloudManager {
     }
     // Start the outbound Cloud backup-coverage call alongside local reads, without holding local status/license behind it.
     const coveragePromise = includeBackupCoverage
-      ? getCloudBackupLicenceCoverage()
+      ? Promise.resolve(getCloudBackupLicenceCoverage())
           .then((value) => ({ status: 'fulfilled' as const, value }))
           .catch((error: unknown) => ({ status: 'rejected' as const, reason: error }))
       : null;
@@ -193,7 +193,7 @@ export class CloudManager {
       const backupCoverage = await coveragePromise;
       if (generation === this.#generation && coverageGeneration === this.#coverageGeneration && isCurrent()) {
         this.#coverageCurrent = isCurrent;
-        this.#backupCoverage = backupCoverage.status === 'fulfilled' ? backupCoverage.value : null;
+        this.#backupCoverage = backupCoverage.status === 'fulfilled' ? (backupCoverage.value ?? null) : null;
       }
     }
     this.#loading = false;
