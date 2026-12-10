@@ -343,15 +343,15 @@ it('binds a fresh canonical NAS nonce with the same digest as the native contrac
     '3283ce4b2c965a18adc1e7bd95b3c2ccd952915e947954462f28845f79c88f3b',
     '3284843206eae772018e6f2e01218888ac8ea7c5f200505fd7d19787ecb0152f',
     'c10bfe8f24665e313cdfe0f7f89ab5f9181fd59db80fe2ccebe51a1768bb339d',
-    '36d9f5ca2a54dce99bcbea4969699dbae07e19151bd55c1ef702a5a7e29aea8d', // epoch 27 (ML batching & OCR perf): the nine processor profiles of the 1a437d05 build
-    '38beeda876df2c86465fb66122801a827001ea7da85adff99994e943fc4944f7',
-    'feaa806cc76146be27775839c1d1ea5a6a00876f968ca830e0657b0218b1992b',
-    '2e8655a7d0d21fbe3238517eca657755a501cd0eb8dca4dba66ceb7e502a5760',
-    'e6ea5d85be263f04bf2725eddba488d8662b6ee1e3a6bb891dea1ecfe8036e82',
-    '44775f3720966492b42ab000aeee0b1e7fa341e1daf8233f3be4db3db5138a85',
-    '580b0c4e50742ae360a20d092a189cc9b785a8861f4c7d2888e12bc34f9c98eb',
-    'd460343b1704739b682db9e1bc575fbc3b69e2973192f4e738f1259305b43837',
-    'da567db067543d526f9cf2f9fef4fa00ecf0c605fbca812455b6ed1e008d658b',
+    '8a74252edfe863432bc5bda0c04a7c1dd04eff405860a8be5fe711e1eef20b18', // epoch 27 (ML batching & OCR perf): the nine processor profiles of the a624957b build
+    '14aeb13f2a384875b2ba36c5a7fd0bdf5951005a99c8fc6c1df7feb05d776b3b',
+    'e5f9fce49de7131249b6494060d8452f0cdc70110c92b0ffc292c90578675560',
+    'b7683fe53e227c3367a5544c752a3f1c1db8bf246d429137d28fd7f3d3bcb313',
+    'b5acd7fd404ac37a0160d0766929b729c2e77f57e76363f8eaf7f4856a60fa63',
+    '5544d1c083841b065dd9c8f0b6c26a70430c60deb8933a065faaebc8c83227a5',
+    '02697c766431be39f0177ab54618787ce74768f4d3d7ede211d2c4fd5dccf4dc',
+    '36c598bed329932f0b086924147447e971d29d156ee73c1ce30cadecbbfcc293',
+    'ca978beaa9f98af9b18d58acfdd0698a0e54963aa36409ac72b25add6db0bd76',
   ];
   expect(catalogue.profiles).toHaveLength(pinned.length);
   for (const [index, profile] of catalogue.profiles.entries()) {
