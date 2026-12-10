@@ -45,6 +45,7 @@
   import LibraryTimeline from '$lib/components/frameleaf/LibraryTimeline.svelte';
   import LibraryWorkInspector from '$lib/components/frameleaf/LibraryWorkInspector.svelte';
   import ResultsToolbar from '$lib/components/frameleaf/ResultsToolbar.svelte';
+  import VisualQueryRibbon from '$lib/components/frameleaf/VisualQueryRibbon.svelte';
   import MakeMovieSheet from '$lib/components/frameleaf/MakeMovieSheet.svelte';
   import type { MakeMovieSource } from '$lib/frameleaf/studio/make-movie';
   import SelectionBar from '$lib/components/frameleaf/SelectionBar.svelte';
@@ -2196,6 +2197,14 @@
                 >
                   {@render toolbar?.()}
                 </ResultsToolbar>
+                {#if libraryChrome && !comparing}
+                  <VisualQueryRibbon
+                    query={session.query}
+                    months={timelineManager.scrubberMonths}
+                    onApply={applyFilterPanelQuery}
+                    onOpenSearch={() => openFilterPanel('media')}
+                  />
+                {/if}
               </div>
             {/if}
           {/snippet}

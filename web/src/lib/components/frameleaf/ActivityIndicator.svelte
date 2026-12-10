@@ -12,6 +12,9 @@
   import { Route } from '$lib/route';
   import { uploadAssetsStore } from '$lib/stores/upload';
   import { DURATION } from '$lib/frameleaf/tokens';
+  import { clickOutside } from '$lib/actions/click-outside';
+  import { Icon } from '@frameleaf/ui';
+  import { mdiChevronRight, mdiCreation } from '@mdi/js';
   import { onDestroy, onMount, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
 
@@ -116,6 +119,11 @@
   });
   onDestroy(() => clearTimeout(doneTimer));
 
+  let popoverOpen = $state(false);
+  const activeItems = $derived(items.filter((item) => item.running || item.paused).slice(0, 3));
+  const isAiWork = (item: (typeof items)[number]) =>
+    /ai|caption|restor|upscal|speech|moment/i.test(`${item.kindKey} ${item.title}`);
+
   const label = $derived(
     done
       ? $t('frameleaf_activity_indicator_done')
@@ -131,54 +139,293 @@
 </script>
 
 {#if indicator.count > 0 || done}
-  <a
-    class="fl-activity"
-    class:is-done={done}
-    href={Route.activity()}
-    title={$t('frameleaf_activity_open')}
-    aria-label={label}
-    data-testid="frameleaf-activity-indicator"
-    style:--fl-activity-hold="{DONE_MS}ms"
+  <div
+    class="fl-activity-wrap"
+    use:clickOutside={{
+      onOutclick: () => (popoverOpen = false),
+      onEscape: () => (popoverOpen = false),
+    }}
   >
-    <svg class="fl-activity-ring" viewBox="0 0 16 16" aria-hidden="true">
-      <circle class="fl-activity-track" cx="8" cy="8" r="6" />
-      <!-- Determinate when the work reports progress; a turning quarter arc while something runs
-           without a figure; a still quarter arc when nothing counted is running. -->
-      <circle
-        class="fl-activity-arc"
-        class:is-indeterminate={!done && indicator.progress === null && indicator.running > 0}
-        cx="8"
-        cy="8"
-        r="6"
-        stroke-dasharray={RING}
-        stroke-dashoffset={done ? 0 : RING * (1 - (indicator.progress ?? 25) / 100)}
-      />
-      {#if done}
-        <path class="fl-activity-tick" d="M5 8.2 7.2 10.4 11 6" />
+    <button
+      type="button"
+      class="fl-activity"
+      class:is-done={done}
+      class:is-open={popoverOpen}
+      title={$t('frameleaf_activity_open')}
+      aria-label={label}
+      aria-haspopup="dialog"
+      aria-expanded={popoverOpen}
+      data-testid="frameleaf-activity-indicator"
+      style:--fl-activity-hold="{DONE_MS}ms"
+      onclick={() => (popoverOpen = !popoverOpen)}
+    >
+      <svg class="fl-activity-ring" viewBox="0 0 16 16" aria-hidden="true">
+        <circle class="fl-activity-track" cx="8" cy="8" r="6" />
+        <!-- Determinate when the work reports progress; a turning quarter arc while something runs
+             without a figure; a still quarter arc when nothing counted is running. -->
+        <circle
+          class="fl-activity-arc"
+          class:is-indeterminate={!done && indicator.progress === null && indicator.running > 0}
+          cx="8"
+          cy="8"
+          r="6"
+          stroke-dasharray={RING}
+          stroke-dashoffset={done ? 0 : RING * (1 - (indicator.progress ?? 25) / 100)}
+        />
+        {#if done}
+          <path class="fl-activity-tick" d="M5 8.2 7.2 10.4 11 6" />
+        {/if}
+      </svg>
+      {#if !done}
+        <!-- Prototype `ActivityIndicator`: the ring and the number of running jobs; the label says the rest. -->
+        <span class="fl-activity-count" aria-hidden="true">{indicator.count}</span>
       {/if}
-    </svg>
-    {#if !done}
-      <!-- Prototype `ActivityIndicator`: the ring and the number of running jobs; the label says the rest. -->
-      <span class="fl-activity-count" aria-hidden="true">{indicator.count}</span>
+    </button>
+
+    {#if popoverOpen}
+      <div class="fl-status-popover" role="dialog" aria-label={$t('frameleaf_status_popover_title')}>
+        <div class="fl-status-head">
+          <h3>{$t('frameleaf_status_popover_title')}</h3>
+          <span class="fl-status-sub">{label}</span>
+        </div>
+
+        {#if activeItems.length > 0}
+          {#each activeItems as item (item.id)}
+            {@const ai = isAiWork(item)}
+            {@const pct = Math.max(8, Math.min(100, Math.round(item.progress ?? 25)))}
+            <div class="fl-status-task">
+              <div class="fl-status-task-row">
+                <div class="fl-status-task-title">
+                  {#if ai}
+                    <span class="fl-status-ai-badge" aria-hidden="true">
+                      <Icon icon={mdiCreation} size="12" aria-hidden />
+                    </span>
+                  {/if}
+                  <div class="fl-status-task-copy">
+                    <strong>{item.titleKey ? $t(item.titleKey) : item.title}</strong>
+                    <span>{$t(item.statusKey)}</span>
+                  </div>
+                </div>
+                {#if item.progress !== null && item.progress !== undefined}
+                  <span class="fl-status-pct">{pct}%</span>
+                {/if}
+              </div>
+              <div class="fl-status-bar" class:is-ai={ai}>
+                <i style:width="{pct}%"></i>
+              </div>
+            </div>
+          {/each}
+        {:else}
+          <p class="fl-status-empty">{$t('frameleaf_status_no_tasks')}</p>
+        {/if}
+
+        <div class="fl-status-health">
+          <div class="fl-status-safe">
+            <i class="fl-status-dot" aria-hidden="true"></i>
+            <div class="fl-status-safe-copy">
+              <strong>{$t('frameleaf_status_safe_title')}</strong>
+              <span>{$t('frameleaf_status_safe_sub')}</span>
+            </div>
+          </div>
+          <a class="fl-status-link" href={Route.activity()} onclick={() => (popoverOpen = false)}>
+            <span>{$t('frameleaf_status_open_activity')}</span>
+            <Icon icon={mdiChevronRight} size="16" aria-hidden />
+          </a>
+        </div>
+      </div>
     {/if}
-  </a>
+  </div>
 {/if}
 
 <style>
+  .fl-activity-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+  }
   .fl-activity {
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;
     gap: var(--fl-space-2);
-    min-height: var(--fl-control-height-compact);
+    height: 36px;
+    min-height: 0;
     padding: 0 var(--fl-space-3);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-raised);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
+    line-height: 1;
     white-space: nowrap;
+    cursor: pointer;
+  }
+  .fl-activity.is-open {
+    border-color: var(--fl-accent);
+    background: var(--fl-accent-soft);
+    color: var(--fl-text);
+  }
+  .fl-status-popover {
+    position: absolute;
+    top: calc(100% + var(--fl-space-2));
+    inset-inline-end: 0;
+    z-index: var(--fl-z-menu);
+    width: 368px;
+    max-width: calc(100vw - var(--fl-space-6));
+    padding: var(--fl-space-4);
+    border: 1px solid var(--fl-border-strong);
+    border-radius: var(--fl-radius-capsule);
+    background: var(--fl-panel);
+    color: var(--fl-text);
+    box-shadow: var(--fl-shadow-3);
+    display: flex;
+    flex-direction: column;
+    gap: var(--fl-space-3);
+  }
+  .fl-status-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--fl-space-2);
+  }
+  .fl-status-head h3 {
+    margin: 0;
+    font-size: var(--fl-font-size);
+    font-weight: 600;
+  }
+  .fl-status-sub {
+    font-size: var(--fl-font-micro);
+    font-variant-numeric: tabular-nums;
+    color: var(--fl-muted);
+  }
+  .fl-status-task {
+    padding: var(--fl-space-3);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-control);
+    background: var(--fl-raised);
+    display: flex;
+    flex-direction: column;
+    gap: var(--fl-space-2);
+  }
+  .fl-status-task-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--fl-space-2);
+  }
+  .fl-status-task-title {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-2);
+    min-width: 0;
+  }
+  .fl-status-task-copy {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .fl-status-task-copy strong {
+    font-size: var(--fl-font-small);
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .fl-status-task-copy span {
+    font-size: var(--fl-font-micro);
+    color: var(--fl-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .fl-status-pct {
+    font-size: var(--fl-font-micro);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--fl-muted);
+    flex-shrink: 0;
+  }
+  .fl-status-ai-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border-radius: var(--fl-radius-sm);
+    background: var(--fl-ai);
+    color: var(--fl-ai-text);
+    flex-shrink: 0;
+  }
+  .fl-status-bar {
+    height: 4px;
+    border-radius: var(--fl-radius-pill);
+    background: var(--fl-canvas);
+    overflow: hidden;
+  }
+  .fl-status-bar > i {
+    display: block;
+    height: 100%;
+    border-radius: var(--fl-radius-pill);
+    background: var(--fl-accent);
+  }
+  .fl-status-bar.is-ai > i {
+    background: var(--fl-ai);
+  }
+  .fl-status-empty {
+    margin: 0;
+    font-size: var(--fl-font-small);
+    color: var(--fl-muted);
+  }
+  .fl-status-health {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--fl-space-3);
+    padding-top: var(--fl-space-3);
+    border-top: 1px solid var(--fl-border);
+  }
+  .fl-status-safe {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--fl-space-2);
+    min-width: 0;
+  }
+  .fl-status-safe-copy {
+    display: flex;
+    flex-direction: column;
+    gap: var(--fl-space-half);
+    line-height: 1.3;
+  }
+  .fl-status-safe-copy strong {
+    font-size: var(--fl-font-small);
+    font-weight: 500;
+    color: var(--fl-text);
+  }
+  .fl-status-safe-copy span {
+    font-size: var(--fl-font-micro);
+    color: var(--fl-muted);
+  }
+  .fl-status-dot {
+    width: 7px;
+    height: 7px;
+    margin-top: 5px;
+    border-radius: var(--fl-radius-pill);
+    background: var(--fl-accent);
+    flex-shrink: 0;
+  }
+  .fl-status-link {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--fl-space-half);
+    flex-shrink: 0;
+    white-space: nowrap;
+    padding: var(--fl-space-1) var(--fl-space-2);
+    border-radius: var(--fl-radius-control-compact);
+    color: var(--fl-accent);
+    font-size: var(--fl-font-small);
+    font-weight: 600;
     text-decoration: none;
+  }
+  .fl-status-link:hover {
+    background: var(--fl-accent-soft);
   }
   .fl-activity:hover,
   .fl-activity:focus-visible {
