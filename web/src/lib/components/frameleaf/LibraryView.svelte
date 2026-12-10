@@ -2165,6 +2165,14 @@
               {/if}
             {/snippet}
             {#if !publicView && !bare}
+              {#if libraryChrome && !comparing}
+                <VisualQueryRibbon
+                  query={session.query}
+                  months={timelineManager?.scrubberMonths ?? []}
+                  onApply={applyFilterPanelQuery}
+                  onOpenSearch={() => openFilterPanel('media')}
+                />
+              {/if}
               <div class="fl-library-toolbar" bind:this={toolbarStrip}>
                 <!-- Compare, Quick edit and Open in Studio live on the selection bar (September 24). -->
                 <ResultsToolbar
@@ -2198,14 +2206,6 @@
                   {@render toolbar?.()}
                 </ResultsToolbar>
               </div>
-              {#if libraryChrome && !comparing}
-                <VisualQueryRibbon
-                  query={session.query}
-                  months={timelineManager?.scrubberMonths ?? []}
-                  onApply={applyFilterPanelQuery}
-                  onOpenSearch={() => openFilterPanel('media')}
-                />
-              {/if}
             {/if}
           {/snippet}
         </LibraryTimeline>

@@ -2,8 +2,9 @@
   /**
    * Composable Visual Query Ribbon & Date Density Sparkline.
    *
-   * Sits directly below the library toolbar so common filters (Favorites, 4★+, Videos, Ask…) and
-   * month-level date slicing are one click away without opening the full filter drawer.
+   * Sits directly above the sticky library toolbar so common filters (Favorites, 4★+, Videos, Ask…)
+   * and month-level date slicing are one click away without adding height between the sticky
+   * toolbar and the first timeline row.
    */
   import type { DiscoveryQuery } from '$lib/components/discovery/query';
   import {
