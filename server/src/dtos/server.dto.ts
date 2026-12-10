@@ -175,6 +175,15 @@ const ServerAppReleasesResponseSchema = z
   })
   .meta({ id: 'ServerAppReleasesResponseDto' });
 
+const ServerStorageBreakdownSchema = z
+  .object({
+    originalsBytes: z.int().min(0).describe('Total bytes used by original photos and videos'),
+    encodedVideosBytes: z.int().min(0).describe('Total bytes used by encoded video streams'),
+    thumbnailsBytes: z.int().min(0).describe('Total bytes used by generated thumbnails and previews'),
+    backupsBytes: z.int().min(0).describe('Total bytes used by local database backups'),
+  })
+  .meta({ id: 'ServerStorageBreakdownDto' });
+
 const ServerStorageResponseSchema = z
   .object({
     diskSize: z.string().describe('Total disk size (human-readable format)'),
@@ -184,6 +193,9 @@ const ServerStorageResponseSchema = z
     diskUseRaw: z.int().describe('Used disk space in bytes'),
     diskAvailableRaw: z.int().describe('Available disk space in bytes'),
     diskUsagePercentage: z.number().meta({ format: 'double' }).describe('Disk usage percentage (0-100)'),
+    breakdown: ServerStorageBreakdownSchema.optional().describe(
+      'Optional per-category byte breakdown of library storage for desktop and manager views',
+    ),
   })
   .meta({ id: 'ServerStorageResponseDto' });
 
@@ -422,6 +434,7 @@ export class ServerIdentityChallengeResponseDto extends createZodDto(ServerIdent
 export class ServerAboutResponseDto extends createZodDto(ServerAboutResponseSchema) {}
 export class ServerApkLinksDto extends createZodDto(ServerApkLinksSchema) {}
 export class ServerAppReleasesResponseDto extends createZodDto(ServerAppReleasesResponseSchema) {}
+export class ServerStorageBreakdownDto extends createZodDto(ServerStorageBreakdownSchema) {}
 export class ServerStorageResponseDto extends createZodDto(ServerStorageResponseSchema) {}
 
 export class ServerVersionResponseDto extends createZodDto(ServerVersionResponseSchema) {

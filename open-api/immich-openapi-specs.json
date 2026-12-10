@@ -180846,8 +180846,47 @@
         ],
         "type": "object"
       },
+      "ServerStorageBreakdownDto": {
+        "properties": {
+          "backupsBytes": {
+            "description": "Total bytes used by local database backups",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "encodedVideosBytes": {
+            "description": "Total bytes used by encoded video streams",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "originalsBytes": {
+            "description": "Total bytes used by original photos and videos",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "thumbnailsBytes": {
+            "description": "Total bytes used by generated thumbnails and previews",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "backupsBytes",
+          "encodedVideosBytes",
+          "originalsBytes",
+          "thumbnailsBytes"
+        ],
+        "type": "object"
+      },
       "ServerStorageResponseDto": {
         "properties": {
+          "breakdown": {
+            "$ref": "#/components/schemas/ServerStorageBreakdownDto",
+            "description": "Optional per-category byte breakdown of library storage for desktop and manager views"
+          },
           "diskAvailable": {
             "description": "Available disk space (human-readable format)",
             "type": "string"
