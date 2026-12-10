@@ -883,7 +883,8 @@ const collectBlocks = (nodes: readonly WorkflowDraftNode[]): WorkflowDraftBlock[
 
 /** What stops a draft from running with the installed methods and triggers; every step and block counts. */
 export function workflowProblems(
-  draft: Pick<WorkflowDraft, 'trigger' | 'steps' | 'tree' | 'source' | 'schedule'>,
+  draft: Pick<WorkflowDraft, 'trigger' | 'steps' | 'tree' | 'source' | 'schedule'> &
+    Partial<Pick<WorkflowDraft, 'enabled'>>,
   methods: PluginMethodResponseDto[],
   triggers: WorkflowTriggerResponseDto[],
   eventTriggers: WorkflowEventTriggerResponseDto[] = [],
