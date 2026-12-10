@@ -47,5 +47,18 @@ describe('the same embedding space across desktop runtime revisions', () => {
     expect(equivalentDesktopModelKeys(face)).toEqual([face]);
     expect(equivalentDesktopModelKeys(`clip:${'0'.repeat(64)}`)).toEqual([`clip:${'0'.repeat(64)}`]);
   });
+
+  it('groups identical description models across desktop runtime revisions', () => {
+    for (const modelName of ['Qwen3.5-4B', 'Qwen2.5-VL-7B-Instruct']) {
+      const profiles = catalogue.profiles.filter(
+        (profile) => profile.workload === 'description' && profile.modelName === modelName,
+      );
+      const uniqueKeys = [...new Set(profiles.map((profile) => profile.modelKey))].sort();
+      expect(uniqueKeys.length).toBeGreaterThanOrEqual(2);
+      for (const key of uniqueKeys) {
+        expect([...equivalentDesktopModelKeys(key)].sort()).toEqual(uniqueKeys);
+      }
+    }
+  });
 });
 const canonical = (value: unknown) => JSON.stringify(value);
