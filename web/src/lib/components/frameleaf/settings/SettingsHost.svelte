@@ -1028,7 +1028,7 @@
           <div class="cc-page" in:reveal>
             {#if area === 'analytics'}
               <!-- As in the template, Library analytics carries its own heading instead of the area's. -->
-              <Lazy load={loadAnalytics} />
+              <Lazy load={loadAnalytics} props={{ initialScopes: scopes.length > 0 ? scopes : undefined }} />
             {:else if addressArea === 'utilities'}
               <Lazy load={loadUtilities} />
             {:else if area === 'libraries' && !selected}

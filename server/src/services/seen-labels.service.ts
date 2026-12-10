@@ -43,6 +43,7 @@ export const SEEN_LABELS = {
 export type SeenLabelId = keyof typeof SEEN_LABELS;
 
 const cache = new Map<string, Promise<Array<{ id: string; embedding: string }>>>();
+const ENCODE_CONCURRENCY = 6;
 
 @Injectable()
 export class SeenLabelsService extends BaseService {
@@ -74,13 +75,18 @@ export class SeenLabelsService extends BaseService {
 
   private async encode(modelName: string) {
     const selection = await this.selectClipTextDestination();
-    const labels = [];
-    // ponytail: one request per label, once per model; batch them if the label list grows a lot.
-    for (const [id, phrase] of Object.entries(SEEN_LABELS)) {
-      const embedding = await this.machineLearningRepository.encodeText(selection, `a photo of ${phrase}`, {
-        modelName,
-      });
-      labels.push({ id, embedding });
+    const entries = Object.entries(SEEN_LABELS);
+    const labels: Array<{ id: string; embedding: string }> = [];
+    for (let index = 0; index < entries.length; index += ENCODE_CONCURRENCY) {
+      const batch = await Promise.all(
+        entries.slice(index, index + ENCODE_CONCURRENCY).map(async ([id, phrase]) => ({
+          id,
+          embedding: await this.machineLearningRepository.encodeText(selection, `a photo of ${phrase}`, {
+            modelName,
+          }),
+        })),
+      );
+      labels.push(...batch);
     }
     return labels;
   }

@@ -91,9 +91,16 @@ export type AnalyticsScopeTargets = {
   libraries: Array<{ id: string; name: string; ownerId: string; deletedAt: Date | null }>;
 };
 
-const RAW_EXTENSION_PATTERN = String.raw`\.(${Object.keys(mimeTypes.raw)
-  .map((extension) => extension.slice(1).replaceAll(/[^a-z0-9]/gi, ''))
-  .join('|')})$`;
+const RAW_EXTENSIONS = Object.keys(mimeTypes.raw).map((extension) =>
+  extension
+    .slice(1)
+    .replaceAll(/[^a-z0-9]/gi, '')
+    .toLowerCase(),
+);
+const HEIC_EXTENSIONS = ['heic', 'heif', 'hif'];
+const JPEG_EXTENSIONS = ['jpg', 'jpeg', 'jfif'];
+const lowerExtension = (column: RawBuilder<unknown>) =>
+  sql<string>`case when position('.' in ${column}) > 0 then lower(reverse(split_part(reverse(${column}), '.', 1))) else '' end`;
 
 const num = (value: unknown) => Number(value ?? 0);
 
@@ -120,10 +127,17 @@ const scopeCondition = (scope: AnalyticsScope, alias = 'a'): RawBuilder<boolean>
 const ADDED_DAY = sql<string>`((case when a."fileCreatedAt" < (select min(first."createdAt") from "user" first)
   then a."fileCreatedAt" else a."createdAt" end) at time zone 'UTC')::date`;
 
-/** FL-79: file extensions per photo format; RAW is decided first with the same pattern as `summary.raw` */
-const HEIC_EXTENSION_PATTERN = String.raw`\.(heic|heif|hif)$`;
-const JPEG_EXTENSION_PATTERN = String.raw`\.(jpe?g|jfif)$`;
-const PNG_EXTENSION_PATTERN = String.raw`\.png$`;
+/** FL-79: grouping-set bitmask values for `readInsights` single-pass aggregation (10 bits, MSB to LSB). */
+const GID_YEAR = 1023 - 512;
+const GID_PUNCHCARD = 1023 - 256;
+const GID_LENS = 1023 - 128;
+const GID_FOCAL = 1023 - 64;
+const GID_FORMAT = 1023 - 32;
+const GID_RESOLUTION = 1023 - 16;
+const GID_ORIENTATION = 1023 - 8;
+const GID_CAMERA = 1023 - 4;
+const GID_MONTH = 1023 - 2;
+const GID_PLACE = 1023 - 1;
 
 export type AnalyticsInsightOptions = {
   /** the scope's owner, when the reader is that owner: only then are names, people and places read */
@@ -157,6 +171,8 @@ export type AnalyticsInsightRows = {
     longest: { durationMs: number; name: string } | null;
     videoDurationMs: number;
   };
+  /** Camera make/model counts from the same filtered item set as the insights (avoids a separate full scan). */
+  cameras?: Array<{ make: string | null; model: string | null; items: number }>;
   /** Library magic (approved design, 2026-11-04): a band of answers for the curious. */
   magic?: AnalyticsMagicRows;
   people: {
@@ -254,7 +270,7 @@ export class AnalyticsRepository {
         count(*) filter (where a.type = ${IMAGE} and a.visibility <> ${HIDDEN}) as "photos",
         count(*) filter (where a.type = ${VIDEO} and a.visibility <> ${HIDDEN}) as "videos",
         count(*) filter (
-          where a.type = ${IMAGE} and a.visibility <> ${HIDDEN} and lower(a."originalFileName") ~ ${RAW_EXTENSION_PATTERN}
+          where a.type = ${IMAGE} and a.visibility <> ${HIDDEN} and ${lowerExtension(sql`a."originalFileName"`)} = any(${RAW_EXTENSIONS}::text[])
         ) as "raw",
         count(*) filter (
           where a.type = ${IMAGE} and a.visibility not in (${HIDDEN}, ${ARCHIVE}) and a."deletedAt" is null
@@ -314,7 +330,7 @@ export class AnalyticsRepository {
         coalesce(sum(t.items) filter (where t.items > 1), 0) as "sharedReferences"
       from (
         select
-          coalesce(p.id::text, a.id::text) as key,
+          coalesce(p.id, a.id) as key,
           max(coalesce(p."sizeInBytes", e."fileSizeInByte")) as size,
           bool_or(a."libraryId" is not null) as external,
           count(*) filter (where a.visibility <> ${HIDDEN}) as items
@@ -423,7 +439,7 @@ export class AnalyticsRepository {
     const { rows } = await sql<{ day: string; items: string; logicalBytes: string; physicalBytes: string }>`
       with refs as (
         select greatest(${ADDED_DAY}, ${from}::date - 1) as day, a.visibility, e."fileSizeInByte" as "logicalSize",
-          coalesce(p.id::text, a.id::text) as key, coalesce(p."sizeInBytes", e."fileSizeInByte") as "physicalSize"
+          coalesce(p.id, a.id) as key, coalesce(p."sizeInBytes", e."fileSizeInByte") as "physicalSize"
         from asset a
         left join asset_exif e on e."assetId" = a.id
         left join physical_file p on p.id = a."physicalOriginalFileId"
@@ -494,6 +510,7 @@ export class AnalyticsRepository {
     const items = sql`
       select
         a.id, a.type, a."localDateTime", a."originalFileName", a.duration, a."livePhotoVideoId",
+        ${lowerExtension(sql`a."originalFileName"`)} as ext,
         coalesce(a.width, case when e.orientation in ('5', '6', '7', '8') then e."exifImageHeight" else e."exifImageWidth" end) as width,
         coalesce(a.height, case when e.orientation in ('5', '6', '7', '8') then e."exifImageWidth" else e."exifImageHeight" end) as height,
         nullif(trim(e."lensModel"), '') as "lensModel", e."focalLength", nullif(trim(e.city), '') as city,
@@ -523,21 +540,43 @@ export class AnalyticsRepository {
     options: AnalyticsInsightOptions,
   ): Promise<AnalyticsInsightRows> {
     const local = sql`(items."localDateTime" at time zone 'UTC')`;
-    const fileName = sql`lower(items."originalFileName")`;
     const withNames = !!options.ownerId;
     const name = (column: RawBuilder<unknown>) => (withNames ? column : sql`null::text`);
 
-    const [years, punchcard, lenses, focalLengths, photoFormats, videoResolutions, orientation, counts, records] =
-      await Promise.all([
-        run<{ year: number; count: string }>(sql`
-          select extract(year from ${local})::int as year, count(*) as count from items group by 1 order by 1`),
-        run<{ weekday: number; hour: number; count: string }>(sql`
-          select extract(isodow from ${local})::int as weekday, extract(hour from ${local})::int as hour, count(*) as count
-          from items group by 1, 2`),
-        run<{ name: string | null; count: string }>(sql`
-          select items."lensModel" as name, count(*) as count from items group by 1`),
-        run<{ bucket: string; count: string }>(sql`
+    // Collapse the 8-10 single-table breakdowns into one sequential scan of `analytics_insight_items`.
+    // Inside a single transaction Postgres executes queries serially on one connection, so one GROUPING SETS
+    // pass replaces 8-10 full temp-table scans (plus the separate `getCameras` scan of `asset` + `asset_exif`).
+    const [grouped, counts, records] = await Promise.all([
+      run<{
+        gid: number;
+        year: number | null;
+        weekday: number | null;
+        hour: number | null;
+        lens: string | null;
+        focal: string | null;
+        format: string | null;
+        resolution: string | null;
+        orientation: string | null;
+        make: string | null;
+        model: string | null;
+        month: number | null;
+        south: boolean | null;
+        city: string | null;
+        country: string | null;
+        count: string;
+        geotagged: string;
+      }>(sql`
+        select
+          grouping(year, weekday, lens, focal, format, resolution, orientation, make, month, city)::int as gid,
+          year, weekday, hour, lens, focal, format, resolution, orientation, make, model, month, south, city, country,
+          count(*) as count,
+          count(*) filter (where located) as geotagged
+        from (
           select
+            extract(year from ${local})::int as year,
+            extract(isodow from ${local})::int as weekday,
+            extract(hour from ${local})::int as hour,
+            items."lensModel" as lens,
             case
               when items."focalLength" is null or items."focalLength" <= 0 then 'unknown'
               when items."focalLength" <= 16 then '0-16'
@@ -547,33 +586,23 @@ export class AnalyticsRepository {
               when items."focalLength" <= 135 then '71-135'
               when items."focalLength" <= 300 then '136-300'
               else '301+'
-            end as bucket,
-            count(*) as count
-          from items group by 1`),
-        run<{ format: string; count: string }>(sql`
-          select
+            end as focal,
             case
-              when ${fileName} ~ ${RAW_EXTENSION_PATTERN} then 'RAW'
-              when ${fileName} ~ ${HEIC_EXTENSION_PATTERN} then 'HEIC'
-              when ${fileName} ~ ${JPEG_EXTENSION_PATTERN} then 'JPEG'
-              when ${fileName} ~ ${PNG_EXTENSION_PATTERN} then 'PNG'
+              when items.type <> ${IMAGE} then null
+              when items.ext = any(${RAW_EXTENSIONS}::text[]) then 'RAW'
+              when items.ext = any(${HEIC_EXTENSIONS}::text[]) then 'HEIC'
+              when items.ext = any(${JPEG_EXTENSIONS}::text[]) then 'JPEG'
+              when items.ext = 'png' then 'PNG'
               else 'OTHER'
             end as format,
-            count(*) as count
-          from items where items.type = ${IMAGE} group by 1`),
-        run<{ resolution: string; count: string }>(sql`
-          select
             case
+              when items.type <> ${VIDEO} then null
               when coalesce(items.width, 0) <= 0 or coalesce(items.height, 0) <= 0 then 'unknown'
               when greatest(items.width, items.height) >= 3840 or least(items.width, items.height) >= 2160 then '4K'
               when least(items.width, items.height) >= 1080 then '1080p'
               when least(items.width, items.height) >= 720 then '720p'
               else 'SD'
             end as resolution,
-            count(*) as count
-          from items where items.type = ${VIDEO} group by 1`),
-        run<{ orientation: string; count: string }>(sql`
-          select
             case
               when coalesce(items.width, 0) <= 0 or coalesce(items.height, 0) <= 0 then 'unknown'
               when greatest(items.width, items.height)::float / least(items.width, items.height) >= 2 then 'panorama'
@@ -581,62 +610,161 @@ export class AnalyticsRepository {
               when items.width > items.height then 'landscape'
               else 'portrait'
             end as orientation,
-            count(*) as count
-          from items group by 1`),
-        run<{
-          items: string;
-          livePhotos: string;
-          probedVideos: string;
-          hdrVideos: string;
-          dolbyVisionVideos: string;
-          videoDurationMs: string;
-          facesChecked: string;
-          searchIndexed: string;
-        }>(sql`
-          select
-            count(*) as items,
-            count(*) filter (where items.type = ${IMAGE} and items."livePhotoVideoId" is not null) as "livePhotos",
-            count(v."assetId") filter (where items.type = ${VIDEO}) as "probedVideos",
-            count(v."assetId") filter (
-              where items.type = ${VIDEO}
-                and (v."colorTransfer" in (${sql.lit(ColorTransfer.Smpte2084)}, ${sql.lit(ColorTransfer.AribStdB67)}) or v."dvProfile" is not null)
-            ) as "hdrVideos",
-            count(v."assetId") filter (where items.type = ${VIDEO} and v."dvProfile" is not null) as "dolbyVisionVideos",
-            coalesce(sum(items.duration) filter (where items.type = ${VIDEO} and items.duration > 0), 0) as "videoDurationMs",
-            count(*) filter (where j."facesRecognizedAt" is not null) as "facesChecked",
-            count(*) filter (where exists (select 1 from smart_search s where s."assetId" = items.id)) as "searchIndexed"
+            items.make,
+            items.model,
+            extract(month from ${local})::int as month,
+            (items.latitude < 0) as south,
+            items.city,
+            items.country,
+            (items.latitude is not null and items.longitude is not null) as located
           from items
-          left join asset_video v on v."assetId" = items.id
-          left join asset_job_status j on j."assetId" = items.id`),
-        run<{ kind: string; localDateTime: Date | null; name: string | null; value: string | null }>(sql`
-          (select 'oldest' as kind, items."localDateTime", ${name(sql`items."originalFileName"`)} as name, null::bigint as value
-            from items order by items."localDateTime" asc, items.id limit 1)
-          union all
-          (select 'largest', null, ${name(sql`items."originalFileName"`)}, items."fileSizeInByte"
-            from items where items."fileSizeInByte" is not null order by items."fileSizeInByte" desc, items.id limit 1)
-          union all
-          (select 'longest', null, ${name(sql`items."originalFileName"`)}, items.duration
-            from items where items.type = ${VIDEO} and items.duration > 0 order by items.duration desc, items.id limit 1)`),
-      ]);
+        ) tagged
+        group by grouping sets (
+          (year),
+          (weekday, hour),
+          (lens),
+          (focal),
+          (format),
+          (resolution),
+          (orientation),
+          (make, model)
+          ${withNames ? sql`, (month, south), (city, country)` : sql``}
+        )`),
+      run<{
+        items: string;
+        livePhotos: string;
+        probedVideos: string;
+        hdrVideos: string;
+        dolbyVisionVideos: string;
+        videoDurationMs: string;
+        facesChecked: string;
+        searchIndexed: string;
+      }>(sql`
+        select
+          count(*) as items,
+          count(*) filter (where items.type = ${IMAGE} and items."livePhotoVideoId" is not null) as "livePhotos",
+          count(v."assetId") filter (where items.type = ${VIDEO}) as "probedVideos",
+          count(v."assetId") filter (
+            where items.type = ${VIDEO}
+              and (v."colorTransfer" in (${sql.lit(ColorTransfer.Smpte2084)}, ${sql.lit(ColorTransfer.AribStdB67)}) or v."dvProfile" is not null)
+          ) as "hdrVideos",
+          count(v."assetId") filter (where items.type = ${VIDEO} and v."dvProfile" is not null) as "dolbyVisionVideos",
+          coalesce(sum(items.duration) filter (where items.type = ${VIDEO} and items.duration > 0), 0) as "videoDurationMs",
+          count(*) filter (where j."facesRecognizedAt" is not null) as "facesChecked",
+          count(*) filter (where exists (select 1 from smart_search s where s."assetId" = items.id)) as "searchIndexed"
+        from items
+        left join asset_video v on v."assetId" = items.id
+        left join asset_job_status j on j."assetId" = items.id`),
+      run<{ kind: string; localDateTime: Date | null; name: string | null; value: string | null }>(sql`
+        (select 'oldest' as kind, items."localDateTime", ${name(sql`items."originalFileName"`)} as name, null::bigint as value
+          from items order by items."localDateTime" asc, items.id limit 1)
+        union all
+        (select 'largest', null, ${name(sql`items."originalFileName"`)}, items."fileSizeInByte"
+          from items where items."fileSizeInByte" is not null order by items."fileSizeInByte" desc, items.id limit 1)
+        union all
+        (select 'longest', null, ${name(sql`items."originalFileName"`)}, items.duration
+          from items where items.type = ${VIDEO} and items.duration > 0 order by items.duration desc, items.id limit 1)`),
+    ]);
 
-    const people = options.ownerId ? await this.getOwnerPeopleAndPlaces(run, options) : null;
-    const magic = await this.readMagic(run, options);
+    const years: AnalyticsInsightRows['years'] = [];
+    const punchcard: AnalyticsInsightRows['punchcard'] = [];
+    const lenses: AnalyticsInsightRows['lenses'] = [];
+    const focalLengths: AnalyticsInsightRows['focalLengths'] = [];
+    const photoFormats: AnalyticsInsightRows['photoFormats'] = [];
+    const videoResolutions: AnalyticsInsightRows['videoResolutions'] = [];
+    const orientation: AnalyticsInsightRows['orientation'] = [];
+    const cameras: NonNullable<AnalyticsInsightRows['cameras']> = [];
+    const months: AnalyticsMagicRows['months'] = [];
+    const cityRows: Array<{ name: string | null; country: string | null; count: number }> = [];
+    const distinctCountries = new Set<string>();
+    let geotagged = 0;
+    let unknownCityCount = 0;
+    let distinctCities = 0;
+
+    for (const row of grouped) {
+      const count = num(row.count);
+      switch (row.gid) {
+        case GID_YEAR: {
+          if (row.year !== null) years.push({ year: row.year, count });
+          break;
+        }
+        case GID_PUNCHCARD: {
+          if (row.weekday !== null && row.hour !== null) {
+            punchcard.push({ weekday: row.weekday, hour: row.hour, count });
+          }
+          break;
+        }
+        case GID_LENS: {
+          lenses.push({ name: row.lens, count });
+          break;
+        }
+        case GID_FOCAL: {
+          if (row.focal !== null) focalLengths.push({ bucket: row.focal, count });
+          break;
+        }
+        case GID_FORMAT: {
+          if (row.format !== null) photoFormats.push({ format: row.format, count });
+          break;
+        }
+        case GID_RESOLUTION: {
+          if (row.resolution !== null) videoResolutions.push({ resolution: row.resolution, count });
+          break;
+        }
+        case GID_ORIENTATION: {
+          if (row.orientation !== null) orientation.push({ orientation: row.orientation, count });
+          break;
+        }
+        case GID_CAMERA: {
+          cameras.push({ make: row.make, model: row.model, items: count });
+          break;
+        }
+        case GID_MONTH: {
+          if (row.month !== null) months.push({ month: row.month, south: row.south, count });
+          break;
+        }
+        case GID_PLACE: {
+          geotagged += num(row.geotagged);
+          if (row.country !== null) distinctCountries.add(row.country);
+          if (row.city !== null) {
+            distinctCities++;
+            cityRows.push({ name: row.city, country: row.country, count });
+          } else {
+            unknownCityCount += count;
+          }
+          break;
+        }
+      }
+    }
+    years.sort((a, b) => a.year - b.year);
+    if (unknownCityCount > 0) {
+      cityRows.push({ name: null, country: null, count: unknownCityCount });
+    }
+
+    const searchIndexed = num(counts[0]?.searchIndexed);
+    const people = options.ownerId
+      ? await this.getOwnerPeopleAndPlaces(run, options, {
+          geotagged,
+          countries: distinctCountries.size,
+          cities: distinctCities,
+          cityRows,
+        })
+      : null;
+    const magic = await this.readMagic(run, options, { months, searchVectors: searchIndexed });
     const record = (kind: string) => records.find((row) => row.kind === kind);
     const oldest = record('oldest');
     const largest = record('largest');
     const longest = record('longest');
-    const count = <T extends { count: string | number }>(rows: T[]) =>
-      rows.map((row) => ({ ...row, count: num(row.count) }));
 
     return {
       items: num(counts[0]?.items),
-      years: count(years),
-      punchcard: count(punchcard),
-      lenses: count(lenses),
-      focalLengths: count(focalLengths),
-      photoFormats: count(photoFormats),
-      videoResolutions: count(videoResolutions),
-      orientation: count(orientation),
+      years,
+      punchcard,
+      lenses,
+      focalLengths,
+      photoFormats,
+      videoResolutions,
+      orientation,
+      cameras,
       livePhotos: num(counts[0]?.livePhotos),
       hdr: {
         probedVideos: num(counts[0]?.probedVideos),
@@ -645,7 +773,7 @@ export class AnalyticsRepository {
       },
       coverage: {
         facesChecked: num(counts[0]?.facesChecked),
-        searchIndexed: num(counts[0]?.searchIndexed),
+        searchIndexed,
       },
       records: {
         oldest: oldest?.localDateTime
@@ -669,6 +797,7 @@ export class AnalyticsRepository {
   private async readMagic(
     run: <T>(query: RawBuilder<unknown>) => Promise<T[]>,
     options: AnalyticsInsightOptions,
+    precomputed: { months: AnalyticsMagicRows['months']; searchVectors: number },
   ): Promise<AnalyticsMagicRows> {
     const local = sql`(items."localDateTime" at time zone 'UTC')`;
     const located = sql`items.latitude is not null and items.longitude is not null`;
@@ -695,7 +824,7 @@ export class AnalyticsRepository {
             ) nearest
             group by 1 order by 2 desc, 1 asc`),
     ]);
-    const [colour, light, months, underTheHood] = await Promise.all([
+    const [colour, light, underTheHood] = await Promise.all([
       // Averaging every photo's P and Q cancels opposing hues out to grey, so each month shows its most
       // common hue instead: the colourful photos (chroma at least 4 of 31.5) fall into twelve 30° hue
       // bins and the fullest bin's average wins. A month with no colourful photo keeps its grey average.
@@ -743,14 +872,8 @@ export class AnalyticsRepository {
         offset 0
         ) sun`)
         : Promise.resolve([]),
-      own
-        ? run<{ month: number; south: boolean | null; count: string }>(sql`
-        select extract(month from ${local})::int as month, (items.latitude < 0) as south, count(*) as count
-        from items group by 1, 2`)
-        : Promise.resolve([]),
-      run<{ searchVectors: string; faceVectors: string; previews: string; databaseRows: string }>(sql`
+      run<{ faceVectors: string; previews: string; databaseRows: string }>(sql`
         select
-          (select count(*) from smart_search s inner join items on items.id = s."assetId") as "searchVectors",
           (select count(*) from face_search fs inner join asset_face f on f.id = fs."faceId"
             inner join items on items.id = f."assetId") as "faceVectors",
           (select count(*) from asset_file af inner join items on items.id = af."assetId") as previews,
@@ -822,11 +945,12 @@ export class AnalyticsRepository {
         daylight: num(light[0]?.daylight),
         night: num(light[0]?.night),
       },
-      months: months.map((row) => ({ month: row.month, south: row.south, count: num(row.count) })),
+      months: precomputed.months,
       topTags,
       farAndWide,
       underTheHood: {
-        searchVectors: num(underTheHood[0]?.searchVectors),
+        // `smart_search.assetId` is the primary key, so `searchVectors` equals `coverage.searchIndexed`.
+        searchVectors: precomputed.searchVectors,
         faceVectors: num(underTheHood[0]?.faceVectors),
         previews: num(underTheHood[0]?.previews),
         databaseRows: num(underTheHood[0]?.databaseRows),
@@ -842,66 +966,78 @@ export class AnalyticsRepository {
   private async getOwnerPeopleAndPlaces(
     run: <T>(query: RawBuilder<unknown>) => Promise<T[]>,
     { ownerId, suppressedPersonIds, suppressedPetIds }: AnalyticsInsightOptions,
+    places: {
+      geotagged: number;
+      countries: number;
+      cities: number;
+      cityRows: Array<{ name: string | null; country: string | null; count: number }>;
+    },
   ): Promise<NonNullable<AnalyticsInsightRows['people']>> {
     const notSuppressedPerson =
       suppressedPersonIds.length > 0 ? sql`not (p."personGroupId" = ${anyUuid(suppressedPersonIds)})` : sql`true`;
     const notSuppressedPet = suppressedPetIds.length > 0 ? sql`not (pet.id = ${anyUuid(suppressedPetIds)})` : sql`true`;
-    const faces = sql`
-      select f."assetId", f."personGroupId"
-      from asset_face f
-      inner join items on items.id = f."assetId"
-      where f."deletedAt" is null and f."isVisible" is true`;
-    const named = sql`
-      select p."personGroupId" as id, p.name, count(distinct f."assetId") as count
-      from (${faces}) f
-      inner join person p on p."personGroupId" = f."personGroupId" and p."ownerId" = ${ownerId}
-      where not p."isHidden" and p.name <> '' and ${notSuppressedPerson}
-      group by p."personGroupId", p.name`;
 
-    const [faceCounts, topPeople, namedPeople, pets, placeCounts, cities] = await Promise.all([
-      run<{ faces: string; itemsWithFaces: string }>(sql`
-        select count(*) as faces, count(distinct f."assetId") as "itemsWithFaces" from (${faces}) f`),
-      run<{ id: string; name: string; count: string }>(sql`
-        select * from (${named}) n order by n.count desc, n.name asc limit ${ANALYTICS_TOP_PEOPLE_LIMIT}`),
-      run<{ count: string }>(sql`select count(*) as count from (${named}) n`),
+    // Materialize the `asset_face` join once to compute face totals, top people, and total named people in one scan.
+    const [faceRows, pets] = await Promise.all([
+      run<{ kind: string; id: string | null; name: string | null; count: string; extra: string }>(sql`
+        with faces as materialized (
+          select f."assetId", f."personGroupId"
+          from asset_face f
+          inner join items on items.id = f."assetId"
+          where f."deletedAt" is null and f."isVisible" is true
+        ),
+        totals as (
+          select count(*)::bigint as faces, count(distinct "assetId")::bigint as "itemsWithFaces" from faces
+        ),
+        named as (
+          select p."personGroupId" as id, p.name, count(distinct f."assetId")::bigint as count
+          from faces f
+          inner join person p on p."personGroupId" = f."personGroupId" and p."ownerId" = ${ownerId}
+          where not p."isHidden" and p.name <> '' and ${notSuppressedPerson}
+          group by p."personGroupId", p.name
+        )
+        select 'totals' as kind, null::uuid as id, null::text as name,
+          totals.faces as count, totals."itemsWithFaces" as extra
+        from totals
+        union all
+        select 'person' as kind, n.id, n.name, n.count, n."namedPeople" as extra
+        from (
+          select id, name, count, count(*) over ()::bigint as "namedPeople"
+          from named
+          order by count desc, name asc
+          limit ${ANALYTICS_TOP_PEOPLE_LIMIT}
+        ) n`),
       run<{ count: string }>(sql`
         select count(distinct pet.id) as count
         from pet_observation po
         inner join items on items.id = po."assetId"
         inner join pet on pet.id = po."petId" and pet."ownerId" = ${ownerId}
         where po.state = ${sql.lit(PetObservationState.Confirmed)} and not pet."isHidden" and ${notSuppressedPet}`),
-      run<{ geotagged: string; countries: string; cities: string }>(sql`
-        select
-          count(*) filter (where items.latitude is not null and items.longitude is not null) as geotagged,
-          count(distinct items.country) as countries,
-          count(distinct (items.city, items.country)) filter (where items.city is not null) as cities
-        from items`),
-      // Paris, France and Paris, Texas are two places, not one
-      run<{ name: string | null; country: string | null; count: string }>(
-        sql`select items.city as name, case when items.city is not null then items.country end as country,
-          count(*) as count from items group by 1, 2`,
-      ),
     ]);
+
+    const totals = faceRows.find((row) => row.kind === 'totals');
+    const topPeople = faceRows.filter((row) => row.kind === 'person' && row.id !== null && row.name !== null);
+    const namedPeople = topPeople.length > 0 ? num(topPeople[0].extra) : 0;
 
     const seen = new Set<string>();
     const sharedCityNames = new Set<string>();
-    for (const { name } of cities) {
+    for (const { name } of places.cityRows) {
       if (name && seen.has(name)) sharedCityNames.add(name);
       if (name) seen.add(name);
     }
 
     return {
-      faces: num(faceCounts[0]?.faces),
-      itemsWithFaces: num(faceCounts[0]?.itemsWithFaces),
-      namedPeople: num(namedPeople[0]?.count),
+      faces: num(totals?.count),
+      itemsWithFaces: num(totals?.extra),
+      namedPeople,
       pets: num(pets[0]?.count),
-      topPeople: topPeople.map((row) => ({ id: row.id, name: row.name, count: num(row.count) })),
-      geotagged: num(placeCounts[0]?.geotagged),
-      countries: num(placeCounts[0]?.countries),
-      cities: num(placeCounts[0]?.cities),
-      places: cities.map((row) => ({
+      topPeople: topPeople.map((row) => ({ id: row.id!, name: row.name!, count: num(row.count) })),
+      geotagged: places.geotagged,
+      countries: places.countries,
+      cities: places.cities,
+      places: places.cityRows.map((row) => ({
         name: row.name && row.country && sharedCityNames.has(row.name) ? `${row.name}, ${row.country}` : row.name,
-        count: num(row.count),
+        count: row.count,
       })),
     };
   }

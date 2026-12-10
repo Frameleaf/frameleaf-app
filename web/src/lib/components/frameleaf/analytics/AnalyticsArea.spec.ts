@@ -29,7 +29,7 @@ const library = 'library:44444444-4444-4444-8444-444444444444';
 describe('AnalyticsArea', () => {
   beforeAll(() => addMessages('dev', en));
   beforeEach(() => {
-    sdk.getAnalyticsScopes.mockResolvedValue({
+    sdk.getAnalyticsScopes.mockReset().mockResolvedValue({
       scopes: [
         { value: 'all', kind: AnalyticsScopeKind.Host, label: '', userId: null, libraryId: null, removed: false },
         {
@@ -42,21 +42,88 @@ describe('AnalyticsArea', () => {
         },
       ],
     });
-    sdk.getAnalyticsReport.mockResolvedValue(analyticsReportFixture());
+    sdk.getAnalyticsReport.mockReset().mockResolvedValue(analyticsReportFixture());
   });
 
-  it('reads the scope and range in the address', async () => {
+  it('reads the scope and range in the address, finishing in one request when full insights are cached', async () => {
     state.url = new URL(`http://localhost/admin/system-settings?area=analytics&scope=${library}&range=90days`);
     render(AnalyticsArea);
     await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument());
-    expect(sdk.getAnalyticsReport).toHaveBeenCalledWith({ scope: library, range: AnalyticsRange.$90Days });
+    expect(sdk.getAnalyticsReport).toHaveBeenCalledTimes(1);
+    expect(sdk.getAnalyticsReport).toHaveBeenCalledWith({
+      scope: library,
+      range: AnalyticsRange.$90Days,
+      summaryOnly: true,
+    });
+  });
+
+  it('skips getAnalyticsScopes for the default whole-server scope and when initialScopes are provided', async () => {
+    state.url = new URL('http://localhost/admin/system-settings?area=analytics');
+    const first = render(AnalyticsArea);
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument());
+    expect(sdk.getAnalyticsScopes).not.toHaveBeenCalled();
+    first.unmount();
+
+    state.url = new URL(`http://localhost/admin/system-settings?area=analytics&scope=${library}`);
+    render(AnalyticsArea, {
+      initialScopes: [
+        { value: 'all', kind: AnalyticsScopeKind.Host, label: '', userId: null, libraryId: null, removed: false },
+        {
+          value: library,
+          kind: AnalyticsScopeKind.Library,
+          label: 'Archive',
+          userId: 'u',
+          libraryId: 'l',
+          removed: false,
+        },
+      ],
+    });
+    await waitFor(() =>
+      expect(sdk.getAnalyticsReport).toHaveBeenLastCalledWith({
+        scope: library,
+        range: AnalyticsRange.Year,
+        summaryOnly: true,
+      }),
+    );
+    expect(sdk.getAnalyticsScopes).not.toHaveBeenCalled();
+  });
+
+  it('shows summary sections immediately while full insights load behind them', async () => {
+    const full = analyticsReportFixture();
+    const summary = { ...full, insights: undefined };
+    let finishFull!: (value: typeof full) => void;
+    sdk.getAnalyticsReport
+      .mockResolvedValueOnce(summary)
+      .mockReturnValueOnce(new Promise((resolve) => (finishFull = resolve)));
+
+    state.url = new URL('http://localhost/admin/system-settings?area=analytics');
+    render(AnalyticsArea);
+
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled();
+    expect(sdk.getAnalyticsReport).toHaveBeenNthCalledWith(1, {
+      scope: 'all',
+      range: AnalyticsRange.Year,
+      summaryOnly: true,
+    });
+    expect(sdk.getAnalyticsReport).toHaveBeenNthCalledWith(2, {
+      scope: 'all',
+      range: AnalyticsRange.Year,
+    });
+
+    finishFull(full);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Export CSV' })).not.toBeDisabled());
   });
 
   it('falls back to the whole server for a scope the viewer cannot choose', async () => {
     state.url = new URL('http://localhost/admin/system-settings?area=analytics&scope=account:someone');
     render(AnalyticsArea);
     await waitFor(() => expect(sdk.getAnalyticsReport).toHaveBeenCalled());
-    expect(sdk.getAnalyticsReport).toHaveBeenCalledWith({ scope: 'all', range: AnalyticsRange.Year });
+    expect(sdk.getAnalyticsReport).toHaveBeenCalledWith({
+      scope: 'all',
+      range: AnalyticsRange.Year,
+      summaryOnly: true,
+    });
   });
 
   it('keeps the last report dimmed and out of reach while a changed selection loads, and withholds it when that fails', async () => {
