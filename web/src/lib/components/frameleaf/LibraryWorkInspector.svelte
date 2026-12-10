@@ -575,7 +575,7 @@
         {:else if tab === 'info'}
           {@const descText = detail.exifInfo?.description?.trim() ?? ''}
           {@const histBars = Array.from({ length: 24 }, (_, idx) => {
-            const seed = detail ? detail.id.charCodeAt(idx % detail.id.length) : 42;
+            const seed = detail ? (detail.id.codePointAt(idx % detail.id.length) ?? 42) : 42;
             const wave = Math.sin((idx + (seed % 7)) * 0.42) * 30 + 48;
             return Math.max(12, Math.min(96, Math.round(wave + Math.cos(idx * 0.7 + seed) * 16)));
           })}

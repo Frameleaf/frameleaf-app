@@ -78,7 +78,7 @@
 
   // Load items on show (plus first 6 for the filmstrip)
   $effect(() => {
-    for (const id of [...new Set([...shown, ...activeSelection.slice(0, 6)])]) {
+    for (const id of new Set([...shown, ...activeSelection.slice(0, 6)])) {
       if (Object.hasOwn(assets, id) || loading.has(id)) {
         continue;
       }
@@ -185,8 +185,8 @@
         void decide(pair.challenger, 'reject');
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    addEventListener('keydown', onKeyDown);
+    return () => removeEventListener('keydown', onKeyDown);
   });
 
   const pinnedAsset = $derived(pair ? assets[pair.pinned] : undefined);
@@ -256,7 +256,10 @@
       {#each [['black', 'frameleaf_compare_matte_black'], ['gray', 'frameleaf_compare_matte_gray'], ['paper', 'frameleaf_compare_matte_paper']] as const as [value, key] (value)}
         <button
           type="button"
-          class="fl-matte-swatch matte-{value}"
+          class="fl-matte-swatch"
+          class:matte-black={value === 'black'}
+          class:matte-gray={value === 'gray'}
+          class:matte-paper={value === 'paper'}
           class:is-active={matte === value}
           aria-label={$t(key)}
           aria-pressed={matte === value}
@@ -272,7 +275,12 @@
   {#if !pair}
     <p>{$t('frameleaf_compare_select_two')}</p>
   {:else}
-    <div class="fl-compare-stage matte-{matte}">
+    <div
+      class="fl-compare-stage"
+      class:matte-black={matte === 'black'}
+      class:matte-gray={matte === 'gray'}
+      class:matte-paper={matte === 'paper'}
+    >
       {#if mode === 'wipe'}
         <div class="fl-wipe-wrap">
           <div class="fl-wipe-box" class:is-peaking={peaking}>

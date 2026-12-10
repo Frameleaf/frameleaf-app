@@ -1,6 +1,7 @@
 /**
  * Pure data helpers for the Composable Visual Query Ribbon & Date Density Sparkline.
  */
+import { formatDate } from '$lib/frameleaf/date-format';
 
 export type SparklineMonthInput = {
   year: number;
@@ -31,7 +32,7 @@ export const buildSparklineBuckets = (
     .filter(
       (month) => !month.toCheck && month.year > 0 && month.month >= 1 && month.month <= 12 && month.assetCount > 0,
     )
-    .toSorted((a, b) => a.year - b.year || a.month - b.month)
+    .sort((a, b) => a.year - b.year || a.month - b.month)
     .slice(-maxBars);
 
   if (dated.length === 0) {
@@ -39,11 +40,6 @@ export const buildSparklineBuckets = (
   }
 
   const maxCount = Math.max(1, ...dated.map((m) => m.assetCount));
-  const formatter = new Intl.DateTimeFormat(localeCode, {
-    month: 'short',
-    year: '2-digit',
-    timeZone: 'UTC',
-  });
 
   return dated.map((m) => {
     const monthStr = String(m.month).padStart(2, '0');
@@ -51,7 +47,11 @@ export const buildSparklineBuckets = (
     const key = `${m.year}-${monthStr}`;
     return {
       key,
-      label: formatter.format(new Date(Date.UTC(m.year, m.month - 1, 15))),
+      label: formatDate(
+        new Date(Date.UTC(m.year, m.month - 1, 15)),
+        { month: 'short', year: '2-digit', timeZone: 'UTC' },
+        localeCode,
+      ),
       from: `${key}-01`,
       to: `${key}-${String(lastDay).padStart(2, '0')}`,
       count: m.assetCount,

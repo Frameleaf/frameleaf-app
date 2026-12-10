@@ -406,7 +406,7 @@
   .fl-status-dot {
     width: 7px;
     height: 7px;
-    margin-top: 5px;
+    margin-top: var(--fl-space-1);
     border-radius: var(--fl-radius-pill);
     background: var(--fl-accent);
     flex-shrink: 0;

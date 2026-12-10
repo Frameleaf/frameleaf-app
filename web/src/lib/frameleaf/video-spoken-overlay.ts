@@ -17,9 +17,9 @@ export type SpokenOverlayCue = {
   isMoment: boolean;
 };
 
-export const readSpokenOverlayEnabled = (
-  storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage,
-): boolean => {
+const defaultStorage = (): Storage | undefined => (typeof localStorage === 'undefined' ? undefined : localStorage);
+
+export const readSpokenOverlayEnabled = (storage: Pick<Storage, 'getItem'> | undefined = defaultStorage()): boolean => {
   try {
     return storage?.getItem(SPOKEN_OVERLAY_STORAGE_KEY) !== 'off';
   } catch {
@@ -29,15 +29,15 @@ export const readSpokenOverlayEnabled = (
 
 export const writeSpokenOverlayEnabled = (
   enabled: boolean,
-  storage: Pick<Storage, 'setItem'> | undefined = globalThis.localStorage,
+  storage: Pick<Storage, 'setItem'> | undefined = defaultStorage(),
 ): void => {
   try {
     storage?.setItem(SPOKEN_OVERLAY_STORAGE_KEY, enabled ? 'on' : 'off');
   } catch {
     // Ignore storage failures in restricted browsing modes.
   }
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent<boolean>(SPOKEN_OVERLAY_EVENT, { detail: enabled }));
+  if (typeof dispatchEvent === 'function') {
+    dispatchEvent(new CustomEvent<boolean>(SPOKEN_OVERLAY_EVENT, { detail: enabled }));
   }
 };
 

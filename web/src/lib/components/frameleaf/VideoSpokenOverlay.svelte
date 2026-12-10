@@ -39,11 +39,11 @@
       const detail = (event as CustomEvent<boolean>).detail;
       enabled = typeof detail === 'boolean' ? detail : readSpokenOverlayEnabled();
     };
-    window.addEventListener(SPOKEN_OVERLAY_EVENT, sync);
-    window.addEventListener('storage', sync);
+    addEventListener(SPOKEN_OVERLAY_EVENT, sync);
+    addEventListener('storage', sync);
     return () => {
-      window.removeEventListener(SPOKEN_OVERLAY_EVENT, sync);
-      window.removeEventListener('storage', sync);
+      removeEventListener(SPOKEN_OVERLAY_EVENT, sync);
+      removeEventListener('storage', sync);
     };
   });
 
@@ -72,7 +72,7 @@
   });
 
   const currentCue = $derived.by(() => {
-    if (!cues.length) {
+    if (cues.length === 0) {
       return null;
     }
     if (activeCueId) {

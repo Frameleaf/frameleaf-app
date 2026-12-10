@@ -498,7 +498,7 @@
     align-self: center;
     gap: var(--fl-space-half);
     height: 36px;
-    padding: 3px;
+    padding: var(--fl-space-1);
     box-sizing: border-box;
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
@@ -516,7 +516,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    height: 28px;
+    height: 26px;
     min-height: 0;
     padding: 0 var(--fl-space-3);
     border-radius: var(--fl-radius-control-compact);

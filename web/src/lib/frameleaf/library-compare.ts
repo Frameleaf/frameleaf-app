@@ -27,7 +27,7 @@ type FaceLike = {
 };
 
 type AssetWithFaces = {
-  people?: ReadonlyArray<{ faces?: readonly FaceLike[] } | object>;
+  people?: ReadonlyArray<object | { faces?: readonly FaceLike[] }>;
 };
 
 const isFaceLike = (value: unknown): value is FaceLike =>
