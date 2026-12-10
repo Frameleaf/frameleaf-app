@@ -16,6 +16,7 @@ import {
   ServerMediaTypesResponseDto,
   ServerPingResponse,
   ServerStatsResponseDto,
+  ServerStorageBreakdownDto,
   ServerStorageResponseDto,
   UsageByUserDto,
 } from 'src/dtos/server.dto.js';
@@ -48,6 +49,9 @@ import { startupSummary } from 'src/utils/startup-summary.js';
 
 @Injectable()
 export class ServerService extends BaseService {
+  private static readonly STORAGE_BREAKDOWN_TTL_MS = 5 * 60 * 1000;
+  private storageBreakdownCache: { at: number; value: ServerStorageBreakdownDto } | null = null;
+  private storageBreakdownPending: Promise<ServerStorageBreakdownDto | undefined> | null = null;
   /** Marks config-file servers as set up, logs feature flags and the startup summary, and loads the identity key. */
   @OnEvent({ name: 'AppBootstrap' })
   async onBootstrap(): Promise<void> {
@@ -202,7 +206,10 @@ export class ServerService extends BaseService {
 
   async getStorage(): Promise<ServerStorageResponseDto> {
     const libraryBase = StorageCore.getBaseFolder(StorageFolder.Library);
-    const diskInfo = await this.storageRepository.checkDiskUsage(libraryBase);
+    const [diskInfo, breakdown] = await Promise.all([
+      this.storageRepository.checkDiskUsage(libraryBase),
+      this.getStorageBreakdown(),
+    ]);
 
     const usagePercentage = (((diskInfo.total - diskInfo.free) / diskInfo.total) * 100).toFixed(2);
 
@@ -214,7 +221,57 @@ export class ServerService extends BaseService {
     serverInfo.diskSizeRaw = diskInfo.total;
     serverInfo.diskUseRaw = diskInfo.total - diskInfo.free;
     serverInfo.diskUsagePercentage = Number(usagePercentage);
+    if (breakdown) {
+      serverInfo.breakdown = breakdown;
+    }
     return serverInfo;
+  }
+
+  private async getStorageBreakdown(): Promise<ServerStorageBreakdownDto | undefined> {
+    const now = Date.now();
+    if (this.storageBreakdownCache && now - this.storageBreakdownCache.at < ServerService.STORAGE_BREAKDOWN_TTL_MS) {
+      return this.storageBreakdownCache.value;
+    }
+    if (this.storageBreakdownPending) {
+      return this.storageBreakdownPending;
+    }
+    const compute = async (): Promise<ServerStorageBreakdownDto | undefined> => {
+      try {
+        const [userStats, encodedVideosBytes, thumbnailsBytes, backupsBytes] = await Promise.all([
+          this.userRepository.getUserStats(),
+          this.storageRepository.getFolderBytes(StorageCore.getBaseFolder(StorageFolder.EncodedVideo)),
+          this.storageRepository.getFolderBytes(StorageCore.getBaseFolder(StorageFolder.Thumbnails)),
+          this.storageRepository.getFolderBytes(StorageCore.getBaseFolder(StorageFolder.Backups)),
+        ]);
+        if (
+          !Array.isArray(userStats) ||
+          typeof encodedVideosBytes !== 'number' ||
+          typeof thumbnailsBytes !== 'number' ||
+          typeof backupsBytes !== 'number'
+        ) {
+          return undefined;
+        }
+        let originalsBytes = 0;
+        for (const user of userStats) {
+          originalsBytes += Math.max(0, (user.usage ?? 0) - (user.copyUsage ?? 0));
+        }
+        const value: ServerStorageBreakdownDto = {
+          originalsBytes: Math.max(0, Math.round(originalsBytes)),
+          encodedVideosBytes: Math.max(0, Math.round(encodedVideosBytes)),
+          thumbnailsBytes: Math.max(0, Math.round(thumbnailsBytes)),
+          backupsBytes: Math.max(0, Math.round(backupsBytes)),
+        };
+        this.storageBreakdownCache = { at: Date.now(), value };
+        return value;
+      } catch (error) {
+        this.logger.warn(`Could not compute storage breakdown: ${error}`);
+        return undefined;
+      } finally {
+        this.storageBreakdownPending = null;
+      }
+    };
+    this.storageBreakdownPending = compute();
+    return this.storageBreakdownPending;
   }
 
   /**

@@ -20983,7 +20983,19 @@ export type ServerStatsResponseDto = {
     /** Total number of videos */
     videos: number;
 };
+export type ServerStorageBreakdownDto = {
+    /** Total bytes used by local database backups */
+    backupsBytes: number;
+    /** Total bytes used by encoded video streams */
+    encodedVideosBytes: number;
+    /** Total bytes used by original photos and videos */
+    originalsBytes: number;
+    /** Total bytes used by generated thumbnails and previews */
+    thumbnailsBytes: number;
+};
 export type ServerStorageResponseDto = {
+    /** Optional per-category byte breakdown of library storage for desktop and manager views */
+    breakdown?: ServerStorageBreakdownDto;
     /** Available disk space (human-readable format) */
     diskAvailable: string;
     /** Available disk space in bytes */
