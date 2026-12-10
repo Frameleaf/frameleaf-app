@@ -43,7 +43,7 @@ export type Database = {
 export type Source = {
   id: string;
   project: string | null;
-  product: 'Immich' | 'Noodle Gallery';
+  product: 'Immich' | 'Noodle Gallery' | 'Frameleaf';
   version: string;
   image: string;
   app: string;
@@ -58,6 +58,10 @@ export type Source = {
   settingsBase?: string;
   fingerprint: string;
   platform: 'docker' | 'unraid';
+  /** Published host port of a detected Frameleaf server (e.g. 2283), when bound. */
+  port?: number | null;
+  /** Whether a detected Frameleaf server has a machine learning worker in its stack. */
+  ml?: boolean;
   postgres: {
     major: number;
     version: string;
@@ -108,6 +112,7 @@ export function recentBackup(
 export type OperationKind =
   | 'install'
   | 'import'
+  | 'adopt'
   | 'update'
   | 'rollback'
   | 'backup'

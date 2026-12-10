@@ -51,6 +51,7 @@
     selectedOperation = $state('');
   let dashboard = $state<any>(null),
     sources = $state<any[]>([]),
+    existingServers = $state<any[]>([]),
     refused = $state<any[]>([]),
     discoveryLoaded = $state(false);
   let releases = $state<any[]>([]),
@@ -78,7 +79,7 @@
     enteFolder = $state('');
   const ENTE_CHOICE = 'ente-folder';
   let photoAppAwaitingInspect = '';
-  let kind = $state<'install' | 'import'>('install'),
+  let kind = $state<'install' | 'import' | 'adopt'>('install'),
     step = $state(0),
     mediaPath = $state(''),
     backupPath = $state(''),
@@ -211,6 +212,7 @@
   const labels: Record<string, string> = {
     welcome: 'Setup',
     import: 'Library import',
+    adopt: 'Add existing Frameleaf server',
     fresh: 'New installation',
     restore: 'Restore a recovery point',
     progress: 'Work in progress',
@@ -264,6 +266,7 @@
     ) + 1,
   );
   const source = $derived(sources.find((item) => item.id === sourceId));
+  const existingServer = $derived(existingServers.find((item) => item.id === sourceId));
   const operation = $derived(
     dashboard?.operations?.find((item: any) => item.id === selectedOperation) ?? dashboard?.operations?.[0],
   );
@@ -310,15 +313,18 @@
         (installation
           ? !dashboard?.onboardingFinished &&
             (['success', 'profile', 'downloads', 'phone'].includes(screen) ||
-              (screen === 'progress' && ['install', 'import'].includes(operation?.kind)))
-          : ['welcome', 'import', 'photo-app', 'fresh', 'restore', 'progress', 'setup-complete'].includes(screen))),
+              (screen === 'progress' && ['install', 'import', 'adopt'].includes(operation?.kind)))
+          : ['welcome', 'import', 'adopt', 'photo-app', 'fresh', 'restore', 'progress', 'setup-complete'].includes(screen))),
   );
   const photoAppSteps = ['Choose an app', 'Review your library', 'Start import'];
+  const ADOPT_STEPS = ['Existing server', 'Checks', 'Add to Manager'];
   const RESTORE_STEPS = ['Recovery points', 'Choose a day', 'Checks', 'Restore'];
   const onboardingSteps = ['Server ready', 'Your details', 'Get the app', 'Finish setup'];
   const flowSteps = $derived(
     screen === 'import'
       ? importSteps
+      : screen === 'adopt'
+        ? ADOPT_STEPS
       : screen === 'photo-app'
         ? photoAppSteps
       : screen === 'fresh'
@@ -331,8 +337,8 @@
     { label: 'Administrator', screens: [] as string[], items: [] as string[], current: -1 },
     { label: 'Choose how to begin', screens: ['welcome'], items: [], current: -1 },
     {
-      label: screen === 'import' ? (source?.product === 'Noodle Gallery' ? 'Import from Noodle Gallery' : 'Import library') : screen === 'photo-app' ? 'Import from another app' : screen === 'restore' ? 'Restore a recovery point' : screen === 'fresh' || installation ? 'New library' : 'Set up',
-      screens: ['import', 'photo-app', 'fresh', 'restore'],
+      label: screen === 'import' ? (source?.product === 'Noodle Gallery' ? 'Import from Noodle Gallery' : 'Import library') : screen === 'adopt' ? 'Add existing server' : screen === 'photo-app' ? 'Import from another app' : screen === 'restore' ? 'Restore a recovery point' : screen === 'fresh' || installation ? 'New library' : 'Set up',
+      screens: ['import', 'adopt', 'photo-app', 'fresh', 'restore'],
       items: flowSteps,
       current: step,
     },
@@ -472,9 +478,11 @@
   async function loadSources() {
     const result = await api('sources');
     sources = result.sources;
+    existingServers = result.existingServers ?? [];
     refused = result.refused;
     discoveryLoaded = true;
-    if (sources.length === 1) sourceId = sources[0].id;
+    if (screen === 'adopt' && existingServers.length === 1) sourceId = existingServers[0].id;
+    else if (sources.length === 1 && screen !== 'adopt') sourceId = sources[0].id;
   }
   async function loadPhotoApps() {
     // Beta: a Manager without the photo-app routes (or a failed scan) just shows no other apps.
@@ -626,10 +634,21 @@
     bootstrapped = false;
     requests.clear();
   }
-  async function choose(value: 'install' | 'import') {
+  function selectExistingServer(target: any) {
+    sourceId = target.id;
+    libraryName = target.project || 'My library';
+    port =
+      target.port && !otherInstallations.some((i: any) => i.appPort === target.port)
+        ? target.port
+        : (dashboard?.suggestedPort ?? 2283);
+    ml = typeof target.ml === 'boolean' ? target.ml : hasGpu(dashboard?.host?.acceleration);
+    const matching = releases.find((r) => r.tag === `frameleaf-${target.version}`);
+    tag = matching?.tag ?? releases[0]?.tag ?? '';
+  }
+  async function choose(value: 'install' | 'import' | 'adopt') {
     kind = value;
-    // An import keeps Immich's usual port (Immich stops first) unless another Frameleaf library already has it.
-    port = value === 'import' && !otherInstallations.some((i: any) => i.appPort === 2283) ? 2283 : (dashboard?.suggestedPort ?? 2283);
+    // An import or adoption keeps the existing port (the old containers stop first) unless another managed library uses it.
+    port = (value === 'import' || value === 'adopt') && !otherInstallations.some((i: any) => i.appPort === 2283) ? 2283 : (dashboard?.suggestedPort ?? 2283);
     step = 0;
     review = null;
     containers = emptyContainers();
@@ -642,8 +661,12 @@
     await refresh();
     await loadReleases();
     tag = releases[0]?.tag ?? '';
-    if (value === 'import') await loadSources();
-    await go(value === 'install' ? 'fresh' : 'import');
+    if (value === 'import' || value === 'adopt') await loadSources();
+    if (value === 'adopt') {
+      const target = existingServers.find((item) => item.id === sourceId) ?? existingServers[0];
+      if (target) selectExistingServer(target);
+    }
+    await go(value === 'install' ? 'fresh' : value);
     if (value === 'install') void loadDrives();
   }
   /**
@@ -714,7 +737,7 @@
         kind,
         tag,
         name: libraryName,
-        ...(kind === 'import' ? { sourceId } : { mediaPath }),
+        ...(kind === 'import' || kind === 'adopt' ? { sourceId } : { mediaPath }),
         ...(dashboard.folderSetup ? { backupPath } : {}),
         databaseRoot,
         ...(kind === 'install' && thumbsFast && thumbsPath ? { thumbnailsPath: thumbsPath } : {}),
@@ -749,7 +772,7 @@
     await tick();
     document.querySelector<HTMLElement>('#main h1')?.focus();
   }
-  const recheckInstall = () => checkServer(kind === 'install' ? 1 : lastImportStep - 1, prepare);
+  const recheckInstall = () => checkServer(kind === 'install' || kind === 'adopt' ? 1 : lastImportStep - 1, prepare);
   const recheckRestore = () => checkServer(2, prepareRestore);
   function checkAction(action: CheckAction, recheck: () => Promise<void>) {
     if (action.kind === 'folder') {
@@ -994,7 +1017,7 @@
   {#if setupMode}<p class="setup-eyebrow">{chapters[chapter].label} · Step {current + 1} of {items.length}</p>{:else}<ol class="steps" aria-label="Setup progress">{#each items as item, index}<li class:active={index === current} class:complete={index < current} aria-current={index === current ? 'step' : undefined}><span class="step-number">{#if index < current}<Icon name="check" />{:else}{index + 1}{/if}</span><span>{item}</span></li>{/each}</ol>{/if}
 {/snippet}
 {#snippet checksStep(rows: CheckRow[] | null, order: string[], back: () => void, next: () => void, nextLabel: string, recheck: () => Promise<void>)}
-  {@const summary = rows ? checkSummary(rows, screen === 'restore' ? 'restore' : screen === 'import' ? 'import' : 'install') : null}
+  {@const summary = rows ? checkSummary(rows, screen === 'restore' ? 'restore' : screen === 'adopt' ? 'adopt' : screen === 'import' ? 'import' : 'install') : null}
   {@render heading(summary?.title ?? CHECKING.title, summary?.lead ?? CHECKING.lead)}
   <ServerCheck {rows} {order} {busy} onaction={(action) => checkAction(action, recheck)} onreport={() => run(() => download('diagnostics-report', `frameleaf-troubleshooting-${new Date().toISOString().slice(0, 10)}.txt`, {}, 'Report downloaded. Read it before you post it.'))} />
   <div class="wizard-footer"><button class="button quiet" disabled={!rows} onclick={back}><Icon name="back"/>Back</button>{#if !rows}<button class="button primary" disabled aria-busy="true"><span class="spinner" aria-hidden="true"></span>Checking…</button>{:else if summary?.problems}<button class="button primary" disabled={busy} onclick={() => run(recheck)}>Check again<Icon name="refresh"/></button>{:else}<button class="button primary" onclick={next}>{nextLabel}<Icon name="arrow"/></button>{/if}</div>
@@ -1115,8 +1138,9 @@
           {#if installation}{@render notice('Frameleaf is already installed', 'Manage this installation from Overview, or review a database recovery point in Recovery points.')}
             <div class="actions mt16"><button class="button primary" onclick={() => run(() => go('overview'))}>Open overview</button><button class="button quiet" onclick={() => run(() => go('backups'))}>View recovery points</button></div>
           {:else}
+            {#if existingServers.length}<section class="card detected-card mb16"><div class="card-body"><div class="detected-label"><Icon name="check"/>Found on this server</div><div class="feature-row"><div class="import-art" aria-hidden="true"><span class="import-art-node target"><img src="/assets/frameleaf-symbol.svg" alt=""/></span></div><div class="feature-copy"><h2>Add your existing Frameleaf server</h2><p>Found an unmanaged Frameleaf server running in Docker{existingServers.length === 1 ? ` · Frameleaf ${existingServers[0].version}` : ''}. Bring it into Manager for updates, backups and monitoring while keeping your photos in place.</p></div><span class="badge">{existingServers.length === 1 ? `Frameleaf ${existingServers[0].version}` : `${existingServers.length} servers`}</span></div>{#if existingServers.length === 1}<div class="mini-stats"><div><strong>{existingServers[0].summary.assets.toLocaleString()}</strong><small>Photos & videos</small></div><div><strong>{existingServers[0].summary.users}</strong><small>{existingServers[0].summary.users === 1 ? 'Account' : 'Accounts'}</small></div><div><strong>{existingServers[0].summary.albums}</strong><small>Albums</small></div><div><strong>{existingServers[0].mounts.length}</strong><small>{existingServers[0].mounts.length === 1 ? 'Media folder' : 'Media folders'}</small></div></div>{/if}</div><div class="card-footer"><span class="safety-note"><Icon name="folder"/>Existing media and original database preserved</span><button class="button primary" disabled={busy || !!activeOperation} onclick={() => run(() => choose('adopt'))}>Add to Manager</button></div></section>{/if}
             {#if sources.length}<section class="card detected-card"><div class="card-body"><div class="detected-label"><Icon name="check"/>Found on this server</div><div class="feature-row"><div class="import-art" aria-hidden="true"><span class="import-art-node"><Icon name="database"/></span><span class="import-art-flow"><i></i><i></i><i></i></span><span class="import-art-node target"><img src="/assets/frameleaf-symbol.svg" alt=""/></span></div><div class="feature-copy">{#if sources.length === 1 && sources[0].product === 'Noodle Gallery'}<h2>Bring your Noodle Gallery library <span class="gip-beta">Beta</span></h2><p>Found on this server · Noodle Gallery {sources[0].version}. Accounts, albums, Spaces and settings come across; photos stay exactly where they are.</p>{:else}<h2>Bring your photo library</h2><p>Import your accounts, albums, and settings. Keep your photos and external libraries exactly where they are.</p>{/if}</div><span class="badge">{sources.length === 1 ? sources[0].product + ' ' + sources[0].version : sources.length + ' installations'}</span></div>{#if sources.length === 1}<div class="mini-stats"><div><strong>{sources[0].summary.assets.toLocaleString()}</strong><small>Photos & videos</small></div><div><strong>{sources[0].summary.users}</strong><small>{sources[0].summary.users === 1 ? 'Account' : 'Accounts'}</small></div><div><strong>{sources[0].summary.albums}</strong><small>Albums</small></div><div><strong>{sources[0].mounts.filter((item: any) => item.readOnly).length}</strong><small>Read-only mappings</small></div></div>{/if}</div><div class="card-footer"><span class="safety-note"><Icon name="folder"/>Existing media locations preserved</span><button class="button primary" disabled={busy || !!activeOperation} onclick={() => run(() => choose('import'))}>Review import</button></div></section>
-            {:else if !photoApps.length}<section class="card"><div class="card-body"><div class="row mb16"><Icon name="import"/><h2>{discoveryLoaded ? 'No supported photo installation found' : 'Find your existing library'}</h2></div><p class="muted">Manager looks for photo apps running in Docker on this server. Nothing is changed until you have reviewed what it finds.</p><button class="button quiet mt16" disabled={busy} onclick={() => run(loadSources)}>Find installations</button></div></section>{/if}
+            {:else if !existingServers.length && !photoApps.length}<section class="card"><div class="card-body"><div class="row mb16"><Icon name="import"/><h2>{discoveryLoaded ? 'No supported photo installation found' : 'Find your existing library'}</h2></div><p class="muted">Manager looks for photo apps running in Docker on this server. Nothing is changed until you have reviewed what it finds.</p><button class="button quiet mt16" disabled={busy} onclick={() => run(loadSources)}>Find installations</button></div></section>{/if}
             {#if refused.length}<div class="notice warning mt16"><Icon name="warning"/><div><strong>Some installations need attention</strong>{#each refused as item}<p>{readable(item.code)}</p>{/each}</div></div>{/if}
             {@render photoAppPicker()}
             <p class="section-label">Or start another way</p><div class="two-cols"><section class="card option-card"><div class="card-body"><div class="icon-tile"><Icon name="plus"/></div><h2>Set up a new library</h2><p>Choose your storage and let Manager prepare a fresh Frameleaf installation.</p><button class="text-button" disabled={busy || !!activeOperation} onclick={() => run(() => choose('install'))}>Set up Frameleaf</button></div></section><section class="card option-card"><div class="card-body"><div class="icon-tile"><Icon name="restore"/></div><h2>Go back to a recovery point</h2><p>Bring back your albums, people and settings from a recovery point. Your photos must already be on this server.</p><button class="text-button" disabled={busy || !!activeOperation} onclick={() => run(() => startRestore())}>Find recovery points</button></div></section></div>
@@ -1158,6 +1182,24 @@
               <div class="mt16">{@render notice('Frameleaf takes over these media locations', review.recovery, 'warning', 'lock')}</div><label class="check-row mt24"><input type="checkbox" bind:checked={cutoverAccepted}/><span>I understand the original app will stay stopped and this backup covers only the database.</span></label><button class="button primary mt16" disabled={busy || !cutoverAccepted || !!activeOperation} onclick={() => run(() => start('install', { reviewId: review.id }))}>Start import</button>
             {/if}
             <div class="wizard-footer"><button class="button quiet" onclick={() => { cutoverAccepted = false; step = lastImportStep - 1; }}><Icon name="back"/>Back</button></div>
+          {/if}
+        {:else if screen === 'adopt'}
+          {@render steps(ADOPT_STEPS, step)}
+          {#if step === 0}
+            {@render heading('Add your existing Frameleaf server', 'Manager keeps your photos where they are and copies the database into managed storage. Your original containers and database files are kept untouched for recovery.')}
+            {#if !existingServers.length}{@render notice('No existing Frameleaf server found', 'Make sure your Frameleaf Docker containers are running, then check again.', 'warning')}<button class="button quiet mt16" onclick={() => run(loadSources)}>Find installations</button>{/if}
+            <div class="stack">{#each existingServers as item}<label class="radio-card"><input type="radio" bind:group={sourceId} value={item.id} onchange={() => selectExistingServer(item)}/><div><div class="spread"><strong>{item.project ?? item.id.slice(0, 12)}</strong><span class="badge">Frameleaf {item.version}</span></div><p>{item.summary.assets.toLocaleString()} items · {item.summary.users} users · {item.summary.albums} albums</p><p>{formatBytes(item.summary.databaseBytes)} database · {item.mounts.length} media mappings{item.port ? ` · port ${item.port}` : ''}</p></div></label>{/each}</div>
+            {#if existingServer}<section class="card mt16"><div class="card-header"><h2>Preserved media mappings</h2><span class="badge good">{existingServer.mounts.length} mappings preserved</span></div>{@render mappings(existingServer.mounts)}</section><div class="mt24">{@render configuration()}</div>{/if}
+            <div class="wizard-footer"><button class="button quiet" onclick={() => run(() => go('welcome'))}><Icon name="back"/>Back</button>{#if checking}<p class="muted checking-note" role="status">Checking the server. This can take up to a minute.</p>{/if}<button class="button primary" disabled={busy || !existingServer || !lifecycle || !tag} onclick={() => run(recheckInstall)}>Check this server</button></div>
+          {:else if step === 1}
+            {@render checksStep(reviewRows, checkOrder('adopt', containerRows.length > 0, checkContext.host), () => { review = null; step = 0; }, () => step = 2, 'Review takeover', recheckInstall)}
+          {:else}
+            {@render heading('Ready to add Frameleaf to Manager', 'Your library will pause briefly while Manager copies the database into managed storage and starts the managed stack.')}
+            {#if review?.ready}
+              <section class="card mt16"><div class="card-header"><h2>What Manager will do</h2><span class="badge good">Preflight passed</span></div><div class="card-body"><ol class="timeline">{#each ['Recheck your running Frameleaf containers', 'Stop the existing unmanaged containers without deleting them', 'Copy the database into Manager’s PostgreSQL storage and verify row counts', 'Create an encrypted database recovery point', 'Start Frameleaf under Manager with your existing media locations'] as item, index}<li><span class="stage-icon">{index + 1}</span><div><strong>{item}</strong></div></li>{/each}</ol><p class="meta mt16">PostgreSQL root: <code>{review.databaseStorage.root}</code> · Release: <code>{review.tag}</code> · Port: <code>{port}</code></p></div></section>{@render containerReview()}
+              <div class="mt16">{@render notice('Your original data stays safe', review.recovery, 'warning', 'lock')}</div><label class="check-row mt24"><input type="checkbox" bind:checked={cutoverAccepted}/><span>I understand my unmanaged Frameleaf containers will be stopped while Manager takes over, and my photos and original database files stay untouched.</span></label><button class="button primary mt16" disabled={busy || !cutoverAccepted || !!activeOperation} onclick={() => run(() => start('install', { reviewId: review.id }))}>Add to Manager</button>
+            {/if}
+            <div class="wizard-footer"><button class="button quiet" onclick={() => { cutoverAccepted = false; step = 1; }}><Icon name="back"/>Back</button></div>
           {/if}
         {:else if screen === 'photo-app'}
           {@render steps(photoAppSteps, step)}
@@ -1472,11 +1514,11 @@
   </form>
 {/snippet}
 {#snippet configuration()}
-  <form id="configuration-form" onsubmit={(event) => { event.preventDefault(); if (screen === 'photo-app') void run(preparePhotoApp); else if (screen === 'fresh') void run(recheckInstall); }}>
+  <form id="configuration-form" onsubmit={(event) => { event.preventDefault(); if (screen === 'photo-app') void run(preparePhotoApp); else if (screen === 'fresh' || screen === 'adopt') void run(recheckInstall); }}>
   <section class="card"><div class="card-header"><h2>Storage & access</h2></div><div class="card-body"><div class="form-grid">
     <label class="field full"><span>Library name</span><input bind:value={libraryName} required maxlength="120"/></label>
     {#if kind === 'install' || screen === 'photo-app'}{#if dashboard.folderSetup}{@render folderField('Photos and videos', 'Your uploads and library. Manager creates this folder if it isn’t there.', mediaPath, (value) => (mediaPath = value), 'media')}{:else}<label class="field full"><span>Media location</span><select bind:value={mediaPath} required><option value="">Choose a mounted folder</option>{#each dashboard.storageRoots as root}<option value={root}>{root}</option>{/each}</select><small>{screen === 'photo-app' ? `Frameleaf keeps your imported library and new uploads here. ${photoAppLabel}'s own folders aren’t changed.` : 'Originals and generated media remain in this mounted location.'}</small></label>{/if}{/if}
-    {#if dashboard.folderSetup}{@render folderField('Database', 'Best on a fast drive. Manager creates this folder if it isn’t there.', databaseRoot, (value) => (databaseRoot = value), 'database')}{@render folderField('Backups', 'Where recovery points go: encrypted copies of the database. Photos and videos aren’t included.', backupPath, (value) => (backupPath = value), 'backups')}{:else}<label class="field"><span>PostgreSQL appdata location</span><input bind:value={databaseRoot} list="database-roots" required autocomplete="off" spellcheck="false"/><small>New dedicated host-disk storage, outside Docker’s virtual disk.</small></label>{/if}<label class="field"><span>Frameleaf port</span><input type="number" bind:value={port} min="1024" max="65535" required/><small>{kind === 'import' ? 'You can keep the original app’s port; it is stopped before Frameleaf starts. ' : ''}{#each otherInstallations.filter((i: any) => i.appPort) as other}{other.name} uses port {other.appPort}.{' '}{/each}Manager remains on its own port.</small></label>
+    {#if dashboard.folderSetup}{@render folderField('Database', 'Best on a fast drive. Manager creates this folder if it isn’t there.', databaseRoot, (value) => (databaseRoot = value), 'database')}{@render folderField('Backups', 'Where recovery points go: encrypted copies of the database. Photos and videos aren’t included.', backupPath, (value) => (backupPath = value), 'backups')}{:else}<label class="field"><span>PostgreSQL appdata location</span><input bind:value={databaseRoot} list="database-roots" required autocomplete="off" spellcheck="false"/><small>New dedicated host-disk storage, outside Docker’s virtual disk.</small></label>{/if}<label class="field"><span>Frameleaf port</span><input type="number" bind:value={port} min="1024" max="65535" required/><small>{kind === 'import' || kind === 'adopt' ? 'You can keep the existing server’s port; it is stopped before Manager starts Frameleaf. ' : ''}{#each otherInstallations.filter((i: any) => i.appPort) as other}{other.name} uses port {other.appPort}.{' '}{/each}Manager remains on its own port.</small></label>
     <label class="field"><span>Frameleaf release</span><select bind:value={tag} required><option value="">Select a verified release</option>{#each releases as release}<option value={release.tag}>{release.tag}</option>{/each}</select>{#if !releases.length}<small>No eligible signed release was offered. Refresh releases or check distribution availability.</small>{/if}</label>{#if !dashboard.folderSetup}<label class="field"><span>Database backup destination</span><input value={dashboard.backupRoot} readonly/><small>Mounted encrypted database backups only.</small></label>{/if}
     {#if dashboard.databaseStorage.detectedPath && !dashboard.folderSetup}<p class="meta full">Detected Unraid appdata: <code>{dashboard.databaseStorage.detectedPath}</code>. To use another disk, map its folder into Manager and add it to the database roots.</p>{/if}
   </div></div></section><section class="card mt16"><div class="card-header"><h2>Processing</h2></div><div class="list-row"><Icon name="cpu"/><div><strong>{processorName(dashboard.host?.acceleration)}</strong><p>{hasGpu(dashboard.host?.acceleration) ? 'Detected on this server. Machine learning will use it.' : 'No supported graphics card detected. Machine learning runs on the CPU.'}</p></div><span class="badge" class:good={hasGpu(dashboard.host?.acceleration)}>{hasGpu(dashboard.host?.acceleration) ? 'Detected' : 'Default'}</span></div><div class="list-row"><Icon name="image"/><div><strong>Machine learning</strong><p>Face recognition and smart search</p></div><label class="toggle"><input type="checkbox" bind:checked={ml}/><span class="toggle-track"></span><span>Enable</span></label></div></section>{@render externalFolderSection()}{@render advancedContainers()}<label class="check-row mt24"><input type="checkbox" bind:checked={lifecycle}/><span>Docker or Unraid manages startup. I have disabled any additional scheduler or service that recreates these containers.</span></label>
