@@ -164,9 +164,11 @@ def binary_sha256() -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-async def predict_qwen(cache: Path, model_name: str, image: bytes, expected_binary: str) -> tuple[dict[str, Any], str]:
+async def predict_qwen(
+    cache: Path, model_name: str, image: bytes, expected_binary: str | None = None
+) -> tuple[dict[str, Any], str]:
     body = request_body(image)
-    if await asyncio.to_thread(binary_sha256) != expected_binary:
+    if expected_binary is not None and await asyncio.to_thread(binary_sha256) != expected_binary:
         raise ValueError("native_qwen_binary_changed")
     seconds = MODELS[model_name] if model_name in MODELS else 0
     model, projector = (model_directory(cache, model_name) / item for item in ARTIFACTS)
