@@ -710,6 +710,37 @@ describe(PartnerCopyService.name, () => {
       await expect(sut.copyAsset(mumCopy!, dad.id, mum.id)).resolves.toBeUndefined();
     });
 
+    it("passes an open item on from one guardian to the other, but not one the child's Locked rules now hide (FL-2023)", async () => {
+      const { sut, ctx } = setup();
+      const { user: child } = await ctx.newUser();
+      const { user: mum } = await ctx.newUser();
+      const { user: dad } = await ctx.newUser();
+      await ctx.newPartner({ sharedById: child.id, sharedWithId: mum.id });
+      await ctx.newPartner({ sharedById: mum.id, sharedWithId: dad.id });
+      await sql`insert into "user_guardian" ("childId", "guardianId") values (${child.id}, ${mum.id}), (${child.id}, ${dad.id})`.execute(
+        db,
+      );
+      const open = await newSourceAsset(ctx, child.id);
+      const hidden = await newSourceAsset(ctx, child.id);
+      const mumOpen = await sut.copyAsset(open.id, mum.id, child.id);
+      const mumHidden = await sut.copyAsset(hidden.id, mum.id, child.id);
+      expect(mumHidden).toBeDefined();
+      // the child's rules hide it after mum has her copy; rule changes don't reach copies
+      const { tag } = await ctx.newTag({ userId: child.id, value: 'Private' });
+      await ctx.newTagAsset({ tagIds: [tag.id], assetIds: [hidden.id] });
+      await db
+        .insertInto('user_metadata')
+        .values({
+          userId: child.id,
+          key: UserMetadataKey.Preferences,
+          value: { privacy: { suppression: { tagIds: [tag.id], scope: 'visible' } } },
+        })
+        .execute();
+
+      await expect(sut.copyAsset(mumOpen!, dad.id, mum.id)).resolves.toBeDefined();
+      await expect(sut.copyAsset(mumHidden!, dad.id, mum.id)).resolves.toBeUndefined();
+    });
+
     it("copies an item the partner's Locked rules hide already locked, even when a later copy step fails", async () => {
       const { sut, ctx } = setup();
       const { user: alice } = await ctx.newUser();

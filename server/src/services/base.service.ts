@@ -1008,9 +1008,9 @@ export class BaseService {
    * only marked `pendingUnlockAt` (as were Studio results they kept locked); a sweep of each owner
    * queues their unseals, which remove the locks once the files are plain.
    */
-  protected async afterAssetsUnlocked(assetIds: string[]): Promise<void> {
+  protected async afterAssetsUnlocked(assetIds: string[], ownerId: string): Promise<void> {
     await this.eventRepository.emit('HouseholdFeedAssets', { assetIds });
-    await this.queueGuardianCopies(assetIds);
+    await this.queueGuardianCopies(assetIds, ownerId);
     const owners = new Set(
       (await this.assetRepository.getLockedEncryptionItems(assetIds))
         .filter(({ pending }) => pending)
@@ -1026,29 +1026,17 @@ export class BaseService {
    * (the copy's own guards still skip one they already have or deleted).
    * ponytail: an item unhidden by a change to the child's Locked rules is not re-sent; add it if that matters.
    */
-  private async queueGuardianCopies(assetIds: string[]): Promise<void> {
+  private async queueGuardianCopies(assetIds: string[], ownerId: string): Promise<void> {
     if (assetIds.length === 0) {
       return;
     }
-    const owners = new Map<string, string[]>();
-    for (const { id, ownerId } of (await this.assetRepository.getByIds(assetIds)) ?? []) {
-      owners.set(ownerId, [...(owners.get(ownerId) ?? []), id]);
-    }
-    if (owners.size === 0) {
-      return;
-    }
-    const guardians = await this.userRepository.getGuardianIdsByChild(owners.keys().toArray());
-    const jobs: JobItem[] = [];
-    for (const [ownerId, ids] of owners) {
-      for (const targetOwnerId of guardians?.get(ownerId) ?? []) {
-        for (const sourceAssetId of ids) {
-          jobs.push({
-            name: JobName.PartnerCopyAsset,
-            data: { sourceAssetId, targetOwnerId, partnerSharedById: ownerId },
-          });
-        }
-      }
-    }
+    // every unlock is of the person's own items
+    const jobs: JobItem[] = ((await this.userRepository.getGuardianIds(ownerId)) ?? []).flatMap((targetOwnerId) =>
+      assetIds.map((sourceAssetId) => ({
+        name: JobName.PartnerCopyAsset as const,
+        data: { sourceAssetId, targetOwnerId, partnerSharedById: ownerId },
+      })),
+    );
     if (jobs.length > 0) {
       await this.jobRepository.queueAll(jobs);
     }

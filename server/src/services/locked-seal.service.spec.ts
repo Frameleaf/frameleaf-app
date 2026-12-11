@@ -475,9 +475,8 @@ describe(LockedSealService.name, () => {
 
       spy.mockRestore();
       // FL-2023: the child's guardian gets the item once it is plain, not before
-      expect(mocks.job.queueAll).not.toHaveBeenCalledWith([
-        expect.objectContaining({ name: JobName.PartnerCopyAsset }),
-      ]);
+      const queued = mocks.job.queueAll.mock.calls.flatMap(([jobs]) => jobs);
+      expect(queued.some((job) => job.name === JobName.PartnerCopyAsset)).toBe(false);
       mocks.lockedFile.getGuardianIds.mockResolvedValue(['guardian-1']);
       await expect(sut.handleUnseal({ id: ASSET })).resolves.toBe(JobStatus.Success);
       expect(mocks.lockedFile.finishPendingUnlock).toHaveBeenCalledExactlyOnceWith(ASSET);

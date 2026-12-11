@@ -262,7 +262,16 @@ export class PartnerCopyService extends BaseService {
     const fromChild =
       (await this.userRepository.isGuardian(targetOwnerId, partnerSharedById)) ||
       (rootOwnerId !== partnerSharedById && (await this.userRepository.isGuardian(targetOwnerId, rootOwnerId)));
-    if (fromChild && (await locks.getCopyLockReason(lockInput))) {
+    // onward from the other guardian: their copy doesn't follow the child's Locked rules, so read the child's own item
+    // ponytail: one hop back only (child → guardian → guardian); a longer chain reads the middle copy's lock
+    const childItem =
+      fromChild && rootOwnerId !== partnerSharedById && origin?.sourceId
+        ? { sourceAssetId: origin.sourceId, sourceOwnerId: rootOwnerId }
+        : undefined;
+    if (
+      fromChild &&
+      ((await locks.getCopyLockReason(lockInput)) || (childItem && (await locks.getCopyLockReason(childItem))))
+    ) {
       return;
     }
     if (await this.partnerOriginRepository.libraryHasChecksum(targetOwnerId, source.checksum)) {
