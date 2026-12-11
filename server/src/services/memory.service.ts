@@ -366,6 +366,7 @@ export class MemoryService extends BaseService {
     const serverZone = serverTimeZone((await this.getConfig({ withCache: true })).server);
     // ponytail: every person's preferences are read each minute; fine for a household, one query for
     // "whose time is due" if a server ever holds thousands of people
+    let failed = false;
     for (const { id: ownerId } of await this.userRepository.getList({ withDeleted: false })) {
       try {
         const { memories, privacy } = getPreferences(await this.userRepository.getMetadata(ownerId));
@@ -410,12 +411,17 @@ export class MemoryService extends BaseService {
           dedupeKey: `memories/${ownerId}/${day}`,
         });
         sent[ownerId] = day;
+        // saved at once, in one statement: a stop right after this push can't send it again
+        // ponytail: a stop between the push and this line can still repeat it; the queue's own dedupe key covers a live job
+        await this.systemMetadataRepository.setEntry(ON_THIS_DAY_STATE, 'sent', ownerId, day);
       } catch (error) {
         // one person's trouble never costs the others their notification
         this.logger.warn(`Could not send an On this day notification to ${ownerId}: ${error}`);
+        failed = true;
       }
     }
-    await this.systemMetadataRepository.set(ON_THIS_DAY_STATE, { through: now.toISOString(), sent });
+    // after a failure the window stays open, so the next check tries again (those already sent are skipped)
+    await this.systemMetadataRepository.set(ON_THIS_DAY_STATE, { through: (failed ? since : now).toISOString(), sent });
   }
 
   /**

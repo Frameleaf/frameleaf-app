@@ -693,6 +693,27 @@ describe(MemoryService.name, () => {
       expect(mocks.event.emit).toHaveBeenCalledTimes(1);
     });
 
+    it('tries again at the next check when a push could not be sent, without repeating the ones that went', async () => {
+      const [failingId, userId] = newUuids();
+      mocks.database.tryLock.mockResolvedValue(true);
+      mocks.database.holdsLock.mockResolvedValue(true);
+      rememberThrough();
+      mocks.user.getList.mockResolvedValue([{ id: failingId }, { id: userId }] as never);
+      mocks.user.getMetadata.mockResolvedValue(preferences({ pushTime: '08:30', pushTimeZone: 'America/Phoenix' }));
+      mocks.memory.getOnThisDayItems.mockResolvedValue([
+        { id: 'best', localDateTime: new Date('2025-12-10T12:00:00.000Z'), city: null, yearCount: 1 },
+      ]);
+      mocks.event.emit.mockImplementationOnce(() => Promise.reject(new Error('queue down')));
+
+      await sut.announceOnThisDay(NOW);
+      await sut.announceOnThisDay(new Date(NOW.getTime() + 60_000));
+
+      const sentTo = mocks.event.emit.mock.calls.map(([, event]) => (event as { userIds: string[] }).userIds[0]);
+      expect(sentTo).toEqual([failingId, userId, failingId]);
+      // each person's day is saved as soon as their push goes out
+      expect(mocks.systemMetadata.setEntry).toHaveBeenCalledWith('on-this-day-push', 'sent', userId, '2026-12-10');
+    });
+
     it('still sends after a restart at the chosen minute, and one failure costs nobody else theirs', async () => {
       const [failingId, userId] = newUuids();
       mocks.database.tryLock.mockResolvedValue(true);
