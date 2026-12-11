@@ -97,9 +97,14 @@
 
   const save = async (change: () => Promise<WildlifeAssetDto>) => {
     busy = true;
+    const id = assetId;
     try {
-      wildlife = await change();
-      closePicker();
+      const answer = await change();
+      // the viewer may have moved on to another photo while this was saved
+      if (loadingFor === id) {
+        wildlife = answer;
+        closePicker();
+      }
     } catch (error) {
       handleError(error, $t('wildlife_error_save'));
     } finally {

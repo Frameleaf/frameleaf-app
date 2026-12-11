@@ -8,12 +8,11 @@
   import { librarySession } from '$lib/frameleaf/library-session.svelte';
   import '$lib/frameleaf/tokens.css';
   import { WILDLIFE_PAGE_SIZE, wildlifeGroupLabel } from '$lib/frameleaf/wildlife';
-  import { authManager } from '$lib/managers/auth-manager.svelte';
   import { Route } from '$lib/route';
   import { handleError } from '$lib/utils/handle-error';
   import { navigate } from '$lib/utils/navigation';
   import { toTimelineAsset } from '$lib/utils/timeline-util';
-  import { getAssetInfo, getWildlifeAssets, type AssetResponseDto } from '@frameleaf/sdk';
+  import { getAssetsInfo, getWildlifeAssets, type AssetResponseDto } from '@frameleaf/sdk';
   import { mdiBird, mdiRefresh } from '@mdi/js';
   import { onMount, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
@@ -43,21 +42,9 @@
   );
   const backRoute = $derived(Route.wildlife({ name: data.name, group: data.group }));
 
-  /** Reads one page of photos a few at a time; a photo that can't be read is left out. */
-  const readAssets = async (ids: string[]) => {
-    const found: AssetResponseDto[] = [];
-    for (let index = 0; index < ids.length; index += 12) {
-      const answers = await Promise.allSettled(
-        ids.slice(index, index + 12).map((id) => getAssetInfo({ ...authManager.params, id })),
-      );
-      for (const answer of answers) {
-        if (answer.status === 'fulfilled') {
-          found.push(answer.value);
-        }
-      }
-    }
-    return found;
-  };
+  /** Reads one page of photos in one request; a photo that can't be read is left out. */
+  const readAssets = async (ids: string[]) =>
+    ids.length === 0 ? [] : (await getAssetsInfo({ assetInfoBatchDto: { ids } })).assets;
 
   // A late answer for a name the page has already left is dropped.
   let generation = 0;

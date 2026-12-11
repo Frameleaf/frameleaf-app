@@ -58,7 +58,7 @@ import { favoriteFor } from 'src/utils/favorite.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { isLocked, isNotLocked, isTimelineVisible } from 'src/utils/locked.js';
 import { type PaginationOptions, paginationHelper } from 'src/utils/pagination.js';
-import { WILDLIFE_KEY } from 'src/utils/wildlife.js';
+import { WILDLIFE_KEY, type WildlifeRecord } from 'src/utils/wildlife.js';
 
 export interface SearchAssetIdOptions {
   checksum?: Buffer;
@@ -705,21 +705,32 @@ export class SearchRepository {
     return Number(row?.count ?? 0);
   }
 
-  private ownWildlife(ownerId: string) {
+  /**
+   * The owner's named photos in Photos: never Locked, hidden by the session (Locked people, pets and tags), in
+   * the trash, hidden, or Boards-only; `groups` limits them to the groups being named.
+   */
+  private ownWildlife(ownerId: string, hidden: HiddenContentQueryOptions, groups?: string[]) {
     return this.db
       .selectFrom('asset_metadata')
       .innerJoin('asset', 'asset.id', 'asset_metadata.assetId')
       .where('asset_metadata.key', '=', WILDLIFE_KEY)
       .where(sql<boolean>`asset_metadata.value->>'name' is not null`)
+      .$if(!!groups, (qb) => qb.where(sql<boolean>`asset_metadata.value->>'group' = any(${groups}::text[])`))
       .where('asset.ownerId', '=', ownerId)
       .where('asset.deletedAt', 'is', null)
       .where('asset.visibility', 'in', [AssetVisibility.Timeline, AssetVisibility.Archive])
-      .where(isNotLocked('asset'));
+      .where(libraryScopePredicate(LibraryScope.Personal))
+      .where(isNotLocked('asset'))
+      .$call((qb) => withHiddenContentFilter(qb, hidden));
   }
 
   /** Each wildlife name among the owner's photos, most photos first. */
-  async getWildlifeCounts(ownerId: string): Promise<{ name: string; group: string; count: number }[]> {
-    const rows = await this.ownWildlife(ownerId)
+  async getWildlifeCounts(
+    ownerId: string,
+    hidden: HiddenContentQueryOptions,
+    groups?: string[],
+  ): Promise<{ name: string; group: string; count: number }[]> {
+    const rows = await this.ownWildlife(ownerId, hidden, groups)
       .select([
         sql<string>`asset_metadata.value->>'name'`.as('name'),
         sql<string>`asset_metadata.value->>'group'`.as('group'),
@@ -734,9 +745,10 @@ export class SearchRepository {
 
   async getWildlifeAssets(
     ownerId: string,
-    options: { name?: string; group?: string; offset: number; limit: number },
+    hidden: HiddenContentQueryOptions,
+    options: { name?: string; group?: string; groups?: string[]; offset: number; limit: number },
   ): Promise<{ total: number; assetIds: string[] }> {
-    const query = this.ownWildlife(ownerId)
+    const query = this.ownWildlife(ownerId, hidden, options.groups)
       .$if(!!options.name, (qb) =>
         qb.where(sql<boolean>`lower(asset_metadata.value->>'name') = lower(${options.name})`),
       )
@@ -752,6 +764,40 @@ export class SearchRepository {
         .execute(),
     ]);
     return { total: Number(total?.count ?? 0), assetIds: rows.map(({ id }) => id) };
+  }
+
+  /** The wildlife record of each of these photos that has one. */
+  async getWildlifeRecords(assetIds: string[]): Promise<Map<string, WildlifeRecord>> {
+    if (assetIds.length === 0) {
+      return new Map();
+    }
+    const rows = await this.db
+      .selectFrom('asset_metadata')
+      .select(['assetId', 'value'])
+      .where('key', '=', WILDLIFE_KEY)
+      .where('assetId', 'in', assetIds)
+      .execute();
+    return new Map(rows.map((row) => [row.assetId, row.value as WildlifeRecord]));
+  }
+
+  /**
+   * Write (or, with null, remove) Frameleaf's own name for a photo. Checked in the same statement, so a name the
+   * owner chose or removed a moment ago is never overwritten.
+   */
+  async setAutoWildlife(assetId: string, record: WildlifeRecord | null): Promise<void> {
+    if (!record) {
+      await this.db
+        .deleteFrom('asset_metadata')
+        .where('assetId', '=', assetId)
+        .where('key', '=', WILDLIFE_KEY)
+        .where(sql<boolean>`value->>'source' = 'auto'`)
+        .execute();
+      return;
+    }
+    await sql`insert into asset_metadata ("assetId", key, value)
+      values (${assetId}, ${WILDLIFE_KEY}, ${JSON.stringify(record)}::text::jsonb)
+      on conflict ("assetId", key) do update set value = excluded.value
+      where asset_metadata.value->>'source' = 'auto'`.execute(this.db);
   }
 
   @GenerateSql({
