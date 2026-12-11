@@ -325,6 +325,8 @@ async function fileUploader(
   context: UploadContext,
 ): Promise<string | undefined> {
   const fileCreatedAt = new Date(assetFile.lastModified).toISOString();
+  // FL-2055: a file with no date of its own is dated on the server in the zone it was uploaded from, not in UTC
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const $t = get(t);
   const wasInitiallyLoggedIn = !!authManager.authenticated;
 
@@ -453,6 +455,7 @@ async function fileUploader(
             fileCreatedAt,
             fileModifiedAt: fileCreatedAt,
             isFavorite: false,
+            ...(timeZone && { timeZone }),
             ...(libraryScope && { libraryScope }),
           },
           signal,
@@ -497,6 +500,9 @@ async function fileUploader(
       formData.append('fileCreatedAt', fileCreatedAt);
       formData.append('fileModifiedAt', fileCreatedAt);
       formData.append('isFavorite', 'false');
+      if (timeZone) {
+        formData.append('timeZone', timeZone);
+      }
       if (libraryScope) {
         formData.append('libraryScope', libraryScope);
       }

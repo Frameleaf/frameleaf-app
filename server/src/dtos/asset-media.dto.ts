@@ -1,3 +1,4 @@
+import { IANAZone } from 'luxon';
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
 import { HistoryBuilder } from 'src/decorators.js';
@@ -89,6 +90,13 @@ const AssetMediaCreateSchema = AssetMediaBaseSchema.extend({
   visibility: AssetVisibilitySchema.optional(),
   livePhotoVideoId: z.uuidv4().optional().describe('Live photo video ID'),
   metadata: JsonParsed.pipe(z.array(AssetMetadataUpsertItemSchema)).optional().describe('Asset metadata items'),
+  timeZone: z
+    .string()
+    .refine((zone) => IANAZone.isValidZone(zone), 'Unknown time zone')
+    .optional()
+    .describe(
+      "FL-2055: the uploader's IANA time zone. A file with no date of its own is dated in it, so an evening upload keeps its local day. A date or zone in the file wins",
+    ),
   uploaderName: z
     .string()
     .trim()

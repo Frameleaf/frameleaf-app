@@ -45,7 +45,9 @@
    */
   const accuracy = $derived(dateAccuracyOf(asset.dateAccuracy));
   /** FL-936: "1975" over "Year only", "Circa 1970s" over "Decade only"; no day, time or zone. */
-  const approximate = $derived(formatApproximateDate(asset.localDateTime, accuracy, $locale, { heading: true, $t }));
+  const approximate = $derived(
+    formatApproximateDate(asset.localDateTime, accuracy, $locale, { heading: true, $t, detail: asset.dateDetail }),
+  );
   const dateLine = $derived(
     approximate ??
       (dateTime &&
@@ -53,7 +55,16 @@
   );
   const timeLine = $derived(
     approximate
-      ? $t(accuracy === 'decade' ? 'frameleaf_date_decade_only' : 'frameleaf_date_year_only')
+      ? $t(
+          accuracy === 'decade'
+            ? 'frameleaf_date_decade_only'
+            : // FL-2055: say how sure the date is as it was chosen in Edit date
+              asset.dateDetail === 'about'
+              ? 'frameleaf_date_field_sure_about'
+              : asset.dateDetail === 'month'
+                ? 'frameleaf_date_field_sure_month'
+                : 'frameleaf_date_year_only',
+        )
       : [
           dateTime && formatLuxon(dateTime, { hour: 'numeric', minute: '2-digit' }, $locale),
           timeZone?.replaceAll('_', ' '),

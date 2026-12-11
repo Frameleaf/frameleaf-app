@@ -372,7 +372,16 @@ describe('upload preflight lifetime', () => {
     await fileUploadHandler({ files: [file], isLockedAssets: true });
     const request = vi.mocked(utils.uploadRequest).mock.calls[0][0];
     const data = request.data as FormData;
-    expect([...data.keys()]).toEqual(['fileCreatedAt', 'fileModifiedAt', 'isFavorite', 'assetData', 'visibility']);
+    expect([...data.keys()]).toEqual([
+      'fileCreatedAt',
+      'fileModifiedAt',
+      'isFavorite',
+      'timeZone',
+      'assetData',
+      'visibility',
+    ]);
+    // FL-2055: the browser's zone, so a file with no date of its own keeps its local day
+    expect(data.get('timeZone')).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
     expect(data.get('fileCreatedAt')).toBe(new Date(file.lastModified).toISOString());
     expect(data.get('fileModifiedAt')).toBe(data.get('fileCreatedAt'));
     expect(data.get('isFavorite')).toBe('false');
