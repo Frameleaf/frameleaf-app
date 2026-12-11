@@ -932,6 +932,10 @@ export type JobItem =
         executionId?: string;
         /** The automatic retry starts at the step that failed; earlier steps already applied. */
         fromStepId?: string;
+        /** FL-1977: the path an earlier attempt took at each block; a retry takes the same ones. */
+        path?: Array<{ blockId: string; pathId: string | null }>;
+        /** FL-1977: values the run already knows: `album` from the trigger, and what it remembered before a retry. */
+        values?: Record<string, string>;
         /** The complete definition at failure; continuation is refused if it has changed. */
         definitionSha256?: string;
         /** A manual retry is never retried automatically. */

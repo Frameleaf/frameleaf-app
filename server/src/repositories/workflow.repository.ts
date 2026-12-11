@@ -67,6 +67,9 @@ export type WorkflowBatch = Omit<WorkflowBatchResponseDto, 'createdAt' | 'update
   snapshotAt: Date;
 };
 
+/** A source ready to query: resolved, with the embedding of its "looks like" condition when it has one. */
+type SourceMatch = { source: WorkflowSource; embedding?: string | null };
+
 /** A runnable step, stored under its definition step id at its definition position. */
 export type WorkflowStepUpsert = Omit<Insertable<WorkflowStepTable>, 'workflowId'> & { id: string; order: number };
 
@@ -192,6 +195,51 @@ export class WorkflowRepository {
   }
   async getAssetIdForFace(id: string) {
     return (await this.db.selectFrom('asset_face').select('assetId').where('id', '=', id).executeTakeFirst())?.assetId;
+  }
+
+  /**
+   * FL-1977: how many photos match `base` and every source of `also` and none of `not`, for a test run's
+   * count on each path. ponytail: one count of the library per path; fold a block's paths into one
+   * grouped query if a test run of a wide Choose a path is ever slow.
+   */
+  async countSources(
+    ownerId: string,
+    base: SourceMatch & { requireEnrichment?: boolean },
+    also: SourceMatch[],
+    not: SourceMatch[],
+  ): Promise<number> {
+    let query = this.sourceQuery(ownerId, base.source, base.embedding, this.db, base.requireEnrichment);
+    for (const { source, embedding } of also) {
+      query = query.where('asset.id', 'in', this.sourceQuery(ownerId, source, embedding).select('asset.id'));
+    }
+    for (const { source, embedding } of not) {
+      query = query.where('asset.id', 'not in', this.sourceQuery(ownerId, source, embedding).select('asset.id'));
+    }
+    const { count } = await query.select(sql<number>`count(*)::integer`.as('count')).executeTakeFirstOrThrow();
+    return count;
+  }
+
+  /** FL-1977: the names of the named, shown people in a photo, in name order, for `{{people}}`. */
+  @GenerateSql({ params: [DummyValue.UUID] })
+  async getPersonNames(assetId: string): Promise<string[]> {
+    const rows = await this.db
+      .selectFrom('asset_face')
+      .innerJoin('asset', 'asset.id', 'asset_face.assetId')
+      .innerJoin('person', (join) =>
+        join
+          .onRef('person.personGroupId', '=', 'asset_face.personGroupId')
+          .onRef('person.ownerId', '=', 'asset.ownerId'),
+      )
+      .select('person.name')
+      .distinct()
+      .where('asset_face.assetId', '=', assetId)
+      .where('asset_face.deletedAt', 'is', null)
+      .where('asset_face.isVisible', 'is', true)
+      .where('person.isHidden', '=', false)
+      .where('person.name', '!=', '')
+      .orderBy('person.name')
+      .execute();
+    return rows.map(({ name }) => name);
   }
 
   async matchesSource(
@@ -594,6 +642,7 @@ export class WorkflowRepository {
         'workflow_log.triggerDataId',
         'workflow_log.result',
         'workflow_log_detail.attempt',
+        'workflow_log_detail.path',
       ])
       .where('workflow_log.workflowId', '=', workflowId)
       .where('workflow_log.runId', '=', runId)

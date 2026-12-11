@@ -112,7 +112,7 @@ const TreeInputSchema = z
   .nullable()
   .optional()
   .describe(
-    'Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: "split" | "switch", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps',
+    'Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). "split" and "switch": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: "setVar" (config { name, value }) remembers a value later steps use as {{name}}; "run" (config { workflowId }) hands the photo to another of your automations; "onError" (config { retries }, one path) guards the action before it. Given, it replaces steps',
   );
 const LayoutSchema = z.unknown().optional().describe('Where each block sits in the Advanced canvas, kept as written');
 
@@ -401,6 +401,38 @@ export class WorkflowPreviewResponseDto extends createZodDto(
       loosestMaxDistance: z.number().min(0).max(2).optional().meta({ format: 'double' }),
     })
     .meta({ id: 'WorkflowPreviewResponseDto' }),
+) {}
+export class WorkflowTestRunResponseDto extends createZodDto(
+  z
+    .object({
+      count: z.int().nonnegative().describe('Photos that match Which photos today'),
+      evaluatedAt: z.string(),
+      issues: z.array(WorkflowIssueSchema),
+      nodes: z
+        .array(
+          z
+            .object({
+              id: z.string().describe('The action or block'),
+              reached: z.int().nonnegative().describe('Photos that reach it'),
+              upTo: z
+                .boolean()
+                .describe('An earlier step can stop a photo (a filter, a failure), so `reached` is the most it can be'),
+              wouldWait: z
+                .boolean()
+                .describe('A run pauses here (Wait, Ask me first, At most); the test passes straight through'),
+              paths: z
+                .array(
+                  z
+                    .object({ id: z.string(), count: z.int().nonnegative().describe('Photos that take this path') })
+                    .meta({ id: 'WorkflowTestRunPathDto' }),
+                )
+                .describe('For a block with paths, the photos on each'),
+            })
+            .meta({ id: 'WorkflowTestRunNodeDto' }),
+        )
+        .describe('Every action and block, in definition order'),
+    })
+    .meta({ id: 'WorkflowTestRunResponseDto' }),
 ) {}
 export class WorkflowCapabilitiesDto extends createZodDto(
   z
