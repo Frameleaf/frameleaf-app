@@ -144,6 +144,9 @@ const routes = {
   viewPerson: ({ id }: { id: string }, params?: { previousRoute?: string; action?: 'merge' }) =>
     `/people/${id}` + asQueryString(params),
 
+  // create (FL-1082): Animate and Restyle
+  create: () => '/create',
+
   // documents (FL-63)
   documents: (params?: { query?: string }) => '/documents' + asQueryString(params),
   viewDocumentAsset: ({ id }: { id: string }) => `/documents/photos/${id}`,

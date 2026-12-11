@@ -25,6 +25,7 @@
     setDevelopPlaybackRevision,
   } from '$lib/frameleaf/playback-revision.svelte';
   import ViewerStackStrip from '$lib/components/frameleaf/ViewerStackStrip.svelte';
+  import CreateLinkedStrip from '$lib/components/frameleaf/create/CreateLinkedStrip.svelte';
   import OnEvents from '$lib/components/OnEvents.svelte';
   import { AssetAction } from '$lib/constants';
   import { isDialogOpen, isTypingTarget } from '$lib/frameleaf/viewer-keys';
@@ -1899,6 +1900,10 @@
 
   // VIEWER-P1 / P3: the stack card stays with a slideshow, as in the template (MediaViewer.jsx:1619-1633).
   const showStackStrip = $derived(!!stack && withStacked && !assetViewerManager.isShowEditor);
+  /** FL-1082: what was made from this photo with Create, or what it was made from; not on a stack or shared link. */
+  const showCreateStrip = $derived(
+    !showStackStrip && !sharedLink && !asset.isTrashed && !assetViewerManager.isShowEditor,
+  );
 
   $effect(() => {
     if (showDetailPanel || !infoHadFocus) {
@@ -2332,7 +2337,7 @@
     its stack as a small card centred above it (MediaViewer.jsx:1619-1633); the stack's decisions are
     in the More menu.
   -->
-  {#if (showStackStrip && stack) || showFilmstripStrip}
+  {#if (showStackStrip && stack) || showFilmstripStrip || showCreateStrip}
     <div
       class="fl-viewer-strips pointer-events-none absolute inset-x-0 col-span-4 col-start-1"
       data-viewer-chrome="footer"
@@ -2349,6 +2354,11 @@
             onSelect={openStackMember}
             onPreview={(stackedAsset) => (previewStackedAsset = stackedAsset)}
           />
+        </div>
+      {/if}
+      {#if showCreateStrip}
+        <div class="pointer-events-auto mx-auto mb-3.5 w-fit empty:hidden">
+          <CreateLinkedStrip assetId={asset.id} onOpen={(id) => handlePromiseError(goToAsset({ id }))} />
         </div>
       {/if}
       {#if showFilmstripStrip}
