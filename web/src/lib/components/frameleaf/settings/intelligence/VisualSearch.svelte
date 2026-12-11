@@ -168,9 +168,15 @@
   const wildlife = $derived(ml.clip.wildlife);
   const wildlifeSaved = $derived(saved.clip.wildlife);
   let wildlifeStatus = $state<WildlifeStatusDto>();
+  let wildlifeRequest = 0;
+  let lastWildlifeSetting: string | undefined;
   const readWildlifeStatus = async () => {
+    const request = ++wildlifeRequest;
     try {
-      wildlifeStatus = (await getWildlifeStatus()) ?? undefined;
+      const next = (await getWildlifeStatus()) ?? undefined;
+      if (request === wildlifeRequest) {
+        wildlifeStatus = next;
+      }
     } catch {
       // without it the section says only what the switch does
     }
@@ -178,8 +184,11 @@
   // Read again once a change to the setting is saved, and every 15 seconds while the saved setting is on
   // (a pass may start later, or stop and be started again).
   $effect(() => {
-    void wildlifeSaved?.enabled;
-    void wildlifeSaved?.scope;
+    const setting = `${wildlifeSaved?.enabled ?? ''}:${wildlifeSaved?.scope ?? ''}`;
+    if (lastWildlifeSetting !== undefined && lastWildlifeSetting !== setting) {
+      wildlifeStatus = undefined;
+    }
+    lastWildlifeSetting = setting;
     void readWildlifeStatus();
   });
   $effect(() => {

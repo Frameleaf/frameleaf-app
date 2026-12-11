@@ -110,14 +110,42 @@ describe('WildlifeRow', () => {
     expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
   });
 
-  it('puts the cursor back on "Not right?" when Escape closes the list', async () => {
+  it('puts the cursor back on "Not right?" when Escape closes the list from any control', async () => {
     render(WildlifeRow, { assetId: 'asset-1' });
 
     const trigger = await screen.findByRole('button', { name: 'Not right?' });
     await fireEvent.click(trigger);
-    await fireEvent.keyDown(screen.getByRole('searchbox', { name: 'Find a bird or animal' }), { key: 'Escape' });
+    const choice = await screen.findByRole('button', { name: /^Moose/ });
+    choice.focus();
+    await fireEvent.keyDown(choice, { key: 'Escape' });
 
     await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
+  it('refreshes the current photo when a save from an earlier visit completes after returning', async () => {
+    let resolveSave!: (value: { name: string; group: string; source: 'user'; canEdit: boolean }) => void;
+    sdkMock.updateAssetWildlife.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveSave = resolve;
+        }),
+    );
+
+    const view = render(WildlifeRow, { assetId: 'asset-1' });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Not right?' }));
+    await fireEvent.click(await screen.findByRole('button', { name: /^Moose/ }));
+
+    // Move away to another photo and return before the PUT commits; the revisit GET returns Elk first.
+    await view.rerender({ assetId: 'asset-2' });
+    await view.rerender({ assetId: 'asset-1' });
+    expect(await screen.findByRole('link', { name: 'Elk' })).toBeInTheDocument();
+
+    // Now the server has Moose stored and the earlier PUT resolves.
+    sdkMock.getAssetWildlife.mockResolvedValue({ name: 'Moose', group: 'Mammals', source: 'user', canEdit: true });
+    resolveSave({ name: 'Moose', group: 'Mammals', source: 'user', canEdit: true });
+
+    expect(await screen.findByRole('link', { name: 'Moose' })).toBeInTheDocument();
+    expect(await screen.findByText('You named this')).toBeInTheDocument();
   });
 
   it('draws no row when the photo has no name (or naming is off)', async () => {

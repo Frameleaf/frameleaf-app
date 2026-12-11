@@ -47,6 +47,16 @@
   // Every change of photo is a new visit. A slow answer from an earlier visit is dropped, even when the
   // person has come back to the same photo (A, then B, then A again).
   let visit = 0;
+  const load = async (id: string, mine: number) => {
+    try {
+      const answer = await getAssetWildlife({ id });
+      if (visit === mine) {
+        wildlife = answer ?? null;
+      }
+    } catch {
+      // no row: a photo the server can't name for this person simply has none
+    }
+  };
   $effect(() => {
     const id = assetId;
     const mine = ++visit;
@@ -54,16 +64,7 @@
     open = false;
     typed = '';
     closest = [];
-    void (async () => {
-      try {
-        const answer = await getAssetWildlife({ id });
-        if (visit === mine) {
-          wildlife = answer ?? null;
-        }
-      } catch {
-        // no row: a photo the server can't name for this person simply has none
-      }
-    })();
+    void load(id, mine);
   });
 
   const removed = $derived(wildlife?.source === 'none');
@@ -108,6 +109,7 @@
 
   const save = async (change: () => Promise<WildlifeAssetDto>) => {
     busy = true;
+    const id = assetId;
     const mine = visit;
     try {
       const answer = await change();
@@ -115,6 +117,9 @@
       if (visit === mine) {
         wildlife = answer;
         closePicker();
+      } else if (assetId === id) {
+        // returned to the same photo before the earlier save finished: refresh from the server
+        void load(id, ++visit);
       }
     } catch (error) {
       handleError(error, $t('wildlife_error_save'));
@@ -176,7 +181,20 @@
       </span>
 
       {#if open}
-        <div class="wild-picker" id={pickerId} role="group" aria-label={$t('wildlife_picker_label')}>
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+        <div
+          class="wild-picker"
+          id={pickerId}
+          role="group"
+          aria-label={$t('wildlife_picker_label')}
+          onkeydown={(event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              event.stopPropagation();
+              void closeAndReturn();
+            }
+          }}
+        >
           <label class="wild-search">
             <Icon icon={mdiMagnify} size="16" aria-hidden />
             <input
@@ -185,12 +203,6 @@
               type="search"
               aria-label={$t('wildlife_find_placeholder')}
               placeholder={$t('wildlife_find_placeholder')}
-              onkeydown={(event) => {
-                if (event.key === 'Escape') {
-                  event.stopPropagation();
-                  void closeAndReturn();
-                }
-              }}
             />
           </label>
           {#each choices as choice (choice.name)}

@@ -46,6 +46,8 @@ export type WildlifeProgress = {
   generation?: number;
   /** The pass stopped on an error; it carries on from `cursor` after a short wait or a restart. */
   failed?: boolean;
+  /** The pass paused because visual search was turned off; it carries on once visual search returns. */
+  paused?: boolean;
 };
 
 type NameOptions = { minSimilarity: number; scope: 'all' | 'birds' };
@@ -97,8 +99,12 @@ export class WildlifeService extends BaseService {
   onConfigUpdate({ oldConfig, newConfig }: ArgOf<'ConfigUpdate'>) {
     const before = wildlifeSetting(oldConfig.machineLearning.clip);
     const after = wildlifeSetting(newConfig.machineLearning.clip);
+    const smartBefore = isSmartSearchEnabled(oldConfig.machineLearning);
+    const smartAfter = isSmartSearchEnabled(newConfig.machineLearning);
     if (after.enabled && (!before.enabled || before.scope !== after.scope)) {
       this.startPass(after.scope).catch((error) => this.passFailed(error));
+    } else if (after.enabled && smartAfter && !smartBefore) {
+      this.resumePendingForScope(after.scope).catch((error) => this.passFailed(error));
     }
   }
 
@@ -109,14 +115,18 @@ export class WildlifeService extends BaseService {
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
   async onBootstrap() {
     const progress = await this.getProgress();
-    const { enabled, scope } = wildlifeSetting((await this.getConfig({ withCache: false })).machineLearning.clip);
+    const { machineLearning } = await this.getConfig({ withCache: false });
+    const { enabled, scope } = wildlifeSetting(machineLearning.clip);
     if (!enabled) {
       return;
     }
+    const smartOn = isSmartSearchEnabled(machineLearning);
     // turned on in a config file (no ConfigUpdate is sent then), or its scope changed: a fresh pass
     if (!progress || progress.scope !== scope) {
-      this.startPass(scope).catch((error) => this.passFailed(error));
-    } else if (progress.running || progress.failed) {
+      if (smartOn) {
+        this.startPass(scope).catch((error) => this.passFailed(error));
+      }
+    } else if (progress.running || progress.failed || (progress.paused && smartOn)) {
       this.resume().catch((error) => this.passFailed(error));
     }
   }
@@ -127,8 +137,7 @@ export class WildlifeService extends BaseService {
     const progress = await this.getProgress();
     // a stopped pass will carry on, so it reads as still working, never as done
     const running = enabled && !!(progress?.running || progress?.failed);
-    // counted once the pass is done, not on every poll while it works
-    const { species } = enabled && !running ? await this.getSummary(auth) : { species: [] };
+    const { species } = enabled ? await this.getSummary(auth) : { species: [] };
     return {
       enabled,
       scope,
@@ -254,6 +263,8 @@ export class WildlifeService extends BaseService {
       total,
       scope,
       generation: (previous?.generation ?? 0) + 1,
+      failed: false,
+      paused: false,
     });
     // a pass already running reads the new generation at its next batch and starts over from the beginning
     await this.runPass();
@@ -269,13 +280,15 @@ export class WildlifeService extends BaseService {
       for (;;) {
         const progress = await this.getProgress();
         const { machineLearning } = await this.getConfig({ withCache: false });
-        if (
-          !progress?.running ||
-          !wildlifeSetting(machineLearning.clip).enabled ||
-          !isSmartSearchEnabled(machineLearning)
-        ) {
+        const wildlifeOn = wildlifeSetting(machineLearning.clip).enabled;
+        const smartOn = isSmartSearchEnabled(machineLearning);
+        if (!progress?.running || !wildlifeOn || !smartOn) {
           if (progress?.running) {
-            await this.systemMetadataRepository.set(PROGRESS_KEY, { ...progress, running: false });
+            await this.systemMetadataRepository.set(PROGRESS_KEY, {
+              ...progress,
+              running: false,
+              paused: wildlifeOn && !smartOn,
+            });
           }
           return;
         }
@@ -295,6 +308,8 @@ export class WildlifeService extends BaseService {
           {
             ...progress,
             running: rows.length === BATCH,
+            failed: false,
+            paused: false,
             cursor: rows.at(-1)?.assetId ?? progress.cursor,
             checked: progress.checked + rows.length,
           },
@@ -334,16 +349,29 @@ export class WildlifeService extends BaseService {
     setTimeout(() => void this.resume().catch((error_) => this.passFailed(error_)), RETRY_MS).unref();
   }
 
-  /** Carry on a stopped or unfinished pass from its saved place. */
+  /** Resume an unfinished pass once visual search becomes available again; completed passes stay untouched. */
+  private async resumePendingForScope(scope: string) {
+    const progress = await this.getProgress();
+    if (!progress || progress.scope !== scope) {
+      await this.startPass(scope);
+      return;
+    }
+    if (progress.running || progress.failed || progress.paused) {
+      await this.resume();
+    }
+  }
+
+  /** Carry on a stopped, paused, or unfinished pass from its saved place. */
   private async resume() {
     const progress = await this.getProgress();
-    if (!progress || (!progress.running && !progress.failed)) {
+    if (!progress || (!progress.running && !progress.failed && !progress.paused)) {
       return;
     }
     await this.systemMetadataRepository.set(PROGRESS_KEY, {
       ...progress,
       running: true,
       failed: false,
+      paused: false,
     });
     await this.runPass();
   }

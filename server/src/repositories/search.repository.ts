@@ -707,7 +707,8 @@ export class SearchRepository {
 
   /**
    * The owner's named photos in Photos: never Locked, hidden by the session (Locked people, pets and tags), in
-   * the trash, hidden, or Boards-only; `groups` limits them to the groups being named.
+   * the trash, hidden, or Boards-only; `groups` limits automatic names to the groups being named while keeping
+   * user-chosen names.
    */
   private ownWildlife(ownerId: string, hidden: HiddenContentQueryOptions, groups?: string[]) {
     return this.db
@@ -715,7 +716,11 @@ export class SearchRepository {
       .innerJoin('asset', 'asset.id', 'asset_metadata.assetId')
       .where('asset_metadata.key', '=', WILDLIFE_KEY)
       .where(sql<boolean>`asset_metadata.value->>'name' is not null`)
-      .$if(!!groups, (qb) => qb.where(sql<boolean>`asset_metadata.value->>'group' = any(${groups}::text[])`))
+      .$if(!!groups, (qb) =>
+        qb.where(
+          sql<boolean>`(asset_metadata.value->>'source' = 'user' or asset_metadata.value->>'group' = any(${groups}::text[]))`,
+        ),
+      )
       .where('asset.ownerId', '=', ownerId)
       .where('asset.deletedAt', 'is', null)
       .where('asset.visibility', 'in', [AssetVisibility.Timeline, AssetVisibility.Archive])
