@@ -3,6 +3,7 @@ import z from 'zod';
 import { UserResponseSchema } from 'src/dtos/user.dto.js';
 import { PartnerDirection } from 'src/repositories/partner.repository.js';
 import { PARTNER_SCOPE_MAX_ITEMS } from 'src/utils/partner-scope.js';
+import { stringToBool } from 'src/validation.js';
 
 const PartnerDirectionSchema = z.enum(PartnerDirection).describe('Partner direction').meta({ id: 'PartnerDirection' });
 
@@ -48,12 +49,26 @@ const PartnerScopeSchema = z
 
 const PartnerScopeResponseSchema = PartnerScopeSchema.extend({
   count: z.int().min(0).describe('How many items this sends now'),
+  // FL-784
+  lockedCount: z
+    .int()
+    .min(0)
+    .optional()
+    .describe('How many of those items are Locked; only for a session unlocked with the PIN'),
 })
   .describe('What a partner receives, and how many items that is')
   .meta({ id: 'PartnerScopeResponseDto' });
 
 const PartnerScopeEstimateSchema = z
-  .object({ count: z.int().min(0).describe('How many items this would send now') })
+  .object({
+    count: z.int().min(0).describe('How many items this would send now'),
+    // FL-784
+    lockedCount: z
+      .int()
+      .min(0)
+      .optional()
+      .describe('How many of those items are Locked; only for a session unlocked with the PIN'),
+  })
   .meta({ id: 'PartnerScopeEstimateResponseDto' });
 
 const PartnerCreateSchema = z
@@ -72,6 +87,10 @@ const PartnerUpdateSchema = z.object({}).meta({ id: 'PartnerUpdateDto' });
 const PartnerSearchSchema = z
   .object({
     direction: PartnerDirectionSchema,
+    // FL-784: asked for only by the screen that shows it; it counts every copy the caller holds
+    withReceivedCount: stringToBool
+      .optional()
+      .describe('With direction shared-with: include how many items in your own library are copies from each partner'),
   })
   .meta({ id: 'PartnerSearchDto' });
 
@@ -91,6 +110,12 @@ const PartnerResponseSchema = UserResponseSchema.extend({
     .describe('Copy progress of the library shared this way; null when it was never copied'),
   // FL-774
   scope: PartnerScopeSchema.optional().describe('What the library shared this way sends'),
+  // FL-784
+  receivedCount: z
+    .int()
+    .min(0)
+    .optional()
+    .describe('How many items in your own library are copies from this partner; only when asked for'),
 })
   .describe('Partner response')
   .meta({ id: 'PartnerResponseDto' });

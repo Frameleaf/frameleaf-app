@@ -10,6 +10,7 @@ import {
   AssetOrder,
   AssetStatus,
   AssetType,
+  AssetVisibility,
   LibraryScope,
 } from 'src/enum.js';
 import { publicationDatabase, publicationTransaction } from 'src/queue/transaction.js';
@@ -1154,6 +1155,23 @@ export class PartnerOriginRepository {
         ${sharedWithId ? sql`AND ${partnerScopePredicate(ownerId, sharedWithId)}` : sql``}
     `.execute(this.db);
     return rows[0]?.count ?? 0;
+  }
+  /**
+   * FL-784: how many live items in `ownerId`'s own library are copies received from each partner, by the
+   * partner who shares. A Live Photo counts once: its Hidden motion part has an origin row of its own. One query for all of `sharedByIds`, on asset_origin_partner_idx; only `ownerId`'s own
+   * copies are counted, and nothing about a partner's library is read.
+   */
+  async countReceivedCopies(ownerId: string, sharedByIds: string[]): Promise<Map<string, number>> {
+    const { rows } = await sql<{ sharedById: string; count: number }>`
+      SELECT origin."partnerSharedById" AS "sharedById", count(*)::int AS count
+      FROM public.asset_origin origin
+      JOIN asset copy ON copy.id = origin."assetId"
+      WHERE origin."partnerSharedById" = ANY(${sharedByIds}::uuid[]) AND origin."ownerId" = ${ownerId}::uuid
+        AND copy."ownerId" = ${ownerId}::uuid AND copy."deletedAt" IS NULL
+        AND copy.visibility <> ${AssetVisibility.Hidden}
+      GROUP BY origin."partnerSharedById"
+    `.execute(this.db);
+    return new Map(rows.map(({ sharedById, count }) => [sharedById, count]));
   }
   /** FL-774: whether `sharedById`'s scope for `sharedWithId` sends this asset (always, when they share Everything). */
   async isInPartnerScope(assetId: string, sharedById: string, sharedWithId: string): Promise<boolean> {

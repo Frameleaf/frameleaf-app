@@ -15473,6 +15473,8 @@ export type PartnerResponseDto = {
     profileChangedAt: string;
     /** Profile image path */
     profileImagePath: string;
+    /** How many items in your own library are copies from this partner; only when asked for */
+    receivedCount?: number;
     /** What the library shared this way sends */
     scope?: PartnerScopeDto;
 };
@@ -15502,6 +15504,8 @@ export type PartnerLockedNoticeResponseDto = {
 export type PartnerScopeEstimateResponseDto = {
     /** How many items this would send now */
     count: number;
+    /** How many of those items are Locked; only for a session unlocked with the PIN */
+    lockedCount?: number;
 };
 export type PartnerUpdateDto = {};
 export type PartnerScopeResponseDto = {
@@ -15511,6 +15515,8 @@ export type PartnerScopeResponseDto = {
     count: number;
     /** Folders whose items are shared */
     folders: string[];
+    /** How many of those items are Locked; only for a session unlocked with the PIN */
+    lockedCount?: number;
     mode: PartnerScopeMode;
     /** People whose photos are shared */
     people: PartnerScopeLabelDto[];
@@ -26288,6 +26294,8 @@ export type OwnerBackupPageDto = {
 };
 export type PartnerSearchDto = {
     direction: PartnerDirection;
+    /** With direction shared-with: include how many items in your own library are copies from each partner */
+    withReceivedCount?: boolean;
 };
 export type PeoplePickerSearchDto = {
     /** Only people whose name contains this text, whatever the case; empty matches everyone */
@@ -39959,14 +39967,16 @@ export function unlinkOAuthAccount(opts?: Oazapfts.RequestOpts) {
 /**
  * Retrieve partners
  */
-export function getPartners({ direction }: {
+export function getPartners({ direction, withReceivedCount }: {
     direction: PartnerDirection;
+    withReceivedCount?: boolean;
 }, opts?: Oazapfts.RequestOpts) {
     return oazapfts.ok(oazapfts.fetchJson<{
         status: 200;
         data: PartnerResponseDto[];
     }>(`/partners${QS.query(QS.explode({
-        direction
+        direction,
+        withReceivedCount
     }))}`, {
         ...opts
     }));
