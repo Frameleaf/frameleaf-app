@@ -5,6 +5,10 @@ import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import en from '../../../../../../i18n/en.json';
 import TidyRewind from './TidyRewind.svelte';
 
+vi.mock('$lib/managers/server-config-manager.svelte', () => ({
+  serverConfigManager: { value: { trashDays: 30 } },
+}));
+
 /** Tidy › Rewind (FL-971): one photo at a time, each press applied at once, Undo and Undo all. */
 const photo = (id: string, year: number, extra: Partial<TidyRewindItemDto> = {}): TidyRewindItemDto => ({
   id,

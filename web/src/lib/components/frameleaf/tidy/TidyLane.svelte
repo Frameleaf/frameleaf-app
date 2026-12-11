@@ -23,9 +23,9 @@
     sizeLabel,
     tidyLocale,
     TIDY_ICONS,
-    TRASH_DAYS,
     type TidyLaneId,
   } from '$lib/frameleaf/tidy';
+  import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
   import { Route } from '$lib/route';
   import { locale } from '$lib/stores/preferences.store';
   import { getAssetMediaUrl } from '$lib/utils';
@@ -277,7 +277,7 @@
           </strong>
           <p>
             {moved.to === 'trash'
-              ? `${$t('tidy_lane_frees', { values: { size: size(moved.bytes) } })} ${$t('tidy_trash_promise', { values: { days: TRASH_DAYS } })}`
+              ? `${$t('tidy_lane_frees', { values: { size: size(moved.bytes) } })} ${$t('tidy_trash_promise', { values: { days: serverConfigManager.value.trashDays } })}`
               : $t('tidy_lane_archived_body')}
           </p>
         </div>
@@ -359,7 +359,7 @@
           </strong>
           <small>
             {picked.length
-              ? $t('tidy_trash_promise', { values: { days: TRASH_DAYS } })
+              ? $t('tidy_trash_promise', { values: { days: serverConfigManager.value.trashDays } })
               : $t('tidy_lane_nothing_selected_hint')}
           </small>
         </div>

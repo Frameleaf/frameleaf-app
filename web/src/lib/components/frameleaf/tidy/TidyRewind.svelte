@@ -24,10 +24,10 @@
     rewindUndo,
     sizeLabel,
     tidyLocale,
-    TRASH_DAYS,
     type RewindDecision,
     type RewindRun,
   } from '$lib/frameleaf/tidy';
+  import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
   import { Route } from '$lib/route';
   import { locale } from '$lib/stores/preferences.store';
   import { getAssetMediaUrl } from '$lib/utils';
@@ -265,7 +265,7 @@
 {/snippet}
 
 {#snippet promise()}
-  {$t('tidy_trash_promise', { values: { days: TRASH_DAYS } })}
+  {$t('tidy_trash_promise', { values: { days: serverConfigManager.value.trashDays } })}
 {/snippet}
 
 <div class="rewind">

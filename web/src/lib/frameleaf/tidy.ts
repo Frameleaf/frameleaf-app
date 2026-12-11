@@ -15,8 +15,6 @@ import {
 } from '@mdi/js';
 import type { Translations } from 'svelte-i18n';
 
-export const TRASH_DAYS = 30;
-
 /** The clutter lanes (FL-992) and the queues that open as lanes (FL-975), as the server names them. */
 export const TIDY_LANES = ['screenshots', 'documents', 'memes', 'blurry', 'videos', 'bursts'] as const;
 export type TidyLaneId = (typeof TIDY_LANES)[number];

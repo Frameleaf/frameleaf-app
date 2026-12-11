@@ -16,9 +16,9 @@
     tidyLocale,
     TIDY_ICONS,
     TIDY_QUEUES,
-    TRASH_DAYS,
     type TidyQueueId,
   } from '$lib/frameleaf/tidy';
+  import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
   import { Route } from '$lib/route';
   import { locale } from '$lib/stores/preferences.store';
   import { getAssetMediaUrl } from '$lib/utils';
@@ -149,7 +149,7 @@
   <header class="head">
     <div>
       <h1>{$t('tidy_title')}</h1>
-      <p>{$t('tidy_lead', { values: { days: TRASH_DAYS } })}</p>
+      <p>{$t('tidy_lead', { values: { days: serverConfigManager.value.trashDays } })}</p>
     </div>
     {#if withFreed && summary}
       <div class="freed" role="group" aria-label={$t('tidy_freed_so_far')}>

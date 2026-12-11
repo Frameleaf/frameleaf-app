@@ -5,6 +5,10 @@ import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import en from '../../../../../../i18n/en.json';
 import TidyLane from './TidyLane.svelte';
 
+vi.mock('$lib/managers/server-config-manager.svelte', () => ({
+  serverConfigManager: { value: { trashDays: 30 } },
+}));
+
 /** Tidy › one pile (FL-992): nothing selected on arrival; trash and Archive act only on the selection. */
 const item = (id: string, name: string): TidyLaneItemDto => ({
   id,

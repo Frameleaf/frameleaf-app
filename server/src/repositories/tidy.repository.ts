@@ -327,14 +327,14 @@ export class TidyRepository {
     const key = `${LEDGER_PREFIX}${ownerId}`;
     const since = new Date().toISOString();
     const start = { since, freedBytes: 0, pending: add };
-    await sql`insert into system_metadata (key, value) values (${key}, ${JSON.stringify(start)}::jsonb)
+    await sql`insert into system_metadata (key, value) values (${key}, ${JSON.stringify(start)}::text::jsonb)
       on conflict (key) do update set value = jsonb_build_object(
         'since', coalesce(system_metadata.value->>'since', ${since}),
         'freedBytes', coalesce((system_metadata.value->>'freedBytes')::bigint, 0) + coalesce((
           select sum(entry.value::bigint) from jsonb_each_text(system_metadata.value->'pending') entry
           where entry.key = any(${freed}::text[])), 0),
         'pending', (coalesce(system_metadata.value->'pending', '{}'::jsonb) - ${[...remove, ...freed]}::text[])
-          || ${JSON.stringify(add)}::jsonb)`.execute(this.db);
+          || ${JSON.stringify(add)}::text::jsonb)`.execute(this.db);
   }
 
   /** Whether each of the owner's photos is a favourite; photos of others are left out. */
