@@ -161228,6 +161228,46 @@
             "description": "Each face, left to right",
             "items": {
               "properties": {
+                "box": {
+                  "description": "Where the face is, as fractions of the image width and height",
+                  "properties": {
+                    "height": {
+                      "description": "Height",
+                      "format": "double",
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "width": {
+                      "description": "Width",
+                      "format": "double",
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "x": {
+                      "description": "Left edge",
+                      "format": "double",
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "y": {
+                      "description": "Top edge",
+                      "format": "double",
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y",
+                    "width",
+                    "height"
+                  ],
+                  "type": "object"
+                },
                 "checked": {
                   "description": "The eyes have been checked",
                   "type": "boolean"

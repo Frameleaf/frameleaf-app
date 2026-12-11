@@ -104,7 +104,7 @@
     "/studio/[id]": 487004,
     "messages/automations": 7251,
     "messages/boards": 4653,
-    "messages/clients": 22054,
+    "messages/clients": 22643,
     "messages/core": 199748,
     "messages/rest": 45509,
     "messages/settings": 270313,
@@ -778,6 +778,17 @@
       "reason": "FL-981: family tree route",
       "removed": 0,
       "routes": {}
+    },
+    {
+      "added": 0,
+      "bytes": 589,
+      "date": "2026-12-11",
+      "raised": 1,
+      "reason": "FL-1637: eye check messages in clients bundle",
+      "removed": 0,
+      "routes": {
+        "messages/clients": 589
+      }
     }
   ]
 }

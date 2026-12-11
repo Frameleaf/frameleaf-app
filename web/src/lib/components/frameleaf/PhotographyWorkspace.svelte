@@ -23,7 +23,7 @@
   import { newRequestKey } from '$lib/frameleaf/request-key';
   import { onDestroy, onMount, tick } from 'svelte';
   import { t } from 'svelte-i18n';
-  import { Icon } from '@frameleaf/ui';
+  import { Icon, toastManager } from '@frameleaf/ui';
   import {
     applyDevelopStyle,
     getDevelopStyle,
@@ -50,7 +50,9 @@
     mdiCreditCardOutline,
     mdiLinkVariant,
     mdiClose,
+    mdiEyeCheckOutline,
     mdiEyeOffOutline,
+    mdiEyeOutline,
     mdiImport,
     mdiEmailOutline,
     mdiFileDocumentOutline,
@@ -88,7 +90,11 @@
   import PhotographyNativeSync from '$lib/components/frameleaf/PhotographyNativeSync.svelte';
   import PhotographyShootTabs, { type ShootTab } from '$lib/components/frameleaf/PhotographyShootTabs.svelte';
   import PhotographyThumb from '$lib/components/frameleaf/PhotographyThumb.svelte';
-  import PhotographyEyeBadge from '$lib/components/frameleaf/PhotographyEyeBadge.svelte';
+  import PhotographyEyeBadge, {
+    eyeFaceState,
+    eyeStateKeys,
+  } from '$lib/components/frameleaf/PhotographyEyeBadge.svelte';
+  import PhotographyEyeBoxes from '$lib/components/frameleaf/PhotographyEyeBoxes.svelte';
   import PhotographyStatus, {
     photographyErrorKey,
     shootSectionKeys,
@@ -102,6 +108,9 @@
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
   import {
+    closedEyesIn,
+    eyeFilters,
+    matchesEyes,
     loadBrand,
     loadPhotos,
     loadWorkspace,
@@ -112,7 +121,9 @@
     shootStages,
     shootTypes,
     type Brand,
+    type EyeFilter,
     type Photo,
+    type PhotoEyes,
     type Shoot,
     type Workspace,
   } from '$lib/frameleaf/photography/api';
@@ -220,9 +231,12 @@
   let photoError = $state('');
   let nextCursor = $state<string | null>(null);
   let tab = $state<PhotoFilter>('all');
-  // FL-891: the eye checks' filter and sort (the FL-821 culling mock)
-  let closedOnly = $state(false);
+  // FL-891: the eye checks' filter and sort (the FL-821 culling mock); FL-1637: one eye chip at a time
+  let eyeFilter = $state<EyeFilter | ''>('');
   let eyeSort = $state<'' | 'worst' | 'best'>('');
+  /** FL-1637: the face boxes on Compare and the large preview (E). */
+  let eyeBoxes = $state(false);
+  let rejectClosedOpen = $state(false);
   let selected = $state<string[]>([]);
   let compareOpen = $state(false);
   let batchOpen = $state(false);
@@ -339,7 +353,7 @@
   let justRated = $state<string[]>([]);
   const confirmed = new Map<string, number | null>();
   const turn = new Map<string, number>();
-  const queue = new Map<string, Promise<void>>();
+  const queue = new Map<string, Promise<unknown>>();
 
   const active = $derived(workspace.shoots.find(({ id }) => id === activeId));
   const listing = $derived(
@@ -373,11 +387,53 @@
     (filter === 'edited' && photo.rating !== -1 && !!photo.currentRevisionId);
   const visible = $derived(
     sortByEyes(
-      photos.filter((photo) => matches(photo, tab) && (!closedOnly || (photo.eyes?.closedCount ?? 0) > 0)),
+      photos.filter((photo) => matches(photo, tab) && matchesEyes(photo, eyeFilter)),
       eyeSort,
     ),
   );
   const eyesChecked = $derived(photos.some((photo) => photo.eyes));
+  /** FL-1637: what Reject closed eyes would mark Rejected: from the selection, else from the photos in view. */
+  const closedToReject = $derived(closedEyesIn(visible, photos, selected));
+  const eyeCounts = $derived(
+    Object.fromEntries(
+      eyeFilters.map((filter) => [
+        filter,
+        photos.filter((photo) => matches(photo, tab) && matchesEyes(photo, filter)).length,
+      ]),
+    ) as Record<EyeFilter, number>,
+  );
+  const eyeFilterLabel = (filter: EyeFilter) =>
+    filter === 'closed'
+      ? $t('frameleaf_photography_eyes_closed')
+      : filter === 'soft'
+        ? $t('frameleaf_photography_eyes_soft_filter')
+        : $t('frameleaf_photography_eyes_all_open');
+  const eyeFilterIcons: Record<EyeFilter, string> = {
+    closed: mdiEyeOffOutline,
+    soft: mdiEyeOutline,
+    open: mdiEyeCheckOutline,
+  };
+  /** "Face 1: Closed eyes · Face 2: Open, sharp", beside the boxes and in the reject list. */
+  const eyeFaceList = (eyes: PhotoEyes | undefined) =>
+    eyes
+      ? eyes.faces
+          .map((face, index) =>
+            $t('frameleaf_photography_eyes_face_result', {
+              values: { number: index + 1, state: $t(eyeStateKeys[eyeFaceState(face)]) },
+            }),
+          )
+          .join(' · ')
+      : $t('frameleaf_photography_eyes_not_checked');
+  async function rejectClosed() {
+    const ids = closedToReject.map(({ id }) => id);
+    rejectClosedOpen = false;
+    // The same reject as X and the Reject button: shown at once, saved behind the grid. The toast counts only the
+    // saves that landed, each judged by its own result; a failed one is already back on its tile with Try again.
+    const saved = (await Promise.all(rate(ids, -1))).filter(Boolean).length;
+    if (saved > 0) {
+      toastManager.primary($t('frameleaf_photography_eyes_rejected_toast', { values: { count: saved } }));
+    }
+  }
   const eyesChecking = $derived(photos.filter((photo) => (photo.eyes?.unscoredCount ?? 0) > 0).length);
   /** FL-420: what "Open in RAW editor" opens: the chosen RAW photographs, else every RAW one. */
   const rawPhotos = $derived(photos.filter((photo) => isRawName(photo.fileName)));
@@ -393,6 +449,9 @@
     ),
   );
   const cover = (id: string) => getAssetMediaUrl({ id, size: AssetMediaSize.Thumbnail });
+  /** While the eye boxes are on, the image the faces were found on, so a cropped edit cannot move them off the face. */
+  const eyePreview = (id: string, faceSource: boolean) =>
+    `${getAssetMediaUrl({ id, size: AssetMediaSize.Preview })}${faceSource ? '&faceSource=true' : ''}`;
   const dateLabel = (date: string) =>
     formatDate(new Date(`${date}T12:00:00`), { month: 'short', day: 'numeric', year: 'numeric' }, $locale);
   const failure = (cause: unknown) => $t(photographyErrorKey(cause));
@@ -646,7 +705,8 @@
     compareOpen = false;
     batchOpen = false;
     tab = 'all';
-    closedOnly = false;
+    eyeFilter = '';
+    rejectClosedOpen = false;
     eyeSort = '';
     inspecting = null;
     versions = null;
@@ -771,9 +831,10 @@
    * Rates photographs at once and saves behind the grid. Requests for one photograph run in order;
    * a failure puts that tile back to what the server last accepted and offers a retry on the tile.
    */
-  function rate(ids: string[], rating: number | null) {
+  /** Shows the rating at once and queues each save; each returned promise says whether that photo's save landed. */
+  function rate(ids: string[], rating: number | null): Promise<boolean>[] {
     if (!activeId) {
-      return;
+      return [];
     }
     const shootId = activeId;
     const current = ratingGeneration;
@@ -781,6 +842,7 @@
     // One pass over the grid for the whole selection, not one per photograph.
     const byId = new Map(photos.map((photo) => [photo.id, photo]));
     const rated = new Set<string>();
+    const results: Promise<boolean>[] = [];
     for (const assetId of ids) {
       const photo = byId.get(assetId);
       if (!photo?.canRate) {
@@ -799,11 +861,13 @@
           if (!disposed && current === ratingGeneration) {
             confirmed.set(assetId, rating);
           }
+          return true;
         } catch {
           if (!disposed && current === ratingGeneration && turn.get(assetId) === mine) {
             showRating(assetId, confirmed.get(assetId) ?? null);
             ratingFailed = { ...ratingFailed, [assetId]: rating };
           }
+          return false;
         } finally {
           if (!disposed && current === ratingGeneration) {
             ratingsSaving--;
@@ -813,10 +877,12 @@
           }
         }
       };
-      queue.set(assetId, (queue.get(assetId) ?? Promise.resolve()).then(save));
+      const result = (queue.get(assetId) ?? Promise.resolve()).then(save);
+      queue.set(assetId, result);
+      results.push(result);
     }
     if (rated.size === 0) {
-      return;
+      return results;
     }
     photos = photos.map((photo) => (rated.has(photo.id) ? { ...photo, rating } : photo));
     if (inspecting && rated.has(inspecting.id)) {
@@ -827,6 +893,7 @@
     }
     justRated = [...justRated, ...rated];
     setTimeout(() => (justRated = justRated.filter((id) => !rated.has(id))), DURATION.slow);
+    return results;
   }
 
   async function inspect(photo: Photo) {
@@ -864,11 +931,40 @@
   };
 
   function onCullingKey(event: KeyboardEvent) {
-    if (section !== 'shoots' || !active || newOpen || compareOpen || event.ctrlKey || event.metaKey || event.altKey) {
+    if (
+      section !== 'shoots' ||
+      !active ||
+      newOpen ||
+      rejectClosedOpen ||
+      bulkOpen ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey
+    ) {
       return;
     }
     // Focus inside the grid (a clicked thumbnail, a star) still culls; any other control keeps its keys.
     const inGrid = event.target instanceof HTMLElement && !!event.target.closest('.phw-photo-grid');
+    // FL-1637: E shows or hides the face boxes (in Compare too); Shift E asks before rejecting closed eyes.
+    if (event.key.toLowerCase() === 'e') {
+      const inField =
+        event.target instanceof HTMLElement &&
+        (event.target.isContentEditable || !!event.target.closest('input, textarea, select'));
+      if ((inField && !inGrid) || event.repeat) {
+        return;
+      }
+      if (!event.shiftKey) {
+        event.preventDefault();
+        eyeBoxes = !eyeBoxes;
+      } else if (!compareOpen && closedToReject.length > 0) {
+        event.preventDefault();
+        rejectClosedOpen = true;
+      }
+      return;
+    }
+    if (compareOpen) {
+      return;
+    }
     if (!inGrid && typingInto(event.target)) {
       return;
     }
@@ -902,7 +998,7 @@
         return;
       }
       event.preventDefault();
-      rate(targets, event.key.toLowerCase() === 'x' ? -1 : event.key === '0' ? null : Number(event.key));
+      void rate(targets, event.key.toLowerCase() === 'x' ? -1 : event.key === '0' ? null : Number(event.key));
     }
   }
 
@@ -1223,16 +1319,18 @@
                   role="group"
                   aria-label={$t('frameleaf_photography_eyes_tools')}
                 >
-                  <Button
-                    pressed={closedOnly}
-                    onclick={() => {
-                      closedOnly = !closedOnly;
-                      selected = [];
-                    }}
-                    ><Icon icon={mdiEyeOffOutline} size="1rem" aria-hidden={true} />{$t(
-                      'frameleaf_photography_eyes_closed',
-                    )}</Button
-                  >
+                  <div class="phw-eye-chips" role="group" aria-label={$t('frameleaf_photography_eye_check')}>
+                    {#each eyeFilters as filter (filter)}<Button
+                        pressed={eyeFilter === filter}
+                        onclick={() => {
+                          eyeFilter = eyeFilter === filter ? '' : filter;
+                          selected = [];
+                        }}
+                        ><Icon icon={eyeFilterIcons[filter]} size="1rem" aria-hidden={true} />{eyeFilterLabel(
+                          filter,
+                        )}<span class="sr-only">,&nbsp;</span><small>{eyeCounts[filter]}</small></Button
+                      >{/each}
+                  </div>
                   <label class="phw-eye-sort"
                     ><Icon icon={mdiSort} size="1rem" aria-hidden={true} /><select
                       aria-label={$t('frameleaf_photography_eyes_sort')}
@@ -1242,9 +1340,22 @@
                       ><option value="best">{$t('frameleaf_photography_eyes_sort_best')}</option></select
                     ></label
                   >
-                  {#if eyesChecking > 0 && (closedOnly || eyeSort)}<span class="phw-small" role="status"
+                  {#if eyesChecking > 0 && (eyeFilter || eyeSort)}<span class="phw-small" role="status"
                       >{$t('frameleaf_photography_eyes_checking', { values: { count: eyesChecking } })}</span
                     >{/if}
+                  <span
+                    class="phw-reject-closed"
+                    title={closedToReject.length > 0
+                      ? $t('frameleaf_photography_eyes_reject_shortcut')
+                      : selected.length > 0
+                        ? $t('frameleaf_photography_eyes_none_closed_selected')
+                        : $t('frameleaf_photography_eyes_nothing_to_reject')}
+                    ><Button disabled={closedToReject.length === 0} onclick={() => (rejectClosedOpen = true)}
+                      ><Icon icon={mdiClose} size="1rem" aria-hidden={true} />{$t(
+                        'frameleaf_photography_eyes_reject_closed',
+                      )}</Button
+                    ></span
+                  >
                 </div>{/if}
               <div class="phw-selection-tools">
                 <label
@@ -1374,11 +1485,15 @@
                   icon={mdiCameraOutline}
                   title={photos.length === 0
                     ? $t('frameleaf_photography_shoot_ready')
-                    : closedOnly
+                    : eyeFilter === 'closed'
                       ? $t('frameleaf_photography_eyes_none_closed')
-                      : tab === 'edited'
-                        ? $t('frameleaf_photography_no_edited_photos')
-                        : $t('frameleaf_photography_no_selected_photos')}
+                      : eyeFilter === 'soft'
+                        ? $t('frameleaf_photography_eyes_none_soft')
+                        : eyeFilter === 'open'
+                          ? $t('frameleaf_photography_eyes_none_open')
+                          : tab === 'edited'
+                            ? $t('frameleaf_photography_no_edited_photos')
+                            : $t('frameleaf_photography_no_selected_photos')}
                   message={photos.length > 0
                     ? $t('frameleaf_photography_no_filtered_body')
                     : $t('frameleaf_photography_shoot_ready_body')}
@@ -1391,14 +1506,21 @@
                 >{/if}
             </section>
             <aside class="phw-inspector">
-              <div class="phw-inspector-cover">
-                {#if inspecting || shootCover(active)}<PhotographyThumb
-                    src={cover(inspecting?.id ?? shootCover(active)!)}
-                    alt={inspecting?.fileName ?? active.name}
-                    loading="eager"
-                  />{/if}
+              <div class="phw-inspector-cover" class:has-eye-boxes={eyeBoxes && !!inspecting?.eyes}>
+                {#if inspecting || shootCover(active)}<PhotographyEyeBoxes eyes={inspecting?.eyes} on={eyeBoxes}
+                    ><PhotographyThumb
+                      src={eyeBoxes && inspecting?.eyes
+                        ? eyePreview(inspecting.id, true)
+                        : cover(inspecting?.id ?? shootCover(active)!)}
+                      alt={inspecting?.fileName ?? active.name}
+                      loading="eager"
+                    /></PhotographyEyeBoxes
+                  >{/if}
               </div>
               <div class="phw-inspector-body">
+                {#if inspecting?.eyes}{@render eyeBoxToggle()}{#if eyeBoxes}<p class="phw-small">
+                      {eyeFaceList(inspecting.eyes)}
+                    </p>{/if}{/if}
                 <h2>{$t('frameleaf_photography_shoot_details')}</h2>
                 <form onsubmit={saveDetails}>
                   <label class="phw-field"
@@ -1624,20 +1746,60 @@
       {/if}
     </main>
   </div>
+  {#snippet eyeBoxToggle()}
+    <div class="phw-eye-box-bar">
+      <Button pressed={eyeBoxes} onclick={() => (eyeBoxes = !eyeBoxes)}
+        ><Icon icon={eyeBoxes ? mdiEyeOutline : mdiEyeOffOutline} size="1rem" aria-hidden={true} />{$t(
+          'frameleaf_photography_eye_check',
+        )}<kbd>E</kbd></Button
+      >
+      {#if eyeBoxes}<ul class="phw-eye-box-legend" aria-label={$t('frameleaf_photography_eyes_legend')}>
+          <li data-eyes="open">{$t('frameleaf_photography_eyes_open')}</li>
+          <li data-eyes="soft">{$t('frameleaf_photography_eyes_soft')}</li>
+          <li data-eyes="closed">{$t('frameleaf_photography_eyes_closed')}</li>
+        </ul>{/if}
+    </div>
+  {/snippet}
   <Dialog title={$t('frameleaf_photography_compare_title')} closeLabel={$t('close')} bind:open={compareOpen} wide>
+    {@render eyeBoxToggle()}
     <div class="phd-owner-compare">
       {#each photos.filter((photo) => selected.includes(photo.id)).slice(0, 2) as photo (photo.id)}
         <figure>
-          <img src={getAssetMediaUrl({ id: photo.id, size: AssetMediaSize.Preview })} alt={photo.fileName} />
+          <PhotographyEyeBoxes eyes={photo.eyes} on={eyeBoxes}
+            ><img src={eyePreview(photo.id, eyeBoxes && !!photo.eyes)} alt={photo.fileName} /></PhotographyEyeBoxes
+          >
           <figcaption>
             {photo.fileName}{#if active?.albumId}<a
                 href={Route.viewAlbumAsset({ albumId: active.albumId, assetId: photo.id })}
                 >{$t('frameleaf_photography_open_photo_editor')}</a
-              >{/if}
+              >{/if}{#if eyeBoxes}<span class="phw-small">{eyeFaceList(photo.eyes)}</span>{/if}
           </figcaption>
         </figure>
       {/each}
     </div>
+  </Dialog>
+  <Dialog
+    title={$t('frameleaf_photography_eyes_reject_title', { values: { count: closedToReject.length } })}
+    closeLabel={$t('close')}
+    bind:open={rejectClosedOpen}
+  >
+    <p>
+      {selected.length > 0
+        ? $t('frameleaf_photography_eyes_reject_body_selected')
+        : $t('frameleaf_photography_eyes_reject_body_view')}
+    </p>
+    <ul class="phw-reject-list">
+      {#each closedToReject as photo (photo.id)}<li>
+          <PhotographyThumb src={cover(photo.id)} />
+          <span><strong>{photo.fileName}</strong><small>{eyeFaceList(photo.eyes)}</small></span>
+        </li>{/each}
+    </ul>
+    {#snippet actions()}
+      <Button onclick={() => (rejectClosedOpen = false)}>{$t('cancel')}</Button>
+      <Button variant="primary" initialFocus disabled={closedToReject.length === 0} onclick={rejectClosed}
+        >{$t('frameleaf_photography_eyes_reject_confirm', { values: { count: closedToReject.length } })}</Button
+      >
+    {/snippet}
   </Dialog>
 
   <PhotographyBulkGalleries
