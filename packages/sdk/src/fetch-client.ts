@@ -24556,7 +24556,7 @@ export type WorkflowCreateDto = {
     schedule?: (WorkflowScheduleDto) | null;
     source?: (WorkflowSourceDto) | null;
     steps?: WorkflowStepDto[];
-    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: "split" | "switch", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps */
+    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). "split" and "switch": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: "setVar" (config { name, value }) remembers a value later steps use as {{name}}; "run" (config { workflowId }) hands the photo to another of your automations; "onError" (config { retries }, one path) guards the action before it. Given, it replaces steps */
     tree?: {
         [key: string]: any;
     }[] | null;
@@ -24673,7 +24673,7 @@ export type WorkflowPreviewDto = {
     schedule?: (WorkflowScheduleDto) | null;
     source?: (WorkflowSourceDto) | null;
     steps?: WorkflowStepDto[];
-    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: "split" | "switch", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps */
+    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). "split" and "switch": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: "setVar" (config { name, value }) remembers a value later steps use as {{name}}; "run" (config { workflowId }) hands the photo to another of your automations; "onError" (config { retries }, one path) guards the action before it. Given, it replaces steps */
     tree?: {
         [key: string]: any;
     }[] | null;
@@ -24695,6 +24695,31 @@ export type WorkflowPreviewResponseDto = {
         result: WorkflowPreviewStepResult;
     }[];
     suggestedMaxDistance?: number;
+};
+export type WorkflowTestRunPathDto = {
+    /** Photos that take this path */
+    count: number;
+    id: string;
+};
+export type WorkflowTestRunNodeDto = {
+    /** The action or block */
+    id: string;
+    /** For a block with paths, the photos on each */
+    paths: WorkflowTestRunPathDto[];
+    /** Photos that reach it */
+    reached: number;
+    /** An earlier step can stop a photo (a filter, a failure), so `reached` is the most it can be */
+    upTo: boolean;
+    /** A run pauses here (Wait, Ask me first, At most); the test passes straight through */
+    wouldWait: boolean;
+};
+export type WorkflowTestRunResponseDto = {
+    /** Photos that match Which photos today */
+    count: number;
+    evaluatedAt: string;
+    issues: WorkflowIssueDto[];
+    /** Every action and block, in definition order */
+    nodes: WorkflowTestRunNodeDto[];
 };
 export type LegacyWorkflowTriggerResponseDto = {
     trigger: Trigger;
@@ -24719,7 +24744,7 @@ export type WorkflowUpdateDto = {
     schedule?: (WorkflowScheduleDto) | null;
     source?: (WorkflowSourceDto) | null;
     steps?: WorkflowStepDto[];
-    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: "split" | "switch", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps */
+    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). "split" and "switch": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: "setVar" (config { name, value }) remembers a value later steps use as {{name}}; "run" (config { workflowId }) hands the photo to another of your automations; "onError" (config { retries }, one path) guards the action before it. Given, it replaces steps */
     tree?: {
         [key: string]: any;
     }[] | null;
@@ -48335,6 +48360,21 @@ export function previewWorkflow({ workflowPreviewDto }: {
         status: 201;
         data: WorkflowPreviewResponseDto;
     }>("/workflows/preview", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: workflowPreviewDto
+    })));
+}
+/**
+ * Test run a workflow
+ */
+export function testRunWorkflow({ workflowPreviewDto }: {
+    workflowPreviewDto: WorkflowPreviewDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: WorkflowTestRunResponseDto;
+    }>("/workflows/test-run", oazapfts.json({
         ...opts,
         method: "POST",
         body: workflowPreviewDto
