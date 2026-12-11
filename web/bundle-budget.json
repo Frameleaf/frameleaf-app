@@ -105,7 +105,7 @@
     "messages/core": 191311,
     "messages/rest": 45509,
     "messages/settings": 270313,
-    "messages/studio": 13371
+    "messages/studio": 13692
   },
   "raises": [
     {
@@ -714,6 +714,17 @@
       "removed": 0,
       "routes": {
         "messages/studio": 980
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 321,
+      "date": "2026-12-11",
+      "raised": 1,
+      "reason": "FL-2042: Compare with the original strings on the editor import media step",
+      "removed": 0,
+      "routes": {
+        "messages/studio": 321
       }
     }
   ]

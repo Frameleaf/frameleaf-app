@@ -268,10 +268,9 @@
       }
       // The movie is optional: if it cannot be sent, the import goes ahead without it.
       const movieUploadId = chosenMovie
-        ? await uploadStudioEditorImportFile({ studioBundleUploadCreateDto: { file: chosenMovie } }).then(
-            ({ id }) => id,
-            () => undefined,
-          )
+        ? await uploadStudioEditorImportFile({ studioBundleUploadCreateDto: { file: chosenMovie } })
+            .then(({ id }) => id)
+            .catch(() => undefined)
         : undefined;
       phase = 3;
       const { jobs } = await startStudioEditorImport({
