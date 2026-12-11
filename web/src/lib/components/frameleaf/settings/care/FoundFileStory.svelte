@@ -106,7 +106,6 @@
 
   /** A step in plain words; one the page does not know yet is left out rather than shown raw. */
   const STEP: Record<string, { what: Translations; detail?: Translations; tone?: KitTone; result?: Translations }> = {
-    found: { what: 'frameleaf_found_step_found', detail: 'frameleaf_found_step_found_detail' },
     back: {
       what: 'frameleaf_found_step_back',
       detail: 'frameleaf_found_step_back_detail',
@@ -132,20 +131,30 @@
     undone: { what: 'frameleaf_found_step_undone', detail: 'frameleaf_found_step_undone_detail' },
     again: { what: 'frameleaf_found_step_again' },
   };
+  /** FL-2054: which check found the file; one found before that was recorded names neither. */
+  const FOUND_BY: Record<string, Translations> = {
+    schedule: 'frameleaf_found_step_found_detail',
+    'check-now': 'frameleaf_found_step_found_detail_check_now',
+  };
   const told = $derived.by(() => {
     if (!file) {
       return [];
     }
     const rows = file.steps.flatMap((step: FoundFileStepDto) => {
       const words =
-        step.step === 'read'
-          ? step.outcome === 'failed'
-            ? { what: 'frameleaf_found_step_read_failed' as Translations, tone: 'warn' as KitTone }
-            : {
-                what: 'frameleaf_found_step_read' as Translations,
-                detail: 'frameleaf_found_step_read_detail' as Translations,
-              }
-          : STEP[step.step];
+        step.step === 'found'
+          ? {
+              what: 'frameleaf_found_step_found' as Translations,
+              detail: FOUND_BY[String(step.facts?.by)] ?? ('frameleaf_found_step_found_detail_any' as Translations),
+            }
+          : step.step === 'read'
+            ? step.outcome === 'failed'
+              ? { what: 'frameleaf_found_step_read_failed' as Translations, tone: 'warn' as KitTone }
+              : {
+                  what: 'frameleaf_found_step_read' as Translations,
+                  detail: 'frameleaf_found_step_read_detail' as Translations,
+                }
+            : STEP[step.step];
       return words ? [{ step, words }] : [];
     });
     return rows;
@@ -186,7 +195,12 @@
         message:
           was === FoundFileOutcome.Back
             ? $t('frameleaf_found_undone_back', { values: { name: file!.fileName } })
-            : $t('frameleaf_found_undone_added', { values: { name: file!.fileName } }),
+            : // FL-2054: the storage template may have filed it elsewhere since it was found; say where it is now
+              left.path === file!.path
+              ? $t('frameleaf_found_undone_added', { values: { name: file!.fileName } })
+              : $t('frameleaf_found_undone_added_moved', {
+                  values: { name: file!.fileName, folder: left.path.slice(0, left.path.lastIndexOf('/')) },
+                }),
         left: { id: left.id, name: left.fileName },
       };
     });

@@ -635,6 +635,8 @@ export interface IIntegrityUntrackedFilesJob {
   paths: string[];
   /** FL-81: the full run this batch belongs to; its last batch records "Last run". */
   runId?: string;
+  /** FL-2054: a person pressed Check now; otherwise the overnight schedule asked for it. */
+  manual?: boolean;
 }
 
 export interface IIntegrityMissingFilesJob {

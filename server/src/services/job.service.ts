@@ -98,7 +98,8 @@ const asJobItem = (dto: JobCreateDto): JobItem => {
     }
 
     case ManualJobName.IntegrityUntrackedFiles: {
-      return { name: JobName.IntegrityUntrackedFilesQueueAll };
+      // FL-2054: what it finds remembers that a person asked for the check
+      return { name: JobName.IntegrityUntrackedFilesQueueAll, data: { manual: true } };
     }
 
     case ManualJobName.IntegrityChecksumFiles: {
