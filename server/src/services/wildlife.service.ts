@@ -55,6 +55,8 @@ const QUEUE_VOCABULARY = new Map<string, WildlifeVocabulary>();
 const BATCH = 500;
 // ponytail: a short rest between batches so a million-photo pass never hogs the database; each embedding is read once.
 const BATCH_PAUSE_MS = 200;
+// ponytail: a plain key, not a SystemMetadataKey member: src/enum.ts is pinned by the schema catalog provenance
+const PROGRESS_KEY = 'wildlife-naming' as SystemMetadataKey;
 const RETRY_MS = 10 * 60 * 1000;
 
 /**
@@ -100,9 +102,13 @@ export class WildlifeService extends BaseService {
     }
   }
 
+  private async getProgress() {
+    return (await this.systemMetadataRepository.get(PROGRESS_KEY)) as WildlifeProgress | null;
+  }
+
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
   async onBootstrap() {
-    const progress = await this.systemMetadataRepository.get(SystemMetadataKey.WildlifeNaming);
+    const progress = await this.getProgress();
     const { enabled, scope } = wildlifeSetting((await this.getConfig({ withCache: false })).machineLearning.clip);
     if (!enabled) {
       return;
@@ -118,7 +124,7 @@ export class WildlifeService extends BaseService {
   async getStatus(auth: AuthDto): Promise<WildlifeStatusDto> {
     const { machineLearning } = await this.getConfig({ withCache: true });
     const { enabled, scope } = wildlifeSetting(machineLearning.clip);
-    const progress = await this.systemMetadataRepository.get(SystemMetadataKey.WildlifeNaming);
+    const progress = await this.getProgress();
     // a stopped pass will carry on, so it reads as still working, never as done
     const running = enabled && !!(progress?.running || progress?.failed);
     // counted once the pass is done, not on every poll while it works
@@ -239,9 +245,9 @@ export class WildlifeService extends BaseService {
   /* ---------------- the pass over photos already in the library ---------------- */
 
   private async startPass(scope: string) {
-    const previous = await this.systemMetadataRepository.get(SystemMetadataKey.WildlifeNaming);
+    const previous = await this.getProgress();
     const total = await this.searchRepository.countEmbeddings();
-    await this.systemMetadataRepository.set(SystemMetadataKey.WildlifeNaming, {
+    await this.systemMetadataRepository.set(PROGRESS_KEY, {
       running: true,
       cursor: null,
       checked: 0,
@@ -261,7 +267,7 @@ export class WildlifeService extends BaseService {
     this.passRunning = true;
     try {
       for (;;) {
-        const progress = await this.systemMetadataRepository.get(SystemMetadataKey.WildlifeNaming);
+        const progress = await this.getProgress();
         const { machineLearning } = await this.getConfig({ withCache: false });
         if (
           !progress?.running ||
@@ -269,7 +275,7 @@ export class WildlifeService extends BaseService {
           !isSmartSearchEnabled(machineLearning)
         ) {
           if (progress?.running) {
-            await this.systemMetadataRepository.set(SystemMetadataKey.WildlifeNaming, { ...progress, running: false });
+            await this.systemMetadataRepository.set(PROGRESS_KEY, { ...progress, running: false });
           }
           return;
         }
@@ -285,7 +291,7 @@ export class WildlifeService extends BaseService {
         }
         // only if no new pass started meanwhile; if one did, follow it from its own beginning
         const saved = await this.systemMetadataRepository.setWhere(
-          SystemMetadataKey.WildlifeNaming,
+          PROGRESS_KEY,
           {
             ...progress,
             running: rows.length === BATCH,
@@ -314,9 +320,9 @@ export class WildlifeService extends BaseService {
   private async passFailed(error: unknown) {
     this.logger.warn(`Wildlife naming pass stopped: ${error instanceof Error ? error.message : error}`);
     try {
-      const progress = await this.systemMetadataRepository.get(SystemMetadataKey.WildlifeNaming);
+      const progress = await this.getProgress();
       if (progress) {
-        await this.systemMetadataRepository.set(SystemMetadataKey.WildlifeNaming, {
+        await this.systemMetadataRepository.set(PROGRESS_KEY, {
           ...progress,
           running: false,
           failed: true,
@@ -330,11 +336,11 @@ export class WildlifeService extends BaseService {
 
   /** Carry on a stopped or unfinished pass from its saved place. */
   private async resume() {
-    const progress = await this.systemMetadataRepository.get(SystemMetadataKey.WildlifeNaming);
+    const progress = await this.getProgress();
     if (!progress || (!progress.running && !progress.failed)) {
       return;
     }
-    await this.systemMetadataRepository.set(SystemMetadataKey.WildlifeNaming, {
+    await this.systemMetadataRepository.set(PROGRESS_KEY, {
       ...progress,
       running: true,
       failed: false,

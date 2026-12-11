@@ -88087,7 +88087,11 @@
             "type": "string"
           },
           "wildlife": {
-            "$ref": "#/components/schemas/AdminConfigWildlifeDto"
+            "$ref": "#/components/schemas/AdminConfigWildlifeDto",
+            "default": {
+              "enabled": false,
+              "scope": "all"
+            }
           },
           "zeroShotTagging": {
             "$ref": "#/components/schemas/AdminConfigZeroShotTaggingDto"
