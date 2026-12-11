@@ -3653,7 +3653,9 @@ describe(AssetService.name, () => {
 
       await sut.run(authStub.admin, { assetIds: ['asset-1'], name: AssetJobName.REFRESH_FACES });
 
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.AssetDetectFaces, data: { id: 'asset-1' } }]);
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        { name: JobName.AssetDetectFaces, data: { id: 'asset-1', includeSetAside: true } },
+      ]);
     });
 
     it('should run the refresh metadata job', async () => {
@@ -3662,7 +3664,7 @@ describe(AssetService.name, () => {
       await sut.run(authStub.admin, { assetIds: ['asset-1'], name: AssetJobName.REFRESH_METADATA });
 
       expect(mocks.job.queueAll).toHaveBeenCalledWith([
-        { name: JobName.AssetExtractMetadata, data: { id: 'asset-1' } },
+        { name: JobName.AssetExtractMetadata, data: { id: 'asset-1', includeSetAside: true } },
       ]);
     });
 
@@ -3671,16 +3673,19 @@ describe(AssetService.name, () => {
 
       await sut.run(authStub.admin, { assetIds: ['asset-1'], name: AssetJobName.REFRESH_OCR });
 
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.Ocr, data: { id: 'asset-1' } }]);
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        { name: JobName.Ocr, data: { id: 'asset-1', includeSetAside: true } },
+      ]);
     });
 
-    it('should run the refresh thumbnails job', async () => {
+    // FL-1744: a file set aside after repeated failures still runs when a person asks for it
+    it('should run the refresh thumbnails job, set-aside files included', async () => {
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
 
       await sut.run(authStub.admin, { assetIds: ['asset-1'], name: AssetJobName.REGENERATE_THUMBNAIL });
 
       expect(mocks.job.queueAll).toHaveBeenCalledWith([
-        { name: JobName.AssetGenerateThumbnails, data: { id: 'asset-1' } },
+        { name: JobName.AssetGenerateThumbnails, data: { id: 'asset-1', includeSetAside: true } },
       ]);
     });
 
@@ -3689,7 +3694,9 @@ describe(AssetService.name, () => {
 
       await sut.run(authStub.admin, { assetIds: ['asset-1'], name: AssetJobName.TRANSCODE_VIDEO });
 
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.AssetEncodeVideo, data: { id: 'asset-1' } }]);
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        { name: JobName.AssetEncodeVideo, data: { id: 'asset-1', includeSetAside: true } },
+      ]);
     });
   });
 
