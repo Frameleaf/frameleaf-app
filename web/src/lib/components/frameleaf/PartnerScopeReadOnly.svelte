@@ -149,14 +149,14 @@
     display: grid;
     grid-template-columns: 200px minmax(0, 1fr);
     gap: var(--fl-space-4);
-    padding: 14px 0;
+    padding: var(--fl-space-4) 0;
     font-size: var(--fl-font-callout);
     border-bottom: 1px solid var(--fl-border);
   }
   dt {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-3);
     color: var(--fl-muted);
   }
   dd {
@@ -192,7 +192,7 @@
   @media (max-width: 700px) {
     .rows > div {
       grid-template-columns: 1fr;
-      gap: 6px;
+      gap: var(--fl-space-2);
     }
   }
 </style>

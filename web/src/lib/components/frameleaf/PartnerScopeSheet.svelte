@@ -599,7 +599,7 @@
     grid-template-columns: 1fr 1fr;
     width: 100%;
     max-width: 420px;
-    padding: 3px;
+    padding: var(--fl-space-1);
     background: var(--fl-canvas);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);

@@ -36,7 +36,7 @@
   .scope-chip {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--fl-space-2);
     max-width: 100%;
     min-height: 28px;
     padding: 0 var(--fl-space-3);

@@ -163,7 +163,7 @@
     display: block;
     width: 100%;
     min-height: 44px;
-    padding: 0 var(--fl-space-3) 0 38px;
+    padding: 0 var(--fl-space-3) 0 38px; /* fl-tokens-allow: clears the search icon inside the field */
     color: var(--fl-text);
     font: inherit;
     background: var(--fl-panel);
