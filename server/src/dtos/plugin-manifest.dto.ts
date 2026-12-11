@@ -56,7 +56,9 @@ const PluginManifestTemplateSchema = z
     // FL-1979: a tree must read as a workflow's tree does, and `steps` must be its actions, in order
     if (template.tree) {
       try {
-        const actions = workflowActions(toDefinition({ trigger: template.trigger, steps: [], tree: template.tree }).steps);
+        const actions = workflowActions(
+          toDefinition({ trigger: template.trigger, steps: [], tree: template.tree }).steps,
+        );
         const same =
           actions.length === template.steps.length &&
           actions.every(
@@ -65,7 +67,11 @@ const PluginManifestTemplateSchema = z
               isDeepStrictEqual(action.config, template.steps[index].config ?? null),
           );
         if (!same) {
-          context.addIssue({ code: 'custom', path: ['steps'], message: 'Steps must list the actions of the tree, in order' });
+          context.addIssue({
+            code: 'custom',
+            path: ['steps'],
+            message: 'Steps must list the actions of the tree, in order',
+          });
         }
       } catch (error) {
         context.addIssue({ code: 'custom', path: ['tree'], message: (error as Error).message });

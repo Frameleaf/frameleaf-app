@@ -22,6 +22,7 @@ import {
   WorkflowResponseDto,
   WorkflowSearchDto,
   WorkflowShareResponseDto,
+  WorkflowSuggestionResponseDto,
   WorkflowTestRunResponseDto,
   WorkflowUpdateDto,
   WorkflowWaitingResponseDto,
@@ -33,12 +34,14 @@ import {
   JobName,
   LegacyWorkflowTriggerSchema,
   Permission,
+  UserMetadataKey,
   WorkflowRunErrorCode,
   WorkflowTriggerSchema,
 } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import { getLockedOwnerId } from 'src/utils/locked-visibility.js';
 import { findOrFail, isSmartSearchEnabled } from 'src/utils/misc.js';
+import { getPreferences, getPreferencesPartial } from 'src/utils/preferences.js';
 import { collectFilterIds } from 'src/utils/search-filter.js';
 import { NONSENSE_SEARCH_TEXTS, frameMatchLimit } from 'src/utils/search-relevance.js';
 import {
@@ -78,6 +81,9 @@ const PREVIEW_FILTER_LIMIT = 10_000;
 const NONSENSE_BOUND_MS = 5 * 60_000;
 /** How many matches the preview shows, as `previewSource` does. */
 const PREVIEW_EXAMPLES = 12;
+/** FL-1979: how long a person's suggestion counts are reused before they are counted again. */
+const SUGGESTION_COUNTS_MS = 6 * 60 * 60_000;
+const SUGGESTIONS_SHOWN = 3;
 
 type StoredWorkflow = NonNullable<Awaited<ReturnType<WorkflowRepository['get']>>>;
 
@@ -98,6 +104,15 @@ export class WorkflowService extends BaseService {
    * a server ever has owners by the thousand.
    */
   private readonly nonsenseBounds = new Map<string, { at: number; distance: number }>();
+  /**
+   * FL-1979: each person's photo count per suggestable template, and the refresh under way.
+   * ponytail: in this process only, lost on restart and not shared between API processes; a person
+   * on another process (or after a restart) sees no suggestions until one count finishes there.
+   */
+  private readonly suggestionCounts = new Map<
+    string,
+    { at: number; counts: Map<string, number>; refreshing?: Promise<void> }
+  >();
 
   async capabilities(): Promise<WorkflowCapabilitiesDto> {
     const { server } = await this.getConfig({ withCache: true });
@@ -636,6 +651,72 @@ export class WorkflowService extends BaseService {
    * FL-1976: the photos the owner's automations asked about. A photo the privacy gate would keep from an
    * automation (Locked, hidden, sensitive, deleted) is left out, as its run ends when it resumes.
    */
+  /**
+   * FL-1979: the templates with the most photos they would help with, from counts made in the background.
+   * A template already set up (its key in a workflow's `extra.template`) or dismissed is left out.
+   */
+  async getSuggestions(auth: AuthDto): Promise<WorkflowSuggestionResponseDto[]> {
+    const userId = auth.user.id;
+    const cached = this.suggestionCounts.get(userId);
+    if (!cached?.refreshing && (!cached || Date.now() - cached.at > SUGGESTION_COUNTS_MS)) {
+      const entry = cached ?? { at: 0, counts: new Map<string, number>() };
+      entry.refreshing = this.countSuggestions(userId)
+        .then((counts) => {
+          entry.counts = counts;
+          entry.at = Date.now();
+        })
+        .catch((error: unknown) => this.logger.warn(`Could not count automation suggestions: ${error}`))
+        .finally(() => (entry.refreshing = undefined));
+      this.suggestionCounts.set(userId, entry);
+    }
+    const counts = this.suggestionCounts.get(userId)!.counts;
+    if (counts.size === 0) return [];
+    const [workflows, metadata] = await Promise.all([
+      this.workflowRepository.search({ userId }),
+      this.userRepository.getMetadata(userId),
+    ]);
+    const left = new Set(getPreferences(metadata).automations.dismissedSuggestions);
+    for (const workflow of workflows) {
+      const key = this.definitionOf(workflow).extra?.template;
+      if (typeof key === 'string') left.add(key);
+    }
+    return [...counts]
+      .filter(([templateKey]) => !left.has(templateKey))
+      .sort(([, a], [, b]) => b - a)
+      .slice(0, SUGGESTIONS_SHOWN)
+      .map(([templateKey, count]) => ({ templateKey, count }));
+  }
+
+  /** The suggestable templates that reach their minimum, counted one after another so a big library is not swamped. */
+  private async countSuggestions(userId: string): Promise<Map<string, number>> {
+    const plugins = await this.pluginRepository.search({ enabled: true });
+    const counts = new Map<string, number>();
+    for (const template of plugins.flatMap((plugin) => plugin.templates.map((entry) => mapTemplate(plugin, entry)))) {
+      if (!template.suggest) continue;
+      // the same photos a preview counts: Locked, hidden and sensitive ones never are
+      const source = await this.prepareSource({ filter: template.suggest.filter }, new Date(), userId);
+      const count = await this.workflowRepository.countSources(userId, source, [], []);
+      if (count >= template.suggest.minimum) counts.set(template.key, count);
+    }
+    return counts;
+  }
+
+  async dismissSuggestion(auth: AuthDto, templateKey: string): Promise<void> {
+    const userId = auth.user.id;
+    await this.databaseRepository.withUserPreferencesLock(userId, async (tx) => {
+      const preferences = getPreferences(await this.userRepository.getMetadata(userId, tx));
+      const dismissed = preferences.automations.dismissedSuggestions;
+      if (dismissed.includes(templateKey)) return;
+      // ponytail: kept forever; a few hundred template keys at most
+      preferences.automations.dismissedSuggestions = [...dismissed, templateKey];
+      await this.userRepository.upsertMetadata(
+        userId,
+        { key: UserMetadataKey.Preferences, value: getPreferencesPartial(preferences) },
+        tx,
+      );
+    });
+  }
+
   async getApprovals(auth: AuthDto): Promise<WorkflowApprovalResponseDto[]> {
     const approvals: WorkflowApprovalResponseDto[] = [];
     // ponytail: one privacy check a row, for at most 100 rows; join it into the query if the list grows

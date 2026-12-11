@@ -37,6 +37,10 @@ export type FrameleafUserPreferences = UserPreferences & {
   cast: {
     adminDisabled: boolean;
   };
+  /** FL-1979: the automation suggestions the person dismissed, by template key. Kept here, never returned. */
+  automations: {
+    dismissedSuggestions: string[];
+  };
 };
 
 export type PreferencesEditor = 'user' | 'admin';
@@ -289,6 +293,9 @@ const getDefaultPreferences = (): FrameleafUserPreferences => {
     duplicates: {
       keepRules: [],
     },
+    automations: {
+      dismissedSuggestions: [],
+    },
   };
 };
 
@@ -420,11 +427,13 @@ export const restrictPreferencesUpdate = (
  * administrators), so an editor can tell that the account changed since it loaded it. No
  * schema change is needed: user_metadata keeps one JSON value per key.
  */
-export const getPreferencesRevision = (preferences: FrameleafUserPreferences): string =>
-  createHash('sha256')
-    .update(canonicalJson(getPreferencesPartial(preferences)))
-    .digest('hex')
-    .slice(0, 32);
+export const getPreferencesRevision = (preferences: FrameleafUserPreferences): string => {
+  // FL-1979: a dismissed suggestion is not something a preferences screen shows, so it never makes one stale
+  const { automations: _automations, ...shown } = getPreferencesPartial(
+    preferences,
+  ) as DeepPartial<FrameleafUserPreferences>;
+  return createHash('sha256').update(canonicalJson(shown)).digest('hex').slice(0, 32);
+};
 
 /** FL-77: reject an update made against preferences that have since changed (409). */
 export const assertPreferencesRevision = (current: FrameleafUserPreferences, expectedRevision?: string) => {

@@ -19,6 +19,8 @@ import {
   WorkflowRunParamsDto,
   WorkflowSearchDto,
   WorkflowShareResponseDto,
+  WorkflowSuggestionDismissDto,
+  WorkflowSuggestionResponseDto,
   WorkflowTestRunResponseDto,
   WorkflowUpdateDto,
   WorkflowWaitingResponseDto,
@@ -101,6 +103,30 @@ export class WorkflowController {
   })
   testRunWorkflow(@Auth() auth: AuthDto, @Body() dto: WorkflowPreviewDto): Promise<WorkflowTestRunResponseDto> {
     return this.service.testRun(auth, dto);
+  }
+
+  @Get('suggestions')
+  @Authenticated({ permission: Permission.WorkflowRead })
+  @Endpoint({
+    summary: 'Suggested templates',
+    description:
+      'Up to three templates with the most photos in your library they would help with, leaving out ones you set up or dismissed. Counted in the background: the first answer can be empty.',
+    history: HistoryBuilder.v3(),
+  })
+  getWorkflowSuggestions(@Auth() auth: AuthDto): Promise<WorkflowSuggestionResponseDto[]> {
+    return this.service.getSuggestions(auth);
+  }
+
+  @Post('suggestions/dismiss')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Authenticated({ permission: Permission.WorkflowUpdate })
+  @Endpoint({
+    summary: 'Dismiss a suggestion',
+    description: 'Stop suggesting this template.',
+    history: HistoryBuilder.v3(),
+  })
+  dismissWorkflowSuggestion(@Auth() auth: AuthDto, @Body() dto: WorkflowSuggestionDismissDto): Promise<void> {
+    return this.service.dismissSuggestion(auth, dto.templateKey);
   }
 
   @Get('approvals')

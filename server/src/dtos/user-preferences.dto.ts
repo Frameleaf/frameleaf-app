@@ -867,8 +867,10 @@ export const mapPreferences = (
   // stored so it applies again once casting is allowed.
   const { gCastEnabled, adminDisabled } = preferences.cast;
   const { suppression } = preferences.privacy;
+  // FL-1979: dismissed automation suggestions are the server's own record
+  const { automations: _automations, ...shown } = preferences;
   return {
-    ...preferences,
+    ...shown,
     backup: {
       skipDeleted: {
         enabled: preferences.backup.skipDeleted.enabled,
