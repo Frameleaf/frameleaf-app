@@ -301,6 +301,14 @@ describe(CloudBackupDetailsService.name, () => {
     const { album } = await ctx.newAlbum({ ownerId: user.id, albumName: 'Lake house' }, [asset.id]);
     await ctx.newAlbumUser({ albumId: album.id, userId: friend.id, role: AlbumUserRole.Viewer });
     const { person } = await ctx.newPerson({ ownerId: user.id, name: 'Jamie' });
+    // FL-1643: what the owner kept about the person comes back with them
+    const profile = {
+      deathDate: '2019-03-01',
+      notes: 'Loved the lake house.',
+      birthDatePrecision: null,
+      deathDatePrecision: 'month' as const,
+    };
+    await ctx.get(PersonRepository).upsertProfile({ ownerId: user.id, personGroupId: person.personGroupId! }, profile);
     await ctx.newAssetFace({
       assetId: asset.id,
       personGroupId: person.personGroupId,
@@ -320,6 +328,7 @@ describe(CloudBackupDetailsService.name, () => {
     const people = Object.fromEntries(
       await index.getPersonRecords([{ ownerId: user.id, personId: person.personGroupId! }]),
     );
+    expect(people[person.personGroupId!].profile).toEqual(profile);
 
     // deleted for good: the item, its album and its person
     await defaultDatabase.deleteFrom('asset').where('id', '=', asset.id).execute();
@@ -349,6 +358,15 @@ describe(CloudBackupDetailsService.name, () => {
     await expect(
       ctx.get(PersonRepository).getByGroupId({ ownerId: user.id, personGroupId: person.personGroupId! }),
     ).resolves.toMatchObject({ name: 'Jamie' });
+    const restoredProfile = await ctx
+      .get(PersonRepository)
+      .getProfile({ ownerId: user.id, personGroupId: person.personGroupId! });
+    expect(restoredProfile).toMatchObject({
+      notes: profile.notes,
+      birthDatePrecision: null,
+      deathDatePrecision: 'month',
+    });
+    expect(new Date(restoredProfile!.deathDate!).toISOString().slice(0, 10)).toBe(profile.deathDate);
     expect(ctx.getMock(JobRepository).queue).toHaveBeenCalledWith({
       name: JobName.AssetExtractMetadata,
       data: { id: asset.id },

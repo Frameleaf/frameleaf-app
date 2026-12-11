@@ -1,6 +1,7 @@
 /* eslint-disable no-restricted-imports -- Offline recovery reads this format without application aliases. */
 import { BUDDY_UUID } from './buddy-backup-crypto.ts';
 import type { CloudBackupAlbum, CloudBackupManifest, CloudBackupPerson } from './cloud-backup.ts';
+import { isBackupPersonProfile } from './person-profile-backup.ts';
 
 export type BuddyAlbum = CloudBackupAlbum & {
   parentId: string | null;
@@ -59,8 +60,11 @@ export const readBuddyMetadata = (value: unknown): BuddyMetadata | undefined => 
     }
     for (const [groupId, value] of Object.entries(record(values))) {
       const person = record(value);
-      fields(person, ['ownerId', 'name', 'birthDate', 'isHidden', 'isFavorite']);
+      // FL-1643: the owner's profile of the person is only written when they kept one; older snapshots have none.
+      const profiled = Object.hasOwn(person, 'profile');
+      fields(person, ['ownerId', 'name', 'birthDate', 'isHidden', 'isFavorite', ...(profiled ? ['profile'] : [])]);
       if (
+        (profiled && !isBackupPersonProfile(person.profile)) ||
         !uuid(groupId) ||
         person.ownerId !== ownerId ||
         !text(person.name) ||

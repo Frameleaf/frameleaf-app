@@ -6,6 +6,7 @@ import { AlbumKind, AlbumUserRole, AssetOrder, MediaOperationKind, MediaOperatio
 import { AlbumRepository, lockAlbumHierarchy } from 'src/repositories/album.repository.js';
 
 import { buddyAlbumState, readBuddyMetadata } from 'src/utils/buddy-backup-metadata.js';
+import { backupPersonProfile } from 'src/utils/person-profile-backup.js';
 /** Source-library metadata only. Received peer vaults never enter these queries or the library. */
 export class BuddyBackupMetadataRepository {
   constructor(private db: Kysely<DB>) {}
@@ -114,6 +115,12 @@ export class BuddyBackupMetadataRepository {
       const people = await this.db
         .selectFrom('person')
         .innerJoin('user', 'user.id', 'person.ownerId')
+        // FL-1643: the same owner's profile of the person, never another owner's.
+        .leftJoin('person_profile', (join) =>
+          join
+            .onRef('person_profile.ownerId', '=', 'person.ownerId')
+            .onRef('person_profile.personId', '=', 'person.personGroupId'),
+        )
         .select([
           'person.ownerId',
           'person.personGroupId',
@@ -121,6 +128,10 @@ export class BuddyBackupMetadataRepository {
           'person.birthDate',
           'person.isHidden',
           'person.isFavorite',
+          'person_profile.deathDate',
+          'person_profile.notes',
+          'person_profile.birthDatePrecision',
+          'person_profile.deathDatePrecision',
         ])
         .where('person.personGroupId', '=', sql<string>`any(${groups}::uuid[])`)
         .where('user.deletedAt', 'is', null)
@@ -129,6 +140,7 @@ export class BuddyBackupMetadataRepository {
         if (!wanted.has(`${person.ownerId}:${person.personGroupId}`)) {
           continue;
         }
+        const profile = backupPersonProfile(person);
         metadata.peopleByOwner[person.ownerId] ??= {};
         metadata.peopleByOwner[person.ownerId][person.personGroupId] = {
           ownerId: person.ownerId,
@@ -138,6 +150,7 @@ export class BuddyBackupMetadataRepository {
             : null,
           isHidden: person.isHidden,
           isFavorite: person.isFavorite,
+          ...(profile && { profile }),
         };
       }
     }

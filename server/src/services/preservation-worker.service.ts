@@ -52,6 +52,7 @@ import {
 } from 'src/utils/execution-signal.js';
 import { portableAssetSource, portableCaptureSource } from 'src/utils/library-manifest.js';
 import { OperationClaimLostError, settleOperationStop, withOperationExecution } from 'src/utils/operation-execution.js';
+import { backupPersonProfile, restoredPersonProfile } from 'src/utils/person-profile-backup.js';
 import {
   GENERATED_DESCRIPTION_MARK,
   PRESERVATION_ALBUMS_ENTRY,
@@ -175,6 +176,34 @@ const iso = (value: Date | string | null | undefined) =>
   value ? (value instanceof Date ? value.toISOString() : new Date(value).toISOString()) : null;
 
 const dateOnly = (value: Date | string | null | undefined) => iso(value)?.slice(0, 10) ?? null;
+
+/**
+ * A named person of the owner's as `people.json` lists them. FL-1643: with what that owner kept about them (date
+ * of passing, private notes), which is theirs alone: the rows are the package owner's own people only.
+ */
+export const preservationPerson = (row: {
+  personGroupId: string;
+  name: string;
+  birthDate: Date | string | null;
+  isHidden: boolean;
+  isFavorite: boolean;
+  color: string | null;
+  deathDate?: Date | string | null;
+  notes?: string | null;
+  birthDatePrecision?: string | null;
+  deathDatePrecision?: string | null;
+}): PreservationPerson => {
+  const profile = backupPersonProfile(row);
+  return {
+    id: row.personGroupId,
+    name: row.name.slice(0, 1024),
+    birthDate: dateOnly(row.birthDate),
+    isHidden: row.isHidden,
+    isFavorite: row.isFavorite,
+    color: row.color?.slice(0, 32) ?? null,
+    ...(profile && { profile }),
+  };
+};
 
 type RegionColumns = {
   x1: number | null;
@@ -807,16 +836,7 @@ export class PreservationWorkerService {
         icon: row.icon?.slice(0, 256) ?? null,
         order: row.order === 'asc' || row.order === 'desc' ? row.order : null,
       }));
-      const people: PreservationPerson[] = (await this.repository.getPackagePeople(found.id, found.ownerId)).map(
-        (row) => ({
-          id: row.personGroupId,
-          name: row.name.slice(0, 1024),
-          birthDate: dateOnly(row.birthDate),
-          isHidden: row.isHidden,
-          isFavorite: row.isFavorite,
-          color: row.color?.slice(0, 32) ?? null,
-        }),
-      );
+      const people = (await this.repository.getPackagePeople(found.id, found.ownerId)).map(preservationPerson);
       const tags = (await this.repository.getPackageTags(found.id, found.ownerId, bookmarkIds)).map((row) => ({
         value: row.value.slice(0, 1024),
         color: row.color?.slice(0, 32) ?? null,
@@ -2258,6 +2278,7 @@ export class PreservationWorkerService {
         isHidden: person.isHidden,
         isFavorite: person.isFavorite,
         color: person.color,
+        profile: restoredPersonProfile(person.profile),
       });
       if (await this.repository.getOwnedPerson(ownerId, derived)) {
         mapped.set(person.id, derived);
