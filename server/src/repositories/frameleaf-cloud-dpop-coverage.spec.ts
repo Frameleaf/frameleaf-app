@@ -75,6 +75,7 @@ const RAW_FETCH = {
   'import-connectors/google-drive.source.ts': 'Google Drive API with the connected account token',
   'import-connectors/onedrive.source.ts': 'Microsoft Graph with the connected account token',
   'import-connectors/provider-http.ts': 'shared transport for those three provider APIs',
+  'import-connectors/smugmug.source.ts': 'SmugMug API (OAuth 1.0a) with the connected account keys',
   // FL-1012: another household's server, with a Cloud-issued grant bound by a DPoP proof on every request.
   'utils/household-client.ts': 'DPoP-authenticated household peer transport',
   // Buddy vault requests carry source-key DPoP and require a pinned destination receipt (buddy-backup-client.spec.ts).

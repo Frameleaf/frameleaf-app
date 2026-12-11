@@ -11,6 +11,7 @@ import { PostgresError } from 'postgres';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { LoginDetails } from 'src/services/auth.service.js';
 import type { FrameleafVia } from 'src/utils/frameleaf-sign-in.js';
+import type { SharedLinkVisitor } from 'src/utils/shared-link-activity.js';
 import { SALT_ROUNDS } from 'src/constants.js';
 import { SharedLink } from 'src/database.js';
 import { AssetIdErrorReason, AssetIdsResponseDto } from 'src/dtos/asset-ids.response.dto.js';
@@ -25,7 +26,9 @@ import {
   SharedLinkPageResponseDto,
   SharedLinkResponseDto,
   SharedLinkSearchDto,
+  type SharedLinkStats,
   SharedLinkUploadResponseDto,
+  emptySharedLinkStats,
   isDirectImageLink,
   mapSharedLink,
 } from 'src/dtos/shared-link.dto.js';
@@ -102,7 +105,10 @@ export class SharedLinkService extends BaseService {
     const links = await this.sharedLinkRepository.getAll(
       nsfwOptions ? { ...searchOptions, ...nsfwOptions } : searchOptions,
     );
-    return Promise.all(links.map((link) => this.mapSharedLink(auth, link, { stripAssetMetadata: false })));
+    const stats = await this.statsOf(links.map(({ id }) => id));
+    return Promise.all(
+      links.map((link) => this.mapSharedLink(auth, link, { stripAssetMetadata: false, stats: stats(link.id) })),
+    );
   }
 
   /**
@@ -116,15 +122,19 @@ export class SharedLinkService extends BaseService {
       this.sharedLinkRepository.getCounts(auth.user.id),
     ]);
     const last = links.length === take ? links.at(-1) : undefined;
+    // FL-915: the totals of the whole page in one read
+    const stats = await this.statsOf(links.map(({ id }) => id));
     return {
-      links: await Promise.all(links.map((link) => this.mapSharedLink(auth, link, { stripAssetMetadata: false }))),
+      links: await Promise.all(
+        links.map((link) => this.mapSharedLink(auth, link, { stripAssetMetadata: false, stats: stats(link.id) })),
+      ),
       nextCursor: last?.cursorAt ? encodePageCursor({ at: last.cursorAt, id: last.id }) : null,
       albumCount: counts.album,
       individualCount: counts.individual,
     };
   }
 
-  async login(auth: AuthDto, dto: SharedLinkLoginDto, details?: LoginDetails) {
+  async login(auth: AuthDto, dto: SharedLinkLoginDto, details?: LoginDetails, sessionToken?: string) {
     if (!auth.sharedLink) {
       throw new ForbiddenException();
     }
@@ -148,6 +158,11 @@ export class SharedLinkService extends BaseService {
       await this.signInSecurity.succeeded(backoff);
     });
     const stored = legacy ? await this.hashLegacyPassword(auth, id, password, dto.password) : password;
+    // FL-915: a link with a password is opened when the password is given; not waited for
+    void this.recordSharedLinkActivity(auth, 'view', {
+      address: details?.securityClientIp || details?.clientIp,
+      sessionToken,
+    });
 
     return {
       sharedLink: await this.mapSharedLink(auth, sharedLink, { stripAssetMetadata: !sharedLink.showExif }),
@@ -158,7 +173,7 @@ export class SharedLinkService extends BaseService {
     };
   }
 
-  async getMine(auth: AuthDto, authTokens: string[]) {
+  async getMine(auth: AuthDto, authTokens: string[], visitor?: SharedLinkVisitor) {
     if (!auth.sharedLink) {
       throw new ForbiddenException();
     }
@@ -170,13 +185,16 @@ export class SharedLinkService extends BaseService {
       sharedLink,
       authTokens,
     );
+    // FL-915: this is the read a shared page makes when it opens; not waited for
+    void this.recordSharedLinkActivity(auth, 'view', visitor);
 
     return this.mapSharedLink(auth, sharedLink, { stripAssetMetadata: !sharedLink.showExif });
   }
 
   async get(auth: AuthDto, id: string): Promise<SharedLinkResponseDto> {
     const sharedLink = await this.findOrFail(auth.user.id, id, this.nsfwOptions(auth));
-    return this.mapSharedLink(auth, sharedLink, { stripAssetMetadata: false });
+    const stats = await this.statsOf([sharedLink.id]);
+    return this.mapSharedLink(auth, sharedLink, { stripAssetMetadata: false, stats: stats(sharedLink.id) });
   }
 
   async create(auth: AuthDto, dto: SharedLinkCreateDto): Promise<SharedLinkResponseDto> {
@@ -231,6 +249,7 @@ export class SharedLinkService extends BaseService {
       return mapSharedLink(listed, {
         stripAssetMetadata: false,
         externalDomain: await this.externalDomain(),
+        stats: emptySharedLinkStats(),
       });
     } catch (error) {
       this.handleError(error);
@@ -288,7 +307,9 @@ export class SharedLinkService extends BaseService {
       const sharedLink = nsfwOptions
         ? await this.findOrFail(auth.user.id, id, nsfwOptions)
         : await this.withAlbumListing(auth, updatedSharedLink);
-      return this.mapSharedLink(auth, sharedLink, { stripAssetMetadata: false });
+      // FL-915: an edit keeps the link's totals, and answers with them
+      const stats = await this.statsOf([id]);
+      return this.mapSharedLink(auth, sharedLink, { stripAssetMetadata: false, stats: stats(id) });
     } catch (error) {
       this.handleError(error);
     }
@@ -315,6 +336,25 @@ export class SharedLinkService extends BaseService {
       subject: sharedLink.album?.albumName || sharedLink.description || 'Shared link',
       detail: sharedLink.type,
     });
+  }
+
+  /**
+   * FL-915: the view and download totals of these links, read together. A link nobody has opened has no
+   * row and answers with zeros.
+   */
+  private async statsOf(ids: string[]): Promise<(id: string) => SharedLinkStats> {
+    const rows = new Map((await this.sharedLinkRepository.getActivity(ids)).map((row) => [row.sharedLinkId, row]));
+    return (id) => {
+      const row = rows.get(id);
+      return row
+        ? {
+            viewCount: row.viewCount,
+            downloadCount: row.downloadCount,
+            lastViewedAt: row.lastViewedAt,
+            lastDownloadedAt: row.lastDownloadedAt,
+          }
+        : emptySharedLinkStats();
+    };
   }
 
   // TODO: replace `userId` with permissions and access control checks
@@ -604,7 +644,7 @@ export class SharedLinkService extends BaseService {
   private async mapSharedLink(
     auth: AuthDto,
     sharedLink: SharedLink,
-    options: { stripAssetMetadata: boolean },
+    options: { stripAssetMetadata: boolean; stats?: SharedLinkStats },
   ): Promise<SharedLinkResponseDto> {
     const response = mapSharedLink(await this.applyNsfwPrivacy(auth, sharedLink), {
       ...options,

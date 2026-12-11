@@ -43,6 +43,20 @@ const readBack: Record<SendBackFormat, (text: string) => Timeline> = {
 };
 
 describe('writers', () => {
+  it.each(['otio', 'fcpxml', 'fcp7'] as const)('keeps # and ? in a file name part of the %s path', (format) => {
+    const timeline = structuredClone(lake);
+    for (const track of timeline.tracks) {
+      for (const child of track.children) {
+        if (child.type === 'clip' && child.mediaReference.kind === 'external') {
+          child.mediaReference.key = 'media/Clip #2?.mov';
+        }
+      }
+    }
+    const written = SEND_BACK_FILES[format].write(timeline);
+    expect(written).toContain('media/Clip%20%232%3F.mov');
+    expect(written).not.toContain('Clip%20#2');
+  });
+
   it.each(['otio', 'fcpxml', 'fcp7'] as const)(
     'writes %s that reads back to the same clips in the same places',
     (format) => {

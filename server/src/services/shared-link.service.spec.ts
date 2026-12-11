@@ -3,7 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { randomBytes } from 'node:crypto';
 import { controllers } from 'src/controllers/index.js';
 import { AssetIdErrorReason } from 'src/dtos/asset-ids.response.dto.js';
-import { SHARED_LINK_PASSWORD_MASK, mapSharedLink } from 'src/dtos/shared-link.dto.js';
+import { SHARED_LINK_PASSWORD_MASK, emptySharedLinkStats, mapSharedLink } from 'src/dtos/shared-link.dto.js';
 import {
   AssetFileType,
   AssetType,
@@ -18,7 +18,9 @@ import { SharedLinkService } from 'src/services/shared-link.service.js';
 import { checkAccess } from 'src/utils/access.js';
 import { AlbumFactory } from 'test/factories/album.factory.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
+import { SessionFactory } from 'test/factories/session.factory.js';
 import { SharedLinkFactory } from 'test/factories/shared-link.factory.js';
+import { UserFactory } from 'test/factories/user.factory.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import { sharedLinkStub } from 'test/fixtures/shared-link.stub.js';
 import { getForSharedLink } from 'test/mappers.js';
@@ -41,6 +43,10 @@ describe(SharedLinkService.name, () => {
   beforeEach(() => {
     ({ sut, mocks } = newTestService(SharedLinkService));
     mocks.partner.getAll.mockResolvedValue([]);
+    // FL-915: no link has been opened unless a test says so
+    mocks.sharedLink.getActivity.mockResolvedValue([]);
+    mocks.sharedLink.recordView.mockResolvedValue();
+    mocks.sharedLink.recordDownload.mockResolvedValue();
   });
 
   it('should work', () => {
@@ -52,7 +58,7 @@ describe(SharedLinkService.name, () => {
       const links = [SharedLinkFactory.create(), SharedLinkFactory.create()].map((link) => listed(link));
       mocks.sharedLink.getAll.mockResolvedValue(links);
       await expect(sut.getAll(authStub.user1, {})).resolves.toEqual(
-        links.map((link) => mapSharedLink(link, { stripAssetMetadata: false })),
+        links.map((link) => mapSharedLink(link, { stripAssetMetadata: false, stats: emptySharedLinkStats() })),
       );
       expect(mocks.sharedLink.getAll).toHaveBeenCalledWith({ userId: authStub.user1.user.id });
     });
@@ -270,7 +276,7 @@ describe(SharedLinkService.name, () => {
       const sharedLink = SharedLinkFactory.create();
       mocks.sharedLink.get.mockResolvedValue(getForSharedLink(sharedLink));
       await expect(sut.get(authStub.user1, sharedLink.id)).resolves.toEqual(
-        mapSharedLink(getForSharedLink(sharedLink), { stripAssetMetadata: true }),
+        mapSharedLink(getForSharedLink(sharedLink), { stripAssetMetadata: true, stats: emptySharedLinkStats() }),
       );
       expect(mocks.sharedLink.get).toHaveBeenCalledWith(authStub.user1.user.id, sharedLink.id);
     });
@@ -1420,6 +1426,177 @@ describe(SharedLinkService.name, () => {
           }),
         ).rejects.toThrow(new ForbiddenException('This link only takes uploads'));
       });
+    });
+  });
+
+  describe('view and download counts (FL-915)', () => {
+    type Counting = {
+      recordSharedLinkActivity: (
+        auth: unknown,
+        kind: 'view' | 'download',
+        visitor?: { address?: string; sessionToken?: string },
+      ) => Promise<void>;
+    };
+    const record = (...args: Parameters<Counting['recordSharedLinkActivity']>) =>
+      (sut as unknown as Counting).recordSharedLinkActivity(...args);
+    /** A visitor's request through a link nobody has opened in this test run. */
+    const visitorOf = (link = SharedLinkFactory.create()) => ({
+      link,
+      auth: { ...authStub.adminSharedLink, sharedLink: { ...authStub.adminSharedLink.sharedLink, id: link.id } },
+    });
+    const sessionOf = (userId: string) => ({
+      ...SessionFactory.create(),
+      user: UserFactory.create({ id: userId }),
+      pinExpiresAt: null,
+      appVersion: null,
+      oauthSid: null,
+    });
+
+    it('counts a view once while a visitor keeps coming back within 30 minutes', async () => {
+      const { auth, link } = visitorOf();
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        vi.setSystemTime(new Date('2027-01-15T12:00:00Z'));
+        await record(auth, 'view', { address: '203.0.113.7' });
+        vi.setSystemTime(new Date('2027-01-15T12:10:00Z'));
+        await record(auth, 'view', { address: '203.0.113.7' });
+        expect(mocks.sharedLink.recordView).toHaveBeenCalledTimes(1);
+        expect(mocks.sharedLink.recordView).toHaveBeenCalledWith(link.id);
+
+        // someone else, and the first visitor again after more than 30 minutes away
+        await record(auth, 'view', { address: '203.0.113.8' });
+        vi.setSystemTime(new Date('2027-01-15T12:45:00Z'));
+        await record(auth, 'view', { address: '203.0.113.7' });
+        expect(mocks.sharedLink.recordView).toHaveBeenCalledTimes(3);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("does not count the owner's own visits or downloads", async () => {
+      const { auth } = visitorOf();
+      mocks.session.getByToken.mockResolvedValue(sessionOf(auth.sharedLink.userId) as never);
+
+      await record(auth, 'view', { address: '203.0.113.7', sessionToken: 'owner-session' });
+      await record(auth, 'download', { sessionToken: 'owner-session' });
+
+      expect(mocks.session.getByToken).toHaveBeenCalledWith(mocks.crypto.hashSha256('owner-session'));
+      expect(mocks.sharedLink.recordView).not.toHaveBeenCalled();
+      expect(mocks.sharedLink.recordDownload).not.toHaveBeenCalled();
+    });
+
+    it('counts a visitor who is signed in to another account', async () => {
+      const { auth, link } = visitorOf();
+      mocks.session.getByToken.mockResolvedValue(sessionOf(newUuid()) as never);
+
+      await record(auth, 'view', { address: '203.0.113.7', sessionToken: 'someone-else' });
+
+      expect(mocks.sharedLink.recordView).toHaveBeenCalledWith(link.id);
+    });
+
+    it('counts every download', async () => {
+      const { auth, link } = visitorOf();
+
+      await record(auth, 'download', {});
+      await record(auth, 'download', {});
+
+      expect(mocks.sharedLink.recordDownload).toHaveBeenCalledTimes(2);
+      expect(mocks.sharedLink.recordDownload).toHaveBeenCalledWith(link.id);
+      expect(mocks.session.getByToken).not.toHaveBeenCalled();
+    });
+
+    it('counts nothing for a request that did not come through a link', async () => {
+      await record(authStub.admin, 'view', { address: '203.0.113.7' });
+      await record(authStub.admin, 'download', {});
+
+      expect(mocks.sharedLink.recordView).not.toHaveBeenCalled();
+      expect(mocks.sharedLink.recordDownload).not.toHaveBeenCalled();
+    });
+
+    it('never fails the request, and never writes the address anywhere', async () => {
+      const { auth } = visitorOf();
+      mocks.sharedLink.recordView.mockRejectedValue(new Error('database is away'));
+
+      await expect(record(auth, 'view', { address: '203.0.113.7' })).resolves.toBeUndefined();
+
+      expect(mocks.logger.warn).toHaveBeenCalledWith(expect.stringContaining('Unable to count a shared link view'));
+      const written = JSON.stringify([
+        mocks.logger.warn.mock.calls,
+        mocks.sharedLink.recordView.mock.calls,
+        mocks.sharedLink.recordDownload.mock.calls,
+      ]);
+      expect(written).not.toContain('203.0.113.7');
+    });
+
+    it('counts the read a shared page makes when it opens', async () => {
+      const { auth, link } = visitorOf();
+      mocks.sharedLink.get.mockResolvedValue(getForSharedLink(link));
+
+      const response = await sut.getMine(auth, [], { address: '203.0.113.7' });
+
+      await vi.waitFor(() => expect(mocks.sharedLink.recordView).toHaveBeenCalledWith(link.id));
+      // the visitor is never sent the owner's figures
+      expect(response).not.toHaveProperty('stats');
+      expect(mocks.sharedLink.getActivity).not.toHaveBeenCalled();
+    });
+
+    it('counts a link with a password when the password is given', async () => {
+      const link = SharedLinkFactory.create({ password: `$2b$10$${'a'.repeat(53)}` });
+      const { auth } = visitorOf(link);
+      mocks.sharedLink.get.mockResolvedValue(getForSharedLink(link));
+
+      await expect(sut.getMine(auth, [], { address: '203.0.113.7' })).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(mocks.sharedLink.recordView).not.toHaveBeenCalled();
+
+      mocks.crypto.compareBcrypt.mockResolvedValue(true);
+      const { sharedLink } = await sut.login(auth, { password: 'secret' }, { clientIp: '203.0.113.7' } as never);
+
+      await vi.waitFor(() => expect(mocks.sharedLink.recordView).toHaveBeenCalledWith(link.id));
+      expect(sharedLink).not.toHaveProperty('stats');
+    });
+
+    it("gives the owner each link's figures from one read", async () => {
+      const links = [SharedLinkFactory.create(), SharedLinkFactory.create(), SharedLinkFactory.create()].map((link) =>
+        listed(link),
+      );
+      const lastViewedAt = new Date('2027-01-14T09:30:00Z');
+      mocks.sharedLink.getAll.mockResolvedValue(links);
+      mocks.sharedLink.getCounts.mockResolvedValue({ album: 0, individual: 3 });
+      mocks.sharedLink.getActivity.mockResolvedValue([
+        { sharedLinkId: links[1].id, viewCount: 12, downloadCount: 3, lastViewedAt, lastDownloadedAt: null },
+      ]);
+
+      const page = await sut.getPage(authStub.user1, { take: 60 });
+
+      expect(mocks.sharedLink.getActivity).toHaveBeenCalledTimes(1);
+      expect(mocks.sharedLink.getActivity).toHaveBeenCalledWith(links.map(({ id }) => id));
+      expect(page.links.map(({ stats }) => stats)).toEqual([
+        emptySharedLinkStats(),
+        { viewCount: 12, downloadCount: 3, lastViewedAt, lastDownloadedAt: null },
+        emptySharedLinkStats(),
+      ]);
+    });
+
+    it('keeps the figures when the link is edited', async () => {
+      const link = SharedLinkFactory.create();
+      const lastViewedAt = new Date('2027-01-14T09:30:00Z');
+      mocks.sharedLink.get.mockResolvedValue(getForSharedLink(link));
+      mocks.sharedLink.update.mockResolvedValue(getForSharedLink(link));
+      mocks.sharedLink.getActivity.mockResolvedValue([
+        { sharedLinkId: link.id, viewCount: 4, downloadCount: 1, lastViewedAt, lastDownloadedAt: lastViewedAt },
+      ]);
+
+      const response = await sut.update(authStub.user1, link.id, { description: 'Renamed' });
+
+      expect(response.stats).toEqual({
+        viewCount: 4,
+        downloadCount: 1,
+        lastViewedAt,
+        lastDownloadedAt: lastViewedAt,
+      });
+      // an edit never touches the totals
+      expect(mocks.sharedLink.recordView).not.toHaveBeenCalled();
+      expect(mocks.sharedLink.recordDownload).not.toHaveBeenCalled();
     });
   });
 });

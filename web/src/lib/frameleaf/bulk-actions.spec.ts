@@ -345,3 +345,54 @@ describe('bulk action descriptors', () => {
     expect(toBulkAsset({ ...asset, visibility: AssetVisibility.Locked })).toMatchObject({ isLocked: true });
   });
 });
+
+describe('Order group in an album in Custom order (FL-1936)', () => {
+  const selection = [photo('a'), photo('b'), photo('c')];
+  const inCustomOrder = { assets: selection, albumId: 'album-1', customOrder: { earlier: true, later: true } };
+
+  it('is the first group under More, with the count in each label', () => {
+    const menu = menuBulkActions(bulkActions(inCustomOrder), false);
+    expect(menu[0].id).toBe('order');
+    expect(menu[0].titleKey).toBe('frameleaf_album_order_label');
+    expect(menu[0].items.map(({ id, labelKey, labelValues }) => ({ id, labelKey, labelValues }))).toEqual([
+      { id: 'move-earlier', labelKey: 'frameleaf_album_order_move_earlier_count', labelValues: { count: 3 } },
+      { id: 'move-later', labelKey: 'frameleaf_album_order_move_later_count', labelValues: { count: 3 } },
+    ]);
+  });
+
+  it('names a single photo without a count', () => {
+    const byId = bulkActionById(bulkActions({ ...inCustomOrder, assets: [photo('a')] }));
+    expect(byId['move-earlier']?.labelKey).toBe('frameleaf_album_order_move_earlier');
+    expect(byId['move-later']?.labelKey).toBe('frameleaf_album_order_move_later');
+  });
+
+  it('offers only the move that is left at an end of the album', () => {
+    const ids = available({ ...inCustomOrder, customOrder: { earlier: false, later: true } });
+    expect(ids).toContain('move-later');
+    expect(ids).not.toContain('move-earlier');
+  });
+
+  it('is in the right-click menu between Move to album and Remove from album', () => {
+    const ids = contextBulkActions(bulkActions(inCustomOrder), false).map((action) => action.id);
+    expect(ids.slice(ids.indexOf('move-to-album'), ids.indexOf('remove-from-album') + 1)).toEqual([
+      'move-to-album',
+      'move-earlier',
+      'move-later',
+      'remove-from-album',
+    ]);
+  });
+
+  it.each([
+    ['a date-ordered album or a viewer (no custom order given)', { assets: selection, albumId: 'album-1' }],
+    ['a shared link', { ...inCustomOrder, readOnly: true }],
+    ['the trash', { ...inCustomOrder, trash: true }],
+    ['outside an album', { assets: selection, customOrder: { earlier: true, later: true } }],
+  ])('is not offered in %s', (_, context) => {
+    const actions = bulkActions(context);
+    expect(menuBulkActions(actions, !!(context as { trash?: boolean }).trash).map(({ id }) => id)).not.toContain(
+      'order',
+    );
+    expect(available(context)).not.toContain('move-earlier');
+    expect(available(context)).not.toContain('move-later');
+  });
+});

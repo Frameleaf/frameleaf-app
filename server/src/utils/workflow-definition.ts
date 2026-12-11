@@ -17,6 +17,12 @@ import {
 } from 'src/utils/workflow-source.js';
 import { isMethodCompatible, parseMethodString, triggerMap } from 'src/utils/workflow.js';
 
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null &&
+  typeof value === 'object' &&
+  !Array.isArray(value) &&
+  [Object.prototype, null].includes(Object.getPrototypeOf(value));
+
 export const isDefinitionBlock = (node: WorkflowDefinitionNode): node is WorkflowDefinitionBlock => 'kind' in node;
 
 /**
@@ -56,8 +62,16 @@ export type WorkflowIssue = { step?: number; code: WorkflowIssueCode; message: s
 // ---------------------------------------------------------------------------------------------------
 // FL-1975: the tree of steps
 
-/** The block kinds this server runs: `split` is If / otherwise, `switch` is Choose a path. */
-export const WORKFLOW_BLOCK_KINDS = ['split', 'switch'] as const;
+/**
+ * The block kinds this server runs: `split` is If / otherwise, `switch` is Choose a path, and (FL-1977)
+ * `setVar` is Remember a value, `run` is Run another automation, `onError` is If a step fails.
+ */
+export const WORKFLOW_BLOCK_KINDS = ['split', 'switch', 'setVar', 'run', 'onError'] as const;
+
+/** FL-1977: the most times If a step fails tries the step before it again. */
+export const WORKFLOW_MAX_RETRIES = 5;
+/** FL-1977: how deep a chain of Run another automation goes before it is refused. */
+export const WORKFLOW_MAX_CHAIN = 5;
 
 /** Every action of a tree, in the order they would run if every path were taken. */
 export const workflowActions = (nodes: WorkflowDefinitionNode[]): WorkflowDefinitionStep[] =>
@@ -92,37 +106,167 @@ export const mapWorkflowActions = <T>(
       : map(node),
   );
 
+export type WorkflowRunPath = Array<{ blockId: string; pathId: string | null }>;
+
+/** FL-1977: what one photo does, in order: an action (with what to do if it fails), or a block with settings. */
+export type WorkflowPlanItem =
+  | {
+      type: 'action';
+      step: WorkflowDefinitionStep;
+      /** If a step fails: try again this many times, then run these and carry on. */
+      onError?: { blockId: string; pathId: string | null; retries: number; items: WorkflowPlanItem[] };
+    }
+  | { type: 'block'; block: WorkflowDefinitionBlock };
+
 /**
- * The actions one photo runs, in order, and the path it took at each block it reached. A path's
- * condition is checked by `matches`; a path without one takes every photo left. A photo no path takes
- * goes straight on to the step after the block.
+ * What one photo runs, in order, and the path it took at each block it reached. A path's condition is
+ * checked by `matches`; a path without one takes every photo left. A photo no path takes goes straight
+ * on to the step after the block. `forced` (a retry) takes the paths an earlier attempt took instead of
+ * checking again, so the retry carries on down the path the photo was on.
  */
 export async function planWorkflowRun(
   nodes: WorkflowDefinitionNode[],
   matches: (source: WorkflowSource) => Promise<boolean>,
-): Promise<{ actions: WorkflowDefinitionStep[]; path: Array<{ blockId: string; pathId: string | null }> }> {
-  const actions: WorkflowDefinitionStep[] = [];
-  const path: Array<{ blockId: string; pathId: string | null }> = [];
-  const walk = async (steps: WorkflowDefinitionNode[]) => {
-    for (const node of steps) {
+  forced?: WorkflowRunPath | null,
+): Promise<{ actions: WorkflowDefinitionStep[]; items: WorkflowPlanItem[]; path: WorkflowRunPath }> {
+  const path: WorkflowRunPath = [];
+  const taken = new Map((forced ?? []).map((entry) => [entry.blockId, entry.pathId]));
+  const walk = async (steps: WorkflowDefinitionNode[]): Promise<WorkflowPlanItem[]> => {
+    const items: WorkflowPlanItem[] = [];
+    for (const [index, node] of steps.entries()) {
       if (!isDefinitionBlock(node)) {
-        actions.push(node);
+        items.push({ type: 'action', step: node });
         continue;
       }
-      let taken: WorkflowDefinitionPath | undefined;
-      for (const candidate of node.paths) {
-        if (!candidate.source || (await matches(candidate.source))) {
-          taken = candidate;
-          break;
+      if (node.kind === 'onError') {
+        // guards the action before it; one with no action before it has nothing to guard
+        // the action written just before it: after a split, the last item is an action inside a path
+        const before = steps[index - 1];
+        const guarded = items.at(-1);
+        const failed = node.paths[0];
+        if (guarded?.type === 'action' && guarded.step === before && !guarded.onError) {
+          guarded.onError = {
+            blockId: node.id,
+            pathId: failed?.id ?? null,
+            retries: retriesOf(node),
+            items: failed ? await walk(failed.steps) : [],
+          };
+        }
+        continue;
+      }
+      if (node.kind !== 'split' && node.kind !== 'switch') {
+        items.push({ type: 'block', block: node });
+        continue;
+      }
+      let chosen: WorkflowDefinitionPath | undefined;
+      const forcedId = taken.get(node.id);
+      // a forced path the block no longer has (it was edited since) is decided again
+      if (taken.has(node.id) && (forcedId === null || node.paths.some((candidate) => candidate.id === forcedId))) {
+        chosen = node.paths.find((candidate) => candidate.id === forcedId);
+      } else {
+        for (const candidate of node.paths) {
+          if (!candidate.source || (await matches(candidate.source))) {
+            chosen = candidate;
+            break;
+          }
         }
       }
-      path.push({ blockId: node.id, pathId: taken?.id ?? null });
-      if (taken) await walk(taken.steps);
+      path.push({ blockId: node.id, pathId: chosen?.id ?? null });
+      if (chosen) items.push(...(await walk(chosen.steps)));
     }
+    return items;
   };
-  await walk(nodes);
-  return { actions, path };
+  const items = await walk(nodes);
+  return { actions: items.flatMap((item) => (item.type === 'action' ? [item.step] : [])), items, path };
 }
+
+const retriesOf = (block: WorkflowDefinitionBlock) => {
+  const retries = block.config?.retries;
+  return typeof retries === 'number' && Number.isSafeInteger(retries)
+    ? Math.min(Math.max(retries, 0), WORKFLOW_MAX_RETRIES)
+    : 0;
+};
+
+// ---------------------------------------------------------------------------------------------------
+// FL-1977: values a run remembers
+
+/** The values every run has, read from the photo. `album` only when the photo was just added to one. */
+export const WORKFLOW_BUILT_IN_VALUES = [
+  'date',
+  'year',
+  'month',
+  'decade',
+  'place',
+  'city',
+  'country',
+  'people',
+  'person',
+  'camera',
+  'album',
+] as const;
+
+const VALUE_NAME = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
+const VALUE_USE = /{{\s*([A-Za-z][A-Za-z0-9_]*)\s*}}/g;
+
+/** The names text uses as `{{name}}`, anywhere in a step's settings. */
+export const valueNamesUsed = (value: unknown): string[] => {
+  if (typeof value === 'string')
+    return value
+      .matchAll(VALUE_USE)
+      .map((match) => match[1]!)
+      .toArray();
+  if (Array.isArray(value)) return value.flatMap((item) => valueNamesUsed(item));
+  if (isPlainObject(value)) return Object.values(value).flatMap((item) => valueNamesUsed(item));
+  return [];
+};
+
+/** Settings with each `{{name}}` the run knows replaced by its value; a name it does not know is left as written. */
+export const fillValues = <T>(value: T, values: Record<string, string>): T => {
+  if (typeof value === 'string') {
+    return value.replaceAll(VALUE_USE, (written, name: string) =>
+      Object.hasOwn(values, name) ? values[name]! : written,
+    ) as T;
+  }
+  if (Array.isArray(value)) return value.map((item) => fillValues(item, values)) as T;
+  if (isPlainObject(value)) {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, fillValues(item, values)])) as T;
+  }
+  return value;
+};
+
+type ValuePhoto = {
+  localDateTime?: Date | string | null;
+  exifInfo?: {
+    city?: string | null;
+    state?: string | null;
+    country?: string | null;
+    make?: string | null;
+    model?: string | null;
+  } | null;
+};
+
+/** The built-in values of one photo. Plugins run in UTC, and so does this: the date is the photo's own local date. */
+export const builtInValues = (photo: ValuePhoto, people: string[], album?: string): Record<string, string> => {
+  const taken = photo.localDateTime ? new Date(photo.localDateTime) : null;
+  const iso = taken && !Number.isNaN(taken.getTime()) ? taken.toISOString() : '';
+  const { city, state, country, make, model } = photo.exifInfo ?? {};
+  // "Emma", "Emma and Noah", "Emma, Noah and Ada"
+  const joined = people.length > 1 ? `${people.slice(0, -1).join(', ')} and ${people.at(-1)}` : (people[0] ?? '');
+  return {
+    date: iso.slice(0, 10),
+    year: iso.slice(0, 4),
+    month: iso.slice(5, 7),
+    decade: iso ? `${iso.slice(0, 3)}0s` : '',
+    place: city || state || country || '',
+    city: city ?? '',
+    country: country ?? '',
+    people: joined,
+    person: joined,
+    // a model that already starts with the make ("Canon Canon EOS R6") is written once
+    camera: make && model?.startsWith(make) ? model : [make, model].filter(Boolean).join(' '),
+    ...(album !== undefined && { album }),
+  };
+};
 
 /** What is wrong with the blocks of a tree; an unknown kind is kept, but cannot run. */
 const blockIssues = (definition: Pick<WorkflowDefinitionDocument, 'trigger' | 'steps'>): WorkflowIssue[] => {
@@ -135,7 +279,7 @@ const blockIssues = (definition: Pick<WorkflowDefinitionDocument, 'trigger' | 's
   ) {
     issues.push({
       code: WorkflowIssueCode.ConfigInvalid,
-      message: 'If / otherwise and Choose a path need a trigger about a photo.',
+      message: 'Blocks only Advanced can show need a trigger about a photo.',
     });
   }
   for (const block of blocks) {
@@ -144,6 +288,11 @@ const blockIssues = (definition: Pick<WorkflowDefinitionDocument, 'trigger' | 's
         code: WorkflowIssueCode.MethodUnavailable,
         message: `This server cannot run the "${block.kind}" block. Its definition is retained.`,
       });
+      continue;
+    }
+    if (['setVar', 'run', 'onError'].includes(block.kind)) {
+      const message = settingsIssue(block);
+      if (message) issues.push({ code: WorkflowIssueCode.ConfigInvalid, message });
       continue;
     }
     const conditions = block.paths.map((path) => path.source);
@@ -168,13 +317,72 @@ const blockIssues = (definition: Pick<WorkflowDefinitionDocument, 'trigger' | 's
   return issues;
 };
 
-type JsonContainer = Record<string, unknown> | unknown[];
+/** FL-1977: what is wrong with the settings of a block that has them. */
+const settingsIssue = (block: WorkflowDefinitionBlock): string | undefined => {
+  const config = block.config ?? {};
+  switch (block.kind) {
+    case 'setVar': {
+      if (typeof config.name !== 'string' || !VALUE_NAME.test(config.name)) {
+        return 'Remember a value needs a name: letters and numbers, starting with a letter.';
+      }
+      if ((WORKFLOW_BUILT_IN_VALUES as readonly string[]).includes(config.name)) {
+        return `Remember a value cannot be named "${config.name}": Frameleaf already fills that one in.`;
+      }
+      if (typeof config.value !== 'string' || config.value.length > 500) {
+        return 'Remember a value needs a value of up to 500 characters.';
+      }
+      return;
+    }
+    case 'run': {
+      return typeof config.workflowId === 'string' && config.workflowId
+        ? undefined
+        : 'Run another automation needs an automation to run.';
+    }
+    default: {
+      // onError
+      if (block.paths.length !== 1 || block.paths[0]!.source) {
+        return 'If a step fails needs one path to run after the failure.';
+      }
+      const { retries } = config;
+      return retries === undefined ||
+        (typeof retries === 'number' &&
+          Number.isSafeInteger(retries) &&
+          retries >= 0 &&
+          retries <= WORKFLOW_MAX_RETRIES)
+        ? undefined
+        : `If a step fails can try again up to ${WORKFLOW_MAX_RETRIES} times.`;
+    }
+  }
+};
 
-const isPlainObject = (value: unknown): value is Record<string, unknown> =>
-  value !== null &&
-  typeof value === 'object' &&
-  !Array.isArray(value) &&
-  [Object.prototype, null].includes(Object.getPrototypeOf(value));
+/**
+ * FL-1977: a `{{name}}` nothing fills in. A name is known when Frameleaf fills it in or a Remember a
+ * value block anywhere in the automation saves it. `{{album}}` needs the "added to an album" trigger.
+ */
+const valueIssues = (definition: Pick<WorkflowDefinitionDocument, 'trigger' | 'steps'>): WorkflowIssue[] => {
+  const blocks = workflowBlocks(definition.steps);
+  const known = new Set<string>(WORKFLOW_BUILT_IN_VALUES);
+  if (definition.trigger !== 'AssetAddedToAlbum') known.delete('album');
+  for (const block of blocks) {
+    if (block.kind === 'setVar' && typeof block.config?.name === 'string') known.add(block.config.name);
+  }
+  // a workflow without blocks is left alone: text it sends (a web address, a message) may use {{ }} for its own ends
+  if (blocks.length === 0) return [];
+  const used = [
+    ...workflowActions(definition.steps).flatMap((step) => valueNamesUsed(step.config)),
+    ...blocks.flatMap((block) => (block.kind === 'setVar' ? valueNamesUsed(block.config?.value) : [])),
+  ];
+  const unknown = [...new Set(used.filter((name) => !known.has(name)))];
+  return unknown.map((name) => ({
+    code: WorkflowIssueCode.ConfigInvalid,
+    message:
+      name === 'album'
+        ? '{{album}} is only filled in when the automation starts with "added to an album".'
+        : `Nothing fills in {{${name}}}. Add a Remember a value block named "${name}", or remove it.`,
+  }));
+};
+
+type JsonContainer = Record<string, unknown> | unknown[];
 
 const isContainer = (value: unknown): value is JsonContainer => isPlainObject(value) || Array.isArray(value);
 const UNSAFE_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
@@ -296,6 +504,8 @@ export function validateStepConfig(schema: WorkflowParameterSchema, config: unkn
 export function workflowIssues(
   definition: Pick<WorkflowDefinitionDocument, 'trigger' | 'steps' | 'source' | 'schedule'>,
   methods: WorkflowMethodDefinition[],
+  // a run leaves a {{name}} nothing fills in as written, as it did before FL-1977; saving refuses it
+  { values = true } = {},
 ): WorkflowIssue[] {
   const issues: WorkflowIssue[] = [];
   const knownTrigger = isKnownTrigger(definition.trigger);
@@ -320,7 +530,7 @@ export function workflowIssues(
   ) {
     issues.push({ code: WorkflowIssueCode.ConfigInvalid, message: 'The workflow source or schedule is invalid.' });
   }
-  issues.push(...blockIssues(definition));
+  issues.push(...blockIssues(definition), ...(values ? valueIssues(definition) : []));
   for (const [index, step] of workflowActions(definition.steps).entries()) {
     const label = `Step ${index + 1}`;
     const method = resolveDefinitionMethod(methods, step.method);
@@ -518,7 +728,7 @@ export function toDefinition(input: WorkflowDefinitionInput): WorkflowDefinition
   return definition;
 }
 
-const KNOWN_BLOCK_KEYS = new Set(['id', 'kind', 'name', 'paths', 'extra']);
+const KNOWN_BLOCK_KEYS = new Set(['id', 'kind', 'name', 'config', 'paths', 'extra']);
 const KNOWN_PATH_KEYS = new Set(['id', 'name', 'source', 'steps', 'extra']);
 
 const textOrNull = (value: unknown) => (typeof value === 'string' && value.trim() ? value : null);
@@ -552,6 +762,7 @@ function parseTree(nodes: unknown, seen: Set<string>, counted: { steps: number }
         id,
         kind: node.kind,
         name: textOrNull(node.name),
+        ...(isPlainObject(node.config) && { config: node.config }),
         paths: paths.map((path): WorkflowDefinitionPath => {
           if (!isPlainObject(path)) {
             throw new Error('Each path must be an object.');

@@ -15,13 +15,14 @@ it('writes EXIF on the supplied restore transaction without using its ordinary p
       ),
     );
   expect(ordinary.queries).toEqual([]);
-  expect(restore.queries.map(({ sql }) => (sql === 'begin' || sql === 'commit' ? sql : 'write'))).toEqual([
-    'begin',
-    'write',
-    'commit',
-  ]);
-  expect(restore.queries[1].sql).toContain('insert into "asset_exif"');
-  expect(restore.queries[1].parameters).toContain(1234);
+  // FL-2046: the asset row is taken before its exif row, as metadata extraction takes them
+  const kind = (sql: string) =>
+    sql === 'begin' || sql === 'commit' ? sql : sql.toLowerCase().includes('for no key update') ? 'lock' : 'write';
+  expect(restore.queries.map(({ sql }) => kind(sql))).toEqual(['begin', 'lock', 'write', 'commit']);
+  expect(restore.queries[1].sql).toMatch(/from "?asset"?\s/i);
+  expect(restore.queries[1].parameters.flat()).toContain('asset-id');
+  expect(restore.queries[2].sql).toContain('insert into "asset_exif"');
+  expect(restore.queries[2].parameters).toContain(1234);
 });
 
 it('checks original linking on the supplied restore transaction without opening another transaction', async () => {

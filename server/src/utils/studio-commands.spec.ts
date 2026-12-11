@@ -373,6 +373,24 @@ describe('validateStudioCommandEnvelope', () => {
       }),
     ).toEqual({ valid: true });
     expect(valid({ clipId: 'c', style: {}, spans: null, spanLayout: null })).toEqual({ valid: true });
+    // FL-1644: the weight as a whole number from 100 to 900, on the title and on a span.
+    expect(
+      valid({
+        clipId: 'c',
+        style: { fontWeight: 'bold', fontWeightValue: 900 },
+        spans: [{ text: 'Thin', fontWeight: 'normal', fontWeightValue: 100 }],
+      }),
+    ).toEqual({ valid: true });
+    expect(valid({ clipId: 'c', style: { fontWeightValue: null } })).toEqual({ valid: true });
+    // FL-1629: strikethrough and text case, on the title and on a span.
+    expect(
+      valid({
+        clipId: 'c',
+        style: { strikethrough: true, textCase: 'upper' },
+        spans: [{ text: 'Small', strikethrough: false, textCase: 'smallCaps' }],
+      }),
+    ).toEqual({ valid: true });
+    expect(valid({ clipId: 'c', style: { strikethrough: null, textCase: null } })).toEqual({ valid: true });
     for (const payload of [
       { clipId: 'c' },
       { clipId: '', style: {} },
@@ -385,6 +403,14 @@ describe('validateStudioCommandEnvelope', () => {
       { clipId: 'c', style: { fontFamily: 'https://fonts.example/inter.woff2' } },
       { clipId: 'c', style: { fontFamily: '../inter.woff2' } },
       { clipId: 'c', style: { fontWeight: 700 } },
+      { clipId: 'c', style: { strikethrough: 'yes' } },
+      { clipId: 'c', style: { textCase: 'lower' } },
+      { clipId: 'c', style: {}, spans: [{ text: 'A', textCase: 'caps' }] },
+      { clipId: 'c', style: { fontWeightValue: 99 } },
+      { clipId: 'c', style: { fontWeightValue: 901 } },
+      { clipId: 'c', style: { fontWeightValue: 350.5 } },
+      { clipId: 'c', style: { fontWeightValue: 'bold' } },
+      { clipId: 'c', style: {}, spans: [{ text: 'A', fontWeightValue: 1000 }] },
       { clipId: 'c', style: { textStyleScale: null } },
       { clipId: 'c', style: { textStyleScale: 7 } },
       { clipId: 'c', style: { textShadow: { offsetX: 0, offsetY: 4, color: '#000000' } } },

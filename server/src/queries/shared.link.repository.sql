@@ -779,6 +779,42 @@ order by
   "shared_link_upload"."createdAt" desc,
   "shared_link_upload"."assetId"
 
+-- SharedLinkRepository.recordView
+insert into
+  "shared_link_activity" ("sharedLinkId", "viewCount", "lastViewedAt")
+values
+  ($1, $2, now())
+on conflict ("sharedLinkId") do update
+set
+  "viewCount" = shared_link_activity."viewCount" + 1,
+  "lastViewedAt" = now()
+
+-- SharedLinkRepository.recordDownload
+insert into
+  "shared_link_activity" (
+    "sharedLinkId",
+    "downloadCount",
+    "lastDownloadedAt"
+  )
+values
+  ($1, $2, now())
+on conflict ("sharedLinkId") do update
+set
+  "downloadCount" = shared_link_activity."downloadCount" + 1,
+  "lastDownloadedAt" = now()
+
+-- SharedLinkRepository.getActivity
+select
+  "sharedLinkId",
+  "viewCount",
+  "downloadCount",
+  "lastViewedAt",
+  "lastDownloadedAt"
+from
+  "shared_link_activity"
+where
+  "sharedLinkId" = any ($1::uuid[])
+
 -- SharedLinkRepository.getSharedLinks
 select
   "shared_link".*,

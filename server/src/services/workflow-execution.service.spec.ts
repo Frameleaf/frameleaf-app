@@ -565,6 +565,180 @@ describe(WorkflowExecutionService.name, () => {
       );
     });
 
+    describe('FL-1977 blocks', () => {
+      const hook = { url: 'https://hooks.example.test' };
+      const action = (id: string, methodName: string, config: Record<string, unknown> = hook) => ({
+        id,
+        method: `immich-plugin-core#${methodName}`,
+        config,
+        enabled: true,
+        extra: {},
+      });
+      const block = (kind: string, config: Record<string, unknown>, steps?: unknown[]) => ({
+        id: newUuid(),
+        kind,
+        name: null,
+        config,
+        extra: {},
+        paths: steps ? [{ id: newUuid(), name: null, source: null, extra: {}, steps }] : [],
+      });
+
+      it('fills a remembered value and the photo’s own values into a later step', async () => {
+        setup({
+          definitionSteps: [
+            block('setVar', { name: 'trip', value: '{{city}} {{year}}' }),
+            action(webhookId, 'webhook', { url: 'https://hooks.example.test/{{trip}}?with={{people}}' }),
+          ] as never,
+          steps: [
+            runnableStep(webhookId, 'webhook', 0, { url: 'https://hooks.example.test/{{trip}}?with={{people}}' }),
+          ],
+        });
+        mocks.workflow.getForAssetV1.mockResolvedValue({
+          id: assetId,
+          ownerId,
+          localDateTime: '2026-06-09T10:00:00.000Z',
+          exifInfo: { city: 'Lisbon' },
+        } as never);
+        mocks.workflow.getPersonNames.mockResolvedValue(['Emma', 'Noah']);
+        mocks.plugin.callMethod.mockResolvedValue({});
+
+        await sut.handleAssetTrigger({ workflowId, assetId });
+
+        expect(mocks.plugin.callMethod).toHaveBeenCalledWith(
+          expect.any(Object),
+          expect.objectContaining({ config: { url: 'https://hooks.example.test/Lisbon 2026?with=Emma and Noah' } }),
+          expect.any(Object),
+        );
+      });
+
+      it('tries a failed step again, then runs its failure path and carries on', async () => {
+        const [notifyId, afterId] = [newUuid(), newUuid()];
+        const guard = block('onError', { retries: 2 }, [action(notifyId, 'webhook')]);
+        setup({
+          definitionSteps: [action(webhookId, 'webhook'), guard, action(afterId, 'webhook')] as never,
+          steps: [
+            runnableStep(webhookId, 'webhook', 0, hook),
+            runnableStep(notifyId, 'webhook', 1, hook),
+            runnableStep(afterId, 'webhook', 2, hook),
+          ],
+        });
+        mocks.plugin.callMethod
+          .mockRejectedValueOnce(new Error('down'))
+          .mockRejectedValueOnce(new Error('down'))
+          .mockRejectedValueOnce(new Error('down'))
+          .mockResolvedValue({});
+
+        await sut.handleAssetTrigger({ workflowId, assetId });
+
+        const ran = mocks.plugin.callMethod.mock.calls.map(([, payload]) => (payload as any).workflow.stepId);
+        expect(ran).toEqual([webhookId, webhookId, webhookId, notifyId, afterId]);
+        // no automatic retry: the block's own tries replace it
+        expect(mocks.job.queue).not.toHaveBeenCalled();
+        expect(mocks.workflow.log).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            result: WorkflowResult.Completed,
+            path: [{ blockId: guard.id, pathId: guard.paths[0]!.id }],
+          }),
+        );
+      });
+
+      it('a guarded step that works on a later try never runs its failure path', async () => {
+        const notifyId = newUuid();
+        setup({
+          definitionSteps: [
+            action(webhookId, 'webhook'),
+            block('onError', { retries: 1 }, [action(notifyId, 'webhook')]),
+          ] as never,
+          steps: [runnableStep(webhookId, 'webhook', 0, hook), runnableStep(notifyId, 'webhook', 1, hook)],
+        });
+        mocks.plugin.callMethod.mockRejectedValueOnce(new Error('down')).mockResolvedValue({});
+
+        await sut.handleAssetTrigger({ workflowId, assetId });
+
+        expect(mocks.plugin.callMethod).toHaveBeenCalledTimes(2);
+        expect(mocks.workflow.log).toHaveBeenCalledWith(
+          expect.objectContaining({ result: WorkflowResult.Completed, path: null }),
+        );
+      });
+
+      it('hands the photo to another automation on the same chain', async () => {
+        const targetId = newUuid();
+        setup({ definitionSteps: [block('run', { workflowId: targetId })] as never, steps: [] });
+        // the workflow this spec sets up has no owner, so neither has the one it runs
+        mocks.workflow.get.mockResolvedValue({ id: targetId, enabled: true } as never);
+
+        await sut.handleAssetTrigger({
+          workflowId,
+          assetId,
+          executionId: newUuid(),
+          causation: ['chain:c', `${workflowId}:${assetId}`],
+        });
+
+        expect(mocks.job.queue).toHaveBeenCalledExactlyOnceWith({
+          name: JobName.WorkflowAssetTrigger,
+          data: expect.objectContaining({
+            workflowId: targetId,
+            assetId,
+            causation: ['chain:c', `${workflowId}:${assetId}`, `${targetId}:${assetId}`],
+          }),
+        });
+        expect(mocks.workflow.log).toHaveBeenCalledWith(expect.objectContaining({ result: WorkflowResult.Completed }));
+      });
+
+      it.each([
+        ['an automation that already ran for the photo', 1, true, 'without end'],
+        ['a sixth automation in a row', 5, false, '5 automations in a row'],
+        ['an automation that was deleted', 1, false, 'was deleted'],
+      ])('refuses to run %s', async (_name, depth, loop, message) => {
+        const targetId = newUuid();
+        setup({ definitionSteps: [block('run', { workflowId: targetId })] as never, steps: [] });
+        mocks.workflow.get.mockResolvedValue(undefined as never);
+        const earlier = Array.from({ length: depth - 1 }, () => `${newUuid()}:${assetId}`);
+
+        const result = await sut.handleAssetTrigger({
+          workflowId,
+          assetId,
+          causation: ['chain:c', ...earlier, `${workflowId}:${assetId}`, ...(loop ? [`${targetId}:${assetId}`] : [])],
+        });
+
+        expect(result).toBe(JobStatus.Failed);
+        expect(mocks.job.queue).not.toHaveBeenCalled();
+        expect(mocks.workflow.log).toHaveBeenCalledWith(
+          expect.objectContaining({ result: WorkflowResult.Error, error: expect.stringContaining(message) }),
+        );
+      });
+
+      it('an automatic retry is queued with the path the photo was on', async () => {
+        const [split, yes, no] = [newUuid(), newUuid(), newUuid()];
+        setup({
+          definitionSteps: [
+            {
+              id: split,
+              kind: 'split',
+              name: null,
+              extra: {},
+              paths: [
+                { id: yes, name: null, source: { filter: {} }, extra: {}, steps: [action(webhookId, 'webhook')] },
+                { id: no, name: null, source: null, extra: {}, steps: [] },
+              ],
+            },
+          ] as never,
+          steps: [runnableStep(webhookId, 'webhook', 0, hook)],
+        });
+        vi.spyOn(WorkflowService.prototype, 'prepareSource').mockImplementation((source) =>
+          Promise.resolve({ source } as never),
+        );
+        mocks.workflow.matchesSource.mockResolvedValue(true);
+        mocks.plugin.callMethod.mockRejectedValue(new Error('down'));
+
+        await sut.handleAssetTrigger({ workflowId, assetId });
+
+        expect(mocks.job.queue.mock.calls[0]?.[0]).toMatchObject({
+          data: { fromStepId: webhookId, path: [{ blockId: split, pathId: yes }] },
+        });
+      });
+    });
+
     it('logs a completed first attempt', async () => {
       setup();
       mocks.plugin.callMethod.mockResolvedValue({});

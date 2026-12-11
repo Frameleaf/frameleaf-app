@@ -183,6 +183,23 @@ describe('studio project session', () => {
       expect(timers.pending().map((timer) => timer.ms)).toEqual([30_000]);
     });
 
+    it('shows no lease while a saved project is still being read (FL-1612)', async () => {
+      const session = create();
+      await session.open();
+
+      const loading = states.find((state) => state.status === 'loading')!;
+      expect(loading.project).toMatchObject({ graph: null, hasLease: false });
+      expect(last().project).toMatchObject({ id: 'p-1', hasLease: true });
+    });
+
+    it('keeps the lease of a brand-new project, which has nothing to read', async () => {
+      const session = create(null);
+      await session.open();
+
+      expect(states.some((state) => state.status === 'loading')).toBe(false);
+      expect(states.every((state) => state.project.hasLease)).toBe(true);
+    });
+
     it('opens read-only for a reviewer and never asks for a lease', async () => {
       api.get.mockResolvedValue(
         detail({ access: StudioProjectAccess.Reviewer, withheld: true, envelope: null, digest: null }),

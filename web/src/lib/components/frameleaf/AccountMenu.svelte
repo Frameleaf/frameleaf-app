@@ -22,6 +22,7 @@
     mdiCloudOutline,
     mdiCogOutline,
     mdiHandHeartOutline,
+    mdiImageFrame,
     mdiInformationOutline,
     mdiLifebuoy,
     mdiLockOpenVariantOutline,
@@ -171,6 +172,16 @@
     await openSupportDialog();
   };
 
+  // Frame mode asks for the whole screen while the click still counts as the person’s gesture.
+  // A modified click opens a new tab or window, so this one stays as it is.
+  const startFrameMode = (event: MouseEvent) => {
+    close();
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    void document.documentElement.requestFullscreen?.().catch(() => {});
+  };
+
   const openAbout = async () => {
     close();
     await openAboutDialog();
@@ -307,6 +318,15 @@
       </a>
 
       <hr />
+
+      <!-- FL-848: frame mode fills this device’s screen with the household’s frame photos (FL-812). -->
+      <a href={Route.frame()} role="menuitem" class="fl-item" onclick={startFrameMode}>
+        <Icon icon={mdiImageFrame} size="1.125em" aria-hidden={true} />
+        <span>
+          {$t('frameleaf_frame_start')}
+          <small>{$t('frameleaf_frame_start_hint')}</small>
+        </span>
+      </a>
 
       <a href={Route.userSettings()} role="menuitem" class="fl-item" onclick={close}>
         <Icon icon={mdiCogOutline} size="1.125em" aria-hidden={true} />

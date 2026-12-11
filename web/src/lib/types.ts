@@ -16,6 +16,8 @@ export enum UploadState {
   DONE,
   ERROR,
   DUPLICATED,
+  /** FL-835: the account deleted this and asked for deleted items not to be uploaded again. */
+  SKIPPED,
 }
 
 export type UploadAsset = {
@@ -35,6 +37,10 @@ export type UploadAsset = {
   speed?: number;
   error?: unknown;
   message?: string;
+  /** FL-835: in flight but stopped for a lost connection; it carries on by itself. */
+  paused?: boolean;
+  /** FL-835: carrying on from bytes the server already had (after a pause, or a file picked again). */
+  resumed?: boolean;
 };
 
 export type SearchCameraFilter = {

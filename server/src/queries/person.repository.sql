@@ -3464,5 +3464,3 @@ where
       )
   )
   and "asset"."libraryScope" in ($4, $5)
-  and "asset"."deletedAt" is null
-  and "asset"."visibility" != $6
