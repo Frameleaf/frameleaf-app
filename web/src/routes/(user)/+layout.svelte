@@ -3,7 +3,6 @@
   import { page } from '$app/state';
   import AppCard from '$lib/components/frameleaf/AppCard.svelte';
   import UploadCover from '$lib/components/frameleaf/DragDropUploadOverlay.svelte';
-  import LegacyClaimBanner from '$lib/components/frameleaf/LegacyClaimBanner.svelte';
   import GetCloudHost from '$lib/components/frameleaf/cloud/GetCloudHost.svelte';
   import { provideUserShell } from '$lib/components/layouts/user-shell.svelte';
   import UserShell from '$lib/components/layouts/UserShell.svelte';
@@ -60,7 +59,11 @@
 
 <div class:display-none={assetViewerManager.isViewing}>
   <!-- FL-851: a waiting request from your legacy contact is said on every page until it is decided. -->
-  <LegacyClaimBanner />
+  {#if authManager.authenticated}
+    {#await import('$lib/components/frameleaf/LegacyClaimBanner.svelte') then { default: LegacyClaimBanner }}
+      <LegacyClaimBanner />
+    {/await}
+  {/if}
   <UserShell page={shell.current}>
     {@render children?.()}
   </UserShell>
