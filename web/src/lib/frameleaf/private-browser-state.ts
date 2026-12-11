@@ -2,8 +2,8 @@ import { pruneExpiredOAuthRequests } from '$lib/frameleaf/auth-session-preferenc
 
 /**
  * FL-80: private state this browser keeps for the signed-in account is cleared at sign-out, so the
- * next person to use the browser starts clean. Every `frameleaf…` key in local and session storage
- * is removed (recent commands, job history, settings drafts, onboarding progress, Studio hand-off,
+ * next person to use the browser starts clean. Every `frameleaf…` key in local and session storage,
+ * and every `frameleaf…` cache of the Cache API, is removed (recent commands, job history, settings drafts, onboarding progress, Studio hand-off,
  * library and viewer sessions, iCloud and enrichment drafts, the pending lock), except:
  *
  * - the sign-in choices `auth-session-preference.ts` manages (`frameleaf.auth.*`), which a forced
@@ -80,5 +80,12 @@ export const clearPrivateBrowserState = () => {
     } catch {
       // Blocked storage must never stop a sign-out.
     }
+  }
+  // Photos frame mode saved for offline use (FL-848), in the Cache API.
+  if ('caches' in globalThis) {
+    void caches
+      .keys()
+      .then((names) => Promise.all(names.filter((name) => name.startsWith('frameleaf')).map((n) => caches.delete(n))))
+      .catch(() => {});
   }
 };

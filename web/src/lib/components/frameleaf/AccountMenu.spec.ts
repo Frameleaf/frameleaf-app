@@ -45,6 +45,19 @@ describe('AccountMenu', () => {
     toggle.mockRestore();
   });
 
+  it('asks for the whole screen on a plain click of Start frame mode, not a click that opens a new tab', async () => {
+    const requestFullscreen = vi.fn(() => Promise.resolve());
+    Object.assign(document.documentElement, { requestFullscreen });
+    await open(false);
+    const start = screen.getByRole('menuitem', { name: /frameleaf_frame_start/ });
+    start.addEventListener('click', (event) => event.preventDefault());
+    await fireEvent.click(start, { ctrlKey: true });
+    expect(requestFullscreen).not.toHaveBeenCalled();
+    await open(false);
+    await fireEvent.click(screen.getByRole('menuitem', { name: /frameleaf_frame_start/ }));
+    expect(requestFullscreen).toHaveBeenCalledOnce();
+  });
+
   it('draws Sign out as the danger item', async () => {
     await open(false);
     expect(screen.getByRole('menuitem', { name: 'sign_out' })).toHaveClass('danger');
