@@ -102,8 +102,8 @@
   font-variant-numeric: tabular-nums;
 }
 .crt-wallet em {
-  padding-left: var(--fl-space-3);
-  border-left: 1px solid var(--fl-border);
+  padding-inline-start: var(--fl-space-3);
+  border-inline-start: 1px solid var(--fl-border);
   color: var(--fl-accent);
   font-style: normal;
   font-weight: 600;
@@ -600,7 +600,7 @@
   color: var(--fl-text);
   font: inherit;
   font-size: var(--fl-font-callout);
-  text-align: left;
+  text-align: start;
   cursor: pointer;
 }
 .crt-picker-grid button:hover,
@@ -915,7 +915,7 @@ dialog.crt-flow::backdrop {
   bottom: 0;
   left: var(--cr-at);
   width: 2px;
-  margin-left: -1px; /* fl-tokens-allow: centres the 2px divider line */
+  margin-left: -1px; /* rtl: physical; fl-tokens-allow: centres the 2px divider line */
   background: white;
   box-shadow: 0 0 0 1px rgb(0 0 0 / 30%);
 }
@@ -1013,7 +1013,7 @@ dialog.crt-flow::backdrop {
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   min-height: 0;
-  border-left: 1px solid var(--fl-border);
+  border-inline-start: 1px solid var(--fl-border);
   background: var(--fl-panel);
 }
 .crt-panel-scroll {
@@ -1257,7 +1257,7 @@ dialog.crt-flow::backdrop {
   color: inherit;
   font: inherit;
   font-size: var(--fl-font-callout);
-  text-align: left;
+  text-align: start;
   text-decoration: none;
   cursor: pointer;
 }
@@ -1333,7 +1333,7 @@ dialog.crt-flow::backdrop {
   }
   .crt-panel {
     border-top: 1px solid var(--fl-border);
-    border-left: 0;
+    border-inline-start: 0;
   }
   .crt-panel-scroll {
     gap: var(--fl-space-4);
@@ -1368,7 +1368,7 @@ dialog.crt-flow::backdrop {
     justify-content: space-between;
   }
   .crt-wallet.is-large strong {
-    margin-right: auto;
+    margin-inline-end: auto;
   }
   .crt-flow .crt-wallet span {
     display: none;
@@ -1393,7 +1393,7 @@ dialog.crt-flow::backdrop {
   }
   .crt-row .button {
     /* lines the button up under the text, past the 56px thumbnail */
-    margin-left: calc(var(--fl-space-12) + var(--fl-space-2) + var(--fl-space-4));
+    margin-inline-start: calc(var(--fl-space-12) + var(--fl-space-2) + var(--fl-space-4));
   }
   .crt-grid {
     grid-template-columns: minmax(0, 1fr);
