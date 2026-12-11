@@ -69,6 +69,18 @@ describe('UploadPanel', () => {
     expect(meta('going')).toMatch(/· Uploading 42%$/);
   });
 
+  it('says plainly why a file the owner deleted in Frameleaf was not uploaded again (FL-1625)', () => {
+    uploadAssetsStore.addItem({ id: 'gone', file: makeFile('gone.jpg') });
+    uploadAssetsStore.updateItem('gone', { state: UploadState.DUPLICATED, deletedByOwner: true });
+
+    const { container } = render(UploadPanel);
+
+    expect(container.querySelector('.fl-meta')?.textContent?.trim()).toMatch(
+      /· You deleted this in Frameleaf, so it isn’t uploaded again$/,
+    );
+    expect(container.querySelector('.fl-row')).toHaveAttribute('data-status', 'duplicate');
+  });
+
   it('shows the error of a failed upload without per-row controls, and retries from the footer', () => {
     uploadAssetsStore.addItem({ id: 'a', file: makeFile('broken.jpg') });
     uploadAssetsStore.updateItem('a', { state: UploadState.ERROR, error: 'The server rejected this file' });

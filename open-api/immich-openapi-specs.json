@@ -199325,13 +199325,23 @@
       },
       "UploadSkipItemDto": {
         "properties": {
+          "assetId": {
+            "description": "Set while the item is still in the Trash, within a day of being deleted: it can be brought back, and has a thumbnail",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
           "checksum": {
             "description": "The deleted file, as the hex digest of its bytes (SHA-256; SHA-1 for items stored before it)",
             "type": "string"
           },
           "deletedAt": {
-            "description": "When it was last permanently deleted",
+            "description": "When it was last permanently deleted, or put in the Trash for an item with an assetId",
             "format": "date-time",
+            "type": "string"
+          },
+          "originalFileName": {
+            "description": "The file name it had when it was deleted, when that was kept (Locked items only for an unlocked session)",
             "type": "string"
           },
           "wasLocked": {

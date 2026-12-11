@@ -2020,10 +2020,10 @@ export const PREFERENCE_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.
   },
   {
     pattern: 'backup.skipDeleted.enabled',
-    // FL-813: "Don't upload photos I deleted in Frameleaf again"; its switch and list wait for the approved mock
-    kind: 'api-only',
-    file: '../server/src/utils/preferences.ts',
-    evidence: 'skipDeleted: {',
+    // FL-813, FL-1625: Phones › Deleted photos, "Don't upload photos I deleted in Frameleaf again"
+    kind: 'control',
+    file: 'src/lib/components/frameleaf/settings/utilities/Phones.svelte',
+    evidence: 'skipDeleted: { enabled }',
   },
   {
     pattern: 'ratings.enabled',

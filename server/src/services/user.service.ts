@@ -299,7 +299,8 @@ export class UserService extends BaseService {
 
   /**
    * FL-813: what this account permanently deleted since it asked for deleted items not to be uploaded again.
-   * An item deleted while Locked is listed, and counted, only for an unlocked session.
+   * An item deleted while Locked is listed, and counted, only for an unlocked session. FL-1625: with its file
+   * name, and what went to the Trash in the last day with its id, so it can be brought back.
    */
   async getUploadSkips(auth: AuthDto, dto: UploadSkipListDto): Promise<UploadSkipListResponseDto> {
     const since = uploadSkipSince(getPreferences(await this.userRepository.getMetadata(auth.user.id)));
@@ -313,10 +314,12 @@ export class UserService extends BaseService {
     });
     return {
       enabled: true,
-      items: items.map(({ checksum, deletedAt, wasLocked }) => ({
+      items: items.map(({ checksum, deletedAt, wasLocked, originalFileName, assetId }) => ({
         checksum: checksum.toString('hex'),
         deletedAt: deletedAt.toISOString(),
         wasLocked,
+        ...(originalFileName && { originalFileName }),
+        ...(assetId && { assetId }),
       })),
       total,
     };

@@ -194,6 +194,10 @@
         return $t('asset_uploaded');
       }
       case UploadState.DUPLICATED: {
+        // FL-1625: the owner deleted it in Frameleaf and asked for deleted items not to be uploaded again
+        if (item.deletedByOwner) {
+          return $t('frameleaf_upload_skipped_deleted');
+        }
         return $t(item.isTrashed ? 'asset_skipped_in_trash' : 'frameleaf_transfer_status_duplicate');
       }
       default: {
@@ -320,7 +324,7 @@
                   <Icon icon={mdiCheckCircle} size="18" class="fl-success" aria-hidden="true" />
                   <span class="fl-sr-only">{statusText(item)}</span>
                 {:else if item.state === UploadState.DUPLICATED}
-                  {#if item.isTrashed}
+                  {#if item.isTrashed || item.deletedByOwner}
                     <Icon icon={mdiTrashCan} size="18" class="fl-muted-icon" aria-hidden="true" />
                   {:else}
                     <Icon icon={mdiContentDuplicate} size="18" class="fl-warning" aria-hidden="true" />

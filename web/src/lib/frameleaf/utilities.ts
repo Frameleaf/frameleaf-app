@@ -3,6 +3,7 @@ import {
   mdiCellphone,
   mdiCloudOutline,
   mdiCompare,
+  mdiDeleteOutline,
   mdiDevices,
   mdiFolderSearchOutline,
   mdiHarddisk,
@@ -28,7 +29,8 @@ export type UtilityId =
   | 'corrupt-media'
   | 'workflows'
   | 'downloads'
-  | 'phones';
+  | 'phones'
+  | 'upload-skips';
 export type UtilityTool = {
   id: UtilityId;
   group: UtilityGroup;
@@ -127,6 +129,16 @@ export const UTILITY_TOOLS: UtilityTool[] = [
     descriptionKey: 'frameleaf_phones_page_description',
     unlisted: true,
   },
+  {
+    // FL-1625: what "Don't upload photos I deleted in Frameleaf again" keeps out, opened from Phones.
+    id: 'upload-skips',
+    group: 'connect',
+    icon: mdiDeleteOutline,
+    titleKey: 'frameleaf_upload_skips_title',
+    descriptionKey: 'frameleaf_upload_skips_description',
+    unlisted: true,
+    parent: 'phones',
+  },
 ];
 
 /** What the Utilities summary says about one tool: how many are waiting, and whether that needs a look. */
@@ -166,7 +178,7 @@ export const LIBRARY_CARE_TOOLS: readonly UtilityId[] = Object.freeze([
 export const libraryCareToolsFor = (isAdmin: boolean) =>
   utilityToolsFor(isAdmin).filter((tool) => LIBRARY_CARE_TOOLS.includes(tool.id));
 /** FL-1808: the tools that bring photos in. Their home is Import, not Library care. */
-export const IMPORT_TOOLS: readonly UtilityId[] = Object.freeze(['icloud', 'downloads', 'phones']);
+export const IMPORT_TOOLS: readonly UtilityId[] = Object.freeze(['icloud', 'downloads', 'phones', 'upload-skips']);
 export const isImportTool = (id: string | null | undefined) => IMPORT_TOOLS.includes(id as UtilityId);
 export const utilityTool = (id: string | null) => UTILITY_TOOLS.find((tool) => tool.id === id);
 /** A Library care tool's address without the base path (FL-962); `Route` adds it. Use `utilitiesUrl` elsewhere. */

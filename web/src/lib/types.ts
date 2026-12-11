@@ -24,6 +24,8 @@ export type UploadAsset = {
   sidecarFile?: File;
   assetId?: string;
   isTrashed?: boolean;
+  /** FL-1625: the owner deleted this item and asked for deleted items not to be uploaded again, so it was not sent. */
+  deletedByOwner?: boolean;
   albumId?: string;
   libraryScope?: LibraryScope;
   /** Sent to the Locked folder; a retry must go there again. */

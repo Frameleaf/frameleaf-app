@@ -1,5 +1,5 @@
 import type { BackupDeviceDto } from '@frameleaf/sdk';
-import { render, screen, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import Phones from '$lib/components/frameleaf/settings/utilities/Phones.svelte';
@@ -8,6 +8,8 @@ import en from '../../../../../../../i18n/en.json';
 const state = vi.hoisted(() => ({
   url: new URL('http://localhost/user-settings?area=utilities&section=phones'),
   user: { id: 'me', isAdmin: false },
+  skipDeleted: false,
+  setPreferences: vi.fn(),
 }));
 vi.mock('$app/state', () => ({
   page: {
@@ -21,6 +23,13 @@ vi.mock('$lib/managers/auth-manager.svelte', () => ({
   authManager: {
     get user() {
       return state.user;
+    },
+    authenticated: true,
+    get preferences() {
+      return { backup: { skipDeleted: { enabled: state.skipDeleted, since: null } } };
+    },
+    get setPreferences() {
+      return state.setPreferences;
     },
   },
 }));
@@ -62,6 +71,47 @@ describe('Tools › Phones (FL-792)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     state.user = { id: 'me', isAdmin: false };
+    state.skipDeleted = false;
+  });
+
+  describe('Deleted photos (FL-1625)', () => {
+    const setting = 'Don’t upload photos I deleted in Frameleaf again';
+
+    it('is off by default, says nothing is ever deleted from a phone, and offers no list', async () => {
+      show([phone()]);
+      expect(await screen.findByRole('switch', { name: setting })).not.toBeChecked();
+      expect(screen.getByText('Deleting in Frameleaf never deletes anything on your phone.')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /skipped item/ })).toBeNull();
+      expect(sdkMock.getUploadSkips).not.toHaveBeenCalled();
+    });
+
+    it('saves the switch at once and then leads to the skipped items with their count', async () => {
+      sdkMock.updateMyPreferences.mockResolvedValue({
+        backup: { skipDeleted: { enabled: true, since: new Date().toISOString() } },
+      } as never);
+      sdkMock.getUploadSkips.mockResolvedValue({ enabled: true, items: [], total: 4 });
+      show([phone()]);
+
+      await fireEvent.click(await screen.findByRole('switch', { name: setting }));
+
+      expect(sdkMock.updateMyPreferences).toHaveBeenCalledWith({
+        userPreferencesUpdateDto: { backup: { skipDeleted: { enabled: true } } },
+      });
+      expect(state.setPreferences).toHaveBeenCalled();
+      expect(await screen.findByRole('button', { name: 'See the 4 skipped items' })).toBeInTheDocument();
+      expect(sdkMock.getUploadSkips).toHaveBeenCalledWith({ limit: 1, offset: 0 });
+    });
+
+    it('goes back to off when the save fails', async () => {
+      sdkMock.updateMyPreferences.mockRejectedValue(new Error('offline'));
+      show([phone()]);
+      const control = await screen.findByRole('switch', { name: setting });
+
+      await fireEvent.click(control);
+
+      await vi.waitFor(() => expect(control).not.toBeChecked());
+      expect(screen.queryByRole('button', { name: /skipped item/ })).toBeNull();
+    });
   });
 
   it('says items are waiting, never safe, while the phone still has some to send', async () => {

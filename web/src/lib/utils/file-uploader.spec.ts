@@ -141,6 +141,57 @@ describe('fileUploader error handling', () => {
     expect(get(uploadAssetsStore.stats).errors).toBe(0);
   });
 
+  it('says plainly, without an error, when the owner deleted the file and the server refuses it (FL-1625)', async () => {
+    vi.spyOn(utils, 'uploadRequest').mockRejectedValue(
+      new utils.ApiError('Conflict', 409, { message: 'deleted_by_owner', code: 'deleted_by_owner' } as never),
+    );
+
+    await fileUploadHandler({ files: [mockFile] });
+
+    const [item] = get(uploadAssetsStore);
+    expect(item.state).toBe(UploadState.DUPLICATED);
+    expect(item.deletedByOwner).toBe(true);
+    expect(get(uploadAssetsStore.stats).errors).toBe(0);
+  });
+
+  it('still fails on any other 409', async () => {
+    vi.spyOn(utils, 'uploadRequest').mockRejectedValue(new utils.ApiError('Conflict', 409, 'active request'));
+
+    await fileUploadHandler({ files: [mockFile] });
+
+    expect(get(uploadAssetsStore)[0].state).toBe(UploadState.ERROR);
+  });
+
+  it('does not send a file the owner deleted, as the check says (FL-1625)', async () => {
+    authManager.setUser(mockUserObject);
+    class FakeWorker extends EventTarget {
+      postMessage() {
+        const result = { sha256: 'b'.repeat(64), sha1: 'a'.repeat(40) };
+        queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', { data: { result } })));
+      }
+      terminate() {}
+    }
+    vi.stubGlobal('Worker', FakeWorker);
+    sdkMock.checkBulkUpload.mockResolvedValue({
+      results: [
+        { id: mockFile.name, action: 'reject', deletedByOwner: true },
+        { id: mockFile.name, action: 'accept' },
+      ],
+    } as never);
+    const upload = vi.spyOn(utils, 'uploadRequest');
+    try {
+      await fileUploadHandler({ files: [mockFile] });
+
+      expect(upload).not.toHaveBeenCalled();
+      const [item] = get(uploadAssetsStore);
+      expect(item.state).toBe(UploadState.DUPLICATED);
+      expect(item.deletedByOwner).toBe(true);
+      expect(item.assetId).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('should add the uploaded asset to the target album', async () => {
     authManager.setUser(mockUserObject);
     vi.spyOn(utils, 'uploadRequest').mockResolvedValue({ status: 200, data: mockUploadResponse });

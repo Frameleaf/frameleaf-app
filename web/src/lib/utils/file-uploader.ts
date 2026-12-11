@@ -21,7 +21,7 @@ import { uploadManager } from '$lib/managers/upload-manager.svelte';
 import { addAssetsToAlbums } from '$lib/services/album.service';
 import { uploadAssetsStore } from '$lib/stores/upload';
 import { UploadState } from '$lib/types';
-import { AbortError, cancelUploadRequests, uploadRequest } from '$lib/utils';
+import { AbortError, ApiError, cancelUploadRequests, uploadRequest } from '$lib/utils';
 import { ExecutorQueue } from '$lib/utils/executor-queue';
 import { generateId } from '$lib/utils/generate-id';
 import { uploadInParts } from '$lib/utils/parallel-upload';
@@ -247,6 +247,18 @@ function getDeviceAssetId(asset: File) {
 
 export type UploadChecksums = { sha256: string; sha1: string };
 
+/** FL-813 code the server answers with 409 when the owner deleted the item and asked for it not to be uploaded again. */
+const DELETED_BY_OWNER = 'deleted_by_owner' as const;
+
+/** FL-1625: whether an upload was refused because its owner deleted the item (409 `deleted_by_owner`). */
+export const isDeletedByOwner = (error: unknown) => {
+  if (!(error instanceof ApiError) || error.statusCode !== 409) {
+    return false;
+  }
+  const details = error.details as unknown;
+  return (typeof details === 'string' ? details : JSON.stringify(details ?? '')).includes(DELETED_BY_OWNER);
+};
+
 /** Both checksums of a file, read once in a worker: what the upload checks against the library. */
 export async function hashUploadFile(file: File, signal: AbortSignal): Promise<UploadChecksums> {
   signal.throwIfAborted();
@@ -338,7 +350,8 @@ async function fileUploader(
     assertCurrent();
     uploadAssetsStore.markStarted(deviceAssetId);
     assertCurrent();
-    let responseData: { id: string; status: AssetMediaStatus; isTrashed?: boolean } | undefined;
+    let responseData:
+      { id: string; status: AssetMediaStatus; isTrashed?: boolean; deletedByOwner?: boolean } | undefined;
     /** The copy already in the library, when the check below found it and the file was not sent. */
     let existingId: string | undefined;
     let fileSha256: string | undefined;
@@ -371,7 +384,10 @@ async function fileUploader(
             result.action === AssetUploadAction.Reject &&
             (result.assetId || (result.reason === AssetRejectReason.Duplicate && !isLockedAssets)),
         );
-        if (checkUploadResult) {
+        // FL-1625: the owner deleted it here and asked for deleted items not to be uploaded again: not sent
+        if (!checkUploadResult && results.some((result) => result.deletedByOwner)) {
+          responseData = { status: AssetMediaStatus.Duplicate, id: '', deletedByOwner: true };
+        } else if (checkUploadResult) {
           responseData = {
             status: AssetMediaStatus.Duplicate,
             id: checkUploadResult.assetId ?? '',
@@ -413,8 +429,15 @@ async function fileUploader(
         },
         signal,
         onProgress: (loaded, total) => uploadAssetsStore.updateProgress(deviceAssetId, loaded, total),
+      }).catch((error: unknown) => {
+        if (isDeletedByOwner(error)) {
+          return DELETED_BY_OWNER;
+        }
+        throw error;
       });
-      if (result) {
+      if (result === DELETED_BY_OWNER) {
+        responseData = { status: AssetMediaStatus.Duplicate, id: '', deletedByOwner: true };
+      } else if (result) {
         responseData = { id: result.id, status: result.status };
       }
     }
@@ -442,13 +465,20 @@ async function fileUploader(
         url: getBaseUrl() + '/assets' + (context.query ? `?${context.query}` : ''),
         data: formData,
         onUploadProgress: (event) => uploadAssetsStore.updateProgress(deviceAssetId, event.loaded, event.total),
+      }).catch((error: unknown) => {
+        if (isDeletedByOwner(error)) {
+          return;
+        }
+        throw error;
       });
 
-      if (![200, 201].includes(response.status)) {
+      if (!response) {
+        responseData = { status: AssetMediaStatus.Duplicate, id: '', deletedByOwner: true };
+      } else if ([200, 201].includes(response.status)) {
+        responseData = response.data;
+      } else {
         throw new Error($t('errors.unable_to_upload_file'));
       }
-
-      responseData = response.data;
     }
 
     if (libraryScope === LibraryScope.Design && responseData.status === AssetMediaStatus.Duplicate && responseData.id) {
@@ -505,6 +535,7 @@ async function fileUploader(
       state: responseData.status === AssetMediaStatus.Duplicate ? UploadState.DUPLICATED : UploadState.DONE,
       assetId: responseData.id || undefined,
       isTrashed: responseData.isTrashed,
+      deletedByOwner: responseData.deletedByOwner,
     });
 
     if (responseData.id) {
