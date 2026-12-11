@@ -17,7 +17,7 @@ import {
 } from '@frameleaf/sdk';
 import { DateTime } from 'luxon';
 import type { Translations } from 'svelte-i18n';
-import { formatDate, formatLuxon } from '$lib/frameleaf/date-format';
+import { formatDate, formatDateRange, formatLuxon } from '$lib/frameleaf/date-format';
 
 /**
  * Frameleaf memory story helpers (FL-62).
@@ -287,6 +287,17 @@ const generatedHeadline = (
   { t, locale, today }: { t: Translate; locale?: string; today: string },
 ): MemoryHeadline => {
   const count = t('frameleaf_memories_item_count', { values: { count: itemsOf(memory).length } });
+  // FL-970: a weekly recap is titled here, in the viewer's language, from the Monday its week starts on
+  const week = memory.recap ? DateTime.fromISO(memory.recap.week, { zone: 'utc' }) : undefined;
+  if (week?.isValid) {
+    const range = formatDateRange(
+      week.toJSDate(),
+      week.plus({ days: 6 }).toJSDate(),
+      { month: 'short', day: 'numeric', timeZone: 'UTC' },
+      locale,
+    );
+    return { title: t('frameleaf_memory_weekly_recap_title', { values: { range } }), subtitle: count };
+  }
   if (isEventStory(memory)) {
     const range = formatLocalDateRange(memory.data.startDate, memory.data.endDate, locale);
     const { landmark, dayCount } = memory.data;

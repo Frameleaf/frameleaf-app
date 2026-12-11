@@ -139,6 +139,12 @@ describe(LegacyContactService.name, () => {
       await expect(sut.set(owner, { contactId: OTHER, waitDays: 7 })).rejects.toBeInstanceOf(BadRequestException);
     });
 
+    it.each(['child', 'guest'])('refuses a %s account as the contact (FL-851)', async (accountKind) => {
+      mocks.user.get.mockResolvedValue({ id: CONTACT, name: 'Cara', accountKind } as never);
+      await expect(sut.set(owner, { contactId: CONTACT, waitDays: 7 })).rejects.toBeInstanceOf(BadRequestException);
+      expect(legacy.setContact).not.toHaveBeenCalled();
+    });
+
     it('needs an unlocked session when the library has a PIN, as adding a partner does', async () => {
       mocks.user.getForPinCode.mockResolvedValue({ pinCode: 'hash', password: '' });
       const locked = authFor(OWNER, 'Olivia', false, false);
@@ -187,6 +193,13 @@ describe(LegacyContactService.name, () => {
       expect(legacy.cancelWaitingClaims).toHaveBeenCalledWith(OWNER);
       expect(legacy.removeContact).toHaveBeenCalledWith(OWNER);
       expect(notifiedUsers()).toEqual([CONTACT]);
+    });
+
+    it('tells the contact they were removed when no request was waiting (FL-851)', async () => {
+      await sut.remove(owner);
+
+      expect(notifiedUsers()).toEqual([CONTACT]);
+      expect(mocks.notification.create.mock.calls[0][0].title).toContain('removed you as their legacy contact');
     });
 
     it('dropping the designation mid-release revokes it under the owner lock: the retry starts no partnership', async () => {
@@ -374,6 +387,59 @@ describe(LegacyContactService.name, () => {
       legacy.createClaim.mockResolvedValue(claimRow({ id: 'new' }));
 
       await expect(sut.claim(contactAuth, OWNER)).resolves.toMatchObject({ id: 'new' });
+    });
+  });
+
+  describe('withdraw (FL-851)', () => {
+    it('the contact takes back a waiting request, and the owner is told', async () => {
+      legacy.getContact.mockResolvedValue(contactRow());
+      legacy.cancelWaitingClaims.mockResolvedValue([claimRow({ outcome: LegacyClaimOutcome.Cancelled })]);
+
+      await sut.withdraw(contactAuth, OWNER);
+
+      expect(legacy.cancelWaitingClaims).toHaveBeenCalledWith(OWNER);
+      expect(legacy.removeContact).not.toHaveBeenCalled();
+      expect(notifiedUsers()).toEqual([OWNER]);
+      expect(mocks.notification.create.mock.calls[0][0].title).toBe('Cara withdrew their request');
+    });
+
+    it('says so when nothing is waiting', async () => {
+      legacy.getContact.mockResolvedValue(contactRow());
+
+      await expect(sut.withdraw(contactAuth, OWNER)).rejects.toBeInstanceOf(BadRequestException);
+      expect(notifiedUsers()).toEqual([]);
+    });
+
+    it('someone the owner did not name cannot withdraw the contact’s request', async () => {
+      legacy.getContact.mockResolvedValue(contactRow());
+
+      await expect(sut.withdraw(otherAuth, OWNER)).rejects.toBeInstanceOf(ForbiddenException);
+      expect(legacy.cancelWaitingClaims).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('decline (FL-851)', () => {
+    it('the contact declines or steps down: the designation and a waiting request go, and the owner is told', async () => {
+      legacy.getContact.mockResolvedValue(contactRow());
+      legacy.revokeUnfinishedReleases.mockResolvedValue([CONTACT]);
+      const revoked = vi.spyOn(lockedEncryption, 'onLegacyReleasesRevoked').mockResolvedValue();
+
+      await sut.decline(contactAuth, OWNER);
+
+      expect(legacy.cancelWaitingClaims).toHaveBeenCalledWith(OWNER);
+      expect(legacy.revokeUnfinishedReleases).toHaveBeenCalledWith(OWNER);
+      expect(legacy.removeContact).toHaveBeenCalledWith(OWNER);
+      expect(revoked).toHaveBeenCalledWith(OWNER, [CONTACT]);
+      expect(notifiedUsers()).toEqual([OWNER]);
+      expect(mocks.notification.create.mock.calls[0][0].title).toBe('Cara is no longer your legacy contact');
+    });
+
+    it('someone the owner did not name cannot remove the owner’s contact', async () => {
+      legacy.getContact.mockResolvedValue(contactRow());
+
+      await expect(sut.decline(otherAuth, OWNER)).rejects.toBeInstanceOf(ForbiddenException);
+      expect(legacy.removeContact).not.toHaveBeenCalled();
+      expect(notifiedUsers()).toEqual([]);
     });
   });
 

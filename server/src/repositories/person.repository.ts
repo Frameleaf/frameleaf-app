@@ -3163,6 +3163,38 @@ export class PersonRepository {
   }
 
   /**
+   * FL-981: what the family tree shows of the owner's own people among these ids: name, dates and whether there is
+   * a face, read for the whole tree at once.
+   */
+  @GenerateSql({ params: [DummyValue.UUID, [DummyValue.UUID]] })
+  getFamilyTreePeople(ownerId: string, personGroupIds: string[]) {
+    if (personGroupIds.length === 0) {
+      return Promise.resolve([]);
+    }
+    return this.db
+      .selectFrom('person')
+      .leftJoin('person_profile', (join) =>
+        join
+          .onRef('person_profile.ownerId', '=', 'person.ownerId')
+          .onRef('person_profile.personId', '=', 'person.personGroupId'),
+      )
+      .select([
+        'person.personGroupId',
+        'person.name',
+        'person.birthDate',
+        'person.thumbnailPath',
+        'person.isHidden',
+        'person.updatedAt',
+        'person_profile.deathDate',
+        'person_profile.birthDatePrecision',
+        'person_profile.deathDatePrecision',
+      ])
+      .where('person.ownerId', '=', ownerId)
+      .where('person.personGroupId', 'in', personGroupIds)
+      .execute();
+  }
+
+  /**
    * FL-934: waits for, then holds until the surrounding transaction ends, the lock `withMergeWrite` takes for
    * this owner, so a face publication and leaving a folder out of face recognition never interleave.
    */

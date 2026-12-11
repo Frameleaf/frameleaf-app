@@ -6,6 +6,7 @@ import {
   mdiBroom,
   mdiClockOutline,
   mdiCogOutline,
+  mdiCreationOutline,
   mdiDeleteOutline,
   mdiFolderMultipleOutline,
   mdiHandHeartOutline,
@@ -238,6 +239,7 @@ export type RailDestinationId =
   | 'people'
   | 'memories'
   | 'tidy'
+  | 'create'
   | 'places'
   | 'tags'
   | 'folders'
@@ -394,6 +396,8 @@ export const buildRailSections = (
         ...keep(capabilities.memories, destination('memories', 'memories', mdiHistory, Route.memories())),
         // FL-971: Tidy (Rewind, cleanup queues, clutter lanes) right after Memories, as the approved mock places it.
         destination('tidy', 'tidy_title', mdiBroom, Route.tidy()),
+        // FL-1082: Create (Animate and Restyle), after Memories.
+        destination('create', 'frameleaf_create_title', mdiCreationOutline, Route.create()),
         destination('documents', 'frameleaf_documents_title', mdiTextBoxSearchOutline, Route.documents()),
         ...keep(capabilities.tags, destination('tags', 'tags', mdiTagMultipleOutline, Route.tags())),
         ...keep(capabilities.folders, destination('folders', 'folders', mdiFolderMultipleOutline, Route.folders())),

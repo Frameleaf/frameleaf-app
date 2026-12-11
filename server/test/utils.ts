@@ -569,6 +569,7 @@ export const getMocks = () => {
   mocks.partnerOrigin.getPersonFollowers.mockResolvedValue([]);
   mocks.person.getRelationships.mockResolvedValue([]);
   mocks.person.getOwnPeople.mockResolvedValue([]);
+  mocks.person.getFamilyTreePeople.mockResolvedValue([]);
   // Write wrappers run their callback by default so a test cannot pass while silently skipping the write.
   mocks.partnerOrigin.withOwnerTagEdit.mockImplementation(async (_owner, write) => write());
   mocks.person.withMergeWrite.mockImplementation(async (write) => write());

@@ -123,6 +123,27 @@ describe('AssetViewerNavBar component', () => {
   });
 
   describe('if the current user owns the asset', () => {
+    // FL-1082: Create is offered on the owner's own photos, never on a Locked one
+    it('offers Create on an own photo, and not on a Locked one', () => {
+      const ownerId = 'id-of-the-user';
+      authManager.setUser(userAdminFactory.build({ id: ownerId }));
+      authManager.setPreferences(preferencesFactory.build({ cast: { gCastEnabled: false } }));
+
+      const photo = assetFactory.build({ ownerId, isTrashed: false, type: AssetTypeEnum.Image });
+      const open = renderWithTooltips(AssetViewerNavBar, { asset: photo, ...additionalProps });
+      expect(open.queryByTestId('viewer-create')).toBeInTheDocument();
+      open.unmount();
+
+      const locked = assetFactory.build({
+        ownerId,
+        isTrashed: false,
+        type: AssetTypeEnum.Image,
+        visibility: AssetVisibility.Locked,
+      });
+      const shut = renderWithTooltips(AssetViewerNavBar, { asset: locked, ...additionalProps });
+      expect(shut.queryByTestId('viewer-create')).toBeNull();
+    });
+
     it('shows delete button', () => {
       const ownerId = 'id-of-the-user';
       const user = userAdminFactory.build({ id: ownerId });

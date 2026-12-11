@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, realpath } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, readdir, readlink, rm, realpath, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -77,6 +77,10 @@ async function fixture(run: (context: Context) => Promise<void>, own = false) {
   await writeFile(join(thumbs, '.frameleaf'), '1700000000000');
   await writeFile(join(thumbs, 'user', 'ab', 'one-thumbnail.webp'), 'thumbnail one');
   await writeFile(join(thumbs, 'user', 'ab', 'one-preview.jpeg'), 'preview one, a little larger');
+  // FL-2050: every library that has drawn a map holds the server's own landmark-icon link.
+  await mkdir(join(thumbs, '.landmark-icons', 'v1'), { recursive: true });
+  await writeFile(join(thumbs, '.landmark-icons', 'v1', 'icons.json'), '{}');
+  await symlink('v1', join(thumbs, '.landmark-icons', 'current'));
   const store = new Store(directory);
   await mkdir(join(directory, 'stack'));
   const mounts: Mount[] = [
@@ -238,11 +242,11 @@ const destinationOf = (root: string, operationId: string) => join(root, `framele
 test('thumbnails move from the photos folder to a faster drive; the photos are not touched', async () => {
   await fixture(async ({ move, store, photos, thumbs, root, server, step, checkpoint, compose, containers }) => {
     const review = await move.review(root, 'thumbs');
-    // The review measures the real folder: three files, and their exact size.
+    // The review measures the real folder: four files (the icon link is not one), and their exact size.
     assert.equal(review.kind, 'thumbs');
     assert.equal(review.source, thumbs);
     assert.deepEqual({ files: review.files, bytes: review.bytes }, await folderSize(thumbs));
-    assert.equal(review.files, 3);
+    assert.equal(review.files, 4);
     // A library move's review can't start a thumbnail move, or the other way around.
     assert.throws(() => move.start(review.id, 'request'), /review_expired/);
     const { operation } = move.start(review.id, 'request', 'thumbs');
@@ -263,6 +267,9 @@ test('thumbnails move from the photos folder to a faster drive; the photos are n
     );
     assert.equal(await readFile(join(destination, 'user', 'ab', 'one-thumbnail.webp'), 'utf8'), 'thumbnail one');
     assert.equal(await readFile(join(destination, '.frameleaf'), 'utf8'), '1700000000000', 'the marker came with the copy');
+    // The landmark icons still load: the link came as a link, naming the copied pack beside it.
+    assert.equal(await readlink(join(destination, '.landmark-icons', 'current')), 'v1');
+    assert.equal(await readFile(join(destination, '.landmark-icons', 'current', 'icons.json'), 'utf8'), '{}');
     // The photos and the original thumbnails are kept exactly as they were.
     assert.equal(await readFile(join(photos, 'photo.jpg'), 'utf8'), 'original photo');
     assert.equal(await readFile(join(thumbs, 'user', 'ab', 'one-preview.jpeg'), 'utf8'), 'preview one, a little larger');
@@ -570,7 +577,7 @@ test('FL-1784: thumbnails go in exactly the folder picked, which has to be empty
     await assert.rejects(move.review(thumbs, 'thumbs', true), /thumbnail_folder_inside_library|thumbnails_already_in_folder/);
 
     const review = await move.review(picked, 'thumbs', true);
-    assert.deepEqual({ exact: review.exact, same: review.same, files: review.files }, { exact: true, same: undefined, files: 3 });
+    assert.deepEqual({ exact: review.exact, same: review.same, files: review.files }, { exact: true, same: undefined, files: 4 });
     const { operation } = move.start(review.id, 'request', 'thumbs');
     await move.run(operation, step(operation), checkpoint(operation.id), status);
     // No folder of Manager's own inside it: the thumbnails are in the picked folder itself.
@@ -593,8 +600,8 @@ test('FL-1784: a folder that already holds the thumbnails is switched to with no
     };
     await writeFile(join(root, 'already-here.webp'), 'a thumbnail this path shows');
     const review = await move.review(root, 'thumbs', true);
-    // Counted, not measured: one file here, three by the current path, so two are on another drive.
-    assert.deepEqual({ same: review.same, files: review.files, bytes: review.bytes, missingFiles: review.missingFiles }, { same: true, files: 1, bytes: 0, missingFiles: 2 });
+    // Counted, not measured: one file here, four by the current path, so three are on another drive.
+    assert.deepEqual({ same: review.same, files: review.files, bytes: review.bytes, missingFiles: review.missingFiles }, { same: true, files: 1, bytes: 0, missingFiles: 3 });
     const { operation } = move.start(review.id, 'request', 'thumbs');
     await move.run(operation, step(operation), checkpoint(operation.id), status);
     assert.deepEqual(store.get<Installation>('installation')!.mounts, [

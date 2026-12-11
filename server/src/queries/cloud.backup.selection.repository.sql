@@ -131,11 +131,18 @@ SELECT
             unnest(s.folders) AS folder (path)
           WHERE
             folder.path <> ''
-            AND a."originalPath" LIKE replace(
-              replace(replace(folder.path, '\', '\\'), '%', '\%'),
-              '_',
-              '\_'
-            ) || '/%'
+            AND (
+              coalesce("a"."libraryPath", "a"."originalPath") LIKE replace(
+                replace(replace(folder.path, '\', '\\'), '%', '\%'),
+                '_',
+                '\_'
+              ) || '/%'
+              OR a."originalPath" LIKE replace(
+                replace(replace(folder.path, '\', '\\'), '%', '\%'),
+                '_',
+                '\_'
+              ) || '/%'
+            )
         )
         OR EXISTS (
           SELECT

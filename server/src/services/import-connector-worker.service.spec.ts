@@ -476,6 +476,7 @@ describe(ImportConnectorWorkerService.name, () => {
       config as never,
       sut,
       tags as never,
+      {} as never,
     );
   });
 

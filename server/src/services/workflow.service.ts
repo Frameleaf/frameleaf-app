@@ -10,6 +10,7 @@ import { OnEvent } from 'src/decorators.js';
 import { mapTemplate } from 'src/dtos/plugin.dto.js';
 import {
   LegacyWorkflowTriggerResponseDto,
+  WorkflowApprovalResponseDto,
   WorkflowBatchResponseDto,
   WorkflowCapabilitiesDto,
   WorkflowCreateDto,
@@ -23,6 +24,7 @@ import {
   WorkflowShareResponseDto,
   WorkflowTestRunResponseDto,
   WorkflowUpdateDto,
+  WorkflowWaitingResponseDto,
   mapWorkflow,
   mapWorkflowShare,
 } from 'src/dtos/workflow.dto.js';
@@ -43,6 +45,7 @@ import {
   WorkflowDefinitionInput,
   WorkflowMethodDefinition,
   definitionFromSteps,
+  isAnswerSplit,
   isDefinitionBlock,
   isKnownTrigger,
   needsAdvanced,
@@ -258,8 +261,8 @@ export class WorkflowService extends BaseService {
           paths: [],
         };
         nodes.push(entry);
-        if (node.kind === 'onError') {
-          // how many fail cannot be known: every photo that reaches the step could
+        if (node.kind === 'onError' || isAnswerSplit(node)) {
+          // how many fail, or get a yes, cannot be known: every photo that reaches the step could
           entry.upTo = true;
           for (const path of node.paths) {
             entry.paths.push({ id: path.id, count: reached });
@@ -627,6 +630,44 @@ export class WorkflowService extends BaseService {
           }
         : undefined,
     }));
+  }
+
+  /**
+   * FL-1976: the photos the owner's automations asked about. A photo the privacy gate would keep from an
+   * automation (Locked, hidden, sensitive, deleted) is left out, as its run ends when it resumes.
+   */
+  async getApprovals(auth: AuthDto): Promise<WorkflowApprovalResponseDto[]> {
+    const approvals: WorkflowApprovalResponseDto[] = [];
+    // ponytail: one privacy check a row, for at most 100 rows; join it into the query if the list grows
+    for (const row of await this.workflowRepository.getApprovals(auth.user.id)) {
+      if (await this.workflowRepository.isWorkflowEligible(row.assetId, { requireEnrichment: false })) {
+        approvals.push({
+          id: row.id,
+          workflowId: row.workflowId,
+          workflowName: row.workflowName ?? '',
+          assetId: row.assetId,
+          askedAt: row.createdAt.toISOString(),
+          answerBy: row.resumeAt.toISOString(),
+        });
+      }
+    }
+    return approvals;
+  }
+
+  async answerApproval(auth: AuthDto, id: string, answer: 'yes' | 'no'): Promise<void> {
+    if (!(await this.workflowRepository.answerApproval(auth.user.id, id, answer))) {
+      throw new BadRequestException('This request was already answered, or is no longer waiting.');
+    }
+  }
+
+  async getWaiting(auth: AuthDto, id: string): Promise<WorkflowWaitingResponseDto> {
+    await this.requireAccess({ auth, permission: Permission.WorkflowRead, ids: [id] });
+    return { count: await this.workflowRepository.countWaiting(id) };
+  }
+
+  async cancelWaiting(auth: AuthDto, id: string): Promise<void> {
+    await this.requireAccess({ auth, permission: Permission.WorkflowUpdate, ids: [id] });
+    await this.workflowRepository.cancelWaiting(id);
   }
 
   /**

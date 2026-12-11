@@ -31,6 +31,7 @@ export const RESERVED_BASE_PATHS: ReadonlySet<string> = new Set([
   'automations',
   'best-photos',
   'buy',
+  'create',
   'develop-batches',
   'documents',
   'explore',
