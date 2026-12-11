@@ -1894,31 +1894,34 @@ export class AssetService extends BaseService {
     const jobs: JobItem[] = [];
 
     for (const id of dto.assetIds) {
+      // FL-1744: a person asking for this file again overrides "set aside after repeated failures";
+      // without it the queue drops the request silently and the refresh does nothing.
+      const data = { id, includeSetAside: true };
       switch (dto.name) {
         case AssetJobName.REFRESH_FACES: {
-          jobs.push({ name: JobName.AssetDetectFaces, data: { id } });
+          jobs.push({ name: JobName.AssetDetectFaces, data });
           break;
         }
 
         case AssetJobName.REFRESH_METADATA: {
-          jobs.push({ name: JobName.AssetExtractMetadata, data: { id } });
+          jobs.push({ name: JobName.AssetExtractMetadata, data });
           break;
         }
 
         case AssetJobName.REFRESH_OCR: {
           // FL-63: the same text recognition job the library runs; it admits the request only against
           // the destination routed for text recognition (FL-110) and never picks another one
-          jobs.push({ name: JobName.Ocr, data: { id } });
+          jobs.push({ name: JobName.Ocr, data });
           break;
         }
 
         case AssetJobName.REGENERATE_THUMBNAIL: {
-          jobs.push({ name: JobName.AssetGenerateThumbnails, data: { id } });
+          jobs.push({ name: JobName.AssetGenerateThumbnails, data });
           break;
         }
 
         case AssetJobName.TRANSCODE_VIDEO: {
-          jobs.push({ name: JobName.AssetEncodeVideo, data: { id } });
+          jobs.push({ name: JobName.AssetEncodeVideo, data });
           break;
         }
       }
