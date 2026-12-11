@@ -2,6 +2,7 @@ import { PhotographyContractEventType, PhotographyContractSignatureType } from '
 import '@testing-library/jest-dom/vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
+import { readFileSync } from 'node:fs';
 import en from '$i18n/en.json';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import PhotographyContractSign from './PhotographyContractSign.svelte';
@@ -103,4 +104,26 @@ it('sends a contract from a template, asking only for the fields it uses', async
       total: '$350',
     },
   });
+});
+
+it('draws the clear-drawing control in the light theme tokens the page is painted in, at AA contrast (FL-2059)', async () => {
+  sdkMock.photographyPublicContract.mockResolvedValue(contract);
+  render(PhotographyContractSign, { token });
+  await fireEvent.click(await screen.findByLabelText(en.frameleaf_clients_contract_draw));
+  const clear = screen.getByRole('button', { name: en.frameleaf_clients_contract_clear });
+  // In a dark app theme the page's light surfaces used to meet the dark theme's near-white text.
+  expect(clear.closest(".frameleaf[data-theme='light']")).not.toBeNull();
+  const tokens = readFileSync('src/lib/frameleaf/tokens.css', 'utf8');
+  const light = tokens.slice(tokens.indexOf(".frameleaf[data-theme='light'] {"));
+  const text = /--fl-text:\s*(#[\da-f]{6});/.exec(light)![1];
+  const raised = /--fl-raised:\s*(#[\da-f]{6});/.exec(
+    readFileSync('src/lib/components/frameleaf/PhotographyContractSign.svelte', 'utf8'),
+  )![1];
+  const luminance = (hex: string) =>
+    [1, 3, 5]
+      .map((at) => Number.parseInt(hex.slice(at, at + 2), 16) / 255)
+      .map((c) => (c <= 0.040_45 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, c, index) => sum + c * [0.2126, 0.7152, 0.0722][index], 0);
+  const [dark, bright] = [luminance(text), luminance(raised)].sort((a, b) => a - b);
+  expect((bright + 0.05) / (dark + 0.05)).toBeGreaterThanOrEqual(4.5);
 });

@@ -16,6 +16,7 @@ import { isFacialRecognitionEnabled } from 'src/utils/misc.js';
 import { firstCandidate } from 'src/utils/ml-processing-order.js';
 
 export const GALLERY_SELFIE_MAX_BYTES = 10 * 1024 * 1024;
+const SELFIE_LONG_SIDE = 1024;
 
 @Injectable()
 export class PhotographySelfieService extends BaseService {
@@ -64,7 +65,17 @@ export class PhotographySelfieService extends BaseService {
         const source = sharp(image, { failOn: 'error', limitInputPixels: 40_000_000 });
         const { format } = await source.metadata();
         if (!format || !['jpeg', 'png', 'webp', 'heif'].includes(format)) throw new Error('Unsupported image');
-        await source.rotate().resize(1600, 1600, { fit: 'inside', withoutEnlargement: true }).jpeg().toFile(path);
+        const { data, info } = await source
+          .rotate()
+          .resize(SELFIE_LONG_SIDE, SELFIE_LONG_SIDE, { fit: 'inside', withoutEnlargement: true })
+          .toBuffer({ resolveWithObject: true });
+        // FL-2059: the face detector (SCRFD, 640 px input) misses a face that fills most of the frame, which a
+        // selfie usually does. A black margin of half the long side on every edge brings it back into range.
+        const margin = Math.round(Math.max(info.width, info.height) / 2);
+        await sharp(data)
+          .extend({ top: margin, bottom: margin, left: margin, right: margin, background: '#000' })
+          .jpeg()
+          .toFile(path);
       } catch {
         throw new BadRequestException({ message: 'Choose a supported selfie image', code: 'selfie_invalid_image' });
       }

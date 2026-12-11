@@ -116,7 +116,7 @@
     body={$t('frameleaf_clients_contract_unavailable_body')}
   />
 {:else}
-  <main class="sign" style:--studio={contract?.studio.color}>
+  <main class="sign frameleaf" data-theme="light" style:--studio={contract?.studio.color}>
     <div class="inner">
       {#if contract}
         <header>
