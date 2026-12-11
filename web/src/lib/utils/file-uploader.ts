@@ -21,11 +21,19 @@ import { uploadManager } from '$lib/managers/upload-manager.svelte';
 import { addAssetsToAlbums } from '$lib/services/album.service';
 import { uploadAssetsStore } from '$lib/stores/upload';
 import { UploadState } from '$lib/types';
-import { AbortError, cancelUploadRequests, uploadRequest } from '$lib/utils';
+import { AbortError, ApiError, cancelUploadRequests, uploadRequest } from '$lib/utils';
 import { ExecutorQueue } from '$lib/utils/executor-queue';
 import { generateId } from '$lib/utils/generate-id';
-import { uploadInParts } from '$lib/utils/parallel-upload';
+import { canResumeLater, uploadInParts } from '$lib/utils/parallel-upload';
 import { asQueryString } from '$lib/utils/shared-links';
+import {
+  claimUnfinished,
+  forgetUnfinished,
+  resumeKey,
+  saveUnfinished,
+  unfinishedUploads,
+  whileSending,
+} from '$lib/utils/upload-resume';
 import { handleError } from './handle-error';
 import { pairXmpSidecars, uploadRelativePath } from './xmp-pairing';
 
@@ -219,7 +227,7 @@ export const retryFailedUploads = async () => {
  * Stops the uploads the panel calls "remaining": in-flight requests are aborted (they
  * settle through fileUploader's own error handling, same as any other failed upload), and
  * anything still waiting for a queue slot is dropped from the executor queue and marked
- * failed, since this architecture has no way to pause or resume a request once it starts.
+ * failed. A cancelled upload is not kept to carry on from later (FL-835).
  * Uploads already finished, duplicated or failed are untouched.
  */
 export const cancelRemainingUploads = () => {
@@ -281,6 +289,12 @@ export async function hashUploadFile(file: File, signal: AbortSignal): Promise<U
   }
 }
 
+/** FL-835: the server's 409 `deleted_by_owner`: the account deleted this and asked not to have it uploaded again. */
+const isDeletedByOwner = (error: unknown) =>
+  error instanceof ApiError &&
+  error.statusCode === 409 &&
+  JSON.stringify((error.details as unknown) ?? '').includes('deleted_by_owner');
+
 type FileUploaderParams = {
   assetFile: File;
   sidecarFile?: File;
@@ -316,6 +330,8 @@ async function fileUploader(
 
   const controller = new AbortController();
   const { signal } = controller;
+  /** FL-835: this file's unfinished-upload record in this browser, once a parts upload has one. */
+  let unfinishedKey: string | undefined;
   activeUploads.add(controller);
   // Signing out stops the hashing and the parallel parts too, which `cancelUploadRequests` cannot reach.
   const stopWatchingSignOut = eventManager.on({ AuthLogout: () => controller.abort(new AbortError()) });
@@ -364,6 +380,12 @@ async function fileUploader(
           { signal },
         );
         assertCurrent();
+        // FL-835: deleted from this library with "don't upload what I deleted again" on: not sent, and said so.
+        if (results.some((result) => result.deletedByOwner)) {
+          uploadAssetsStore.track('skipped');
+          uploadAssetsStore.updateItem(deviceAssetId, { state: UploadState.SKIPPED });
+          return;
+        }
         // A duplicate with no id is one this session may not see (Locked, not unlocked): still not sent again,
         // except into Locked, where the server locks the copy it finds
         const checkUploadResult = results.find(
@@ -378,6 +400,11 @@ async function fileUploader(
             isTrashed: checkUploadResult.isTrashed,
           };
           existingId = checkUploadResult.isTrashed ? undefined : checkUploadResult.assetId;
+          // FL-835: it finished after all (the page closed before the answer arrived); nothing is left to pick.
+          const finished = context.owner && resumeKey(context.owner, sha256, assetFile.size);
+          if (finished && get(unfinishedUploads).some((entry) => entry.key === finished)) {
+            void forgetUnfinished(finished);
+          }
         }
       } catch (error) {
         assertCurrent();
@@ -400,20 +427,65 @@ async function fileUploader(
     ) {
       uploadAssetsStore.updateItem(deviceAssetId, { message: $t('asset_uploading') });
       assertCurrent();
-      const result = await uploadInParts({
-        file: assetFile,
-        sidecarFile,
-        sha256: fileSha256,
-        metadata: {
-          filename: assetFile.name,
-          fileCreatedAt,
-          fileModifiedAt: fileCreatedAt,
-          isFavorite: false,
-          ...(libraryScope && { libraryScope }),
-        },
-        signal,
-        onProgress: (loaded, total) => uploadAssetsStore.updateProgress(deviceAssetId, loaded, total),
-      });
+      // FL-835: the same file picked again carries on from what the server already has.
+      const ownKey = context.owner ? resumeKey(context.owner, fileSha256, assetFile.size) : undefined;
+      const send = async (mine: boolean) => {
+        // Another tab is sending this file: leave its upload alone and send this one on its own.
+        const key = mine ? ownKey : undefined;
+        let unfinished = key ? await claimUnfinished(key) : undefined;
+        assertCurrent();
+        if (unfinished && (unfinished.libraryScope !== libraryScope || sidecarFile)) {
+          // Going somewhere else now, or with a sidecar the first try did not have: start again.
+          void fetch(unfinished.resourceUrl, { method: 'DELETE' }).catch(() => {});
+          void forgetUnfinished(unfinished.key);
+          unfinished = undefined;
+        }
+        if (unfinished) {
+          unfinishedKey = key;
+          uploadAssetsStore.updateItem(deviceAssetId, { resumed: true });
+        }
+        return await uploadInParts({
+          file: assetFile,
+          sidecarFile,
+          sha256: fileSha256,
+          metadata: {
+            filename: assetFile.name,
+            fileCreatedAt,
+            fileModifiedAt: fileCreatedAt,
+            isFavorite: false,
+            ...(libraryScope && { libraryScope }),
+          },
+          signal,
+          onProgress: (loaded, total) => uploadAssetsStore.updateProgress(deviceAssetId, loaded, total),
+          resumeUrl: unfinished?.resourceUrl,
+          onSession: (resourceUrl, offset) => {
+            if (key && context.owner) {
+              unfinishedKey = key;
+              void saveUnfinished({
+                key,
+                ownerId: context.owner,
+                sha256: fileSha256!,
+                size: assetFile.size,
+                name: assetFile.name,
+                type: assetFile.type,
+                lastModified: assetFile.lastModified,
+                resourceUrl,
+                offset,
+                albumId,
+                libraryScope,
+              });
+            }
+          },
+          onPaused: (paused) =>
+            uploadAssetsStore.updateItem(deviceAssetId, paused ? { paused: true } : { paused: false, resumed: true }),
+        });
+      };
+      const result = ownKey ? await whileSending(ownKey, send) : await send(false);
+      if (unfinishedKey) {
+        // In, or handed to the single request below: either way there is nothing left to carry on from.
+        void forgetUnfinished(unfinishedKey);
+        unfinishedKey = undefined;
+      }
       if (result) {
         responseData = { id: result.id, status: result.status };
       }
@@ -522,6 +594,17 @@ async function fileUploader(
     // If the user store no longer holds a user, it means they have logged out
     // In this case don't bother reporting any errors.
     if (wasInitiallyLoggedIn && !authManager.authenticated) {
+      return;
+    }
+
+    // FL-835: cancelled or refused for good: forget it. A lost connection keeps it, and Retry carries on.
+    if (unfinishedKey && !canResumeLater(error)) {
+      void forgetUnfinished(unfinishedKey);
+    }
+    uploadAssetsStore.updateItem(deviceAssetId, { paused: false });
+    if (isDeletedByOwner(error)) {
+      uploadAssetsStore.track('skipped');
+      uploadAssetsStore.updateItem(deviceAssetId, { state: UploadState.SKIPPED });
       return;
     }
 

@@ -92,7 +92,7 @@ const QUEUE_ML_WORKLOADS: Partial<Record<QueueName, MlWorkload>> = {
 
 type MachineLearning = SystemConfig['machineLearning'];
 /** FL-1486: the queues that do nothing while their feature is off (the web's `JOB_QUEUES` features). */
-const QUEUE_FEATURES: Partial<Record<QueueName, (machineLearning: MachineLearning) => boolean>> = {
+export const QUEUE_FEATURES: Partial<Record<QueueName, (machineLearning: MachineLearning) => boolean>> = {
   [QueueName.FaceDetection]: isFacialRecognitionEnabled,
   [QueueName.FacialRecognition]: isFacialRecognitionEnabled,
   [QueueName.SmartSearch]: isSmartSearchEnabled,

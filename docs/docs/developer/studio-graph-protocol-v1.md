@@ -2379,22 +2379,23 @@ Every `style` field is optional. A field left out is unchanged. `null` removes t
 
 **Colours.** A colour in these commands is `#rrggbb` or `#rrggbbaa` (hexadecimal digits of either case; the last pair is alpha, `00` clear to `ff` opaque), and is stored exactly as given. Every other CSS form (`#rgb`, `rgb()`, `rgba()`, names, `oklch()`) is refused (`…/colour-with-alpha`, `…/colour-rgba-function`, `…/colour-short-hex`). A stored graph may still hold other forms, because the web editor's colour fields and its caption styles write them: the caption styles write `rgba(r, g, b, a)` for `backgroundColor` and for `textShadow.color`. A native client reads such a value as the colour it names. The forms a native client must read are `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb(r, g, b)` and `rgba(r, g, b, a)` (render spec X12); for any other CSS form it keeps the value and draws the field's default. When it rewrites the field, it writes `#rrggbb` followed by `round(a × 255)` as two hexadecimal digits (`rgba(0, 0, 0, 0.55)` becomes `#0000008c`). The render spec (`studio/spec/layers.md`, `studio/spec/text.md`) says how the alpha is applied.
 
-| `style` field      | Value                                                         | Absent in the graph means |
-| ------------------ | ------------------------------------------------------------- | ------------------------- |
-| `color`            | colour; _kept_                                                | (always present)          |
-| `fontSize`         | 8..500, in pixels of the canvas                               | 60                        |
-| `fontFamily`       | a family of `fonts.families` in the parameter catalogue       | `Inter` (`fonts.default`) |
-| `fontWeight`       | `normal`, `medium`, `semibold` or `bold` (400, 500, 600, 700) | `normal`                  |
-| `fontStyle`        | `normal` or `italic`                                          | `normal`                  |
-| `underline`        | boolean                                                       | `false`                   |
-| `lineHeight`       | 0.5..3, a multiple of the font size                           | 1.2                       |
-| `letterSpacing`    | −20..100, in pixels                                           | 0                         |
-| `textPadding`      | 0..160, in pixels                                             | 16                        |
-| `backgroundColor`  | colour                                                        | no background             |
-| `backgroundRadius` | 0..999 (the editor offers 0..200; a pill style writes 999)    | 0                         |
-| `textShadow`       | `{ offsetX, offsetY, blur, color }`, or `null`                | no shadow                 |
-| `stroke`           | `{ width, color }`, or `null`                                 | no outline                |
-| `textStyleScale`   | 0.5..6; not clearable; see below                              | 1                         |
+| `style` field      | Value                                                         | Absent in the graph means  |
+| ------------------ | ------------------------------------------------------------- | -------------------------- |
+| `color`            | colour; _kept_                                                | (always present)           |
+| `fontSize`         | 8..500, in pixels of the canvas                               | 60                         |
+| `fontFamily`       | a family of `fonts.families` in the parameter catalogue       | `Inter` (`fonts.default`)  |
+| `fontWeight`       | `normal`, `medium`, `semibold` or `bold` (400, 500, 600, 700) | `normal`                   |
+| `fontWeightValue`  | integer 100..900: the weight as a number (below)              | the weight of `fontWeight` |
+| `fontStyle`        | `normal` or `italic`                                          | `normal`                   |
+| `underline`        | boolean                                                       | `false`                    |
+| `lineHeight`       | 0.5..3, a multiple of the font size                           | 1.2                        |
+| `letterSpacing`    | −20..100, in pixels                                           | 0                          |
+| `textPadding`      | 0..160, in pixels                                             | 16                         |
+| `backgroundColor`  | colour                                                        | no background              |
+| `backgroundRadius` | 0..999 (the editor offers 0..200; a pill style writes 999)    | 0                          |
+| `textShadow`       | `{ offsetX, offsetY, blur, color }`, or `null`                | no shadow                  |
+| `stroke`           | `{ width, color }`, or `null`                                 | no outline                 |
+| `textStyleScale`   | 0.5..6; not clearable; see below                              | 1                          |
 
 `textShadow` and `stroke` are written whole: every field of the object is required and no other is allowed. `offsetX` and `offsetY` are −100..100, `blur` is 0..160, and `width` is 0..24. `textAlign` and `verticalAlign` are not `style` fields: `clip.update`'s `position` writes them (12.6.2).
 
@@ -2414,7 +2415,9 @@ textStyleScale   = s
 
 computed in doubles. So a scale change discards single fields set earlier, as it does in the editor, and the other `style` fields of the same payload are applied after it (`title.setStyle/scale`, `…/scale-then-field`).
 
-**`spans`** is `null` or an array of 1 to 64 spans `{ text, fontSize?, fontFamily?, fontWeight?, fontStyle?, underline?, color?, letterSpacing? }`, each field with the type and range of the table and no `null`. An array replaces `textSpans`, each span written with only the fields it was given. It also writes `text` (the spans' texts joined by a line feed) and `label` (the first line of that text with surrounding white space removed, or `Text` when that is empty), as the editor's span editor does. `null` removes `textSpans` and leaves `text` and `label` as they are. A span field that is absent takes the title's own field, and that in turn the default of the table. `style` fields never rewrite the spans.
+**`fontWeightValue`** carries a weight the four names cannot say (100, 300, 900). It is drawn only while `fontWeight` is its **nearest name**: the one of `normal` 400, `medium` 500, `semibold` 600, `bold` 700 closest to the number, the lighter of two equally close. Otherwise it is ignored and `fontWeight` decides. So send both in one `style` (`{ fontWeight: "bold", fontWeightValue: 900 }`, `{ fontWeight: "normal", fontWeightValue: 300 }`); in `style`, a client that only writes `fontWeight` needs no change: a `style` that writes `fontWeight` without `fontWeightValue` removes the number, and so do a style preset, the `plain` and `bold` styles and a `textStyleScale` change, which write a name. A span is different: its name and its number each fall back to the title's separately (`studio/spec/text.md` X4), so a span that names a weight under a title with a number should carry its own `fontWeightValue` (the name's own weight will do). `fontWeight` itself stays a closed set of four. A font draws the nearest weight it has (14.3.5). `null` removes the field. Render rule: `studio/spec/text.md` X4.
+
+**`spans`** is `null` or an array of 1 to 64 spans `{ text, fontSize?, fontFamily?, fontWeight?, fontWeightValue?, fontStyle?, underline?, color?, letterSpacing? }`, each field with the type and range of the table and no `null`. An array replaces `textSpans`, each span written with only the fields it was given. It also writes `text` (the spans' texts joined by a line feed) and `label` (the first line of that text with surrounding white space removed, or `Text` when that is empty), as the editor's span editor does. `null` removes `textSpans` and leaves `text` and `label` as they are. A span field that is absent takes the title's own field, and that in turn the default of the table. `style` fields never rewrite the spans.
 
 **`spanLayout`** is `stack` (each span is its own group of lines; the meaning of an absent field), `inline` (the spans flow as one wrapped text, with the first span's font, size and letter spacing for all), or `null`, which removes the title's `spanLayout` field (the title then stacks, as an absent field means).
 

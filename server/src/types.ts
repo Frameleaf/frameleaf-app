@@ -1908,6 +1908,8 @@ export type UserPreferences = {
   /** FL-1986 */
   boards: {
     showInPhotos: boolean;
+    /** FL-1745: "Pause all" on the Downloads page; set only through the media imports API */
+    downloadsPaused: boolean;
   };
   memories: {
     enabled: boolean;

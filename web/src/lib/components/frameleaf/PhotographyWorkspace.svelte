@@ -98,6 +98,7 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import PhotographyBulkGalleries from '$lib/components/frameleaf/PhotographyBulkGalleries.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
+  import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
   import {
@@ -1157,11 +1158,12 @@
               onSaveBrief={(brief) =>
                 persist(workspace.shoots.map((shoot) => (shoot.id === active.id ? { ...shoot, ...brief } : shoot)))}
             />{/key}
-        {:else if !loading}<div class="phw-empty">
-            <h2>{$t('frameleaf_photography_choose_shoot')}</h2>
-            <p>{$t('frameleaf_photography_choose_shoot_body')}</p>
-            <Button onclick={closeShoot}>{$t('frameleaf_photography_shoots')}</Button>
-          </div>{/if}
+        {:else if !loading}<EmptyState
+            icon={mdiCameraOutline}
+            title={$t('frameleaf_photography_choose_shoot')}
+            message={$t('frameleaf_photography_choose_shoot_body')}
+            action={{ label: $t('frameleaf_photography_shoots'), onClick: closeShoot }}
+          />{/if}
       {:else if loading}
         <div class="phw-shoot-grid" role="status" aria-label={$t('frameleaf_photography_loading_shoots')}>
           {#each [0, 1, 2] as placeholder (placeholder)}<Skeleton variant="block" height="240px" />{/each}
@@ -1180,21 +1182,21 @@
           </div>
         </div>
         <PhotographyShootTabs current="photos" onSection={openTab} />
-        {#if active.unavailable}<div class="phw-empty">
-            <h2>{$t('frameleaf_photography_album_unavailable')}</h2>
-            <p>
-              {$t('frameleaf_photography_album_unavailable_body')}
-            </p>
-            <Button
-              disabled={busy}
-              onclick={() =>
-                persist(workspace.shoots.filter(({ id }) => id !== activeId)).then((saved) => {
+        {#if active.unavailable}<EmptyState
+            icon={mdiCameraOutline}
+            title={$t('frameleaf_photography_album_unavailable')}
+            message={$t('frameleaf_photography_album_unavailable_body')}
+            action={{
+              label: $t('frameleaf_photography_remove_shoot'),
+              disabled: busy,
+              onClick: () =>
+                void persist(workspace.shoots.filter(({ id }) => id !== activeId)).then((saved) => {
                   if (saved) {
                     closeShoot();
                   }
-                })}>{$t('frameleaf_photography_remove_shoot')}</Button
-            >
-          </div>
+                }),
+            }}
+          />
         {:else}<div class="phw-detail-layout">
             <section class="phw-contact-sheet">
               <div class="phw-contact-toolbar">
@@ -1368,26 +1370,22 @@
                   aria-label={$t('frameleaf_photography_loading_photos')}
                 >
                   {#each [0, 1, 2, 3] as placeholder (placeholder)}<Skeleton variant="tile" />{/each}
-                </div>{:else if visible.length === 0 && !photoError}<div class="phw-empty">
-                  <Icon icon={mdiCameraOutline} size="2rem" aria-hidden={true} />
-                  <h2>
-                    {photos.length === 0
-                      ? $t('frameleaf_photography_shoot_ready')
-                      : closedOnly
-                        ? $t('frameleaf_photography_eyes_none_closed')
-                        : tab === 'edited'
-                          ? $t('frameleaf_photography_no_edited_photos')
-                          : $t('frameleaf_photography_no_selected_photos')}
-                  </h2>
-                  <p>
-                    {photos.length > 0
-                      ? $t('frameleaf_photography_no_filtered_body')
-                      : $t('frameleaf_photography_shoot_ready_body')}
-                  </p>
-                  {#if active.albumId}<a href={Route.viewAlbum({ id: active.albumId })}
-                      >{$t('frameleaf_photography_open_album')}</a
-                    >{/if}
-                </div>{/if}
+                </div>{:else if visible.length === 0 && !photoError}<EmptyState
+                  icon={mdiCameraOutline}
+                  title={photos.length === 0
+                    ? $t('frameleaf_photography_shoot_ready')
+                    : closedOnly
+                      ? $t('frameleaf_photography_eyes_none_closed')
+                      : tab === 'edited'
+                        ? $t('frameleaf_photography_no_edited_photos')
+                        : $t('frameleaf_photography_no_selected_photos')}
+                  message={photos.length > 0
+                    ? $t('frameleaf_photography_no_filtered_body')
+                    : $t('frameleaf_photography_shoot_ready_body')}
+                  secondaryAction={active.albumId
+                    ? { label: $t('frameleaf_photography_open_album'), href: Route.viewAlbum({ id: active.albumId }) }
+                    : undefined}
+                />{/if}
               {#if nextCursor}<Button disabled={photoLoading} onclick={more}
                   >{$t('frameleaf_photography_load_more_photos')}</Button
                 >{/if}
@@ -1607,23 +1605,20 @@
               </div></button
             >{/each}
         </div>
-        {#if listing.length === 0}<div class="phw-empty">
-            <Icon icon={mdiCameraOutline} size="2rem" aria-hidden={true} />
-            <h2>
-              {workspace.shoots.length > 0
-                ? $t('frameleaf_photography_no_shoots_match')
-                : $t('frameleaf_photography_shoots_start')}
-            </h2>
-            <p>
-              {workspace.shoots.length > 0
-                ? $t('frameleaf_photography_no_shoots_match_body')
-                : $t('frameleaf_photography_shoots_start_body')}
-            </p>
-            {#if search}<Button onclick={() => (search = '')}>{$t('frameleaf_photography_clear_search')}</Button
-              >{:else if workspace.shoots.length === 0}<Button variant="primary" disabled={busy} onclick={startShoot}
-                ><Icon icon={mdiPlus} size="1rem" aria-hidden={true} />{$t('frameleaf_photography_new_shoot')}</Button
-              >{/if}
-          </div>{/if}
+        {#if listing.length === 0}<EmptyState
+            icon={mdiCameraOutline}
+            title={workspace.shoots.length > 0
+              ? $t('frameleaf_photography_no_shoots_match')
+              : $t('frameleaf_photography_shoots_start')}
+            message={workspace.shoots.length > 0
+              ? $t('frameleaf_photography_no_shoots_match_body')
+              : $t('frameleaf_photography_shoots_start_body')}
+            action={search
+              ? { label: $t('frameleaf_photography_clear_search'), onClick: () => (search = '') }
+              : workspace.shoots.length === 0
+                ? { label: $t('frameleaf_photography_new_shoot'), icon: mdiPlus, onClick: startShoot, disabled: busy }
+                : undefined}
+          />{/if}
         <!-- Under a list of shoots only: beside the empty state it read as a stray line (FL-1870). -->
         {#if listing.length > 0}<div class="phw-list-footer">{$t('frameleaf_photography_list_footer')}</div>{/if}
       {/if}
