@@ -73,9 +73,11 @@
    * away for this visit; they are offered again on the next one, for 24 hours.
    */
   let showUnfinished = $state(true);
+  // Read once per account, not each time something else about the account changes.
+  const accountId = $derived(authManager.authenticated ? authManager.user.id : undefined);
   $effect(() => {
-    if (authManager.authenticated) {
-      void loadUnfinished(authManager.user.id);
+    if (accountId) {
+      void loadUnfinished(accountId);
     }
   });
   const needsFile = $derived(showUnfinished ? $unfinishedUploads : []);
@@ -402,7 +404,12 @@
                 <span style={`width: ${entry.size > 0 ? Math.min(100, (entry.offset / entry.size) * 100) : 0}%`}></span>
               </span>
               <span class="fl-pick">
-                <button type="button" class="fl-button" onclick={() => void pickFile(entry)}>
+                <button
+                  type="button"
+                  class="fl-button"
+                  aria-label={`${$t('frameleaf_transfer_choose_file')} ${entry.name}`}
+                  onclick={() => void pickFile(entry)}
+                >
                   <Icon icon={mdiFileFindOutline} size="16" aria-hidden="true" />
                   {$t('frameleaf_transfer_choose_file')}
                 </button>

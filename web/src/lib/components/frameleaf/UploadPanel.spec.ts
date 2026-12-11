@@ -294,7 +294,10 @@ describe('UploadPanel', () => {
 
       expect(screen.getByText('2 uploads to finish')).toBeInTheDocument();
       expect(container.querySelectorAll('[data-status="needs-file"]')).toHaveLength(2);
-      expect(screen.getAllByRole('button', { name: en.frameleaf_transfer_choose_file })).toHaveLength(2);
+      // Each button names its file, so a screen reader can tell them apart.
+      expect(
+        screen.getAllByRole('button', { name: new RegExp(`^${en.frameleaf_transfer_choose_file} `) }),
+      ).toHaveLength(2);
       expect(container.querySelector('[data-status="needs-file"] .fl-meta')?.textContent).toContain(
         'already uploaded · pick the file to continue',
       );

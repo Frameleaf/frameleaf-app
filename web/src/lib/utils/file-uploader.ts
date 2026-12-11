@@ -32,6 +32,7 @@ import {
   resumeKey,
   saveUnfinished,
   unfinishedUploads,
+  whileSending,
 } from '$lib/utils/upload-resume';
 import { handleError } from './handle-error';
 import { pairXmpSidecars, uploadRelativePath } from './xmp-pairing';
@@ -427,48 +428,59 @@ async function fileUploader(
       uploadAssetsStore.updateItem(deviceAssetId, { message: $t('asset_uploading') });
       assertCurrent();
       // FL-835: the same file picked again carries on from what the server already has.
-      const key = context.owner ? resumeKey(context.owner, fileSha256, assetFile.size) : undefined;
-      const unfinished = key ? await claimUnfinished(key) : undefined;
-      assertCurrent();
-      if (unfinished) {
-        unfinishedKey = key;
-        uploadAssetsStore.updateItem(deviceAssetId, { resumed: true });
-      }
-      const result = await uploadInParts({
-        file: assetFile,
-        sidecarFile,
-        sha256: fileSha256,
-        metadata: {
-          filename: assetFile.name,
-          fileCreatedAt,
-          fileModifiedAt: fileCreatedAt,
-          isFavorite: false,
-          ...(libraryScope && { libraryScope }),
-        },
-        signal,
-        onProgress: (loaded, total) => uploadAssetsStore.updateProgress(deviceAssetId, loaded, total),
-        resumeUrl: unfinished?.resourceUrl,
-        onSession: (resourceUrl, offset) => {
-          if (key && context.owner) {
-            unfinishedKey = key;
-            void saveUnfinished({
-              key,
-              ownerId: context.owner,
-              sha256: fileSha256!,
-              size: assetFile.size,
-              name: assetFile.name,
-              type: assetFile.type,
-              lastModified: assetFile.lastModified,
-              resourceUrl,
-              offset,
-              albumId,
-              libraryScope,
-            });
-          }
-        },
-        onPaused: (paused) =>
-          uploadAssetsStore.updateItem(deviceAssetId, paused ? { paused: true } : { paused: false, resumed: true }),
-      });
+      const ownKey = context.owner ? resumeKey(context.owner, fileSha256, assetFile.size) : undefined;
+      const send = async (mine: boolean) => {
+        // Another tab is sending this file: leave its upload alone and send this one on its own.
+        const key = mine ? ownKey : undefined;
+        let unfinished = key ? await claimUnfinished(key) : undefined;
+        assertCurrent();
+        if (unfinished && (unfinished.libraryScope !== libraryScope || sidecarFile)) {
+          // Going somewhere else now, or with a sidecar the first try did not have: start again.
+          void fetch(unfinished.resourceUrl, { method: 'DELETE' }).catch(() => {});
+          void forgetUnfinished(unfinished.key);
+          unfinished = undefined;
+        }
+        if (unfinished) {
+          unfinishedKey = key;
+          uploadAssetsStore.updateItem(deviceAssetId, { resumed: true });
+        }
+        return await uploadInParts({
+          file: assetFile,
+          sidecarFile,
+          sha256: fileSha256,
+          metadata: {
+            filename: assetFile.name,
+            fileCreatedAt,
+            fileModifiedAt: fileCreatedAt,
+            isFavorite: false,
+            ...(libraryScope && { libraryScope }),
+          },
+          signal,
+          onProgress: (loaded, total) => uploadAssetsStore.updateProgress(deviceAssetId, loaded, total),
+          resumeUrl: unfinished?.resourceUrl,
+          onSession: (resourceUrl, offset) => {
+            if (key && context.owner) {
+              unfinishedKey = key;
+              void saveUnfinished({
+                key,
+                ownerId: context.owner,
+                sha256: fileSha256!,
+                size: assetFile.size,
+                name: assetFile.name,
+                type: assetFile.type,
+                lastModified: assetFile.lastModified,
+                resourceUrl,
+                offset,
+                albumId,
+                libraryScope,
+              });
+            }
+          },
+          onPaused: (paused) =>
+            uploadAssetsStore.updateItem(deviceAssetId, paused ? { paused: true } : { paused: false, resumed: true }),
+        });
+      };
+      const result = ownKey ? await whileSending(ownKey, send) : await send(false);
       if (unfinishedKey) {
         // In, or handed to the single request below: either way there is nothing left to carry on from.
         void forgetUnfinished(unfinishedKey);

@@ -250,10 +250,10 @@ async function sendParts(
           reject(signal.reason ?? new AbortError());
         };
         const cleanup = () => {
-          globalThis.removeEventListener('online', done);
+          removeEventListener('online', done);
           signal.removeEventListener('abort', stop);
         };
-        globalThis.addEventListener('online', done);
+        addEventListener('online', done);
         signal.addEventListener('abort', stop);
         if (signal.aborted) {
           stop();
@@ -285,7 +285,9 @@ async function sendParts(
         loaded.delete(range.offset);
         committed += range.size;
         report();
-        onSession?.(url, Math.min(committed, file.size));
+        if (!failed) {
+          onSession?.(url, Math.min(committed, file.size));
+        }
         if (response.status === 200 && response.data) {
           result = response.data;
         }
@@ -294,7 +296,7 @@ async function sendParts(
         loaded.delete(range.offset);
         report();
         const status = error instanceof ApiError ? error.statusCode : 0;
-        if (status === 0 && !(error instanceof AbortError) && !signal.aborted && navigator.onLine === false) {
+        if (status === 0 && !(error instanceof AbortError) && !signal.aborted && !navigator.onLine) {
           attempt--;
           await backOnline();
           continue;
@@ -349,14 +351,21 @@ async function sendParts(
     }
   };
 
+  // One part failing for good stops the others from starting more: the upload may be kept to carry on later.
+  let failed = false;
   const worker = async () => {
-    for (let range = pending.shift(); range && !closed; range = pending.shift()) {
+    for (let range = pending.shift(); range && !closed && !failed; range = pending.shift()) {
       if (range.size > partSize) {
         const [first, ...rest] = splitRange(range, partSize);
         pending.unshift(...rest);
         range = first;
       }
-      await sendPart(range);
+      try {
+        await sendPart(range);
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
     }
   };
   await Promise.all(Array.from({ length: parallel }, worker));

@@ -34,6 +34,36 @@ export const unfinishedUploads = writable<UnfinishedUpload[]>([]);
 
 export const resumeKey = (ownerId: string, sha256: string, size: number) => `${ownerId}:${sha256}:${size}`;
 
+const lockName = (key: string) => `frameleaf-upload:${key}`;
+
+/**
+ * Runs an upload while holding its key, so no tab offers it as unfinished (or forgets it) while it is being
+ * sent. `work` is told false when another tab already holds it: that upload is theirs to carry on.
+ */
+export const whileSending = <T>(key: string, work: (mine: boolean) => Promise<T>): Promise<T> =>
+  globalThis.navigator?.locks
+    ? navigator.locks.request(lockName(key), { ifAvailable: true }, (lock) => work(lock !== null))
+    : work(true);
+
+const beingSent = async () => {
+  try {
+    const state = await globalThis.navigator?.locks?.query();
+    return new Set((state?.held ?? []).map((lock) => lock.name));
+  } catch {
+    return new Set<string>();
+  }
+};
+
+/** At sign-out: nothing of the account's uploads stays in this browser (FL-80). */
+export const clearAllUnfinished = () => {
+  unfinishedUploads.set([]);
+  try {
+    indexedDB.deleteDatabase(DATABASE);
+  } catch {
+    // Storage is blocked: there was nothing kept.
+  }
+};
+
 const open = () =>
   new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DATABASE, 1);
@@ -88,11 +118,19 @@ export const claimUnfinished = async (key: string) => {
  */
 export const loadUnfinished = async (ownerId: string) => {
   const entries = (await run<UnfinishedUpload[]>('readonly', (store) => store.getAll())) ?? [];
+  const sending = await beingSent();
   const kept: UnfinishedUpload[] = [];
   for (const entry of entries) {
+    if (sending.has(lockName(entry.key))) {
+      continue;
+    }
     if (entry.ownerId === ownerId && fresh(entry)) {
       kept.push(entry);
     } else {
+      if (entry.ownerId === ownerId) {
+        // Ours and too old to offer: free its place on the server too.
+        void fetch(entry.resourceUrl, { method: 'DELETE' }).catch(() => {});
+      }
       await run('readwrite', (store) => store.delete(entry.key));
     }
   }
