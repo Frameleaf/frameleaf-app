@@ -200,6 +200,8 @@ COPY --from=base-server-libraw /usr/local/bin/dcraw_emu /usr/local/bin/
 # gets wrong; JxrDecApp (jxrlib, BSD-2-Clause) reads JPEG XR.
 COPY --from=base-server-imagemagick /usr/local/bin/magick /usr/local/bin/
 COPY --from=base-server-libjpeg-turbo /usr/local/bin/djpeg /usr/local/bin/
+# FL-1033: Cloud Backup's lossless JPEG XL (cjxl to store a JPEG, djxl to bring it back)
+COPY --from=base-server-libjxl /usr/local/bin/cjxl /usr/local/bin/djxl /usr/local/bin/
 COPY --from=base-server-libjpeg-turbo /usr/local/share/licenses/ /usr/local/share/licenses/
 RUN apt-update-strict && apt-get install --no-install-recommends -yqq libjxr-tools libreoffice-writer libreoffice-calc libreoffice-impress fonts-liberation
 COPY --from=base-server-office /office-network-filter.bpf /usr/local/share/frameleaf/office-network-filter.bpf
@@ -220,6 +222,7 @@ RUN ldconfig /usr/local/lib && \
   grep -Eq 'libraw(_r)?\.so.*=> /usr/local/lib/' /tmp/libraw-linkage && \
   ! grep -q 'not found' /tmp/libraw-linkage && \
   rm /tmp/libraw-linkage && \
+  ! ldd /usr/local/bin/cjxl /usr/local/bin/djxl | grep -q 'not found' && \
   node /build/verify-darktable.mjs verify /usr/local /build/darktable-runtime.json
 
 # Record the exact source revisions and package versions this base was built from.
@@ -351,7 +354,7 @@ RUN . /etc/os-release && \
   /usr/share/lintian/overrides/libjpeg62-turbo
 
 COPY --from=base-server-dev /usr/local/lib/ /usr/local/lib/
-COPY --from=base-server-dev /usr/local/bin/dcraw_emu /usr/local/bin/darktable /usr/local/bin/darktable-cli /usr/local/bin/djpeg /usr/local/bin/magick /usr/local/bin/
+COPY --from=base-server-dev /usr/local/bin/cjxl /usr/local/bin/djxl /usr/local/bin/dcraw_emu /usr/local/bin/darktable /usr/local/bin/darktable-cli /usr/local/bin/djpeg /usr/local/bin/magick /usr/local/bin/
 COPY --from=base-server-dev /usr/local/share/ /usr/local/share/
 COPY --from=base-server-dev /build/ /build/
 
@@ -366,6 +369,7 @@ RUN ldconfig /usr/local/lib && \
   grep -Eq 'libraw(_r)?\.so.*=> /usr/local/lib/' /tmp/libraw-linkage && \
   ! grep -q 'not found' /tmp/libraw-linkage && \
   rm /tmp/libraw-linkage && \
+  ! ldd /usr/local/bin/cjxl /usr/local/bin/djxl | grep -q 'not found' && \
   node /build/verify-darktable.mjs verify /usr/local
 
 FROM base-server-dev AS builder

@@ -10,13 +10,14 @@ import {
 } from '@frameleaf/backup-core';
 import { createHash } from 'node:crypto';
 import { open, rm } from 'node:fs/promises';
-import type { CloudBackupManifest } from 'src/utils/cloud-backup.js';
+import type { CloudBackupManifest, CloudBackupManifestFile } from 'src/utils/cloud-backup.js';
 import {
   CATALOG_PATH,
   CLOUD_BACKUP_CATALOG_MAX_BYTES,
   readCatalog,
   treePathOf,
 } from 'src/utils/cloud-backup-catalog.js';
+import { jxlReconstruct, sha256OfFile } from 'src/utils/cloud-backup-jxl.js';
 
 /**
  * Cloud backup's repository in the backup engine (FL-1676): one per server, under `r/v1/<vault id>/` in its
@@ -191,7 +192,31 @@ export async function restoreVaultFile(
   key: string,
   destination: string,
   signal?: AbortSignal,
+  /**
+   * FL-1033: what the catalog says of a file stored as JPEG XL. The JPEG XL is brought out first and
+   * checked, then turned back into the file; what is answered is the file as written, for the caller to
+   * compare with the catalog. A JPEG XL that is not what was stored, or cannot be turned back, is damage.
+   */
+  transform?: Pick<CloudBackupManifestFile, 'transform' | 'storedSha256' | 'storedSize'>,
 ): Promise<{ size: number; sha256: string }> {
+  if (transform?.transform) {
+    const stored = `${destination}.stored`;
+    try {
+      const written = await restoreVaultFile(repository, snapshot, key, stored, signal);
+      if (written.sha256 !== transform.storedSha256 || written.size !== transform.storedSize) {
+        throw new VaultFileError('damaged', key);
+      }
+      await jxlReconstruct(stored, destination).catch((error: unknown) => {
+        // an existing destination is the caller's mistake, not damage
+        throw (error as NodeJS.ErrnoException).code === 'EEXIST'
+          ? error
+          : new VaultFileError('damaged', key, { cause: error });
+      });
+      return await sha256OfFile(destination);
+    } finally {
+      await rm(stored, { force: true });
+    }
+  }
   const hash = createHash('sha256');
   let size = 0;
   const file = await open(destination, 'wx', 0o600);

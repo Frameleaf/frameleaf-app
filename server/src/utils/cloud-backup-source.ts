@@ -4,6 +4,7 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import type { Source, SourceEntry } from '@frameleaf/backup-core';
 import { treeKey } from 'src/utils/cloud-backup-catalog.js';
+import { jxlRecompress } from 'src/utils/cloud-backup-jxl.js';
 import { compareCodeUnits } from 'src/utils/compare.js';
 
 /** One file a backup run offers to the engine. */
@@ -25,6 +26,11 @@ export type BackupSourceFile = {
    * failing to read it stops the run.
    */
   required?: boolean;
+  /**
+   * FL-1033: store this file as lossless JPEG XL when it is a JPEG that turns back into itself exactly;
+   * otherwise it is stored as it is. Not with `open`.
+   */
+  recompress?: boolean;
 };
 
 /** A top-level folder of the snapshot. `files` may be made only when the engine gets to the folder. */
@@ -56,8 +62,14 @@ const LOCKED_HEAD = Buffer.from(LOCKED_MAGIC, 'latin1');
 export class BackupSource implements Source {
   /** Size and modification time (ms) of every file that was there when its folder was listed, by tree key. */
   readonly listed = new Map<string, { size: number; mtime: number }>();
-  /** What each file that was read to its end hashed to, by tree key. */
-  readonly hashed = new Map<string, { sha256: string; size: number; sealed: boolean }>();
+  /**
+   * What each file that was read to its end hashed to, by tree key. `stored` (FL-1033) is there when the
+   * engine was given the file's JPEG XL instead: `sha256` and `size` are then still the file's own.
+   */
+  readonly hashed = new Map<
+    string,
+    { sha256: string; size: number; sealed: boolean; stored?: { sha256: string; size: number } }
+  >();
   /** Files the engine started to read. One of these without a hash could not be read to its end. */
   readonly opened = new Set<string>();
   /** Files that were gone when their folder was listed, by tree key. */
@@ -113,7 +125,13 @@ export class BackupSource implements Source {
         if (depth === file.treePath.length - 1) {
           // The same file listed for two items (a path two rows name) is stored once.
           // Drop `treePath` here so millions of path-segment arrays are not retained across the run.
-          folder.files.set(name, { path: file.path, open: file.open, size: file.size, required: file.required });
+          folder.files.set(name, {
+            path: file.path,
+            open: file.open,
+            size: file.size,
+            required: file.required,
+            recompress: file.recompress,
+          });
         } else {
           folder.folders.add(name);
         }
@@ -172,12 +190,15 @@ export class BackupSource implements Source {
               }
               return { ...virtual(name), type: 'file', unreadable: 'This is not a file' };
             }
-            const dynamicSize = file.open !== undefined && file.size === undefined;
+            const recompress = file.recompress === true && file.open === undefined;
+            const dynamicSize = recompress || (file.open !== undefined && file.size === undefined);
             // Sentinel -1 ensures an unmeasured stream is never reused as unchanged, and is updated to
             // the exact streamed byte count when `read()` completes so the post-read check does not re-read.
             const size = file.size ?? (dynamicSize ? -1 : info.size);
             const mtime = Math.floor(info.mtimeMs);
-            this.listed.set(key, { size, mtime });
+            // FL-1033: what is stored of a recompressed file is not its size on disk, so the catalog is
+            // given the size on disk and the engine a key that says when the file has not changed.
+            this.listed.set(key, { size: recompress ? info.size : size, mtime });
             const entry: SourceEntry = {
               name,
               type: 'file',
@@ -186,6 +207,7 @@ export class BackupSource implements Source {
               gid: info.gid,
               mtime,
               size,
+              ...(recompress && { key: `jxl1:${info.size}:${mtime}` }),
             };
             if (dynamicSize) {
               this.streamedEntries.set(key, entry);
@@ -219,8 +241,11 @@ export class BackupSource implements Source {
     this.opened.add(key);
     this.hashed.delete(key);
     const { hashed, listed, streamedEntries, fail } = this;
-    const content = file.open ?? (() => createReadStream(file.path, { highWaterMark: 1024 * 1024 }));
+    const plain = file.open ?? (() => createReadStream(file.path, { highWaterMark: 1024 * 1024 }));
     return (async function* () {
+      // FL-1033: null whenever the JPEG XL is not proven to turn back into this very file
+      const recon = file.recompress && !file.open ? await jxlRecompress(file.path) : null;
+      const content = recon ? () => createReadStream(recon.path, { highWaterMark: 1024 * 1024 }) : plain;
       const hash = createHash('sha256');
       let size = 0;
       // FL-738: whether what was stored is an encrypted Locked file, from the bytes read, not the file later
@@ -239,13 +264,19 @@ export class BackupSource implements Source {
           fail(error);
         }
         throw error;
+      } finally {
+        await recon?.cleanup();
       }
-      hashed.set(key, { sha256: hash.digest('hex'), size, sealed: head.equals(LOCKED_HEAD) });
+      const read = { sha256: hash.digest('hex'), size };
+      hashed.set(
+        key,
+        recon ? { ...recon.original, sealed: false, stored: read } : { ...read, sealed: head.equals(LOCKED_HEAD) },
+      );
       const streamedEntry = streamedEntries.get(key);
       if (streamedEntry) {
         streamedEntry.size = size;
         const prior = listed.get(key);
-        if (prior) {
+        if (prior && !file.recompress) {
           listed.set(key, { size, mtime: prior.mtime });
         }
         streamedEntries.delete(key);

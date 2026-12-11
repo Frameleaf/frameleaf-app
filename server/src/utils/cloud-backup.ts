@@ -228,7 +228,22 @@ export type CloudBackupManifestFile = {
   sha256: string;
   size: number;
   mtime: string | null;
+  /**
+   * FL-1033: set when the backup stores something other than the file's own bytes. `jxl-jpeg-recon`: a
+   * JPEG stored as JPEG XL that turns back into the very same file. `sha256` and `size` above are always
+   * the original's; these are what storage holds. Absent in every backup made before this, and for every
+   * file stored as it is.
+   */
+  transform?: 'jxl-jpeg-recon';
+  storedSha256?: string;
+  storedSize?: number;
 };
+
+/** FL-1033: the fields of a catalog file that say its stored bytes are not the file's own, or nothing. */
+export const manifestFileTransform = (
+  file: Pick<CloudBackupManifestFile, 'transform' | 'storedSha256' | 'storedSize'>,
+): Pick<CloudBackupManifestFile, 'transform' | 'storedSha256' | 'storedSize'> =>
+  file.transform ? { transform: file.transform, storedSha256: file.storedSha256, storedSize: file.storedSize } : {};
 
 const isoText = z.string().max(64);
 

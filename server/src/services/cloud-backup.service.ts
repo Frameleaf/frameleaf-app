@@ -174,6 +174,7 @@ import { DatabaseBackupService } from 'src/services/database-backup.service.js';
 import { selectBackupLocation } from 'src/utils/backup-location-selection.js';
 import { flushBuddyDirectory, writeBuddyFile } from 'src/utils/buddy-backup-vault.js';
 import { browseBackup, fileVersions } from 'src/utils/cloud-backup-browse.js';
+import { catalogFiles } from 'src/utils/cloud-backup-catalog.js';
 import { type ClientBackupKeys, parseClientBackupKeys } from 'src/utils/cloud-backup-crypto.js';
 import { escrowPassphraseProblem, unwrapBucketKey, wrapBucketKey } from 'src/utils/cloud-backup-escrow.js';
 import { CloudBackupKeyChannel, loadBackupWorkerIdentity } from 'src/utils/cloud-backup-key-channel.js';
@@ -222,6 +223,7 @@ import {
   CLOUD_BACKUP_OWN_MEMORY_ACKNOWLEDGEMENT,
   CloudBackupAssetDetails,
   CloudBackupManifest,
+  CloudBackupManifestFile,
   CloudBackupRunResult,
   backupKeyFile,
   bucketRef,
@@ -1938,13 +1940,27 @@ export class CloudBackupService {
     if (manifest.instanceId !== bucket.connection.vaultId) {
       throw new Error('Backup manifest belongs to another vault');
     }
-    return { repository: opened, snapshot, manifest, read: this.vaultReader(opened, snapshot) };
+    return { repository: opened, snapshot, manifest, read: this.vaultReader(opened, snapshot, manifest) };
   }
 
   /** Brings a backed-up file to a path that does not exist yet; one whose bytes are not what was asked for is refused. */
-  private vaultReader(repository: Repository, snapshot: Snapshot): BackupObjectReader {
+  private vaultReader(repository: Repository, snapshot: Snapshot, manifest: CloudBackupManifest): BackupObjectReader {
+    // FL-1033: files this backup holds as JPEG XL are turned back into themselves as they are brought out
+    const transformed = new Map<string, CloudBackupManifestFile>();
+    for (const file of catalogFiles(manifest)) {
+      if (file.transform && file.objectKey) {
+        transformed.set(file.objectKey, file);
+      }
+    }
     return async (key, destination, sha256) => {
-      const written = await restoreVaultFile(repository, snapshot, key, destination, executionSignal());
+      const written = await restoreVaultFile(
+        repository,
+        snapshot,
+        key,
+        destination,
+        executionSignal(),
+        transformed.get(key),
+      );
       if (written.sha256 !== sha256) {
         await rm(destination, { force: true });
         throw new VaultFileError('damaged', key);
