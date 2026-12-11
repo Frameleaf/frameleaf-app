@@ -72,14 +72,22 @@
     icon={source.signIn ? mdiAccountAlertOutline : mdiKeyVariant}
     title={source.signIn
       ? $t('frameleaf_drive_problem_sign_in_title', { values: { name } })
-      : $t('frameleaf_drive_problem_password_title', { values: { name: server } })}
+      : source.keyed
+        ? $t('frameleaf_smugmug_authorise_title')
+        : $t('frameleaf_drive_problem_password_title', { values: { name: server } })}
     body="{stopped} {source.signIn
       ? $t('frameleaf_drive_problem_sign_in_body')
-      : $t('frameleaf_drive_problem_password_body')}"
+      : source.keyed
+        ? $t('frameleaf_smugmug_authorise_body')
+        : $t('frameleaf_drive_problem_password_body')}"
   >
     {#snippet actions()}
       <Button variant="primary" onclick={onFix}>
-        {source.signIn ? $t('frameleaf_drive_sign_in_to', { values: { name } }) : $t('frameleaf_drive_new_password')}
+        {source.signIn
+          ? $t('frameleaf_drive_sign_in_to', { values: { name } })
+          : source.keyed
+            ? $t('frameleaf_smugmug_authorise_action')
+            : $t('frameleaf_drive_new_password')}
       </Button>
     {/snippet}
     <div class="extra">

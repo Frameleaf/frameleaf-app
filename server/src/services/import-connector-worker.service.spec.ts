@@ -111,8 +111,12 @@ describe(ImportConnectorWorkerService.name, () => {
     }));
     return (outcome as { importId: string }).importId;
   };
-  const startImport = (importId: string) => {
-    runs.get(importId)!.phase = 'importing';
+  const startImport = (importId: string, options?: Record<string, unknown>) => {
+    const run = runs.get(importId)!;
+    run.phase = 'importing';
+    if (options) {
+      run.options = { ...run.options, ...options };
+    }
     queued.push({ id: randomUUID(), ownerId, snapshot: { importId, action: 'import' } } as never);
   };
 
@@ -729,6 +733,29 @@ describe(ImportConnectorWorkerService.name, () => {
     expect(assets.lock).toHaveBeenCalledTimes(1);
     expect(assets.lock).toHaveBeenCalledWith(expect.anything(), { ids: [idOf('hidden.jpg')] });
     expect(albumNamed('Trips')!.toSorted()).toEqual([idOf('tagged.jpg'), idOf('plain.jpg')].toSorted());
+  });
+
+  it('puts hidden files into Locked only when the run asks for it', async () => {
+    source.files = [remote({ path: 'Trips/hidden.jpg', private: true }), remote({ path: 'Trips/plain.jpg' })];
+    const importId = await startScan();
+    await runQueued();
+    startImport(importId, { lockPrivate: true });
+    await runQueued();
+
+    const idOf = (name: string) => library.find((asset) => asset.filename === name)!.id;
+    expect(assets.lock).toHaveBeenCalledTimes(1);
+    expect(assets.lock).toHaveBeenCalledWith(expect.anything(), { ids: [idOf('hidden.jpg')] });
+  });
+
+  it('imports hidden files as normal photos when the run does not ask for Locked', async () => {
+    source.files = [remote({ path: 'Trips/hidden.jpg', private: true })];
+    const importId = await startScan();
+    await runQueued();
+    startImport(importId);
+    await runQueued();
+
+    expect(library).toHaveLength(1);
+    expect(assets.lock).not.toHaveBeenCalled();
   });
 
   it('does not import a file whose details the source cannot give, so nothing private arrives unlocked', async () => {

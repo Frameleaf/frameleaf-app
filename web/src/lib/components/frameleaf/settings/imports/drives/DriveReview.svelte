@@ -36,6 +36,7 @@
     unreadable = [],
     albums = $bindable(true),
     daily = $bindable(true),
+    locked = $bindable(false),
     busy = false,
     onBack,
     onImport,
@@ -48,6 +49,8 @@
     unreadable?: TakeoutItemResponseDto[];
     albums?: boolean;
     daily?: boolean;
+    /** SmugMug (FL-1047): photos hidden there go to Locked. Off by default, as drawn. */
+    locked?: boolean;
     busy?: boolean;
     onBack: () => void;
     onImport: () => void;
@@ -69,6 +72,9 @@
       : $t('frameleaf_drive_review_looked_all', { values: { name } }),
   );
   const fileName = (path: string) => path.split('/').at(-1) ?? path;
+  const keyed = $derived(!!source.keyed);
+  const otherFolders = $derived(keyed ? $t('frameleaf_smugmug_other_galleries') : $t('frameleaf_drive_other_folders'));
+  const albumLabel = $derived(keyed ? $t('frameleaf_smugmug_albums_label') : $t('frameleaf_drive_albums_label'));
 
   const dailyHelp = $derived(
     daily
@@ -93,7 +99,7 @@
       body={cannot > 0 ? $t('frameleaf_drive_review_no_photos_body', { values: { count: cannot } }) : undefined}
     >
       {#snippet actions()}
-        <Button variant="primary" onclick={onBack}>{$t('frameleaf_drive_other_folders')}</Button>
+        <Button variant="primary" onclick={onBack}>{otherFolders}</Button>
       {/snippet}
     </DriveEmpty>
   </Section>
@@ -109,7 +115,7 @@
     {@render dailyRow()}
     <DriveFoot>
       {#snippet back()}
-        <Button onclick={onBack}>{$t('frameleaf_drive_other_folders')}</Button>
+        <Button onclick={onBack}>{otherFolders}</Button>
       {/snippet}
       <Button variant="primary" disabled={busy} onclick={onFinish}>
         {daily && !connection.dailyCheck ? $t('frameleaf_drive_daily_turn_on') : $t('done')}
@@ -143,7 +149,9 @@
             value: albums && folders.length > 0 ? count(folders.length) : $t('frameleaf_drive_fact_albums_none'),
             detail:
               albums && folders.length > 0
-                ? $t('frameleaf_drive_fact_albums_detail')
+                ? keyed
+                  ? $t('frameleaf_smugmug_fact_albums_detail')
+                  : $t('frameleaf_drive_fact_albums_detail')
                 : $t('frameleaf_drive_fact_albums_detail_off'),
           },
         ]}
@@ -192,20 +200,32 @@
 
   <Section title={$t('frameleaf_drive_before_title')}>
     <Row
-      label={$t('frameleaf_drive_albums_label')}
-      help={albums ? $t('frameleaf_drive_albums_review_help') : $t('frameleaf_drive_albums_help_off')}
+      label={albumLabel}
+      help={albums
+        ? keyed
+          ? $t('frameleaf_smugmug_albums_review_help')
+          : $t('frameleaf_drive_albums_review_help')
+        : $t('frameleaf_drive_albums_help_off')}
     >
-      <Switch label={$t('frameleaf_drive_albums_label')} checked={albums} onChange={(value) => (albums = value)} />
+      <Switch label={albumLabel} checked={albums} onChange={(value) => (albums = value)} />
     </Row>
+    {#if keyed}
+      <Row
+        label={$t('frameleaf_smugmug_locked_label')}
+        help={locked ? $t('frameleaf_smugmug_locked_help_on') : $t('frameleaf_smugmug_locked_help_off')}
+      >
+        <Switch label={$t('frameleaf_smugmug_locked_label')} checked={locked} onChange={(value) => (locked = value)} />
+      </Row>
+    {/if}
     {@render dailyRow()}
     <div class="form">
       <Notice icon={mdiShieldCheckOutline} title={$t('frameleaf_drive_kept')}>
-        {$t('frameleaf_drive_kept_body', { values: { name } })}
+        {keyed ? $t('frameleaf_smugmug_kept_body') : $t('frameleaf_drive_kept_body', { values: { name } })}
       </Notice>
     </div>
     <DriveFoot>
       {#snippet back()}
-        <Button onclick={onBack}>{$t('frameleaf_drive_other_folders')}</Button>
+        <Button onclick={onBack}>{otherFolders}</Button>
       {/snippet}
       <Button variant="primary" disabled={busy} onclick={onImport}>
         {$t('frameleaf_drive_import_count', { values: { count: fresh } })}

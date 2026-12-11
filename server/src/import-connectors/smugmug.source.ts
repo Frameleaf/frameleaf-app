@@ -452,7 +452,11 @@ export class SmugMugSource implements RemoteSource {
 
   async details(remoteId: string, signal: AbortSignal): Promise<RemoteItemDetails> {
     const image = this.#images.get(remoteId) ?? (await this.image(remoteId, signal));
-    return { tags: smugmugKeywords(image), locked: this.#lockPrivate && image.Hidden === true };
+    return {
+      tags: smugmugKeywords(image),
+      locked: this.#lockPrivate && image.Hidden === true,
+      private: image.Hidden === true,
+    };
   }
 
   async open(

@@ -1,13 +1,5 @@
 import { TakeoutState, type ImportConnectionResponseDto, type TakeoutResponseDto } from '@frameleaf/sdk';
-import {
-  mdiCameraOutline,
-  mdiCloudSyncOutline,
-  mdiDropbox,
-  mdiGoogleDrive,
-  mdiImageMultipleOutline,
-  mdiMessageImageOutline,
-  mdiMicrosoftOnedrive,
-} from '@mdi/js';
+import { mdiCameraOutline, mdiCloudSyncOutline, mdiDropbox, mdiGoogleDrive, mdiMicrosoftOnedrive } from '@mdi/js';
 import type { Translations } from 'svelte-i18n';
 import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
 
@@ -17,7 +9,7 @@ import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
  * The server names a kind of source with a plain string (`GET /import-connections/providers`); a kind
  * this file does not know is not offered, and one the server does not list is hidden.
  */
-export const DRIVE_IDS = ['webdav', 'dropbox', 'onedrive', 'google-drive'] as const;
+export const DRIVE_IDS = ['webdav', 'dropbox', 'onedrive', 'google-drive', 'smugmug'] as const;
 export type DriveId = (typeof DRIVE_IDS)[number];
 
 export type DriveSource = {
@@ -34,6 +26,11 @@ export type DriveSource = {
   timeline?: string;
   /** The folders are picked in the provider's own window (Google Drive, owner 2026-11-22). */
   picks?: boolean;
+  /**
+   * Connected with the person's own API key and secret, kept on this server (SmugMug, FL-1047). Its
+   * tile is in "From a photo service or chat app", not with the cloud drives; its folders hold galleries.
+   */
+  keyed?: boolean;
 };
 
 export const DRIVE_SOURCES: Record<DriveId, DriveSource> = {
@@ -76,34 +73,21 @@ export const DRIVE_SOURCES: Record<DriveId, DriveSource> = {
     signIn: 'Google',
     picks: true,
   },
+  smugmug: {
+    id: 'smugmug',
+    name: 'SmugMug',
+    icon: mdiCameraOutline,
+    blurbKey: 'frameleaf_smugmug_blurb',
+    carries: [
+      'frameleaf_smugmug_carries_albums',
+      'frameleaf_smugmug_carries_captions',
+      'frameleaf_smugmug_carries_keywords',
+    ],
+    keyed: true,
+  },
 };
 
 export const isDriveId = (value: string | null | undefined): value is DriveId => DRIVE_IDS.includes(value as DriveId);
-
-/**
- * Sources that are planned and not built (the mock's dashed "Later" tiles). Kept as one list so a
- * later change turns an entry into a live tile by giving it somewhere to go.
- */
-export const LATER_SOURCES: { id: string; icon: string; titleKey: Translations; bodyKey: Translations }[] = [
-  {
-    id: 'flickr',
-    icon: mdiImageMultipleOutline,
-    titleKey: 'frameleaf_drive_later_flickr',
-    bodyKey: 'frameleaf_drive_later_flickr_body',
-  },
-  {
-    id: 'smugmug',
-    icon: mdiCameraOutline,
-    titleKey: 'frameleaf_drive_later_smugmug',
-    bodyKey: 'frameleaf_drive_later_smugmug_body',
-  },
-  {
-    id: 'chats',
-    icon: mdiMessageImageOutline,
-    titleKey: 'frameleaf_drive_later_chats',
-    bodyKey: 'frameleaf_drive_later_chats_body',
-  },
-];
 
 export type DriveStep = 'connect' | 'folders' | 'connected';
 

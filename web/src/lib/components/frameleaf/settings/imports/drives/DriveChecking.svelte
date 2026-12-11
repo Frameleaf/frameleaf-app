@@ -45,13 +45,17 @@
         tone="warn"
         title={source.signIn
           ? $t('frameleaf_drive_problem_sign_in_title', { values: { name } })
-          : $t('frameleaf_drive_problem_password_title', { values: { name } })}
+          : source.keyed
+            ? $t('frameleaf_smugmug_authorise_title')
+            : $t('frameleaf_drive_problem_password_title', { values: { name } })}
       >
         {#snippet action()}
           <Button variant="primary" onclick={onFix}>
             {source.signIn
               ? $t('frameleaf_drive_sign_in_to', { values: { name } })
-              : $t('frameleaf_drive_new_password')}
+              : source.keyed
+                ? $t('frameleaf_smugmug_authorise_action')
+                : $t('frameleaf_drive_new_password')}
           </Button>
         {/snippet}
         {$t('frameleaf_drive_checking_stopped')}

@@ -54,6 +54,8 @@ export type RemoteItemDetails = {
   tags?: string[];
   /** The photo goes into Locked: it was private at the source and the connection asks for that. */
   locked?: boolean;
+  /** Hidden or private at the source. It goes into Locked when the run asks for that (`lockPrivate`). */
+  private?: boolean;
 };
 
 /** Where a scan got to, as the source wants it remembered (a delta token, ETags per folder). */

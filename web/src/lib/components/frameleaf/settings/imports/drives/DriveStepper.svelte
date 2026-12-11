@@ -7,14 +7,17 @@
   import { mdiCheck } from '@mdi/js';
   import { t } from 'svelte-i18n';
 
-  let { at }: { at: number } = $props();
+  /** `names` replaces the four steps: an uploaded export's three (FL-1045), or SmugMug's "Choose galleries" (FL-1047). */
+  let { at, names }: { at: number; names?: string[] } = $props();
 
-  const steps = $derived([
-    $t('frameleaf_drive_step_connect'),
-    $t('frameleaf_drive_step_folders'),
-    $t('frameleaf_drive_step_check'),
-    $t('frameleaf_drive_step_import'),
-  ]);
+  const steps = $derived(
+    names ?? [
+      $t('frameleaf_drive_step_connect'),
+      $t('frameleaf_drive_step_folders'),
+      $t('frameleaf_drive_step_check'),
+      $t('frameleaf_drive_step_import'),
+    ],
+  );
 </script>
 
 <ol class="drive-stepper" aria-label={$t('frameleaf_drive_steps')}>

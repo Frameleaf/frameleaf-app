@@ -29,7 +29,7 @@ describe('Import (FL-365, FL-1808)', () => {
     sdk.getImportConnections.mockResolvedValue([]);
   });
 
-  it('offers cloud drives and what is planned for later, between the ways in and the way out (FL-1016)', async () => {
+  it('offers cloud drives, photo services and chat apps, between the ways in and the way out (FL-1016, FL-1045)', async () => {
     render(ImportLanding);
     await screen.findByRole('region', { name: 'From a cloud drive' });
     expect(
@@ -37,12 +37,15 @@ describe('Import (FL-365, FL-1808)', () => {
         .getAllByRole('region')
         .map((region) => region.querySelector('[id$="-title"]')?.textContent?.trim())
         .filter(Boolean),
-    ).toEqual(['Bring photos in from…', 'From a cloud drive', 'From another photo app', 'Take a copy out']);
+    ).toEqual(['Bring photos in from…', 'From a cloud drive', 'From a photo service or chat app', 'Take a copy out']);
     expect(screen.getByRole('link', { name: /Dropbox/ })).toHaveAttribute(
       'href',
       '/user-settings?area=backup&section=cloud-drive&source=dropbox&step=connect',
     );
-    expect(screen.getByRole('list', { name: 'Planned for later' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Flickr/ })).toHaveAttribute(
+      'href',
+      '/user-settings?area=backup&section=flickr',
+    );
   });
 
   it('opens on the imports, lists every way in, and points backups to Backup', async () => {

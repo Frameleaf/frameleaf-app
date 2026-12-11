@@ -21,6 +21,7 @@
   import DriveLabel from '$lib/components/frameleaf/settings/imports/drives/DriveLabel.svelte';
   import DriveReview from '$lib/components/frameleaf/settings/imports/drives/DriveReview.svelte';
   import DriveSignIn from '$lib/components/frameleaf/settings/imports/drives/DriveSignIn.svelte';
+  import SmugMugKeyForm from '$lib/components/frameleaf/settings/imports/drives/SmugMugKeyForm.svelte';
   import DriveStepper from '$lib/components/frameleaf/settings/imports/drives/DriveStepper.svelte';
   import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
   import Notice from '$lib/components/frameleaf/settings/kit/Notice.svelte';
@@ -81,6 +82,8 @@
   let failed = $state<string>();
   let busy = $state(false);
   let albums = $state(untrack(() => query.get('albums') !== 'off'));
+  /** SmugMug's "Put hidden photos in Locked" on the review; off, as drawn. */
+  let locked = $state(false);
   let daily = $state(true);
 
   const sourceId = $derived(connection?.provider ?? query.get('source'));
@@ -344,7 +347,9 @@
     title={view === 'connected' || !source ? title : $t('frameleaf_drive_import_from', { values: { name: title } })}
     description={view === 'connected'
       ? $t('frameleaf_drive_connected_description')
-      : $t('frameleaf_drive_page_description')}
+      : source?.keyed
+        ? $t('frameleaf_smugmug_page_description')
+        : $t('frameleaf_drive_page_description')}
     back={{ href: hub, label: $t('frameleaf_settings_area_backup') }}
   >
     {#snippet tag()}
@@ -353,7 +358,17 @@
   </PageHeading>
 
   {#if view && view !== 'connected' && view !== 'stopped'}
-    <DriveStepper at={stepperAt} />
+    <DriveStepper
+      at={stepperAt}
+      names={source?.keyed
+        ? [
+            $t('frameleaf_drive_step_connect'),
+            $t('frameleaf_smugmug_step_galleries'),
+            $t('frameleaf_drive_step_check'),
+            $t('frameleaf_drive_step_import'),
+          ]
+        : undefined}
+    />
   {/if}
 
   {#if failed}
@@ -367,6 +382,8 @@
   {:else if view === 'connect'}
     {#if source.signIn}
       <DriveSignIn {source} connectionId={connection?.id} onConnected={(id) => signedIn(id, !!connection)} />
+    {:else if source.keyed}
+      <SmugMugKeyForm {connection} onConnected={(saved) => signedIn(saved.id, !!connection)} />
     {:else}
       <DriveConnectForm {connection} onConnected={(saved) => signedIn(saved.id, !!connection)} />
     {/if}
@@ -404,6 +421,7 @@
       {unreadable}
       bind:albums
       bind:daily
+      bind:locked
       {busy}
       onBack={chooseFolders}
       onImport={() =>
@@ -412,7 +430,8 @@
           run = await startImportConnectionRun({
             id: connection!.id,
             runId: run!.id,
-            takeoutOptionsDto: { albums },
+            // FL-1047: SmugMug's hidden photos go to Locked only when asked; other drives have none.
+            takeoutOptionsDto: source?.keyed ? { albums, lockPrivate: locked } : { albums },
           });
         })}
       onFinish={() =>

@@ -95,11 +95,14 @@
     picked.add(path);
   };
 
+  const albumLabel = $derived(source.keyed ? $t('frameleaf_smugmug_albums_label') : $t('frameleaf_drive_albums_label'));
   const albumHelp = $derived(
     albums
-      ? source.timeline
-        ? $t('frameleaf_drive_albums_help_timeline', { values: { folder: source.timeline } })
-        : $t('frameleaf_drive_albums_help')
+      ? source.keyed
+        ? $t('frameleaf_smugmug_albums_help')
+        : source.timeline
+          ? $t('frameleaf_drive_albums_help_timeline', { values: { folder: source.timeline } })
+          : $t('frameleaf_drive_albums_help')
       : $t('frameleaf_drive_albums_help_off'),
   );
 </script>
@@ -159,8 +162,12 @@
 {/snippet}
 
 <Section
-  title={$t('frameleaf_drive_folders_title', { values: { name } })}
-  description={$t('frameleaf_drive_folders_description', { values: { account } })}
+  title={source.keyed
+    ? $t('frameleaf_smugmug_folders_title')
+    : $t('frameleaf_drive_folders_title', { values: { name } })}
+  description={source.keyed
+    ? $t('frameleaf_smugmug_folders_description', { values: { account } })
+    : $t('frameleaf_drive_folders_description', { values: { account } })}
 >
   {#if whole}
     <p class="whole">{$t('frameleaf_drive_folders_whole')}</p>
@@ -170,8 +177,8 @@
     </ul>
   {/if}
 
-  <Row label={$t('frameleaf_drive_albums_label')} help={albumHelp}>
-    <Switch label={$t('frameleaf_drive_albums_label')} checked={albums} onChange={(value) => (albums = value)} />
+  <Row label={albumLabel} help={albumHelp}>
+    <Switch label={albumLabel} checked={albums} onChange={(value) => (albums = value)} />
   </Row>
 
   <DriveFoot>

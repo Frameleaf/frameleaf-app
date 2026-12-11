@@ -95,8 +95,9 @@ export const SETTINGS_AREAS: readonly SettingsAreaDefinition[] = Object.freeze([
     sections: ['backup', 'devices-backup'],
     // FL-362: "What Cloud Backup keeps" is each account's own choice, beside its preservation.
     // FL-1016: one cloud drive's page, opened from the Import page's tiles and rows.
-    personal: ['takeout', 'cloud-drive', 'preservation', 'cloud-backup-choice'],
-    order: ['takeout', 'cloud-drive', 'backup', 'preservation', 'cloud-backup-choice'],
+    // FL-1045, FL-1048: a Flickr export's page and a chat export's page, opened from the Import page.
+    personal: ['takeout', 'cloud-drive', 'flickr', 'chat-export', 'preservation', 'cloud-backup-choice'],
+    order: ['takeout', 'cloud-drive', 'flickr', 'chat-export', 'backup', 'preservation', 'cloud-backup-choice'],
   },
   // FL-366: one page per feature, opened from the area's own landing page (the old Search &
   // recognition page, Photo details and the eleven tuning pages are folded into them; see
@@ -317,7 +318,7 @@ export const NAV_HIDDEN_SECTIONS: Partial<Record<SettingsAreaId, readonly string
   processing: ['hardware'],
   care: ['location-scan', 'couldnt-process', 'dates', 'tidy-up-review', 'found-files'],
   // FL-1016: a cloud drive's page is opened for one drive, from the Import page.
-  backup: ['cloud-drive'],
+  backup: ['cloud-drive', 'flickr', 'chat-export'],
 });
 
 /**
@@ -783,6 +784,8 @@ const DIRECTORY_GROUPS: Partial<Record<SettingsAreaId, Record<string, DirectoryG
   backup: {
     takeout: 'import',
     'cloud-drive': 'import',
+    flickr: 'import',
+    'chat-export': 'import',
     'devices-backup': 'import',
     backup: 'protection',
     preservation: 'protection',

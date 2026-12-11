@@ -26,6 +26,8 @@ export type FakeRemoteFile = {
   tags?: string[];
   /** Goes into Locked, as a hidden image does on a connection that asks for it. */
   locked?: boolean;
+  /** Hidden at the source; Locked only when the run asks for it. */
+  private?: boolean;
 };
 
 export const FAKE_PROVIDER = 'fake';
@@ -118,7 +120,7 @@ export class FakeRemoteSource implements RemoteSource {
     if (this.failDetails || !file) {
       return Promise.reject(new RemoteSourceError('The file is no longer at the source'));
     }
-    return Promise.resolve({ tags: file.tags, locked: file.locked });
+    return Promise.resolve({ tags: file.tags, locked: file.locked, private: file.private });
   }
 }
 

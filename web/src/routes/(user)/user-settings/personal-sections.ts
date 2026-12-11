@@ -8,8 +8,10 @@ import {
   mdiDeleteOutline,
   mdiFileAlertOutline,
   mdiFileClockOutline,
+  mdiImageMultipleOutline,
   mdiImport,
   mdiMapMarkerOutline,
+  mdiMessageImageOutline,
   mdiTools,
   mdiTwoFactorAuthentication,
 } from '@mdi/js';
@@ -66,6 +68,19 @@ export const personalSections = (
     title: $t('frameleaf_drive_page_title'),
     subtitle: $t('frameleaf_drive_page_description'),
     icon: mdiCloudSyncOutline,
+  },
+  // FL-1045, FL-1048: an uploaded export's own page names the source in its heading.
+  {
+    key: 'flickr',
+    title: $t('frameleaf_flickr_page_title'),
+    subtitle: $t('frameleaf_flickr_page_description'),
+    icon: mdiImageMultipleOutline,
+  },
+  {
+    key: 'chat-export',
+    title: $t('frameleaf_chat_page_title'),
+    subtitle: $t('frameleaf_chat_page_description'),
+    icon: mdiMessageImageOutline,
   },
   {
     key: 'preservation',

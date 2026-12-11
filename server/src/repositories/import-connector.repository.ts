@@ -345,9 +345,21 @@ export class ImportConnectorRepository {
       if (Number(released.numAffectedRows ?? 0) > 0) {
         await sql`update import_connection set cursor = null where id = ${connection.id}::uuid`.execute(tx);
       }
+      // FL-1047: a daily check keeps the owner's last choice to put hidden photos in Locked.
+      let runOptions = options;
+      if (dueBefore && !options.lockPrivate) {
+        const { rows: last } = await sql<{ options: Record<string, unknown> | null }>`
+          select options from takeout_import
+          where "connectionId" = ${connection.id}::uuid and phase in ('importing', 'completed')
+          order by "createdAt" desc limit 1
+        `.execute(tx);
+        if (last[0]?.options?.lockPrivate === true) {
+          runOptions = { ...options, lockPrivate: true };
+        }
+      }
       const { rows: runs } = await sql<{ id: string }>`
         insert into takeout_import ("ownerId", name, options, phase, "connectionId")
-        values (${connection.ownerId}::uuid, ${connection.displayName}, ${json(options)}, 'scanning',
+        values (${connection.ownerId}::uuid, ${connection.displayName}, ${json(runOptions)}, 'scanning',
                 ${connection.id}::uuid)
         returning id
       `.execute(tx);

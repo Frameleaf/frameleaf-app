@@ -30,7 +30,7 @@ import { TakeoutImport, TakeoutRepository } from 'src/repositories/takeout.repos
 import { importConnectionOperation } from 'src/services/import-connector.service.js';
 import { openImportConnection } from 'src/utils/import-connector.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
-import { TAKEOUT_DEFAULT_OPTIONS, TakeoutJobError, takeoutStableId } from 'src/utils/takeout.js';
+import { parseTakeoutOptions, TAKEOUT_DEFAULT_OPTIONS, TakeoutJobError, takeoutStableId } from 'src/utils/takeout.js';
 
 /** How often the worker looks for connections whose daily check is due. */
 export const IMPORT_CONNECTION_TICK_MS = 60 * 60_000;
@@ -254,6 +254,8 @@ export class ImportConnectorWorkerService {
       throw new TakeoutJobError('import_connection_run_invalid', 'This run has lost its record of the source');
     }
     const directory = await this.staging.prepare(row.ownerId, row.id);
+    // FL-1047: the owner's "Put hidden photos in Locked", chosen on the run's review.
+    const lockPrivate = parseTakeoutOptions(row.options).lockPrivate === true;
     let handled = 0;
     // Files already staged are imported before the run stops or moves on, which can also free the space.
     const canDrain = async () => handled > 0 || (await this.takeout.pendingItems(row.id, 1)).length > 0;
@@ -361,7 +363,7 @@ export class ImportConnectorWorkerService {
             .filter((tag) => tag.length > 0 && tag.length <= TAG_MAX),
         ),
       ].slice(0, TAGS_MAX);
-      const locked = details.locked === true;
+      const locked = details.locked === true || (lockPrivate && details.private === true);
       // Outside the check above, so a stop between the two writes cannot leave a file with no item.
       await this.takeout.recordItem({
         id: fileId,

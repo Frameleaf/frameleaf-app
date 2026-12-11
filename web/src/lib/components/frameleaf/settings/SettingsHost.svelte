@@ -421,6 +421,9 @@
     'takeout',
     // FL-1016: a cloud drive's page draws its own heading, steps and kit cards.
     'cloud-drive',
+    // FL-1045, FL-1048: a Flickr or chat export's page draws its own heading, steps and kit cards.
+    'flickr',
+    'chat-export',
     // FL-362: "What Cloud Backup keeps" is a kit Section of its own.
     'cloud-backup-choice',
   ];
@@ -503,7 +506,9 @@
   // As in the template, the Users manager carries its own heading. Background work keeps the area's
   // heading on every view, one task's screen (`?queue=`) included: the task names itself under Advanced.
   // FL-1016: a cloud drive's page names the drive, with its Beta label, in a heading of its own.
-  const ownHeading = $derived(area === 'users' || selected?.key === 'cloud-drive');
+  const ownHeading = $derived(
+    area === 'users' || (!!selected && ['cloud-drive', 'flickr', 'chat-export'].includes(selected.key)),
+  );
 
   /** The navigation's pages under the current area: its sections. */
   const utilityTools = $derived(utilityToolsFor(isAdmin));

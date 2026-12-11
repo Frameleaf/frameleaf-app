@@ -45,6 +45,9 @@
     'cloud-backup-choice': () => import('$lib/components/frameleaf/backup/CloudBackupChoiceSection.svelte'),
     // FL-1016: connect a cloud drive, choose folders, review and import.
     'cloud-drive': () => import('$lib/components/frameleaf/settings/imports/drives/CloudDrivePage.svelte'),
+    // FL-1045, FL-1048: upload a Flickr or chat export, check it and import.
+    flickr: () => import('$lib/components/frameleaf/settings/imports/exports/FlickrImportPage.svelte'),
+    'chat-export': () => import('$lib/components/frameleaf/settings/imports/exports/ChatImportPage.svelte'),
   };
   const loadApiKeys: Page = () => import('$lib/components/frameleaf/access/ApiKeysSection.svelte');
   const loadDevices: Page = () => import('$lib/components/frameleaf/access/DevicesSection.svelte');

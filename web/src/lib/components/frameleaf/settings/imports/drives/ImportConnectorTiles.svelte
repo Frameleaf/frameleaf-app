@@ -2,7 +2,8 @@
   /**
    * The cloud-drive parts of the Import page (FL-1016; the approved prototype's `ConnectorTiles`):
    * "Your connected drives" once this account has one, "From a cloud drive" with a tile for each kind
-   * the server offers, and "From another photo app" with what is planned for later.
+   * the server offers, and (FL-1045, FL-1047, FL-1048) "From a photo service or chat app" with Flickr,
+   * SmugMug, and WhatsApp and Telegram. SmugMug's tile shows only where the server offers it.
    *
    * Every reading is this account's own (`GET /import-connections`); nobody sees another person's
    * drives. A kind of drive the server does not list (`GET /import-connections/providers`) has no tile.
@@ -18,15 +19,23 @@
     DRIVE_SOURCES,
     driveIdentity,
     isDriveId,
-    LATER_SOURCES,
     SIGN_IN_REQUIRED,
     type DriveSource,
   } from '$lib/frameleaf/cloud-drives';
   import { formatDate } from '$lib/frameleaf/date-format';
+  import { exportPageUrl } from '$lib/frameleaf/service-imports';
   import { locale } from '$lib/stores/preferences.store';
   import { getImportConnectionProviders, getImportConnections, type ImportConnectionResponseDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
-  import { mdiCheck, mdiChevronRight, mdiShieldCheckOutline } from '@mdi/js';
+  import {
+    mdiCameraOutline,
+    mdiCheck,
+    mdiChevronRight,
+    mdiImageMultipleOutline,
+    mdiMessageImageOutline,
+    mdiShieldCheckOutline,
+  } from '@mdi/js';
+  import type { Translations } from 'svelte-i18n';
   import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
 
@@ -48,7 +57,57 @@
     }
   });
 
-  const offered = $derived(DRIVE_IDS.filter((id) => providers.includes(id)).map((id) => DRIVE_SOURCES[id]));
+  const offered = $derived(
+    DRIVE_IDS.filter((id) => providers.includes(id) && !DRIVE_SOURCES[id].keyed).map((id) => DRIVE_SOURCES[id]),
+  );
+
+  type ServiceTile = {
+    id: string;
+    href: string;
+    icon: string;
+    title: string;
+    body: Translations;
+    carries: Translations[];
+    kept: Translations;
+  };
+  const services = $derived<ServiceTile[]>([
+    {
+      id: 'flickr',
+      href: exportPageUrl('flickr'),
+      icon: mdiImageMultipleOutline,
+      title: 'Flickr',
+      body: 'frameleaf_flickr_blurb',
+      carries: [
+        'frameleaf_flickr_carries_albums',
+        'frameleaf_flickr_carries_titles',
+        'frameleaf_flickr_carries_tags',
+        'frameleaf_flickr_carries_places',
+      ],
+      kept: 'frameleaf_export_unchanged',
+    },
+    ...(providers.includes('smugmug')
+      ? [
+          {
+            id: 'smugmug',
+            href: cloudDriveUrl({ source: 'smugmug', step: 'connect' }),
+            icon: mdiCameraOutline,
+            title: 'SmugMug',
+            body: DRIVE_SOURCES.smugmug.blurbKey,
+            carries: DRIVE_SOURCES.smugmug.carries,
+            kept: 'frameleaf_drive_kept' as Translations,
+          },
+        ]
+      : []),
+    {
+      id: 'chats',
+      href: exportPageUrl('chat-export'),
+      icon: mdiMessageImageOutline,
+      title: 'WhatsApp and Telegram',
+      body: 'frameleaf_chat_blurb',
+      carries: ['frameleaf_chat_carries_albums', 'frameleaf_chat_carries_dates'],
+      kept: 'frameleaf_export_unchanged',
+    },
+  ]);
   const drives = $derived(connections.filter((connection) => isDriveId(connection.provider)));
 
   const day = (value: string) => formatDate(new Date(value), { day: 'numeric', month: 'long' }, $locale);
@@ -76,7 +135,11 @@
       let note: string | undefined;
       if (attention) {
         tone = 'warn';
-        status = source.signIn ? $t('frameleaf_drive_row_sign_in') : $t('frameleaf_drive_row_password');
+        status = source.signIn
+          ? $t('frameleaf_drive_row_sign_in')
+          : source.keyed
+            ? $t('frameleaf_smugmug_row_authorise')
+            : $t('frameleaf_drive_row_password');
         note = last ? $t('frameleaf_drive_row_stale', { values: { date: day(last) } }) : undefined;
       } else if (last && connection.dailyCheck) {
         tone = 'good';
@@ -174,21 +237,30 @@
   </Section>
 {/if}
 
-<Section title={$t('frameleaf_drive_apps_title')} description={$t('frameleaf_drive_apps_description')}>
-  <ul class="tiles is-later" aria-label={$t('frameleaf_drive_later_label')}>
-    {#each LATER_SOURCES as source (source.id)}
-      <li class="tile is-later">
-        <span class="tile-icon" aria-hidden="true"><Icon icon={source.icon} size="24" /></span>
+<Section title={$t('frameleaf_services_title')} description={$t('frameleaf_services_description')}>
+  <div class="tiles is-services">
+    {#each services as tile (tile.id)}
+      <a class="tile" href={tile.href}>
+        <span class="tile-icon" aria-hidden="true"><Icon icon={tile.icon} size="24" /></span>
         <span class="tile-text">
           <span class="tile-title">
-            <strong>{$t(source.titleKey)}</strong>
-            <DriveLabel tone="later">{$t('frameleaf_drive_later')}</DriveLabel>
+            <strong>{tile.title}</strong>
+            <DriveLabel>{$t('frameleaf_drive_beta')}</DriveLabel>
           </span>
-          <span class="tile-body">{$t(source.bodyKey)}</span>
+          <span class="tile-body">{$t(tile.body)}</span>
+          <span class="carries">
+            {#each tile.carries as key (key)}
+              <span><Icon icon={mdiCheck} size="14" aria-hidden />{$t(key)}</span>
+            {/each}
+          </span>
+          <span class="kept">
+            <Icon icon={mdiShieldCheckOutline} size="16" aria-hidden />{$t(tile.kept)}
+          </span>
         </span>
-      </li>
+        <span class="chevron" aria-hidden="true"><Icon icon={mdiChevronRight} size="24" /></span>
+      </a>
     {/each}
-  </ul>
+  </div>
 </Section>
 
 <style>
@@ -223,8 +295,9 @@
     padding: 0 0 var(--fl-space-6);
     list-style: none;
   }
-  .tiles.is-later {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* Two tiles, then the third across the full width. */
+  .tiles.is-services > .tile:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
   .tile {
     display: grid;
@@ -250,14 +323,6 @@
   .open:focus-visible {
     outline: var(--fl-focus-ring);
     outline-offset: var(--fl-focus-offset);
-  }
-  .tile.is-later {
-    grid-template-columns: auto minmax(0, 1fr);
-    background: transparent;
-    border-style: dashed;
-  }
-  .tile.is-later :is(.tile-icon, strong) {
-    color: var(--fl-muted);
   }
   .tile-icon {
     display: grid;
@@ -327,8 +392,7 @@
     flex-shrink: 0;
   }
   @container kit (max-width: 760px) {
-    .tiles,
-    .tiles.is-later {
+    .tiles {
       grid-template-columns: 1fr;
     }
   }

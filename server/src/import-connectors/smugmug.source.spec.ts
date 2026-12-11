@@ -596,7 +596,11 @@ describe('SmugMug source', () => {
         [original]: () => new Response('0123456789'),
       });
       await text(await source.open('IMGhide', { start: 0 }, signal));
-      await expect(source.details('IMGhide', signal)).resolves.toEqual({ tags: ['Family', 'Private'], locked: false });
+      await expect(source.details('IMGhide', signal)).resolves.toEqual({
+        tags: ['Family', 'Private'],
+        locked: false,
+        private: true,
+      });
       expect(calls).toHaveLength(2);
     });
 
@@ -607,7 +611,11 @@ describe('SmugMug source', () => {
         { '/api/v2/image/IMGrome-0': answer('Image', image('IMGrome', 'rome.jpg')) },
         { lockPrivate: true },
       );
-      await expect(visible.source.details('IMGrome', signal)).resolves.toEqual({ tags: [], locked: false });
+      await expect(visible.source.details('IMGrome', signal)).resolves.toEqual({
+        tags: [],
+        locked: false,
+        private: false,
+      });
     });
   });
 

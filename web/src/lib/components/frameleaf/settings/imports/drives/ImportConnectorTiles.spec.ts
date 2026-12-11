@@ -44,16 +44,34 @@ describe('Import: cloud drives on the hub (FL-1016)', () => {
     expect(within(drives).queryByText('Dropbox')).not.toBeInTheDocument();
   });
 
-  it('shows what is planned for later, dashed and not clickable', () => {
+  it('offers Flickr and chat exports, and SmugMug only where the server has it (FL-1045, FL-1047, FL-1048)', async () => {
+    sdkMock.getImportConnectionProviders.mockResolvedValue({ providers: [...ALL, 'smugmug'] });
     render(ImportConnectorTiles);
-    const later = screen.getByRole('list', { name: 'Planned for later' });
-    expect(within(later).getAllByRole('listitem')).toHaveLength(3);
-    for (const name of ['Flickr', 'SmugMug', 'WhatsApp and Telegram']) {
-      expect(within(later).getByText(name)).toBeInTheDocument();
-    }
-    expect(within(later).getAllByText('Later')).toHaveLength(3);
-    expect(within(later).queryByRole('link')).not.toBeInTheDocument();
-    expect(within(later).queryByRole('button')).not.toBeInTheDocument();
+    const services = screen.getByRole('region', { name: 'From a photo service or chat app' });
+    await vi.waitFor(() => expect(within(services).getAllByRole('link')).toHaveLength(3));
+    const tiles = within(services).getAllByRole('link');
+    expect(tiles.map((tile) => tile.querySelector('strong')?.textContent)).toEqual([
+      'Flickr',
+      'SmugMug',
+      'WhatsApp and Telegram',
+    ]);
+    expect(tiles[0]).toHaveAttribute('href', '/user-settings?area=backup&section=flickr');
+    expect(tiles[1]).toHaveAttribute(
+      'href',
+      '/user-settings?area=backup&section=cloud-drive&source=smugmug&step=connect',
+    );
+    expect(tiles[2]).toHaveAttribute('href', '/user-settings?area=backup&section=chat-export');
+    // SmugMug is not offered again as a cloud drive.
+    const drives = screen.getByRole('region', { name: 'From a cloud drive' });
+    expect(within(drives).queryByText('SmugMug')).not.toBeInTheDocument();
+  });
+
+  it('leaves SmugMug out when the server does not offer it', async () => {
+    render(ImportConnectorTiles);
+    await screen.findByRole('region', { name: 'From a cloud drive' });
+    const services = screen.getByRole('region', { name: 'From a photo service or chat app' });
+    expect(within(services).getAllByRole('link')).toHaveLength(2);
+    expect(within(services).queryByText('SmugMug')).not.toBeInTheDocument();
   });
 
   it('lists your own drives with their last check, what they brought in and what needs you', async () => {

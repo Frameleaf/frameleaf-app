@@ -6,7 +6,6 @@ import {
   driveIdentity,
   isDriveId,
   isPlainHttp,
-  LATER_SOURCES,
   needsAttention,
   rootName,
   runProblem,
@@ -17,11 +16,13 @@ import {
 import { driveConnection, driveRun } from '@test-data/frameleaf/cloud-drives';
 
 describe('cloud drives (FL-1016)', () => {
-  it('knows the four kinds of drive and keeps what is planned for later in one list', () => {
-    expect(Object.keys(DRIVE_SOURCES)).toEqual(['webdav', 'dropbox', 'onedrive', 'google-drive']);
+  it('knows the four kinds of drive, and SmugMug connected with its own key (FL-1047)', () => {
+    expect(Object.keys(DRIVE_SOURCES)).toEqual(['webdav', 'dropbox', 'onedrive', 'google-drive', 'smugmug']);
     expect(isDriveId('dropbox')).toBe(true);
+    expect(isDriveId('smugmug')).toBe(true);
     expect(isDriveId('fake')).toBe(false);
-    expect(LATER_SOURCES.map((source) => source.id)).toEqual(['flickr', 'smugmug', 'chats']);
+    expect(DRIVE_SOURCES.smugmug.keyed).toBe(true);
+    expect(DRIVE_SOURCES.smugmug.signIn).toBeUndefined();
   });
 
   it('addresses one drive, its run and its step', () => {

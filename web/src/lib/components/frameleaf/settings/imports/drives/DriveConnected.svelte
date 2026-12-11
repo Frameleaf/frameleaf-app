@@ -135,7 +135,9 @@
             run.errorCode === ERROR_SIGN_IN
               ? source.signIn
                 ? $t('frameleaf_drive_check_sign_in')
-                : $t('frameleaf_drive_check_password')
+                : source.keyed
+                  ? $t('frameleaf_smugmug_check_refused')
+                  : $t('frameleaf_drive_check_password')
               : '',
           tone: 'warn',
           status: $t('frameleaf_drive_check_needs_you'),
@@ -200,7 +202,9 @@
     icon={source.signIn ? mdiAccountAlertOutline : mdiKeyVariant}
     title={source.signIn
       ? $t('frameleaf_drive_problem_sign_in_title', { values: { name } })
-      : $t('frameleaf_drive_problem_password_title', { values: { name } })}
+      : source.keyed
+        ? $t('frameleaf_smugmug_authorise_title')
+        : $t('frameleaf_drive_problem_password_title', { values: { name } })}
     body={last
       ? $t('frameleaf_drive_expired_body', { values: { date: day(last) } })
       : $t('frameleaf_drive_expired_body_never')}
@@ -209,7 +213,9 @@
       <Button variant="primary" onclick={onFix}>
         {source.signIn
           ? $t('frameleaf_drive_sign_in_to', { values: { name: source.name } })
-          : $t('frameleaf_drive_new_password')}
+          : source.keyed
+            ? $t('frameleaf_smugmug_authorise_action')
+            : $t('frameleaf_drive_new_password')}
       </Button>
     {/snippet}
   </Hero>
@@ -229,12 +235,16 @@
 {/if}
 
 <Section
-  title={$t('frameleaf_drive_folders_section')}
+  title={source.keyed ? $t('frameleaf_smugmug_galleries_section') : $t('frameleaf_drive_folders_section')}
   description={$t('frameleaf_drive_signed_in_as', { values: { account: identity.account } })}
 >
   {#snippet action()}
     <Button disabled={expired || working} onclick={onChange}>
-      {source.picks ? $t('frameleaf_drive_pick_in_google') : $t('frameleaf_drive_change_folders')}
+      {source.picks
+        ? $t('frameleaf_drive_pick_in_google')
+        : source.keyed
+          ? $t('frameleaf_smugmug_change_galleries')
+          : $t('frameleaf_drive_change_folders')}
     </Button>
   {/snippet}
   <ItemList noMeasure>
@@ -267,6 +277,11 @@
   >
     <Switch label={$t('frameleaf_drive_daily_label')} checked={daily} held={busy} onChange={onDaily} />
   </Row>
+  {#if source.keyed}
+    <Row label={$t('frameleaf_smugmug_key_row')} help={$t('frameleaf_smugmug_key_row_help')}>
+      <Button onclick={onFix}>{$t('frameleaf_smugmug_key_replace')}</Button>
+    </Row>
+  {/if}
   {#if source.picks}
     <div class="form">
       <Notice icon={mdiFolderPlusOutline} title={$t('frameleaf_drive_google_new_folder_title')}>
@@ -301,7 +316,9 @@
 <Section title={$t('frameleaf_drive_stop_title')}>
   <Row
     label={$t('frameleaf_drive_disconnect_named', { values: { name } })}
-    help="{$t('frameleaf_drive_disconnect_help')} {$t('frameleaf_drive_kept')}"
+    help="{source.keyed ? $t('frameleaf_smugmug_disconnect_help') : $t('frameleaf_drive_disconnect_help')} {$t(
+      'frameleaf_drive_kept',
+    )}"
   >
     <Button onclick={() => (asking = true)}>{$t('frameleaf_drive_disconnect_action')}</Button>
   </Row>
@@ -318,7 +335,10 @@
       rows={[
         { can: true, text: $t('frameleaf_drive_disconnect_stay', { values: { count: connection.importedItems } }) },
         { can: true, text: $t('frameleaf_drive_disconnect_source', { values: { name } }) },
-        { can: false, text: $t('frameleaf_drive_disconnect_stops') },
+        {
+          can: false,
+          text: source.keyed ? $t('frameleaf_smugmug_disconnect_stops') : $t('frameleaf_drive_disconnect_stops'),
+        },
       ]}
     />
   {/snippet}
