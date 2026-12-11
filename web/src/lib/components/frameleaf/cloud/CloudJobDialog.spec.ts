@@ -407,4 +407,44 @@ describe('CloudJobDialog: a set price per result (FL-1082)', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_create_add_credit' }));
     expect(getCloudManager.request).toMatchObject({ feature: 'processing', creditNeeded: 0.4 });
   });
+  it('refuses work the server forbids with a message and Close only, never another try', async () => {
+    sdkMock.isHttpError.mockImplementation(
+      (error: unknown) => typeof error === 'object' && error !== null && 'status' in error,
+    );
+    sdkMock.estimateCloudMlJob.mockResolvedValue(priced());
+    sdkMock.createCloudMlJob.mockRejectedValue({
+      status: 403,
+      data: { message: 'Create works only on your own photos' },
+    });
+    openFixed();
+
+    const pay = await screen.findByRole('button', { name: /Make the clip/ });
+    await waitFor(() => expect(pay).toBeEnabled());
+    await fireEvent.click(pay);
+
+    expect(await screen.findByTestId('cloud-job-forbidden')).toHaveTextContent('Create works only on your own photos');
+    expect(screen.queryByRole('button', { name: /Make the clip/ })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'close' }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'cancel' })).toBeNull();
+  });
+
+  it('prices the work again when the wallet ran short since the estimate, so Add credit shows', async () => {
+    sdkMock.isHttpError.mockImplementation(
+      (error: unknown) => typeof error === 'object' && error !== null && 'status' in error,
+    );
+    sdkMock.estimateCloudMlJob.mockResolvedValueOnce(priced()).mockResolvedValue(
+      priced({
+        availableUsd: 0.12,
+        refusal: { code: 'insufficient-credits', message: 'Not enough credit.', topUpUrl: null },
+      } as never),
+    );
+    sdkMock.createCloudMlJob.mockRejectedValue({ status: 402, data: {} });
+    openFixed();
+
+    const pay = await screen.findByRole('button', { name: /Make the clip/ });
+    await waitFor(() => expect(pay).toBeEnabled());
+    await fireEvent.click(pay);
+
+    expect(await screen.findByRole('button', { name: 'frameleaf_create_add_credit' })).toBeInTheDocument();
+  });
 });

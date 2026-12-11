@@ -9,6 +9,7 @@
   import { goto } from '$app/navigation';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import { formatUsd } from '$lib/frameleaf/cloud-ml';
+  import { formatDate } from '$lib/frameleaf/date-format';
   import { timeLeft, type CreateKind } from '$lib/frameleaf/create';
   import { createPrices } from '$lib/frameleaf/create-prices.svelte';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
@@ -75,13 +76,13 @@
       const name = known(item as { sourceFileName?: string | null });
       if (name) {
         names[item.sourceAssetId] = name;
-      } else if (!names[item.sourceAssetId]) {
+      } else if (!Object.hasOwn(names, item.sourceAssetId)) {
         wanted.add(item.sourceAssetId);
       }
     }
     for (const job of read.inProgress) {
       const id = job.sourceAssetIds[0];
-      if (id && !names[id]) {
+      if (id && !Object.hasOwn(names, id)) {
         wanted.add(id);
       }
     }
@@ -162,7 +163,7 @@
         ? $t('frameleaf_create_photos_count', { values: { count: job.sourceAssetIds.length } })
         : kindName(job.kind);
   };
-  const date = (value: string) => new Date(value).toLocaleDateString(undefined, { dateStyle: 'medium' });
+  const date = (value: string) => formatDate(value);
   const charged = (item: AssetCreationDto) => (item as { chargedUsd?: number | null }).chargedUsd ?? null;
 
   const animateFrom = $derived(createPrices.animateFrom);
@@ -400,7 +401,7 @@
                     </a>
                   {/if}
                   <p>
-                    {date(result.createdAt)}{#if price !== null}{' · '}{formatUsd(price)}{/if}
+                    {[date(result.createdAt), price === null ? '' : formatUsd(price)].filter(Boolean).join(' · ')}
                   </p>
                 </div>
               </article>

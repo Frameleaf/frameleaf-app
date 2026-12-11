@@ -8,7 +8,14 @@
   let { src, style, strength = 70 }: { src: string; style: CreateStyle; strength?: number } = $props();
 </script>
 
-<span class="crt-styled is-{style}">
+<span
+  class="crt-styled"
+  class:is-watercolour={style === 'watercolour'}
+  class:is-film={style === 'film'}
+  class:is-sketch={style === 'sketch'}
+  class:is-vintage={style === 'vintage'}
+  class:is-comic={style === 'comic'}
+>
   <img {src} alt="" draggable="false" />
   <img
     class="crt-styled-look"

@@ -64,6 +64,15 @@ describe('Create selection (FL-1082)', () => {
     });
   });
 
+  it('leaves out Locked and trashed photos', () => {
+    expect(splitSelection([{ id: 'a' }, { id: 'b', isLocked: true }, { id: 'c', isTrashed: true }])).toEqual({
+      photos: ['a'],
+      used: ['a'],
+      videos: 2,
+      over: false,
+    });
+  });
+
   it('offers both for one photo, only Restyle each for several, and nothing for videos alone', () => {
     expect(menuChoices(1)).toEqual({ animate: true, restyle: true, restyleEach: false });
     expect(menuChoices(5)).toEqual({ animate: false, restyle: true, restyleEach: true });
@@ -144,6 +153,19 @@ describe('Create job state to flow step', () => {
     expect(failed('something_else')).toBe('failed');
     expect(jobOutcome(job({ activityStage: 'cancelled' })).step).toBe('cancelled');
     expect(jobOutcome(job({ activityStage: 'failed' })).paidUsd).toBe(0);
+  });
+
+  it('reads a finished job with nothing made and nothing declined as failed, not declined', () => {
+    const items = [{ status: 'failed', resultAssetId: null }];
+    expect(jobOutcome(job({ activityStage: 'done', items })).step).toBe('failed');
+  });
+
+  it('shows no money line and no second try when the work was sent and then lost sight of', () => {
+    expect(problemCopy('lost', { kind: 'animate' })).toMatchObject({
+      moneyKey: null,
+      charged: 'unknown',
+      actions: ['close'],
+    });
   });
 
   it('says plainly that no money was taken for each problem', () => {

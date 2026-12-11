@@ -312,11 +312,23 @@
   };
   let trash = $derived(!!context.trash);
   let locked = $derived(!!context.locked);
-  /** FL-1082: Create (Animate, Restyle) on the person's own photos; never in a shared, read-only or Locked view. */
+  /**
+   * FL-1082: Create (Animate, Restyle) on the person's own photos. Hidden in the trash, in a Locked or read-only view
+   * (a shared link, a space the person only views), and whenever the selection holds anything someone else owns (a
+   * shared album or space): the same rule as the design prototype. Their own videos only disable it.
+   */
+  const owned = $derived(ownedAssets(assets, context.currentUserId));
   const showCreate = $derived(
-    assets.length > 0 && !context.sharedLinkId && !context.readOnly && !trash && !context.snapshot && !locked,
+    assets.length > 0 &&
+      owned.length === assets.length &&
+      !context.sharedLinkId &&
+      !context.readOnly &&
+      !context.spaceViewerMatching &&
+      !trash &&
+      !context.snapshot &&
+      !locked,
   );
-  const createPhotos = $derived(splitSelection(ownedAssets(assets, context.currentUserId)).photos.length);
+  const createPhotos = $derived(splitSelection(owned).photos.length);
   let createOpen = $state(false);
   let createButton = $state<HTMLButtonElement>();
   let actions = $derived(

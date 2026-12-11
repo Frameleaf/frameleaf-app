@@ -45,6 +45,7 @@
     CloudMlJobStage,
     createCloudMlJob,
     estimateCloudMlJob,
+    isHttpError,
     type CloudMlJobEstimateRequestDto,
     type CloudMlJobEstimateResponseDto,
     type CloudMlJobPerResultDto,
@@ -129,6 +130,8 @@
   let pausedMessage = $state<string | null>(null);
   let submitting = $state(false);
   let notice = $state('');
+  /** FL-1082: the server refused this work outright (403); only Close is offered, never another try. */
+  let forbidden = $state<string | null>(null);
   let job = $state<CloudMlJobResponseDto | null>(null);
   /** A whole video is being prepared for its estimate on the server; the dialog asks again shortly. */
   let preparing = $state(false);
@@ -193,6 +196,7 @@
     clearTimeout(retryTimer);
     stopWatching?.();
     stopWatching = undefined;
+    forbidden = null;
     job = null;
     estimate = null;
     modelSku = null;
@@ -279,6 +283,15 @@
           break;
         }
         default: {
+          if (isHttpError(error) && error.status === 403) {
+            forbidden = (error.data as { message?: unknown } | undefined)?.message?.toString() ?? '';
+            break;
+          }
+          if (isHttpError(error) && error.status === 402) {
+            // short of credit since the estimate: priced again, it offers Add credit
+            await runEstimate(modelSku);
+            break;
+          }
           handleError(error, $t('frameleaf_cloud_job_submit_error'));
         }
       }
@@ -356,6 +369,12 @@
     {#if !job}
       {#if notice}
         <p class="fcj-note" role="status">{notice}</p>
+      {/if}
+      {#if forbidden !== null}
+        <p class="fcj-refusal" role="alert" data-testid="cloud-job-forbidden">
+          <Icon icon={mdiAlertCircleOutline} size="16" aria-hidden={true} />
+          <span>{forbidden || $t('frameleaf_cloud_job_forbidden')}</span>
+        </p>
       {/if}
       {#if fixedPrice}
         {#if estimating && !estimate}
@@ -593,7 +612,9 @@
   </div>
 
   {#snippet actions()}
-    {#if !job}
+    {#if !job && forbidden !== null}
+      <Button variant="primary" initialFocus onclick={close}>{$t('close')}</Button>
+    {:else if !job}
       <Button onclick={close}>{cancelLabel ?? $t('cancel')}</Button>
       {#if onSkip}
         <Button disabled={submitting} onclick={onSkip}>{$t('frameleaf_studio_cloud_captions_batch_skip')}</Button>

@@ -16,7 +16,13 @@
   import { getAssetActions } from '$lib/services/asset.service';
   import { getSharedLink, isEnabled, withoutIcons } from '$lib/utils';
   import type { OnUndoDelete } from '$lib/utils/actions';
-  import { AssetTypeEnum, type AlbumResponseDto, type AssetResponseDto, type StackResponseDto } from '@frameleaf/sdk';
+  import {
+    AssetTypeEnum,
+    AssetVisibility,
+    type AlbumResponseDto,
+    type AssetResponseDto,
+    type StackResponseDto,
+  } from '@frameleaf/sdk';
   import {
     ActionButton,
     CommandPaletteDefaultProvider,
@@ -262,8 +268,8 @@
         <RatingAction {asset} {onAction} keysOnly />
       {/if}
 
-      <!-- FL-1082: Create (Animate, Restyle) before Edit; the owner's photos only, never in the trash or a shared link. -->
-      {#if isOwner && !asset.isTrashed && !sharedLink && asset.type === AssetTypeEnum.Image}
+      <!-- FL-1082: Create (Animate, Restyle) before Edit; the owner's photos only, never in the trash, Locked or a shared link. -->
+      {#if isOwner && !asset.isTrashed && !sharedLink && asset.type === AssetTypeEnum.Image && asset.visibility !== AssetVisibility.Locked}
         <CreateViewerMenu {asset} />
       {/if}
       <ActionButton action={Edit} />

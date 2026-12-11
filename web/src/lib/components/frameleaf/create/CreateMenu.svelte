@@ -74,7 +74,7 @@
         onClose();
       }
     };
-    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('pointerdown', outside, { capture: true });
     return () => document.removeEventListener('pointerdown', outside, true);
   });
 
@@ -145,12 +145,14 @@
     </button>
   </div>
   <p class="crt-menu-note">
-    {#if videos > 0}{$t('frameleaf_create_menu_videos_left_out', { values: { count: videos } })}{' '}{/if}
-    {#if count > CREATE_BATCH_LIMIT}{$t('frameleaf_create_menu_limit', {
-        values: { limit: CREATE_BATCH_LIMIT },
-      })}{' '}{/if}
-    {$t('frameleaf_create_menu_note')}
-    {#if createPrices.sample}{' '}{$t('frameleaf_create_sample_prices')}{/if}
+    {[
+      videos > 0 ? $t('frameleaf_create_menu_videos_left_out', { values: { count: videos } }) : '',
+      count > CREATE_BATCH_LIMIT ? $t('frameleaf_create_menu_limit', { values: { limit: CREATE_BATCH_LIMIT } }) : '',
+      $t('frameleaf_create_menu_note'),
+      createPrices.sample ? $t('frameleaf_create_sample_prices') : '',
+    ]
+      .filter(Boolean)
+      .join(' ')}
   </p>
   {#if hub}
     <div role="group" aria-label={$t('more')}>

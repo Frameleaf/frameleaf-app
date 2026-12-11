@@ -277,10 +277,11 @@
       if (read.resultAssetIds.length > 0) {
         void readResults(read.resultAssetIds);
       }
-    } catch (error) {
+    } catch {
       failures++;
       if (failures >= 3) {
-        step = stepForError(error);
+        // the work was sent and may still be made and paid for: never a money line or a second try here
+        step = 'lost';
         return;
       }
       pollTimer = setTimeout(() => void follow(), POLL_MS);
@@ -313,30 +314,36 @@
       await cancelMediaOperation({ id: operationId });
       step = 'cancelled';
       onChanged?.();
-    } catch (error) {
-      step = stepForError(error);
+    } catch {
+      // the cancel may not have reached the work, which may still be made and paid for
+      step = 'lost';
     }
   };
 
+  /** A discard or put-back that did not go through: the step stays, with this said under its buttons. */
+  let actionError = $state<Translations | null>(null);
+
   const discard = async () => {
     const ids = outcome?.resultAssetIds ?? [];
+    actionError = null;
     try {
       await Promise.all(ids.map((id) => discardAssetCreation({ id })));
       step = 'discarded';
       onChanged?.();
-    } catch (error) {
-      step = stepForError(error);
+    } catch {
+      actionError = 'frameleaf_create_discard_error';
     }
   };
 
   const putBack = async () => {
     const ids = outcome?.resultAssetIds ?? [];
+    actionError = null;
     try {
       await restoreAssets({ bulkIdsDto: { ids } });
       step = 'result';
       onChanged?.();
-    } catch (error) {
-      step = stepForError(error);
+    } catch {
+      actionError = 'frameleaf_create_put_back_error';
     }
   };
 
@@ -347,13 +354,22 @@
     job = null;
     outcome = null;
     results = [];
+    actionError = null;
     step = 'choose';
+    if (destinationId === null) {
+      // where the work goes was never read: read it, and the estimate follows
+      void loadHub();
+      return;
+    }
     void runEstimate();
   };
 
   /** Straight to the confirmation with the same choices (Try again after a failure, or offline). */
   const retry = () => {
     again();
+    if (destinationId === null) {
+      return;
+    }
     step = 'confirm';
     confirmOpen = true;
   };
@@ -377,6 +393,19 @@
     void goto(Route.studio({ assetIds: ids }));
   };
 
+  /** Where the work goes and what the AI Wallet holds; the choices are priced once it is known. */
+  const loadHub = async () => {
+    try {
+      const hub = await getCloudCreations();
+      createPrices.rememberHub(hub);
+      destinationId = hub.destinationId;
+      available = hub.available;
+      wallet ??= hub.availableUsd;
+    } catch (error) {
+      step = stepForError(error);
+    }
+  };
+
   /* ------------------------------------------------------------------ the sheet */
   let dialog = $state<HTMLDialogElement>();
   let shown = $state(false);
@@ -391,16 +420,7 @@
         .catch(() => undefined);
     }
     if (destinationId === null || available === null) {
-      void getCloudCreations()
-        .then((hub) => {
-          createPrices.rememberHub(hub);
-          destinationId = hub.destinationId;
-          available = hub.available;
-          wallet ??= hub.availableUsd;
-        })
-        .catch((error) => {
-          step = stepForError(error);
-        });
+      void loadHub();
     }
     return () => {
       if (dialog?.open) {
@@ -531,10 +551,10 @@
     failed: mdiAlertCircleOutline,
     cancelled: mdiCloseCircleOutline,
     offline: mdiWifiOff,
+    lost: mdiAlertCircleOutline,
   } as const;
 </script>
 
-<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <dialog
   bind:this={dialog}
   class="crt-flow fl-scope"
@@ -577,13 +597,13 @@
     <div class="crt-stage">
       {#if many}
         <div class="crt-batch" class:is-dim={['progress', 'failed', 'cancelled', 'offline'].includes(step)}>
-          {#if (step === 'result' || step === 'saved' || step === 'refused') && outcome}
+          {#if ['result', 'saved', 'refused'].includes(step) && outcome}
             {#each job?.items ?? [] as item, index (index)}
               {#if item.status === 'done' && item.resultAssetId}
                 <span><img src={thumb(item.resultAssetId)} alt="" /></span>
               {:else if step === 'refused' && item.status === 'refused'}
                 <span class="is-declined">
-                  <img src={thumb(item.sourceAssetId)} alt="" />
+                  {#if item.sourceAssetId}<img src={thumb(item.sourceAssetId)} alt="" />{/if}
                   <em>{$t('frameleaf_create_declined')}</em>
                 </span>
               {/if}
@@ -603,7 +623,6 @@
       {:else if kind === 'animate'}
         <div class="crt-frame" class:is-dim={!!problem || step === 'progress' || step === 'discarded'}>
           {#if (step === 'result' || step === 'saved') && resultId}
-            <!-- svelte-ignore a11y_media_has_caption -->
             <video
               bind:this={video}
               bind:currentTime
@@ -780,7 +799,7 @@
               <p class="crt-help">
                 {$t('frameleaf_create_batch_help')}
                 {#if photos.length > count}
-                  {' '}{$t('frameleaf_create_batch_over', { values: { limit: count, total: photos.length } })}
+                  {$t('frameleaf_create_batch_over', { values: { limit: count, total: photos.length } })}
                 {/if}
               </p>
             {/if}
@@ -935,6 +954,7 @@
               {$t(many ? 'frameleaf_create_discard_all' : 'frameleaf_create_discard')}
             </button>
           </div>
+          {#if actionError}<p class="crt-help is-error" role="alert">{$t(actionError)}</p>{/if}
           <p class="crt-help">{againLine}</p>
         </div>
       {:else if step === 'saved'}
@@ -1027,33 +1047,42 @@
             </button>
             <button type="button" class="button" onclick={onClose}>{$t('close')}</button>
           </div>
+          {#if actionError}<p class="crt-help is-error" role="alert">{$t(actionError)}</p>{/if}
         </div>
       {:else if problem && isProblemStep(step)}
         <div class="crt-panel-scroll">
-          <div class="crt-status is-{problem.tone}" role="alert">
+          <div
+            class="crt-status"
+            class:is-warning={problem.tone === 'warning'}
+            class:is-danger={problem.tone === 'danger'}
+            class:is-neutral={problem.tone === 'neutral'}
+            role="alert"
+          >
             <h3>
               <Icon icon={PROBLEM_ICON[step]} size="20" aria-hidden />
               {$t(problem.titleKey, { values: { count: outcome?.declined ?? 0 } })}
             </h3>
             <p class="crt-help">{$t(problem.bodyKey, { values: { count: outcome?.declined ?? 0 } })}</p>
           </div>
-          <p class="crt-money is-{problem.charged}">
-            <Icon
-              icon={problem.charged === 'partial' ? mdiWalletOutline : mdiCheckCircleOutline}
-              size="18"
-              aria-hidden
-            />
-            <span>
-              {$t(problem.moneyKey, {
-                values: {
-                  amount: formatUsd(shortfall(quoted, walletBefore ?? wallet), 2),
-                  declined: outcome?.declined ?? 0,
-                  made: outcome?.made ?? 0,
-                  price: formatUsd(paid),
-                },
-              })}
-            </span>
-          </p>
+          {#if problem.moneyKey}
+            <p class="crt-money" class:is-partial={problem.charged === 'partial'}>
+              <Icon
+                icon={problem.charged === 'partial' ? mdiWalletOutline : mdiCheckCircleOutline}
+                size="18"
+                aria-hidden
+              />
+              <span>
+                {$t(problem.moneyKey, {
+                  values: {
+                    amount: formatUsd(shortfall(quoted, walletBefore ?? wallet), 2),
+                    declined: outcome?.declined ?? 0,
+                    made: outcome?.made ?? 0,
+                    price: formatUsd(paid),
+                  },
+                })}
+              </span>
+            </p>
+          {/if}
           <div class="crt-actions">
             {#each problem.actions as action, index (action)}
               <button type="button" class="button" class:primary={index === 0} onclick={() => runAction(action)}>

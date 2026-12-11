@@ -8,7 +8,14 @@
   let { src, movement, paused = false }: { src: string; movement: CreateMovement; paused?: boolean } = $props();
 </script>
 
-<span class="crt-motion is-{movement}" class:is-paused={paused}>
+<span
+  class="crt-motion"
+  class:is-gentle={movement === 'gentle'}
+  class:is-zoom={movement === 'zoom'}
+  class:is-natural={movement === 'natural'}
+  class:is-cinemagraph={movement === 'cinemagraph'}
+  class:is-paused={paused}
+>
   <img {src} alt="" draggable="false" />
   {#if movement === 'cinemagraph'}
     <img class="crt-motion-part" {src} alt="" draggable="false" />

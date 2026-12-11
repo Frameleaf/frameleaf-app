@@ -60,16 +60,16 @@ export const isStyle = (value: unknown): value is CreateStyle => CREATE_STYLES.i
 /* ------------------------------------------------------------------ selection */
 
 /** How many photos of a selection Restyle takes: at least one, at most the limit. */
-export const batchCount = (count: number) => Math.max(1, Math.min(CREATE_BATCH_LIMIT, Math.round(Number(count) || 1)));
+export const batchCount = (count: number) => Math.max(1, Math.min(CREATE_BATCH_LIMIT, Math.round(count || 1)));
 
-export type CreateSelectable = { id: string; isVideo?: boolean; isTrashed?: boolean };
+export type CreateSelectable = { id: string; isVideo?: boolean; isTrashed?: boolean; isLocked?: boolean };
 
 /**
- * What Create can use of a selection: photos only (videos are left out and counted), and Restyle takes the first
- * 20. `over` says more photos were chosen than one Restyle takes.
+ * What Create can use of a selection: photos only (videos, and anything trashed or Locked, are left out and
+ * counted), and Restyle takes the first 20. `over` says more photos were chosen than one Restyle takes.
  */
 export const splitSelection = (items: readonly CreateSelectable[]) => {
-  const photos = items.filter((item) => !item.isVideo && !item.isTrashed).map((item) => item.id);
+  const photos = items.filter((item) => !item.isVideo && !item.isTrashed && !item.isLocked).map((item) => item.id);
   return {
     photos,
     used: photos.slice(0, CREATE_BATCH_LIMIT),
@@ -133,10 +133,11 @@ export type CreateFlowStep =
   | 'refused'
   | 'failed'
   | 'cancelled'
-  | 'offline';
+  | 'offline'
+  | 'lost';
 
 /** The ways a flow can end without a result; each says plainly whether money was taken. */
-export type CreateProblemStep = 'short' | 'refused' | 'failed' | 'cancelled' | 'offline';
+export type CreateProblemStep = 'short' | 'refused' | 'failed' | 'cancelled' | 'offline' | 'lost';
 
 /** The parts of `CloudCreationJobDto` the flow reads, so the rules don't depend on the generated type. */
 export type CreateJobState = {
@@ -177,8 +178,9 @@ export const jobOutcome = (job: CreateJobState): CreateOutcome => {
     return outcome('cancelled');
   }
   if (job.activityStage === 'done') {
-    // a batch with some photos declined is paid for the ones that were made (owner decision 11)
-    return outcome(made > 0 && declined === 0 ? 'result' : 'refused');
+    // a batch with some photos declined is paid for the ones that were made (owner decision 11); none made and none
+    // declined is a failure, not a refusal
+    return outcome(made > 0 && declined === 0 ? 'result' : declined > 0 ? 'refused' : 'failed');
   }
   const code = job.error?.code ?? '';
   if (code === 'cloud_create_refused') {
@@ -209,7 +211,7 @@ export const stepForError = (
   if (code === 'cloud_create_refused') {
     return 'refused';
   }
-  if (error.status === 502 || error.status === 503 || error.status === 504) {
+  if ([502, 503, 504].includes(error.status)) {
     return 'offline';
   }
   return 'failed';
@@ -235,9 +237,10 @@ export type CreateProblem = {
   tone: 'warning' | 'danger' | 'neutral';
   titleKey: Translations;
   bodyKey: Translations;
-  moneyKey: Translations;
-  /** none: nothing was taken; partial: only what was made in a batch. */
-  charged: 'none' | 'partial';
+  /** Null when this screen cannot know what was taken. */
+  moneyKey: Translations | null;
+  /** none: nothing was taken; partial: only what was made in a batch; unknown: the work was sent and then lost sight of. */
+  charged: 'none' | 'partial' | 'unknown';
   actions: readonly CreateProblemAction[];
 };
 
@@ -305,11 +308,22 @@ export const problemCopy = (
         actions: ['try-again', 'close'],
       };
     }
+    case 'lost': {
+      // The work was sent and may still be made and paid for: no money line, and never a second try from here.
+      return {
+        tone: 'warning',
+        titleKey: 'frameleaf_create_lost_title' as Translations,
+        bodyKey: 'frameleaf_create_lost_body' as Translations,
+        moneyKey: null,
+        charged: 'unknown',
+        actions: ['close'],
+      };
+    }
   }
 };
 
 export const isProblemStep = (step: CreateFlowStep): step is CreateProblemStep =>
-  step === 'short' || step === 'refused' || step === 'failed' || step === 'cancelled' || step === 'offline';
+  (['short', 'refused', 'failed', 'cancelled', 'offline', 'lost'] as CreateFlowStep[]).includes(step);
 
 /** The confirmation's note on what leaves the server and when it is paid for. */
 export const confirmNoteKey = (kind: CreateKind, count: number) =>

@@ -56,6 +56,9 @@
   font-size: var(--fl-font-callout);
   line-height: 1.5;
 }
+.crt-help.is-error {
+  color: var(--fl-danger);
+}
 .crt-fineprint {
   display: flex;
   align-items: flex-start;
