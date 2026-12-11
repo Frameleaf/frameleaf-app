@@ -70,8 +70,10 @@ export const TakeoutItemKindSchema = z
  * format added later never breaks a client that decodes responses strictly.
  */
 export const TakeoutFormatSchema = z
-  .enum(['google', 'flickr'])
-  .describe('The kind of export the import reads: a Google Photos Takeout, or a Flickr account export')
+  .enum(['google', 'flickr', 'whatsapp', 'telegram'])
+  .describe(
+    'The kind of export the import reads: a Google Photos Takeout, a Flickr account export, a WhatsApp chat export or a Telegram Desktop export',
+  )
   .meta({ id: 'TakeoutFormat' });
 
 const TakeoutMetadataSchema = z
@@ -91,6 +93,12 @@ const TakeoutMetadataSchema = z
       .boolean()
       .optional()
       .describe('The source said the photo was not public; it goes into Locked only when `lockPrivate` is chosen'),
+    sender: z
+      .string()
+      .optional()
+      .describe(
+        'Who sent the photo in a chat; written to the description only when `senderInDescription` is chosen',
+      ),
   })
   .meta({ id: 'TakeoutMetadataDto' });
 
@@ -130,6 +138,14 @@ export const TakeoutOptionsSchema = z
       .describe(
         'Put photos the source marked as not public into Locked; omitted or false imports them as normal photos',
       ),
+    albumPerChat: z
+      .boolean()
+      .optional()
+      .describe('Chat exports: make an album for each chat, named after it; omitted means true'),
+    senderInDescription: z
+      .boolean()
+      .optional()
+      .describe('Chat exports: write the sender’s name to the description of each photo; omitted means false'),
   })
   .meta({ id: 'TakeoutOptionsDto' });
 
@@ -151,8 +167,12 @@ const TakeoutOptionsResponseSchema = z
     format: z
       .string()
       .optional()
-      .describe('The kind of export the import reads, when it is not a Google Photos Takeout: `flickr`'),
+      .describe(
+        'The kind of export the import reads, when it is not a Google Photos Takeout: `flickr`, `whatsapp` or `telegram`',
+      ),
     lockPrivate: z.boolean().optional().describe('Photos the source marked as not public go into Locked'),
+    albumPerChat: z.boolean().optional().describe('Present and false when albums per chat were turned off'),
+    senderInDescription: z.boolean().optional().describe('The sender’s name is written to each photo’s description'),
   })
   .meta({ id: 'TakeoutOptionsResponseDto' });
 
@@ -314,6 +334,16 @@ const TakeoutCountsSchema = z
 const TakeoutReportSchema = z
   .object({
     missingMetadata: z.int().describe('Photos and videos imported without the details the source kept for them'),
+    skippedStickers: z.int().optional().describe('Chat exports: stickers left out'),
+    skippedVoiceNotes: z.int().optional().describe('Chat exports: voice notes left out'),
+    skippedAudio: z.int().optional().describe('Chat exports: audio files left out'),
+    skippedDocuments: z.int().optional().describe('Chat exports: documents left out'),
+    skippedAnimations: z.int().optional().describe('Chat exports: GIFs and animations left out'),
+    skippedOther: z.int().optional().describe('Chat exports: other attachments left out'),
+    notIncluded: z
+      .int()
+      .optional()
+      .describe('Chat exports: photos and videos a chat mentions that the export does not contain'),
   })
   .meta({ id: 'TakeoutReportDto' });
 

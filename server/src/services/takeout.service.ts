@@ -62,6 +62,7 @@ import {
   TakeoutAction,
   TakeoutMetadata,
   isTakeoutAlbumSelected,
+  isTakeoutChatFormat,
   isTakeoutLockedFolder,
   isTakeoutYearFolder,
   parseTakeoutFormat,
@@ -654,7 +655,7 @@ export class TakeoutService {
       options.format
         ? this.repository.itemAlbums(row.id, includeLocked)
         : this.repository.albums(row.id, includeLocked);
-    const [sources, counts, albums, summary, report] = await Promise.all([
+    const [sources, counts, albums, summary, report, chatSkipped] = await Promise.all([
       this.repository.sources(row.id),
       this.repository.counts(row.id),
       detail ? listAlbums(!!getLockedOwnerId(auth)) : Promise.resolve([]),
@@ -662,6 +663,8 @@ export class TakeoutService {
         ? this.repository.matchSummary(auth.user.id, row.id)
         : Promise.resolve({ newAssets: 0, matchedOriginals: 0 }),
       detail && options.format ? this.repository.report(row.id) : undefined,
+      // FL-1048: what the chats held that is left out
+      detail && isTakeoutChatFormat(options.format) ? this.repository.chatSkipped(row.id) : undefined,
     ]);
     const action = operation?.snapshot.action;
 
@@ -695,7 +698,7 @@ export class TakeoutService {
           selected: isTakeoutAlbumSelected(folder, options),
           year: !options.format && isTakeoutYearFolder(folder),
         })),
-      ...(report && { report }),
+      ...(report && { report: { ...report, ...chatSkipped } }),
     };
   }
 

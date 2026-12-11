@@ -8,7 +8,21 @@ import { OnEvent } from 'src/decorators.js';
 import { BulkIdErrorReason } from 'src/dtos/asset-ids.response.dto.js';
 import { AssetMediaStatus } from 'src/dtos/asset-media-response.dto.js';
 import { AssetVisibility, FrameleafWorker, MediaOperationKind, MediaOperationStatus, StorageFolder } from 'src/enum.js';
+import { type ChatStaged, joinChatExport } from 'src/import-connectors/chat-export.js';
 import { joinFlickrExport, parseFlickrJson } from 'src/import-connectors/flickr-export.js';
+import {
+  isTelegramMediaPath,
+  isTelegramSkippedPath,
+  parseTelegramExport,
+  telegramExportFolder,
+} from 'src/import-connectors/telegram-export.js';
+import {
+  isWhatsAppChatFile,
+  parseWhatsAppChat,
+  whatsappChatName,
+  whatsappFileNameDate,
+  whatsappMediaKind,
+} from 'src/import-connectors/whatsapp-export.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import {
@@ -20,6 +34,7 @@ import { MetadataRepository } from 'src/repositories/metadata.repository.js';
 import {
   OpenArchive,
   StagedDigest,
+  TAKEOUT_CHAT_FILE_MAX_BYTES,
   TAKEOUT_SIDECAR_MAX_BYTES,
   TAKEOUT_STAGING_RESERVE_BYTES,
   TakeoutStagingError,
@@ -58,6 +73,7 @@ import {
   TakeoutPhase,
   createTakeoutSidecarIndex,
   isTakeoutAlbumSelected,
+  isTakeoutChatFormat,
   parseTakeoutFormat,
   parseTakeoutOptions,
   parseTakeoutSidecar,
@@ -137,6 +153,27 @@ const isFile = (name: string) => {
     return;
   }
   return mimeTypes.isVideo(name) ? ('video' as const) : ('image' as const);
+};
+
+/**
+ * FL-1048: what an entry of a chat export is. The chat's own file is read as its "sidecar"; of the
+ * rest only photos and videos are staged, so a sticker, a voice note or a document never is.
+ */
+const isChatFile = (format: 'whatsapp' | 'telegram', boundary: { name: string; relativePath: string }) => {
+  const chatFile =
+    format === 'whatsapp' ? isWhatsAppChatFile(boundary.name) : boundary.name.toLowerCase() === 'result.json';
+  if (chatFile) {
+    return 'sidecar' as const;
+  }
+  const kind = isFile(boundary.name);
+  if (!kind || kind === 'sidecar') {
+    return;
+  }
+  if (format === 'whatsapp') {
+    const sent = whatsappMediaKind(boundary.name);
+    return sent === 'photo' || sent === 'video' ? kind : undefined;
+  }
+  return isTelegramSkippedPath(boundary.relativePath) ? undefined : kind;
 };
 
 /**
@@ -458,6 +495,8 @@ export class TakeoutWorkerService {
 
     if (run.format === 'flickr') {
       await this.matchFlickr(run);
+    } else if (isTakeoutChatFormat(run.format)) {
+      await this.matchChats(run, run.format, sources);
     } else {
       const folders = await this.repository.folders(row.id);
       run.total = (run.total ?? 0) + folders.length;
@@ -673,8 +712,10 @@ export class TakeoutWorkerService {
     if (!boundary) {
       return 'ignored';
     }
-    const kind = isFile(boundary.name);
-    if (!kind || (kind === 'sidecar' && entry.size > TAKEOUT_SIDECAR_MAX_BYTES)) {
+    const chat = isTakeoutChatFormat(run.format);
+    const kind = isTakeoutChatFormat(run.format) ? isChatFile(run.format, boundary) : isFile(boundary.name);
+    const sidecarLimit = chat ? TAKEOUT_CHAT_FILE_MAX_BYTES : TAKEOUT_SIDECAR_MAX_BYTES;
+    if (!kind || (kind === 'sidecar' && entry.size > sidecarLimit)) {
       return 'ignored';
     }
     if (entry.refused) {
@@ -730,12 +771,102 @@ export class TakeoutWorkerService {
 
   /** What a staged JSON file says, read as the import's format reads it; null when it is not one of its files. */
   private async readSidecar(run: TakeoutRun, name: string, staged: string): Promise<TakeoutMetadata | null> {
+    if (isTakeoutChatFormat(run.format)) {
+      return this.readChatFile(run.format, name, staged);
+    }
     const content = await this.staging.readSidecar(staged);
     if (run.format === 'flickr') {
       // The file's row carries how the JSON joins (photo id, albums) beside the photo's details.
       return (parseFlickrJson(name, content) as TakeoutMetadata | undefined) ?? null;
     }
     return parseTakeoutSidecar(content) ?? null;
+  }
+
+  /**
+   * FL-1048: what a chat's own file says about its photos and videos: when each was sent and by whom,
+   * and what the chat held that is left out, as counts. The messages' text is never kept.
+   */
+  private async readChatFile(
+    format: 'whatsapp' | 'telegram',
+    name: string,
+    staged: string,
+  ): Promise<TakeoutMetadata | null> {
+    const text = await this.staging.readStagedText(staged, TAKEOUT_CHAT_FILE_MAX_BYTES);
+    if (text === undefined) {
+      return null;
+    }
+    let chat: ChatStaged['chat'] | undefined;
+    if (format === 'whatsapp') {
+      const parsed = parseWhatsAppChat(text);
+      if (parsed.messages > 0) {
+        const chatName = whatsappChatName(name);
+        chat = {
+          format,
+          chats: [{ ...(chatName && { name: chatName }), media: parsed.media }],
+          skipped: parsed.skipped,
+        };
+      }
+    } else {
+      let content: unknown;
+      try {
+        content = JSON.parse(text);
+      } catch {
+        return null;
+      }
+      const parsed = parseTelegramExport(content);
+      chat = parsed && { format, ...parsed };
+    }
+    return chat ? ({ chat } as ChatStaged) : null;
+  }
+
+  /**
+   * FL-1048: a WhatsApp or Telegram chat export. Each staged photo and video is joined to the message
+   * that sent it, which gives it its date and sender, and to its chat, which is the album it joins.
+   * A file no message names is recorded all the same with the `no_sidecar` warning, which the
+   * import's report counts. The same photo sent in two chats is two items with the same bytes: the
+   * import brings it in once and adds it to both albums.
+   */
+  private async matchChats(run: TakeoutRun, format: 'whatsapp' | 'telegram', sources: TakeoutSource[]): Promise<void> {
+    const { row } = run;
+    const files = await this.repository.files(row.id);
+    const byId = new Map(files.map((file) => [file.id, file]));
+    const { items, unused } = joinChatExport(files, {
+      sourceNames: new Map(sources.map((source) => [source.id, source.name])),
+      fallbackName: row.name,
+      fileNameDate: (name) => (format === 'whatsapp' ? whatsappFileNameDate(name) : undefined),
+      // WhatsApp's files are known by name, so one the chat does not mention is still a photo of it.
+      // Telegram's are known by the chat alone (an animation is a video file too), so an unlisted one
+      // is imported only when the export came without its `result.json`.
+      importsUnlisted: (file, covered) =>
+        format === 'whatsapp' || (!covered && isTelegramMediaPath(file.relativePath)),
+      ...(format === 'telegram' && { chatFolder: (file) => telegramExportFolder(file.folder) }),
+    });
+    run.total = (run.total ?? 0) + items.length;
+    await this.checkpoint(run, true);
+    for (const item of items) {
+      const sidecar = item.sidecarId ? byId.get(item.sidecarId) : undefined;
+      await this.repository.recordItem({
+        id: item.fileId,
+        importId: row.id,
+        state: 'ready',
+        metadata: item.metadata,
+        sidecarId: sidecar?.id ?? null,
+        candidates: sidecar ? [{ id: sidecar.id, path: sidecar.relativePath, metadata: item.metadata }] : [],
+        albums: [item.chat],
+        warnings: item.missing ? ['no_sidecar'] : [],
+        locked: false,
+        refreshAlbums: true,
+      });
+      run.processed++;
+      await this.checkpoint(run);
+    }
+    // Staged copies of what is not imported (an animation, a video's thumbnail) only take up space.
+    for (const id of unused) {
+      const file = byId.get(id);
+      if (file) {
+        await this.staging.remove(file.path);
+      }
+    }
   }
 
   /**

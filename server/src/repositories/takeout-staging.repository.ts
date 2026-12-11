@@ -27,6 +27,11 @@ export const TAKEOUT_CHUNK_BYTES = 8 * 1024 * 1024;
 export const TAKEOUT_STAGING_RESERVE_BYTES = 1024 * 1024 * 1024;
 /** Sidecars larger than this are not Takeout photo metadata and are not read. */
 export const TAKEOUT_SIDECAR_MAX_BYTES = 4 * 1024 * 1024;
+/**
+ * FL-1048: a chat's own file is read whole, so it has a ceiling too. A chat past it (well over a
+ * hundred thousand messages) still has its photos and videos imported, without the chat's dates.
+ */
+export const TAKEOUT_CHAT_FILE_MAX_BYTES = 64 * 1024 * 1024;
 
 /** A problem the owner can act on (the archive differs, the offset is wrong); the service answers 400. */
 export class TakeoutStagingError extends Error {}
@@ -550,6 +555,22 @@ export class TakeoutStagingRepository {
         return undefined;
       }
       return JSON.parse(await readFile(filePath, 'utf8'));
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * FL-1048: a staged chat file (`_chat.txt`, `result.json`) as text, without a byte order mark;
+   * undefined for anything that is not a readable file of at most `maxBytes`.
+   */
+  async readStagedText(filePath: string, maxBytes: number): Promise<string | undefined> {
+    try {
+      const info = await lstat(filePath);
+      if (!info.isFile() || info.size > maxBytes) {
+        return undefined;
+      }
+      return (await readFile(filePath, 'utf8')).replace(/^\uFEFF/u, '');
     } catch {
       return undefined;
     }

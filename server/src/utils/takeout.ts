@@ -66,14 +66,17 @@ export type TakeoutMetadata = {
   tags?: string[];
   /** FL-1045: the source said the photo was not public. It goes into Locked only when `lockPrivate` is chosen. */
   private?: boolean;
+  /** FL-1048: who sent the photo in a chat. Written to the description only when `senderInDescription` is chosen. */
+  sender?: string;
 };
 
 /**
  * FL-1045: what kind of export an import reads. `google` is a Google Photos Takeout and is what an
- * import without a format is; `flickr` is a Flickr account export. Chosen when the import is created
- * and never changed afterwards, because the scan reads the archives by it.
+ * import without a format is; `flickr` is a Flickr account export; `whatsapp` and `telegram` (FL-1048)
+ * are chat exports. Chosen when the import is created and never changed afterwards, because the scan
+ * reads the archives by it.
  */
-export const TAKEOUT_FORMATS = ['google', 'flickr'] as const;
+export const TAKEOUT_FORMATS = ['google', 'flickr', 'whatsapp', 'telegram'] as const;
 export type TakeoutFormat = (typeof TAKEOUT_FORMATS)[number];
 
 /** The format stored in an import's options; anything missing or unknown is a Google Photos export. */
@@ -86,7 +89,13 @@ export const parseTakeoutFormat = (options: unknown): TakeoutFormat => {
 export const TAKEOUT_FORMAT_LABELS: Readonly<Record<TakeoutFormat, string>> = {
   google: 'Google Photos',
   flickr: 'Flickr',
+  whatsapp: 'WhatsApp',
+  telegram: 'Telegram',
 };
+
+/** FL-1048: a chat export, whose albums are its chats. */
+export const isTakeoutChatFormat = (format: TakeoutFormat | undefined): format is 'whatsapp' | 'telegram' =>
+  format === 'whatsapp' || format === 'telegram';
 
 export type TakeoutSidecar = { id: string; name: string; metadata: TakeoutMetadata };
 export type TakeoutSidecarCandidate = { id: string; path: string; metadata: TakeoutMetadata };
@@ -125,6 +134,10 @@ export type TakeoutOptions = {
   format?: Exclude<TakeoutFormat, 'google'>;
   /** FL-1045: put photos the source marked as not public into Locked. Absent means off. */
   lockPrivate?: boolean;
+  /** FL-1048: make an album for each chat, named after it. Absent means on; only `false` is stored. */
+  albumPerChat?: boolean;
+  /** FL-1048: write the sender's name to the description of a photo from a chat. Absent means off. */
+  senderInDescription?: boolean;
 };
 
 export const TAKEOUT_DEFAULT_OPTIONS: Readonly<TakeoutOptions> = Object.freeze({
@@ -142,7 +155,12 @@ export const TAKEOUT_DEFAULT_OPTIONS: Readonly<TakeoutOptions> = Object.freeze({
 /** Stored options, read leniently: anything missing or malformed falls back to the default. */
 export const parseTakeoutOptions = (value: unknown): TakeoutOptions => {
   const stored = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
-  const flag = (key: keyof Omit<TakeoutOptions, 'selectedAlbums' | 'format' | 'lockPrivate'>) =>
+  const flag = (
+    key: keyof Omit<
+      TakeoutOptions,
+      'selectedAlbums' | 'format' | 'lockPrivate' | 'albumPerChat' | 'senderInDescription'
+    >,
+  ) =>
     typeof stored[key] === 'boolean' ? (stored[key] as boolean) : TAKEOUT_DEFAULT_OPTIONS[key];
   const selected = Array.isArray(stored.selectedAlbums)
     ? stored.selectedAlbums.filter((folder): folder is string => typeof folder === 'string')
@@ -162,6 +180,8 @@ export const parseTakeoutOptions = (value: unknown): TakeoutOptions => {
     ...(selected && { selectedAlbums: selected }),
     ...(format !== 'google' && { format }),
     ...(stored.lockPrivate === true && { lockPrivate: true }),
+    ...(stored.albumPerChat === false && { albumPerChat: false }),
+    ...(stored.senderInDescription === true && { senderInDescription: true }),
   };
 };
 
@@ -245,8 +265,16 @@ export const isTakeoutLockedFolder = (folder: string) => !!folder && lockedFolde
 /** A folder the import recreates as an album. */
 export const isTakeoutAlbumSelected = (
   folder: string,
-  options: Pick<TakeoutOptions, 'albums' | 'selectedAlbums' | 'format'>,
+  options: Pick<TakeoutOptions, 'albums' | 'selectedAlbums' | 'format' | 'albumPerChat'>,
 ) => {
+  if (isTakeoutChatFormat(options.format)) {
+    // FL-1048: a chat's album is made unless the owner turned albums per chat off.
+    return (
+      options.albumPerChat !== false &&
+      !!folder &&
+      (options.selectedAlbums ? options.selectedAlbums.includes(folder) : true)
+    );
+  }
   if (options.format) {
     // FL-1045: another source's albums are named by their titles; "2019" or "Locked Folder" is an album there.
     return options.albums && !!folder && (options.selectedAlbums ? options.selectedAlbums.includes(folder) : true);
@@ -473,6 +501,10 @@ export const takeoutCreatedPatch = (metadata: TakeoutMetadata, options: TakeoutO
   const patch: TakeoutAssetPatch = {};
   if (options.descriptions && metadata.description) {
     patch.description = metadata.description;
+  }
+  // FL-1048: a chat's photo has no description of its own; the sender's name is one only when asked for.
+  if (options.senderInDescription && metadata.sender && !patch.description) {
+    patch.description = metadata.sender;
   }
   // FL-1045: Google's date replaces the file's; another source's date is only for a file without one,
   // which the importer checks before it writes it (`TakeoutWorkerService.importItem`).
