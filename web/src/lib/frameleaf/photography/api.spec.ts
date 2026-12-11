@@ -1,6 +1,6 @@
 import {
   closedEyesIn,
-  eyeLabelAbove,
+  eyeLabelPlace,
   loadPhotos,
   loadWorkspace,
   matchesEyes,
@@ -141,13 +141,15 @@ describe('eye checks (FL-1637)', () => {
   it('puts a face label on the side of its box that has room in the drawn preview', () => {
     const face = { y: 0.13, height: 0.3 };
     // 13px above the face in a short (100px) preview is too little, 39px in a tall one is enough
-    expect(eyeLabelAbove(true, face, 100)).toBe(false);
-    expect(eyeLabelAbove(true, face, 300)).toBe(true);
+    expect(eyeLabelPlace(true, face, 100)).toBe('below');
+    expect(eyeLabelPlace(true, face, 300)).toBe('above');
     // good faces sit below unless the face reaches the bottom edge
-    expect(eyeLabelAbove(false, face, 100)).toBe(false);
-    expect(eyeLabelAbove(false, { y: 0.6, height: 0.35 }, 300)).toBe(true);
+    expect(eyeLabelPlace(false, face, 100)).toBe('below');
+    expect(eyeLabelPlace(false, { y: 0.6, height: 0.35 }, 300)).toBe('above');
     // before the preview is measured, a 200px one is assumed
-    expect(eyeLabelAbove(true, { y: 0.05, height: 0.2 }, 0)).toBe(false);
+    expect(eyeLabelPlace(true, { y: 0.05, height: 0.2 }, 0)).toBe('below');
+    // a face filling the preview has no room either side: the label goes inside its top edge
+    expect(eyeLabelPlace(true, { y: 0, height: 0.9 }, 100)).toBe('inside');
   });
 
   it('matches one chip at a time; all eyes open needs every face checked, open and sharp', () => {

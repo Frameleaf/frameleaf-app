@@ -2753,6 +2753,10 @@
   top: auto;
   bottom: calc(100% + 4px);
 }
+.phw-eye-box[data-label='inside'] small {
+  top: var(--fl-space-1);
+  left: var(--fl-space-1);
+}
 :is(.phw-eye-box, .phw-eye-box-legend li)[data-eyes='open'] {
   --phw-eye-box: #3ecf6e; /* fl-tokens-allow: box colours from the approved mock, drawn over photos */
 }

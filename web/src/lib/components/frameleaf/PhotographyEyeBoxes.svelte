@@ -7,7 +7,7 @@
   import type { Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
   import { eyeFaceState, eyeStateKeys } from '$lib/components/frameleaf/PhotographyEyeBadge.svelte';
-  import { eyeLabelAbove, type PhotoEyes } from '$lib/frameleaf/photography/api';
+  import { eyeLabelPlace, type PhotoEyes } from '$lib/frameleaf/photography/api';
 
   type Props = { eyes: PhotoEyes | undefined; on: boolean; children: Snippet };
   let { eyes, on, children }: Props = $props();
@@ -21,13 +21,11 @@
       >{#each eyes.faces as face, index (index)}{#if face.box}<span
             class="phw-eye-box"
             data-eyes={eyeFaceState(face)}
-            data-label={eyeLabelAbove(
+            data-label={eyeLabelPlace(
               eyeFaceState(face) === 'soft' || eyeFaceState(face) === 'closed',
               face.box,
               previewHeight,
-            )
-              ? 'above'
-              : 'below'}
+            )}
             style:left={pct(face.box.x)}
             style:top={pct(face.box.y)}
             style:width={pct(face.box.width)}

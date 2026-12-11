@@ -64,16 +64,24 @@ export type PhotoEyes = {
   }>;
 };
 /**
- * FL-1637: whether a face box's label goes above the box (problem faces, so a group's labels do not cover each
- * other) or below it (good faces), switching sides when the preview has no room for it there. `previewHeight` is the
+ * FL-1637: where a face box's label goes: above the box (problem faces, so a group's labels do not cover each
+ * other) or below it (good faces), switching sides when the preview has no room for it there, and inside the box's
+ * top edge when neither side has room (a face that fills the preview). `previewHeight` is the
  * drawn preview's height in px; 0 before it is measured, when a 200px preview is assumed.
  */
-export const eyeLabelAbove = (problem: boolean, box: { y: number; height: number }, previewHeight: number) => {
+export const eyeLabelPlace = (
+  problem: boolean,
+  box: { y: number; height: number },
+  previewHeight: number,
+): 'above' | 'below' | 'inside' => {
   const label = 24; // the label's height with its gap, at the xs font size
   const height = previewHeight || 200;
   const roomAbove = box.y * height >= label;
   const roomBelow = (1 - box.y - box.height) * height >= label;
-  return problem ? roomAbove || !roomBelow : !roomBelow && roomAbove;
+  if (!roomAbove && !roomBelow) {
+    return 'inside';
+  }
+  return (problem ? roomAbove : !roomBelow) ? 'above' : 'below';
 };
 /** FL-1637: the eye chips above the contact sheet, one at a time. */
 export const eyeFilters = ['closed', 'soft', 'open'] as const;
