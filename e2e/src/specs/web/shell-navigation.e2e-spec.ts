@@ -81,6 +81,7 @@ test.describe('Frameleaf shell navigation (FL-30)', () => {
       'People & pets',
       'Places & map',
       'Memories',
+      'Create',
       'Documents',
       'Tags',
       'Folders',

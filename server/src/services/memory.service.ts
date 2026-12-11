@@ -65,6 +65,7 @@ import {
   openLockedRead,
 } from 'src/utils/locked-read.js';
 import {
+  BURST_SECONDS,
   EVENT_GAP_HOURS,
   MAX_LANDMARK_DAYS_PER_YEAR,
   birthdayAge,
@@ -128,6 +129,16 @@ const MAX_ON_THIS_DAY_ASSETS = 20;
 
 /** FL-1408: a year with fewer items than this shares one "on this day" memory with the other small years */
 const MIN_OWN_ON_THIS_DAY_ASSETS = 3;
+
+/** FL-970: a week with fewer new photos and videos than this gets no weekly recap */
+const MIN_WEEKLY_RECAP_NEW_ASSETS = 20;
+
+/** FL-970: a weekly recap holds this many items, best first */
+const MIN_WEEKLY_RECAP_ASSETS = 8;
+const MAX_WEEKLY_RECAP_ASSETS = 30;
+
+/** FL-970: the most items one day gives a weekly recap, so one busy day does not fill it */
+const MAX_WEEKLY_RECAP_ASSETS_PER_DAY = 8;
 
 /** how often the running export re-reads its own row to notice a cancel */
 const EXPORT_CANCEL_POLL_MS = 500;
@@ -299,6 +310,7 @@ export class MemoryService extends BaseService {
       await this.createYearInReviews(users);
       await this.createPetStories(users);
       await this.createPersonRecaps(users);
+      await this.createWeeklyRecaps(users);
     });
   }
 
@@ -1052,6 +1064,133 @@ export class MemoryService extends BaseService {
         new Set(kept.map(({ id }) => id)),
       );
       created++;
+    }
+  }
+
+  /**
+   * Weekly recaps (FL-970): once the week (Monday to Sunday, the owner's local capture time) is over everywhere,
+   * a memory of its best photos. Stored as an ordinary event story with a `recap` marker in its data, so a
+   * client that ignores `recap` shows a dated story. Each week is generated once: a recap the owner deleted
+   * does not come back the next night.
+   */
+  private async createWeeklyRecaps(users: { id: string }[]) {
+    // a day's slack, so Sunday has ended in every time zone before the week counts as over
+    const monday = DateTime.utc().minus({ days: 1 }).startOf('week').minus({ weeks: 1 });
+    const week = monday.toFormat('yyyy-MM-dd');
+    const state = await this.systemMetadataRepository.get(SystemMetadataKey.MemoriesState);
+    if (state?.lastWeeklyRecapWeek !== undefined && state.lastWeeklyRecapWeek >= week) {
+      return;
+    }
+
+    for (const { id: ownerId } of users) {
+      try {
+        await this.createWeeklyRecapForOwner(ownerId, monday);
+      } catch (error) {
+        // ponytail: a failed owner misses that week's recap (the marker below is global); per-owner retry if it matters
+        this.logger.error(`Failed to create the weekly recap of ${week} for ${ownerId}: ${error}`);
+      }
+    }
+
+    const latest = await this.systemMetadataRepository.get(SystemMetadataKey.MemoriesState);
+    await this.systemMetadataRepository.set(SystemMetadataKey.MemoriesState, {
+      ...(latest ?? { lastOnThisDayDate: DateTime.utc().toISO()! }),
+      lastWeeklyRecapWeek: week,
+    });
+  }
+
+  private async createWeeklyRecapForOwner(ownerId: string, monday: DateTime) {
+    const week = monday.toFormat('yyyy-MM-dd');
+    const sunday = monday.plus({ days: 6 }).endOf('day');
+    const rules = await this.memoryRepository.getShowLess(ownerId);
+    // the recap is served as an event story, so asking for fewer of those hides it too
+    if (rules.some(({ kind, value }) => kind === MemoryShowLessKind.Type && value === MemoryType.EventStory)) {
+      return;
+    }
+    if (await this.memoryRepository.hasWeeklyRecap(ownerId, week)) {
+      return;
+    }
+
+    const preferences = getPreferences(await this.userRepository.getMetadata(ownerId));
+    // As a locked session sees the timeline: nothing Locked, matched by a Locked rule or sensitive. Own items
+    // only; `localDateTime` is the owner's wall clock stored as UTC, so the week is bounded in `utc`.
+    const candidates = await this.memoryRepository.getWeeklyRecapCandidates(
+      ownerId,
+      monday.toJSDate(),
+      sunday.toJSDate(),
+      { hiddenContent: { userId: ownerId, includeNsfw: true, ...preferences.privacy.suppression } },
+    );
+    if (candidates.length < MIN_WEEKLY_RECAP_NEW_ASSETS) {
+      return;
+    }
+
+    // best first, with a cap per day; the best frame of a burst stands for the rest of it
+    const perDay = new Map<string, number>();
+    const picked: string[] = [];
+    const pickedAt: number[] = [];
+    for (const candidate of candidates) {
+      const at = candidate.localDateTime.getTime();
+      const day = candidate.localDateTime.toISOString().slice(0, 10);
+      const taken = perDay.get(day) ?? 0;
+      if (
+        picked.length < MAX_WEEKLY_RECAP_ASSETS &&
+        taken < MAX_WEEKLY_RECAP_ASSETS_PER_DAY &&
+        pickedAt.every((other) => !(Math.abs(other - at) < BURST_SECONDS * 1000))
+      ) {
+        perDay.set(day, taken + 1);
+        picked.push(candidate.id);
+        pickedAt.push(at);
+      }
+    }
+    if (picked.length < MIN_WEEKLY_RECAP_ASSETS) {
+      return;
+    }
+
+    // ponytail: template words only, so `generatedBy` is always 'template'. Upgrade path: planner-model
+    // captions once the FL-929 routing has a caption endpoint. Web titles the recap in the viewer's language
+    // from `recap.week`; this English title is what a client that ignores `recap` shows.
+    const start = monday.toFormat('LLL d', { locale: 'en' });
+    const range =
+      monday.month === sunday.month
+        ? `${start}–${sunday.day}`
+        : `${start} – ${sunday.toFormat('LLL d', { locale: 'en' })}`;
+    await this.memoryRepository.create(
+      {
+        ownerId,
+        type: MemoryType.EventStory,
+        data: {
+          kind: 'event_story',
+          year: monday.year,
+          startDate: week,
+          endDate: sunday.toFormat('yyyy-MM-dd'),
+          dayCount: 7,
+          assetCount: candidates.length,
+          title: `Your week: ${range}`,
+          recap: { week, generatedBy: 'template' },
+        },
+        // the end of the week: an event story is deduplicated by its start instant, which this never is
+        memoryAt: sunday.toISO()!,
+        showAt: sunday.toISO()!,
+      },
+      new Set(picked),
+    );
+
+    if (!preferences.memories.weeklyRecapPush) {
+      return;
+    }
+    try {
+      // the existing Memories push type, so each device's Memories switch still decides
+      await this.eventRepository.emit('PushNotify', {
+        type: PushEventType.Memories,
+        userIds: [ownerId],
+        title: 'Memories',
+        body: 'Your week in photos is ready',
+        systemTemplate: { version: 1, key: 'memories-weekly-recap', args: {} },
+        data: { count: 1 },
+        assetIds: picked.slice(0, 5),
+        dedupeKey: `memories-weekly-recap/${ownerId}/${week}`,
+      });
+    } catch (error) {
+      this.logger.warn(`Could not announce the weekly recap of ${week} for ${ownerId}: ${error}`);
     }
   }
 

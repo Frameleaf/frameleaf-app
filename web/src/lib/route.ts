@@ -146,6 +146,9 @@ const routes = {
   /** FL-981: the family tree, starting from `root` (a person) or else from the person who is the caller. */
   familyTree: (params?: { root?: string }) => '/people/family-tree' + asQueryString(params),
 
+  // create (FL-1082): Animate and Restyle
+  create: () => '/create',
+
   // documents (FL-63)
   documents: (params?: { query?: string }) => '/documents' + asQueryString(params),
   viewDocumentAsset: ({ id }: { id: string }) => `/documents/photos/${id}`,

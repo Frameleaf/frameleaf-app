@@ -18,6 +18,7 @@
   import Select from '$lib/components/frameleaf/settings/kit/Select.svelte';
   import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
   import OwnPreferencesForm from '$lib/components/frameleaf/settings/OwnPreferencesForm.svelte';
+  import TileBadgesSettings from '$lib/components/frameleaf/settings/TileBadgesSettings.svelte';
   import { fallbackLocale, locales } from '$lib/constants';
   import { libraryView } from '$lib/frameleaf/library-view.svelte';
   import {
@@ -317,6 +318,9 @@
         />
       </Row>
     </Section>
+
+    <!-- FL-852 (prototype `settings-v2/quick-wins.jsx`, "Badges on photo tiles"): kept on this device. -->
+    <TileBadgesSettings />
 
     <Section title={$t('frameleaf_prefs_look_media')}>
       <Row label={$t('frameleaf_prefs_look_full_quality')} help={$t('frameleaf_prefs_look_full_quality_help')}>

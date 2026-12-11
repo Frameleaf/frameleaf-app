@@ -53,6 +53,7 @@
     "/automations",
     "/best-photos/[[photos=photos]]/[[assetId=id]]",
     "/buy",
+    "/create",
     "/develop-batches",
     "/documents/[[photos=photos]]/[[assetId=id]]",
     "/explore",

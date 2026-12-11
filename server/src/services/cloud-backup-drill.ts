@@ -236,7 +236,14 @@ export async function runRestoreDrill(
     const target = join(scratch, 'original');
     for (const [index, { assetId, file }] of sample.entries()) {
       try {
-        const written = await restoreVaultFile(repository, snapshot, manifestFileObjectKey(file), target);
+        const written = await restoreVaultFile(
+          repository,
+          snapshot,
+          manifestFileObjectKey(file),
+          target,
+          undefined,
+          file,
+        );
         if (written.sha256 !== file.sha256 || written.size !== file.size) {
           throw new VaultFileError('damaged', manifestFileObjectKey(file));
         }

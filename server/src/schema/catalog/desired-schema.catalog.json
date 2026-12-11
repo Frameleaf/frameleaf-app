@@ -64624,6 +64624,222 @@
         }
       ],
       "synchronize": true
+    },
+    {
+      "name": "workflow_run_wait",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "id",
+          "tableName": "workflow_run_wait",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "workflowId",
+          "tableName": "workflow_run_wait",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "ownerId",
+          "tableName": "workflow_run_wait",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "assetId",
+          "tableName": "workflow_run_wait",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "runId",
+          "tableName": "workflow_run_wait",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "stepId",
+          "tableName": "workflow_run_wait",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "reason",
+          "tableName": "workflow_run_wait",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "resumeAt",
+          "tableName": "workflow_run_wait",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "text",
+          "primary": false,
+          "name": "answer",
+          "tableName": "workflow_run_wait",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "resumedAt",
+          "tableName": "workflow_run_wait",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "finishedAt",
+          "tableName": "workflow_run_wait",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "jsonb",
+          "primary": false,
+          "name": "state",
+          "tableName": "workflow_run_wait",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "createdAt",
+          "tableName": "workflow_run_wait",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "workflow_run_wait_asking",
+          "definition": "CREATE INDEX workflow_run_wait_asking ON public.workflow_run_wait USING btree (\"ownerId\") WHERE ((reason = 'ask'::text) AND (\"resumedAt\" IS NULL))",
+          "tableName": "workflow_run_wait",
+          "columnNames": [
+            "ownerId"
+          ],
+          "using": "btree",
+          "where": "((reason = 'ask'::text) AND (\"resumedAt\" IS NULL))",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "workflow_run_wait_step",
+          "definition": "CREATE INDEX workflow_run_wait_step ON public.workflow_run_wait USING btree (\"workflowId\", \"stepId\", \"resumedAt\")",
+          "tableName": "workflow_run_wait",
+          "columnNames": [
+            "workflowId",
+            "stepId",
+            "resumedAt"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "workflow_run_wait_due",
+          "definition": "CREATE INDEX workflow_run_wait_due ON public.workflow_run_wait USING btree (\"createdAt\") WHERE (\"finishedAt\" IS NULL)",
+          "tableName": "workflow_run_wait",
+          "columnNames": [
+            "createdAt"
+          ],
+          "using": "btree",
+          "where": "(\"finishedAt\" IS NULL)",
+          "unique": false,
+          "synchronize": true
+        }
+      ],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "check",
+          "name": "workflow_run_wait_reason_check",
+          "definition": "CHECK ((reason = ANY (ARRAY['wait'::text, 'ask'::text, 'limit'::text])))",
+          "tableName": "workflow_run_wait",
+          "expression": "((reason = ANY (ARRAY['wait'::text, 'ask'::text, 'limit'::text])))",
+          "synchronize": true
+        },
+        {
+          "type": "primary-key",
+          "name": "workflow_run_wait_pkey",
+          "definition": "PRIMARY KEY (id)",
+          "tableName": "workflow_run_wait",
+          "columnNames": [
+            "id"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "workflow_run_wait_workflowId_fkey",
+          "definition": "FOREIGN KEY (\"workflowId\") REFERENCES workflow(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "workflow_run_wait",
+          "columnNames": [
+            "workflowId"
+          ],
+          "referenceTableName": "workflow",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "workflow_run_wait_ownerId_fkey",
+          "definition": "FOREIGN KEY (\"ownerId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "workflow_run_wait",
+          "columnNames": [
+            "ownerId"
+          ],
+          "referenceTableName": "user",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
     }
   ],
   "sequences": [
