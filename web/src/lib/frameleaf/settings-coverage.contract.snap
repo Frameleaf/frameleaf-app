@@ -1431,6 +1431,9 @@
   "preferences.memories.sidebarWeb": {
     "type": "boolean"
   },
+  "preferences.memories.weeklyRecapPush": {
+    "type": "boolean"
+  },
   "preferences.notifications.devices": {
     "type": "array"
   },

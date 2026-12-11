@@ -41133,6 +41133,52 @@
         "x-immich-permission": "partner.read"
       }
     },
+    "/legacy-contact/{ownerId}": {
+      "delete": {
+        "description": "As the person they named, decline the invitation or step down later. A waiting request is cancelled; they are told.",
+        "operationId": "declineLegacyContact",
+        "parameters": [
+          {
+            "name": "ownerId",
+            "required": true,
+            "in": "path",
+            "description": "The person who named you as legacy contact",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Decline or step down as a legacy contact",
+        "tags": [
+          "Legacy contact"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "partner.update"
+      }
+    },
     "/legacy-contact/{ownerId}/accept": {
       "post": {
         "description": "Accept before you can ask for access to their library.",
@@ -41187,6 +41233,50 @@
       }
     },
     "/legacy-contact/{ownerId}/claims": {
+      "delete": {
+        "description": "As their legacy contact, take back a waiting request. Nothing is shared; they are told.",
+        "operationId": "withdrawLegacyClaim",
+        "parameters": [
+          {
+            "name": "ownerId",
+            "required": true,
+            "in": "path",
+            "description": "The person who named you as legacy contact",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Withdraw your request for a library",
+        "tags": [
+          "Legacy contact"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "partner.update"
+      },
       "post": {
         "description": "As an accepted legacy contact, ask for access. The owner and the administrators are told; unless the owner refuses within the wait, the library is shared with you. Asking again while a request waits returns it.",
         "operationId": "createLegacyClaim",
@@ -50123,6 +50213,15 @@
             "schema": {
               "$ref": "#/components/schemas/PartnerDirection"
             }
+          },
+          {
+            "name": "withReceivedCount",
+            "required": false,
+            "in": "query",
+            "description": "With direction shared-with: include how many items in your own library are copies from each partner",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -51432,6 +51531,85 @@
           }
         ],
         "x-immich-permission": "person.update",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/people/family-tree": {
+      "get": {
+        "description": "The caller's own people and the relationships between them, laid out as generations around one person: the one asked for, or else the person linked to the caller's own account, or else the person with the most relationships. Each node carries its generation relative to that person; the edges are the recorded parent, partner and sibling relationships between the nodes. Hidden people are left out unless `withHidden` is set. With no relationships recorded the tree is empty and `rootId` is null.",
+        "operationId": "getFamilyTree",
+        "parameters": [
+          {
+            "name": "generations",
+            "required": false,
+            "in": "query",
+            "description": "How many generations above and below the root to include",
+            "schema": {
+              "minimum": 1,
+              "maximum": 10,
+              "default": 4,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "rootId",
+            "required": false,
+            "in": "query",
+            "description": "The person the tree starts from; one of the caller's own people. Without it: the person linked to the caller's own account, or else the person with the most relationships",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "withHidden",
+            "required": false,
+            "in": "query",
+            "description": "Include hidden people. Without it they are left out, with anyone only related through them",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FamilyTreeResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get the family tree",
+        "tags": [
+          "People"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.2.1",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.1",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "person.read",
         "x-immich-state": "Alpha"
       }
     },
@@ -87121,6 +87299,105 @@
         "x-immich-permission": "workflow.create"
       }
     },
+    "/workflows/approvals": {
+      "get": {
+        "description": "The photos your automations stopped at an Ask me first block and nobody has answered for.",
+        "operationId": "getWorkflowApprovals",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WorkflowApprovalResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List approvals",
+        "tags": [
+          "Workflows"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.0.0",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "workflow.read"
+      }
+    },
+    "/workflows/approvals/{id}": {
+      "post": {
+        "description": "Say yes or no to one photo an automation asked about. Its run carries on within a minute.",
+        "operationId": "answerWorkflowApproval",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowApprovalAnswerDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Answer an approval",
+        "tags": [
+          "Workflows"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.0.0",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "workflow.update"
+      }
+    },
     "/workflows/automation/capabilities": {
       "get": {
         "operationId": "getWorkflowCapabilities",
@@ -87882,6 +88159,101 @@
           }
         ],
         "summary": "Retrieve a workflow",
+        "tags": [
+          "Workflows"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.0.0",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "workflow.read"
+      }
+    },
+    "/workflows/{id}/waiting": {
+      "delete": {
+        "description": "Forget the photos stopped in the workflow. None of their remaining steps run.",
+        "operationId": "cancelWorkflowWaiting",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Cancel waiting photos",
+        "tags": [
+          "Workflows"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.0.0",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "workflow.update"
+      },
+      "get": {
+        "description": "How many photos are stopped in the workflow at a Wait, Ask me first or At most block.",
+        "operationId": "getWorkflowWaiting",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowWaitingResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Count waiting photos",
         "tags": [
           "Workflows"
         ],
@@ -123340,6 +123712,160 @@
         ],
         "type": "object"
       },
+      "FamilyTreeEdgeDto": {
+        "properties": {
+          "from": {
+            "description": "A node id",
+            "type": "string"
+          },
+          "role": {
+            "description": "For `parent`: which parent `from` is to `to`: mother, father or parent. Unknown values may be added",
+            "type": "string"
+          },
+          "to": {
+            "description": "A node id",
+            "type": "string"
+          },
+          "type": {
+            "description": "`parent` (`from` is the parent of `to`), `partner` or `sibling` (no direction). Other values may be added: ignore an unknown one",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "type"
+        ],
+        "type": "object"
+      },
+      "FamilyTreeNodeDto": {
+        "properties": {
+          "birthDate": {
+            "description": "Date of birth, when known",
+            "format": "date",
+            "nullable": true,
+            "type": "string"
+          },
+          "birthDatePrecision": {
+            "description": "How much of the date of birth is known: `month`, `year` or `about`; absent or null for the exact day. Other values may be added: treat an unknown one as approximate",
+            "nullable": true,
+            "type": "string"
+          },
+          "deathDate": {
+            "description": "Date of passing, when one is set",
+            "format": "date",
+            "nullable": true,
+            "type": "string"
+          },
+          "deathDatePrecision": {
+            "description": "As birthDatePrecision, for the date of passing",
+            "nullable": true,
+            "type": "string"
+          },
+          "generation": {
+            "description": "The row the node is in, relative to the root: 0 is the root's generation, -1 their parents', 1 their children's",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "hasThumbnail": {
+            "description": "Whether the person has a face thumbnail to show",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "The node's id within this tree; what `edges` and `rootId` refer to",
+            "type": "string"
+          },
+          "isHidden": {
+            "description": "Whether the person is hidden; only ever true with withHidden",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "The person's name; empty when they have none yet",
+            "type": "string"
+          },
+          "personId": {
+            "description": "The library person this node is, to open them or show their face; absent when the node is not one",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "updatedAt": {
+            "description": "The person's last update, which is also the version of their thumbnail",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "generation",
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "FamilyTreeResponseDto": {
+        "properties": {
+          "edges": {
+            "description": "The relationships between the nodes",
+            "items": {
+              "$ref": "#/components/schemas/FamilyTreeEdgeDto"
+            },
+            "type": "array"
+          },
+          "nodes": {
+            "description": "Everyone in the tree, nearest to the root first",
+            "items": {
+              "$ref": "#/components/schemas/FamilyTreeNodeDto"
+            },
+            "type": "array"
+          },
+          "rootId": {
+            "description": "The node the tree starts from; null when there is no tree to show",
+            "nullable": true,
+            "type": "string"
+          },
+          "selfId": {
+            "description": "The node that is the person linked to the caller's own account; null when they are not in the tree",
+            "nullable": true,
+            "type": "string"
+          },
+          "truncated": {
+            "description": "More relatives exist further from the root than the tree goes: ask for more generations or another root",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "edges",
+          "nodes",
+          "rootId",
+          "selfId",
+          "truncated"
+        ],
+        "type": "object"
+      },
+      "FamilyTreeSearchDto": {
+        "properties": {
+          "generations": {
+            "default": 4,
+            "description": "How many generations above and below the root to include",
+            "maximum": 10,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "rootId": {
+            "description": "The person the tree starts from; one of the caller's own people. Without it: the person linked to the caller's own account, or else the person with the most relationships",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "withHidden": {
+            "description": "Include hidden people. Without it they are left out, with anyone only related through them",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "FeedAlbumDto": {
         "properties": {
           "id": {
@@ -144012,6 +144538,10 @@
           "sidebarWeb": {
             "description": "Whether memories appear in web sidebar",
             "type": "boolean"
+          },
+          "weeklyRecapPush": {
+            "description": "Whether to send a notification when the weekly recap is ready; off by default",
+            "type": "boolean"
           }
         },
         "required": [
@@ -144021,7 +144551,8 @@
           "occasions",
           "pushTime",
           "pushTimeZone",
-          "sidebarWeb"
+          "sidebarWeb",
+          "weeklyRecapPush"
         ],
         "type": "object"
       },
@@ -144068,6 +144599,10 @@
           },
           "sidebarWeb": {
             "description": "Whether memories appear in web sidebar",
+            "type": "boolean"
+          },
+          "weeklyRecapPush": {
+            "description": "Whether to send a notification when the weekly recap is ready; off by default",
             "type": "boolean"
           }
         },
@@ -144469,6 +145004,23 @@
         ],
         "type": "object"
       },
+      "MemoryRecapDto": {
+        "properties": {
+          "generatedBy": {
+            "description": "What wrote the recap's words; 'template' for the built-in wording",
+            "type": "string"
+          },
+          "week": {
+            "description": "The Monday the recapped week starts on, 'yyyy-MM-dd'",
+            "type": "string"
+          }
+        },
+        "required": [
+          "generatedBy",
+          "week"
+        ],
+        "type": "object"
+      },
       "MemoryResponseDto": {
         "properties": {
           "assets": {
@@ -144544,6 +145096,16 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
+          },
+          "recap": {
+            "$ref": "#/components/schemas/MemoryRecapDto",
+            "description": "Set when this memory is a weekly recap",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
           },
           "seenAt": {
             "description": "Date when memory was seen",
@@ -148689,6 +149251,12 @@
             "description": "Profile image path",
             "type": "string"
           },
+          "receivedCount": {
+            "description": "How many items in your own library are copies from this partner; only when asked for",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
           "scope": {
             "$ref": "#/components/schemas/PartnerScopeDto",
             "description": "What the library shared this way sends"
@@ -148755,6 +149323,12 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "lockedCount": {
+            "description": "How many of those items are Locked; only for a session unlocked with the PIN",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
@@ -148809,6 +149383,12 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "lockedCount": {
+            "description": "How many of those items are Locked; only for a session unlocked with the PIN",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
           },
           "mode": {
             "$ref": "#/components/schemas/PartnerScopeMode"
@@ -148891,6 +149471,10 @@
         "properties": {
           "direction": {
             "$ref": "#/components/schemas/PartnerDirection"
+          },
+          "withReceivedCount": {
+            "description": "With direction shared-with: include how many items in your own library are copies from each partner",
+            "type": "boolean"
           }
         },
         "required": [
@@ -161253,6 +161837,46 @@
             "description": "Each face, left to right",
             "items": {
               "properties": {
+                "box": {
+                  "description": "Where the face is, as fractions of the image width and height",
+                  "properties": {
+                    "height": {
+                      "description": "Height",
+                      "format": "double",
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "width": {
+                      "description": "Width",
+                      "format": "double",
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "x": {
+                      "description": "Left edge",
+                      "format": "double",
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "y": {
+                      "description": "Top edge",
+                      "format": "double",
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y",
+                    "width",
+                    "height"
+                  ],
+                  "type": "object"
+                },
                 "checked": {
                   "description": "The eyes have been checked",
                   "type": "boolean"
@@ -197915,6 +198539,10 @@
             "maxLength": 4096,
             "type": "string"
           },
+          "format": {
+            "$ref": "#/components/schemas/TakeoutFormat",
+            "description": "The kind of export to import; omitted means a Google Photos Takeout. It cannot be changed afterwards"
+          },
           "name": {
             "description": "A name for this import",
             "maxLength": 200,
@@ -198022,6 +198650,14 @@
           "here"
         ],
         "type": "object"
+      },
+      "TakeoutFormat": {
+        "description": "The kind of export the import reads: a Google Photos Takeout, or a Flickr account export",
+        "enum": [
+          "google",
+          "flickr"
+        ],
+        "type": "string"
       },
       "TakeoutItemKind": {
         "description": "Photo or video",
@@ -198192,6 +198828,17 @@
             "format": "double",
             "type": "number"
           },
+          "private": {
+            "description": "The source said the photo was not public; it goes into Locked only when `lockPrivate` is chosen",
+            "type": "boolean"
+          },
+          "tags": {
+            "description": "Tags the source recorded",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "takenAt": {
             "description": "When the photo was taken (ISO 8601)",
             "type": "string"
@@ -198247,6 +198894,10 @@
             "description": "Bring over locations",
             "type": "boolean"
           },
+          "lockPrivate": {
+            "description": "Put photos the source marked as not public into Locked; omitted or false imports them as normal photos",
+            "type": "boolean"
+          },
           "selectedAlbums": {
             "description": "Album folders to recreate; omitted means every folder that is not a year folder",
             "items": {
@@ -198286,10 +198937,18 @@
           "favorites": {
             "type": "boolean"
           },
+          "format": {
+            "description": "The kind of export the import reads, when it is not a Google Photos Takeout: `flickr`",
+            "type": "string"
+          },
           "includeTrashed": {
             "type": "boolean"
           },
           "locations": {
+            "type": "boolean"
+          },
+          "lockPrivate": {
+            "description": "Photos the source marked as not public go into Locked",
             "type": "boolean"
           },
           "selectedAlbums": {
@@ -198422,6 +199081,20 @@
         ],
         "type": "string"
       },
+      "TakeoutReportDto": {
+        "properties": {
+          "missingMetadata": {
+            "description": "Photos and videos imported without the details the source kept for them",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "missingMetadata"
+        ],
+        "type": "object"
+      },
       "TakeoutResolveDto": {
         "properties": {
           "sidecarId": {
@@ -198495,6 +199168,10 @@
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
             "type": "integer"
+          },
+          "report": {
+            "$ref": "#/components/schemas/TakeoutReportDto",
+            "description": "What could not be brought over as the source had it; only for an import that is not a Google Photos Takeout, and only when one import is read"
           },
           "sources": {
             "items": {
@@ -205411,6 +206088,63 @@
         ],
         "type": "object"
       },
+      "WorkflowApprovalAnswer": {
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "type": "string"
+      },
+      "WorkflowApprovalAnswerDto": {
+        "properties": {
+          "answer": {
+            "$ref": "#/components/schemas/WorkflowApprovalAnswer"
+          }
+        },
+        "required": [
+          "answer"
+        ],
+        "type": "object"
+      },
+      "WorkflowApprovalResponseDto": {
+        "properties": {
+          "answerBy": {
+            "description": "When the request gives up waiting for an answer",
+            "type": "string"
+          },
+          "askedAt": {
+            "type": "string"
+          },
+          "assetId": {
+            "description": "The photo the automation asks about",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "workflowId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "workflowName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "answerBy",
+          "askedAt",
+          "assetId",
+          "id",
+          "workflowId",
+          "workflowName"
+        ],
+        "type": "object"
+      },
       "WorkflowBatchReason": {
         "enum": [
           "manual",
@@ -205596,7 +206330,7 @@
             "type": "array"
           },
           "tree": {
-            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). \"split\" and \"switch\": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: \"setVar\" (config { name, value }) remembers a value later steps use as {{name}}; \"run\" (config { workflowId }) hands the photo to another of your automations; \"onError\" (config { retries }, one path) guards the action before it. Given, it replaces steps",
+            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). \"split\" and \"switch\": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: \"setVar\" (config { name, value }) remembers a value later steps use as {{name}}; \"run\" (config { workflowId }) hands the photo to another of your automations; \"onError\" (config { retries }, one path) guards the action before it. FL-1976: a run stops at \"wait\" (config { minutes } or { until: \"HH:mm\" }), \"ask\" (config { by: notification | email | both, days: 1 | 3 | 7, onTimeout: skip | continue }) and \"limit\" (config { count, per: hour | day }) and carries on later; a \"split\" with config { on: \"answer\" } takes its first path when Ask me first was answered yes. Given, it replaces steps",
             "items": {
               "additionalProperties": {},
               "type": "object"
@@ -205873,7 +206607,7 @@
             "type": "array"
           },
           "tree": {
-            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). \"split\" and \"switch\": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: \"setVar\" (config { name, value }) remembers a value later steps use as {{name}}; \"run\" (config { workflowId }) hands the photo to another of your automations; \"onError\" (config { retries }, one path) guards the action before it. Given, it replaces steps",
+            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). \"split\" and \"switch\": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: \"setVar\" (config { name, value }) remembers a value later steps use as {{name}}; \"run\" (config { workflowId }) hands the photo to another of your automations; \"onError\" (config { retries }, one path) guards the action before it. FL-1976: a run stops at \"wait\" (config { minutes } or { until: \"HH:mm\" }), \"ask\" (config { by: notification | email | both, days: 1 | 3 | 7, onTimeout: skip | continue }) and \"limit\" (config { count, per: hour | day }) and carries on later; a \"split\" with config { on: \"answer\" } takes its first path when Ask me first was answered yes. Given, it replaces steps",
             "items": {
               "additionalProperties": {},
               "type": "object"
@@ -206609,7 +207343,7 @@
             "type": "array"
           },
           "tree": {
-            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). \"split\" and \"switch\": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: \"setVar\" (config { name, value }) remembers a value later steps use as {{name}}; \"run\" (config { workflowId }) hands the photo to another of your automations; \"onError\" (config { retries }, one path) guards the action before it. Given, it replaces steps",
+            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). \"split\" and \"switch\": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: \"setVar\" (config { name, value }) remembers a value later steps use as {{name}}; \"run\" (config { workflowId }) hands the photo to another of your automations; \"onError\" (config { retries }, one path) guards the action before it. FL-1976: a run stops at \"wait\" (config { minutes } or { until: \"HH:mm\" }), \"ask\" (config { by: notification | email | both, days: 1 | 3 | 7, onTimeout: skip | continue }) and \"limit\" (config { count, per: hour | day }) and carries on later; a \"split\" with config { on: \"answer\" } takes its first path when Ask me first was answered yes. Given, it replaces steps",
             "items": {
               "additionalProperties": {},
               "type": "object"
@@ -206625,6 +207359,20 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "WorkflowWaitingResponseDto": {
+        "properties": {
+          "count": {
+            "description": "Photos stopped at a Wait, Ask me first or At most block",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ],
         "type": "object"
       },
       "YearInReviewDto": {

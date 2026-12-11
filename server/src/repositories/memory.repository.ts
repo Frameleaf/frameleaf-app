@@ -18,6 +18,8 @@ import { MemorySearchDto } from 'src/dtos/memory.dto.js';
 import {
   AssetFileType,
   AssetOrderWithRandom,
+  AssetStatus,
+  AssetType,
   AssetVisibility,
   LibraryScope,
   MemoryExportFormat,
@@ -489,6 +491,50 @@ export class MemoryRepository implements IBulkAsset {
       .where('memoryAt', '<=', to)
       .execute();
     return rows.map(({ memoryAt }) => memoryAt);
+  }
+  /** FL-970: whether this owner already has the weekly recap of the week starting this Monday ('yyyy-MM-dd'). */
+  async hasWeeklyRecap(ownerId: string, week: string): Promise<boolean> {
+    const row = await this.db
+      .selectFrom('memory')
+      .select('memory.id')
+      .where('ownerId', '=', ownerId)
+      .where(sql`"memory"."data"->'recap'->>'week'`, '=', week)
+      .limit(1)
+      .executeTakeFirst();
+    return !!row;
+  }
+  /**
+   * FL-970: what a weekly recap may pick from. The owner's own photos and videos taken (owner's local time)
+   * inside the window, as their open timeline shows them to a locked session: never Locked, matched by a
+   * Locked rule, sensitive, archived, hidden, trashed or not yet Active. Best Photos score first; an item
+   * that has no score yet ranks last. No @GenerateSql, as above.
+   */
+  getWeeklyRecapCandidates(
+    ownerId: string,
+    from: Date,
+    to: Date,
+    options: HiddenContentQueryOptions,
+  ): Promise<{ id: string; localDateTime: Date; score: number | null }[]> {
+    return (
+      this.db
+        .selectFrom('asset')
+        .leftJoin('asset_best_photo_score', 'asset_best_photo_score.assetId', 'asset.id')
+        .select(['asset.id', 'asset.localDateTime', 'asset_best_photo_score.score'])
+        .where('asset.ownerId', '=', ownerId)
+        .where(isTimelineVisible('asset'))
+        .where(libraryScopePredicate(LibraryScope.Personal))
+        .where('asset.deletedAt', 'is', null)
+        .where('asset.status', '=', AssetStatus.Active)
+        .where('asset.type', 'in', [AssetType.Image, AssetType.Video])
+        // FL-936: a photo dated to a year or a decade is of no week
+        .where('asset.dateAccuracy', 'is', null)
+        .where('asset.localDateTime', '>=', from)
+        .where('asset.localDateTime', '<=', to)
+        .$call((qb) => withHiddenContentFilter(qb, options))
+        .orderBy('asset_best_photo_score.score', (ob) => ob.desc().nullsLast())
+        .orderBy('asset.localDateTime', 'asc')
+        .execute()
+    );
   }
   /** FL-1408: whether this owner has a memory of any kind, shown or not. No @GenerateSql, as above. */
   async hasAny(ownerId: string): Promise<boolean> {

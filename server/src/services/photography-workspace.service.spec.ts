@@ -194,7 +194,8 @@ describe(PhotographyWorkspaceService.name, () => {
       unscoredCount: 1,
       quality: 0.2,
       faces: [
-        { closed: true, soft: false, checked: true },
+        // FL-1637: a face's box comes through for the eye check overlay
+        { closed: true, soft: false, checked: true, box: { x: 0.1, y: 0.2, width: 0.15, height: 0.2 } },
         { closed: false, soft: false, checked: false },
       ],
     };

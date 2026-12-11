@@ -15,12 +15,13 @@ describe(PersonController.name, () => {
   const service = mockBaseService(PersonService);
   const categoryService = mockBaseService(PersonCategoryService);
   const exclusions = mockBaseService(FaceFolderExclusionService);
+  const relationships = mockBaseService(PersonRelationshipService);
 
   beforeAll(async () => {
     ctx = await controllerSetup(PersonController, [
       { provide: PersonService, useValue: service },
       { provide: PersonCategoryService, useValue: categoryService },
-      { provide: PersonRelationshipService, useValue: mockBaseService(PersonRelationshipService) },
+      { provide: PersonRelationshipService, useValue: relationships },
       { provide: PersonLinkService, useValue: mockBaseService(PersonLinkService) },
       { provide: FaceFolderExclusionService, useValue: exclusions },
       { provide: LoggingRepository, useValue: automock(LoggingRepository, { strict: false }) },
@@ -32,6 +33,7 @@ describe(PersonController.name, () => {
     service.resetAllMocks();
     categoryService.resetAllMocks();
     exclusions.resetAllMocks();
+    relationships.resetAllMocks();
     ctx.reset();
   });
 
@@ -244,6 +246,37 @@ describe(PersonController.name, () => {
       expect(status).toBe(200);
       expect(body).toEqual({ suggestions: [] });
       expect(service.getMergeSuggestions).toHaveBeenCalled();
+    });
+  });
+
+  describe('GET /people/family-tree', () => {
+    const tree = { rootId: null, selfId: null, nodes: [], edges: [], truncated: false };
+
+    it('should not be swallowed by GET /people/:id, and defaults to four generations', async () => {
+      relationships.getFamilyTree.mockResolvedValue(tree);
+      const { status, body } = await request(ctx.getHttpServer()).get('/people/family-tree');
+      expect(status).toBe(200);
+      expect(body).toEqual(tree);
+      expect(relationships.getFamilyTree).toHaveBeenCalledWith(undefined, { generations: 4 });
+      expect(service.getById).not.toHaveBeenCalled();
+    });
+
+    it('should pass the root, the generations and hidden people on', async () => {
+      const rootId = factory.uuid();
+      relationships.getFamilyTree.mockResolvedValue(tree);
+      const { status } = await request(ctx.getHttpServer())
+        .get('/people/family-tree')
+        .query({ rootId, generations: 2, withHidden: true });
+      expect(status).toBe(200);
+      expect(relationships.getFamilyTree).toHaveBeenCalledWith(undefined, { rootId, generations: 2, withHidden: true });
+    });
+
+    it('should refuse a root that is not a uuid and more generations than a tree goes', async () => {
+      for (const query of [{ rootId: 'me' }, { generations: 11 }, { generations: 0 }]) {
+        const { status } = await request(ctx.getHttpServer()).get('/people/family-tree').query(query);
+        expect(status).toBe(400);
+      }
+      expect(relationships.getFamilyTree).not.toHaveBeenCalled();
     });
   });
 

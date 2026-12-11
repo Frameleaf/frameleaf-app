@@ -60,6 +60,7 @@
     mdiAccountSearchOutline,
     mdiEyeOffOutline,
     mdiEyeOutline,
+    mdiFamilyTree,
     mdiPencilOutline,
     mdiTagMultipleOutline,
   } from '@mdi/js';
@@ -877,6 +878,11 @@
           <FrameleafButton pressed={showHidden} onclick={() => (showHidden = !showHidden)}>
             <Icon icon={showHidden ? mdiEyeOutline : mdiEyeOffOutline} size={ICON_SIZE.lg} aria-hidden="true" />
             {showHidden ? $t('frameleaf_people_hide_hidden') : $t('frameleaf_people_show_hidden')}
+          </FrameleafButton>
+          <!-- FL-981: the prototype's People header (6g), between Show hidden and Choose who appears. -->
+          <FrameleafButton onclick={() => goto(Route.familyTree())}>
+            <Icon icon={mdiFamilyTree} size={ICON_SIZE.lg} aria-hidden="true" />
+            {$t('frameleaf_family_tree')}
           </FrameleafButton>
           <FrameleafButton onclick={() => goto(withBase('/people/manage'))}>
             <Icon icon={mdiAccountMultipleOutline} size={ICON_SIZE.lg} aria-hidden="true" />

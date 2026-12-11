@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
-import type { WorkflowRepository, WorkflowRunLog } from 'src/repositories/workflow.repository.js';
+import type { WorkflowRepository, WorkflowRunLog, WorkflowRunWait } from 'src/repositories/workflow.repository.js';
 import type { JobItem, JobOf } from 'src/types.js';
 import { OnEvent, OnJob } from 'src/decorators.js';
 import { AlbumsAddAssetsDto, CreateAlbumDto, GetAlbumsDto } from 'src/dtos/album.dto.js';
@@ -52,9 +52,13 @@ import {
   builtInValues,
   definitionFromSteps,
   fillValues,
+  isAnswerSplit,
+  itemsAfterBlock,
+  pauseKind,
   planWorkflowRun,
   redactRunError,
   valueNamesUsed,
+  waitResumeAt,
   workflowActions,
   workflowBlocks,
   workflowIssues,
@@ -164,7 +168,14 @@ type PreparedBranchSource = Awaited<ReturnType<WorkflowService['prepareSource']>
 type BatchRunContext = {
   snapshotAt: Date;
   preparedBranches: Map<string, Promise<PreparedBranchSource>>;
+  /** FL-1976: set when At most has no turn left: the photo stays in the run for a later pass. */
+  paced?: boolean;
 };
+
+const HOUR_MS = 60 * 60 * 1000;
+/** FL-1976: the hour or day an At most block counts photos over. */
+const limitWindowMs = (config: Record<string, unknown> | null | undefined) =>
+  config?.per === 'day' ? 24 * HOUR_MS : HOUR_MS;
 
 /** How long one read of the enabled workflows for a trigger is reused (see `enabledWorkflows`). */
 export const ENABLED_WORKFLOWS_CACHE_MS = 5000;
@@ -262,6 +273,7 @@ export class WorkflowExecutionService extends BaseService {
               status = 'skipped';
             else {
               const currentItem = item;
+              const context: BatchRunContext = { snapshotAt: batch.snapshotAt, preparedBranches };
               const result = await workflowOwnership.run(assertOwned, () =>
                 this.handleAssetTrigger(
                   {
@@ -278,9 +290,11 @@ export class WorkflowExecutionService extends BaseService {
                     embedding: batch.embedding ?? undefined,
                     embeddingKey: batch.embeddingKey ?? undefined,
                   },
-                  { snapshotAt: batch.snapshotAt, preparedBranches },
+                  context,
                 ),
               );
+              // FL-1976: At most paces the run: the photo keeps its place and the run goes on next pass
+              if (context.paced) break;
               if (result === JobStatus.Failed) {
                 const next = await this.workflowRepository.nextBatchItem(batch.id);
                 if (next?.id === item.id && next.attempt > item.attempt) continue;
@@ -297,7 +311,45 @@ export class WorkflowExecutionService extends BaseService {
         }
         await this.workflowRepository.finishBatch(batch.id);
       }
+      await assertOwned();
+      await this.resumeWaitingRuns();
     });
+  }
+
+  /**
+   * FL-1976: hands the runs that can carry on back to the queue: photos whose turn at an At most block
+   * has come, waits that are over, and requests that were answered or gave up. Each job's id is its
+   * row's, so a row handed over twice is one job.
+   */
+  private async resumeWaitingRuns() {
+    const due: WorkflowRunWait[] = [];
+    for (const { workflowId, stepId } of await this.workflowRepository.getWaitingLimits()) {
+      const workflow = await this.workflowRepository.getForWorkflowRun(workflowId);
+      const block =
+        workflow && workflowBlocks(definitionOf(workflow).steps).find((candidate) => candidate.id === stepId);
+      // a block that was removed or changed kind holds nobody back: each run ends as it resumes
+      const count = block?.kind === 'limit' ? Number(block.config?.count) : 100_000;
+      due.push(
+        ...(await this.workflowRepository.releaseLimitTurns(workflowId, stepId, count, limitWindowMs(block?.config))),
+      );
+    }
+    due.push(...(await this.workflowRepository.claimDueWaits()));
+    await this.jobRepository.queueAll(
+      due.map((row) => {
+        const job = row.state.job as JobOf<JobName.WorkflowAssetTrigger>;
+        return {
+          name: JobName.WorkflowAssetTrigger,
+          data: {
+            ...job,
+            ...(row.reason === 'ask' && {
+              values: { ...job.values, answer: row.answer ?? row.state.timeoutAnswer ?? 'no' },
+            }),
+            executionId: row.id,
+            resume: { waitId: row.id, blockId: row.stepId },
+          },
+        };
+      }),
+    );
   }
 
   @OnEvent({ name: 'AssetChanged' })
@@ -1011,6 +1063,8 @@ export class WorkflowExecutionService extends BaseService {
       if (deleted > 0) {
         this.logger.debug(`Forgot ${deleted} completed workflow steps no replay can need`);
       }
+      // FL-1976: finished paused runs are kept as long, for a replay of the job that paused
+      await this.workflowRepository.deleteFinishedWaitsBefore(before);
     } catch (error: any) {
       this.logger.warn(`Workflow step cleanup deferred: ${error}`);
     }
@@ -1321,13 +1375,20 @@ export class WorkflowExecutionService extends BaseService {
   ): Promise<JobStatus | undefined> {
     const run = { ...job, runId: job.runId ?? crypto.randomUUID() };
     // what is known of the workflow when the run fails
-    const known: { logging?: boolean; definition?: unknown } = {};
+    const known: { logging?: boolean; definition?: unknown; held?: boolean } = {};
     try {
       return await this.executeRun(run, assetIds, getHandler, known, batchContext);
     } catch (error) {
       // Once a step has run nothing throws (FL-169), so this failed before the first step.
       await this.recordRunFailure(run, error, known);
       throw error;
+    } finally {
+      // FL-1976: however it ended, the run that stopped at a block has carried on
+      if (job.resume && !known.held) {
+        await this.workflowRepository
+          .finishWait(job.resume.waitId)
+          .catch((error) => this.logger.warn(`Unable to finish paused run ${job.resume?.waitId}: ${error}`));
+      }
     }
   }
 
@@ -1362,7 +1423,7 @@ export class WorkflowExecutionService extends BaseService {
     job: JobOf<JobName.WorkflowAssetTrigger> & { runId: string },
     assetIds: string[],
     getHandler: (type: T) => ExecuteOptions<T> | undefined,
-    known: { logging?: boolean; definition?: unknown },
+    known: { logging?: boolean; definition?: unknown; held?: boolean },
     batchContext?: BatchRunContext,
   ): Promise<JobStatus | undefined> {
     const { workflowId, assetId } = job;
@@ -1371,6 +1432,11 @@ export class WorkflowExecutionService extends BaseService {
     const includeOff = !!job.runsWhileOff;
     const workflow = await this.workflowRepository.getForWorkflowRun(workflowId, { includeOff });
     if (!workflow) {
+      // FL-1976: turned off as its paused run was handed back: the photo is held until it is on again
+      if (job.resume) {
+        await this.workflowRepository.holdWait(job.resume.waitId);
+        known.held = true;
+      }
       return;
     }
     known.logging = workflow.logging;
@@ -1489,6 +1555,8 @@ export class WorkflowExecutionService extends BaseService {
       },
       // FL-1977: a retry carries on down the path the photo was on
       job.path,
+      // FL-1976: what Ask me first was told
+      job.values?.answer,
     );
     runPath = plan.path.length > 0 ? plan.path : null;
     const rows = new Map(workflow.steps.map((step) => [step.id, step]));
@@ -1523,6 +1591,33 @@ export class WorkflowExecutionService extends BaseService {
       }
       skipped = items.slice(0, index);
       items = items.slice(index);
+    }
+    let pending = items.map((item) => ({ item, afterFailure: false }));
+    if (job.resume) {
+      // FL-1976: carrying on after the block the run stopped at; an edit that removed it ends the run
+      const { blockId } = job.resume;
+      const rest = itemsAfterBlock(plan.items, blockId);
+      if (!rest) {
+        await log({
+          result: WorkflowResult.Error,
+          errorCode: WorkflowRunErrorCode.Unsupported,
+          error: 'The automation changed while this photo was waiting, so it was not finished.',
+        });
+        return JobStatus.Skipped;
+      }
+      const blocks = workflowBlocks(expectedDefinition.steps);
+      const stoppedIndex = blocks.findIndex((block) => block.id === blockId);
+      // a "no" with no If / otherwise on the answer after this question to hear it stops the photo there
+      // ponytail: "after" is tree order, so a split on a sibling path after it also counts
+      if (
+        blocks[stoppedIndex]?.kind === 'ask' &&
+        job.values?.answer !== 'yes' &&
+        blocks.slice(stoppedIndex + 1).every((block) => !isAnswerSplit(block))
+      ) {
+        await log({ result: WorkflowResult.Halted });
+        return;
+      }
+      pending = rest.filter(({ item }) => item.type === 'block' || rows.has(item.step.id));
     }
 
     // TODO infer from steps
@@ -1641,17 +1736,72 @@ export class WorkflowExecutionService extends BaseService {
       }
     };
 
-    const pending = items.map((item) => ({ item, afterFailure: false }));
     run: while (pending.length > 0) {
       const { item, afterFailure } = pending.shift()!;
       if (!(await canContinue())) return JobStatus.Skipped;
 
       if (item.type === 'block') {
         const { block } = item;
+        // FL-1976: set for a block the run stops at
+        const reason = pauseKind(block.kind);
         try {
           if (block.kind === 'setVar' && typeof block.config?.name === 'string') {
             values = { ...values, [block.config.name]: fillValues(String(block.config.value ?? ''), values) };
             job.values = { ...job.values, [block.config.name]: values[block.config.name]! };
+          } else if (reason) {
+            const config = block.config ?? {};
+            const row = {
+              id: uuidFromText(`${executionId ?? runId}:${block.id}`),
+              workflowId,
+              ownerId: readResult.authUserId,
+              assetId,
+              runId,
+              stepId: block.id,
+              reason,
+              resumeAt: null as Date | null,
+              state: {
+                // what the run carries on as. A run on the library does not hold its place: the photo
+                // has passed through it, and carries on only while the automation is on. "Which photos"
+                // is not kept: the resumed photo is checked against the automation as it is then.
+                job: {
+                  workflowId,
+                  assetId,
+                  runId,
+                  attempt,
+                  causation: job.causation ?? workflowCausation.getStore(),
+                  path: plan.path.slice(0, item.decided),
+                  ...(Object.keys(job.values ?? {}).length > 0 && { values: job.values }),
+                },
+                ...(reason === 'ask' && {
+                  timeoutAnswer: config.onTimeout === 'continue' ? ('yes' as const) : ('no' as const),
+                }),
+              },
+            };
+            if (reason === 'limit') {
+              const turn = await this.workflowRepository.takeLimitTurn(
+                row,
+                Number(config.count),
+                limitWindowMs(config),
+                { wait: !batchContext },
+              );
+              if (turn === 'passed') continue;
+              if (turn === 'full' && batchContext) {
+                batchContext.paced = true;
+                return JobStatus.Skipped;
+              }
+              return;
+            }
+            if (reason === 'wait') {
+              const { timezone } = await workflowService.capabilities();
+              row.resumeAt = waitResumeAt(config, new Date(), timezone);
+              await this.workflowRepository.pauseRun(row);
+              return;
+            }
+            row.resumeAt = new Date(Date.now() + (Number(config.days) || 3) * 24 * HOUR_MS);
+            if (await this.workflowRepository.pauseRun(row)) {
+              await this.askOwner(readResult.authUserId, workflow, config.by);
+            }
+            return;
           } else if (block.kind === 'run') {
             const stepId = itemId(item);
             if (!completedSteps.has(stepId)) {
@@ -1871,6 +2021,30 @@ export class WorkflowExecutionService extends BaseService {
         causation: [...causation, `${targetId}:${assetId}`],
       },
     });
+  }
+
+  /**
+   * FL-1976: tells the owner a photo waits for their answer. The notification service sends one message
+   * an hour for each automation, so a big import is one message, not thousands. A message that cannot be
+   * sent (email is not set up) leaves the request in the approvals list.
+   * ponytail: the message is English and has no preview of the photo; translate it with the email
+   * templates when the approvals list ships
+   */
+  private async askOwner(ownerId: string, workflow: RunnableWorkflow, by: unknown) {
+    const notificationService = BaseService.create(NotificationService, this);
+    for (const channel of ['notify', 'email'] as const) {
+      if (by !== 'both' && (channel === 'email') !== (by === 'email')) continue;
+      try {
+        await notificationService.sendAutomationMessage({ user: { id: ownerId } } as AuthDto, {
+          channel,
+          workflowId: workflow.id,
+          title: `${workflow.name || 'An automation'} is asking first`,
+          message: 'Photos are waiting for your answer. Open Automations to say yes or no.',
+        });
+      } catch (error) {
+        this.logger.warn(`Unable to ask the owner of workflow ${workflow.id} by ${channel}: ${error}`);
+      }
+    }
   }
 
   /** Whether this attempt of the run is already logged as completed or halted; unknown counts as not. */

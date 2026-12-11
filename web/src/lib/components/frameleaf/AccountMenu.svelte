@@ -243,6 +243,9 @@
           <span>{authManager.user.email || authManager.user.username || ''}</span>
         </div>
       </div>
+      {#if authManager.user.accountKind === 'child'}
+        <p class="child-note">{$t('frameleaf_account_child_note')}</p>
+      {/if}
       <hr />
 
       <button
@@ -489,6 +492,14 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--fl-space-2);
+  }
+  /* FL-827: a child's account says plainly why links and outside sharing are off. */
+  .child-note {
+    margin: 0;
+    padding: var(--fl-space-1) var(--fl-space-2) var(--fl-space-2);
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+    line-height: 1.4;
   }
   /* design/frameleaf/template/src/system.css `.account-tag`, auth.css `.supporter-badge`. */
   .account-tag {

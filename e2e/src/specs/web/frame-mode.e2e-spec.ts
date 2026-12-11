@@ -48,9 +48,13 @@ test.describe('Frame mode', () => {
       const frame = page.locator('[data-frame-state="playing"]');
       await expect(frame.locator('img')).toHaveAttribute('src', /^blob:/);
 
-      await page.mouse.move(200, 200);
-      await page.mouse.move(220, 220);
-      await expect(page.getByRole('toolbar', { name: 'Frame controls' })).toBeVisible();
+      // Moves made while the screen is still going fullscreen can be lost, so keep moving until it wakes.
+      let x = 200;
+      await expect(async () => {
+        x += 20;
+        await page.mouse.move(x, 200);
+        await expect(page.getByRole('toolbar', { name: 'Frame controls' })).toBeVisible({ timeout: 1000 });
+      }).toPass({ timeout: 10_000 });
       await expect(page.getByRole('toolbar', { name: 'Frame controls' })).toBeHidden({ timeout: 8000 });
 
       await page.keyboard.press('Escape');

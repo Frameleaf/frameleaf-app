@@ -72,6 +72,10 @@ const MemoriesUpdateSchema = z
       .enum(OCCASION_REGION_SETTINGS)
       .optional()
       .describe("Whose Mother's Day and Father's Day dates to use; auto follows the account's language and country"),
+    weeklyRecapPush: z
+      .boolean()
+      .optional()
+      .describe('Whether to send a notification when the weekly recap is ready; off by default'),
     pushTime: z
       .string()
       .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
@@ -557,6 +561,9 @@ const MemoriesResponseSchema = z
     occasionRegion: z
       .string()
       .describe("Whose Mother's Day and Father's Day dates to use; auto follows the account's language and country"),
+    weeklyRecapPush: z
+      .boolean()
+      .describe('Whether to send a notification when the weekly recap is ready; off by default'),
     pushTime: z.string().describe('When the On this day notification arrives, as HH:mm on your clock'),
     pushTimeZone: z.string().describe('Your time zone for pushTime; empty follows the server'),
   })

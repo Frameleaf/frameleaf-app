@@ -15,11 +15,19 @@
    * arrive as your own copies. The library's View menu shows or hides those copies on the timeline,
    * and "Show partner albums" here keeps the albums a partner shared in the album list or out of it.
    *
+   * FL-784 (prototype notes/sharing-scope): each partner row says what that partner receives on a chip
+   * that opens the scope sheet, adding a partner ends in the same sheet, and someone who shares with
+   * you has a link to what they share, read only.
+   *
    * Left out because the app cannot do it yet: removing someone else from a recognition group.
    */
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
+  import PartnerPersonPicker from '$lib/components/frameleaf/PartnerPersonPicker.svelte';
+  import PartnerScopeChip from '$lib/components/frameleaf/PartnerScopeChip.svelte';
+  import PartnerScopeReadOnly from '$lib/components/frameleaf/PartnerScopeReadOnly.svelte';
+  import PartnerScopeSheet from '$lib/components/frameleaf/PartnerScopeSheet.svelte';
   import RecipientGroupsDialog from '$lib/components/frameleaf/RecipientGroupsDialog.svelte';
   import Advanced from '$lib/components/frameleaf/settings/kit/Advanced.svelte';
   import Hero from '$lib/components/frameleaf/settings/kit/Hero.svelte';
@@ -40,6 +48,7 @@
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import { formatCount } from '$lib/frameleaf/number-format';
   import { createOwnPreferencesDraft } from '$lib/frameleaf/own-preferences-draft';
+  import { summaryOfScope } from '$lib/frameleaf/partner-scope';
   import { backfillProgress } from '$lib/frameleaf/partner-sharing';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import {
@@ -71,10 +80,13 @@
     isHttpError,
     leaveClusterGroup,
     PartnerDirection,
+    PartnerScopeMode,
     removePartner,
     searchUsers,
+    updatePartnerScope,
     type ClusterGroupRequestResponseDto,
     type PartnerResponseDto,
+    type PartnerScopeUpdateDto,
     type RecipientGroupResponseDto,
     type UserResponseDto,
     UserVisibility,
@@ -98,6 +110,12 @@
     sharedWithMe: boolean;
     /** The first copy of my library into theirs (FL-326). */
     backfill?: PartnerResponseDto['backfill'];
+    /** FL-784: what my library sends them. */
+    scope?: PartnerResponseDto['scope'];
+    /** FL-784: what their library sends me. */
+    theirScope?: PartnerResponseDto['scope'];
+    /** How many items in your library are copies from them; left out by an older server. */
+    received?: number;
   };
 
   let alive = true;
@@ -107,6 +125,19 @@
     alive = false;
     dialogGeneration++;
   });
+
+  // FL-784: the scope sheet (what a partner receives) and the read-only view of what one shares with you.
+  let scopeSheet = $state<{ partner: { id: string; name: string }; adding: boolean } | null>(null);
+  let scopeSheetOpen = $state(false);
+  let receiving = $state<PartnerSharing | null>(null);
+  let receivingOpen = $state(false);
+  const openScopeSheet = (partner: { id: string; name: string }, adding: boolean) => {
+    if (!isCurrentView()) {
+      return;
+    }
+    scopeSheet = { partner: { id: partner.id, name: partner.name }, adding };
+    scopeSheetOpen = true;
+  };
   let clusterGroupId: string = $state('');
   let members: UserResponseDto[] = $state([]);
   let sentRequests: ClusterGroupRequestResponseDto[] = $state([]);
@@ -180,6 +211,18 @@
     dialogOpen = true;
   };
   const name = (user?: UserResponseDto, fallback = '') => user?.name ?? fallback;
+
+  /**
+   * FL-784: who the add-partner chooser lists. "Share my library" on the row of a partner who shares with
+   * you opens it with them picked, so they are listed even where the server lists nobody.
+   */
+  const partnerPickList = $derived.by(() => {
+    const picked = dialog?.kind === 'partner-add' ? dialog.userId : '';
+    const partner = partners.find((p) => p.user.id === picked && !p.sharedByMe)?.user;
+    return partner && partnerChoices.every((user) => user.id !== partner.id)
+      ? [...partnerChoices, partner]
+      : partnerChoices;
+  });
 
   /** Who the open invite or partner dialog can pick. */
   const dialogChoices = $derived(
@@ -405,7 +448,8 @@
     try {
       [sharedBy, sharedWith] = await Promise.all([
         getPartners({ direction: PartnerDirection.SharedBy }),
-        getPartners({ direction: PartnerDirection.SharedWith }),
+        // FL-784: with how many of their items are already in your library, which only this page shows
+        getPartners({ direction: PartnerDirection.SharedWith, withReceivedCount: true }),
       ]);
     } catch (error) {
       if (current()) {
@@ -422,13 +466,22 @@
       sharedByMe: true,
       sharedWithMe: false,
       backfill: candidate.backfill,
+      scope: candidate.scope,
     }));
     for (const candidate of sharedWith) {
       const existing = next.find((p) => p.user.id === candidate.id);
       if (existing) {
         existing.sharedWithMe = true;
+        existing.theirScope = candidate.scope;
+        existing.received = candidate.receivedCount;
       } else {
-        next.push({ user: candidate, sharedByMe: false, sharedWithMe: true });
+        next.push({
+          user: candidate,
+          sharedByMe: false,
+          sharedWithMe: true,
+          theirScope: candidate.scope,
+          received: candidate.receivedCount,
+        });
       }
     }
     partners = next;
@@ -483,13 +536,14 @@
         break;
       }
       case 'partner-add': {
-        ok = await run(
-          () => createPartner({ partnerCreateDto: { sharedWithId: current.userId } }),
-          $t('frameleaf_people_sharing.partner_added'),
-          'errors.unable_to_add_partners',
-        );
-        await refreshPartners();
-        break;
+        // FL-784: nothing is shared yet; what they receive is chosen next, and that step shares.
+        const chosen = byId[current.userId] ?? partners.find((partner) => partner.user.id === current.userId)?.user;
+        if (!chosen) {
+          return;
+        }
+        dialogOpen = false;
+        openScopeSheet(chosen, true);
+        return;
       }
       case 'erase': {
         ok = await run(
@@ -511,6 +565,28 @@
     if (ok && isCurrentView() && generation === dialogGeneration) {
       dialogOpen = false;
     }
+  };
+
+  /** FL-784: the scope sheet's Save. Adding a partner shares with the scope in one step. */
+  const saveScope = async (scope: PartnerScopeUpdateDto) => {
+    if (!scopeSheet) {
+      return false;
+    }
+    const { partner, adding } = scopeSheet;
+    const everything = scope.mode === PartnerScopeMode.Everything;
+    const values = { name: partner.name };
+    const ok = await run(
+      () =>
+        adding
+          ? createPartner({ partnerCreateDto: { sharedWithId: partner.id, scope } })
+          : updatePartnerScope({ id: partner.id, partnerScopeUpdateDto: scope }),
+      adding
+        ? $t(everything ? 'partner_scope_added_everything' : 'partner_scope_added_chosen', { values })
+        : $t(everything ? 'partner_scope_saved_everything' : 'partner_scope_saved_chosen', { values }),
+      adding ? 'errors.unable_to_add_partners' : 'partner_scope_save_failed',
+    );
+    await refreshPartners();
+    return ok;
   };
 
   const reviewInvitation = async (request: ClusterGroupRequestResponseDto) => {
@@ -647,14 +723,11 @@
 
   <Section
     title={$t('frameleaf_people_sharing.partners_title')}
-    description={$t('frameleaf_sharing_partners_description')}
+    description="{$t('frameleaf_sharing_partners_description')} {$t('partner_scope_section_note')}"
   >
     {#snippet action()}
       <span class="held-action">
-        <Button
-          disabled={accountsStatus !== 'loaded'}
-          onclick={() => openDialog({ kind: 'partner-add', userId: partnerChoices[0]?.id ?? '' })}
-        >
+        <Button disabled={accountsStatus !== 'loaded'} onclick={() => openDialog({ kind: 'partner-add', userId: '' })}>
           <Icon icon={mdiAccountPlusOutline} size="18" aria-hidden={true} />
           {$t('frameleaf_sharing_partner_add')}
         </Button>
@@ -673,6 +746,20 @@
         {#each partners as partner (partner.user.id)}
           {@const name = partner.user.name}
           {@const progress = partner.sharedByMe ? backfillProgress(partner.backfill) : undefined}
+          {@const theirsNote =
+            partner.theirScope?.mode === PartnerScopeMode.Chosen
+              ? $t('partner_scope_theirs_part', { values: { name } })
+              : $t('frameleaf_sharing_partner_theirs', { values: { name } })}
+          {#snippet seeTheirs()}
+            <TextLink
+              onclick={() => {
+                receiving = partner;
+                receivingOpen = true;
+              }}
+            >
+              {$t('partner_scope_see_theirs', { values: { name } })}
+            </TextLink>
+          {/snippet}
           <Item
             {name}
             detail={partner.user.email}
@@ -681,11 +768,26 @@
               ? $t('frameleaf_sharing_partner_mine', { values: { name } })
               : $t('frameleaf_sharing_partner_not_mine', { values: { name } })}
             note={partner.sharedWithMe
-              ? $t('frameleaf_sharing_partner_theirs', { values: { name } })
+              ? partner.received === undefined
+                ? theirsNote
+                : `${theirsNote} · ${$t('partner_scope_theirs_copied', { values: { count: partner.received } })}`
               : $t('frameleaf_sharing_partner_not_theirs', { values: { name } })}
+            noteAction={partner.sharedWithMe ? seeTheirs : undefined}
           >
             {#snippet media()}<UserAvatar user={partner.user} size="md" noTitle />{/snippet}
             {#snippet measure()}
+              {#if partner.sharedByMe}
+                {@const summary = summaryOfScope(partner.scope, $t, $locale ?? undefined)}
+                <div class="receives">
+                  <small>{$t('partner_scope_title', { values: { name } })}</small>
+                  <PartnerScopeChip
+                    {summary}
+                    everything={(partner.scope?.mode ?? PartnerScopeMode.Everything) === PartnerScopeMode.Everything}
+                    label={$t('partner_scope_row_change', { values: { name, summary } })}
+                    onclick={() => openScopeSheet(partner.user, false)}
+                  />
+                </div>
+              {/if}
               {#if progress}
                 <div class="progress" data-state={progress.state}>
                   <div
@@ -933,9 +1035,58 @@
   />
 {/if}
 
+{#if scopeSheet}
+  <!-- Keyed: a sheet opened for someone else while the last one is still closing starts afresh. -->
+  {#key scopeSheet}
+    <PartnerScopeSheet
+      bind:open={scopeSheetOpen}
+      partner={scopeSheet.partner}
+      adding={scopeSheet.adding}
+      onSave={saveScope}
+      onClosed={() => (scopeSheet = null)}
+    />
+  {/key}
+{/if}
+
+{#if receiving}
+  <PartnerScopeReadOnly
+    bind:open={receivingOpen}
+    owner={receiving.user.name}
+    scope={receiving.theirScope}
+    received={receiving.received}
+    onClosed={() => (receiving = null)}
+  />
+{/if}
+
 {#if dialog}
   <Dialog title={dialogTitle} closeLabel={$t('close')} bind:open={dialogOpen}>
-    {#if dialog.kind === 'invite' || dialog.kind === 'partner-add'}
+    {#if dialog.kind === 'partner-add'}
+      <!-- FL-784: the approved chooser (screen 09). FL-865: anyone not listed is found by their exact email. -->
+      <PartnerPersonPicker
+        people={partnerPickList}
+        bind:picked={dialog.userId}
+        listing={authManager.user.isAdmin
+          ? 'admin'
+          : visibility === UserVisibility.Everyone
+            ? 'everyone'
+            : visibility === UserVisibility.Nobody
+              ? 'nobody'
+              : 'shared'}
+        status={accountsStatus}
+        onFound={(found) => {
+          if (found.id !== me) {
+            accounts = withAddressMatch(accounts, found);
+          }
+        }}
+      />
+      {@const pickedId = dialog.userId}
+      {@const pickedUser = partnerPickList.find((user) => user.id === pickedId)}
+      {#if pickedUser}
+        <Notice tone="info" title={$t('partner_scope_add_notice_title', { values: { name: pickedUser.name } })}>
+          {$t('partner_scope_add_notice_body')}
+        </Notice>
+      {/if}
+    {:else if dialog.kind === 'invite'}
       {@const choices = dialogChoices}
       {#if choices.length > 0}
         <label class="field" for={selectId}>
@@ -965,11 +1116,7 @@
             : $t('frameleaf_sharing_exact_email_taken')}
         </p>
       {/if}
-      <p class="hint">
-        {dialog.kind === 'partner-add'
-          ? $t('frameleaf_sharing_partner_add_body', { values: { name: name(byId[dialog.userId]) } })
-          : $t('frameleaf_sharing_invite_body')}
-      </p>
+      <p class="hint">{$t('frameleaf_sharing_invite_body')}</p>
     {:else if dialog.kind === 'erase'}
       <Notice tone="warn" title={$t('frameleaf_sharing_erase_warning_title', { values: { who: eraseWho } })}>
         {$t('frameleaf_sharing_erase_warning_body')}
@@ -1011,7 +1158,7 @@
           {dialog?.kind === 'review'
             ? $t('frameleaf_people_sharing.accept')
             : dialog?.kind === 'partner-add'
-              ? $t('frameleaf_sharing_partner_add_confirm', { values: { name: name(byId[dialog.userId]) } })
+              ? $t('partner_scope_next')
               : $t('frameleaf_sharing_invite_confirm')}
         </Button>
       {/if}
@@ -1043,6 +1190,19 @@
     display: grid;
     gap: var(--fl-space-1);
     max-width: 360px;
+  }
+  /* FL-784: "What Morgan receives" over its chip (prototype `.ssc-row-note`). */
+  .receives {
+    display: grid;
+    justify-items: start;
+    gap: var(--fl-space-2);
+  }
+  .receives small {
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+  }
+  .receives + .progress {
+    margin-top: var(--fl-space-3);
   }
   .progress [role='progressbar'] {
     height: 6px;

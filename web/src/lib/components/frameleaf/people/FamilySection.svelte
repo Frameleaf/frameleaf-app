@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { goto } from '$app/navigation';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import PersonAvatar from '$lib/components/frameleaf/PersonAvatar.svelte';
   import AddRelationshipDialog from '$lib/components/frameleaf/people/AddRelationshipDialog.svelte';
@@ -21,9 +22,9 @@
   import { t } from 'svelte-i18n';
 
   /**
-   * The Family section of the person page (FL-842), as `FamilySection` in the prototype's FamilyArchive.jsx, without
-   * its Family tree button (that page is a later story). The page's person read carries the family; a person
-   * replaced by an edit does not, so it is then asked for.
+   * The Family section of the person page (FL-842), as `FamilySection` in the prototype's FamilyArchive.jsx. Its
+   * Family tree button opens the tree starting from this person (FL-981). The page's person read carries the
+   * family; a person replaced by an edit does not, so it is then asked for.
    */
   interface Props {
     person: PersonResponseDto;
@@ -145,10 +146,16 @@
         {/if}
       </div>
       {#if total > 0}
-        <Button onclick={() => (adding = true)}>
-          <Icon icon={mdiPlus} size="18" aria-hidden="true" />
-          {$t('frameleaf_people_family_add')}
-        </Button>
+        <div class="actions">
+          <Button onclick={() => goto(Route.familyTree({ root: person.id }))}>
+            <Icon icon={mdiFamilyTree} size="18" aria-hidden="true" />
+            {$t('frameleaf_family_tree')}
+          </Button>
+          <Button onclick={() => (adding = true)}>
+            <Icon icon={mdiPlus} size="18" aria-hidden="true" />
+            {$t('frameleaf_people_family_add')}
+          </Button>
+        </div>
       {/if}
     </header>
     {#if loadFailed}
@@ -234,6 +241,11 @@
     gap: var(--fl-space-4);
     min-height: 34px;
     margin-bottom: var(--fl-space-5);
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--fl-space-2);
   }
   .head h2 {
     margin: 0;

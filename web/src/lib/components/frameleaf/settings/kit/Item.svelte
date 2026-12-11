@@ -20,6 +20,7 @@
     tone = 'off',
     status,
     note,
+    noteAction,
     measure,
     action,
   }: {
@@ -34,6 +35,8 @@
     tone?: KitTone;
     status?: string;
     note?: string;
+    /** A link under the note, such as "See what Morgan shares with you". */
+    noteAction?: Snippet;
     measure?: Snippet;
     action?: Snippet;
   } = $props();
@@ -56,6 +59,7 @@
   <div class="status">
     {#if status}<Pill {tone}>{status}</Pill>{/if}
     {#if note}<small>{note}</small>{/if}
+    {#if noteAction}<span class="note-action">{@render noteAction()}</span>{/if}
   </div>
   <div class="measure">{@render measure?.()}</div>
   <div class="action">{@render action?.()}</div>
@@ -130,6 +134,11 @@
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
     line-height: 1.45;
+  }
+  .note-action {
+    display: block;
+    margin-top: var(--fl-space-2);
+    font-size: var(--fl-font-small);
   }
   .measure {
     min-width: 0;

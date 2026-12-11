@@ -55,7 +55,61 @@ export type PhotoEyes = {
   unscoredCount: number;
   /** The worst checked face's eye quality (0-1), null until one is checked. */
   quality: number | null;
-  faces: Array<{ closed: boolean; soft: boolean; checked: boolean }>;
+  /** FL-1637: `box` is where the face is, as fractions of the image; absent from an older server. */
+  faces: Array<{
+    closed: boolean;
+    soft: boolean;
+    checked: boolean;
+    box?: { x: number; y: number; width: number; height: number };
+  }>;
+};
+/**
+ * FL-1637: where a face box's label goes: above the box (problem faces, so a group's labels do not cover each
+ * other) or below it (good faces), switching sides when the preview has no room for it there, and inside the box's
+ * top edge when neither side has room (a face that fills the preview). `previewHeight` is the
+ * drawn preview's height in px; 0 before it is measured, when a 200px preview is assumed.
+ */
+export const eyeLabelPlace = (
+  problem: boolean,
+  box: { y: number; height: number },
+  previewHeight: number,
+): 'above' | 'below' | 'inside' => {
+  const label = 24; // the label's height with its gap, at the xs font size
+  const height = previewHeight || 200;
+  const roomAbove = box.y * height >= label;
+  const roomBelow = (1 - box.y - box.height) * height >= label;
+  if (!roomAbove && !roomBelow) {
+    return 'inside';
+  }
+  return (problem ? roomAbove : !roomBelow) ? 'above' : 'below';
+};
+/** FL-1637: the eye chips above the contact sheet, one at a time. */
+export const eyeFilters = ['closed', 'soft', 'open'] as const;
+export type EyeFilter = (typeof eyeFilters)[number];
+/** Whether a photo matches an eye chip; `open` means every face was checked and is open and sharp. */
+export const matchesEyes = (photo: Pick<Photo, 'eyes'>, filter: EyeFilter | '') => {
+  const eyes = photo.eyes;
+  if (!filter) {
+    return true;
+  }
+  if (!eyes) {
+    return false;
+  }
+  return filter === 'closed'
+    ? eyes.closedCount > 0
+    : filter === 'soft'
+      ? eyes.softCount > 0
+      : eyes.closedCount === 0 && eyes.softCount === 0 && eyes.unscoredCount === 0;
+};
+/**
+ * FL-1637: the photos "Reject closed eyes" marks Rejected: the selection when there is one, else every photo in
+ * view, keeping only the ones with closed eyes that the photographer can rate and hasn't rejected yet.
+ */
+export const closedEyesIn = (inView: Photo[], all: Photo[], selected: string[]) => {
+  const chosen = new Set(selected);
+  return (chosen.size > 0 ? all.filter((photo) => chosen.has(photo.id)) : inView).filter(
+    (photo) => photo.canRate && photo.rating !== -1 && matchesEyes(photo, 'closed'),
+  );
 };
 export type PhotoPage = { nextCursor: string | null; photos: Photo[] };
 
