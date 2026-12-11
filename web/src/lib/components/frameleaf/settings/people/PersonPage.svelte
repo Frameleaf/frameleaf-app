@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { DateTime } from 'luxon';
   /**
    * One person (FL-516, after the prototype's `Person` in `settings-v2/cloud/People.jsx`), in three
    * parts in place of seven tabs:
@@ -165,7 +166,7 @@
       storageLabel !== (user.storageLabel ?? ''),
   );
   /** Today in this browser's time zone, as a date field writes it. */
-  const today = new Date().toLocaleDateString('sv');
+  const today = DateTime.local().toISODate() ?? '';
   /** A newly chosen end date can't have passed; one already stored (an ended guest) is left to be moved forward. */
   const endsInPast = $derived(!!accessEndsDate && accessEndsDate !== savedEndDate && accessEndsDate < today);
   const valid = $derived(
@@ -178,10 +179,9 @@
   );
   /** "Extend a month": a month after the end date, or after today when that has passed. */
   const extend = () => {
-    const [year, month, day] = (accessEndsDate > today ? accessEndsDate : today).split('-').map(Number);
-    // `month` is 1-based, so as a 0-based index it is already next month; keep the day inside that month (31 Jan → 28 Feb)
-    const lastDay = new Date(year, month + 1, 0).getDate();
-    accessEndsDate = new Date(year, month, Math.min(day, lastDay)).toLocaleDateString('sv');
+    // luxon keeps the day inside the next month (31 Jan → 28 Feb)
+    const from = DateTime.max(DateTime.fromISO(today), DateTime.fromISO(accessEndsDate || today));
+    accessEndsDate = from.plus({ months: 1 }).toISODate() ?? accessEndsDate;
   };
 
   const toggleGuardian = (id: string) => {

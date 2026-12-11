@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { DateTime } from 'luxon';
   /**
    * "Add a person" (FL-516, after the prototype's form in `settings-v2/cloud/People.jsx`), as a page
    * of its own: name, email, role, space (starting from "Space for new people"), and how they first
@@ -106,7 +107,7 @@
   /** Set when saving failed: the server's reason, or '' when it gave none. */
   let failed = $state<string | false>(false);
   /** Today in this browser's time zone, as a date field writes it; a guest can't end before it. */
-  const today = new Date().toLocaleDateString('sv');
+  const today = DateTime.local().toISODate() ?? '';
   const endsInPast = $derived(accountKind === AccountKind.Guest && !!accessEndsDate && accessEndsDate < today);
 
   const providerOn = $derived(featureFlagsManager.value.oauth);
