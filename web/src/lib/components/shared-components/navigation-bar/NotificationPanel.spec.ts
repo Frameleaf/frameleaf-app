@@ -117,6 +117,35 @@ describe('NotificationPanel', () => {
     await waitFor(() => expect(goto).toHaveBeenCalledWith(commandCenterUrl('privacy', 'legacy-contact')));
   });
 
+  it('opens Legacy contact when the notice data arrives as an object, as it does from the server (FL-2027)', async () => {
+    sdkMock.updateNotification.mockResolvedValue(undefined as never);
+    notificationManager.notifications = [
+      {
+        ...notification('released', 'Your access was released'),
+        data: { kind: 'legacy-claim-released', ownerId: 'owner-1', claimId: 'claim-1' },
+      },
+    ];
+    render(NotificationPanel, { onNavigate: vi.fn() });
+
+    await fireEvent.click(screen.getByText('Your access was released'));
+
+    await waitFor(() => expect(goto).toHaveBeenCalledWith(commandCenterUrl('privacy', 'legacy-contact')));
+  });
+
+  it('does not navigate for a system message with no known kind, such as an admin notice (FL-2027)', async () => {
+    sdkMock.updateNotification.mockResolvedValue(undefined as never);
+    const onNavigate = vi.fn();
+    notificationManager.notifications = [
+      { ...notification('admin', 'Someone asked for access to a library'), data: { dedupeKey: 'legacy-claim-admin' } },
+    ];
+    render(NotificationPanel, { onNavigate });
+
+    await fireEvent.click(screen.getByText('Someone asked for access to a library'));
+
+    await waitFor(() => expect(onNavigate).toHaveBeenCalledOnce());
+    expect(goto).not.toHaveBeenCalled();
+  });
+
   it('opens Backup › On this server from a library data snapshot that did not finish (FL-657)', async () => {
     sdkMock.updateNotification.mockResolvedValue(undefined as never);
     notificationManager.notifications = [

@@ -137,8 +137,8 @@
       }
 
       // The Immich import's report of originals that came across without a file opens Missing media.
-      // FL-2027: every legacy contact notice (invited, claim, reminder, refused, released, ...) opens
-      // Legacy contact, where both the owner and the contact act on it.
+      // FL-2027: every legacy contact notice sent to the owner or the contact (invited, claim, reminder,
+      // refused, released, ...) opens Legacy contact, where both act on it. The admin notice has no kind.
       case NotificationType.SystemMessage: {
         const data = typeof notification.data === 'string' ? JSON.parse(notification.data) : notification.data;
         if (data?.kind === 'immich-import-lost-originals') {
