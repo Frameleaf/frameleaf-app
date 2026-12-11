@@ -37045,6 +37045,68 @@
         "x-immich-permission": "activity.read"
       }
     },
+    "/frames/feed": {
+      "get": {
+        "description": "A page of up to 50 photos picked for a photo frame, best first: Best Photos score, named people, recent photos, memories and anniversaries. No two photos of one ten-minute burst and at most three from one day share a page. Videos, screenshots, documents, archived, trashed, sensitive and Locked items never show, nor items your Locked rules hide. The feed starts over when it runs out.",
+        "operationId": "getFrameFeed",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "`nextCursor` of the page before; leave out to start the feed",
+            "schema": {
+              "maxLength": 512,
+              "type": "string"
+            }
+          },
+          {
+            "name": "sources",
+            "required": false,
+            "in": "query",
+            "description": "What to show, comma separated: `highlights` (the default), `memories`, `album:<album id>`, `person:<person id>`. A photo in any of them can show.",
+            "schema": {
+              "maxLength": 4096,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrameFeedResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Read the frame feed",
+        "tags": [
+          "Frames"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "asset.read"
+      }
+    },
     "/help/articles/{section}/{slug}": {
       "get": {
         "description": "One help article as Markdown, from the help website. Only articles in the help index can be read.",
@@ -86775,6 +86837,10 @@
       "description": "The family feed: new items, comments, likes and emoji reactions from the people you share with, and reactions to items."
     },
     {
+      "name": "Frames",
+      "description": "Photo frames: the curated feed of photos a frame shows."
+    },
+    {
       "name": "Activities",
       "description": "An activity is a like or a comment made by a user on an asset or album."
     },
@@ -122996,6 +123062,86 @@
           "previewSizeInBytes",
           "previews",
           "sidecars"
+        ],
+        "type": "object"
+      },
+      "FrameFeedQueryDto": {
+        "properties": {
+          "cursor": {
+            "description": "`nextCursor` of the page before; leave out to start the feed",
+            "maxLength": 512,
+            "type": "string"
+          },
+          "sources": {
+            "description": "What to show, comma separated: `highlights` (the default), `memories`, `album:<album id>`, `person:<person id>`. A photo in any of them can show.",
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "FrameFeedResponseDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FrameItemDto"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "description": "Pass as `cursor` for the next page. The feed starts over when it runs out; null only when it is empty",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object"
+      },
+      "FrameItemDto": {
+        "properties": {
+          "assetId": {
+            "description": "The photo",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "caption": {
+            "description": "Place and year, or the year alone; null when neither is known",
+            "nullable": true,
+            "type": "string"
+          },
+          "height": {
+            "description": "Height in pixels as displayed, 0 when unknown",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "isPortrait": {
+            "description": "Taller than wide",
+            "type": "boolean"
+          },
+          "takenAt": {
+            "description": "When it was taken, in the local time of the photo",
+            "format": "date-time",
+            "type": "string"
+          },
+          "width": {
+            "description": "Width in pixels as displayed, 0 when unknown",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "assetId",
+          "caption",
+          "height",
+          "isPortrait",
+          "takenAt",
+          "width"
         ],
         "type": "object"
       },

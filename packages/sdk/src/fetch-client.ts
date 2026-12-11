@@ -11782,6 +11782,25 @@ export type FeedUnseenCountResponseDto = {
     /** Feed items newer than the last seen mark, at most 100 */
     count: number;
 };
+export type FrameItemDto = {
+    /** The photo */
+    assetId: string;
+    /** Place and year, or the year alone; null when neither is known */
+    caption: string | null;
+    /** Height in pixels as displayed, 0 when unknown */
+    height: number;
+    /** Taller than wide */
+    isPortrait: boolean;
+    /** When it was taken, in the local time of the photo */
+    takenAt: string;
+    /** Width in pixels as displayed, 0 when unknown */
+    width: number;
+};
+export type FrameFeedResponseDto = {
+    items: FrameItemDto[];
+    /** Pass as `cursor` for the next page. The feed starts over when it runs out; null only when it is empty */
+    nextCursor: string | null;
+};
 export type HelpArticleResponseDto = {
     id: string;
     /** The guide as Markdown, from the help website */
@@ -25141,6 +25160,12 @@ export type FoundFilesArchiveDto = {
     /** Only the files in this account’s folders */
     ownerId?: string;
 };
+export type FrameFeedQueryDto = {
+    /** `nextCursor` of the page before; leave out to start the feed */
+    cursor?: string;
+    /** What to show, comma separated: `highlights` (the default), `memories`, `album:<album id>`, `person:<person id>`. A photo in any of them can show. */
+    sources?: string;
+};
 export type GetAlbumInfoDto = {
     /** Return album metadata for suppressed content only */
     suppressedOnly?: boolean;
@@ -36310,6 +36335,23 @@ export function getFeedUnseenCount(opts?: Oazapfts.RequestOpts) {
         status: 200;
         data: FeedUnseenCountResponseDto;
     }>("/feed/unseen-count", {
+        ...opts
+    }));
+}
+/**
+ * Read the frame feed
+ */
+export function getFrameFeed({ cursor, sources }: {
+    cursor?: string;
+    sources?: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FrameFeedResponseDto;
+    }>(`/frames/feed${QS.query(QS.explode({
+        cursor,
+        sources
+    }))}`, {
         ...opts
     }));
 }
