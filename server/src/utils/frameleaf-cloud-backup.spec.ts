@@ -173,8 +173,36 @@ describe('Frameleaf Cloud managed backup contract (FL-164)', () => {
       });
     });
 
-    it('tries again later when the region has no storage, and stops without a plan or in another key mode', () => {
-      expect(managedBackupRefusal(cloudError(409, 'errors/region-unavailable.json'))).toMatchObject({ retry: true });
+    it('tries again later when managed backup storage is temporarily unavailable, and stops without a plan or in another key mode', () => {
+      const refusal = managedBackupRefusal(cloudError(409, 'errors/region-unavailable.json'));
+      expect(refusal).toEqual({
+        message: 'Managed backup storage isn’t available right now. Backups try again later.',
+        retry: true,
+        retryAfterSeconds: null,
+        cloneSuspected: false,
+      });
+      expect(refusal.message).not.toMatch(/data region/i);
+      expect(
+        managedBackupRefusal(
+          new FrameleafCloudError(
+            MlAdmissionRefusal.CloudUnavailable,
+            503,
+            'Managed backup storage is temporarily unavailable.',
+            errorEnvelopeSchema.parse({
+              code: 'region-unavailable',
+              message: 'Managed backup storage is temporarily unavailable.',
+              retryable: true,
+            }),
+            null,
+            null,
+          ),
+        ),
+      ).toEqual({
+        message: 'Managed backup storage isn’t available right now. Backups try again later.',
+        retry: true,
+        retryAfterSeconds: null,
+        cloneSuspected: false,
+      });
       expect(managedBackupRefusal(cloudError(402, 'errors/entitlement-missing.json'))).toMatchObject({ retry: false });
       expect(managedBackupRefusal(cloudError(409, 'errors/escrow-not-allowed.json'))).toMatchObject({
         retry: false,
