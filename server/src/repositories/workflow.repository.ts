@@ -635,7 +635,7 @@ export class WorkflowRepository {
   async pauseRun(row: WorkflowRunWaitInsert): Promise<boolean> {
     const { rows } =
       await sql`INSERT INTO workflow_run_wait (id,"workflowId","ownerId","assetId","runId","stepId",reason,"resumeAt",state)
-      VALUES (${row.id}::uuid,${row.workflowId}::uuid,${row.ownerId}::uuid,${row.assetId}::uuid,${row.runId}::uuid,${row.stepId},${row.reason},${row.resumeAt},${JSON.stringify(row.state)}::jsonb)
+      VALUES (${row.id}::uuid,${row.workflowId}::uuid,${row.ownerId}::uuid,${row.assetId}::uuid,${row.runId}::uuid,${row.stepId},${row.reason},${row.resumeAt},${JSON.stringify(row.state)}::text::jsonb)
       ON CONFLICT (id) DO NOTHING RETURNING id`.execute(this.db);
     return rows.length > 0;
   }
@@ -655,7 +655,7 @@ export class WorkflowRepository {
     await sql`INSERT INTO workflow_run_wait (id,"workflowId","ownerId","assetId","runId","stepId",reason,"resumeAt","resumedAt","finishedAt",state)
       SELECT ${row.id}::uuid,${row.workflowId}::uuid,${row.ownerId}::uuid,${row.assetId}::uuid,${row.runId}::uuid,${row.stepId}::text,'limit',
         CASE WHEN passed.n < ${count}::int THEN now() END,CASE WHEN passed.n < ${count}::int THEN now() END,CASE WHEN passed.n < ${count}::int THEN now() END,
-        ${JSON.stringify(row.state)}::jsonb
+        ${JSON.stringify(row.state)}::text::jsonb
       FROM (SELECT count(*) AS n FROM workflow_run_wait WHERE "workflowId"=${row.workflowId}::uuid AND "stepId"=${row.stepId} AND reason='limit'
         AND "resumedAt" > now() - ${windowMs}::double precision * interval '1 millisecond') passed
       WHERE passed.n < ${count}::int OR ${wait}::boolean
