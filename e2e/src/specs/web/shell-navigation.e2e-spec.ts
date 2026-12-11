@@ -70,6 +70,7 @@ test.describe('Frameleaf shell navigation (FL-30)', () => {
     // Settings and Support. No Tools section: Clients is in the top bar.
     // FL-1969: Automations (formerly Workflows) follows Library care.
     // FL-1886: Import is in Settings, not on the rail.
+    // FL-971: Tidy (the daily Rewind and cleanup piles) follows Memories in Explore.
     expect(names).toEqual([
       'Library',
       'Favorites',
@@ -81,6 +82,7 @@ test.describe('Frameleaf shell navigation (FL-30)', () => {
       'People & pets',
       'Places & map',
       'Memories',
+      'Tidy',
       'Documents',
       'Tags',
       'Folders',
