@@ -785,6 +785,18 @@ where
               and asset_face."isVisible" is true
           )
         )
+        or (
+          "hidden_content_asset"."ownerId" = $6::uuid
+          and exists (
+            select
+              1
+            from
+              video_face
+            where
+              video_face."personGroupId" = any ($7::uuid[])
+              and video_face."assetId" = "hidden_content_asset"."id"
+          )
+        )
       )
   )
 
