@@ -10506,7 +10506,7 @@
   "frameleaf_frame_clock": "Zegar",
   "frameleaf_frame_controls": "Sterowanie ramką",
   "frameleaf_frame_empty_action": "Wybierz, co pokazywać",
-  "frameleaf_frame_empty_body": "Nic z wybranych albumów, osób i wspomnień nie może być pokazane w ramce. Dodaj inne źródło albo ponownie włącz Wyróżnione.",
+  "frameleaf_frame_empty_body": "W Twojej bibliotece nie ma jeszcze zdjęć, które ramka może pokazać. Dodane zdjęcia pojawią się tu same.",
   "frameleaf_frame_empty_title": "Nie ma jeszcze zdjęć do pokazania",
   "frameleaf_frame_error_body": "Twój serwer Frameleaf odrzucił prośbę o zdjęcia. Ponowna próba nastąpi automatycznie co kilka minut.",
   "frameleaf_frame_error_title": "Nie można teraz wyświetlić zdjęć",

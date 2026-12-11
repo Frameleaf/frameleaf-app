@@ -10501,7 +10501,7 @@
   "frameleaf_frame_clock": "Klocka",
   "frameleaf_frame_controls": "Fotoramsreglage",
   "frameleaf_frame_empty_action": "Välj vad som ska visas",
-  "frameleaf_frame_empty_body": "Inget i dina valda album, personer och minnen kan visas på en fotoram. Lägg till en annan källa eller slå på Höjdpunkter igen.",
+  "frameleaf_frame_empty_body": "Ditt bibliotek har ännu inga bilder som en fotoram kan visa. Bilder du lägger till visas här av sig själva.",
   "frameleaf_frame_empty_title": "Inga foton att visa ännu",
   "frameleaf_frame_error_body": "Din Frameleaf-server avvisade begäran om bilder. Ett nytt försök görs automatiskt med några minuters mellanrum.",
   "frameleaf_frame_error_title": "Det går inte att visa bilder just nu",

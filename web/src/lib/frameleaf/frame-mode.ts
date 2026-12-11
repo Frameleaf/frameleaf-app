@@ -8,6 +8,8 @@ export const WAKE_MS = 60_000;
 export const RELOAD_MS = 24 * 60 * 60 * 1000;
 export const PRELOAD_SLIDES = 3;
 export const CACHE_LIMIT = 50;
+/** Refused photos passed over in a row before the frame waits for the next turn. */
+export const MAX_SKIPS = 10;
 const HISTORY_LIMIT = 200;
 const BACKOFF_START_MS = 2000;
 const BACKOFF_MAX_MS = 5 * 60 * 1000;
@@ -120,6 +122,8 @@ export class FrameQueue {
   cursor: string | null | undefined;
   #slides: number[] = [];
   #loading: Promise<void> | undefined;
+  #tail: Promise<unknown> = Promise.resolve();
+  #restarts = 0;
 
   #page: FeedPage;
 
@@ -160,11 +164,28 @@ export class FrameQueue {
   }
 
   /** Reads one page; returns how many photos it held. */
-  async read() {
-    if (this.cursor === null) {
+  read() {
+    return this.#serial(() => this.#read());
+  }
+
+  // Every request runs after the one before, so two never read (and add) the same page.
+  #serial<T>(run: () => Promise<T>) {
+    const next = this.#tail.then(run);
+    this.#tail = next.catch(() => {});
+    return next;
+  }
+
+  async #read() {
+    const { cursor } = this;
+    if (cursor === null) {
       return 0;
     }
-    const result = await this.#page(this.cursor);
+    const restarts = this.#restarts;
+    const result = await this.#page(cursor);
+    // a restart while it was on its way drops the page
+    if (restarts !== this.#restarts) {
+      return 0;
+    }
     this.items.push(...result.items);
     this.cursor = result.nextCursor;
     return result.items.length;
@@ -172,6 +193,7 @@ export class FrameQueue {
 
   /** Starts the feed over with no cursor, as after the server refused one. */
   restart() {
+    this.#restarts++;
     this.items = [];
     this.position = 0;
     this.cursor = undefined;
@@ -179,12 +201,14 @@ export class FrameQueue {
   }
 
   /** A real request, from the start once the feed ran out, to learn the server can be reached. */
-  async probe() {
-    if (this.cursor === null) {
-      await this.#page();
-      return 0;
-    }
-    return this.read();
+  probe() {
+    return this.#serial(async () => {
+      if (this.cursor === null) {
+        await this.#page();
+        return 0;
+      }
+      return this.#read();
+    });
   }
 
   /** The photos of the slide starting at `index`. */
@@ -194,7 +218,10 @@ export class FrameQueue {
       return [];
     }
     const second = this.items[index + 1];
-    return wide && twoUp && first.isPortrait && second?.isPortrait ? [first, second] : [first];
+    // never a photo beside itself (a short feed repeats)
+    return wide && twoUp && first.isPortrait && second?.isPortrait && second.assetId !== first.assetId
+      ? [first, second]
+      : [first];
   }
 
   current(wide: boolean, twoUp: boolean) {
@@ -284,7 +311,14 @@ export const frameFavorites = {
 
 type Saved = { item: FrameItemDto; url: string };
 
-type CacheOptions = { limit?: number; signal?: AbortSignal; onNetwork?: () => void };
+type CacheOptions = {
+  limit?: number;
+  signal?: AbortSignal;
+  /** The network answered with the picture. */
+  onNetwork?: () => void;
+  /** The network failed and the saved copy stood in. */
+  onOffline?: () => void;
+};
 
 /**
  * The last 50 photos shown, kept in the Cache API (and their details in local storage) so the frame
@@ -299,12 +333,14 @@ export class FrameImageCache {
   #limit: number;
   #signal?: AbortSignal;
   #onNetwork?: () => void;
+  #onOffline?: () => void;
 
-  constructor(userId: string, { limit = CACHE_LIMIT, signal, onNetwork }: CacheOptions = {}) {
+  constructor(userId: string, { limit = CACHE_LIMIT, signal, onNetwork, onOffline }: CacheOptions = {}) {
     this.#keys = frameStorageKeys(userId);
     this.#limit = limit;
     this.#signal = signal;
     this.#onNetwork = onNetwork;
+    this.#onOffline = onOffline;
     try {
       this.#saved = JSON.parse(localStorage.getItem(this.#keys.saved) ?? '[]') as Saved[];
     } catch {
@@ -392,6 +428,7 @@ export class FrameImageCache {
     }
     const cached = await this.#match(url);
     if (cached) {
+      this.#onOffline?.();
       return cached.blob();
     }
     throw failure;

@@ -5,6 +5,7 @@
   import {
     CONTROLS_TIMEOUT_MS,
     ControlsTimer,
+    MAX_SKIPS,
     FeedError,
     FrameImageCache,
     FrameQueue,
@@ -128,11 +129,15 @@
 
   // While the server can’t be reached the frame steps through the photos it saved.
   const showSaved = async () => {
-    const saved = cache?.saved.filter((item) => item.assetId !== current?.items[0]?.assetId) ?? [];
-    if (saved.length === 0 || !cache) {
+    const saved = cache?.saved ?? [];
+    const shown = current?.items[0]?.assetId;
+    if (!cache || saved.every((item) => item.assetId === shown)) {
       return;
     }
-    savedIndex = (savedIndex + 1) % saved.length;
+    // steps through the whole saved list, passing over the photo on screen
+    do {
+      savedIndex = (savedIndex + 1) % saved.length;
+    } while (saved[savedIndex].assetId === shown);
     const item = saved[savedIndex];
     try {
       show([item], [await cache.loadSaved(item)]);
@@ -170,6 +175,10 @@
       }
       return;
     }
+    goOffline();
+  };
+
+  const goOffline = () => {
     if (!offline) {
       offline = true;
       failures = 0;
@@ -197,11 +206,12 @@
     if (status === 'error') {
       queue.restart();
     }
+    // a feed read for the first time (saved photos may be showing) starts at its first photo
+    const fresh = !queue.started;
     try {
-      await (queue.started ? queue.probe() : queue.fill(PRELOAD_SLIDES * 2));
+      await (fresh ? queue.fill(PRELOAD_SLIDES * 2) : queue.probe());
       online();
-      if (status === 'loading' || status === 'error') {
-        status = 'loading';
+      if (fresh || status === 'loading') {
         await begin();
       }
     } catch (error) {
@@ -242,11 +252,12 @@
     }
   };
 
-  const step = async (forward = true) => {
+  const step = async (forward = true, skipped = 0): Promise<void> => {
     if (busy || status !== 'playing') {
       return;
     }
     busy = true;
+    let refused = false;
     try {
       const wide = isWide();
       let moved = forward ? queue.next(wide, options.twoUp) : queue.previous();
@@ -264,8 +275,13 @@
       if (offline) {
         await showSaved();
       }
+      refused = isRefused(error) && !(error instanceof FeedError);
     } finally {
       busy = false;
+    }
+    // a refused photo is passed over, a few at most in a row
+    if (refused && skipped < MAX_SKIPS) {
+      await step(forward, skipped + 1);
     }
   };
 
@@ -369,7 +385,7 @@
   });
 
   onMount(() => {
-    cache = new FrameImageCache(userId, { signal: abort.signal, onNetwork: online });
+    cache = new FrameImageCache(userId, { signal: abort.signal, onNetwork: online, onOffline: goOffline });
     for (const id of frameFavorites.read(userId)) {
       favorites.add(id);
     }
@@ -481,6 +497,11 @@
         <span class="fr-spinner" aria-hidden="true"></span>
         {$t('frameleaf_frame_loading')}
       </p>
+      {#if offline}
+        <div class="fr-message-actions">
+          <button type="button" class="fr-button" onclick={exit}>{$t('frameleaf_frame_exit')}</button>
+        </div>
+      {/if}
     </div>
     <!-- the first load couldn’t reach the server and nothing was saved yet -->
     {#if offline}{@render offlineNotice(false)}{/if}
@@ -550,7 +571,7 @@
       </div>
     {/if}
     {#if offline}
-      {@render offlineNotice()}
+      {@render offlineNotice(!!current)}
     {:else if phase === 'dim'}
       <p class="fr-chip">
         <Icon icon={mdiWeatherNight} size="16" aria-hidden={true} />

@@ -10505,7 +10505,7 @@
   "frameleaf_frame_clock": "Klok",
   "frameleaf_frame_controls": "Fotolijstbediening",
   "frameleaf_frame_empty_action": "Kiezen wat er wordt getoond",
-  "frameleaf_frame_empty_body": "Niets in je gekozen albums, personen en herinneringen kan op een fotolijst worden getoond. Voeg een andere bron toe of zet Hoogtepunten weer aan.",
+  "frameleaf_frame_empty_body": "Je bibliotheek heeft nog geen foto’s die een fotolijst kan tonen. Foto’s die je toevoegt, verschijnen hier vanzelf.",
   "frameleaf_frame_empty_title": "Nog geen foto’s om te tonen",
   "frameleaf_frame_error_body": "Je Frameleaf-server heeft het verzoek om foto’s geweigerd. Er wordt elke paar minuten vanzelf opnieuw geprobeerd.",
   "frameleaf_frame_error_title": "Foto’s kunnen nu niet worden getoond",

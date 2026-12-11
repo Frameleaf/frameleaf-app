@@ -10505,7 +10505,7 @@
   "frameleaf_frame_clock": "Reloj",
   "frameleaf_frame_controls": "Controles del marco",
   "frameleaf_frame_empty_action": "Elegir qué mostrar",
-  "frameleaf_frame_empty_body": "Nada de los álbumes, personas y recuerdos elegidos se puede mostrar en un marco. Añade otra fuente o vuelve a activar Destacados.",
+  "frameleaf_frame_empty_body": "Tu biblioteca aún no tiene fotos que un marco pueda mostrar. Las fotos que añadas aparecerán aquí solas.",
   "frameleaf_frame_empty_title": "Aún no hay fotos que mostrar",
   "frameleaf_frame_error_body": "Tu servidor Frameleaf rechazó la solicitud de fotos. Se vuelve a intentar solo cada pocos minutos.",
   "frameleaf_frame_error_title": "No se pueden mostrar fotos ahora",

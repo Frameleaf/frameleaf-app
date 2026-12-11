@@ -10505,7 +10505,7 @@
   "frameleaf_frame_clock": "Relógio",
   "frameleaf_frame_controls": "Controlos da moldura",
   "frameleaf_frame_empty_action": "Escolher o que mostrar",
-  "frameleaf_frame_empty_body": "Nada nos álbuns, pessoas e memórias escolhidos pode ser mostrado numa moldura. Adicione outra origem ou volte a ativar Destaques.",
+  "frameleaf_frame_empty_body": "A sua biblioteca ainda não tem fotografias que uma moldura possa mostrar. As fotografias que adicionar aparecem aqui sozinhas.",
   "frameleaf_frame_empty_title": "Ainda não há fotografias para mostrar",
   "frameleaf_frame_error_body": "O seu servidor Frameleaf recusou o pedido de fotografias. Volta a tentar sozinho a cada poucos minutos.",
   "frameleaf_frame_error_title": "Não é possível mostrar fotografias agora",

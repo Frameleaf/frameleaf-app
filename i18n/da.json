@@ -10499,7 +10499,7 @@
   "frameleaf_frame_clock": "Ur",
   "frameleaf_frame_controls": "Styring af fotoramme",
   "frameleaf_frame_empty_action": "Vælg, hvad der vises",
-  "frameleaf_frame_empty_body": "Intet i dine valgte albummer, personer og minder kan vises på en fotoramme. Tilføj en anden kilde, eller slå Højdepunkter til igen.",
+  "frameleaf_frame_empty_body": "Dit bibliotek har endnu ingen billeder, som en fotoramme kan vise. Billeder, du tilføjer, vises her af sig selv.",
   "frameleaf_frame_empty_title": "Ingen billeder at vise endnu",
   "frameleaf_frame_error_body": "Din Frameleaf-server afviste anmodningen om billeder. Der prøves automatisk igen med få minutters mellemrum.",
   "frameleaf_frame_error_title": "Kan ikke vise billeder lige nu",

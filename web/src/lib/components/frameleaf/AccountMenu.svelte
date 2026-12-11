@@ -173,8 +173,12 @@
   };
 
   // Frame mode asks for the whole screen while the click still counts as the person’s gesture.
-  const startFrameMode = () => {
+  // A modified click opens a new tab or window, so this one stays as it is.
+  const startFrameMode = (event: MouseEvent) => {
     close();
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+      return;
+    }
     void document.documentElement.requestFullscreen?.().catch(() => {});
   };
 

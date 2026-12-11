@@ -10503,7 +10503,7 @@
   "frameleaf_frame_clock": "Horloge",
   "frameleaf_frame_controls": "Commandes du cadre",
   "frameleaf_frame_empty_action": "Choisir quoi afficher",
-  "frameleaf_frame_empty_body": "Rien dans vos albums, personnes et souvenirs choisis ne peut être affiché sur un cadre. Ajoutez une autre source ou réactivez Moments forts.",
+  "frameleaf_frame_empty_body": "Votre photothèque ne contient encore aucune photo qu’un cadre peut afficher. Les photos que vous ajoutez apparaissent ici d’elles-mêmes.",
   "frameleaf_frame_empty_title": "Aucune photo à afficher pour l’instant",
   "frameleaf_frame_error_body": "Votre serveur Frameleaf a refusé la demande de photos. Une nouvelle tentative est faite automatiquement toutes les quelques minutes.",
   "frameleaf_frame_error_title": "Impossible d’afficher les photos pour l’instant",

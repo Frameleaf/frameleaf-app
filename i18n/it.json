@@ -10505,7 +10505,7 @@
   "frameleaf_frame_clock": "Orologio",
   "frameleaf_frame_controls": "Controlli della cornice",
   "frameleaf_frame_empty_action": "Scegli cosa mostrare",
-  "frameleaf_frame_empty_body": "Nulla negli album, nelle persone e nei ricordi scelti può essere mostrato su una cornice. Aggiungi un’altra fonte o riattiva In evidenza.",
+  "frameleaf_frame_empty_body": "La tua libreria non ha ancora foto che una cornice possa mostrare. Le foto che aggiungi compaiono qui da sole.",
   "frameleaf_frame_empty_title": "Ancora nessuna foto da mostrare",
   "frameleaf_frame_error_body": "Il tuo server Frameleaf ha rifiutato la richiesta di foto. Si riprova da solo ogni pochi minuti.",
   "frameleaf_frame_error_title": "Impossibile mostrare le foto ora",

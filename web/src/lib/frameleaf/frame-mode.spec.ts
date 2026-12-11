@@ -122,6 +122,43 @@ describe('FrameQueue', () => {
     expect(queue.current(true, true)[0].assetId).toBe('a');
   });
 
+  it('never pairs a photo with itself', async () => {
+    const queue = new FrameQueue(pages([item('p', true), item('p', true), item('q', true)]));
+    await queue.fill(3);
+    expect(queue.current(true, true).map(({ assetId }) => assetId)).toEqual(['p']);
+  });
+
+  it('reads one page at a time, so a probe during a fill never adds the same page twice', async () => {
+    let answer!: (page: FrameFeedResponseDto) => void;
+    const after: Record<string, string | null> = { '': 'c', d: 'e', e: null };
+    const page = vi.fn((cursor?: string) =>
+      cursor === 'c'
+        ? new Promise<FrameFeedResponseDto>((resolve) => (answer = resolve))
+        : Promise.resolve({ items: [item(cursor ?? 'a')], nextCursor: after[cursor ?? ''] }),
+    );
+    const queue = new FrameQueue(page);
+    await queue.fill(1);
+    const filling = queue.fill(5);
+    const probing = queue.probe();
+    await vi.waitFor(() => expect(page).toHaveBeenCalledWith('c'));
+    answer({ items: [item('c')], nextCursor: 'd' });
+    await Promise.all([filling, probing]);
+    expect(page.mock.calls.map(([cursor]) => cursor).filter((cursor) => cursor === 'c')).toHaveLength(1);
+    expect(queue.items.map(({ assetId }) => assetId)).toEqual(['a', 'c', 'd', 'e']);
+  });
+
+  it('drops a page that arrives after a restart', async () => {
+    let answer!: (page: FrameFeedResponseDto) => void;
+    const queue = new FrameQueue(() => new Promise((resolve) => (answer = resolve)));
+    const reading = queue.read();
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    queue.restart();
+    answer({ items: [item('a')], nextCursor: 'b' });
+    await reading;
+    expect(queue.items).toEqual([]);
+    expect(queue.started).toBe(false);
+  });
+
   it('probes with a real request once the feed ran out', async () => {
     const page = pages([item('a')]);
     const queue = new FrameQueue(vi.fn(() => Promise.resolve({ items: [item('a')], nextCursor: null })));
@@ -201,7 +238,9 @@ describe('FrameImageCache', () => {
     await new FrameImageCache('anna').load(item('a'), '/a');
 
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
-    await expect(new FrameImageCache('anna').load(item('a'), '/a')).resolves.toMatch(/^blob:/);
+    const onOffline = vi.fn();
+    await expect(new FrameImageCache('anna', { onOffline }).load(item('a'), '/a')).resolves.toMatch(/^blob:/);
+    expect(onOffline).toHaveBeenCalledOnce();
     fetchMock.mockImplementation(() => answer(503));
     await expect(new FrameImageCache('anna').load(item('a'), '/a')).resolves.toMatch(/^blob:/);
     for (const status of [403, 404, 410]) {
