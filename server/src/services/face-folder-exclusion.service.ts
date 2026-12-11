@@ -57,7 +57,12 @@ export class FaceFolderExclusionService extends BaseService {
       await this.personRepository.markFaceFolderExcludedDetected(ownerId);
       if (removed.faceCount > 0) {
         const thumbnails = await BaseService.create(PersonService, this).chooseFeaturePhotos(removed.featured);
-        await this.jobRepository.queueAllInTransaction(publicationTransaction.getStore()!, [
+        const tx = publicationTransaction.getStore();
+        if (!tx) {
+          // without it the jobs would commit on their own, apart from the removal
+          throw new Error('Face folder exclusion follow-up needs the removal transaction');
+        }
+        await this.jobRepository.queueAllInTransaction(tx, [
           ...thumbnails,
           ...removed.assetIds.map((id) => ({ name: JobName.SidecarWrite, data: { id, facesOnly: true } }) as const),
           { name: JobName.PersonIdentityRefresh, data: { ownerId, assetIds: removed.assetIds } },

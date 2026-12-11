@@ -164,8 +164,9 @@ describe('FL-934 face folder exclusions', () => {
         const person = { ownerId: auth.user.id, personGroupId: newUuid() };
         const assetId = newUuid();
         const order: string[] = [];
+        const tx = { kind: 'transaction' } as never;
         mocks.person.withMergeWrite.mockImplementation(async (write) => {
-          const result = await write();
+          const result = await publicationTransaction.run(tx, write);
           order.push('commit');
           return result;
         });
@@ -194,7 +195,7 @@ describe('FL-934 face folder exclusions', () => {
           isFeaturedFaceManual: false,
         });
         expect(mocks.job.queueAllInTransaction).toHaveBeenCalledWith(
-          undefined,
+          tx,
           expect.arrayContaining([{ name: JobName.PersonGenerateThumbnail, data: person }]),
         );
       });
@@ -202,7 +203,7 @@ describe('FL-934 face folder exclusions', () => {
       it('FL-1945: a follow-up that cannot be queued fails inside the transaction, so no face is removed', async () => {
         let committed = false;
         mocks.person.withMergeWrite.mockImplementation(async (write) => {
-          const result = await write();
+          const result = await publicationTransaction.run({} as never, write);
           committed = true;
           return result;
         });
@@ -217,6 +218,19 @@ describe('FL-934 face folder exclusions', () => {
         await expect(sut.create(auth, { pathPrefix: '/photos/scans/' })).rejects.toThrow('queue is down');
         expect(committed).toBe(false);
         expect(mocks.event.emit).not.toHaveBeenCalled();
+      });
+
+      it('FL-1945: refuses to queue the follow-up outside the transaction', async () => {
+        mocks.person.withMergeWrite.mockImplementation((write) => write());
+        mocks.person.createFaceFolderExclusion.mockResolvedValue(exclusion);
+        mocks.person.removeUnconfirmedFolderFaces.mockResolvedValue({
+          faceCount: 1,
+          assetIds: [newUuid()],
+          featured: [],
+        });
+
+        await expect(sut.create(auth, { pathPrefix: '/photos/scans/' })).rejects.toThrow('transaction');
+        expect(mocks.job.queueAllInTransaction).not.toHaveBeenCalled();
       });
     });
 
