@@ -695,7 +695,7 @@
     align-items: center;
     gap: var(--fl-space-1);
     min-width: 0;
-    padding: var(--fl-space-4) var(--fl-space-3) 14px;
+    padding: var(--fl-space-4) var(--fl-space-3) var(--fl-space-3);
     color: var(--fl-text);
     text-align: center;
     text-decoration: none;
@@ -810,7 +810,7 @@
     :global(html.fl-family-tree-printing body) {
       height: auto !important;
       overflow: visible !important;
-      background: #fff !important;
+      background: #fff !important; /* fl-tokens-allow: print media uses paper white regardless of theme */
     }
     :global(html.fl-family-tree-printing body *) {
       visibility: hidden !important;
@@ -833,20 +833,20 @@
       display: none;
     }
     .ft-card {
-      color: #000;
-      background: #fff;
-      border-color: #888;
+      color: #000; /* fl-tokens-allow: print media uses black ink regardless of theme */
+      background: #fff; /* fl-tokens-allow: print media uses paper white regardless of theme */
+      border-color: #888; /* fl-tokens-allow: print media uses neutral ink border regardless of theme */
       break-inside: avoid;
     }
     .ft-card.root {
-      border-color: #000;
+      border-color: #000; /* fl-tokens-allow: print media uses black ink border for root person */
       border-width: 2px;
     }
     .ft-card small {
-      color: #333;
+      color: #333; /* fl-tokens-allow: print media uses dark ink for dates */
     }
     .ft-lines path {
-      stroke: #666;
+      stroke: #666; /* fl-tokens-allow: print media uses neutral ink for tree lines */
     }
   }
 </style>
