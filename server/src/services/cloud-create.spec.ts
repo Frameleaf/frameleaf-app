@@ -62,7 +62,7 @@ const admitted = {
   ...jobAdmittedSchema.parse(cloudContractFixture('ml/job-admitted.json')),
   modelSku: ANIMATE,
   modelRev: REV,
-  hold: { amountUsd: 0, ceilingUsd: 0 },
+  hold: { amountUsd: 0, ceilingUsd: 0, minimumUsd: 0 },
 };
 const JOB_ID = admitted.jobId;
 const now = new Date('2026-09-26T04:05:00.000Z');
