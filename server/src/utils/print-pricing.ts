@@ -209,7 +209,7 @@ export type TimelineStep = {
 };
 /** The four steps of an order with what has happened: done, current or waiting. */
 export function orderTimeline(status: string, events: Record<string, string | undefined>): TimelineStep[] {
-  const reached = status === 'problem' || status === 'reprint' ? 3 : ORDER_STEPS.indexOf(status);
+  const reached = status === 'problem' || status === 'reprint' ? 3 : (ORDER_STEPS as readonly string[]).indexOf(status);
   return ORDER_STEPS.map((id, index) => ({
     id,
     at: events[id] ?? null,

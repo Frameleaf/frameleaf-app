@@ -120,6 +120,7 @@ const BookSizeResponse = z.object({
   hardPrice: Cents,
   extraPagePrice: Cents.describe('Each page after the first 24'),
   fullPagePixels: z.int().describe('The long edge a photo needs to fill one page without looking soft'),
+  page: z.object({ width: z.number(), height: z.number() }).describe('One page, in centimetres'),
 });
 const CalendarSizeResponse = z.object({ id: z.string(), label: z.string(), price: Cents });
 const LayoutResponse = z.object({

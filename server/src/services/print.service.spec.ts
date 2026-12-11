@@ -74,7 +74,7 @@ describe(PrintService.name, () => {
     ({ sut, mocks } = newTestService(PrintService));
     prints = automock(PrintRepository, { args: [{} as never] });
     Object.assign(sut, { printRepository: prints });
-    vi.spyOn(sut, 'requireAccess').mockResolvedValue(new Set([PHOTO]));
+    vi.spyOn(sut, 'requireAccess').mockResolvedValue();
     prints.getHiddenFromSession.mockResolvedValue(new Set());
     prints.getAssetFacts.mockResolvedValue([facts()]);
     prints.createOrder.mockImplementation((order) => Promise.resolve(orderRow({ ...order })));

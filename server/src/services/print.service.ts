@@ -272,6 +272,7 @@ export class PrintService extends BaseService {
         hardPrice: size.hard,
         extraPagePrice: size.extraPage,
         fullPagePixels: size.fullPagePixels,
+        page: { ...size.page },
       })),
       bookPages: { ...BOOK_PAGES, included: BOOK_PAGES.min },
       calendarSizes: CALENDAR_SIZES.map((size) => ({ id: size.id, label: size.label, price: size.price })),
