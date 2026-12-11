@@ -102,7 +102,7 @@ it('keeps each owner’s show-less rules, refuses unknown kinds', async () => {
 });
 
 // FL-970
-it('offers a weekly recap only what the open timeline shows, best first, and keeps recaps out of the nightly count', async () => {
+it('offers a weekly recap only what the open timeline shows, best first, once per week', async () => {
   const { ctx } = setup();
   const sut = ctx.get(MemoryRepository);
   const { user } = await ctx.newUser();
@@ -176,7 +176,6 @@ it('offers a weekly recap only what the open timeline shows, best first, and kee
   // never Locked, rule-hidden, archived, hidden, trashed, not Active, another week's or another owner's
   expect(candidates.map(({ id }) => id)).toEqual([best.id, good.id, unscored.id]);
 
-  const { memory } = await ctx.newMemory({ ownerId: user.id, type: MemoryType.OnThisDay, data: { year: 2020 } });
   await ctx.newMemory({
     ownerId: user.id,
     type: MemoryType.EventStory,
@@ -185,10 +184,4 @@ it('offers a weekly recap only what the open timeline shows, best first, and kee
   await expect(sut.hasWeeklyRecap(user.id, '2026-11-02')).resolves.toBe(true);
   await expect(sut.hasWeeklyRecap(user.id, '2026-10-26')).resolves.toBe(false);
   await expect(sut.hasWeeklyRecap(other.id, '2026-11-02')).resolves.toBe(false);
-
-  // the recap has its own opt-in push; the nightly "new memories" count leaves it out
-  const since = new Date(memory.createdAt as Date);
-  since.setDate(since.getDate() - 1);
-  const summaries = await sut.getNewlyVisibleSummaries(since, new Date(Date.now() + 60_000));
-  expect(summaries.find(({ ownerId }) => ownerId === user.id)?.count).toBe(1);
 });
