@@ -63,6 +63,8 @@ describe(MemoryService.name, () => {
     mocks.memory.hasAny.mockResolvedValue(true);
     mocks.memory.getFirstAssetCreatedAt.mockResolvedValue(null);
     mocks.memory.getRecapSubjects.mockResolvedValue([]);
+    // FL-970: a generation pass looks at the last finished week; by default it is already made
+    mocks.memory.hasWeeklyRecap.mockResolvedValue(true);
     mocks.memory.cleanupCurations.mockResolvedValue();
     mocks.memory.searchExports.mockResolvedValue([]);
     mocks.memory.getExistingExportIds.mockResolvedValue(new Set());
@@ -788,6 +790,193 @@ describe(MemoryService.name, () => {
       mocks.database.tryLock.mockResolvedValue(false);
       await sut.announceOnThisDay(NOW);
       expect(mocks.user.getList).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('onMemoriesCreate weekly recap (FL-970)', () => {
+    const userId = '00000000-0000-4000-8000-000000000001';
+    const week = '2026-11-02';
+    /** `perDay` items an hour apart on each of these November 2026 days, in the order the query ranks them */
+    const taken = (days: number[], perDay: number) =>
+      days.flatMap((day) =>
+        Array.from({ length: perDay }, (_, index) => ({
+          id: `${day}-${index}`,
+          localDateTime: new Date(Date.UTC(2026, 10, day, index)),
+          score: 0.9,
+        })),
+      );
+    const recaps = () =>
+      mocks.memory.create.mock.calls.filter(([memory]) => !!(memory.data as { recap?: unknown }).recap);
+    const pushes = () => mocks.event.emit.mock.calls.filter(([name]) => name === 'PushNotify');
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      // a Wednesday: the last week that has ended everywhere is Monday 2 to Sunday 8 November
+      vi.setSystemTime(new Date('2026-11-11T12:00:00.000Z'));
+      mocks.user.getList.mockResolvedValue([{ id: userId }] as never);
+      mocks.systemMetadata.get.mockResolvedValue({
+        lastOnThisDayDate: '2999-01-01T00:00:00.000Z',
+        lastYearInReviewYear: 9999,
+        lastPersonRecapYear: 9999,
+      });
+      mocks.asset.getEventStoryCandidates.mockResolvedValue([]);
+      mocks.memory.getPetStoryCandidates.mockResolvedValue([]);
+      mocks.memory.hasWeeklyRecap.mockResolvedValue(false);
+      mocks.user.getMetadata.mockResolvedValue([]);
+      mocks.memory.create.mockResolvedValue(undefined as never);
+      // one busy Saturday and a few from Tuesday
+      mocks.memory.getWeeklyRecapCandidates.mockResolvedValue([...taken([7], 20), ...taken([3], 4)]);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('saves the finished week as an event story with the recap marker, and sends no push by default', async () => {
+      await sut.onMemoriesCreate();
+
+      expect(mocks.memory.getWeeklyRecapCandidates).toHaveBeenCalledWith(
+        userId,
+        new Date('2026-11-02T00:00:00.000Z'),
+        new Date('2026-11-08T23:59:59.999Z'),
+        // as a locked session sees the timeline: the Locked rules and sensitive items are left out
+        {
+          hiddenContent: expect.objectContaining({ userId, includeNsfw: true, tagIds: [], personIds: [], petIds: [] }),
+        },
+      );
+      expect(recaps()).toHaveLength(1);
+      const [memory, assetIds] = recaps()[0];
+      expect(memory).toEqual({
+        ownerId: userId,
+        type: MemoryType.EventStory,
+        data: {
+          kind: 'event_story',
+          year: 2026,
+          startDate: week,
+          endDate: '2026-11-08',
+          dayCount: 7,
+          assetCount: 24,
+          title: 'Your week: Nov 2–8',
+          recap: { week, generatedBy: 'template' },
+        },
+        memoryAt: '2026-11-08T23:59:59.999Z',
+        showAt: '2026-11-08T23:59:59.999Z',
+      });
+      // the busy day gives its eight best, the other day all four
+      expect([...assetIds]).toEqual([...taken([7], 8), ...taken([3], 4)].map(({ id }) => id));
+      expect(mocks.systemMetadata.set).toHaveBeenCalledWith(
+        SystemMetadataKey.MemoriesState,
+        expect.objectContaining({ lastWeeklyRecapWeek: week }),
+      );
+      expect(pushes()).toEqual([]);
+    });
+
+    it('titles a week that crosses a month with both months', async () => {
+      vi.setSystemTime(new Date('2026-12-09T12:00:00.000Z'));
+
+      await sut.onMemoriesCreate();
+
+      expect(recaps()[0][0].data).toMatchObject({ title: 'Your week: Nov 30 – Dec 6', recap: { week: '2026-11-30' } });
+    });
+
+    it('makes a week once', async () => {
+      mocks.memory.hasWeeklyRecap.mockResolvedValue(true);
+      await sut.onMemoriesCreate();
+      expect(mocks.memory.hasWeeklyRecap).toHaveBeenCalledWith(userId, week);
+      expect(recaps()).toEqual([]);
+
+      // and once the week is recorded as done, it is not looked at again (a deleted recap stays deleted)
+      mocks.memory.hasWeeklyRecap.mockClear();
+      mocks.systemMetadata.get.mockResolvedValue({
+        lastOnThisDayDate: '2999-01-01T00:00:00.000Z',
+        lastYearInReviewYear: 9999,
+        lastPersonRecapYear: 9999,
+        lastWeeklyRecapWeek: week,
+      });
+      await sut.onMemoriesCreate();
+      expect(mocks.memory.hasWeeklyRecap).not.toHaveBeenCalled();
+      expect(recaps()).toEqual([]);
+    });
+
+    it('waits a day into the new week, so Sunday has ended everywhere', async () => {
+      vi.setSystemTime(new Date('2026-11-09T12:00:00.000Z'));
+      mocks.systemMetadata.get.mockResolvedValue({
+        lastOnThisDayDate: '2999-01-01T00:00:00.000Z',
+        lastYearInReviewYear: 9999,
+        lastPersonRecapYear: 9999,
+        lastWeeklyRecapWeek: '2026-10-26',
+      });
+
+      await sut.onMemoriesCreate();
+
+      expect(mocks.memory.getWeeklyRecapCandidates).not.toHaveBeenCalled();
+    });
+
+    it('skips a week with fewer than 20 new photos, or with too few moments to pick', async () => {
+      mocks.memory.getWeeklyRecapCandidates.mockResolvedValue(taken([3, 4, 5, 6, 7], 3).slice(0, 19));
+      await sut.onMemoriesCreate();
+      expect(recaps()).toEqual([]);
+
+      // twenty frames of one second are one moment
+      const burst = taken([7], 20).map((item) => ({ ...item, localDateTime: new Date('2026-11-07T10:00:00.000Z') }));
+      mocks.memory.getWeeklyRecapCandidates.mockResolvedValue(burst);
+      await sut.onMemoriesCreate();
+      expect(recaps()).toEqual([]);
+    });
+
+    it('keeps at most 30 items', async () => {
+      mocks.memory.getWeeklyRecapCandidates.mockResolvedValue(taken([2, 3, 4, 5, 6, 7, 8], 10));
+      await sut.onMemoriesCreate();
+      expect(recaps()[0][1].size).toBe(30);
+    });
+
+    it('makes none for an owner who asked for fewer event stories', async () => {
+      mocks.memory.getShowLess.mockResolvedValue([
+        { kind: MemoryShowLessKind.Type, value: MemoryType.EventStory },
+      ] as never);
+      await sut.onMemoriesCreate();
+      expect(recaps()).toEqual([]);
+    });
+
+    it('sends one push, of the Memories type, to an owner who turned it on', async () => {
+      mocks.user.getMetadata.mockResolvedValue([
+        { key: 'preferences', value: { memories: { weeklyRecapPush: true } } },
+      ] as never);
+
+      await sut.onMemoriesCreate();
+
+      expect(recaps()).toHaveLength(1);
+      expect(pushes()).toEqual([
+        [
+          'PushNotify',
+          {
+            type: PushEventType.Memories,
+            userIds: [userId],
+            title: 'Memories',
+            body: 'Your week in photos is ready',
+            systemTemplate: { version: 1, key: 'memories-weekly-recap', args: {} },
+            data: { count: 1 },
+            assetIds: ['7-0', '7-1', '7-2', '7-3', '7-4'],
+            dedupeKey: `memories-weekly-recap/${userId}/${week}`,
+          },
+        ],
+      ]);
+    });
+
+    it('serves the marker as `recap` and keeps it out of `data`', async () => {
+      const memory = MemoryFactory.create({
+        ownerId: userId,
+        type: MemoryType.EventStory,
+        data: { kind: 'event_story', title: 'Your week: Nov 2–8', recap: { week, generatedBy: 'template' } } as never,
+      });
+      mocks.memory.get.mockResolvedValue(getForMemory(memory));
+      mocks.access.memory.checkOwnerAccess.mockResolvedValue(new Set([memory.id]));
+      mocks.map.getLandmarkIcons.mockReturnValue(new Map());
+
+      const response = await sut.get(factory.auth({ user: { id: userId } }), memory.id);
+
+      expect(response.recap).toEqual({ week, generatedBy: 'template' });
+      expect(response.data).toEqual({ kind: 'event_story', title: 'Your week: Nov 2–8' });
     });
   });
 

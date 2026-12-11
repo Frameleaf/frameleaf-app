@@ -1913,6 +1913,13 @@ export const PREFERENCE_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.
     file: 'src/routes/(user)/user-settings/FeatureSettings.svelte',
     evidence: 'memories.sidebarWeb',
   },
+  {
+    pattern: 'memories.weeklyRecapPush',
+    // FL-970: the weekly recap push is opt-in; its switch waits for an approved design
+    kind: 'api-only',
+    file: '../server/src/services/memory.service.ts',
+    evidence: 'weeklyRecapPush',
+  },
   // Per-device notification overrides remain API-only; the language picker saves the account locale.
   {
     pattern: 'notifications.devices',

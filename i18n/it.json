@@ -14725,6 +14725,7 @@
   "frameleaf_memories_year_in_review_title": "Il {year} in rassegna",
   "frameleaf_memories_years_ago": "{count, plural, one {Un anno fa} other {# anni fa}}",
   "frameleaf_memories_years_ago_in": "{count, plural, one {Un anno fa a {place}} other {# anni fa a {place}}}",
+  "frameleaf_memory_weekly_recap_title": "La tua settimana: {range}",
   "frameleaf_merged_description": "I file identici vengono uniti automaticamente, conservando la copia più vecchia. Annulla ripristina entrambi com’erano, e Frameleaf non li unirà di nuovo.",
   "frameleaf_merged_identical_photos": "Foto identiche",
   "frameleaf_merged_in_library": "{count, plural, one {# foto è diventata una sola nella tua libreria} other {# foto sono diventate una sola nella tua libreria}}",

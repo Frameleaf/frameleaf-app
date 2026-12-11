@@ -14725,6 +14725,7 @@
   "frameleaf_memories_year_in_review_title": "Resumen de {year}",
   "frameleaf_memories_years_ago": "{count, plural, one {Hace un año} other {Hace # años}}",
   "frameleaf_memories_years_ago_in": "{count, plural, one {Hace un año en {place}} other {Hace # años en {place}}}",
+  "frameleaf_memory_weekly_recap_title": "Tu semana: {range}",
   "frameleaf_merged_description": "Los archivos idénticos se combinan solos, conservando la copia más antigua. Deshacer devuelve ambos a como estaban, y Frameleaf no volverá a combinarlos.",
   "frameleaf_merged_identical_photos": "Fotos idénticas",
   "frameleaf_merged_in_library": "{count, plural, one {# foto se convirtió en una en tu biblioteca} other {# fotos se convirtieron en una en tu biblioteca}}",

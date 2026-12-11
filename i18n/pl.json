@@ -14726,6 +14726,7 @@
   "frameleaf_memories_year_in_review_title": "Podsumowanie roku {year}",
   "frameleaf_memories_years_ago": "{count, plural, one {Rok temu} few {# lata temu} many {# lat temu} other {# roku temu}}",
   "frameleaf_memories_years_ago_in": "{count, plural, one {Rok temu w miejscu: {place}} few {# lata temu w miejscu: {place}} many {# lat temu w miejscu: {place}} other {# roku temu w miejscu: {place}}}",
+  "frameleaf_memory_weekly_recap_title": "Twój tydzień: {range}",
   "frameleaf_merged_description": "Identyczne pliki są łączone automatycznie, a zachowywana jest najstarsza kopia. Cofnięcie przywraca oba pliki w pierwotnej postaci, a Frameleaf nie połączy ich ponownie.",
   "frameleaf_merged_identical_photos": "Identyczne zdjęcia",
   "frameleaf_merged_in_library": "{count, plural, one {# zdjęcie stało się jednym w Twojej bibliotece} few {# zdjęcia stały się jednym w Twojej bibliotece} many {# zdjęć stało się jednym w Twojej bibliotece} other {# zdjęcia stało się jednym w Twojej bibliotece}}",

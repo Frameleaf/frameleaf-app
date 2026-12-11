@@ -41,6 +41,7 @@ export const preferencesFactory = Sync.makeFactory<UserPreferencesResponseDto>({
     pushTime: '09:00',
     pushTimeZone: '',
     sidebarWeb: false,
+    weeklyRecapPush: false,
   },
   people: {
     enabled: false,

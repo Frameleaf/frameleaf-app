@@ -4702,6 +4702,8 @@ export type MemoriesResponse = {
     pushTimeZone: string;
     /** Whether memories appear in web sidebar */
     sidebarWeb: boolean;
+    /** Whether to send a notification when the weekly recap is ready; off by default */
+    weeklyRecapPush: boolean;
 };
 export type PeopleResponse = {
     /** Whether people are enabled */
@@ -4989,6 +4991,8 @@ export type MemoriesUpdate = {
     pushTimeZone?: string;
     /** Whether memories appear in web sidebar */
     sidebarWeb?: boolean;
+    /** Whether to send a notification when the weekly recap is ready; off by default */
+    weeklyRecapPush?: boolean;
 };
 export type PeopleUpdate = {
     /** Whether people are enabled */
@@ -14769,6 +14773,12 @@ export type MemoryOccasionDto = {
     /** The person the memory is about */
     personId: string;
 };
+export type MemoryRecapDto = {
+    /** What wrote the recap's words; 'template' for the built-in wording */
+    generatedBy: string;
+    /** The Monday the recapped week starts on, 'yyyy-MM-dd' */
+    week: string;
+};
 export type MemorySlimAssetDto = {
     /** When the file was captured (UTC) */
     fileCreatedAt: string;
@@ -14807,6 +14817,8 @@ export type MemoryResponseDto = {
     occasion?: MemoryOccasionDto;
     /** Owner user ID */
     ownerId: string;
+    /** Set when this memory is a weekly recap */
+    recap?: MemoryRecapDto;
     /** Date when memory was seen */
     seenAt?: string;
     /** Date when memory should be shown */

@@ -25,6 +25,7 @@ const argumentsOf = {
   'reconciliation-missing-many': z.object({ count }).strict(),
   'memories-one': z.object({}).strict(),
   'memories-many': z.object({ count }).strict(),
+  'memories-weekly-recap': z.object({}).strict(),
   // FL-873 (FL-812 mock): 'On this day, 3 years ago' / 'Moraine Lake · 14 photos'
   'memories-on-this-day-one': z.object({ place: name, count }).strict(),
   'memories-on-this-day-one-photo': z.object({ place: name }).strict(),
@@ -165,6 +166,7 @@ export const NOTIFICATION_CATALOGS: NotificationCatalogs = {
       },
       'memories-one': { title: 'Memories', body: 'A new memory is ready' },
       'memories-many': { title: 'Memories', body: '{count} new memories are ready' },
+      'memories-weekly-recap': { title: 'Memories', body: 'Your week in photos is ready' },
       'memories-on-this-day-one': { title: 'On this day, 1 year ago', body: '{place} · {count} photos' },
       'memories-on-this-day-one-photo': { title: 'On this day, 1 year ago', body: '{place} · 1 photo' },
       'memories-on-this-day-one-unnamed': { title: 'On this day, 1 year ago', body: '{count} photos' },

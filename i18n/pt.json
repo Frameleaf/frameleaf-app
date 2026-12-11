@@ -14725,6 +14725,7 @@
   "frameleaf_memories_year_in_review_title": "Retrospetiva de {year}",
   "frameleaf_memories_years_ago": "{count, plural, one {Há um ano} other {Há # anos}}",
   "frameleaf_memories_years_ago_in": "{count, plural, one {Há um ano em {place}} other {Há # anos em {place}}}",
+  "frameleaf_memory_weekly_recap_title": "A sua semana: {range}",
   "frameleaf_merged_description": "Os ficheiros idênticos são unidos automaticamente, mantendo a cópia mais antiga. Anular repõe ambos como estavam, e o Frameleaf não os voltará a unir.",
   "frameleaf_merged_identical_photos": "Fotos idênticas",
   "frameleaf_merged_in_library": "{count, plural, one {# foto passou a uma só na sua biblioteca} other {# fotos passaram a uma só na sua biblioteca}}",

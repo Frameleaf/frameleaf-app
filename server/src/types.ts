@@ -1102,6 +1102,8 @@ export type MemoriesState = {
   lastYearInReviewYear?: number;
   /** the most recent calendar year person and pet recaps were generated for (FL-62) */
   lastPersonRecapYear?: number;
+  /** the Monday ('yyyy-MM-dd') of the most recent week weekly recaps were generated for (FL-970) */
+  lastWeeklyRecapWeek?: string;
 };
 export type MediaLocation = { location: string };
 
@@ -1928,6 +1930,8 @@ export type UserPreferences = {
     occasions: boolean;
     /** FL-880: a region from `OCCASION_REGIONS`, or `auto` to follow the account's locale */
     occasionRegion: string;
+    /** FL-970: a push when the weekly recap is ready; off unless the person turns it on */
+    weeklyRecapPush: boolean;
     /** FL-873: when the On this day notification arrives, HH:mm on the owner's clock */
     pushTime: string;
     /** FL-873: the owner's IANA time zone for `pushTime`; empty follows the server's */
