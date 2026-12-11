@@ -34,6 +34,8 @@ import {
 } from 'src/dtos/person-category.dto.js';
 import {
   AssetFaceUpdateDto,
+  FamilyTreeResponseDto,
+  FamilyTreeSearchDto,
   MergePersonDto,
   MergeSuggestionsResponseDto,
   PeoplePickerResponseDto,
@@ -225,6 +227,24 @@ export class PersonController {
   })
   deleteSplitVerdict(@Auth() auth: AuthDto, @Body() dto: PersonSplitVerdictDeleteDto): Promise<void> {
     return this.service.deleteSplitVerdict(auth, dto);
+  }
+
+  // FL-981: declared before `getPerson(:id)`, like the merge suggestions above, so `/people/family-tree` is never
+  // read as a person id.
+  @Get('family-tree')
+  @Authenticated({ permission: Permission.PersonRead })
+  @Endpoint({
+    summary: 'Get the family tree',
+    description:
+      "The caller's own people and the relationships between them, laid out as generations around one person: the " +
+      "one asked for, or else the person linked to the caller's own account, or else the person with the most " +
+      'relationships. Each node carries its generation relative to that person; the edges are the recorded parent, ' +
+      'partner and sibling relationships between the nodes. Hidden people are left out unless `withHidden` is set. ' +
+      'With no relationships recorded the tree is empty and `rootId` is null.',
+    history: new HistoryBuilder().added('v3.2.1').alpha('v3.2.1'),
+  })
+  getFamilyTree(@Auth() auth: AuthDto, @Query() dto: FamilyTreeSearchDto): Promise<FamilyTreeResponseDto> {
+    return this.relationshipService.getFamilyTree(auth, dto);
   }
 
   // FL-874: declared before `getPerson(:id)` and the other `:id` routes, like the merge suggestions above, so
