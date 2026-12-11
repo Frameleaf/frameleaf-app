@@ -462,6 +462,59 @@ describe(AssistantActionService.name, () => {
         } as never),
       ).rejects.toThrow('No partner of yours has that name');
     });
+
+    it('shares nothing when the partnership ended after the proposal', async () => {
+      const { sut, ctx, sharedIds } = setup();
+      const { user: owner } = await ctx.newUser();
+      const { user: partner } = await ctx.newUser();
+      await ctx.newPartner({ sharedById: owner.id, sharedWithId: partner.id });
+      const auth = factory.auth({ user: owner, session: {} });
+      const { asset } = await ctx.newAsset({ ownerId: owner.id });
+
+      const proposal = await sut.propose(auth, {
+        tool: 'share_with',
+        arguments: { person: partner.name },
+        assetIds: [asset.id],
+      } as never);
+      await ctx.database
+        .deleteFrom('partner')
+        .where((eb) =>
+          eb.or([
+            eb.and([eb('sharedById', '=', owner.id), eb('sharedWithId', '=', partner.id)]),
+            eb.and([eb('sharedById', '=', partner.id), eb('sharedWithId', '=', owner.id)]),
+          ]),
+        )
+        .execute();
+
+      await expect(sut.apply(auth, proposal.id)).rejects.toThrow('That person is no longer your partner');
+      await expect(sharedIds(owner.id, partner.id)).resolves.toEqual([]);
+    });
+
+    it('leaves a share made between the proposal and Confirm in place on undo', async () => {
+      const { sut, ctx, itemShares, sharedIds } = setup();
+      const { user: owner } = await ctx.newUser();
+      const { user: partner } = await ctx.newUser();
+      await ctx.newPartner({ sharedById: owner.id, sharedWithId: partner.id });
+      const auth = factory.auth({ user: owner, session: {} });
+      const { asset: first } = await ctx.newAsset({ ownerId: owner.id });
+      const { asset: second } = await ctx.newAsset({ ownerId: owner.id });
+
+      const proposal = await sut.propose(auth, {
+        tool: 'share_with',
+        arguments: { person: partner.name },
+        assetIds: [first.id, second.id],
+      } as never);
+      expect(proposal).toMatchObject({ total: 2 });
+      // the owner shares one of them by hand before confirming
+      await itemShares.share(auth, { assetIds: [first.id], userIds: [partner.id] });
+
+      const applied = await sut.apply(auth, proposal.id);
+      expect(applied).toMatchObject({ status: 'applied', total: 1 });
+
+      await sut.undo(auth, proposal.id);
+      // only the share the change added is taken back
+      await expect(sharedIds(owner.id, partner.id)).resolves.toEqual([first.id]);
+    });
   });
 
   describe('move_to_locked', () => {
