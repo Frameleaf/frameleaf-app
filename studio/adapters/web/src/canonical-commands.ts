@@ -706,6 +706,8 @@ const fontFamilyRule: StyleFieldRule = {
 }
 const fontWeightRule = choiceRule(['normal', 'medium', 'semibold', 'bold'])
 const fontStyleRule = choiceRule(['normal', 'italic'])
+/** FL-1629: all caps or small caps; `none` draws the text as typed (14.3.4). */
+const textCaseRule = choiceRule(['none', 'upper', 'smallCaps'])
 /** FL-1644: the weight as a number, drawn while `fontWeight` is its nearest name (14.3.4). */
 const fontWeightValueRule: StyleFieldRule = {
   ok: (value) => Number.isInteger(value) && within(100, 900)(value),
@@ -721,6 +723,8 @@ export const TITLE_STYLE_RULES: Readonly<Record<string, StyleFieldRule>> = {
   fontWeightValue: fontWeightValueRule,
   fontStyle: fontStyleRule,
   underline: booleanRule(),
+  strikethrough: booleanRule(),
+  textCase: textCaseRule,
   lineHeight: numberRule(0.5, 3),
   letterSpacing: numberRule(-20, 100),
   textPadding: numberRule(0, 160),
@@ -740,6 +744,8 @@ export const TITLE_SPAN_RULES: Readonly<Record<string, StyleFieldRule>> = {
   fontWeightValue: fontWeightValueRule,
   fontStyle: fontStyleRule,
   underline: booleanRule(),
+  strikethrough: booleanRule(),
+  textCase: textCaseRule,
   color: colourRule(),
   letterSpacing: TITLE_STYLE_RULES.letterSpacing!,
 }
