@@ -379,7 +379,7 @@
   /* The mosaic (prototype `.hh-mosaic`): one large photo and up to four beside it. */
   .mosaic {
     display: grid;
-    gap: 4px;
+    gap: var(--fl-space-1);
     overflow: hidden;
     border-radius: var(--fl-radius);
   }
