@@ -628,6 +628,8 @@ describe('AssetTile badges chosen in Look & playback (FL-852)', () => {
   beforeEach(() => {
     vi.spyOn(authManager, 'authenticated', 'get').mockReturnValue(true);
     vi.spyOn(authManager, 'user', 'get').mockReturnValue({ id: 'owner-1', isAdmin: false } as never);
+    // a tile with a caption shows the capture time, which reads the date format from preferences
+    vi.spyOn(authManager, 'preferences', 'get').mockReturnValue({} as never);
   });
   afterEach(() => tileBadges.set(defaultTileBadges()));
 
