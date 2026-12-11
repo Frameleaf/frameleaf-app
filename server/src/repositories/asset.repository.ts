@@ -79,6 +79,7 @@ import {
   hiddenContentOrOthersRules,
   inSharedAlbum,
   isMotionOfLockedStill,
+  lockAssetRowsForExif,
   removeUndefinedKeys,
   searchFilterPredicate,
   truncatedDate,
@@ -626,6 +627,8 @@ export class AssetRepository {
     kysely?: Transaction<DB>,
   ): Promise<void> {
     let query: Kysely<DB> = kysely ?? this.db;
+    // FL-2046: the asset row before its exif row, as metadata extraction takes them
+    await lockAssetRowsForExif(query, [exif.assetId!]);
     if (audio) {
       (query as any) = query.with('audio', (qb) =>
         qb
@@ -804,6 +807,7 @@ export class AssetRepository {
       return;
     }
     const locked = Object.keys(options) as LockableProperty[];
+    await lockAssetRowsForExif(this.db, ids);
     await this.db
       .updateTable('asset_exif')
       .set((eb) => ({
@@ -849,6 +853,7 @@ export class AssetRepository {
     if (ids.length === 0) {
       return;
     }
+    await lockAssetRowsForExif(this.db, ids);
     await this.db
       .updateTable('asset_exif')
       .set((eb) => ({
@@ -865,7 +870,8 @@ export class AssetRepository {
   }
   @GenerateSql({ params: [[DummyValue.UUID], DummyValue.NUMBER, DummyValue.STRING] })
   @Chunked()
-  updateDateTimeOriginal(ids: string[], delta?: number, timeZone?: string, exactOnly = false) {
+  async updateDateTimeOriginal(ids: string[], delta?: number, timeZone?: string, exactOnly = false) {
+    await lockAssetRowsForExif(this.db, ids);
     return (
       this.db
         .updateTable('asset_exif')
@@ -898,7 +904,8 @@ export class AssetRepository {
    * The durable bulk shift uses this with `recorded start + minutes`, which lands where the relative
    * update would and can be repeated without moving the date again. The time zone is not touched.
    */
-  setDateTimeOriginal(assetId: string, dateTimeOriginal: Date) {
+  async setDateTimeOriginal(assetId: string, dateTimeOriginal: Date) {
+    await lockAssetRowsForExif(this.db, [assetId]);
     return this.db
       .updateTable('asset_exif')
       .set((eb) => ({
@@ -917,6 +924,7 @@ export class AssetRepository {
     }
     const ids = items.map((item) => item.assetId);
     const dates = items.map((item) => item.dateTimeOriginal.toISOString());
+    await lockAssetRowsForExif(this.db, ids);
     const { rows } = await sql<{ assetId: string; dateTimeOriginal: Date | null; timeZone: string | null }>`
       update asset_exif
       set "dateTimeOriginal" = batch."dateTimeOriginal",
@@ -949,7 +957,8 @@ export class AssetRepository {
     `.execute(this.db);
   }
   @GenerateSql({ params: [DummyValue.UUID, ['description']] })
-  unlockProperties(assetId: string, properties: LockableProperty[], kysely: Kysely<DB> = this.db) {
+  async unlockProperties(assetId: string, properties: LockableProperty[], kysely: Kysely<DB> = this.db) {
+    await lockAssetRowsForExif(kysely, [assetId]);
     return kysely
       .updateTable('asset_exif')
       .where('assetId', '=', assetId)
@@ -2078,6 +2087,8 @@ export class AssetRepository {
     if (ids.length === 0) {
       return;
     }
+    // FL-2046: in id order, so two bulk edits of the same assets never take them crosswise
+    await lockAssetRowsForExif(this.db, ids);
     // `locked` is never stored (FL-34): it is a lock record. `AssetService` translates a request for
     // it before it gets here; any other caller that still asks gets the lock, and nothing is stored.
     if (options.visibility === AssetVisibility.Locked) {
