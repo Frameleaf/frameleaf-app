@@ -74500,6 +74500,184 @@
         "x-immich-state": "Alpha"
       }
     },
+    "/studio/projects/{id}/send-back": {
+      "get": {
+        "description": "Owner only. For the saved project: the file each editor would be sent, what that kind of file cannot carry (naming the clips), and how much media an archive with the media would hold.",
+        "operationId": "getStudioSendBack",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioSendBackDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "See what another editor would get",
+        "tags": [
+          "Studio projects"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Beta"
+          }
+        ],
+        "x-immich-state": "Beta"
+      },
+      "post": {
+        "description": "Owner only. Writes the saved project as Final Cut Pro 7 XML (Premiere Pro), OpenTimelineIO (DaVinci Resolve), Final Cut Pro XML or an edit decision list. Files are named by their file name; the other editor finds them on its own disk. The project is not changed.",
+        "operationId": "downloadStudioSendBack",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudioSendBackFileDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Download a Studio project for another editor",
+        "tags": [
+          "Studio projects"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Beta"
+          }
+        ],
+        "x-immich-state": "Beta"
+      }
+    },
+    "/studio/projects/{id}/send-back/archive": {
+      "post": {
+        "description": "Owner only. An OpenTimelineIO archive (.otioz) of the saved project with the original files it plays. Only your own files go in; a Locked item, or one that is someone else’s, is written as missing media.",
+        "operationId": "downloadStudioSendBackArchive",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Download a Studio project with its media for another editor",
+        "tags": [
+          "Studio projects"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Beta"
+          }
+        ],
+        "x-immich-state": "Beta"
+      }
+    },
     "/studio/projects/{id}/source-resolutions": {
       "post": {
         "description": "Closed immutable Lottie bytes bound to the acknowledged saved revision, current session, source admission and original-download permission. Expires within five seconds.",
@@ -191105,6 +191283,125 @@
           "width"
         ],
         "type": "object"
+      },
+      "StudioSendBackDto": {
+        "properties": {
+          "media": {
+            "description": "The media an archive with the media would hold",
+            "properties": {
+              "files": {
+                "description": "Files of yours the project uses",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sizeBytes": {
+                "description": "Their size together",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "unnamed": {
+                "description": "Files the project uses that are not yours to send or are no longer in your library; their clips are written as missing media",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "files",
+              "sizeBytes",
+              "unnamed"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "description": "The project name, which names the file",
+            "type": "string"
+          },
+          "targets": {
+            "items": {
+              "properties": {
+                "fileName": {
+                  "description": "The name of the file this target downloads",
+                  "type": "string"
+                },
+                "staysBehind": {
+                  "description": "What this file cannot carry, naming the clips",
+                  "items": {
+                    "properties": {
+                      "clips": {
+                        "description": "The clips it applies to, by name",
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "code": {
+                        "$ref": "#/components/schemas/StudioSendBackNoteCode"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "clips"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "target": {
+                  "$ref": "#/components/schemas/StudioSendBackTarget"
+                }
+              },
+              "required": [
+                "target",
+                "fileName",
+                "staysBehind"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "media",
+          "name",
+          "targets"
+        ],
+        "type": "object"
+      },
+      "StudioSendBackFileDto": {
+        "properties": {
+          "target": {
+            "$ref": "#/components/schemas/StudioSendBackTarget"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "type": "object"
+      },
+      "StudioSendBackNoteCode": {
+        "description": "What that kind of file cannot carry from a Studio project",
+        "enum": [
+          "effects",
+          "titles",
+          "upper-tracks",
+          "picture-moves",
+          "nests",
+          "grades"
+        ],
+        "type": "string"
+      },
+      "StudioSendBackTarget": {
+        "description": "Where the project goes: `premiere` gets Final Cut Pro 7 XML (.xml), `resolve` OpenTimelineIO (.otio), `finalcut` Final Cut Pro XML (.fcpxml), `edl` an edit decision list (.edl) any editor imports",
+        "enum": [
+          "premiere",
+          "resolve",
+          "finalcut",
+          "edl"
+        ],
+        "type": "string"
       },
       "StudioSiteDomainDto": {
         "nullable": true,
