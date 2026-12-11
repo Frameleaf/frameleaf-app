@@ -43,6 +43,29 @@ describe('interchangeMediaFiles', () => {
     ]);
     expect(files[0]).toMatchObject({ kind: 'video', durationSeconds: 60, width: 3840, height: 2160 });
     expect(files[3]).toMatchObject({ kind: 'audio' });
+    // FL-1930: the asset's start is the file's own timecode
+    expect(files[0].startSeconds).toBe(3600);
+    expect(files[1].startSeconds).toBeUndefined();
+  });
+});
+
+describe('source timecode (FL-1930)', () => {
+  const plain = { ...lake, durationSeconds: undefined, width: undefined, height: undefined };
+
+  it('a matching start timecode makes the name a strong match, another one a weak one', () => {
+    const file = { ...plain, startSeconds: 3600 };
+    expect(scoreCandidate(file, candidate({ startSeconds: 3600.04 }))).toBe(0.8);
+    expect(scoreCandidate(file, candidate({ startSeconds: 7200 }))).toBe(0.4);
+    // a library item with no timecode (a re-encoded copy) is judged as before
+    expect(scoreCandidate(file, candidate({ startSeconds: null }))).toBe(0.6);
+    expect(scoreCandidate(plain, candidate({ startSeconds: 3600 }))).toBe(0.6);
+  });
+
+  it('an EDL clip matches the video whose timecode covers the source times it uses', () => {
+    const file = { ...plain, usedRange: { from: 3610, to: 3620 } };
+    expect(scoreCandidate(file, candidate({ startSeconds: 3600, durationSeconds: 60 }))).toBe(0.8);
+    expect(scoreCandidate(file, candidate({ startSeconds: 3600, durationSeconds: 15 }))).toBe(0.4);
+    expect(scoreCandidate(file, candidate({ startSeconds: 0, durationSeconds: 60 }))).toBe(0.4);
   });
 });
 

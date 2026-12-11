@@ -122,6 +122,12 @@ const StudioMediaFactsSchema = z
       .describe('Whether the original has an audio track; null when it could not be read'),
     audioCodec: z.string().nullable().describe('The first audio track codec; its presence places a linked audio clip'),
     videoCodec: z.string().nullable(),
+    sourceTimecode: z
+      .string()
+      .nullable()
+      .describe(
+        "The file's own start timecode as the camera wrote it (HH:MM:SS:FF, `;` before the frames for drop-frame); null when it carries none",
+      ),
     colorTransfer: z
       .enum(['sdr', 'pq', 'hlg', 'hdr'])
       .describe(

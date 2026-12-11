@@ -37,6 +37,7 @@
     toStudioAssets,
     toStudioRestoredAsset,
     withHdrSources,
+    withSourceTimecodes,
   } from '$lib/frameleaf/studio/assets';
   import { createStudioSourceResolution, studioSourceJson } from '$lib/frameleaf/studio/source-resolution';
   import { createStudioBridge } from '$lib/frameleaf/studio/bridge';
@@ -209,11 +210,15 @@
     ]),
   );
   const assets = $derived(
-    withHdrSources(
-      [...libraryAssets, ...restoredVersions.map((version) => toStudioRestoredAsset(version, restoredName(version)))],
-      // FL-97: a project that places an HDR original is an HDR project
-      sessionState?.resources?.hdrSources,
-      sessionState?.resources?.hdrProxySources,
+    withSourceTimecodes(
+      withHdrSources(
+        [...libraryAssets, ...restoredVersions.map((version) => toStudioRestoredAsset(version, restoredName(version)))],
+        // FL-97: a project that places an HDR original is an HDR project
+        sessionState?.resources?.hdrSources,
+        sessionState?.resources?.hdrProxySources,
+      ),
+      // FL-1930: each placed video's own start timecode, for the clip info
+      sessionState?.resources?.sourceTimecodes,
     ),
   );
   /**

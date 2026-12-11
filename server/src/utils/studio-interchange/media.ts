@@ -20,6 +20,13 @@ export type InterchangeMediaFile = {
   durationSeconds?: number;
   width?: number;
   height?: number;
+  /** FL-1930: where the file's own timecode starts, in seconds, when the editor wrote it. */
+  startSeconds?: number;
+  /**
+   * FL-1930: the earliest and latest source time its clips use, in seconds, for a format that writes
+   * no media length (an EDL): the file's own timecode has to cover it.
+   */
+  usedRange?: { from: number; to: number };
   /** How many clips use it. */
   clips: number;
 };
@@ -31,6 +38,8 @@ export type InterchangeCandidate = {
   durationSeconds: number | null;
   width: number | null;
   height: number | null;
+  /** FL-1930: where the item's own timecode starts, in seconds; null when the file carries none. */
+  startSeconds?: number | null;
 };
 
 export type InterchangeMatchStatus = 'found' | 'very-likely' | 'likely' | 'possible' | 'missing';
@@ -57,11 +66,17 @@ export const interchangeMediaFiles = (project: InterchangeProject): InterchangeM
         }
         const reference: External = item.mediaReference;
         const known = files.get(reference.key);
+        const from = seconds(item.sourceRange.startTime);
+        const to = from + seconds(item.sourceRange.duration);
         if (known) {
           known.clips++;
+          if (known.usedRange) {
+            known.usedRange = { from: Math.min(known.usedRange.from, from), to: Math.max(known.usedRange.to, to) };
+          }
           continue;
         }
         const duration = reference.availableRange ? seconds(reference.availableRange.duration) : undefined;
+        const start = reference.availableRange ? seconds(reference.availableRange.startTime) : 0;
         files.set(reference.key, {
           key: reference.key,
           name: reference.name,
@@ -69,6 +84,8 @@ export const interchangeMediaFiles = (project: InterchangeProject): InterchangeM
           ...(duration && duration > 0 && { durationSeconds: duration }),
           ...(reference.facts?.width && { width: reference.facts.width }),
           ...(reference.facts?.height && { height: reference.facts.height }),
+          ...(start > 0 && { startSeconds: start }),
+          ...(!reference.availableRange && from > 0 && { usedRange: { from, to } }),
           clips: 1,
         });
       }
@@ -111,6 +128,9 @@ export const STUDIO_EDITOR_APP_NAMES: Partial<Record<InterchangeProject['source'
 
 export const fileStem = (name: string) => name.replace(/\.[^./\\]+$/, '').toLowerCase();
 
+/** How far two timecode starts may differ and still be the same: a few frames of rounding. */
+const TIMECODE_SLACK = 0.1;
+
 /** How sure a candidate is the file, from 0 to 1. */
 export const scoreCandidate = (file: InterchangeMediaFile, candidate: InterchangeCandidate) => {
   let score: number;
@@ -139,6 +159,17 @@ export const scoreCandidate = (file: InterchangeMediaFile, candidate: Interchang
       (file.width === candidate.width && file.height === candidate.height) ||
       (file.width === candidate.height && file.height === candidate.width);
     score += same ? 0.15 : -0.1;
+  }
+  // FL-1930: the file's own timecode. A library item with none (a re-encoded copy) says nothing.
+  if (typeof candidate.startSeconds === 'number') {
+    if (file.startSeconds) {
+      score += Math.abs(file.startSeconds - candidate.startSeconds) <= TIMECODE_SLACK ? 0.2 : -0.2;
+    } else if (file.usedRange) {
+      const end = candidate.startSeconds + (candidate.durationSeconds ?? Number.POSITIVE_INFINITY);
+      const covered =
+        file.usedRange.from >= candidate.startSeconds - TIMECODE_SLACK && file.usedRange.to <= end + TIMECODE_SLACK;
+      score += covered ? 0.2 : -0.2;
+    }
   }
   return Math.max(0, Math.min(1, Math.round(score * 100) / 100));
 };

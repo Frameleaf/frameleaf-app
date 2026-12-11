@@ -147,7 +147,10 @@ const mediaReferenceOf = (context: Context, asset: XmlNode | undefined, fallback
     kind: 'external',
     key: src,
     name: fileNameOf(src),
-    ...(duration > 0 && { availableRange: timeRange(0, duration, context.rate) }),
+    // FL-1930: the asset's start is the file's own timecode, which the media matcher compares
+    ...(duration > 0 && {
+      availableRange: timeRange(fcpxmlSeconds(asset.attributes.start), duration, context.rate),
+    }),
     facts: { kind, ...(width && { width }), ...(height && { height }), hasAudio: asset.attributes.hasAudio === '1' },
   };
 };

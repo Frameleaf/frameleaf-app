@@ -188197,6 +188197,11 @@
           "source": {
             "$ref": "#/components/schemas/StudioMediaFactsSource"
           },
+          "sourceTimecode": {
+            "description": "The file's own start timecode as the camera wrote it (HH:MM:SS:FF, `;` before the frames for drop-frame); null when it carries none",
+            "nullable": true,
+            "type": "string"
+          },
           "type": {
             "$ref": "#/components/schemas/AssetTypeEnum"
           },
@@ -188229,6 +188234,7 @@
           "height",
           "mimeType",
           "source",
+          "sourceTimecode",
           "type",
           "videoCodec",
           "width"
@@ -190012,6 +190018,13 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "sourceTimecodes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Each placed library video's own start timecode (HH:MM:SS:FF, `;` before the frames for drop-frame), by asset id. Videos without one, and sources that did not resolve for the acting account, are left out",
+            "type": "object"
           },
           "unsupportedSources": {
             "description": "Placed videos this server cannot decode, refused as 'unsupported-source' when admitted. The owner's only; empty for a reviewer",

@@ -1159,6 +1159,7 @@ export class StudioProjectService {
       hdr: hdrSources,
       pq: pqSources,
       hlg: hlgSources,
+      timecodes: sourceTimecodes,
     } = await this.resources.hdrLibrarySources(
       entries.filter((entry) => entry.kind === StudioResourceKind.LibraryAsset).map((entry) => entry.id),
     );
@@ -1172,6 +1173,7 @@ export class StudioProjectService {
       hdrSources,
       pqSources,
       hlgSources,
+      sourceTimecodes: sourceTimecodes,
       hdrProxySources: await this.resources.studioHdrProxies(hdrSources, { ownerId: project.ownerId, sharedSpace }),
     };
   }

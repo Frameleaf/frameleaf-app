@@ -711,6 +711,7 @@ export class MetadataService extends BaseService {
             formatName: format.formatName,
             formatLongName: format.formatLongName,
             pixelFormat: video.pixelFormat,
+            sourceTimecode: format.timecode ?? null,
           }
         : undefined;
 

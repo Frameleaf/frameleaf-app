@@ -30,6 +30,7 @@ const {
   toStudioAssets,
   toStudioRestoredAsset,
   withHdrSources,
+  withSourceTimecodes,
 } = await import('./assets');
 
 const asset = (overrides: Partial<AssetResponseDto> = {}): AssetResponseDto =>
@@ -141,6 +142,14 @@ describe('studio asset projection', () => {
       ['hdr', true],
     ]);
     expect(withHdrSources(projected, undefined)).toEqual(projected);
+  });
+
+  it("puts each video's own start timecode on its asset (FL-1930)", () => {
+    const projected = toStudioAssets([asset({ id: 'a', type: AssetTypeEnum.Video }), asset({ id: 'b' })]);
+    const marked = withSourceTimecodes(projected, { a: '01:00:00;00', gone: '02:00:00:00' });
+    expect(marked[0].sourceTimecode).toBe('01:00:00;00');
+    expect(marked[1]).toBe(projected[1]);
+    expect(withSourceTimecodes(projected, undefined)).toEqual(projected);
   });
 
   it('hands the engine the HDR intermediate of an HDR original once the server has one (FL-97)', () => {

@@ -103,6 +103,13 @@ const StudioProjectResourcesSchema = z
       .describe(
         'The hdrSources whose Studio HDR intermediate is ready, so the editor reads their real HDR pixels (GET /assets/{id}/video/studio-hdr). The others are being made',
       ),
+    // FL-1930
+    sourceTimecodes: z
+      .record(z.string(), z.string())
+      .optional()
+      .describe(
+        "Each placed library video's own start timecode (HH:MM:SS:FF, `;` before the frames for drop-frame), by asset id. Videos without one, and sources that did not resolve for the acting account, are left out",
+      ),
     checkedAt: z.string().meta({ format: 'date-time' }).describe('When the resolution ran'),
   })
   .meta({ id: 'StudioProjectResourcesDto' });

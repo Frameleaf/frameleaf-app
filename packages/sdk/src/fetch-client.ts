@@ -21673,6 +21673,8 @@ export type StudioMediaFactsDto = {
     /** The original file type */
     mimeType: string;
     source: StudioMediaFactsSource;
+    /** The file's own start timecode as the camera wrote it (HH:MM:SS:FF, `;` before the frames for drop-frame); null when it carries none */
+    sourceTimecode: string | null;
     "type": AssetTypeEnum;
     videoCodec: string | null;
     /** Display width in pixels, after rotation; null when unknown */
@@ -22310,6 +22312,10 @@ export type StudioProjectResourcesDto = {
     pqSources: string[];
     /** References that were refused for the acting account */
     refusedCount: number;
+    /** Each placed library video's own start timecode (HH:MM:SS:FF, `;` before the frames for drop-frame), by asset id. Videos without one, and sources that did not resolve for the acting account, are left out */
+    sourceTimecodes?: {
+        [key: string]: string;
+    };
     /** Placed videos this server cannot decode, refused as 'unsupported-source' when admitted. The owner's only; empty for a reviewer */
     unsupportedSources: StudioUnsupportedSourceDto[];
 };

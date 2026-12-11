@@ -658,19 +658,21 @@ describe(StudioResourceService.name, () => {
         stream(sdr),
         stream(pq, { colorTransfer: ColorTransfer.Smpte2084 }),
         stream(hlg, { colorTransfer: ColorTransfer.AribStdB67 }),
-        stream(dolby, { dvProfile: 8 }),
+        stream(dolby, { dvProfile: 8, sourceTimecode: '01:00:00;00' }),
       ] as never);
 
       await expect(sut.hdrLibrarySources([sdr, pq, hlg, dolby, pq, 'not-a-uuid'])).resolves.toEqual({
         hdr: [pq, hlg, dolby].toSorted(),
         pq: [pq],
         hlg: [hlg],
+        // FL-1930: only the videos that carry a timecode
+        timecodes: { [dolby]: '01:00:00;00' },
       });
       expect(mocks.asset.getVideoStreamsForDecode).toHaveBeenCalledWith([sdr, pq, hlg, dolby]);
     });
 
     it('asks nothing when no library asset is placed', async () => {
-      await expect(sut.hdrLibrarySources([])).resolves.toEqual({ hdr: [], pq: [], hlg: [] });
+      await expect(sut.hdrLibrarySources([])).resolves.toEqual({ hdr: [], pq: [], hlg: [], timecodes: {} });
       expect(mocks.asset.getVideoStreamsForDecode).not.toHaveBeenCalled();
     });
 
