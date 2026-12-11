@@ -127,9 +127,9 @@ async function collect(origin, args, fonts, lists) {
 
       const textItem = (item) => ({ id: 'title', type: 'text', trackId: 'track', from: 0, durationInFrames: 90, label: 'Title', ...item });
       const lineOf = (line) => ({
-        text: line.text, font: line.cssFont, fontSize: line.fontSize, color: line.color, letterSpacing: line.letterSpacing, underline: line.underline,
+        text: line.text, font: line.cssFont, fontSize: line.fontSize, color: line.color, letterSpacing: line.letterSpacing, underline: line.underline, ...(line.strikethrough ? { strikethrough: true } : {}),
         width: line.width, lineHeight: line.lineHeightPx, top: line.top, baseline: line.baselineY, start: line.startX,
-        ...(line.runs ? { runs: line.runs.map((run) => ({ text: run.text, color: run.color, underline: run.underline, offset: run.offsetX, width: run.width })) } : {}),
+        ...(line.runs ? { runs: line.runs.map((run) => ({ text: run.text, color: run.color, underline: run.underline, ...(run.strikethrough ? { strikethrough: true } : {}), offset: run.offsetX, width: run.width })) } : {}),
       });
       const layoutOf = (layout) => ({ lines: layout.lines.map(lineOf), totalHeight: layout.totalHeight, ...(layout.background ? { background: layout.background } : {}) });
 

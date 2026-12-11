@@ -87,7 +87,7 @@ test.describe('Frameleaf shell navigation (FL-30)', () => {
       'All albums',
       'All shared',
       'Shared links',
-      'Family feed',
+      'Family',
       'Library care',
       'Automations',
       'Trash',

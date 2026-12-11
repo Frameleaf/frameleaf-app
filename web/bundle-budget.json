@@ -93,6 +93,7 @@
     "/auth/onboarding": 531488,
     "/auth/pin-prompt": 476845,
     "/auth/register": 514073,
+    "/frame": 479454,
     "/link": 469557,
     "/maintenance": 491612,
     "/photography/gallery/[id]": 490861,
@@ -716,6 +717,15 @@
       "routes": {
         "messages/studio": 980
       }
+    },
+    {
+      "added": 1,
+      "bytes": 0,
+      "date": "2026-12-11",
+      "raised": 0,
+      "reason": "FL-848: frame mode route for tablets and browsers",
+      "removed": 0,
+      "routes": {}
     },
     {
       "added": 1,

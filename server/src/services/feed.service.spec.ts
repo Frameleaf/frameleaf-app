@@ -126,6 +126,14 @@ describe(FeedService.name, () => {
   });
 
   describe('getFeed', () => {
+    it('says up to when the feed was seen before this read (FL-875)', async () => {
+      feed.getPage.mockResolvedValue([row()]);
+      expect((await sut.getFeed(auth, {})).seenAt).toBeNull();
+
+      feed.getSeenAt.mockResolvedValue(new Date('2026-12-01T10:00:00.000Z'));
+      expect((await sut.getFeed(auth, {})).seenAt).toBe('2026-12-01T10:00:00.000Z');
+    });
+
     it('maps albums and spaces apart and names the actor without an email', async () => {
       feed.getPage.mockResolvedValue([
         row(),
