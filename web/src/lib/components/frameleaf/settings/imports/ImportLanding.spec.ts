@@ -8,6 +8,8 @@ const sdk = vi.hoisted(() => ({
   listICloudConnections: vi.fn(),
   getAllLibraries: vi.fn(),
   listBackupDevices: vi.fn(),
+  getImportConnectionProviders: vi.fn(),
+  getImportConnections: vi.fn(),
 }));
 const goto = vi.hoisted(() => vi.fn());
 vi.mock('$app/navigation', () => ({ goto }));
@@ -21,6 +23,26 @@ describe('Import (FL-365, FL-1808)', () => {
     sdk.listICloudConnections.mockResolvedValue({ enabled: true, connections: [] });
     sdk.getAllLibraries.mockResolvedValue([{ id: 'l1', deletedAt: null }]);
     sdk.listBackupDevices.mockResolvedValue({ devices: [{}, {}, {}], nextOffset: null });
+    sdk.getImportConnectionProviders.mockResolvedValue({
+      providers: ['webdav', 'dropbox', 'onedrive', 'google-drive'],
+    });
+    sdk.getImportConnections.mockResolvedValue([]);
+  });
+
+  it('offers cloud drives and what is planned for later, between the ways in and the way out (FL-1016)', async () => {
+    render(ImportLanding);
+    await screen.findByRole('region', { name: 'From a cloud drive' });
+    expect(
+      screen
+        .getAllByRole('region')
+        .map((region) => region.querySelector('[id$="-title"]')?.textContent?.trim())
+        .filter(Boolean),
+    ).toEqual(['Bring photos in from…', 'From a cloud drive', 'From another photo app', 'Take a copy out']);
+    expect(screen.getByRole('link', { name: /Dropbox/ })).toHaveAttribute(
+      'href',
+      '/user-settings?area=backup&section=cloud-drive&source=dropbox&step=connect',
+    );
+    expect(screen.getByRole('list', { name: 'Planned for later' })).toBeInTheDocument();
   });
 
   it('opens on the imports, lists every way in, and points backups to Backup', async () => {

@@ -1,0 +1,363 @@
+<script lang="ts">
+  /**
+   * The cloud-drive parts of the Import page (FL-1016; the approved prototype's `ConnectorTiles`):
+   * "Your connected drives" once this account has one, "From a cloud drive" with a tile for each kind
+   * the server offers, and "From another photo app" with what is planned for later.
+   *
+   * Every reading is this account's own (`GET /import-connections`); nobody sees another person's
+   * drives. A kind of drive the server does not list (`GET /import-connections/providers`) has no tile.
+   */
+  import DriveLabel from '$lib/components/frameleaf/settings/imports/drives/DriveLabel.svelte';
+  import Item from '$lib/components/frameleaf/settings/kit/Item.svelte';
+  import ItemList from '$lib/components/frameleaf/settings/kit/ItemList.svelte';
+  import type { KitTone } from '$lib/components/frameleaf/settings/kit/Pill.svelte';
+  import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
+  import {
+    cloudDriveUrl,
+    DRIVE_IDS,
+    DRIVE_SOURCES,
+    driveIdentity,
+    isDriveId,
+    LATER_SOURCES,
+    SIGN_IN_REQUIRED,
+    type DriveSource,
+  } from '$lib/frameleaf/cloud-drives';
+  import { formatDate } from '$lib/frameleaf/date-format';
+  import { locale } from '$lib/stores/preferences.store';
+  import { getImportConnectionProviders, getImportConnections, type ImportConnectionResponseDto } from '@frameleaf/sdk';
+  import { Icon } from '@frameleaf/ui';
+  import { mdiCheck, mdiChevronRight, mdiShieldCheckOutline } from '@mdi/js';
+  import { onMount } from 'svelte';
+  import { t } from 'svelte-i18n';
+
+  let providers = $state<string[]>([]);
+  let connections = $state<ImportConnectionResponseDto[]>([]);
+
+  onMount(async () => {
+    // Each is its own question: a server that cannot list connections still offers its tiles.
+    try {
+      const answer = await getImportConnectionProviders();
+      providers = answer?.providers ?? [];
+    } catch {
+      providers = [];
+    }
+    try {
+      connections = (await getImportConnections()) ?? [];
+    } catch {
+      connections = [];
+    }
+  });
+
+  const offered = $derived(DRIVE_IDS.filter((id) => providers.includes(id)).map((id) => DRIVE_SOURCES[id]));
+  const drives = $derived(connections.filter((connection) => isDriveId(connection.provider)));
+
+  const day = (value: string) => formatDate(new Date(value), { day: 'numeric', month: 'long' }, $locale);
+  const isToday = (value: string) => new Date(value).toDateString() === new Date().toDateString();
+  const titleOf = (source: DriveSource) => (source.titleKey ? $t(source.titleKey) : source.name);
+
+  type Row = {
+    connection: ImportConnectionResponseDto;
+    source: DriveSource;
+    name: string;
+    detail: string;
+    tone: KitTone;
+    status: string;
+    note?: string;
+    attention: boolean;
+  };
+  const rows = $derived(
+    drives.map((connection): Row => {
+      const source = DRIVE_SOURCES[connection.provider as keyof typeof DRIVE_SOURCES];
+      const identity = driveIdentity(connection);
+      const attention = connection.status === SIGN_IN_REQUIRED;
+      const last = connection.lastScanAt;
+      let tone: KitTone = 'off';
+      let status = $t('frameleaf_drive_row_new');
+      let note: string | undefined;
+      if (attention) {
+        tone = 'warn';
+        status = source.signIn ? $t('frameleaf_drive_row_sign_in') : $t('frameleaf_drive_row_password');
+        note = last ? $t('frameleaf_drive_row_stale', { values: { date: day(last) } }) : undefined;
+      } else if (last && connection.dailyCheck) {
+        tone = 'good';
+        status = isToday(last)
+          ? $t('frameleaf_drive_row_checked_today')
+          : $t('frameleaf_drive_row_checked', { values: { date: day(last) } });
+      } else if (last) {
+        status = $t('frameleaf_drive_row_once');
+        note = $t('frameleaf_drive_row_once_note', { values: { date: day(last) } });
+      }
+      return {
+        connection,
+        source,
+        name: source.id === 'webdav' ? identity.label || source.name : source.name,
+        detail:
+          connection.roots.length > 0
+            ? $t('frameleaf_drive_row_detail', {
+                values: { account: identity.account, count: connection.roots.length },
+              })
+            : identity.account,
+        tone,
+        status,
+        note,
+        attention,
+      };
+    }),
+  );
+</script>
+
+{#if rows.length > 0}
+  <Section title={$t('frameleaf_drive_yours_title')} description={$t('frameleaf_drive_yours_description')}>
+    <ItemList>
+      {#each rows as row (row.connection.id)}
+        <Item
+          icon={row.source.icon}
+          name={row.name}
+          detail={row.detail}
+          tone={row.tone}
+          status={row.status}
+          note={row.note}
+        >
+          {#snippet measure()}
+            <strong class="count"
+              >{$t('frameleaf_drive_row_photos', { values: { count: row.connection.importedItems } })}</strong
+            >
+          {/snippet}
+          {#snippet action()}
+            <a
+              class="open"
+              class:primary={row.attention}
+              href={cloudDriveUrl({
+                source: row.source.id,
+                connection: row.connection.id,
+                step: row.attention ? 'connected' : undefined,
+              })}
+              aria-label={$t(row.attention ? 'frameleaf_drive_fix_named' : 'frameleaf_drive_open_named', {
+                values: { name: row.name },
+              })}
+            >
+              {row.attention ? $t('frameleaf_drive_fix') : $t('frameleaf_drive_open')}
+              <Icon icon={mdiChevronRight} size="18" aria-hidden />
+            </a>
+          {/snippet}
+        </Item>
+      {/each}
+    </ItemList>
+  </Section>
+{/if}
+
+{#if offered.length > 0}
+  <Section title={$t('frameleaf_drive_cloud_title')} description={$t('frameleaf_drive_cloud_description')}>
+    <div class="tiles">
+      {#each offered as source (source.id)}
+        <a class="tile" href={cloudDriveUrl({ source: source.id, step: 'connect' })}>
+          <span class="tile-icon" aria-hidden="true"><Icon icon={source.icon} size="24" /></span>
+          <span class="tile-text">
+            <span class="tile-title">
+              <strong>{titleOf(source)}</strong>
+              <DriveLabel>{$t('frameleaf_drive_beta')}</DriveLabel>
+            </span>
+            <span class="tile-body">{$t(source.blurbKey)}</span>
+            <span class="carries">
+              {#each source.carries as key (key)}
+                <span><Icon icon={mdiCheck} size="14" aria-hidden />{$t(key)}</span>
+              {/each}
+            </span>
+            <span class="kept">
+              <Icon icon={mdiShieldCheckOutline} size="16" aria-hidden />{$t('frameleaf_drive_kept')}
+            </span>
+          </span>
+          <span class="chevron" aria-hidden="true"><Icon icon={mdiChevronRight} size="24" /></span>
+        </a>
+      {/each}
+    </div>
+  </Section>
+{/if}
+
+<Section title={$t('frameleaf_drive_apps_title')} description={$t('frameleaf_drive_apps_description')}>
+  <ul class="tiles is-later" aria-label={$t('frameleaf_drive_later_label')}>
+    {#each LATER_SOURCES as source (source.id)}
+      <li class="tile is-later">
+        <span class="tile-icon" aria-hidden="true"><Icon icon={source.icon} size="24" /></span>
+        <span class="tile-text">
+          <span class="tile-title">
+            <strong>{$t(source.titleKey)}</strong>
+            <DriveLabel tone="later">{$t('frameleaf_drive_later')}</DriveLabel>
+          </span>
+          <span class="tile-body">{$t(source.bodyKey)}</span>
+        </span>
+      </li>
+    {/each}
+  </ul>
+</Section>
+
+<style>
+  .count {
+    font-size: var(--fl-font-callout);
+    font-weight: 600;
+  }
+  .open {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--fl-space-1);
+    min-height: 36px;
+    padding: 0 var(--fl-space-3);
+    color: var(--fl-text);
+    font-size: var(--fl-font-callout);
+    text-decoration: none;
+    background: var(--fl-raised);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-control, 8px);
+  }
+  .open.primary {
+    color: var(--fl-accent-text);
+    font-weight: 600;
+    background: var(--fl-accent);
+    border-color: var(--fl-accent);
+  }
+  .tiles {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--fl-space-3);
+    margin: 0;
+    padding: 0 0 var(--fl-space-6);
+    list-style: none;
+  }
+  .tiles.is-later {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .tile {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    column-gap: var(--fl-space-4);
+    padding: var(--fl-space-5);
+    color: var(--fl-text);
+    text-align: start;
+    text-decoration: none;
+    background: var(--fl-raised);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-card);
+    transition:
+      background var(--fl-motion-fast) var(--fl-ease),
+      border-color var(--fl-motion-fast) var(--fl-ease);
+  }
+  a.tile:hover {
+    background: color-mix(in srgb, var(--fl-text) 6%, var(--fl-raised));
+    border-color: color-mix(in srgb, var(--fl-text) 24%, var(--fl-border));
+  }
+  a.tile:focus-visible,
+  .open:focus-visible {
+    outline: var(--fl-focus-ring);
+    outline-offset: var(--fl-focus-offset);
+  }
+  .tile.is-later {
+    grid-template-columns: auto minmax(0, 1fr);
+    background: transparent;
+    border-style: dashed;
+  }
+  .tile.is-later :is(.tile-icon, strong) {
+    color: var(--fl-muted);
+  }
+  .tile-icon {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    color: var(--fl-accent);
+    background: var(--fl-panel);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-space-3);
+  }
+  .chevron {
+    display: inline-flex;
+    align-self: center;
+    color: var(--fl-muted);
+  }
+  .tile-text {
+    display: grid;
+    grid-template-rows: auto auto 1fr auto;
+    align-content: start;
+    gap: var(--fl-space-2);
+    min-width: 0;
+    height: 100%;
+  }
+  .tile-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--fl-space-2);
+    min-height: 24px;
+  }
+  .tile-title strong {
+    font-size: var(--fl-font-size);
+    font-weight: 600;
+  }
+  .tile-body {
+    color: var(--fl-muted);
+    font-size: var(--fl-font-callout);
+    line-height: 1.45;
+  }
+  .carries {
+    display: flex;
+    flex-wrap: wrap;
+    align-self: start;
+    gap: var(--fl-space-1) var(--fl-space-4);
+    margin-top: var(--fl-space-1);
+    font-size: var(--fl-font-small);
+  }
+  .carries > span,
+  .kept {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .carries :global(svg) {
+    flex-shrink: 0;
+    color: var(--fl-accent);
+  }
+  .kept {
+    margin-top: var(--fl-space-1);
+    padding-top: var(--fl-space-3);
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+    border-top: 1px solid var(--fl-border);
+  }
+  .kept :global(svg) {
+    flex-shrink: 0;
+  }
+  @container kit (max-width: 760px) {
+    .tiles,
+    .tiles.is-later {
+      grid-template-columns: 1fr;
+    }
+  }
+  @container kit (max-width: 620px) {
+    .tiles {
+      padding-bottom: var(--fl-space-4);
+    }
+    /* Icon, name and arrow on one line; the rest uses the tile's full width. */
+    .tile {
+      align-items: center;
+      gap: var(--fl-space-3);
+      padding: var(--fl-space-4);
+    }
+    .tile-text {
+      display: contents;
+    }
+    .tile-title {
+      grid-row: 1;
+      grid-column: 2;
+    }
+    .chevron {
+      grid-row: 1;
+      grid-column: 3;
+    }
+    .tile-body,
+    .carries,
+    .kept {
+      grid-column: 1 / -1;
+      margin-top: 0;
+    }
+  }
+</style>

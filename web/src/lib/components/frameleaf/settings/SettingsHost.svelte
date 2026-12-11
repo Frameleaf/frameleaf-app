@@ -419,6 +419,8 @@
     'repair',
     // ACCOUNT-P6: the Google Photos import page draws its own kit cards (status, steps, imports).
     'takeout',
+    // FL-1016: a cloud drive's page draws its own heading, steps and kit cards.
+    'cloud-drive',
     // FL-362: "What Cloud Backup keeps" is a kit Section of its own.
     'cloud-backup-choice',
   ];
@@ -500,7 +502,8 @@
   });
   // As in the template, the Users manager carries its own heading. Background work keeps the area's
   // heading on every view, one task's screen (`?queue=`) included: the task names itself under Advanced.
-  const ownHeading = $derived(area === 'users');
+  // FL-1016: a cloud drive's page names the drive, with its Beta label, in a heading of its own.
+  const ownHeading = $derived(area === 'users' || selected?.key === 'cloud-drive');
 
   /** The navigation's pages under the current area: its sections. */
   const utilityTools = $derived(utilityToolsFor(isAdmin));

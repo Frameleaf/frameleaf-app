@@ -94,8 +94,9 @@ export const SETTINGS_AREAS: readonly SettingsAreaDefinition[] = Object.freeze([
     // FL-540: Phones, the prototype's "See phones" (devices-backup)
     sections: ['backup', 'devices-backup'],
     // FL-362: "What Cloud Backup keeps" is each account's own choice, beside its preservation.
-    personal: ['takeout', 'preservation', 'cloud-backup-choice'],
-    order: ['takeout', 'backup', 'preservation', 'cloud-backup-choice'],
+    // FL-1016: one cloud drive's page, opened from the Import page's tiles and rows.
+    personal: ['takeout', 'cloud-drive', 'preservation', 'cloud-backup-choice'],
+    order: ['takeout', 'cloud-drive', 'backup', 'preservation', 'cloud-backup-choice'],
   },
   // FL-366: one page per feature, opened from the area's own landing page (the old Search &
   // recognition page, Photo details and the eleven tuning pages are folded into them; see
@@ -315,6 +316,8 @@ export const isScreenArea = (area: SettingsAreaId) => SCREEN_AREAS.includes(area
 export const NAV_HIDDEN_SECTIONS: Partial<Record<SettingsAreaId, readonly string[]>> = Object.freeze({
   processing: ['hardware'],
   care: ['location-scan', 'couldnt-process', 'dates', 'tidy-up-review', 'found-files'],
+  // FL-1016: a cloud drive's page is opened for one drive, from the Import page.
+  backup: ['cloud-drive'],
 });
 
 /**
@@ -779,6 +782,7 @@ const DIRECTORY_GROUPS: Partial<Record<SettingsAreaId, Record<string, DirectoryG
   },
   backup: {
     takeout: 'import',
+    'cloud-drive': 'import',
     'devices-backup': 'import',
     backup: 'protection',
     preservation: 'protection',

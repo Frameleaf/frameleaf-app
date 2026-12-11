@@ -6,7 +6,8 @@
    * opens on what is coming in right now, then every way to bring photos in (your phone first, then
    * Google Photos, iCloud Photos, a folder on this server and an Eagle library), each saying its own
    * state and opening its existing flow, then how to take a copy out, and one line for the commonest
-   * wrong turn: backups are in Backup. Cloud drives and other photo apps join the list when they exist.
+   * wrong turn: backups are in Backup. FL-1016: cloud drives and other photo apps have their own
+   * sections under the list (`ImportConnectorTiles`).
    *
    * Readings are this account's own imports (`listTakeoutImports`) and iCloud connections, and, for an
    * administrator, the server's added folders.
@@ -15,6 +16,7 @@
   import { formatDate } from '$lib/frameleaf/date-format';
   import { formatCount } from '$lib/frameleaf/number-format';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import ImportConnectorTiles from '$lib/components/frameleaf/settings/imports/drives/ImportConnectorTiles.svelte';
   import Hero from '$lib/components/frameleaf/settings/kit/Hero.svelte';
   import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
   import Links, { type LinkRow } from '$lib/components/frameleaf/settings/kit/Links.svelte';
@@ -216,6 +218,8 @@
   <Section title={$t('frameleaf_import_in_title')} description={$t('frameleaf_import_in_description')}>
     <Links rows={inRows} />
   </Section>
+
+  <ImportConnectorTiles />
 
   <Section title={$t('frameleaf_import_out_title')}>
     <Links rows={outRows} />

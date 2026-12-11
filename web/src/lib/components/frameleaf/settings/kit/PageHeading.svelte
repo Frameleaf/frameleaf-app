@@ -14,9 +14,12 @@
     description,
     back,
     actions,
+    tag,
   }: {
     overline: string;
     title: string;
+    /** A small label after the title, such as Beta (FL-1016). */
+    tag?: Snippet;
     description?: string;
     back?: { href: string; label: string };
     actions?: Snippet;
@@ -26,7 +29,10 @@
 <header class="kit-page-heading">
   <div>
     <SettingsOverline>{overline}</SettingsOverline>
-    <h1>{title}</h1>
+    <h1>
+      {title}
+      {#if tag}<span class="tag">{@render tag()}</span>{/if}
+    </h1>
     {#if description}<p>{description}</p>{/if}
   </div>
   {#if actions}<div class="actions">{@render actions()}</div>{/if}
@@ -55,6 +61,12 @@
     letter-spacing: -0.9px;
     line-height: 1.3;
     overflow-wrap: anywhere;
+  }
+  .tag {
+    display: inline-flex;
+    margin-inline-start: var(--fl-space-2);
+    letter-spacing: 0;
+    vertical-align: middle;
   }
   p {
     max-width: 72ch;

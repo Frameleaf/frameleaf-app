@@ -4,6 +4,7 @@ import {
   mdiClipboardCheckOutline,
   mdiCalendarClock,
   mdiCloudOutline,
+  mdiCloudSyncOutline,
   mdiDeleteOutline,
   mdiFileAlertOutline,
   mdiFileClockOutline,
@@ -58,6 +59,13 @@ export const personalSections = (
     title: $t('frameleaf_takeout_settings_title'),
     subtitle: $t('frameleaf_takeout_settings_subtitle'),
     icon: mdiImport,
+  },
+  // FL-1016: a cloud drive's own page names the drive in its heading.
+  {
+    key: 'cloud-drive',
+    title: $t('frameleaf_drive_page_title'),
+    subtitle: $t('frameleaf_drive_page_description'),
+    icon: mdiCloudSyncOutline,
   },
   {
     key: 'preservation',
