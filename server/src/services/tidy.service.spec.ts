@@ -1,7 +1,7 @@
 import { type Mock, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
-import { LibraryScope } from 'src/enum.js';
 import type { RewindRow } from 'src/repositories/tidy.repository.js';
+import { LibraryScope } from 'src/enum.js';
 import { TidyService, rewindDates, rewindTotals } from 'src/services/tidy.service.js';
 
 const auth = { user: { id: 'owner' } } as AuthDto;

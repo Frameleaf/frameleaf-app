@@ -132,6 +132,13 @@ const routes = {
   viewMemoryAsset: ({ id, assetId, ...params }: { id: string; assetId: string; isSaved?: boolean }) =>
     `/memories/${id}/photos/${assetId}` + asQueryString({ assetId, ...params }),
 
+  // tidy (FL-971, FL-975, FL-992): the daily Rewind, the cleanup queues and the clutter lanes
+  tidy: () => '/tidy',
+  tidyRewind: () => '/tidy/rewind',
+  tidyLane: ({ lane }: { lane: string }) => `/tidy/lanes/${encodeURIComponent(lane)}`,
+  /** Library care › Tidy up (FL-1470), which suggests clutter for the Archive; Tidy links to it. */
+  tidyUp: () => commandCenterPath('care', 'tidy-up'),
+
   // partners
   viewPartner: ({ id }: { id: string }) => `/partners/${id}`,
 

@@ -276,7 +276,7 @@ export class TidyRepository {
       for (const { reason, test } of tests) {
         builder = builder.when(test(eb)).then(sql.lit(reason));
       }
-      return builder.end() as Expression<string>;
+      return sql<string>`${builder.end()}`;
     };
 
     return this.db
