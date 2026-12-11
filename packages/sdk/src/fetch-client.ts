@@ -37224,6 +37224,17 @@ export function getLegacyContactsForMe(opts?: Oazapfts.RequestOpts) {
     }));
 }
 /**
+ * Decline or step down as a legacy contact
+ */
+export function declineLegacyContact({ ownerId }: {
+    ownerId: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/legacy-contact/${encodeURIComponent(ownerId)}`, {
+        ...opts,
+        method: "DELETE"
+    }));
+}
+/**
  * Accept being a legacy contact
  */
 export function acceptLegacyContact({ ownerId }: {
@@ -37235,6 +37246,17 @@ export function acceptLegacyContact({ ownerId }: {
     }>(`/legacy-contact/${encodeURIComponent(ownerId)}/accept`, {
         ...opts,
         method: "POST"
+    }));
+}
+/**
+ * Withdraw your request for a library
+ */
+export function withdrawLegacyClaim({ ownerId }: {
+    ownerId: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/legacy-contact/${encodeURIComponent(ownerId)}/claims`, {
+        ...opts,
+        method: "DELETE"
     }));
 }
 /**
