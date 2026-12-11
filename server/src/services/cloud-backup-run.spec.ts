@@ -4,8 +4,9 @@ import {
   encryptFile as encryptLockedFile,
   generateKeyPair as generateLockedKeyPair,
 } from '@frameleaf/locked-crypto';
+import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -52,6 +53,15 @@ vitest.mock('node:fs', async (original) => {
 });
 
 const sha256 = (body: Buffer) => createHash('sha256').update(body).digest('hex');
+const hasJxlTools = (() => {
+  try {
+    execFileSync('cjxl', ['--version'], { stdio: 'ignore' });
+    execFileSync('djxl', ['--version'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
 const OWNER = '0195a1b2-0000-7000-8000-00000000000a';
 const OTHER = '0195a1b2-0000-7000-8000-00000000000b';
 const A1 = '0195a1b2-0000-7000-8000-0000000000a1';
@@ -280,6 +290,63 @@ describe('a cloud backup run on the backup engine (FL-1676)', () => {
     expect((await content(first.stored.key, gone)).length).toBe(90_000);
     // Almost nothing new was stored: the sidecar, the trees and the catalog.
     expect(second.stored.snapshot.stats.storedBytes).toBeLessThan(10_000);
+  });
+
+  describe.skipIf(!hasJxlTools)('JPEG originals as lossless JPEG XL (FL-1033)', () => {
+    const one = () => join(media, 'library', 'a', 'one.jpg');
+    let jpeg: Buffer;
+    beforeEach(async () => {
+      vitest.stubEnv('FRAMELEAF_CLOUD_BACKUP_JXL', 'true');
+      jpeg = await readFile(join(import.meta.dirname, '../../test/fixtures/formats/jpeg/baseline.jpg'));
+      await writeFile(one(), jpeg);
+    });
+    afterEach(() => {
+      vitest.unstubAllEnvs();
+    });
+
+    it('stores the JPEG XL, describes the JPEG, and reuses it unread while it has not changed', async () => {
+      const first = await run();
+      const original = (await readVaultCatalog(repository, first.stored.snapshot)).assets[A1].files[0];
+      expect(original).toMatchObject({ sha256: sha256(jpeg), size: jpeg.length, transform: 'jxl-jpeg-recon' });
+      const stored = await content(first.stored.key, original.objectKey!);
+      expect(stored.length).toBe(original.storedSize);
+      expect(sha256(stored)).toBe(original.storedSha256);
+      expect(stored.length).toBeLessThan(jpeg.length);
+      // what is not a JPEG is stored as it is, whatever its name
+      const theirs = (await readVaultCatalog(repository, first.stored.snapshot)).assets[B1].files[0];
+      expect(theirs.transform).toBeUndefined();
+
+      const second = await run();
+      expect(second).toMatchObject({ uploaded: 0, skipped: 5 });
+      expect((await readVaultCatalog(repository, second.stored.snapshot)).assets[A1].files[0]).toEqual(original);
+      // nothing of the work is left behind
+      expect(await readdir(join(root, 'scratch'))).toEqual([]);
+    });
+
+    it('describes one the last catalog left out by what storage really holds', async () => {
+      const first = await run();
+      const original = (await readVaultCatalog(repository, first.stored.snapshot)).assets[A1].files[0];
+      // another item has the path now, and the file cannot be looked at: the engine keeps the JPEG XL, the
+      // catalog leaves it out, as it was never recorded for this item
+      const A9 = '0195a1b2-0000-7000-8000-0000000000a9';
+      assets = [asset(A9, OWNER, one()), ...assets.slice(1)];
+      broken.stat.add(one());
+      const second = await run();
+      expect(second).toMatchObject({ kept: 0, missing: 1 });
+      expect(Object.keys((await readVaultCatalog(repository, second.stored.snapshot)).assets)).not.toContain(A9);
+
+      // the next run takes it unread, unchanged, with no record of it: storage is read to say what it holds
+      broken.stat.clear();
+      const third = await run();
+      expect(third).toMatchObject({ missing: 0, uploaded: 0 });
+      expect((await readVaultCatalog(repository, third.stored.snapshot)).assets[A9].files[0]).toMatchObject({
+        sha256: sha256(jpeg),
+        size: jpeg.length,
+        transform: 'jxl-jpeg-recon',
+        storedSha256: original.storedSha256,
+        storedSize: original.storedSize,
+      });
+    });
   });
 
   describe('a file that is there but cannot be read', () => {
