@@ -69,7 +69,14 @@
   } = $props();
 
   type Phase = 'proposing' | 'proposal' | 'applying' | 'working' | 'done' | 'cancelled' | 'undone' | 'empty' | 'failed';
-  type Turn = { question: string; phase: Phase; action?: AssistantActionResponseDto; message?: string };
+  type Turn = {
+    question: string;
+    phase: Phase;
+    action?: AssistantActionResponseDto;
+    message?: string;
+    /** the job could not be read, or was still running when polling stopped: the person can check again */
+    stalled?: boolean;
+  };
 
   const id = $props.id();
   const PAGE = 50;
@@ -229,8 +236,17 @@
       changedToast(action);
     } else if (outcome.status === 'failed' && shown) {
       turn = { ...shown, phase: 'failed', message: outcome.message };
+    } else if (outcome.status === 'unknown' && shown) {
+      // the card keeps saying "Working on it", claims nothing more, and offers to check again
+      turn = { ...shown, stalled: true };
     }
-    // unknown: the card keeps saying "Working on it" and claims nothing more
+  };
+
+  const checkAgain = (action: AssistantActionResponseDto) => {
+    if (turn?.action?.id === action.id && turn.stalled) {
+      turn = { ...turn, stalled: false };
+      void settle(action);
+    }
   };
 
   /** A 401 on a Locked change means the PIN; asked once, so an expired session is not asked again and again. */
@@ -412,6 +428,9 @@
           </p>
         </div>
         <div class="la-done-buttons">
+          {#if turn.phase === 'working' && turn.stalled}
+            <Button onclick={() => checkAgain(action)}>{$t('refresh')}</Button>
+          {/if}
           <Button disabled={turn.phase === 'working' || undoing === action.id} onclick={() => void undo(action)}>
             {$t('undo')}
           </Button>
