@@ -85,21 +85,23 @@ export const frameScore = (candidate: FrameCandidate, day: Date) => {
 const captureDay = (candidate: FrameCandidate) => new Date(candidate.localDateTime).toISOString().slice(0, 10);
 
 /**
- * A page from the next photos of the feed: best first, one photo of each ten-minute burst (the best
- * one), and photos of one day spread out rather than side by side.
- * ponytail: a burst is only seen within one page; two shots of it that land on different pages both show.
+ * A page from the next photos of the feed: best first, the other shots of a ten-minute burst after
+ * every burst's best, and photos of one day spread out rather than side by side. Every photo of the
+ * page is shown: the cursor moves past all of them, so one left out here would never show.
+ * ponytail: a burst is only seen within one page; two shots of it that land on different pages show apart.
  */
 export const pickFramePage = (candidates: FrameCandidate[], day: Date) => {
   const ranked = candidates
     .map((candidate) => ({ candidate, rank: frameScore(candidate, day) }))
     .sort((a, b) => b.rank - a.rank || (a.candidate.id < b.candidate.id ? 1 : -1));
-  const kept: FrameCandidate[] = [];
+  const best: FrameCandidate[] = [];
+  const repeats: FrameCandidate[] = [];
   for (const { candidate } of ranked) {
     const taken = new Date(candidate.localDateTime).getTime();
-    if (kept.every((other) => !(Math.abs(new Date(other.localDateTime).getTime() - taken) < BURST_MS))) {
-      kept.push(candidate);
-    }
+    const burst = best.some((other) => Math.abs(new Date(other.localDateTime).getTime() - taken) < BURST_MS);
+    (burst ? repeats : best).push(candidate);
   }
+  const kept = [...best, ...repeats];
   const page: FrameCandidate[] = [];
   while (kept.length > 0) {
     const previous = page.at(-1);
