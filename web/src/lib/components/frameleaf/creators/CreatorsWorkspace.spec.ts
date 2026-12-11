@@ -6,7 +6,9 @@ import {
   MediaImportItemState,
   MediaImportState,
   type MediaCapabilitiesDto,
+  type MediaDownloadListDto,
 } from '@frameleaf/sdk';
+import { toastManager } from '@frameleaf/ui';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import en from '$i18n/en.json';
@@ -35,6 +37,11 @@ const capabilities = (change: Partial<MediaCapabilitiesDto> = {}): MediaCapabili
   ...change,
 });
 
+const downloads = (
+  imports: MediaDownloadListDto['imports'],
+  change: Partial<MediaDownloadListDto> = {},
+): MediaDownloadListDto => ({ imports, nextCursor: null, paused: false, counts: null, ...change });
+
 beforeEach(() => {
   addMessages('dev', en);
   app.page.url = new URL('http://localhost/pro?area=creators');
@@ -47,7 +54,7 @@ beforeEach(() => {
   sdkMock.getMediaConnections.mockResolvedValue({ connections: [] });
   sdkMock.getAllAlbums.mockResolvedValue([]);
   sdkMock.getNewMediaCreatorItems.mockResolvedValue({ items: [] });
-  sdkMock.getMediaImports.mockResolvedValue({ imports: [] });
+  sdkMock.getMediaDownloads.mockResolvedValue(downloads([]));
 });
 
 afterEach(() => {
@@ -75,7 +82,7 @@ describe('CreatorsWorkspace', () => {
         { ...file, id: 'b', title: 'Trail sign in fog', state: MediaImportItemState.Discovered },
       ],
     });
-    sdkMock.getMediaImports.mockResolvedValue({ imports: [paused, going] });
+    sdkMock.getMediaDownloads.mockResolvedValue(downloads([paused, going]));
     sdkMock.retryMediaImport.mockResolvedValue({ ...paused, state: MediaImportState.Queued, error: null });
     app.page.url = new URL('http://localhost/pro?area=creators&view=downloads');
     render(CreatorsWorkspace);
@@ -92,10 +99,175 @@ describe('CreatorsWorkspace', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Files in 2 items' }));
     expect(screen.getByText('Trail sign in fog')).toBeInTheDocument();
 
-    await fireEvent.click(within(row).getByRole('button', { name: 'Retry' }));
+    await fireEvent.click(within(row).getByRole('button', { name: 'Try again' }));
     await waitFor(() =>
       expect(sdkMock.retryMediaImport).toHaveBeenCalledWith(expect.objectContaining({ id: 'import-paused' })),
     );
+  });
+
+  it('counts every file the Library holds, pauses all and carries on (FL-1745)', async () => {
+    const [file] = inspectionFixture().items;
+    const waiting = inspectionFixture({
+      id: 'import-waiting',
+      albumId: 'album-1',
+      state: MediaImportState.Queued,
+      items: [{ ...file, title: 'Milling the beams' }],
+    });
+    const counts = { all: 1254, running: 2, waiting: 936, needs: 3, saved: 313 };
+    sdkMock.getMediaDownloads.mockResolvedValue(downloads([waiting], { counts, nextCursor: 'import-waiting' }));
+    sdkMock.pauseMediaDownloads.mockResolvedValue({ paused: true });
+    const said = vi.spyOn(toastManager, 'primary');
+    app.page.url = new URL('http://localhost/pro?area=creators&view=downloads');
+    render(CreatorsWorkspace);
+
+    // the chips count files over every download, far more than the one row on the page
+    expect(await screen.findByRole('button', { name: /All 1,254/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Waiting 936/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Needs you 3/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Saved 313/ })).toBeInTheDocument();
+    // "Try all again" comes before "Pause all", as in the design
+    const actions = screen.getByRole('button', { name: 'Pause all' }).parentElement!;
+    expect(within(actions).getAllByRole('button')[0]).toHaveTextContent('Try all again');
+
+    sdkMock.getMediaDownloads.mockResolvedValue(downloads([waiting], { counts, paused: true }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Pause all' }));
+    await waitFor(() =>
+      expect(sdkMock.pauseMediaDownloads).toHaveBeenCalledWith({ mediaDownloadsPauseDto: { paused: true } }),
+    );
+    expect(await screen.findByRole('button', { name: 'Carry on' })).toBeInTheDocument();
+    expect(said).toHaveBeenCalledWith('Paused. Nothing new starts until you carry on.');
+
+    sdkMock.pauseMediaDownloads.mockResolvedValue({ paused: false });
+    sdkMock.getMediaDownloads.mockResolvedValue(downloads([waiting], { counts }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Carry on' }));
+    await waitFor(() =>
+      expect(sdkMock.pauseMediaDownloads).toHaveBeenLastCalledWith({ mediaDownloadsPauseDto: { paused: false } }),
+    );
+    expect(await screen.findByRole('button', { name: 'Pause all' })).toBeInTheDocument();
+    expect(said).toHaveBeenLastCalledWith('Carrying on.');
+  });
+
+  it('reads further pages when asked, and one list from the Library when narrowed (FL-1745)', async () => {
+    const [file] = inspectionFixture().items;
+    const saved = (id: string, title: string, createdAt: string) =>
+      inspectionFixture({
+        id,
+        albumId: 'album-1',
+        createdAt,
+        state: MediaImportState.Saved,
+        items: [{ ...file, title, state: MediaImportItemState.Saved }],
+      });
+    sdkMock.getMediaDownloads.mockImplementation(({ cursor, show }) =>
+      Promise.resolve(
+        show
+          ? downloads([saved('needy', 'Sawmill clip', '2026-10-01T10:00:00.000Z')])
+          : cursor
+            ? downloads([saved('older', 'Camp kitchen walkthrough', '2026-10-02T10:00:00.000Z')])
+            : downloads([saved('newer', 'Above the tree line', '2026-10-03T10:00:00.000Z')], { nextCursor: 'newer' }),
+      ),
+    );
+    app.page.url = new URL('http://localhost/pro?area=creators&view=downloads');
+    const { unmount } = render(CreatorsWorkspace);
+
+    expect(await screen.findByText('Above the tree line')).toBeInTheDocument();
+    await fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+    expect(await screen.findByText('Camp kitchen walkthrough')).toBeInTheDocument();
+    expect(screen.getByText('Above the tree line')).toBeInTheDocument();
+    expect(sdkMock.getMediaDownloads).toHaveBeenCalledWith(
+      expect.objectContaining({ cursor: 'newer' }),
+      expect.anything(),
+    );
+    // that was the last page
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument());
+    unmount();
+
+    app.page.url = new URL('http://localhost/pro?area=creators&view=downloads&show=needs');
+    render(CreatorsWorkspace);
+    expect(await screen.findByText('Sawmill clip')).toBeInTheDocument();
+    expect(sdkMock.getMediaDownloads).toHaveBeenCalledWith(
+      expect.objectContaining({ show: 'needs' }),
+      expect.anything(),
+    );
+    expect(screen.queryByText('Above the tree line')).not.toBeInTheDocument();
+  });
+
+  it('offers Sign in when the site asked for one, and Remove for what cannot come back (FL-1745)', async () => {
+    const [file] = inspectionFixture().items;
+    const signIn = inspectionFixture({
+      id: 'import-sign-in',
+      albumId: 'album-1',
+      provider: 'twitter',
+      state: MediaImportState.Failed,
+      error: 'The provider requires a valid connection or session.',
+      errorCode: 'authentication_required',
+      items: [{ ...file, title: 'Sawmill clip' }],
+    });
+    const gone = inspectionFixture({
+      id: 'import-gone',
+      albumId: 'album-1',
+      provider: 'twitter',
+      state: MediaImportState.Failed,
+      error: 'The provider did not return a complete media file.',
+      errorCode: 'incomplete',
+      items: [
+        {
+          ...file,
+          title: 'Dog on the dock',
+          state: MediaImportItemState.Failed,
+          error: 'The provider returned no downloadable media.',
+          errorCode: 'no_media',
+        },
+      ],
+    });
+    const newer = inspectionFixture({
+      id: 'import-newer',
+      albumId: 'album-1',
+      state: MediaImportState.Paused,
+      error: 'A reason only a newer Library knows.',
+      errorCode: 'brand_new',
+      items: [{ ...file, title: 'Morning paddle' }],
+    });
+    const done = inspectionFixture({
+      id: 'import-done',
+      albumId: 'album-1',
+      state: MediaImportState.Saved,
+      items: [{ ...file, title: 'Above the tree line', state: MediaImportItemState.Saved, assetId: 'asset-9' }],
+    });
+    sdkMock.getMediaDownloads.mockResolvedValue(downloads([signIn, gone, newer, done]));
+    sdkMock.removeMediaImport.mockResolvedValue('' as never);
+    const said = vi.spyOn(toastManager, 'primary');
+    app.page.url = new URL('http://localhost/pro?area=creators&view=downloads');
+    render(CreatorsWorkspace);
+
+    // the reason is said in the app's words, not the Library's English sentence
+    const asked = (await screen.findByText('Sawmill clip')).closest('tr')!;
+    expect(within(asked).getByText('X asked for a sign-in.')).toBeInTheDocument();
+    expect(within(asked).queryByText(/valid connection or session/)).not.toBeInTheDocument();
+    expect(within(asked).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    await fireEvent.click(within(asked).getByRole('button', { name: 'Sign in' }));
+    expect(creatorsStore.connectionsOpen).toBe(true);
+    // back from the sign-in sheet, the download can be tried again
+    expect(await within(asked).findByRole('button', { name: 'Try again' })).toBeInTheDocument();
+
+    // a reason this app has no words for keeps the Library's own
+    const unknown = screen.getByText('Morning paddle').closest('tr')!;
+    expect(within(unknown).getByText('A reason only a newer Library knows.')).toBeInTheDocument();
+
+    // a saved download needs nothing, and one that can be tried again offers only that (the design's one action)
+    const finished = screen.getByText('Above the tree line').closest('tr')!;
+    expect(within(finished).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(unknown).queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument();
+
+    const dead = screen.getByText('Dog on the dock').closest('tr')!;
+    expect(within(dead).getByText(/The post may have been deleted/)).toBeInTheDocument();
+    expect(within(dead).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    sdkMock.getMediaDownloads.mockResolvedValue(downloads([signIn, newer, done]));
+    await fireEvent.click(within(dead).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(sdkMock.removeMediaImport).toHaveBeenCalledWith({ id: 'import-gone' }));
+    await waitFor(() => expect(screen.queryByText('Dog on the dock')).not.toBeInTheDocument());
+    expect(said).toHaveBeenCalledWith('Removed from the list.');
+    // nothing that deletes a photo or video was asked for
+    expect(sdkMock.deleteAssets).not.toHaveBeenCalled();
   });
 
   it('shows Home with everyone followed', async () => {
@@ -111,9 +283,9 @@ describe('CreatorsWorkspace', () => {
   });
 
   it('shows the Downloads tray once there is a download', async () => {
-    sdkMock.getMediaImports.mockResolvedValue({
-      imports: [inspectionFixture({ id: 'import-going', albumId: 'album-1', state: MediaImportState.Downloading })],
-    });
+    sdkMock.getMediaDownloads.mockResolvedValue(
+      downloads([inspectionFixture({ id: 'import-going', albumId: 'album-1', state: MediaImportState.Downloading })]),
+    );
     render(CreatorsWorkspace);
     expect(await screen.findByRole('region', { name: 'Downloads' })).toBeInTheDocument();
   });

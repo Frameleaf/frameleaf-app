@@ -404,6 +404,7 @@ describe('subscription options', () => {
     repository.assertAuthority.mockResolvedValue({ row, user: UserFactory.create({ id: row.ownerId }) });
     repository.withCapacity.mockImplementation(async (_row, _provider, action) => action());
     repository.subscription.mockResolvedValue(subscription);
+    repository.downloadsPaused.mockResolvedValue(false);
     repository.discovered.mockResolvedValue(undefined);
     repository.pinnedBy.mockResolvedValue(undefined);
     repository.transition.mockResolvedValue(undefined);
@@ -851,5 +852,209 @@ describe('creators', () => {
       chapters: [],
     } as never);
     expect(readdirSync(folder).filter((name) => name.startsWith(assetId))).toEqual([`${assetId}-theirs.vtt`]);
+  });
+});
+
+describe('the Downloads page (FL-1745)', () => {
+  const counts = { all: 1254, running: 2, waiting: 936, needs: 3, saved: 313 };
+  const setup = () => {
+    const repository = automock(MediaImportRepository, { args: [{}, {}] });
+    const downloader = automock(MediaDownloaderRepository);
+    const jobs = { createRun: vi.fn(() => Promise.resolve(randomUUID())), queue: vi.fn() };
+    const uploads = { limits: vi.fn(() => Promise.resolve({ maxSize: 1 })), importMedia: vi.fn() };
+    const service = new MediaImportService(
+      repository,
+      downloader,
+      {} as never,
+      jobs as never,
+      uploads as never,
+      {} as never,
+      { warn: vi.fn() } as never,
+    );
+    repository.actor.mockResolvedValue(undefined);
+    repository.downloadsPaused.mockResolvedValue(false);
+    repository.downloadCounts.mockResolvedValue(counts);
+    repository.pauseDownloads.mockResolvedValue(undefined);
+    repository.remove.mockResolvedValue(undefined);
+    repository.setRun.mockResolvedValue([] as never);
+    repository.transition.mockResolvedValue(undefined);
+    repository.progress.mockResolvedValue(undefined);
+    const download = (change: Partial<MediaImport> = {}) =>
+      ({
+        id: randomUUID(),
+        ownerId: authStub.user1.user.id,
+        state: 'queued',
+        albumId: randomUUID(),
+        subscriptionId: null,
+        subscriptionGeneration: null,
+        mediaCreatorId: null,
+        connectionId: null,
+        generation: 1,
+        retries: 0,
+        quality: 'best',
+        urls: [entry.pageUrl],
+        availableAt: new Date(0),
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        error: null,
+        inspection,
+        ...change,
+      }) as unknown as MediaImport;
+    const file = (change: Record<string, unknown> = {}) =>
+      ({
+        id: randomUUID(),
+        entry,
+        sourceKey: mediaSourceKey(entry),
+        state: 'discovered',
+        assetId: null,
+        error: null,
+        bytes: 0,
+        createdAt: new Date(),
+        ...change,
+      }) as never;
+    return { repository, downloader, jobs, uploads, service, download, file };
+  };
+  it('returns one page, where the next starts, and the true counts with the first page only', async () => {
+    const { repository, service, download, file } = setup();
+    const rows = [download(), download(), download()];
+    repository.downloads.mockResolvedValue(rows);
+    repository.itemsByImport.mockResolvedValue(new Map([[rows[0].id, [file()]]]));
+
+    const first = await service.downloads(authStub.user1, { limit: 2 });
+    expect(repository.actor).toHaveBeenCalledWith(authStub.user1, Permission.MediaImportRead);
+    expect(repository.downloads).toHaveBeenCalledWith(authStub.user1.user.id, { limit: 2 });
+    // one item query for the page, and the extra row only says another page follows
+    expect(repository.itemsByImport).toHaveBeenCalledWith([rows[0].id, rows[1].id]);
+    expect(first.imports.map(({ id }) => id)).toEqual([rows[0].id, rows[1].id]);
+    expect(first).toMatchObject({ nextCursor: rows[1].id, paused: false, counts });
+
+    repository.downloads.mockResolvedValue([rows[2]]);
+    const last = await service.downloads(authStub.user1, { limit: 2, cursor: rows[1].id, show: 'needs' });
+    expect(repository.downloads).toHaveBeenLastCalledWith(authStub.user1.user.id, {
+      limit: 2,
+      cursor: rows[1].id,
+      show: 'needs',
+    });
+    expect(last).toMatchObject({ nextCursor: null, counts: null });
+    expect(repository.downloadCounts).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends a code beside each stop reason and none for a sentence it does not know', async () => {
+    const { repository, service, download, file } = setup();
+    const signIn = download({ state: 'failed', error: new MediaDownloadError('authentication_required').message });
+    const lost = download({ state: 'paused', error: 'Refresh site access before continuing' });
+    const other = download({
+      state: 'paused',
+      error: 'Creator identity changed; inspect the account before continuing',
+    });
+    repository.downloads.mockResolvedValue([signIn, lost, other]);
+    repository.itemsByImport.mockResolvedValue(
+      new Map([[signIn.id, [file({ state: 'failed', error: new MediaDownloadError('too_large').message })]]]),
+    );
+    const { imports } = await service.downloads(authStub.user1, { limit: 50 });
+    expect(imports.map(({ errorCode }) => errorCode)).toEqual([
+      'authentication_required',
+      'authentication_required',
+      null,
+    ]);
+    // the sentence still goes out, for an app that does not know the code
+    expect(imports[2].error).toBe('Creator identity changed; inspect the account before continuing');
+    expect(imports[0].items[0]).toMatchObject({
+      errorCode: 'too_large',
+      error: 'The media exceeded the download limit.',
+    });
+  });
+
+  it('pauses all for the signed-in owner only, and carrying on starts what waited', async () => {
+    const { repository, jobs, service, download } = setup();
+    repository.schedule.mockResolvedValue(undefined);
+    repository.recoverable.mockResolvedValue([]);
+    expect(await service.pauseDownloads(authStub.user1, true)).toEqual({ paused: true });
+    expect(repository.actor).toHaveBeenCalledWith(authStub.user1, Permission.MediaImportUpdate);
+    expect(repository.pauseDownloads).toHaveBeenCalledWith(authStub.user1.user.id, true);
+    expect(repository.schedule).not.toHaveBeenCalled();
+
+    const waiting = download();
+    repository.recoverable.mockResolvedValue([waiting]);
+    expect(await service.pauseDownloads(authStub.user1, false)).toEqual({ paused: false });
+    expect(repository.pauseDownloads).toHaveBeenLastCalledWith(authStub.user1.user.id, false);
+    expect(repository.schedule).toHaveBeenCalledTimes(1);
+    expect(jobs.createRun).toHaveBeenCalledWith(
+      'media-import',
+      { ownerId: waiting.ownerId, importId: waiting.id },
+      expect.any(Function),
+    );
+  });
+
+  it('accepts a new download while paused and leaves it waiting; a preview still runs', async () => {
+    const { repository, jobs, service, download } = setup();
+    repository.downloadsPaused.mockResolvedValue(true);
+    const created = download();
+    repository.create.mockResolvedValue(created);
+    repository.items.mockResolvedValue([]);
+    const dto = MediaImportCreateDto.schema.parse({
+      inspectionId: randomUUID(),
+      itemIds: [randomUUID()],
+      idempotencyKey: 'key',
+    });
+    await expect(service.create(authStub.user1, dto)).resolves.toMatchObject({ id: created.id, state: 'queued' });
+    expect(jobs.createRun).not.toHaveBeenCalled();
+
+    const preview = download({ state: 'inspecting', albumId: null });
+    repository.inspect.mockResolvedValue(preview);
+    await service.inspect(authStub.user1, { urls: [entry.pageUrl] });
+    expect(jobs.createRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts nothing for a paused owner, and lets the file being saved finish before it stops', async () => {
+    const { repository, downloader, uploads, service, download, file } = setup();
+    const row = download();
+    const authority = {
+      ownerId: row.ownerId,
+      importId: row.id,
+      generation: 1,
+      subscriptionGeneration: null,
+      jobId: randomUUID(),
+      jobToken: randomUUID(),
+    };
+    repository.getWorker.mockResolvedValue(row);
+    repository.authority.mockReturnValue(authority);
+    repository.assertAuthority.mockResolvedValue({ row, user: UserFactory.create({ id: row.ownerId }) });
+    repository.withCapacity.mockImplementation(async (_row, _provider, action) => action());
+    repository.suppressed.mockResolvedValue(false);
+    repository.reusePublished.mockResolvedValue(false);
+    repository.captionRequest.mockResolvedValue({} as never);
+
+    repository.downloadsPaused.mockResolvedValue(true);
+    expect(await service.handleImport({ id: row.id })).toBe(JobStatus.Skipped);
+    expect(repository.authority).not.toHaveBeenCalled();
+
+    const [first, second] = [file(), file({ sourceKey: 'second' })];
+    repository.items.mockResolvedValue([first, second]);
+    // not paused when the job starts or at the first file; paused by the time the second would start
+    repository.downloadsPaused.mockReset();
+    repository.downloadsPaused.mockResolvedValueOnce(false).mockResolvedValueOnce(false).mockResolvedValue(true);
+    downloader.download.mockResolvedValue([{ entry, path: '/tmp/file', size: 1, captions: [], chapters: [] } as never]);
+    uploads.importMedia.mockResolvedValue(randomUUID());
+    expect(await service.handleImport({ id: row.id })).toBe(JobStatus.Success);
+    expect(downloader.download).toHaveBeenCalledTimes(1);
+    expect(uploads.importMedia).toHaveBeenCalledTimes(1);
+    // back in line, not failed: nothing asks the owner to try again
+    expect(repository.transition).toHaveBeenLastCalledWith(authority, 'queued');
+    expect(repository.failAttempt).not.toHaveBeenCalled();
+    expect(repository.defer).not.toHaveBeenCalled();
+  });
+
+  it('takes a download off the list for its owner and touches nothing it saved', async () => {
+    const { repository, uploads, service } = setup();
+    const id = randomUUID();
+    await service.remove(authStub.user1, id);
+    expect(repository.actor).toHaveBeenCalledWith(authStub.user1, Permission.MediaImportUpdate);
+    expect(repository.remove).toHaveBeenCalledWith(authStub.user1.user.id, id);
+    expect(repository.cancel).not.toHaveBeenCalled();
+    expect(uploads.importMedia).not.toHaveBeenCalled();
+    // another owner's download, or one still running, is refused by the repository and nothing else happens
+    repository.remove.mockRejectedValue(new ConflictException('Stop this download before removing it'));
+    await expect(service.remove(authStub.user1, id)).rejects.toThrow('Stop this download');
   });
 });

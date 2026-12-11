@@ -44919,6 +44919,79 @@
         "x-immich-permission": "capture.catalog.read"
       }
     },
+    "/media-imports/downloads": {
+      "get": {
+        "description": "Downloads newest first, without previews. The first page also says how many files are running, waiting, needing the owner and saved over every download, and whether the account paused them all.",
+        "operationId": "getMediaDownloads",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "The nextCursor of the page before; left out for the newest downloads",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "show",
+            "required": false,
+            "in": "query",
+            "description": "Only downloads with a file that is running, waiting, needing the owner or saved",
+            "schema": {
+              "$ref": "#/components/schemas/MediaDownloadShow"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaDownloadListDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List this account’s downloads, one page at a time",
+        "tags": [
+          "Capture"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "media-import.read"
+      }
+    },
     "/media-imports/inspect": {
       "post": {
         "operationId": "inspectMedia",
@@ -44969,7 +45042,99 @@
         "x-immich-permission": "media-import.create"
       }
     },
+    "/media-imports/pause": {
+      "put": {
+        "description": "While paused no download or subscription check starts new work; a file already being saved may finish. New downloads are still accepted and wait. It lasts until the account carries on.",
+        "operationId": "pauseMediaDownloads",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaDownloadsPauseDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaDownloadsPausedDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Pause every download of this account, or carry on",
+        "tags": [
+          "Capture"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "media-import.update"
+      }
+    },
     "/media-imports/{id}": {
+      "delete": {
+        "description": "Only the list entry goes. Photos and videos it saved stay in the library, and the record of what was saved is kept so nothing is downloaded twice. A download still running is refused: stop it first.",
+        "operationId": "removeMediaImport",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Take a download that is not running off the downloads list",
+        "tags": [
+          "Capture"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "media-import.update"
+      },
       "get": {
         "operationId": "getMediaImport",
         "parameters": [
@@ -138725,6 +138890,113 @@
         ],
         "type": "object"
       },
+      "MediaDownloadCounts": {
+        "properties": {
+          "all": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "needs": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "running": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "saved": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "waiting": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "all",
+          "needs",
+          "running",
+          "saved",
+          "waiting"
+        ],
+        "type": "object"
+      },
+      "MediaDownloadListDto": {
+        "properties": {
+          "counts": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MediaDownloadCounts"
+              }
+            ],
+            "description": "Files in each list over every download, not only this page; sent with the first page only",
+            "nullable": true
+          },
+          "imports": {
+            "description": "Downloads, newest first; previews are left out",
+            "items": {
+              "$ref": "#/components/schemas/MediaImportResponseDto"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "description": "Pass it as cursor for the next page; null on the last page",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "paused": {
+            "description": "Whether this account paused all its downloads",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "counts",
+          "imports",
+          "nextCursor",
+          "paused"
+        ],
+        "type": "object"
+      },
+      "MediaDownloadShow": {
+        "enum": [
+          "running",
+          "waiting",
+          "needs",
+          "saved"
+        ],
+        "type": "string"
+      },
+      "MediaDownloadsPauseDto": {
+        "additionalProperties": false,
+        "properties": {
+          "paused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "paused"
+        ],
+        "type": "object"
+      },
+      "MediaDownloadsPausedDto": {
+        "properties": {
+          "paused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "paused"
+        ],
+        "type": "object"
+      },
       "MediaFeedSupport": {
         "enum": [
           "per-url"
@@ -139997,6 +140269,11 @@
             "nullable": true,
             "type": "string"
           },
+          "errorCode": {
+            "description": "Why it stopped, as a stable code to translate (authentication_required, restricted, rate_limited, unsupported, too_large, incomplete, no_media, timeout, unavailable, failed and others); null when only the sentence in error is known",
+            "nullable": true,
+            "type": "string"
+          },
           "id": {
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
@@ -140158,6 +140435,11 @@
             "type": "integer"
           },
           "error": {
+            "nullable": true,
+            "type": "string"
+          },
+          "errorCode": {
+            "description": "Why it stopped, as a stable code to translate (authentication_required, restricted, rate_limited, unsupported, too_large, incomplete, no_media, timeout, unavailable, failed and others); null when only the sentence in error is known",
             "nullable": true,
             "type": "string"
           },

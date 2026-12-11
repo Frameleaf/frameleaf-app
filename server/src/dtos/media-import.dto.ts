@@ -61,6 +61,15 @@ const intervals = z.union([
   z.literal(1440).meta({ type: 'integer', format: 'int32' }),
 ]);
 
+/** FL-1745: a plain string, never an enum: a new reason must not break an app that lists the ones it knows. */
+const stopCode = z
+  .string()
+  .nullable()
+  .optional()
+  .describe(
+    'Why it stopped, as a stable code to translate (authentication_required, restricted, rate_limited, unsupported, too_large, incomplete, no_media, timeout, unavailable, failed and others); null when only the sentence in error is known',
+  );
+
 export class MediaInspectDto extends createZodDto(
   z
     .object({
@@ -116,6 +125,7 @@ export const MediaEntrySchema = z
       .meta({ id: 'MediaImportItemState' }),
     assetId: z.uuid().nullable(),
     error: z.string().nullable(),
+    errorCode: stopCode,
     bytes: z.number().int().nonnegative(),
   })
   .meta({ id: 'MediaImportItemResponse' });
@@ -146,6 +156,7 @@ export class MediaImportResponseDto extends createZodDto(
       createdAt: z.string(),
       updatedAt: z.string(),
       error: z.string().nullable(),
+      errorCode: stopCode,
       kind: z.enum(['item', 'feed']).meta({ id: 'MediaInspectionKind' }).nullable(),
       provider: z.string().nullable(),
       creatorId: z.string().nullable(),
@@ -161,6 +172,40 @@ export class MediaImportResponseDto extends createZodDto(
     .meta({ id: 'MediaImportResponseDto' }),
 ) {}
 export class MediaImportListDto extends createZodDto(z.object({ imports: z.array(MediaImportResponseDto.schema) })) {}
+const downloadShow = z.enum(['running', 'waiting', 'needs', 'saved']).meta({ id: 'MediaDownloadShow' });
+export class MediaDownloadsQueryDto extends createZodDto(
+  z.object({
+    show: downloadShow
+      .optional()
+      .describe('Only downloads with a file that is running, waiting, needing the owner or saved'),
+    cursor: z.uuid().optional().describe('The nextCursor of the page before; left out for the newest downloads'),
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+  }),
+) {}
+export class MediaDownloadListDto extends createZodDto(
+  z
+    .object({
+      imports: z.array(MediaImportResponseDto.schema).describe('Downloads, newest first; previews are left out'),
+      nextCursor: z.uuid().nullable().describe('Pass it as cursor for the next page; null on the last page'),
+      paused: z.boolean().describe('Whether this account paused all its downloads'),
+      counts: z
+        .object({
+          all: z.number().int().nonnegative(),
+          running: z.number().int().nonnegative(),
+          waiting: z.number().int().nonnegative(),
+          needs: z.number().int().nonnegative(),
+          saved: z.number().int().nonnegative(),
+        })
+        .meta({ id: 'MediaDownloadCounts' })
+        .nullable()
+        .describe('Files in each list over every download, not only this page; sent with the first page only'),
+    })
+    .meta({ id: 'MediaDownloadListDto' }),
+) {}
+export class MediaDownloadsPauseDto extends createZodDto(z.object({ paused: z.boolean() }).strict()) {}
+export class MediaDownloadsPausedDto extends createZodDto(
+  z.object({ paused: z.boolean() }).meta({ id: 'MediaDownloadsPausedDto' }),
+) {}
 export class MediaCapabilitiesDto extends createZodDto(
   z
     .object({

@@ -147,6 +147,8 @@ const getDefaultPreferences = (): FrameleafUserPreferences => {
     // FL-1986: Boards keeps its albums out of Photos until the owner asks for them there
     boards: {
       showInPhotos: false,
+      // FL-1745: in the defaults so a preferences save keeps it; `MediaImportRepository.pauseDownloads` writes it
+      downloadsPaused: false,
     },
     memories: {
       enabled: true,
@@ -420,11 +422,17 @@ export const restrictPreferencesUpdate = (
  * administrators), so an editor can tell that the account changed since it loaded it. No
  * schema change is needed: user_metadata keeps one JSON value per key.
  */
-export const getPreferencesRevision = (preferences: FrameleafUserPreferences): string =>
-  createHash('sha256')
-    .update(canonicalJson(getPreferencesPartial(preferences)))
-    .digest('hex')
-    .slice(0, 32);
+export const getPreferencesRevision = (preferences: FrameleafUserPreferences): string => {
+  const partial = getPreferencesPartial(preferences);
+  // FL-1745: "Pause all" on the Downloads page is not a setting; pausing must not make an open Settings page stale
+  if (partial.boards) {
+    delete partial.boards.downloadsPaused;
+    if (Object.keys(partial.boards).length === 0) {
+      delete partial.boards;
+    }
+  }
+  return createHash('sha256').update(canonicalJson(partial)).digest('hex').slice(0, 32);
+};
 
 /** FL-77: reject an update made against preferences that have since changed (409). */
 export const assertPreferencesRevision = (current: FrameleafUserPreferences, expectedRevision?: string) => {

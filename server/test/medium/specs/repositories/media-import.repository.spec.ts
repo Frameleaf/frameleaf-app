@@ -861,4 +861,90 @@ describe('Boards creators', () => {
     await merge.keepInBoth(other.id, another.id, auth.user.id);
     expect(await scope('album', another.id)).toBe(LibraryScope.Personal);
   });
+  it('pages the Downloads list with true counts, pauses all per owner and removes only the list entry (FL-1745)', async () => {
+    const { repo, auth, dto, album, ctx } = await setup();
+    const owner = auth.user.id;
+    const { user: other } = await ctx.newUser();
+    // three downloads a day apart, oldest first; the preview they came from is not a download
+    const made: string[] = [];
+    for (const day of [1, 2, 3]) {
+      const row = await repo.create(auth, { ...dto, idempotencyKey: randomUUID() });
+      await db
+        .updateTable('media_import')
+        .set({ createdAt: new Date(Date.UTC(2026, 0, day)) })
+        .where('id', '=', row.id)
+        .execute();
+      made.push(row.id);
+    }
+    const [saved, failed, waiting] = made;
+    const settle = async (id: string, state: 'saved' | 'failed') => {
+      await db.updateTable('media_import').set({ state }).where('id', '=', id).execute();
+      await db.updateTable('media_import_item').set({ state }).where('importId', '=', id).execute();
+    };
+    await settle(saved, 'saved');
+    await settle(failed, 'failed');
+    // stopped before it found any file: it still needs its owner
+    const { id: stopped } = await db
+      .insertInto('media_import')
+      .values({ ownerId: owner, urls: [entry.pageUrl], albumId: album.id, state: 'paused' })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    const ids = async (options: Parameters<typeof repo.downloads>[1]) =>
+      (await repo.downloads(owner, options)).map(({ id }) => id);
+
+    // newest first, and one row more than asked says another page follows
+    expect(await ids({ limit: 2 })).toEqual([stopped, waiting, failed]);
+    expect(await ids({ limit: 2, cursor: waiting })).toEqual([failed, saved]);
+    expect(await ids({ limit: 50, show: 'needs' })).toEqual([stopped, failed]);
+    expect(await ids({ limit: 50, show: 'saved' })).toEqual([saved]);
+    expect(await ids({ limit: 50, show: 'waiting' })).toEqual([waiting]);
+    expect(await ids({ limit: 50, show: 'running' })).toEqual([]);
+    expect(await repo.downloadCounts(owner)).toEqual({ all: 3, saved: 1, running: 0, waiting: 1, needs: 2 });
+    // never another account's
+    expect(await repo.downloads(other.id, { limit: 50 })).toEqual([]);
+    expect(await repo.downloads(other.id, { limit: 50, cursor: waiting })).toEqual([]);
+    expect(await repo.downloadCounts(other.id)).toEqual({ all: 0, saved: 0, running: 0, waiting: 0, needs: 0 });
+
+    // Pause all: this owner's downloads stop being handed out; a preview, and everyone else, carries on
+    const preview = await repo.inspect(owner, null, { urls: [entry.pageUrl] });
+    // old enough to be among the first the scheduler hands out, whatever else this database holds
+    await db
+      .updateTable('media_import')
+      .set({ createdAt: new Date(Date.UTC(2026, 0, 4)) })
+      .where('id', '=', preview.id)
+      .execute();
+    const due = async () => (await repo.recoverable()).filter(({ ownerId }) => ownerId === owner).map(({ id }) => id);
+    expect(await repo.downloadsPaused(owner)).toBe(false);
+    expect(await due()).toEqual(expect.arrayContaining([waiting, preview.id]));
+    await repo.pauseDownloads(owner, true);
+    expect(await repo.downloadsPaused(owner)).toBe(true);
+    expect(await repo.downloadsPaused(other.id)).toBe(false);
+    expect(await due()).toEqual([preview.id]);
+    // it is kept with the account's preferences, beside the ones already there
+    await db
+      .updateTable('user_metadata')
+      .set({ value: { boards: { showInPhotos: true, downloadsPaused: true } } })
+      .where('userId', '=', owner)
+      .where('key', '=', UserMetadataKey.Preferences)
+      .execute();
+    await repo.pauseDownloads(owner, false);
+    expect(await repo.downloadsPaused(owner)).toBe(false);
+    expect(
+      await db
+        .selectFrom('user_metadata')
+        .select('value')
+        .where('userId', '=', owner)
+        .where('key', '=', UserMetadataKey.Preferences)
+        .executeTakeFirstOrThrow(),
+    ).toEqual({ value: { boards: { showInPhotos: true, downloadsPaused: false } } });
+    expect(await due()).toEqual(expect.arrayContaining([waiting, preview.id]));
+
+    // Remove: not while it runs, not another account's, and what it saved is still on record
+    await expect(repo.remove(owner, waiting)).rejects.toThrow('Stop this download before removing it');
+    await expect(repo.remove(other.id, saved)).rejects.toThrow('Media import unavailable');
+    await repo.remove(owner, saved);
+    expect(await ids({ limit: 50 })).toEqual([stopped, waiting, failed]);
+    expect(await repo.items(saved)).toMatchObject([{ state: 'saved', sourceKey: 'source' }]);
+    expect((await repo.downloadCounts(owner)).saved).toBe(0);
+  });
 });

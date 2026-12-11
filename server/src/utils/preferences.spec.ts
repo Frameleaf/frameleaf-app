@@ -191,6 +191,20 @@ describe('preferences (FL-77 admin casting permission)', () => {
       expect(getPreferencesRevision(first)).toBe(getPreferencesRevision(second));
     });
 
+    it('leaves "Pause all" on the Downloads page out, and loads preferences stored before it (FL-1745)', () => {
+      const older = getPreferences(stored({ boards: { showInPhotos: true } }));
+      expect(older.boards).toEqual({ showInPhotos: true, downloadsPaused: false });
+      const paused = getPreferences(stored({ boards: { showInPhotos: true, downloadsPaused: true } }));
+      expect(paused.boards.downloadsPaused).toBe(true);
+      expect(getPreferencesRevision(paused)).toBe(getPreferencesRevision(older));
+      expect(getPreferencesRevision(getPreferences(stored({ boards: { downloadsPaused: true } })))).toBe(
+        getPreferencesRevision(getPreferences([])),
+      );
+      // a settings save keeps it, and the settings response does not show it
+      expect(getPreferencesPartial(paused)).toEqual({ boards: { showInPhotos: true, downloadsPaused: true } });
+      expect(mapPreferences(paused).boards).toEqual({ showInPhotos: true });
+    });
+
     it('treats values equal to the defaults as not stored', () => {
       expect(getPreferencesRevision(getPreferences(stored({ memories: { enabled: true } })))).toBe(
         getPreferencesRevision(getPreferences([])),
