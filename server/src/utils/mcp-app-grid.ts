@@ -135,7 +135,7 @@ button svg{width:18px;height:18px;fill:currentColor}
     if (card.hidden) {
       return;
     }
-    const height = Math.ceil(Math.max(document.documentElement.scrollHeight, card.getBoundingClientRect().height));
+    const height = Math.ceil(card.getBoundingClientRect().height);
     if (height > 0 && height !== lastHeight) {
       lastHeight = height;
       post({ method: 'ui/notifications/size-changed', params: { height } });
@@ -176,7 +176,7 @@ button svg{width:18px;height:18px;fill:currentColor}
     if (event.source !== window.parent || !message || message.jsonrpc !== '2.0') {
       return;
     }
-    if (message.id !== undefined && pending.has(message.id)) {
+    if (message.method === undefined && message.id !== undefined && pending.has(message.id)) {
       pending.get(message.id)(message.result);
       pending.delete(message.id);
     } else if (message.method === 'ui/notifications/tool-result') {
