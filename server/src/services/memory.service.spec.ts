@@ -710,8 +710,9 @@ describe(MemoryService.name, () => {
 
       const sentTo = mocks.event.emit.mock.calls.map(([, event]) => (event as { userIds: string[] }).userIds[0]);
       expect(sentTo).toEqual([failingId, userId, failingId]);
-      // each person's day is saved as soon as their push goes out
+      // each person's day is saved before their push is queued, and cleared again when it could not be
       expect(mocks.systemMetadata.setEntry).toHaveBeenCalledWith('on-this-day-push', 'sent', userId, '2026-12-10');
+      expect(mocks.systemMetadata.setEntry).toHaveBeenCalledWith('on-this-day-push', 'sent', failingId, null);
     });
 
     it('still sends after a restart at the chosen minute, and one failure costs nobody else theirs', async () => {

@@ -400,20 +400,25 @@ export class MemoryService extends BaseService {
         };
         const ago = years === 1 ? '1 year ago' : `${years} years ago`;
         const photos = count === 1 ? '1 photo' : `${count} photos`;
-        await this.eventRepository.emit('PushNotify', {
-          type: PushEventType.Memories,
-          userIds: [ownerId],
-          title: `On this day, ${ago}`,
-          body: place ? `${place} · ${photos}` : photos,
-          systemTemplate: { version: 1, key, args } as SystemNotificationTemplate,
-          data: { kind: 'on-this-day', years },
-          assetIds: items.map(({ id }) => id),
-          dedupeKey: `memories/${ownerId}/${day}`,
-        });
-        sent[ownerId] = day;
-        // saved at once, in one statement: a stop right after this push can't send it again
-        // ponytail: a stop between the push and this line can still repeat it; the queue's own dedupe key covers a live job
+        // saved before the push, in one statement: a stop at any moment can lose today's push but never send it twice
         await this.systemMetadataRepository.setEntry(ON_THIS_DAY_STATE, 'sent', ownerId, day);
+        try {
+          await this.eventRepository.emit('PushNotify', {
+            type: PushEventType.Memories,
+            userIds: [ownerId],
+            title: `On this day, ${ago}`,
+            body: place ? `${place} · ${photos}` : photos,
+            systemTemplate: { version: 1, key, args } as SystemNotificationTemplate,
+            data: { kind: 'on-this-day', years },
+            assetIds: items.map(({ id }) => id),
+            dedupeKey: `memories/${ownerId}/${day}`,
+          });
+        } catch (error) {
+          // not queued: cleared, so the next check tries again
+          await this.systemMetadataRepository.setEntry(ON_THIS_DAY_STATE, 'sent', ownerId, null);
+          throw error;
+        }
+        sent[ownerId] = day;
       } catch (error) {
         // one person's trouble never costs the others their notification
         this.logger.warn(`Could not send an On this day notification to ${ownerId}: ${error}`);
