@@ -12,6 +12,7 @@ import {
   defaultPresentation,
   type GuestGallery,
 } from '$lib/frameleaf/photography/workflow-api';
+import { galleryPrintsApi, type GalleryPrintProducts } from '$lib/frameleaf/prints/api';
 import PhotographyClient from './PhotographyClient.svelte';
 
 vi.mock('$lib/frameleaf/photography/workflow-api', async (original) => ({
@@ -21,6 +22,10 @@ vi.mock('$lib/frameleaf/photography/workflow-api', async (original) => ({
   galleryMedia: vi.fn(),
   galleryFile: vi.fn(),
   openGallerySession: vi.fn(),
+}));
+vi.mock('$lib/frameleaf/prints/api', async (original) => ({
+  ...(await original<typeof import('$lib/frameleaf/prints/api')>()),
+  galleryPrintsApi: { products: vi.fn(), createOrder: vi.fn() },
 }));
 const view: GuestGallery = {
   revision: 'loaded',
@@ -87,6 +92,7 @@ beforeEach(() => {
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
   vi.mocked(galleryMedia).mockResolvedValue(new Blob(['jpeg'], { type: 'image/jpeg' }));
   vi.mocked(galleryRequest).mockResolvedValue(structuredClone(view));
+  vi.mocked(galleryPrintsApi.products).mockRejectedValue(new Error('not offered'));
 });
 it('saves the actual scoped capture choices and current server revision without exposing a source URL', async () => {
   render(PhotographyClient, { galleryId: 'shoot' });
@@ -553,4 +559,81 @@ it('keeps the selfie filter across the viewer while preserving favourites and no
   expect(screen.getByRole('button', { name: 'Remove photo 7 from favourites' })).toBeInTheDocument();
   await fireEvent.click(screen.getByRole('button', { name: 'Show all photos' }));
   expect(screen.getByRole('button', { name: 'View photo 8' })).toBeInTheDocument();
+});
+
+describe('Buy prints (FL-1070)', () => {
+  /** Button names until the FL-1070 strings are merged into en.json (which wins). */
+  const names: Record<string, string> = {
+    frameleaf_clients_print_buy_prints: 'Buy prints',
+    frameleaf_clients_print_buy_a_print: 'Buy a print',
+    ...en,
+  };
+  const products: GalleryPrintProducts = {
+    available: true,
+    sample: true,
+    currency: 'CAD',
+    taxRate: 0.05,
+    photos: [{ captureId: 'capture', number: 7 }],
+    products: [
+      {
+        id: 'prints',
+        name: 'Prints',
+        blurb: 'Photo paper',
+        optionLabel: 'Finish',
+        sizes: [
+          {
+            id: '13x18',
+            label: '13 × 18 cm',
+            long: 18,
+            short: 13,
+            options: [{ id: 'lustre', label: 'Lustre', price: 399 }],
+          },
+        ],
+      },
+    ],
+    shippingSpeeds: [
+      {
+        id: 'standard',
+        name: 'Standard',
+        note: 'Tracked',
+        price: 900,
+        arrivesFrom: '2026-12-21',
+        arrivesTo: '2026-12-24',
+      },
+    ],
+    countries: ['Canada'],
+  };
+  beforeAll(() => addMessages('dev', names));
+
+  it('hides Buy prints when the gallery does not sell prints', async () => {
+    vi.mocked(galleryPrintsApi.products).mockResolvedValue({ ...products, available: false, photos: [], products: [] });
+    render(PhotographyClient, { galleryId: 'shoot' });
+    await screen.findByRole('img', { name: 'Photo 7' });
+    await waitFor(() => expect(galleryPrintsApi.products).toHaveBeenCalledWith('shoot', 'scoped'));
+    expect(screen.queryByRole('button', { name: names.frameleaf_clients_print_buy_prints })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'View photo 7' }));
+    const viewer = screen.getByRole('dialog', { name: 'Photo 7' });
+    expect(within(viewer).queryByRole('button', { name: names.frameleaf_clients_print_buy_a_print })).toBeNull();
+  });
+
+  it('hides Buy prints when the print products can’t be loaded', async () => {
+    render(PhotographyClient, { galleryId: 'shoot' });
+    await screen.findByRole('img', { name: 'Photo 7' });
+    await waitFor(() => expect(galleryPrintsApi.products).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: names.frameleaf_clients_print_buy_prints })).toBeNull();
+  });
+
+  it('sells a print of an opened photograph at the client’s price only', async () => {
+    vi.mocked(galleryPrintsApi.products).mockResolvedValue(structuredClone(products));
+    render(PhotographyClient, { galleryId: 'shoot' });
+    expect(await screen.findByRole('button', { name: names.frameleaf_clients_print_buy_prints })).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'View photo 7' }));
+    const viewer = screen.getByRole('dialog', { name: 'Photo 7' });
+    await fireEvent.click(within(viewer).getByRole('button', { name: names.frameleaf_clients_print_buy_a_print }));
+    const dialog = await screen.findByRole('dialog', { name: names.frameleaf_clients_print_buy_a_print });
+    expect(within(dialog).getAllByText('CA$3.99').length).toBeGreaterThan(0);
+    expect(within(dialog).getByRole('radio', { name: /13 × 18 cm/ })).toBeInTheDocument();
+    // the studio's side of the price never reaches the client
+    expect(dialog.textContent).not.toMatch(/lab cost|markup|frameleaf fee|you keep|margin|_cost|_fee|_keep/i);
+  });
 });
