@@ -39,6 +39,7 @@ import { ClientsPaymentsController } from 'src/controllers/clients-payments.cont
 import { CloudAdminController } from 'src/controllers/cloud-admin.controller.js';
 import { CloudBackupAdminController } from 'src/controllers/cloud-backup-admin.controller.js';
 import { CloudBackupOwnerController } from 'src/controllers/cloud-backup-owner.controller.js';
+import { CloudCreateController } from 'src/controllers/cloud-create.controller.js';
 import { CloudMlAdminController } from 'src/controllers/cloud-ml-admin.controller.js';
 import { CloudMlController } from 'src/controllers/cloud-ml.controller.js';
 import { ClusterGroupController } from 'src/controllers/cluster-group.controller.js';
@@ -261,6 +262,7 @@ export const controllers = [
   LicenseAdminController,
   LicenseController,
   CloudMlAdminController,
+  CloudCreateController,
   CloudMlController,
   CloudBackupAdminController,
   BuddyBackupAdminController,

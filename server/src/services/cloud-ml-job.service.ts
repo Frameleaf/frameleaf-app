@@ -11,6 +11,7 @@ import {
 import { type Kysely, sql } from 'kysely';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { v7 as uuidv7 } from 'uuid';
 import type { SystemConfig } from 'src/config.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { MediaOperation } from 'src/repositories/media-operation.repository.js';
@@ -30,6 +31,7 @@ import {
   AssetRestorationStatus,
   DEFAULT_RESTORATION_REGION,
 } from 'src/dtos/asset-restoration.dto.js';
+import { CloudCreatePrices } from 'src/dtos/cloud-create.dto.js';
 import {
   CloudMlJobActivityDto,
   CloudMlJobCreateDto,
@@ -43,6 +45,7 @@ import { StudioTranscriptionResultSchema } from 'src/dtos/studio-transcription.d
 import {
   AssetType,
   AssetVisibility,
+  ChecksumAlgorithm,
   Colorspace,
   DatabaseLock,
   FrameleafWorker,
@@ -62,6 +65,7 @@ import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AssetDevelopRepository } from 'src/repositories/asset-develop.repository.js';
 import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
 import { AssetRestoration, AssetRestorationRepository } from 'src/repositories/asset-restoration.repository.js';
+import { CloudCreatePublication, CloudCreateSourceGoneError } from 'src/repositories/cloud-create.repository.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
@@ -82,7 +86,19 @@ import { MediaRepository } from 'src/repositories/media.repository.js';
 import { MlDestinationRepository, MlDestinationRow } from 'src/repositories/ml-destination.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
+import { CloudCreateService } from 'src/services/cloud-create.service.js';
 import { requireAccess } from 'src/utils/access.js';
+import {
+  CLOUD_CREATE_DEFAULT_STRENGTH,
+  CLOUD_CREATE_MAX_PHOTOS,
+  CLOUD_CREATE_MAX_PIXELS,
+  CLOUD_CREATE_RESULT_MAX_BYTES,
+  CloudMlJobCreateOutcome,
+  cents,
+  cloudCreateFileName,
+  cloudCreateLabel,
+  cloudCreateRequest,
+} from 'src/utils/cloud-create.js';
 import {
   CLOUD_ML_JOB_COST_POLL_MS,
   CLOUD_ML_JOB_COST_READS,
@@ -162,6 +178,7 @@ import {
   cloudCustomerCost,
   cloudErrorCode,
   cloudUpscaleAppliedScale,
+  createResultSchema,
   estimateUsable,
   generativeEditResultSchema,
   isFinalCloudJobStatus,
@@ -384,6 +401,8 @@ export class CloudMlJobService {
     private lockedFileRepository?: LockedFileRepository,
     /** FL-906: a generative edit's version is made and published through the develop versions. */
     private assetDevelopRepository?: AssetDevelopRepository,
+    /** FL-1080: Animate and Restyle results are added beside their originals. */
+    private cloudCreateService?: CloudCreateService,
   ) {
     this.logger.setContext(CloudMlJobService.name);
   }
@@ -481,6 +500,9 @@ export class CloudMlJobService {
     /** FL-955: a photo of a confirmed batch, whose full render runs without a preview. */
     batch?: { batchId: string },
   ): Promise<CloudMlJobEstimateResponseDto> {
+    if (dto.create) {
+      return this.estimateCreate(auth, dto, now);
+    }
     await requireAccess(this.accessRepository, { auth, permission: Permission.AssetEditCreate, ids: [dto.assetId] });
     const source = await this.requireSource(dto.assetId);
     const video = source.type === AssetType.Video;
@@ -845,6 +867,275 @@ export class CloudMlJobService {
       : { destinationId: destination.id, available: false, reason: verdict.refusal };
   }
 
+  /**
+   * FL-1080: what an Animate or Restyle would cost, before anything is sent: a fixed price per result, nothing held,
+   * and only results made are charged. Partners may create from photos they can see; the result is the requester's.
+   * Each photo is prepared here as a JPEG without metadata; the hint, when given, is its own text input.
+   */
+  private async estimateCreate(
+    auth: AuthDto,
+    dto: CloudMlJobEstimateRequestDto,
+    now: Date,
+  ): Promise<CloudMlJobEstimateResponseDto> {
+    const create = dto.create!;
+    if (auth.sharedLink) {
+      throw new ForbiddenException('Create is not available from a shared link');
+    }
+    const ids = [...new Set(create.kind === 'restyle' && create.assetIds ? create.assetIds : [dto.assetId])];
+    if (!ids.includes(dto.assetId)) {
+      throw new BadRequestException('The photos to restyle include the one named first');
+    }
+    if (ids.length > CLOUD_CREATE_MAX_PHOTOS) {
+      throw new BadRequestException(`Restyle takes at most ${CLOUD_CREATE_MAX_PHOTOS} photos at once`);
+    }
+    if (create.kind === 'animate') {
+      if (!create.movement || !create.lengthSeconds) {
+        throw new BadRequestException('Choose a movement and a length to animate a photo');
+      }
+      if (create.style || create.strength !== undefined || (create.assetIds && create.assetIds.length > 1)) {
+        throw new BadRequestException('Animate works on one photo at a time, with a movement and a length');
+      }
+    } else {
+      if (!create.style) {
+        throw new BadRequestException('Choose a style to restyle a photo');
+      }
+      if (create.movement || create.lengthSeconds || create.hint) {
+        throw new BadRequestException('Restyle takes a style and a strength');
+      }
+    }
+    await requireAccess(this.accessRepository, { auth, permission: Permission.AssetRead, ids });
+    const known = await this.createService().createRepository.getAssets(ids);
+    const sources: Source[] = [];
+    for (const id of ids) {
+      const source = await this.requireSource(id);
+      if (source.type !== AssetType.Image) {
+        throw new BadRequestException('Create works on photos; leave videos out');
+      }
+      if (!known.get(id) || known.get(id)!.trashed) {
+        throw new BadRequestException('A photo in the trash is not sent to Frameleaf Cloud');
+      }
+      sources.push(source);
+    }
+    const destination = await this.requireCloudDestination(
+      dto.destinationId,
+      MlWorkload.RestorationCreative,
+      undefined,
+      true,
+    );
+    const gateway = await this.requireGateway();
+    const { model, offered } = await this.chooseModel(
+      gateway,
+      create.kind,
+      AssetRestorationMode.Creative,
+      dto.modelSku,
+    );
+
+    const id = this.cryptoRepository.randomUUID();
+    const workDir = path.join(
+      StorageCore.getNestedFolder(StorageFolder.Thumbnails, auth.user.id, sources[0].id),
+      `cloud_ml_${id}`,
+    );
+    this.storageRepository.mkdirSync(workDir);
+    const inputs: CloudMlJobInput[] = [];
+    const photos: Array<{ inputId: string; width: number; height: number }> = [];
+    const items: Array<{ assetId: string; inputId: string; fileName: string }> = [];
+    const hint = create.kind === 'animate' ? create.hint?.trim() || undefined : undefined;
+    let hintId: string | null = null;
+    try {
+      for (const [index, source] of sources.entries()) {
+        const inputId = `p${index + 1}`;
+        // FL-721: a Locked original is read from a plain copy, for a viewer allowed its key
+        const prepared = await withPlainCopy(
+          source.originalPath,
+          (originalPath) =>
+            this.prepareCreatePhoto(
+              originalPath === source.originalPath ? source : { ...source, originalPath },
+              workDir,
+              inputId,
+            ),
+          { viewerId: lockedViewerOf(auth) },
+        );
+        inputs.push(prepared.input);
+        photos.push({ inputId, width: prepared.width, height: prepared.height });
+        items.push({ assetId: source.id, inputId, fileName: source.originalFileName });
+      }
+      if (hint) {
+        const file = path.join(workDir, 'hint.txt');
+        await this.storageRepository.createFile(file, Buffer.from(hint, 'utf8'));
+        const { sha256, sizeInBytes } = await this.cryptoRepository.hashFileDigests(file);
+        hintId = 'h1';
+        inputs.push({
+          inputId: hintId,
+          contentType: 'text/plain',
+          bytes: sizeInBytes,
+          sha256: sha256.toString('hex'),
+          path: file,
+        });
+      }
+    } catch (error) {
+      await this.removeWorkDir(workDir);
+      throw error instanceof CloudMlJobFailure ? new BadRequestException(error.message) : error;
+    }
+    const settings = {
+      kind: create.kind,
+      ...(create.kind === 'animate'
+        ? { movement: create.movement, lengthSeconds: create.lengthSeconds, ...(hint && { hint }) }
+        : { style: create.style, strength: create.strength ?? CLOUD_CREATE_DEFAULT_STRENGTH }),
+    };
+
+    return this.quote(
+      auth,
+      gateway,
+      {
+        id,
+        ownerId: auth.user.id,
+        purpose: 'create',
+        stage: 'full',
+        assetId: sources[0].id,
+        restorationId: null,
+        sourceChecksumHex: Buffer.from(sources[0].checksum).toString('hex'),
+        sourceType: 'image',
+        destinationId: destination.id,
+        workload: create.kind,
+        appWorkload: MlWorkload.RestorationCreative,
+        settings: { mode: create.kind, upscale: 1, keepGrain: false, factor: null, region: null },
+        request: cloudCreateRequest(settings, photos, hintId),
+        inputs,
+        workDir,
+        beforePath: null,
+        output: { width: photos[0].width, height: photos[0].height },
+        durationSeconds: null,
+        // the prices are filled in from the sealed estimate
+        create: { ...settings, items, unitUsd: 0, totalUsd: 0, sample: true, lockReason: null },
+      },
+      { model, offered, quantity: { unit: 'photo', value: ids.length }, quoteOnly: false },
+      now,
+    );
+  }
+
+  /** FL-1080: one photo for Animate or Restyle: a JPEG of its pixels, upright, without metadata, at most 64 MP. */
+  private async prepareCreatePhoto(source: Source, workDir: string, inputId: string) {
+    const { image } = await this.getConfig();
+    const decoded = await this.decodeSource(source, image);
+    const file = path.join(workDir, `${inputId}.jpg`);
+    const pixels = decoded.info.width * decoded.info.height;
+    const longest = Math.max(decoded.info.width, decoded.info.height);
+    // the contract takes at most 64 MP; a larger photo is sent smaller, its shape kept
+    const size =
+      pixels > CLOUD_CREATE_MAX_PIXELS ? Math.floor(longest * Math.sqrt(CLOUD_CREATE_MAX_PIXELS / pixels)) : undefined;
+    await this.mediaRepository.encodeDevelopOutput(
+      decoded.data,
+      decoded.info,
+      {
+        detail: { median: 0 },
+        colorspace: decoded.colorspace,
+        format: ImageFormat.Jpeg,
+        quality: 95,
+        ...(size && { size }),
+      },
+      file,
+    );
+    const meta = await this.mediaRepository.getImageMetadata(file);
+    const { sha256, sizeInBytes } = await this.cryptoRepository.hashFileDigests(file);
+    return {
+      input: { inputId, contentType: 'image/jpeg', bytes: sizeInBytes, sha256: sha256.toString('hex'), path: file },
+      width: meta.width,
+      height: meta.height,
+    };
+  }
+
+  /**
+   * FL-1080: the fixed price Frameleaf Cloud quotes for these results. Without `perResult` (an older cloud), the
+   * estimate's total stands for every result, and it is marked as a sample.
+   */
+  private fixedPrice(sealed: CloudEstimate, items: number): NonNullable<CloudMlJobEstimateResponseDto['perResult']> {
+    if (sealed.perResult) {
+      if (sealed.perResult.items !== items) {
+        throw new CloudMlJobFailure(
+          'cloud_ml_estimate_unstable',
+          'Frameleaf Cloud priced another number of photos; estimate again',
+          false,
+        );
+      }
+      return { ...sealed.perResult };
+    }
+    const totalUsd = cents(cloudCustomerCost(sealed).p90);
+    return { unitUsd: cents(totalUsd / items), items, totalUsd, sample: true };
+  }
+
+  /** FL-1080: the hub's state: whether Create can go to Frameleaf Cloud now and the AI Wallet, from the last check. */
+  async createAvailability(): Promise<{
+    destinationId: string | null;
+    available: boolean;
+    reason: string | null;
+    availableUsd: number | null;
+  }> {
+    const verdict = await this.generativeDestination();
+    const destination = verdict.destinationId
+      ? await this.mlDestinationRepository.getById(verdict.destinationId)
+      : null;
+    const facts = destination?.lastProbeCloud ?? null;
+    return {
+      ...verdict,
+      availableUsd: facts ? Math.max(0, cents(facts.balanceUsd - facts.heldUsd)) : null,
+    };
+  }
+
+  private createPricesCache?: { at: number; prices: CloudCreatePrices | null };
+
+  /**
+   * FL-1080: the fixed prices Frameleaf Cloud quotes for Create, for the hub and menus before a photo is chosen.
+   * Asked for with a declared stand-in photo (estimates read only what inputs declare; nothing is uploaded),
+   * kept for ten minutes. Null when Create is not available or the cloud does not answer.
+   */
+  async createPrices(now = Date.now()): Promise<CloudCreatePrices | null> {
+    if (this.createPricesCache && now - this.createPricesCache.at < 10 * 60 * 1000) {
+      return this.createPricesCache.prices;
+    }
+    let prices: CloudCreatePrices | null = null;
+    try {
+      const { available } = await this.createAvailability();
+      if (available) {
+        const gateway = await this.requireGateway();
+        const photo = { inputId: 'p1', contentType: 'image/jpeg', bytes: 1_000_000, sha256: 'a'.repeat(64) };
+        const price = async (kind: 'animate' | 'restyle', lengthSeconds?: 5 | 10) => {
+          const { model } = await this.chooseModel(gateway, kind, AssetRestorationMode.Creative, undefined);
+          const sealed = await this.frameleafCloudMlRepository.createEstimate(gateway, {
+            workload: kind,
+            modelSku: model.sku,
+            inputs: [photo],
+            request: cloudCreateRequest(
+              kind === 'animate'
+                ? { kind, movement: 'gentle', lengthSeconds }
+                : { kind, style: 'watercolour', strength: CLOUD_CREATE_DEFAULT_STRENGTH },
+              [{ inputId: 'p1', width: 1000, height: 1000 }],
+              null,
+            ),
+          } as Parameters<FrameleafCloudMlRepository['createEstimate']>[1]);
+          return this.fixedPrice(sealed, 1);
+        };
+        const [five, ten, restyle] = await Promise.all([price('animate', 5), price('animate', 10), price('restyle')]);
+        prices = {
+          animate5Usd: five.unitUsd,
+          animate10Usd: ten.unitUsd,
+          restyleUsd: restyle.unitUsd,
+          sample: five.sample || ten.sample || restyle.sample,
+        };
+      }
+    } catch (error) {
+      this.logger.warn(`The Create prices could not be read from Frameleaf Cloud: ${errorMessage(error)}`);
+    }
+    this.createPricesCache = { at: now, prices };
+    return prices;
+  }
+
+  private createService(): CloudCreateService {
+    if (!this.cloudCreateService) {
+      throw new Error('Create needs its results service');
+    }
+    return this.cloudCreateService;
+  }
+
   /** Seal an estimate of a prepared job with Frameleaf Cloud, keep it, and answer it as the dialog shows it. */
   private async quote(
     auth: AuthDto,
@@ -928,6 +1219,14 @@ export class CloudMlJobService {
       : draft.output;
     const workers = sealed.routing?.plannedWorkers ?? plannedWorkers(sealed, model.rate.startFeeUsd);
     const availableUsd = Math.max(0, wallet.balanceUsd - wallet.heldUsd);
+    // FL-1080: Animate and Restyle are a fixed price per delivered result; nothing is held
+    let fixed: CloudMlJobEstimateResponseDto['perResult'] | null;
+    try {
+      fixed = draft.create ? this.fixedPrice(sealed, draft.create.items.length) : null;
+    } catch (error) {
+      await this.removeWorkDir(workDir);
+      throw error instanceof CloudMlJobFailure ? new BadRequestException(error.message) : error;
+    }
     const record: CloudMlJobEstimateRecord = {
       ...draft,
       createdBy: auth.user.id,
@@ -955,6 +1254,10 @@ export class CloudMlJobService {
       },
       consent: { version: consent.requiredVersion, textSha256: consent.textSha256 },
       operationId: null,
+      ...(draft.create &&
+        fixed && {
+          create: { ...draft.create, unitUsd: fixed.unitUsd, totalUsd: fixed.totalUsd, sample: fixed.sample },
+        }),
     };
     await this.keepEstimate(record, now);
     const quotedModel = {
@@ -992,11 +1295,11 @@ export class CloudMlJobService {
       dailyCapUsd: wallet.dailyCapUsd,
       spentTodayUsd: wallet.spentTodayUsd,
       consent: { version: consent.requiredVersion, summary: consent.summary, documentUrl: consent.documentUrl },
-      refusal: this.walletRefusal(wallet, availableUsd, cloudCustomerCost(sealed).hold),
+      refusal: this.walletRefusal(wallet, availableUsd, fixed ? fixed.totalUsd : cloudCustomerCost(sealed).hold),
       // everyone may see what a job would cost; only those allowed may confirm it
       permission: await this.spendPermission(
         auth,
-        sealed.routing?.approvedMaximumUsd ?? cloudCustomerCost(sealed).hold,
+        fixed ? fixed.totalUsd : (sealed.routing?.approvedMaximumUsd ?? cloudCustomerCost(sealed).hold),
         now,
         {
           exactHold: !!sealed.routing,
@@ -1012,6 +1315,7 @@ export class CloudMlJobService {
           }
         : null,
       quoteOnly,
+      ...(fixed && { perResult: fixed }),
     };
   }
 
@@ -1175,9 +1479,14 @@ export class CloudMlJobService {
         throw new NotFoundException('This estimate is not known any more; estimate again');
       }
       if (record.operationId && record.restorationId) {
-        return { operationId: record.operationId, restorationId: record.restorationId, stage: record.stage };
+        return {
+          operationId: record.operationId,
+          restorationId: record.restorationId,
+          stage: record.stage,
+          ...this.createEcho(record),
+        };
       }
-      if (record.stage === 'full' && !record.restorationId && !record.batchId && !record.generative) {
+      if (record.stage === 'full' && !record.restorationId && !record.batchId && !record.generative && !record.create) {
         // FL-115: a full render runs only what the owner reviewed in a preview; a quote is not a job
         throw new ConflictException({
           message: 'This is a quote for the whole file; preview it first, then estimate the reviewed preview in full',
@@ -1194,7 +1503,12 @@ export class CloudMlJobService {
       );
       if (existing?.revisionId) {
         await this.linkEstimate(store, record.id, existing.id, existing.revisionId);
-        return { operationId: existing.id, restorationId: existing.revisionId, stage: record.stage };
+        return {
+          operationId: existing.id,
+          restorationId: existing.revisionId,
+          stage: record.stage,
+          ...this.createEcho(record),
+        };
       }
       if (Date.parse(record.expiresAt) <= now.getTime()) {
         throw new ConflictException({
@@ -1213,6 +1527,9 @@ export class CloudMlJobService {
         });
       }
 
+      if (record.create) {
+        return this.confirmCreate(auth, store, record, dto, now);
+      }
       if (record.generative) {
         return this.confirmGenerative(auth, store, record, dto, now);
       }
@@ -1362,6 +1679,63 @@ export class CloudMlJobService {
     }
   }
 
+  /** FL-1080: what a confirmation of Animate or Restyle answers besides the job. */
+  private createEcho(record: CloudMlJobEstimateRecord) {
+    return record.create ? { create: { kind: record.create.kind, items: record.create.items.length } } : {};
+  }
+
+  /**
+   * FL-1080: confirm an Animate or Restyle estimate. Nothing is held: the spending limit is checked against the
+   * total if every result is made. The job's `restorationId` is the creation's own id; its results are new items,
+   * added when the job is done.
+   */
+  private async confirmCreate(
+    auth: AuthDto,
+    store: { records: CloudMlJobEstimateRecord[]; prepared?: { dir: string; ownerId: string; at: string }[] },
+    record: CloudMlJobEstimateRecord,
+    dto: CloudMlJobCreateDto,
+    now: Date,
+  ): Promise<CloudMlJobResponseDto> {
+    const create = record.create!;
+    const asked = dto.create;
+    if (
+      asked &&
+      (asked.kind !== create.kind ||
+        asked.movement !== create.movement ||
+        asked.lengthSeconds !== create.lengthSeconds ||
+        asked.style !== create.style)
+    ) {
+      throw new ConflictException({
+        message: 'These are not the settings that were priced; estimate again',
+        error: 'Conflict',
+        statusCode: HttpStatus.CONFLICT,
+        code: 'estimate-mismatch',
+      });
+    }
+    await requireAccess(this.accessRepository, {
+      auth,
+      permission: Permission.AssetRead,
+      ids: create.items.map((item) => item.assetId),
+    });
+    await this.requireSpendPermission(auth, create.totalUsd, now);
+    const source = await this.requireSource(record.assetId);
+    if (Buffer.from(source.checksum).toString('hex') !== record.sourceChecksumHex) {
+      throw new ConflictException('The original changed since the estimate; estimate again');
+    }
+    const destination = await this.requireCloudDestination(record.destinationId, record.appWorkload, undefined, true);
+    const creationId = uuidv7();
+    const label =
+      create.items.length === 1
+        ? `${cloudCreateLabel(create)} · ${source.originalFileName}`
+        : `${cloudCreateLabel(create)} · ${create.items.length} photos`;
+    const operation = await this.mediaOperationRepository.create(
+      this.jobOf(auth, record, destination, { label, restorationId: creationId }, dto, now),
+    );
+    await this.linkEstimate(store, record.id, operation.id, creationId);
+    this.logger.log(`Frameleaf Cloud ${create.kind} of ${create.items.length} photo(s) is job ${operation.id}`);
+    return { operationId: operation.id, restorationId: creationId, stage: record.stage, ...this.createEcho(record) };
+  }
+
   /**
    * FL-906: a generative edit's photo is never Locked when it leaves for Frameleaf Cloud, and a transfer's second
    * photo is still one its owner can see, not Locked. Checked at confirmation and again before anything is uploaded.
@@ -1450,6 +1824,7 @@ export class CloudMlJobService {
           plan: record.generative.plan,
         } satisfies CloudMlJobGenerative,
       }),
+      ...(record.create && { create: record.create }),
       consent: {
         version: record.consent.version,
         textSha256: record.consent.textSha256,
@@ -2109,7 +2484,7 @@ export class CloudMlJobService {
   /** Put the restoration row in its running state the first time a step runs. False: it was decided meanwhile. */
   private async markRunning(run: JobRun): Promise<boolean> {
     // ponytail: Studio captions have no restoration row, so the transitions elsewhere in this file match nothing
-    if (run.snapshot.studio) {
+    if (run.snapshot.studio || run.snapshot.create) {
       return true;
     }
     if (run.snapshot.generative) {
@@ -2596,6 +2971,10 @@ export class CloudMlJobService {
     const all = view.result?.outputs ?? [];
     const document_ = all.find((output) => output.outputId === CLOUD_RESULT_OUTPUT_ID);
     const outputs = orderedOutputs(all.filter((output) => output.outputId !== CLOUD_RESULT_OUTPUT_ID));
+    if (run.snapshot.create) {
+      await this.endCreate(run, client, view, outputs, document_ ?? null);
+      return;
+    }
     const budgetStopped = view.status === 'cancelled_budget';
     const delivered = view.status === 'completed' || budgetStopped;
     if (delivered && outputs.length > 0 && !outputsComplete(outputs, view.progress, budgetStopped)) {
@@ -2724,6 +3103,290 @@ export class CloudMlJobService {
       // the version is committed (or was discarded): the cloud may purge the job now
       await this.releaseFinished(run, client);
     }
+  }
+
+  /**
+   * FL-1080: an ended Animate or Restyle job. Only a completed job made anything, and it is charged only for the
+   * photos it made (the cloud settles that). Its result document says what became of each photo: each one made is
+   * checked against its SHA-256 and added beside its original; a declined or failed one costs nothing. A job that
+   * made nothing ends failed, with `cloud_create_refused` when every photo was declined.
+   */
+  private async endCreate(
+    run: JobRun,
+    client: FrameleafCloudJobClient,
+    view: CloudJobView,
+    outputs: ReturnType<typeof orderedOutputs>,
+    document: ReturnType<typeof orderedOutputs>[number] | null,
+  ) {
+    const create = run.snapshot.create!;
+    const nothing = async (code: string, message: string) => {
+      await this.acknowledge(run, client);
+      await this.settleAccounting(run);
+      run.result = { ...run.result, phase: CloudMlJobPhase.Finished };
+      await this.stop(run, new CloudMlJobFailure(code, message, false));
+    };
+    if (view.status !== 'completed') {
+      const code = `cloud_ml_job_${(view.error?.code ?? view.status).replaceAll('-', '_')}`;
+      await nothing(code, `${view.error?.message ?? 'Frameleaf Cloud could not make this.'} No money was taken.`);
+      return;
+    }
+    if (!document) {
+      throw new CloudMlJobFailure(
+        'cloud_ml_output_invalid',
+        'Frameleaf Cloud did not describe what it made, so nothing was saved',
+        false,
+      );
+    }
+    const files = await client
+      .download(view, [...outputs, document], run.snapshot.workDir, {
+        done: run.result.downloaded,
+        exists: async (file, output) => {
+          try {
+            const { sha256, sizeInBytes } = await this.cryptoRepository.hashFileDigests(file);
+            return sizeInBytes === output.bytes && sha256.toString('hex') === output.sha256;
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') return false;
+            throw error;
+          }
+        },
+        remove: (file) => this.storageRepository.unlink(file).catch(() => {}),
+        fileName: (output) => `out-${output.outputId}${this.extensionOf(output.contentType)}`,
+        record: (outputId) => {
+          run.result = { ...run.result, downloaded: [...new Set([...run.result.downloaded, outputId])] };
+          return this.save(run);
+        },
+      })
+      .catch((error: unknown) => {
+        if (error instanceof CloudTransferError && error.failure === 'sha256-mismatch') {
+          throw new CloudMlJobFailure(
+            'cloud_ml_output_sha256_mismatch',
+            'A result from Frameleaf Cloud did not match its SHA-256 and was not kept',
+            true,
+          );
+        }
+        throw error;
+      });
+    if (!files) {
+      return;
+    }
+    const byOutput = new Map(outputs.map((output, index) => [output.outputId, { output, file: files[index] }]));
+    const outcome = await this.readCreateResult(run, files.at(-1)!, byOutput);
+    run.result = { ...run.result, create: outcome, transientFailures: 0, waiting: null };
+    const made = outcome.items.filter((item) => item.status === 'done');
+    if (made.length === 0) {
+      const declined = outcome.items.filter((item) => item.status === 'refused').length;
+      const all = declined === outcome.items.length;
+      const noun = create.kind === 'animate' || outcome.items.length === 1 ? 'this photo' : 'these photos';
+      await nothing(
+        all ? 'cloud_create_refused' : 'cloud_create_failed',
+        all
+          ? `Frameleaf Cloud declined ${noun}. No money was taken.`
+          : `Frameleaf Cloud could not make this. No money was taken; you pay only when a result is ready.`,
+      );
+      return;
+    }
+    if (!(await this.save(run))) {
+      return;
+    }
+    const published = await this.publishCreate(run, made, byOutput);
+    if (published !== 'lost') {
+      await this.releaseFinished(run, client);
+    }
+  }
+
+  /** FL-1080: the result document, checked against the job: the model it was sealed for, and each photo it sent. */
+  private async readCreateResult(
+    run: JobRun,
+    file: string,
+    byOutput: Map<string, { output: { contentType: string }; file: string }>,
+  ): Promise<CloudMlJobCreateOutcome> {
+    const { snapshot } = run;
+    const create = snapshot.create!;
+    const invalid = (detail: string) =>
+      new CloudMlJobFailure('cloud_ml_output_invalid', `The result from Frameleaf Cloud ${detail}`, false);
+    const body = await this.storageRepository.readFile(file);
+    if (body.length > CLOUD_CREATE_RESULT_MAX_BYTES) {
+      throw invalid('is larger than the contract allows');
+    }
+    let parsed: ReturnType<typeof createResultSchema.safeParse>;
+    try {
+      parsed = createResultSchema.safeParse(JSON.parse(body.toString('utf8')));
+    } catch {
+      throw invalid('is not JSON');
+    }
+    if (!parsed.success || parsed.data.schema !== `frameleaf.${create.kind}/v1`) {
+      throw invalid('does not match the contract');
+    }
+    if (parsed.data.model.sku !== snapshot.model.sku || parsed.data.model.rev !== snapshot.model.rev) {
+      throw invalid('names another model');
+    }
+    const expected = create.kind === 'animate' ? 'video/' : 'image/';
+    return {
+      items: create.items.map((item) => {
+        const entry = parsed.data.items.find((candidate) => candidate.photo === item.inputId);
+        const delivered = entry?.status === 'done' && entry.output ? byOutput.get(entry.output) : undefined;
+        if (entry?.status === 'done' && !delivered?.output.contentType.startsWith(expected)) {
+          // a photo said to be made without its file is not made: it is not added and the cloud does not charge it
+          return { inputId: item.inputId, status: 'failed' as const, resultAssetId: null, refusal: null };
+        }
+        return {
+          inputId: item.inputId,
+          status: entry?.status ?? 'failed',
+          resultAssetId: null,
+          refusal:
+            entry?.status === 'refused'
+              ? {
+                  reason: entry.refusal?.reason ?? 'content-policy',
+                  message: entry.refusal?.message ?? 'Frameleaf Cloud declined this photo',
+                }
+              : null,
+        };
+      }),
+    };
+  }
+
+  /**
+   * FL-1080: each result made becomes a new item of the requester's, beside its original, in the transaction that
+   * completes the job. The original is never changed. Its file goes where an upload's goes; the storage template
+   * moves it once its metadata is read.
+   */
+  private async publishCreate(
+    run: JobRun,
+    made: CloudMlJobCreateOutcome['items'],
+    byOutput: Map<string, { output: { outputId: string }; file: string }>,
+  ): Promise<'completed' | 'rejected' | 'lost'> {
+    const { snapshot, operation, claimToken } = run;
+    const create = snapshot.create!;
+    const ownerId = snapshot.ownerId;
+    const now = new Date();
+    const files: Array<CloudCreatePublication & { tmp: string; path: string; sha1: Buffer; sha256: Buffer }> = [];
+    for (const item of made) {
+      const source = create.items.find((entry) => entry.inputId === item.inputId)!;
+      const downloaded = byOutput.get(item.inputId)!;
+      const assetId = this.cryptoRepository.randomUUID();
+      const animate = create.kind === 'animate';
+      const target = StorageCore.getNestedPath(StorageFolder.Upload, ownerId, `${assetId}.${animate ? 'mp4' : 'jpg'}`);
+      const { sha1, sha256, sizeInBytes } = await this.cryptoRepository.hashFileDigests(downloaded.file);
+      let width = snapshot.output.width;
+      let height = snapshot.output.height;
+      if (animate) {
+        const stream = (await this.mediaRepository.probe(downloaded.file)).videoStreams[0];
+        width = stream?.width || width;
+        height = stream?.height || height;
+      } else {
+        const meta = await this.mediaRepository.getImageMetadata(downloaded.file);
+        width = meta.width;
+        height = meta.height;
+      }
+      files.push({
+        tmp: downloaded.file,
+        path: target,
+        sha1,
+        sha256,
+        sourceAssetId: source.assetId,
+        sizeInBytes,
+        width,
+        height,
+        asset: {
+          id: assetId,
+          ownerId,
+          libraryId: null,
+          type: animate ? AssetType.Video : AssetType.Image,
+          originalPath: target,
+          originalFileName: cloudCreateFileName(source.fileName, create),
+          checksum: sha256,
+          checksumAlgorithm: ChecksumAlgorithm.sha256File,
+          // the original's date and time are set as the result is added
+          fileCreatedAt: now,
+          fileModifiedAt: now,
+          localDateTime: now,
+          visibility: AssetVisibility.Timeline,
+          isFavorite: false,
+        },
+      });
+    }
+    // the results are recorded on the job in the same transaction: the link from each original to what it made
+    const recorded: CloudMlJobResult = {
+      ...run.result,
+      create: {
+        items: (run.result.create?.items ?? []).map((item) => {
+          const file = files.find((entry) => entry.tmp === byOutput.get(item.inputId)?.file);
+          return file ? { ...item, resultAssetId: file.asset.id } : item;
+        }),
+      },
+    };
+    if (!(await this.mediaOperationRepository.beginValidation(operation.id, claimToken))) {
+      return 'lost';
+    }
+    const placed: string[] = [];
+    let locked = false;
+    let outcome: Awaited<ReturnType<MediaOperationRepository['publishValidated']>>;
+    try {
+      outcome = await this.mediaOperationRepository.publishValidated(operation.id, claimToken, async (trx) => {
+        ({ locked } = await this.createService().createRepository.publish(
+          trx as unknown as Kysely<DB>,
+          ownerId,
+          files,
+        ));
+        await trx
+          .updateTable('media_operation')
+          .set({ result: recorded as unknown as Record<string, unknown> })
+          .where('id', '=', operation.id)
+          .execute();
+        for (const file of files) {
+          this.storageRepository.mkdirSync(path.dirname(file.path));
+          await this.storageRepository.rename(file.tmp, file.path);
+          placed.push(file.path);
+        }
+        return true;
+      });
+    } catch (error) {
+      for (const file of placed) {
+        await this.storageRepository.unlink(file).catch(() => {});
+      }
+      if (error instanceof CloudCreateSourceGoneError) {
+        throw new CloudMlJobFailure(
+          'cloud_ml_source_missing',
+          'The original was deleted or moved to the trash while this was being made, so nothing was saved',
+          false,
+        );
+      }
+      throw error;
+    }
+    if (outcome !== 'completed') {
+      for (const file of placed) {
+        await this.storageRepository.unlink(file).catch(() => {});
+      }
+      if (outcome === 'rejected') {
+        await this.mediaOperationRepository.fail(
+          operation.id,
+          claimToken,
+          { error: 'This was cancelled while Frameleaf Cloud was working on it', errorCode: 'cloud_ml_discarded' },
+          { retry: false },
+        );
+        await this.removeJobFiles(snapshot);
+      }
+      return outcome;
+    }
+    run.result = recorded;
+    await this.removeJobFiles(snapshot);
+    this.logger.log(`Frameleaf Cloud job ${operation.id} made ${files.length} ${create.kind} result(s)`);
+    await this.createService().afterPublish({
+      ownerId,
+      operationId: operation.id,
+      kind: create.kind,
+      locked,
+      results: files.map((file) => ({
+        assetId: file.asset.id,
+        path: file.path,
+        sha1: file.sha1,
+        sha256: file.sha256,
+        sizeInBytes: file.sizeInBytes,
+      })),
+      sourceAssetIds: [...new Set(files.map((file) => file.sourceAssetId))],
+    });
+    await this.queueJobCompleted(operation, snapshot);
+    return outcome;
   }
 
   /**
@@ -3054,6 +3717,7 @@ export class CloudMlJobService {
       'smooth-motion': 'Smooth motion',
       transcription: 'Captions',
       generative: 'Generative edit',
+      create: snapshot.create?.kind === 'animate' ? 'Animate' : 'Restyle',
     };
     try {
       await this.jobRepository.queue({
@@ -3352,17 +4016,20 @@ export class CloudMlJobService {
       await this.removeJobFiles(snapshot);
       this.logger.warn(`Frameleaf Cloud job ${operation.id} failed (${failure.code}): ${failure.message}`);
     } else if (outcome === 'failed') {
-      await this.restorationRepository.transition(
-        snapshot.restorationId,
-        [statuses.running, this.queuedStatus(run)],
-        {
-          status: statuses.failed,
-          error: failure.message.slice(0, 500),
-          ...(snapshot.stage === 'full' && { resultExpiresAt: resultExpiryAfterAbandon(new Date()) }),
-        },
-        undefined,
-        { stage: snapshot.stage, id: operation.id },
-      );
+      // FL-1080: a Create job has no restoration row; its failure lives on the job alone
+      if (!snapshot.create) {
+        await this.restorationRepository.transition(
+          snapshot.restorationId,
+          [statuses.running, this.queuedStatus(run)],
+          {
+            status: statuses.failed,
+            error: failure.message.slice(0, 500),
+            ...(snapshot.stage === 'full' && { resultExpiresAt: resultExpiryAfterAbandon(new Date()) }),
+          },
+          undefined,
+          { stage: snapshot.stage, id: operation.id },
+        );
+      }
       // the prepared copies and anything downloaded are of no use to a job that will not run again
       await this.removeJobFiles(snapshot);
       this.logger.warn(`Frameleaf Cloud job ${operation.id} failed (${failure.code}): ${failure.message}`);
@@ -4143,6 +4810,10 @@ export class CloudMlJobService {
       case 'generative-edit': {
         throw new BadRequestException('Estimate generative edits from the photo editor');
       }
+      case 'animate':
+      case 'restyle': {
+        throw new BadRequestException('Estimate Animate and Restyle with their create settings');
+      }
     }
   }
 
@@ -4283,7 +4954,9 @@ export class CloudMlJobService {
       case 'transcription': {
         return MlWorkload.StudioAi;
       }
-      case 'generative-edit': {
+      case 'generative-edit':
+      case 'animate':
+      case 'restyle': {
         return MlWorkload.RestorationCreative;
       }
     }
@@ -4374,6 +5047,7 @@ export class CloudMlJobService {
       studio?: unknown;
       model?: { sku: string };
       generative?: unknown;
+      create?: unknown;
     },
     holdUsd: number | null,
     jobId: string | null,
@@ -4393,7 +5067,8 @@ export class CloudMlJobService {
         holdUsd,
         createdCloudJob,
         ...(target.studio ? { studioFeature: 'captions' as const, modelSku: target.model?.sku } : {}),
-        ...(target.generative ? { generative: true } : {}),
+        // FL-1080: Create runs under the creative restoration workload's allow-list, route and consent too
+        ...(target.generative || target.create ? { generative: true } : {}),
       },
     );
   }
@@ -4411,10 +5086,9 @@ export class CloudMlJobService {
   ): Promise<{ model: CloudCatalogEntry; offered: CloudCatalogEntry[] }> {
     let catalog: Awaited<ReturnType<FrameleafCloudMlRepository['getCatalog']>>;
     try {
-      catalog =
-        workload === 'generative-edit'
-          ? await this.frameleafCloudMlRepository.getCatalog(gateway, ['generative-edit'])
-          : await this.frameleafCloudMlRepository.getCatalog(gateway);
+      catalog = ['generative-edit', 'animate', 'restyle'].includes(workload)
+        ? await this.frameleafCloudMlRepository.getCatalog(gateway, [workload])
+        : await this.frameleafCloudMlRepository.getCatalog(gateway);
     } catch (error) {
       throw this.clientError(error);
     }

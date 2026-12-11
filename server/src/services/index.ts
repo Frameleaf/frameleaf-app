@@ -50,6 +50,7 @@ import { CliService } from 'src/services/cli.service.js';
 import { ClientsPaymentsService } from 'src/services/clients-payments.service.js';
 import { CloudBackupDetailsService } from 'src/services/cloud-backup-details.service.js';
 import { CloudBackupService } from 'src/services/cloud-backup.service.js';
+import { CloudCreateService } from 'src/services/cloud-create.service.js';
 import { CloudLibraryBatchService } from 'src/services/cloud-library-batch.service.js';
 import { CloudMlBatchService } from 'src/services/cloud-ml-batch.service.js';
 import { CloudMlJobService } from 'src/services/cloud-ml-job.service.js';
@@ -341,6 +342,7 @@ export const services = [
   HouseholdShareService,
   CloudMlBatchService,
   CloudLibraryBatchService,
+  CloudCreateService,
   CloudMlJobService,
   FrameleafAuthService,
   FrameleafServerSetupService,

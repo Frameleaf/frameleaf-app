@@ -38,6 +38,7 @@ import { CloudBackupIndexRepository } from 'src/repositories/cloud-backup-index.
 import { CloudBackupKeyRepository } from 'src/repositories/cloud-backup-key.repository.js';
 import { CloudBackupSelectionRepository } from 'src/repositories/cloud-backup-selection.repository.js';
 import { CloudBackupStoreRepository } from 'src/repositories/cloud-backup-store.repository.js';
+import { CloudCreateRepository } from 'src/repositories/cloud-create.repository.js';
 import { ClusterGroupRepository } from 'src/repositories/cluster-group.repository.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { ConnectEventRepository } from 'src/repositories/connect-event.repository.js';
@@ -284,6 +285,7 @@ export const repositories = [
   RenderWorkerRepository,
   FrameleafCloudRepository,
   FrameleafCloudBackupRepository,
+  CloudCreateRepository,
   FrameleafCloudMlRepository,
   FrameleafConsentRepository,
   FrameleafUserLicenseRepository,
