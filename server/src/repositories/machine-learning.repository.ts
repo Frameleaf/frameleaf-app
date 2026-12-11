@@ -59,6 +59,7 @@ import {
 } from 'src/repositories/ml-request-coalescer.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { type ClipEmbedding, parseBoundClipResult } from 'src/utils/clip-embedding.js';
+import { localPinnedProfile } from 'src/utils/cloud-model-identity.js';
 import { readConfig } from 'src/utils/config.js';
 import { DESCRIPTION_TASK, parseBoundDescriptionResult } from 'src/utils/description-result.js';
 import { descriptionEntries, desktopDescriptionProfile } from 'src/utils/desktop-description.js';
@@ -3299,7 +3300,23 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     const request = { [ModelTask.SEARCH]: { [ModelType.VISUAL]: { modelName } } };
     const response = await this.predictOrWait<ClipVisualResponse>(selection, { imagePath }, request);
     if (this.clipIndex && (await this.clipIndex.getActive())) throw new Error('desktop_clip_index_changed');
-    return response[ModelTask.SEARCH];
+    return this.withLocalClipKey(modelName, response[ModelTask.SEARCH]);
+  }
+
+  /**
+   * FL-2056: a vector from this server's own AI is stored under the producer key a Frameleaf Cloud vector of the same
+   * pinned model gets (`cloudClipStorageKey`), so both read as one index and Need a date, landmark inference and
+   * album suggestions compare them. A model the release does not pin (a person's own) has no key and stays legacy.
+   */
+  private async withLocalClipKey(modelName: string, embedding: string): Promise<ClipEmbedding> {
+    const modelKey = await this.localClipStorageKey(modelName);
+    return modelKey ? { embedding, modelKey } : embedding;
+  }
+
+  /** FL-2056: the producer key this server's own AI's vectors of `modelName` are stored under; undefined: none. */
+  async localClipStorageKey(modelName: string): Promise<string | undefined> {
+    const pinned = localPinnedProfile(MlWorkload.Clip, modelName);
+    return pinned ? this.cloudClipStorageKey(pinned.modelKey) : undefined;
   }
 
   /**
@@ -3360,7 +3377,9 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         embeddings.push(...(await fallbackSequential(imagePaths.slice(offset))));
         return embeddings;
       }
-      embeddings.push(...batchResult);
+      for (const embedding of batchResult) {
+        embeddings.push(await this.withLocalClipKey(clipConfig.modelName, embedding));
+      }
     }
     return embeddings;
   }

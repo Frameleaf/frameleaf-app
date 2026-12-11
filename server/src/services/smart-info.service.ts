@@ -149,6 +149,8 @@ export class SmartInfoService extends BaseService {
       // A desktop vector index still admitted for another model (a change saved while this server was down).
       const staleIndex = await this.machineLearningRepository.clipIndexStale(modelName);
       if (!modelChange && !isDimSizeChange && !staleIndex) {
+        // after a model change there is nothing to key: every vector went
+        await this.keyLegacyEmbeddings(modelName);
         return;
       }
 
@@ -166,6 +168,27 @@ export class SmartInfoService extends BaseService {
       // TODO: A job to reindex all assets should be scheduled, though user
       // confirmation should probably be requested before doing that.
     });
+  }
+
+  /**
+   * FL-2056: search vectors this server's own AI stored before it recorded their producer key are all of the saved
+   * model (a model change empties the index), so they take the key it stores them under now. Without one, Need a
+   * date, landmark inference and album suggestions never read them. A model the release does not pin keeps none.
+   * ponytail: runs inside the dimension lock at startup, in shares, so a large library delays the worker's start
+   * once; move it to a job if that is ever too long.
+   */
+  private async keyLegacyEmbeddings(modelName: string) {
+    const modelKey = await this.machineLearningRepository.localClipStorageKey(modelName);
+    if (!modelKey) {
+      return;
+    }
+    let keyed = 0;
+    for (let share; (share = await this.searchRepository.keyLegacyEmbeddings(modelKey, 10_000)) > 0;) {
+      keyed += share;
+    }
+    if (keyed > 0) {
+      this.logger.log(`Recorded the search model of ${keyed} photos' smart search vectors`);
+    }
   }
 
   @OnJob({ name: JobName.SmartSearchQueueAll, queue: QueueName.SmartSearch })

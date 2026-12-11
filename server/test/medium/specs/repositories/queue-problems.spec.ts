@@ -405,33 +405,4 @@ describe('the Best Photos scan waits', () => {
     await sql`update job set state = 'active', token = gen_random_uuid() where id = ${score}::uuid`.execute(db);
     expect(await runnable()).toBe(true);
   });
-
-  it('while photos come in or are held by setup, not for a paused task or an offline drive', async () => {
-    const incoming = () => jobs().hasIncomingWork([QueueName.ThumbnailGeneration, QueueName.MetadataExtraction]);
-    expect(await incoming()).toBe(false);
-    const thumbnail = await job('thumbnailGeneration', JobName.AssetGenerateThumbnails, 'a', null, {
-      state: 'pending',
-    });
-    expect(await incoming()).toBe(true);
-    // waiting on an offline drive
-    await set(thumbnail, { dependencyReason: 'source-unavailable' });
-    expect(await incoming()).toBe(false);
-    await set(thumbnail, {});
-    // a task someone paused
-    await new SqlQueueStore(db).pause('thumbnailGeneration', true);
-    expect(await incoming()).toBe(false);
-    await new SqlQueueStore(db).pause('thumbnailGeneration', false);
-    // held: by setup it counts, by anything else it does not
-    const runId = randomUUID();
-    await sql`insert into job_run(id, kind, selection, "enumerationDone")
-      values (${runId}::uuid, 'import', ${JSON.stringify({ holds: { [JobName.AssetGenerateThumbnails]: 'setup' } })}::text::jsonb, true)`.execute(
-      db,
-    );
-    await sql`update job set "availableAt" = 'infinity', "runId" = ${runId}::uuid where id = ${thumbnail}::uuid`.execute(
-      db,
-    );
-    expect(await incoming()).toBe(true);
-    await sql`update job_run set selection = '{"holds":{}}' where id = ${runId}::uuid`.execute(db);
-    expect(await incoming()).toBe(false);
-  });
 });

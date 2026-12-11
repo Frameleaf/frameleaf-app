@@ -36,6 +36,7 @@ import {
   RestorationWorkerError,
   parseMlContainerReport,
 } from 'src/repositories/machine-learning.repository.js';
+import { localPinnedProfile } from 'src/utils/cloud-model-identity.js';
 import { parseDesktopModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
 import * as cloudDisclosure from 'src/utils/frameleaf-cloud.js';
 import * as lockedRead from 'src/utils/locked-read.js';
@@ -114,6 +115,12 @@ const selection = (
   workload: MlWorkload.Enrichment,
   endpoint: authToken ? { url, authToken } : { url },
   record,
+});
+
+/** FL-2056: a vector from this server's own AI of the default (pinned) model, with its producer key. */
+const keyed = (embedding: string) => ({
+  embedding,
+  modelKey: localPinnedProfile(MlWorkload.Clip, defaults.machineLearning.clip.modelName)!.modelKey,
 });
 
 describe('ML container resource limits', () => {
@@ -450,7 +457,8 @@ describe(MachineLearningRepository.name, () => {
         { ...defaults.machineLearning.clip },
       );
 
-      expect(embeddings).toEqual(['[0.1,0.2]', '[0.3,0.4]', '[0.5,0.6]']);
+      // FL-2056: under the key Frameleaf Cloud vectors of the same pinned model get
+      expect(embeddings).toEqual([keyed('[0.1,0.2]'), keyed('[0.3,0.4]'), keyed('[0.5,0.6]')]);
       expect(fetch).toHaveBeenCalledTimes(1);
       expect(String(fetch.mock.calls[0][0])).toBe(`${lanUrl}/predict-batch`);
       const form = fetch.mock.calls[0][1].body as FormData;
@@ -472,7 +480,7 @@ describe(MachineLearningRepository.name, () => {
         const first = await sut.encodeImages(selection(MlDestinationKind.Lan, lanUrl), [imagePath, imagePath], {
           ...defaults.machineLearning.clip,
         });
-        expect(first).toEqual(['[0.9,0.8]', '[0.9,0.8]']);
+        expect(first).toEqual([keyed('[0.9,0.8]'), keyed('[0.9,0.8]')]);
         expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
           `${lanUrl}/predict-batch`,
           `${lanUrl}/predict`,
@@ -483,7 +491,7 @@ describe(MachineLearningRepository.name, () => {
         const second = await sut.encodeImages(selection(MlDestinationKind.Lan, lanUrl), [imagePath, imagePath], {
           ...defaults.machineLearning.clip,
         });
-        expect(second).toEqual(['[0.9,0.8]', '[0.9,0.8]']);
+        expect(second).toEqual([keyed('[0.9,0.8]'), keyed('[0.9,0.8]')]);
         expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([`${lanUrl}/predict`, `${lanUrl}/predict`]);
 
         fetch.mockClear();
@@ -495,7 +503,7 @@ describe(MachineLearningRepository.name, () => {
           undefined,
           progress,
         );
-        expect(third).toEqual(['[0.9,0.8]', '[0.9,0.8]', '[0.9,0.8]']);
+        expect(third).toEqual([keyed('[0.9,0.8]'), keyed('[0.9,0.8]'), keyed('[0.9,0.8]')]);
         expect(progress).toHaveBeenCalledTimes(2);
       },
     );
@@ -517,6 +525,22 @@ describe(MachineLearningRepository.name, () => {
       ).rejects.toBeInstanceOf(CloudJobsUnavailableError);
       expect(fetch).not.toHaveBeenCalled();
       expect(record).not.toHaveBeenCalled();
+    });
+
+    it("records the producer key of this server's own AI's vectors, none for a model the release does not pin (FL-2056)", async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() => Promise.resolve(jsonResponse({ [ModelTask.SEARCH]: '[1,2,3]', imageHeight: 1, imageWidth: 1 }))),
+      );
+      await expect(
+        sut.encodeImage(selection(MlDestinationKind.Lan, lanUrl), imagePath, { ...defaults.machineLearning.clip }),
+      ).resolves.toEqual(keyed('[1,2,3]'));
+      await expect(
+        sut.encodeImage(selection(MlDestinationKind.Lan, lanUrl), imagePath, {
+          ...defaults.machineLearning.clip,
+          modelName: 'ViT-L-14__openai',
+        }),
+      ).resolves.toBe('[1,2,3]');
     });
 
     it('sends the bearer token of the selected endpoint', async () => {
@@ -1783,7 +1807,7 @@ describe(MachineLearningRepository.name, () => {
         [ModelTask.SEARCH, ModelTask.FACIAL_RECOGNITION, ModelTask.OCR, ModelTask.NSFW_DETECTION].sort(),
       );
 
-      expect(clip).toBe('[0.1,0.2,0.3]');
+      expect(clip).toEqual(keyed('[0.1,0.2,0.3]'));
       expect(faces).toEqual({
         imageWidth: 640,
         imageHeight: 480,
@@ -1826,7 +1850,7 @@ describe(MachineLearningRepository.name, () => {
         sut.ocr(selection(MlDestinationKind.Local, localUrl, ocrRecord), imagePath, ocrConfig),
       ]);
 
-      expect(results[0]).toEqual({ status: 'fulfilled', value: '[0.7,0.8]' });
+      expect(results[0]).toEqual({ status: 'fulfilled', value: keyed('[0.7,0.8]') });
       expect(results[1]).toEqual({ status: 'fulfilled', value: { imageWidth: 100, imageHeight: 80, faces: [] } });
       expect(results[2].status).toBe('rejected');
       expect((results[2] as PromiseRejectedResult).reason).toMatchObject({
@@ -1871,7 +1895,7 @@ describe(MachineLearningRepository.name, () => {
         sut.ocr(selection(MlDestinationKind.Local, localUrl, ocrRecord), imagePath, ocrConfig),
       ]);
 
-      expect(clip).toBe('[0.9]');
+      expect(clip).toEqual(keyed('[0.9]'));
       expect(ocr.text).toEqual(['RETRY']);
       // 1 merged + 1 solo fallback for OCR only (clip was NOT re-sent).
       expect(fetch).toHaveBeenCalledTimes(2);
@@ -1951,7 +1975,7 @@ describe(MachineLearningRepository.name, () => {
       gate.resolve();
 
       const [clipRes, ocrRes] = await pending;
-      expect(clipRes).toEqual({ status: 'fulfilled', value: '[0.1]' });
+      expect(clipRes).toEqual({ status: 'fulfilled', value: keyed('[0.1]') });
       expect(ocrRes.status).toBe('rejected');
       expect((ocrRes as PromiseRejectedResult).reason).toMatchObject({
         message: expect.stringContaining('authority-revoked'),
@@ -1982,7 +2006,7 @@ describe(MachineLearningRepository.name, () => {
         ),
       );
 
-      expect(embeddings).toEqual(['[size:10]', '[size:11]', '[size:12]', '[size:13]']);
+      expect(embeddings).toEqual([keyed('[size:10]'), keyed('[size:11]'), keyed('[size:12]'), keyed('[size:13]')]);
       expect(fetch).toHaveBeenCalledTimes(1);
       expect(String(fetch.mock.calls[0][0])).toBe(`${localUrl}/predict-batch`);
       const form = fetch.mock.calls[0][1].body as FormData;
@@ -2009,7 +2033,7 @@ describe(MachineLearningRepository.name, () => {
             .slice(0, 3)
             .map((path) => sut.encodeImage(selection(MlDestinationKind.Lan, lanUrl), path, clipConfig)),
         );
-        expect(first).toEqual(['[0.5]', '[0.5]', '[0.5]']);
+        expect(first).toEqual([keyed('[0.5]'), keyed('[0.5]'), keyed('[0.5]')]);
         expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
           `${lanUrl}/predict-batch`,
           `${lanUrl}/predict`,
@@ -2023,7 +2047,7 @@ describe(MachineLearningRepository.name, () => {
             .slice(0, 3)
             .map((path) => sut.encodeImage(selection(MlDestinationKind.Lan, lanUrl), path, clipConfig)),
         );
-        expect(second).toEqual(['[0.5]', '[0.5]', '[0.5]']);
+        expect(second).toEqual([keyed('[0.5]'), keyed('[0.5]'), keyed('[0.5]')]);
         expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
           `${lanUrl}/predict`,
           `${lanUrl}/predict`,
@@ -2057,13 +2081,13 @@ describe(MachineLearningRepository.name, () => {
         ),
       );
 
-      expect(settled[0]).toEqual({ status: 'fulfilled', value: '[size:10]' });
+      expect(settled[0]).toEqual({ status: 'fulfilled', value: keyed('[size:10]') });
       expect(settled[1].status).toBe('rejected');
       expect((settled[1] as PromiseRejectedResult).reason).toMatchObject({
         message: expect.stringMatching(/failed with status 400/),
       });
-      expect(settled[2]).toEqual({ status: 'fulfilled', value: '[size:12]' });
-      expect(settled[3]).toEqual({ status: 'fulfilled', value: '[size:13]' });
+      expect(settled[2]).toEqual({ status: 'fulfilled', value: keyed('[size:12]') });
+      expect(settled[3]).toEqual({ status: 'fulfilled', value: keyed('[size:13]') });
 
       // 1 failed batch + 4 individual fallbacks.
       expect(fetch).toHaveBeenCalledTimes(5);
@@ -2121,13 +2145,13 @@ describe(MachineLearningRepository.name, () => {
 
       await expect(
         sut.encodeImage(selection(MlDestinationKind.Local, localUrl), extraImagePaths[0], clipConfig),
-      ).resolves.toBe('[solo]');
+      ).resolves.toEqual(keyed('[solo]'));
       await expect(
         Promise.all([
           sut.encodeImage(selection(MlDestinationKind.Local, localUrl), extraImagePaths[0], clipConfig),
           sut.encodeImage(selection(MlDestinationKind.Local, localUrl), extraImagePaths[1], clipConfig),
         ]),
-      ).resolves.toEqual(['[a]', '[b]']);
+      ).resolves.toEqual([keyed('[a]'), keyed('[b]')]);
       expect(vi.getTimerCount()).toBe(0);
     });
 
@@ -2295,7 +2319,7 @@ describe(MachineLearningRepository.name, () => {
       authGateB.resolve();
 
       const [resA, resB] = await pending;
-      expect(resA).toEqual({ status: 'fulfilled', value: '[a]' });
+      expect(resA).toEqual({ status: 'fulfilled', value: keyed('[a]') });
       expect(resB.status).toBe('rejected');
       expect(recordA).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success' }));
       expect(recordB).toHaveBeenCalledTimes(1);
@@ -2331,7 +2355,7 @@ describe(MachineLearningRepository.name, () => {
         await expect(promiseB).rejects.toThrow('canceled-during-sibling-read');
 
         slowReadGate.resolve();
-        await expect(promiseA).resolves.toBe('[a]');
+        await expect(promiseA).resolves.toEqual(keyed('[a]'));
       } finally {
         slowReadGate.resolve();
         readSpy.mockRestore();
@@ -2413,7 +2437,7 @@ describe(MachineLearningRepository.name, () => {
           ),
         ]);
 
-        expect(resA).toEqual({ status: 'fulfilled', value: '[healthy]' });
+        expect(resA).toEqual({ status: 'fulfilled', value: keyed('[healthy]') });
         expect(resB.status).toBe('rejected');
         expect((resB as PromiseRejectedResult).reason).toBeInstanceOf(lockedRead.LockedKeyUnavailableError);
         expect(ctxA.dependencyReason).toBeUndefined();
@@ -2459,9 +2483,9 @@ describe(MachineLearningRepository.name, () => {
           sut.encodeImage(selection(MlDestinationKind.Local, localUrl), extraImagePaths[2], clipConfig),
         ]);
 
-        expect(resA).toEqual({ status: 'fulfilled', value: '[size:10]' });
+        expect(resA).toEqual({ status: 'fulfilled', value: keyed('[size:10]') });
         expect(resB.status).toBe('rejected');
-        expect(resC).toEqual({ status: 'fulfilled', value: '[size:12]' });
+        expect(resC).toEqual({ status: 'fulfilled', value: keyed('[size:12]') });
         expect(fetch).toHaveBeenCalledTimes(1);
         const uploadedSizes = ((fetch.mock.calls[0][1].body as FormData).getAll('images') as Blob[]).map(
           (blob) => blob.size,

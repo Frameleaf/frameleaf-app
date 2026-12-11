@@ -39,7 +39,6 @@ import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { isLockedKeyUnavailable, makeWorkDirFor, withPlainCopy } from 'src/utils/locked-read.js';
 import { ThumbnailConfig } from 'src/utils/media.js';
 import { isFacialRecognitionEnabled, isSmartSearchEnabled } from 'src/utils/misc.js';
-import { QUIET_HOURS_FEEDERS } from 'src/utils/overnight.js';
 
 type BestPhotoScoringAsset = NonNullable<Awaited<ReturnType<AssetJobRepository['getForBestPhotoScoring']>>>;
 type ImageQuality = Awaited<ReturnType<MediaRepository['measureImageQuality']>>;
@@ -176,17 +175,15 @@ export class BestPhotosService {
   }
 
   /**
-   * FL-1827: the paced scan's step. A share is queued only when the library is set up (nothing is coming in or
-   * being made ready, `hasIncomingWork`) and the last share is done. Each photo also waits for its own search and
-   * faces (`selectionForBestPhotosScoring`). Returns whether a share was queued.
+   * FL-1827: the paced scan's step. A share is queued only when the last share is done. Each photo waits for its own
+   * metadata, preview, search and faces (`selectionForBestPhotosScoring`). FL-2056: not for the whole library to be
+   * idle: on a library in use (people's thumbnails, sidecar writes, palettes) that never came, and nothing filled.
+   * Returns whether a share was queued.
    * ponytail: the place and the rest are kept in memory; a restart starts the pass again from the first photo,
    * which only looks again at what a pass would anyway.
    */
   async queueNextShare(now = Date.now()): Promise<boolean> {
     if (now < this.restUntil) {
-      return false;
-    }
-    if (await this.jobRepository.hasIncomingWork([...QUIET_HOURS_FEEDERS])) {
       return false;
     }
     const scoring = [JobName.BestPhotosScore, JobName.BestPhotosScoreQueueAll];

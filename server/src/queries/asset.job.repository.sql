@@ -970,10 +970,24 @@ where
         and "asset_job_status"."facesRecognizedAt" is not null
     )
   )
+  and not exists (
+    select
+      1
+    from
+      job
+    where
+      job.queue = any ($3::text[])
+      and job.name = any ($4::text[])
+      and job.state in ('pending', 'waiting', 'active')
+      and job."dependencyReason" is null
+      and lower(job.data ->> 'id') collate "C" = asset.id::text
+    offset
+      0
+  )
 order by
   "asset"."id"
 limit
-  $3
+  $5
 
 -- AssetJobRepository.countBestPhotosWithoutLearnedScore
 select
