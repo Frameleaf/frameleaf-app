@@ -9037,6 +9037,27 @@ export type AssistantReasonDto = {
     /** Why this item matched, most specific first */
     items: AssistantReasonItemDto[];
 };
+export type AssistantRequestArgumentsDto = {
+    /** `add_to_album`: the album, by name */
+    album?: string;
+    /** `create_album`: the name of the new album */
+    name?: string;
+    /** `share_with`: the partner, by name */
+    person?: string;
+    /** `make_movie`: a song from the library, by name */
+    song?: string;
+    /** `tag`: the tags, by name */
+    tags?: string[];
+    /** `make_movie`: the title at the start of the movie */
+    title?: string;
+};
+export type AssistantRequestDto = {
+    /** What was searched for the change; null when the question means the items already on screen */
+    about: string | null;
+    arguments: AssistantRequestArgumentsDto;
+    /** The change asked for, as `POST /assistant/actions` names it. Plain string */
+    tool: string;
+};
 export type SearchFacetCountResponseDto = {
     /** Number of assets with this facet value */
     count: number;
@@ -9081,12 +9102,16 @@ export type SearchResponseDto = {
 export type AssistantAskResponseDto = {
     /** What planned the search: `planner` (a planner model) or `rules`. Plain string; new values may appear */
     answeredBy: string;
+    /** The computer on the home network that planned the search, when it was not this server */
+    answeredOn?: string;
     /** The search that was run */
     plan: AssistantPlanFiltersDto;
     /** The question as asked */
     query: string;
     /** Why each result matched, one entry per result */
     reasons: AssistantReasonDto[];
+    /** Present when the question asks for a change rather than a search. Nothing was changed: propose it with `POST /assistant/actions` for the results of this answer, or for the items already on screen when `about` is null */
+    request?: AssistantRequestDto;
     results: SearchResponseDto;
     /** One line describing what was searched */
     summary: string;
@@ -12648,11 +12673,19 @@ export type TakeoutOptionsResponseDto = {
     dates: boolean;
     descriptions: boolean;
     favorites: boolean;
+    /** The kind of export the import reads, when it is not a Google Photos Takeout: `flickr` */
+    format?: string;
     includeTrashed: boolean;
     locations: boolean;
+    /** Photos the source marked as not public go into Locked */
+    lockPrivate?: boolean;
     selectedAlbums?: string[];
     sidecarReview: boolean;
     updateMatchedMetadata: boolean;
+};
+export type TakeoutReportDto = {
+    /** Photos and videos imported without the details the source kept for them */
+    missingMetadata: number;
 };
 export type TakeoutSourceResponseDto = {
     id: string;
@@ -12684,6 +12717,8 @@ export type TakeoutResponseDto = {
     phase: TakeoutPhase;
     /** Units the latest job has finished */
     processed: number;
+    /** What could not be brought over as the source had it; only for an import that is not a Google Photos Takeout, and only when one import is read */
+    report?: TakeoutReportDto;
     sources: TakeoutSourceResponseDto[];
     state: TakeoutState;
     /** Units the latest job knows of so far; grows while a scan reads its sources */
@@ -12708,6 +12743,8 @@ export type TakeoutOptionsDto = {
     includeTrashed?: boolean;
     /** Bring over locations */
     locations?: boolean;
+    /** Put photos the source marked as not public into Locked; omitted or false imports them as normal photos */
+    lockPrivate?: boolean;
     /** Album folders to recreate; omitted means every folder that is not a year folder */
     selectedAlbums?: string[];
     /** Let the owner choose for items whose metadata sidecars disagree; they wait while everything else imports. Off imports them with the most likely sidecar */
@@ -12730,6 +12767,10 @@ export type TakeoutMetadataDto = {
     locked?: boolean;
     /** Longitude */
     longitude?: number;
+    /** The source said the photo was not public; it goes into Locked only when `lockPrivate` is chosen */
+    "private"?: boolean;
+    /** Tags the source recorded */
+    tags?: string[];
     /** When the photo was taken (ISO 8601) */
     takenAt?: string;
     /** File name Google Photos recorded */
@@ -22126,6 +22167,8 @@ export type StudioEditorImportStartDto = {
         assetId: string | null;
         key: string;
     }[];
+    /** A movie exported from the other editor (an upload of .mov, .mp4, .m4v or .mxf), to compare the import with. Kept with the import and removed when its last timeline is done */
+    movieUploadId?: string;
     /** The timelines to bring; each becomes a project */
     timelines: number[];
 };
@@ -23638,6 +23681,8 @@ export type TagMergeDto = {
 export type TakeoutCreateDto = {
     /** Administrators only: the directory inside the root, relative to it; empty for the root itself */
     directory?: string;
+    /** The kind of export to import; omitted means a Google Photos Takeout. It cannot be changed afterwards */
+    format?: TakeoutFormat;
     /** A name for this import */
     name: string;
     /** Administrators only: the permitted import root to read a server directory from */
@@ -24789,7 +24834,7 @@ export type WorkflowCreateDto = {
     schedule?: (WorkflowScheduleDto) | null;
     source?: (WorkflowSourceDto) | null;
     steps?: WorkflowStepDto[];
-    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: "split" | "switch", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps */
+    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). "split" and "switch": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: "setVar" (config { name, value }) remembers a value later steps use as {{name}}; "run" (config { workflowId }) hands the photo to another of your automations; "onError" (config { retries }, one path) guards the action before it. Given, it replaces steps */
     tree?: {
         [key: string]: any;
     }[] | null;
@@ -24906,7 +24951,7 @@ export type WorkflowPreviewDto = {
     schedule?: (WorkflowScheduleDto) | null;
     source?: (WorkflowSourceDto) | null;
     steps?: WorkflowStepDto[];
-    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: "split" | "switch", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps */
+    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). "split" and "switch": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: "setVar" (config { name, value }) remembers a value later steps use as {{name}}; "run" (config { workflowId }) hands the photo to another of your automations; "onError" (config { retries }, one path) guards the action before it. Given, it replaces steps */
     tree?: {
         [key: string]: any;
     }[] | null;
@@ -24928,6 +24973,31 @@ export type WorkflowPreviewResponseDto = {
         result: WorkflowPreviewStepResult;
     }[];
     suggestedMaxDistance?: number;
+};
+export type WorkflowTestRunPathDto = {
+    /** Photos that take this path */
+    count: number;
+    id: string;
+};
+export type WorkflowTestRunNodeDto = {
+    /** The action or block */
+    id: string;
+    /** For a block with paths, the photos on each */
+    paths: WorkflowTestRunPathDto[];
+    /** Photos that reach it */
+    reached: number;
+    /** An earlier step can stop a photo (a filter, a failure), so `reached` is the most it can be */
+    upTo: boolean;
+    /** A run pauses here (Wait, Ask me first, At most); the test passes straight through */
+    wouldWait: boolean;
+};
+export type WorkflowTestRunResponseDto = {
+    /** Photos that match Which photos today */
+    count: number;
+    evaluatedAt: string;
+    issues: WorkflowIssueDto[];
+    /** Every action and block, in definition order */
+    nodes: WorkflowTestRunNodeDto[];
 };
 export type LegacyWorkflowTriggerResponseDto = {
     trigger: Trigger;
@@ -24952,7 +25022,7 @@ export type WorkflowUpdateDto = {
     schedule?: (WorkflowScheduleDto) | null;
     source?: (WorkflowSourceDto) | null;
     steps?: WorkflowStepDto[];
-    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: "split" | "switch", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps */
+    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). "split" and "switch": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: "setVar" (config { name, value }) remembers a value later steps use as {{name}}; "run" (config { workflowId }) hands the photo to another of your automations; "onError" (config { retries }, one path) guards the action before it. Given, it replaces steps */
     tree?: {
         [key: string]: any;
     }[] | null;
@@ -48735,6 +48805,21 @@ export function previewWorkflow({ workflowPreviewDto }: {
     })));
 }
 /**
+ * Test run a workflow
+ */
+export function testRunWorkflow({ workflowPreviewDto }: {
+    workflowPreviewDto: WorkflowPreviewDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: WorkflowTestRunResponseDto;
+    }>("/workflows/test-run", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: workflowPreviewDto
+    })));
+}
+/**
  * List all workflow triggers
  */
 export function getWorkflowTriggers(opts?: Oazapfts.RequestOpts) {
@@ -54047,6 +54132,10 @@ export enum FrameleafSetupSignIn {
 export enum FrameleafSetupTheme {
     Dark = "dark",
     Light = "light"
+}
+export enum TakeoutFormat {
+    Google = "google",
+    Flickr = "flickr"
 }
 export enum TakeoutPairState {
     Suggested = "suggested",

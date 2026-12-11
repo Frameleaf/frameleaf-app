@@ -184,6 +184,8 @@ const setup = async () => {
     { relinkOne: vi.fn() } as never,
     config as never,
     connectors,
+    { upsert: vi.fn().mockResolvedValue([]), bulkTagAssets: vi.fn() } as never,
+    {} as never,
   );
 
   const remote = (file: Partial<FakeRemoteFile> & { path: string }): FakeRemoteFile => ({

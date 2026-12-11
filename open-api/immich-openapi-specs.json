@@ -71205,7 +71205,7 @@
     },
     "/studio/editor-imports/uploads": {
       "post": {
-        "description": "Keeps a Final Cut Pro XML (.fcpxml, or a .fcpxmld bundle as a ZIP archive), Final Cut Pro 7 XML (.xml, which Premiere Pro and DaVinci Resolve also export), OpenTimelineIO (.otio, .otioz, or .otiod as a ZIP archive) or EDL (.edl) file for an import, or a CDL (.cdl, .cc, .ccc) or LUT (.cube) file to apply to the clips it names. Uploads are kept for 24 hours.",
+        "description": "Keeps a Final Cut Pro XML (.fcpxml, or a .fcpxmld bundle as a ZIP archive), Final Cut Pro 7 XML (.xml, which Premiere Pro and DaVinci Resolve also export), OpenTimelineIO (.otio, .otioz, or .otiod as a ZIP archive) or EDL (.edl) file for an import, a CDL (.cdl, .cc, .ccc) or LUT (.cube) file to apply to the clips it names, or a movie exported from the other editor (.mov, .mp4, .m4v, .mxf) to compare the import with. Uploads are kept for 24 hours.",
         "operationId": "uploadStudioEditorImportFile",
         "parameters": [],
         "requestBody": {
@@ -71216,7 +71216,7 @@
               }
             }
           },
-          "description": "A project file, or a CDL or LUT file to go with it",
+          "description": "A project file, a CDL or LUT file to go with it, or a movie of the original",
           "required": true
         },
         "responses": {
@@ -86768,6 +86768,57 @@
         ],
         "tags": [
           "Workflows"
+        ],
+        "x-immich-permission": "workflow.read"
+      }
+    },
+    "/workflows/test-run": {
+      "post": {
+        "description": "Count the photos that would reach each action and block, and take each path, without running anything or changing a photo.",
+        "operationId": "testRunWorkflow",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowPreviewDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowTestRunResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Test run a workflow",
+        "tags": [
+          "Workflows"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.0.0",
+            "state": "Added"
+          }
         ],
         "x-immich-permission": "workflow.read"
       }
@@ -104435,6 +104486,10 @@
             "description": "What planned the search: `planner` (a planner model) or `rules`. Plain string; new values may appear",
             "type": "string"
           },
+          "answeredOn": {
+            "description": "The computer on the home network that planned the search, when it was not this server",
+            "type": "string"
+          },
           "plan": {
             "$ref": "#/components/schemas/AssistantPlanFiltersDto",
             "description": "The search that was run"
@@ -104449,6 +104504,10 @@
               "$ref": "#/components/schemas/AssistantReasonDto"
             },
             "type": "array"
+          },
+          "request": {
+            "$ref": "#/components/schemas/AssistantRequestDto",
+            "description": "Present when the question asks for a change rather than a search. Nothing was changed: propose it with `POST /assistant/actions` for the results of this answer, or for the items already on screen when `about` is null"
           },
           "results": {
             "$ref": "#/components/schemas/SearchResponseDto"
@@ -104629,6 +104688,61 @@
         "required": [
           "kind",
           "text"
+        ],
+        "type": "object"
+      },
+      "AssistantRequestArgumentsDto": {
+        "description": "The arguments read from the question",
+        "properties": {
+          "album": {
+            "description": "`add_to_album`: the album, by name",
+            "type": "string"
+          },
+          "name": {
+            "description": "`create_album`: the name of the new album",
+            "type": "string"
+          },
+          "person": {
+            "description": "`share_with`: the partner, by name",
+            "type": "string"
+          },
+          "song": {
+            "description": "`make_movie`: a song from the library, by name",
+            "type": "string"
+          },
+          "tags": {
+            "description": "`tag`: the tags, by name",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "description": "`make_movie`: the title at the start of the movie",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AssistantRequestDto": {
+        "properties": {
+          "about": {
+            "description": "What was searched for the change; null when the question means the items already on screen",
+            "nullable": true,
+            "type": "string"
+          },
+          "arguments": {
+            "$ref": "#/components/schemas/AssistantRequestArgumentsDto"
+          },
+          "tool": {
+            "description": "The change asked for, as `POST /assistant/actions` names it. Plain string",
+            "type": "string"
+          }
+        },
+        "required": [
+          "about",
+          "arguments",
+          "tool"
         ],
         "type": "object"
       },
@@ -188366,6 +188480,12 @@
             "maxItems": 5000,
             "type": "array"
           },
+          "movieUploadId": {
+            "description": "A movie exported from the other editor (an upload of .mov, .mp4, .m4v or .mxf), to compare the import with. Kept with the import and removed when its last timeline is done",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
           "timelines": {
             "description": "The timelines to bring; each becomes a project",
             "items": {
@@ -197307,6 +197427,10 @@
             "maxLength": 4096,
             "type": "string"
           },
+          "format": {
+            "$ref": "#/components/schemas/TakeoutFormat",
+            "description": "The kind of export to import; omitted means a Google Photos Takeout. It cannot be changed afterwards"
+          },
           "name": {
             "description": "A name for this import",
             "maxLength": 200,
@@ -197414,6 +197538,14 @@
           "here"
         ],
         "type": "object"
+      },
+      "TakeoutFormat": {
+        "description": "The kind of export the import reads: a Google Photos Takeout, or a Flickr account export",
+        "enum": [
+          "google",
+          "flickr"
+        ],
+        "type": "string"
       },
       "TakeoutItemKind": {
         "description": "Photo or video",
@@ -197584,6 +197716,17 @@
             "format": "double",
             "type": "number"
           },
+          "private": {
+            "description": "The source said the photo was not public; it goes into Locked only when `lockPrivate` is chosen",
+            "type": "boolean"
+          },
+          "tags": {
+            "description": "Tags the source recorded",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "takenAt": {
             "description": "When the photo was taken (ISO 8601)",
             "type": "string"
@@ -197639,6 +197782,10 @@
             "description": "Bring over locations",
             "type": "boolean"
           },
+          "lockPrivate": {
+            "description": "Put photos the source marked as not public into Locked; omitted or false imports them as normal photos",
+            "type": "boolean"
+          },
           "selectedAlbums": {
             "description": "Album folders to recreate; omitted means every folder that is not a year folder",
             "items": {
@@ -197678,10 +197825,18 @@
           "favorites": {
             "type": "boolean"
           },
+          "format": {
+            "description": "The kind of export the import reads, when it is not a Google Photos Takeout: `flickr`",
+            "type": "string"
+          },
           "includeTrashed": {
             "type": "boolean"
           },
           "locations": {
+            "type": "boolean"
+          },
+          "lockPrivate": {
+            "description": "Photos the source marked as not public go into Locked",
             "type": "boolean"
           },
           "selectedAlbums": {
@@ -197814,6 +197969,20 @@
         ],
         "type": "string"
       },
+      "TakeoutReportDto": {
+        "properties": {
+          "missingMetadata": {
+            "description": "Photos and videos imported without the details the source kept for them",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "missingMetadata"
+        ],
+        "type": "object"
+      },
       "TakeoutResolveDto": {
         "properties": {
           "sidecarId": {
@@ -197887,6 +198056,10 @@
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
             "type": "integer"
+          },
+          "report": {
+            "$ref": "#/components/schemas/TakeoutReportDto",
+            "description": "What could not be brought over as the source had it; only for an import that is not a Google Photos Takeout, and only when one import is read"
           },
           "sources": {
             "items": {
@@ -204762,7 +204935,7 @@
             "type": "array"
           },
           "tree": {
-            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: \"split\" | \"switch\", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps",
+            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). \"split\" and \"switch\": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: \"setVar\" (config { name, value }) remembers a value later steps use as {{name}}; \"run\" (config { workflowId }) hands the photo to another of your automations; \"onError\" (config { retries }, one path) guards the action before it. Given, it replaces steps",
             "items": {
               "additionalProperties": {},
               "type": "object"
@@ -205039,7 +205212,7 @@
             "type": "array"
           },
           "tree": {
-            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: \"split\" | \"switch\", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps",
+            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). \"split\" and \"switch\": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: \"setVar\" (config { name, value }) remembers a value later steps use as {{name}}; \"run\" (config { workflowId }) hands the photo to another of your automations; \"onError\" (config { retries }, one path) guards the action before it. Given, it replaces steps",
             "items": {
               "additionalProperties": {},
               "type": "object"
@@ -205595,6 +205768,94 @@
         ],
         "type": "object"
       },
+      "WorkflowTestRunNodeDto": {
+        "properties": {
+          "id": {
+            "description": "The action or block",
+            "type": "string"
+          },
+          "paths": {
+            "description": "For a block with paths, the photos on each",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowTestRunPathDto"
+            },
+            "type": "array"
+          },
+          "reached": {
+            "description": "Photos that reach it",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "upTo": {
+            "description": "An earlier step can stop a photo (a filter, a failure), so `reached` is the most it can be",
+            "type": "boolean"
+          },
+          "wouldWait": {
+            "description": "A run pauses here (Wait, Ask me first, At most); the test passes straight through",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "paths",
+          "reached",
+          "upTo",
+          "wouldWait"
+        ],
+        "type": "object"
+      },
+      "WorkflowTestRunPathDto": {
+        "properties": {
+          "count": {
+            "description": "Photos that take this path",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "id"
+        ],
+        "type": "object"
+      },
+      "WorkflowTestRunResponseDto": {
+        "properties": {
+          "count": {
+            "description": "Photos that match Which photos today",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "evaluatedAt": {
+            "type": "string"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowIssueDto"
+            },
+            "type": "array"
+          },
+          "nodes": {
+            "description": "Every action and block, in definition order",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowTestRunNodeDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "evaluatedAt",
+          "issues",
+          "nodes"
+        ],
+        "type": "object"
+      },
       "WorkflowTrigger": {
         "description": "Plugin trigger type",
         "enum": [
@@ -205687,7 +205948,7 @@
             "type": "array"
           },
           "tree": {
-            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: \"split\" | \"switch\", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps",
+            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). \"split\" and \"switch\": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: \"setVar\" (config { name, value }) remembers a value later steps use as {{name}}; \"run\" (config { workflowId }) hands the photo to another of your automations; \"onError\" (config { retries }, one path) guards the action before it. Given, it replaces steps",
             "items": {
               "additionalProperties": {},
               "type": "object"

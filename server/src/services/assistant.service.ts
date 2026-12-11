@@ -12,7 +12,7 @@ import {
 } from 'src/dtos/assistant.dto.js';
 import { assistantSettings } from 'src/dtos/config.dto.js';
 import { SearchFilter, SearchResponseDto, SearchSuggestionType } from 'src/dtos/search.dto.js';
-import { AssetType, AssetVisibility, MlWorkload, Permission } from 'src/enum.js';
+import { AssetType, AssetVisibility, MlDestinationKind, MlWorkload, Permission } from 'src/enum.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { AssistantPlanRequest, MachineLearningRepository } from 'src/repositories/machine-learning.repository.js';
 import { MlDestinationRepository } from 'src/repositories/ml-destination.repository.js';
@@ -23,11 +23,14 @@ import { SearchService } from 'src/services/search.service.js';
 import { SpeechService } from 'src/services/speech.service.js';
 import { TagService } from 'src/services/tag.service.js';
 import { isGranted } from 'src/utils/access.js';
+import { readAssistantRequest } from 'src/utils/assistant-request.js';
 import { isSmartSearchEnabled } from 'src/utils/misc.js';
 import { clipTextDestinationId, selectMlDestination } from 'src/utils/ml-destination.js';
 
 /** FL-885: how long a planner may take before the rules answer instead. */
 export const ASSISTANT_PLANNER_TIMEOUT_MS = 8000;
+/** How long the name of the computer that planned may take before the answer goes without it. */
+const ASSISTANT_COMPUTER_NAME_TIMEOUT_MS = 1000;
 /** A planner answer less sure than this is not used; the rules answer instead. */
 export const ASSISTANT_PLANNER_CONFIDENCE_FLOOR = 0.5;
 /** The most names of each kind sent to a planner. */
@@ -102,14 +105,35 @@ export class AssistantService {
   async ask(auth: AuthDto, dto: AssistantAskDto): Promise<AssistantAskResponseDto> {
     const { settings, machineLearning } = await this.requireAvailable(auth);
     const size = Math.min(dto.size ?? settings.maxResults, settings.maxResults);
-    const query = dto.query.trim().replaceAll(/\s+/g, ' ');
     // Question text stays out of every log above debug.
-    this.logger.debug(`Library Assistant question (${query.length} characters)`);
+    this.logger.debug(`Library Assistant question (${dto.query.length} characters)`);
+
+    // FL-986: a question that asks for a change is searched for what the change is about; the request
+    // rides along and nothing changes until the person confirms the proposal the client makes from it.
+    const request = readAssistantRequest(dto.query);
+    if (request && request.about === null) {
+      // "these": the items already on screen, so there is nothing to search
+      return {
+        query: dto.query,
+        summary: '',
+        answeredBy: 'rules',
+        plan: {},
+        results: {
+          albums: { total: 0, count: 0, items: [], facets: [] },
+          assets: { total: 0, count: 0, items: [], facets: [], nextPage: null, nextCursor: null },
+        },
+        reasons: [],
+        warnings: [],
+        request,
+      };
+    }
+    const query = (request?.about ?? dto.query).trim().replaceAll(/\s+/g, ' ');
 
     const catalog = await this.loadCatalog(auth);
     const smartSearch = isSmartSearchEnabled(machineLearning);
     const warnings: string[] = [];
     let answeredBy = 'rules';
+    let answeredOn: string | undefined;
     let plan: ResolvedPlan | undefined;
     if (settings.planner) {
       const planned = await this.planWithModel(query, dto.language || 'en', catalog);
@@ -118,6 +142,7 @@ export class AssistantService {
       } else if (planned && this.isRunnable(planned, smartSearch)) {
         plan = planned;
         answeredBy = 'planner';
+        answeredOn = planned.computer;
       }
     }
     plan ??= await this.planWithRules(auth, query, size, catalog, warnings);
@@ -140,6 +165,7 @@ export class AssistantService {
       query: dto.query,
       summary: this.describe(plan, assets.length),
       answeredBy,
+      ...(answeredOn && { answeredOn }),
       plan: plan.filters,
       results: {
         albums: { total: 0, count: 0, items: [], facets: [] },
@@ -154,6 +180,7 @@ export class AssistantService {
       },
       reasons,
       warnings,
+      ...(request && { request }),
     };
   }
 
@@ -197,7 +224,7 @@ export class AssistantService {
     question: string,
     language: string,
     catalog: Catalog,
-  ): Promise<ResolvedPlan | { clarify: string } | undefined> {
+  ): Promise<(ResolvedPlan & { computer?: string }) | { clarify: string } | undefined> {
     const request: AssistantPlanRequest = {
       question,
       language,
@@ -222,10 +249,12 @@ export class AssistantService {
         { mlDestinationRepository: this.mlDestinations, machineLearningRepository: this.machineLearning },
         { workload: MlWorkload.Clip, destinationId, homeOnly: true, jobName: 'library-assistant-plan' },
       );
-      return this.machineLearning.planAssistantSearch(selection, request, signal);
+      const answer = await this.machineLearning.planAssistantSearch(selection, request, signal);
+      return { answer, lanId: selection.kind === MlDestinationKind.Lan ? selection.destinationId : undefined };
     };
     try {
-      const answer = await Promise.race([attempt(), timeout]);
+      const attempted = await Promise.race([attempt(), timeout]);
+      const answer = attempted?.answer;
       if (!answer) {
         this.logger.debug('The Library Assistant planner took too long; the rules answered');
         return;
@@ -237,9 +266,31 @@ export class AssistantService {
         return;
       }
       const parsed = AssistantPlanFiltersSchema.safeParse(answer.arguments);
-      return parsed.success ? this.resolve(parsed.data, catalog) : undefined;
+      const resolved = parsed.success ? this.resolve(parsed.data, catalog) : undefined;
+      if (!resolved) {
+        return;
+      }
+      // FL-929: another computer on the home network planned it; the answer names it when that is quick to read
+      const lanId = attempted?.lanId;
+      return { ...resolved, computer: lanId ? await this.computerName(lanId) : undefined };
     } catch (error) {
       this.logger.debug(`The Library Assistant planner did not answer: ${error}`);
+      return;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** The name of the computer that planned, best-effort: a failed or slow lookup names none and keeps the plan. */
+  private async computerName(destinationId: string): Promise<string | undefined> {
+    let timer: NodeJS.Timeout | undefined;
+    const slow = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), ASSISTANT_COMPUTER_NAME_TIMEOUT_MS);
+    });
+    try {
+      return (await Promise.race([this.mlDestinations.getById(destinationId), slow]))?.name;
+    } catch (error) {
+      this.logger.debug(`The name of the computer that planned could not be read: ${error}`);
       return;
     } finally {
       clearTimeout(timer);
