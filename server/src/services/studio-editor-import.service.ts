@@ -61,6 +61,7 @@ import {
 import { InterchangeReadError } from 'src/utils/studio-interchange/readers/common.js';
 import {
   INTERCHANGE_EXTENSIONS,
+  INTERCHANGE_MOVIE_EXTENSIONS,
   INTERCHANGE_SIDECAR_EXTENSIONS,
   InterchangeReadResult,
   extensionOf,
@@ -117,6 +118,8 @@ type Snapshot = {
   timeline?: number;
   media?: MediaChoice[];
   albumName?: string;
+  /** FL-2042: a movie of the original, kept with the import until its last build job ends. */
+  movieUploadId?: string;
 };
 type Job = { operation: MediaOperation; claimToken: string };
 
@@ -208,7 +211,7 @@ export class StudioEditorImportService {
     }
   }
 
-  /** Keep an uploaded project, CDL or LUT file for the import; anything else is removed. */
+  /** Keep an uploaded project, CDL or LUT file, or a movie of the original; anything else is removed. */
   async registerUpload(
     auth: AuthDto,
     file: Express.Multer.File | undefined,
@@ -224,10 +227,11 @@ export class StudioEditorImportService {
       const extension = extensionOf(fileName);
       if (
         !(INTERCHANGE_EXTENSIONS as readonly string[]).includes(extension) &&
-        !(INTERCHANGE_SIDECAR_EXTENSIONS as readonly string[]).includes(extension)
+        !(INTERCHANGE_SIDECAR_EXTENSIONS as readonly string[]).includes(extension) &&
+        !(INTERCHANGE_MOVIE_EXTENSIONS as readonly string[]).includes(extension)
       ) {
         throw new BadRequestException(
-          'Frameleaf reads Premiere Pro and DaVinci Resolve projects, Final Cut Pro XML, Final Cut Pro 7 XML, OpenTimelineIO, AAF and EDL, with CDL and LUT files',
+          'Frameleaf reads Premiere Pro and DaVinci Resolve projects, Final Cut Pro XML, Final Cut Pro 7 XML, OpenTimelineIO, AAF and EDL, with CDL and LUT files and a movie of the original',
         );
       }
       const hash = createHash('sha256');
@@ -252,10 +256,19 @@ export class StudioEditorImportService {
     }
   }
 
-  private async getImportUpload(ownerId: string, id: string, as: 'project' | 'sidecar'): Promise<StudioBundleUpload> {
+  private async getImportUpload(
+    ownerId: string,
+    id: string,
+    as: 'project' | 'sidecar' | 'movie',
+  ): Promise<StudioBundleUpload> {
     const upload = await this.projects.getUpload(id, ownerId);
     const extension = extensionOf(upload?.originalFileName ?? '');
-    const allowed: readonly string[] = as === 'project' ? INTERCHANGE_EXTENSIONS : INTERCHANGE_SIDECAR_EXTENSIONS;
+    const allowed: readonly string[] =
+      as === 'project'
+        ? INTERCHANGE_EXTENSIONS
+        : as === 'movie'
+          ? INTERCHANGE_MOVIE_EXTENSIONS
+          : INTERCHANGE_SIDECAR_EXTENSIONS;
     if (
       !upload ||
       upload.manifest?.kind !== UPLOAD_KIND ||
@@ -266,7 +279,9 @@ export class StudioEditorImportService {
       throw new BadRequestException(
         as === 'project'
           ? 'That project file is no longer here; upload it again'
-          : 'A CDL or LUT file is no longer here',
+          : as === 'movie'
+            ? 'The movie of the original is no longer here; choose it again'
+            : 'A CDL or LUT file is no longer here',
       );
     }
     return upload;
@@ -344,6 +359,8 @@ export class StudioEditorImportService {
     const operation = (await this.operations.getForOwner(id, auth.user.id))!;
     const snapshot = this.snapshot(operation);
     await this.getImportUpload(auth.user.id, snapshot.uploadId, 'project');
+    const movieUploadId =
+      dto.movieUploadId && (await this.getImportUpload(auth.user.id, dto.movieUploadId, 'movie')).id;
     const timelines = [...new Set(dto.timelines)];
     if (timelines.some((index) => check.timelines.every((timeline) => timeline.index !== index))) {
       throw new BadRequestException('Pick timelines from this project');
@@ -380,7 +397,14 @@ export class StudioEditorImportService {
     for (const timeline of timelines) {
       const queued = await this.queue(
         auth.user.id,
-        { ...snapshot, stage: 'build', timeline, media, ...(dto.albumName && { albumName: dto.albumName }) },
+        {
+          ...snapshot,
+          stage: 'build',
+          timeline,
+          media,
+          ...(dto.albumName && { albumName: dto.albumName }),
+          ...(movieUploadId && { movieUploadId }),
+        },
         check.timelines.find((item) => item.index === timeline)!.name,
       );
       jobs.push({ id: queued.id, timeline, status: queued.status });
@@ -554,6 +578,32 @@ export class StudioEditorImportService {
       if (!refused) {
         this.logger.warn(`Editor import ${operation.id} failed: ${error}`);
       }
+    } finally {
+      await this.releaseMovie(operation);
+    }
+  }
+
+  /**
+   * FL-2042: the movie of the original is the import's alone, kept only while one of its build jobs
+   * can still use it. Once none is unfinished (one that will retry still is), it is removed; a
+   * failure here is left to the 24-hour upload sweep.
+   */
+  private async releaseMovie(operation: MediaOperation) {
+    const movieUploadId = (operation.snapshot as Partial<Snapshot> | null)?.movieUploadId;
+    if (!movieUploadId || !isStudioUuid(movieUploadId)) {
+      return;
+    }
+    try {
+      const pending = await this.operations.getActiveBySubject(
+        MediaOperationKind.StudioEditorImport,
+        'movieUploadId',
+        movieUploadId,
+      );
+      if (!pending) {
+        await this.bundles.abortUpload(await this.owner(operation.ownerId), movieUploadId, true);
+      }
+    } catch (error) {
+      this.logger.warn(`Editor import ${operation.id}: movie ${movieUploadId} not released: ${error}`);
     }
   }
 

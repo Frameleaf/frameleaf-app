@@ -23,6 +23,8 @@ export const EDITOR_IMPORT_SIDECAR_EXTENSIONS = ['cdl', 'cc', 'ccc', 'cube'] as 
 export const EDITOR_IMPORT_ACCEPT = [...EDITOR_IMPORT_PROJECT_EXTENSIONS, ...EDITOR_IMPORT_SIDECAR_EXTENSIONS, 'zip']
   .map((extension) => `.${extension}`)
   .join(',');
+/** FL-2042: a movie exported from the other editor, to compare the import with. */
+export const EDITOR_IMPORT_MOVIE_ACCEPT = ['mov', 'mp4', 'm4v', 'mxf'].map((extension) => `.${extension}`).join(',');
 
 export type EditorImportSource = 'premiere' | 'resolve' | 'finalcut' | 'imovie' | 'otio' | 'fcp7' | 'edl' | 'aaf';
 

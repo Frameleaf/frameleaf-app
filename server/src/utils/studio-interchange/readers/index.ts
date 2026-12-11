@@ -32,6 +32,8 @@ export const INTERCHANGE_EXTENSIONS = [
   'drt',
 ] as const;
 export const INTERCHANGE_SIDECAR_EXTENSIONS = ['cdl', 'cc', 'ccc', 'cube'] as const;
+/** FL-2042: a movie exported from the other editor, to compare the import with. */
+export const INTERCHANGE_MOVIE_EXTENSIONS = ['mov', 'mp4', 'm4v', 'mxf'] as const;
 
 export type InterchangeReadResult = {
   project: InterchangeProject;

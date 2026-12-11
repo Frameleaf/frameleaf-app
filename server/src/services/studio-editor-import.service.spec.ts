@@ -114,6 +114,7 @@ const setup = (snapshot: Record<string, unknown>, extra: Partial<MediaOperation>
     complete: vi.fn().mockResolvedValue(true),
     fail: vi.fn().mockResolvedValue('failed'),
     acknowledgeCancel: vi.fn(),
+    getActiveBySubject: vi.fn().mockResolvedValue(undefined),
   };
   const projects = {
     getUpload: vi.fn().mockImplementation((id: string) => Promise.resolve(id === uploadId ? upload : undefined)),
@@ -235,6 +236,45 @@ describe(StudioEditorImportService.name, () => {
     await expect(sut.registerUpload(owner, file, uploadId)).rejects.toThrow(BadRequestException);
     expect(bundles.abortUpload).toHaveBeenCalledWith(owner, uploadId, true);
   });
+
+  it('keeps a movie of the original, which is not a project to check (FL-2042)', async () => {
+    const { sut, bundles, projects } = setup(checkSnapshot);
+    const path = join(fixtures, 'lake-day.fcpxml');
+    projects.getUpload.mockResolvedValue({ ...upload, path, originalFileName: 'Lake day.mov' });
+    const file = { path, size: fcpxml.length, originalname: 'Lake day.mov' } as Express.Multer.File;
+    await expect(sut.registerUpload(owner, file, uploadId)).resolves.toMatchObject({ fileName: 'Lake day.mov' });
+    expect(bundles.abortUpload).not.toHaveBeenCalled();
+    await expect(sut.create(owner, { uploadId })).rejects.toThrow(/no longer here/);
+  });
+
+  it.each([
+    [undefined, true],
+    [{ id: '0195e2a0-0000-7000-8000-000000000209' }, false],
+  ])(
+    'removes the movie of the original once no build of the import is unfinished (FL-2042)',
+    async (pending, removed) => {
+      const movieId = '0195e2a0-0000-7000-8000-000000000051';
+      const { sut, operations, bundles } = setup({
+        ...checkSnapshot,
+        stage: 'build',
+        timeline: 0,
+        media: [],
+        movieUploadId: movieId,
+      });
+      operations.getActiveBySubject.mockResolvedValue(pending);
+      await sut.run({ operation: (await operations.getForWorker()) as MediaOperation, claimToken });
+      expect(operations.getActiveBySubject).toHaveBeenCalledWith(
+        MediaOperationKind.StudioEditorImport,
+        'movieUploadId',
+        movieId,
+      );
+      if (removed) {
+        expect(bundles.abortUpload).toHaveBeenCalledWith(expect.anything(), movieId, true);
+      } else {
+        expect(bundles.abortUpload).not.toHaveBeenCalledWith(expect.anything(), movieId, true);
+      }
+    },
+  );
 
   it.each(['Lake day.drp', 'Lake day.DRT', 'Lake day.aaf'])('keeps %s as a project to import', async (originalname) => {
     const { sut, bundles, projects } = setup(checkSnapshot);
@@ -486,6 +526,25 @@ describe(StudioEditorImportService.name, () => {
           }),
         }),
       );
+    });
+
+    it('keeps a movie of the original with each build, and refuses one that is not a movie (FL-2042)', async () => {
+      const movieId = '0195e2a0-0000-7000-8000-000000000051';
+      const { sut, operations, projects } = setup(checkSnapshot, {
+        status: MediaOperationStatus.Completed,
+        result: checked,
+      });
+      const movie = { ...upload, id: movieId, originalFileName: 'Lake day.mov' };
+      projects.getUpload.mockImplementation((id: string) =>
+        Promise.resolve(id === uploadId ? upload : id === movieId ? movie : undefined),
+      );
+      await sut.start(owner, operationId, { timelines: [0], media: [], movieUploadId: movieId });
+      expect(operations.create).toHaveBeenCalledWith(
+        expect.objectContaining({ snapshot: expect.objectContaining({ stage: 'build', movieUploadId: movieId }) }),
+      );
+      await expect(
+        sut.start(owner, operationId, { timelines: [0], media: [], movieUploadId: uploadId }),
+      ).rejects.toThrow(/movie of the original/);
     });
 
     it('refuses a timeline that is not in the project and an item that is not usable', async () => {

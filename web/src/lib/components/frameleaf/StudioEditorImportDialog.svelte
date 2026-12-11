@@ -11,6 +11,7 @@
     chooseEditorImportFiles,
     defaultEditorImportUses,
     EDITOR_IMPORT_ACCEPT,
+    EDITOR_IMPORT_MOVIE_ACCEPT,
     EDITOR_IMPORT_APPS,
     editorImportClock,
     editorImportMediaChoices,
@@ -42,6 +43,7 @@
     mdiCheckCircleOutline,
     mdiCircleOutline,
     mdiFileQuestionOutline,
+    mdiFilmstrip,
     mdiFolderOpenOutline,
     mdiFolderOutline,
     mdiMovieOpenOutline,
@@ -93,6 +95,8 @@
   let uses = $state(new Set<string>());
   let folder = $state<File[]>([]);
   let folderName = $state('');
+  /** FL-2042: a movie of the original, sent with the import to compare it with. */
+  let movie = $state<File | null>(null);
   let phase = $state(0);
   let percent = $state(0);
   let builds = $state<StudioEditorImportBuildDto[]>([]);
@@ -100,6 +104,7 @@
   let fileInput = $state<HTMLInputElement>();
   let folderInput = $state<HTMLInputElement>();
   let mediaInput = $state<HTMLInputElement>();
+  let movieInput = $state<HTMLInputElement>();
   let stopped = false;
 
   onDestroy(() => {
@@ -134,6 +139,7 @@
     checkId = null;
     folder = [];
     folderName = '';
+    movie = null;
     builds = [];
     buildFailures = 0;
     phase = 0;
@@ -163,6 +169,11 @@
     const input = event.currentTarget as HTMLInputElement;
     folder = [...(input.files ?? [])];
     folderName = folder[0]?.webkitRelativePath.split('/', 1)[0] ?? '';
+    input.value = '';
+  };
+  const onMovie = (event: Event) => {
+    const input = event.currentTarget as HTMLInputElement;
+    movie = input.files?.[0] ?? movie;
     input.value = '';
   };
 
@@ -240,6 +251,9 @@
           },
         });
       }
+      const movieUploadId = movie
+        ? (await uploadStudioEditorImportFile({ studioBundleUploadCreateDto: { file: movie } })).id
+        : undefined;
       phase = 3;
       const { jobs } = await startStudioEditorImport({
         id: checkId,
@@ -247,6 +261,7 @@
           timelines: [...picks],
           media: editorImportMediaChoices(check.media, uses, sent),
           ...(albumName && { albumName }),
+          ...(movieUploadId && { movieUploadId }),
         },
       });
       const progress = new Map<string, number>();
@@ -564,6 +579,34 @@
           {/if}
         </section>
       {/if}
+      <section>
+        <h3>
+          {tr('frameleaf_studio_editor_import_compare_title')}
+          <small>· {tr('frameleaf_studio_editor_import_optional')}</small>
+        </h3>
+        {#if movie}
+          <div class="card">
+            <Icon icon={mdiFilmstrip} size="26" />
+            <span>
+              <strong>{movie.name}</strong>
+              <small>{tr('frameleaf_studio_editor_import_movie_kept', { size: size(movie.size) })}</small>
+            </span>
+            <Button onclick={() => (movie = null)}>{$t('remove')}</Button>
+          </div>
+        {:else}
+          <div class="empty">
+            <Button onclick={() => movieInput?.click()}>
+              <Icon icon={mdiFilmstrip} size="18" />
+              {tr('frameleaf_studio_editor_import_choose_movie')}
+            </Button>
+            <small>
+              {app
+                ? tr('frameleaf_studio_editor_import_movie_hint', { app })
+                : tr('frameleaf_studio_editor_import_movie_hint_plain')}
+            </small>
+          </div>
+        {/if}
+      </section>
       <p class="total" role="note">
         {tr('frameleaf_studio_editor_import_total', {
           files: plan.files,
@@ -586,7 +629,7 @@
       </span>
       <ul class="phases">
         {#each PHASES as name, index (name)}
-          {#if name !== 'sending' || sending.size > 0}
+          {#if name !== 'sending' || sending.size > 0 || movie}
             <li class:now={index === phase}>
               <Icon
                 icon={index < phase ? mdiCheckCircleOutline : index === phase ? mdiProgressClock : mdiCircleOutline}
@@ -688,6 +731,15 @@
       tabindex="-1"
       aria-hidden="true"
       onchange={onMediaFolder}
+    />
+    <input
+      bind:this={movieInput}
+      class="sr-only"
+      type="file"
+      accept={EDITOR_IMPORT_MOVIE_ACCEPT}
+      tabindex="-1"
+      aria-hidden="true"
+      onchange={onMovie}
     />
   </div>
 
