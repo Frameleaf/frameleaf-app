@@ -496,6 +496,14 @@ describe(AssetMediaService.name, () => {
       expect(sut.canUploadFile(uploadFile.filename(UploadFieldName.ASSET_DATA, pathFilename, body))).toEqual(true);
     });
 
+    it("judges a sidecar by its own name, not the photo's (FL-2057)", () => {
+      const body = { filename: 'glarus.nef' };
+      expect(sut.canUploadFile(uploadFile.filename(UploadFieldName.SIDECAR_DATA, 'glarus.nef.xmp', body))).toEqual(true);
+      expect(() =>
+        sut.canUploadFile(uploadFile.filename(UploadFieldName.SIDECAR_DATA, 'glarus.html', { filename: 'a.xmp' })),
+      ).toThrowError(BadRequestException);
+    });
+
     it.each(['.ttf', '.otf', '.ttc', '.otc', '.woff', '.woff2', '.dfont', '.pfb', '.pfa'])(
       'takes a %s font into Boards only (FL-1359)',
       (extension) => {

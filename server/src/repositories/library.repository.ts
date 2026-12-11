@@ -122,6 +122,17 @@ export class LibraryRepository {
     await this.db.deleteFrom('library').where('library.id', '=', id).execute();
   }
 
+  /** FL-2057: a removed library goes once its last item has; atomic, so the last two removals can both call it. */
+  async deleteIfRemovedAndEmpty(id: string): Promise<boolean> {
+    const result = await this.db
+      .deleteFrom('library')
+      .where('library.id', '=', asUuid(id))
+      .where('library.deletedAt', 'is not', null)
+      .where((eb) => eb.not(eb.exists(eb.selectFrom('asset').select('asset.id').where('asset.libraryId', '=', asUuid(id)))))
+      .executeTakeFirst();
+    return Number(result.numDeletedRows) > 0;
+  }
+
   async softDelete(id: string) {
     await this.db.updateTable('library').set({ deletedAt: new Date() }).where('library.id', '=', id).execute();
   }

@@ -534,7 +534,8 @@ export class AssetMediaService extends BaseService {
       }
 
       case UploadFieldName.SIDECAR_DATA: {
-        if (mimeTypes.isSidecar(filename)) {
+        // FL-2057: `filename` names the photo; the sidecar part is judged by its own name
+        if (mimeTypes.isSidecar(file.originalName)) {
           return true;
         }
         break;
@@ -548,8 +549,9 @@ export class AssetMediaService extends BaseService {
       }
     }
 
-    this.logger.error(`Unsupported file type ${filename}`);
-    throw new BadRequestException(`Unsupported file type ${filename}`);
+    const refused = fieldName === UploadFieldName.SIDECAR_DATA ? file.originalName : filename;
+    this.logger.error(`Unsupported file type ${refused}`);
+    throw new BadRequestException(`Unsupported file type ${refused}`);
   }
 
   getUploadFilename({ auth, fieldName, file, body }: UploadRequest): string {

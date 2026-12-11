@@ -76,7 +76,6 @@
 
   let { asset, selectedCount = 0, onOpen, onClose, onChooseColor, boards = false, onTrash, font }: Props = $props();
   const fontMode = $derived(font !== undefined);
-  const originalOnly = $derived(boards && asset && !asset.isImage && !asset.isVideo && !fontMode);
   const weightAxis = $derived(font?.axes.find((axis) => axis.tag === 'wght'));
   /** The licence link a font file carries is shown only when it is a web address. */
   const licenceLink = $derived(font?.licenseUrl && /^https?:\/\//i.test(font.licenseUrl) ? font.licenseUrl : null);
@@ -192,6 +191,8 @@
     !!detail && authManager.authenticated && !authManager.isSharedLink && detail.ownerId === authManager.user.id,
   );
   const boardsMode = $derived(boards || (!!detail && loadedScope === LibraryScope.Design));
+  // FL-2057: a Boards original (a document, an audio file) keeps its preview or player in every view, not only in Boards
+  const originalOnly = $derived(boardsMode && asset && !asset.isImage && !asset.isVideo && !fontMode);
   const canRate = $derived(isOwner && (boardsMode || authManager.preferences.ratings.enabled));
 
   // FL-652: a Boards picture's annotations, shared by the preview, the section and the viewer.

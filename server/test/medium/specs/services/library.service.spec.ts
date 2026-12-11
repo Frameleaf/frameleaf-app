@@ -448,6 +448,25 @@ describe(LibraryService.name, () => {
       expect(existsSync(assetA)).toBe(true);
       expect(existsSync(assetB)).toBe(true);
     });
+
+    it('goes once its last item has, and never while one is left (FL-2057)', async () => {
+      const { sut, ctx } = setup();
+      const libraryRepo = ctx.get(LibraryRepository);
+      await createFile(join(importPath, 'assetA.png'));
+      const library = await ctx.createLibrary({ importPaths: [importPath] });
+      await ctx.scan(library.id);
+
+      // a library that is not being removed is never deleted
+      await expect(libraryRepo.deleteIfRemovedAndEmpty(library.id)).resolves.toBe(false);
+      await sut.delete(library.id);
+      await sut.handleDeleteLibrary({ id: library.id });
+      await expect(libraryRepo.deleteIfRemovedAndEmpty(library.id)).resolves.toBe(false);
+      await expect(libraryRepo.get(library.id, true)).resolves.toEqual(expect.objectContaining({ id: library.id }));
+
+      await ctx.database.deleteFrom('asset').where('libraryId', '=', library.id).execute();
+      await expect(libraryRepo.deleteIfRemovedAndEmpty(library.id)).resolves.toBe(true);
+      await expect(libraryRepo.get(library.id, true)).resolves.toBeUndefined();
+    });
   });
 
   describe('scan', () => {

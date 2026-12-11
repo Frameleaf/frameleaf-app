@@ -184,6 +184,7 @@ describe(QueueService.name, () => {
         { name: JobName.HlsSessionCleanup },
         { name: JobName.AuditTableCleanup },
         { name: JobName.NotificationsCleanup },
+        { name: JobName.LibraryDeleteCheck },
         { name: JobName.MemoryGenerate },
         { name: JobName.UserSyncUsage },
         // the unfinished-work check queues missing thumbnails itself

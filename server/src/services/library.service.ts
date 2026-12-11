@@ -98,6 +98,8 @@ export class LibraryService extends BaseService {
 
   @OnEvent({ name: 'ConfigInit', workers: [FrameleafWorker.Microservices] })
   async onConfigInit({ newConfig }: ArgOf<'ConfigInit'>) {
+    // FL-2057: a library left part-removed (before its last item finished it) finishes on the next start
+    await this.jobRepository.queue({ name: JobName.LibraryDeleteCheck, data: {} });
     // This ensures that library watching only occurs in one microservice
     const schedule = new ScheduleLock<SystemConfig>({
       database: this.databaseRepository,
@@ -763,7 +765,6 @@ export class LibraryService extends BaseService {
     await this.assetRepository.updateByLibraryId(libraryId, { deletedAt: new Date() });
 
     this.logger.debug(`Will delete all assets in library ${libraryId}`);
-    let hasAssets = false;
     for await (const assets of batched(
       this.libraryRepository.streamAssetIds(libraryId),
       JOBS_LIBRARY_PAGINATION_SIZE,
@@ -774,12 +775,11 @@ export class LibraryService extends BaseService {
       await this.jobRepository.queueAll(
         assets.map((asset) => ({ name: JobName.AssetDelete, data: { id: asset.id, deleteOnDisk: false } })),
       );
-      hasAssets = true;
     }
 
-    if (!hasAssets) {
-      this.logger.log(`Deleting library ${libraryId}`);
-      await this.libraryRepository.delete(libraryId);
+    // with items left, the last one's removal deletes the library (FL-2057)
+    if (await this.libraryRepository.deleteIfRemovedAndEmpty(libraryId)) {
+      this.logger.log(`Deleted library ${libraryId}`);
     }
 
     return JobStatus.Success;
