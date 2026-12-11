@@ -13,7 +13,7 @@ describe('Look & playback: Badges on photo tiles (FL-852)', () => {
   afterEach(() => tileBadges.set(defaultTileBadges()));
 
   const preview = () => screen.getByRole('complementary', { name: 'Preview of photo tiles' });
-  const sample = (id: string) => preview().querySelector<HTMLElement>(`[data-sample="${id}"]`)!;
+  const sample = (id: string) => preview().querySelector<HTMLElement>(`[data-sample="${CSS.escape(id)}"]`)!;
   const shown = (id: string) =>
     [...sample(id).querySelectorAll<HTMLElement>('[data-badge]')].map((badge) => badge.dataset.badge);
 

@@ -619,7 +619,7 @@ describe('AssetTile badges chosen in Look & playback (FL-852)', () => {
   const live = () => asset({ id: 'asset-2', livePhotoVideoId: 'motion-1' });
   const choose = (change: Partial<TileBadges>) => tileBadges.set({ ...defaultTileBadges(), ...change });
   const drawn = (container: HTMLElement) =>
-    [...container.querySelectorAll('.fl-tile-badges .fl-badge')].map((badge) =>
+    [...container.querySelectorAll(':scope .fl-tile-badges .fl-badge')].map((badge) =>
       badge.classList.contains('fl-favorite')
         ? 'favorite'
         : (badge.getAttribute('title') ?? badge.textContent?.trim() ?? ''),
@@ -689,7 +689,7 @@ describe('AssetTile badges chosen in Look & playback (FL-852)', () => {
   it('keeps the stars on the photo with "Star rating" on, except in Browse', () => {
     choose({ rating: true });
     const { container } = render(AssetTile, { asset: asset({ rating: 3 }), width: 200, height: 133 });
-    expect(container.querySelectorAll('.fl-tile-rating svg')).toHaveLength(3);
+    expect(container.querySelectorAll(':scope .fl-tile-rating svg')).toHaveLength(3);
 
     const browse = render(AssetTile, {
       asset: asset({ id: 'asset-2', rating: 3 }),
@@ -808,7 +808,7 @@ describe('AssetTile badges chosen in Look & playback (FL-852)', () => {
       'asset_offline',
       'favorite',
     ]);
-    expect(container.querySelectorAll('.fl-tile-rating svg')).toHaveLength(4);
+    expect(container.querySelectorAll(':scope .fl-tile-rating svg')).toHaveLength(4);
 
     const locked = render(AssetTile, {
       asset: asset({ id: 'asset-2', visibility: AssetVisibility.Locked }),
