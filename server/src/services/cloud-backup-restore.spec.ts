@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { link, lstat } from 'node:fs/promises';
 
-const { retainFile } = vi.hoisted(() => ({ retainFile: vi.fn() }));
+const { retainFile, getDiskUsage } = vi.hoisted(() => ({ retainFile: vi.fn(), getDiskUsage: vi.fn() }));
 
 vi.mock('node:fs/promises', async (original) => ({
   ...(await original<typeof import('node:fs/promises')>()),
@@ -9,6 +9,7 @@ vi.mock('node:fs/promises', async (original) => ({
   link: vi.fn(),
 }));
 // The never-replace move is proved on real files in media-health-roots.spec.ts; here it moves within `present`.
+vi.mock('src/utils/disk-usage.js', () => ({ getDiskUsage }));
 vi.mock('src/utils/media-health-roots.js', async (original) => ({
   ...(await original<typeof import('src/utils/media-health-roots.js')>()),
   retainFile,
@@ -213,6 +214,7 @@ describe('cloud backup restore (FL-164)', () => {
     };
 
     beforeEach(() => {
+      getDiskUsage.mockResolvedValue({ total: 10 * 1024 ** 4, free: 10 * 1024 ** 4, available: 10 * 1024 ** 4 });
       present = new Map();
       vi.mocked(link).mockImplementation((from, to) => {
         if (present.has(String(to))) return Promise.reject(Object.assign(new Error('exists'), { code: 'EEXIST' }));
@@ -588,6 +590,26 @@ describe('cloud backup restore (FL-164)', () => {
         hex('one'),
       );
       expect(result).toMatchObject({ phase: 'done', files: 2, filesTotal: 2, bytesTotal: 105, skipped: 0 });
+    });
+
+    it('refuses before writing anything when the missing files would not fit (FL-2029)', async () => {
+      getDiskUsage.mockResolvedValueOnce({ total: 2 * 1024 ** 3, free: 1024 ** 3, available: 1024 ** 3 + 104 });
+
+      await expect(restore('asset', ['asset-1'])).rejects.toThrow('More free space is needed for this restore');
+      expect(store.download).not.toHaveBeenCalled();
+    });
+
+    it('counts only files not already in place against the free space (FL-2029)', async () => {
+      present.set('/data/library/owner-1/2026/IMG_1.jpg', hex('one'));
+      getDiskUsage.mockResolvedValueOnce({ total: 2 * 1024 ** 3, free: 1024 ** 3, available: 1024 ** 3 + 5 });
+
+      await expect(restore('asset', ['asset-1'])).resolves.toMatchObject({ phase: 'done' });
+    });
+
+    it('goes ahead when the free space cannot be read (FL-2029)', async () => {
+      getDiskUsage.mockRejectedValueOnce(new Error('Filesystem capacity probe failed'));
+
+      await expect(restore('asset', ['asset-1'])).resolves.toMatchObject({ phase: 'done' });
     });
 
     it('leaves a file that is already in place, and moves a different one aside, never deleting it', async () => {

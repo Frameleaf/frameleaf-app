@@ -9,6 +9,7 @@ import type { RestoreDetailsMode } from 'src/utils/cloud-backup-details.js';
 import { StorageFolder } from 'src/enum.js';
 import { CloudBackupCheckpoint } from 'src/services/cloud-backup-maintenance.js';
 import { flushBuddyDirectory } from 'src/utils/buddy-backup-vault.js';
+import { asHumanReadable } from 'src/utils/bytes.js';
 import {
   assertOwnerRestoreFile,
   assertOwnerRestorePublished,
@@ -18,6 +19,7 @@ import { VaultFileError } from 'src/utils/cloud-backup-vault.js';
 import { CloudBackupManifest, manifestFileObjectKey } from 'src/utils/cloud-backup.js';
 import { compareCodeUnits } from 'src/utils/compare.js';
 import { isValidDatabaseBackupName } from 'src/utils/database-backups.js';
+import { getDiskUsage } from 'src/utils/disk-usage.js';
 import {
   LOCKED_KEY_BACKUP_ROLE,
   isEncryptedWithOlderKey,
@@ -152,6 +154,8 @@ export const RESTORE_FOLDER = join('frameleaf', 'restore');
 export const RESTORE_REPLACED_FOLDER = join('frameleaf', 'restore', 'replaced');
 /** Files written between two checkpoints. */
 const RESTORE_BATCH = 25;
+/** FL-2029: room a restore leaves free, as Buddy's restore does. */
+const RESTORE_HEADROOM = 1024 ** 3;
 /** Assets a restore lists for thumbnails to be made again; the rest are made by the nightly jobs. */
 const RESTORED_ASSETS_KEPT = 5000;
 
@@ -349,6 +353,36 @@ export class CloudBackupRestorer {
     private logger: LoggingRepository,
   ) {}
 
+  /**
+   * FL-2029: refuses before writing anything when the files still missing (plus the database dump) would not
+   * fit with 1 GiB to spare, so a restore cannot fill the drive partway. Files already at their target count
+   * as in place. ponytail: measures the media folder's volume only; a file going back to an external library
+   * on another drive is not measured there. If the free space cannot be read the restore goes ahead, as before.
+   */
+  private async requireFreeSpace(
+    pending: CloudBackupRestoreFile[],
+    database: { size: number } | null | undefined,
+    mediaLocation: string,
+  ) {
+    let needed = database?.size ?? 0;
+    for (const file of pending) {
+      if (!(await this.storage.checkFileExists(file.target))) needed += file.size;
+    }
+    if (needed === 0) return;
+    let available: number;
+    try {
+      ({ available } = await getDiskUsage(mediaLocation));
+    } catch (error) {
+      this.logger.warn(`Restore free space not checked: ${error}`);
+      return;
+    }
+    if (needed + RESTORE_HEADROOM > available) {
+      throw new Error(
+        `More free space is needed for this restore: it needs ${asHumanReadable(needed + RESTORE_HEADROOM)} and ${asHumanReadable(available)} is free.`,
+      );
+    }
+  }
+
   async restore(options: {
     /** Brings one backed-up file, named by its catalog key, to a path that does not exist yet. */
     read: BackupObjectReader;
@@ -385,6 +419,7 @@ export class CloudBackupRestorer {
     if (result.phase === 'files') {
       const { cursor } = result;
       const pending = cursor ? files.filter((file) => compareCodeUnits(file.fileKey, cursor) > 0) : files;
+      await this.requireFreeSpace(pending, database, options.mediaLocation);
       for (let at = 0; at < pending.length; at += RESTORE_BATCH) {
         for (const planned of pending.slice(at, at + RESTORE_BATCH)) {
           const file = await this.keyFileTarget(planned, options);
