@@ -335,7 +335,7 @@ export class SharedSpaceController {
   @Endpoint({
     summary: 'Change a shared space’s settings',
     description:
-      'The owner’s switch that lets editors name people and change the date, place and description of items in the space. Only the owner may change it. Returns the members, with the switch.',
+      'The owner’s switch that lets editors name people and change the date, place and description of items in the space; only the owner may change it. And the caller’s own switch for whether items from the space may appear in their memories; any member may change it. Returns the members, with the switches.',
     history: new HistoryBuilder().added('v3'),
   })
   updateSharedSpaceSettings(

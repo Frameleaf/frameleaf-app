@@ -338,12 +338,20 @@
       <span class="fm-shade" aria-hidden="true"></span>
       <span class="fm-card-copy">
         <span class="fm-overline">
-          {#if landmark}
-            <LandmarkBadge {landmark} size={20} />
+          {#if memory.sourceSpace}
+            <!-- FL-829: a memory from a shared space says which one, in place of its kind -->
+            <span class="fm-space-label">
+              <Icon icon={mdiImageMultipleOutline} size="14" aria-hidden="true" />
+              {$t('frameleaf_memories_in_space', { values: { name: memory.sourceSpace.name } })}
+            </span>
           {:else}
-            <Icon icon={occasion ? mdiFlowerTulipOutline : KIND_ICON[kind]} size="14" aria-hidden="true" />
+            {#if landmark}
+              <LandmarkBadge {landmark} size={20} />
+            {:else}
+              <Icon icon={occasion ? mdiFlowerTulipOutline : KIND_ICON[kind]} size="14" aria-hidden="true" />
+            {/if}
+            {badge(entry) ?? $t(occasion ? occasionOverlineKey(occasion) : memoryOverlineKey(kind))}
           {/if}
-          {badge(entry) ?? $t(occasion ? occasionOverlineKey(occasion) : memoryOverlineKey(kind))}
         </span>
         <strong>{headline.title}</strong>
         {#if headline.subtitle}
@@ -480,6 +488,7 @@
               </ul>
             </div>
           {/if}
+          <p class="fm-popover-note">{$t('frameleaf_memories_spaces_note')}</p>
         </div>
       {/if}
     </div>
@@ -757,6 +766,15 @@
   :global([dir='rtl']) .fm-switch.on .fm-switch-track::after {
     transform: translateX(-0.875rem);
   }
+  /* FL-829: memories.css .dv-popover-note */
+  .fm-popover-note {
+    margin: 0.5rem 0 0;
+    padding-block-start: 0.75rem;
+    border-block-start: 1px solid var(--fl-border);
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+    line-height: 1.5;
+  }
   .fm-show-less {
     margin-block-start: 0.5rem;
     padding-block-start: 0.5rem;
@@ -949,6 +967,22 @@
     font-size: var(--fl-font-micro);
     letter-spacing: 0.06em;
     text-transform: uppercase;
+  }
+  /* FL-829: memories.css .dv-space-label */
+  .fm-space-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 1.5rem;
+    padding: 0 0.625rem;
+    border-radius: var(--fl-radius-pill);
+    background: var(--fl-scrim);
+    backdrop-filter: var(--fl-scrim-blur);
+    color: var(--fl-viewer-text);
+    font-size: var(--fl-font-small);
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
   }
   .fm-card-copy strong {
     font-size: 1.0625rem;

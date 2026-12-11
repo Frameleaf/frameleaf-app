@@ -69184,7 +69184,7 @@
     },
     "/shared-spaces/{id}/settings": {
       "put": {
-        "description": "The owner’s switch that lets editors name people and change the date, place and description of items in the space. Only the owner may change it. Returns the members, with the switch.",
+        "description": "The owner’s switch that lets editors name people and change the date, place and description of items in the space; only the owner may change it. And the caller’s own switch for whether items from the space may appear in their memories; any member may change it. Returns the members, with the switches.",
         "operationId": "updateSharedSpaceSettings",
         "parameters": [
           {
@@ -142615,6 +142615,16 @@
               }
             ]
           },
+          "sourceSpace": {
+            "$ref": "#/components/schemas/MemorySourceSpaceDto",
+            "description": "The shared space this memory's items come from; absent for the owner's own memories",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
           "title": {
             "description": "The owner's own title, when they set one",
             "nullable": true,
@@ -142840,6 +142850,25 @@
           "type",
           "visibility",
           "width"
+        ],
+        "type": "object"
+      },
+      "MemorySourceSpaceDto": {
+        "properties": {
+          "id": {
+            "description": "Shared space ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "name": {
+            "description": "The shared space name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
         ],
         "type": "object"
       },
@@ -182495,6 +182524,16 @@
               }
             ]
           },
+          "includeInMemories": {
+            "description": "The caller's own switch: items from this space may appear in their memories",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
           "members": {
             "description": "Members and pending invitations, owner first",
             "items": {
@@ -182743,13 +182782,20 @@
       "SharedSpaceSettingsDto": {
         "properties": {
           "editorsCanEditDetails": {
-            "description": "Editors may name people and change the date, place and description of items in the space. Each change is listed and can be undone.",
+            "description": "Editors may name people and change the date, place and description of items in the space. Each change is listed and can be undone. Only the owner may change it.",
             "type": "boolean"
+          },
+          "includeInMemories": {
+            "description": "The caller's own switch: items from this space may appear in their memories. Any member may change it.",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
           }
         },
-        "required": [
-          "editorsCanEditDetails"
-        ],
         "type": "object"
       },
       "SidebarResponse": {

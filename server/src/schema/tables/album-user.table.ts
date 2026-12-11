@@ -59,6 +59,10 @@ export class AlbumUserTable {
   @Column({ enum: album_user_role_enum, default: AlbumUserRole.Editor })
   role!: Generated<AlbumUserRole>;
 
+  /** FL-829, spaces: this member's own switch, whether the space's items may appear in their memories */
+  @Column({ type: 'boolean', default: true })
+  includeInMemories!: Generated<boolean>;
+
   @CreateIdColumn({ index: true })
   createId!: Generated<string>;
 

@@ -122,6 +122,10 @@ export type Memory = {
   isSaved: boolean;
   /** FL-880: the occasion a person recap was made for, when it was */
   occasion?: string | null;
+  /** FL-829: the shared space a memory of other members' items was made from */
+  sourceSpaceId?: string | null;
+  /** FL-829: that space, by its current name, as memory reads select it */
+  sourceSpace?: { id: string; name: string } | null;
   /** each item with the city it was taken in, which names an "on this day" memory (FL-1394) */
   assets: (ShallowDehydrateObject<MapAsset> & { city?: string | null })[];
 };

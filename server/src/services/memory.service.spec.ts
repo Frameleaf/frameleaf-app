@@ -66,6 +66,12 @@ describe(MemoryService.name, () => {
     mocks.memory.searchExports.mockResolvedValue([]);
     mocks.memory.getExistingExportIds.mockResolvedValue(new Set());
     mocks.memory.getHiddenItemIds.mockResolvedValue(new Set());
+    // FL-829: no shared space memories unless a test sets some up
+    mocks.memory.removeLeftSpaceMemories.mockResolvedValue();
+    mocks.memory.getSpaceOnThisDayCandidates.mockResolvedValue([]);
+    mocks.memory.getSpaceYearInReviewCandidates.mockResolvedValue([]);
+    mocks.memory.getSpaceMemorySources.mockResolvedValue(new Set());
+    mocks.albumUser.filterVisibleSpaceAssetIds.mockImplementation((_spaceId, ids) => Promise.resolve(new Set(ids)));
   });
 
   it('should be defined', () => {
@@ -1769,6 +1775,158 @@ describe(MemoryService.name, () => {
         excludePersonIds: [personId],
         excludePetIds: [petId],
       });
+    });
+  });
+
+  describe('memories from shared spaces (FL-829)', () => {
+    const userId = '00000000-0000-4000-8000-000000000001';
+    const familyId = '00000000-0000-4000-8000-0000000000f1';
+    const friendsId = '00000000-0000-4000-8000-0000000000f2';
+    /** another member's item of a space, taken on 25 September of `year` */
+    const item = (spaceId: string, id: string, year: number, hour = 9) => ({
+      spaceId,
+      spaceName: spaceId === familyId ? 'Family Space' : 'Friends',
+      id,
+      localDateTime: new Date(Date.UTC(year, 8, 25, hour)),
+    });
+    const spaceMemories = () =>
+      mocks.memory.create.mock.calls
+        .filter(([memory]) => !!memory.sourceSpaceId)
+        .map(([memory, assetIds]) => ({
+          spaceId: memory.sourceSpaceId,
+          type: memory.type,
+          year: (memory.data as OnThisDayData).year,
+          ids: [...assetIds].toSorted(),
+        }));
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-09-25T12:00:00.000Z'));
+      mocks.user.getList.mockResolvedValue([{ id: userId }] as never);
+      // only 25 September is left to make, so each space query runs once
+      mocks.systemMetadata.get.mockResolvedValue({ lastOnThisDayDate: '2026-09-24T00:00:00.000Z' });
+      mocks.asset.getByDayOfYear.mockResolvedValue([]);
+      mocks.asset.getEventStoryCandidates.mockResolvedValue([]);
+      mocks.asset.getYearInReviewCandidates.mockResolvedValue([]);
+      mocks.memory.getExistingMemoryDates.mockResolvedValue([]);
+      mocks.memory.create.mockResolvedValue({} as never);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const onlyOn25 = (items: ReturnType<typeof item>[]) =>
+      mocks.memory.getSpaceOnThisDayCandidates.mockImplementation((_userId, target) =>
+        Promise.resolve(target.month === 9 && target.day === 25 ? items : []),
+      );
+
+    it("makes one on-this-day memory per space from the other members' items, labelled with the space", async () => {
+      onlyOn25([item(familyId, 'a', 2024), item(familyId, 'b', 2022), item(friendsId, 'c', 2021)]);
+
+      await sut.onMemoriesCreate();
+
+      expect(mocks.memory.getSpaceOnThisDayCandidates).toHaveBeenCalledWith(
+        userId,
+        { year: 2026, month: 9, day: 25 },
+        expect.any(Number),
+      );
+      expect(spaceMemories()).toEqual([
+        { spaceId: familyId, type: MemoryType.OnThisDay, year: 2024, ids: ['a', 'b'] },
+        { spaceId: friendsId, type: MemoryType.OnThisDay, year: 2021, ids: ['c'] },
+      ]);
+      expect(mocks.memory.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ownerId: userId,
+          sourceSpaceId: familyId,
+          memoryAt: '2024-09-25T00:00:00.000Z',
+          showAt: '2026-09-25T00:00:00.000Z',
+          hideAt: '2026-09-25T23:59:59.999Z',
+        }),
+        expect.any(Set),
+      );
+    });
+
+    it("keeps only what the space shows, through the space's own visibility query, once per space", async () => {
+      onlyOn25([item(familyId, 'shown', 2024), item(familyId, 'locked', 2024, 11)]);
+      mocks.albumUser.filterVisibleSpaceAssetIds.mockResolvedValue(new Set(['shown']));
+
+      await sut.onMemoriesCreate();
+
+      expect(mocks.albumUser.filterVisibleSpaceAssetIds).toHaveBeenCalledTimes(1);
+      expect(mocks.albumUser.filterVisibleSpaceAssetIds).toHaveBeenCalledWith(
+        familyId,
+        ['shown', 'locked'],
+        expect.objectContaining({ excludeNsfw: true, othersRulesViewerId: null }),
+        { inSpace: true },
+      );
+      expect(spaceMemories()).toEqual([{ spaceId: familyId, type: MemoryType.OnThisDay, year: 2024, ids: ['shown'] }]);
+    });
+
+    it('makes nothing for a space whose items the space no longer shows', async () => {
+      onlyOn25([item(familyId, 'hidden', 2024)]);
+      mocks.albumUser.filterVisibleSpaceAssetIds.mockResolvedValue(new Set());
+
+      await sut.onMemoriesCreate();
+
+      expect(spaceMemories()).toEqual([]);
+    });
+
+    it("never makes a space memory from the owner's own items or a space switched off: the query leaves them out", async () => {
+      // the candidates query is the switch and the own-items rule (see the medium test); none means no memory
+      onlyOn25([]);
+
+      await sut.onMemoriesCreate();
+
+      expect(mocks.albumUser.filterVisibleSpaceAssetIds).not.toHaveBeenCalled();
+      expect(spaceMemories()).toEqual([]);
+    });
+
+    it('does not make a space memory twice for the same day', async () => {
+      onlyOn25([item(familyId, 'a', 2024), item(friendsId, 'c', 2021)]);
+      mocks.memory.getSpaceMemorySources.mockResolvedValue(new Set([familyId]));
+
+      await sut.onMemoriesCreate();
+
+      expect(spaceMemories()).toEqual([{ spaceId: friendsId, type: MemoryType.OnThisDay, year: 2021, ids: ['c'] }]);
+    });
+
+    it('follows show less for on this day and for the date', async () => {
+      onlyOn25([item(familyId, 'a', 2024)]);
+      mocks.memory.getShowLess.mockResolvedValue([
+        { kind: MemoryShowLessKind.Date, value: '09-25', createdAt: new Date() },
+      ]);
+
+      await sut.onMemoriesCreate();
+
+      expect(spaceMemories()).toEqual([]);
+    });
+
+    it('removes the memories of spaces their owners left on every run', async () => {
+      await sut.onMemoriesCreate();
+
+      expect(mocks.memory.removeLeftSpaceMemories).toHaveBeenCalledTimes(1);
+    });
+
+    it('makes a year in review for a space with enough items the space shows', async () => {
+      vi.setSystemTime(new Date('2026-01-10T12:00:00.000Z'));
+      mocks.systemMetadata.get.mockResolvedValue({ lastOnThisDayDate: '2026-01-13T00:00:00.000Z' });
+      const many = (spaceId: string, count: number) =>
+        Array.from({ length: count }, (_, index) => ({
+          spaceId,
+          spaceName: 'Family Space',
+          id: `${spaceId}-${index}`,
+          month: (index % 12) + 1,
+        }));
+      mocks.memory.getSpaceYearInReviewCandidates.mockResolvedValue([...many(familyId, 24), ...many(friendsId, 5)]);
+
+      await sut.onMemoriesCreate();
+
+      expect(mocks.memory.getSpaceYearInReviewCandidates).toHaveBeenCalledWith(userId, 2025);
+      const recaps = spaceMemories().filter(({ type }) => type === MemoryType.YearInReview);
+      expect(recaps).toHaveLength(1);
+      expect(recaps[0]).toMatchObject({ spaceId: familyId, year: 2025 });
+      expect(recaps[0].ids).toHaveLength(24);
     });
   });
 

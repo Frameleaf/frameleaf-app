@@ -87,6 +87,11 @@ const SharedSpaceMembersResponseSchema = z
       .optional()
       .describe('True when the caller may change details here: the owner, or an editor while the switch is on')
       .meta(new HistoryBuilder().added('v3').getExtensions()),
+    includeInMemories: z
+      .boolean()
+      .optional()
+      .describe("The caller's own switch: items from this space may appear in their memories")
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
   })
   .meta({ id: 'SharedSpaceMembersResponseDto' });
 
@@ -412,9 +417,17 @@ const SharedSpaceSettingsSchema = z
   .object({
     editorsCanEditDetails: z
       .boolean()
+      .optional()
       .describe(
-        'Editors may name people and change the date, place and description of items in the space. Each change is listed and can be undone.',
+        'Editors may name people and change the date, place and description of items in the space. Each change is listed and can be undone. Only the owner may change it.',
       ),
+    includeInMemories: z
+      .boolean()
+      .optional()
+      .describe(
+        "The caller's own switch: items from this space may appear in their memories. Any member may change it.",
+      )
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
   })
   .meta({ id: 'SharedSpaceSettingsDto' });
 

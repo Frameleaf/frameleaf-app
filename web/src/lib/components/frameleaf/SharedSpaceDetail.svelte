@@ -126,6 +126,8 @@
     /** FL-794: whether the signed-in person may change details here, and the owner's switch for editors. */
     canEditDetails?: boolean;
     editorsCanEditDetails?: boolean;
+    /** FL-829: the signed-in member's own switch for this space's items in their memories. */
+    includeInMemories?: boolean;
     /** Re-fetch after a change; the route owns the loader. */
     onRefresh: () => Promise<void> | void;
   }
@@ -140,6 +142,7 @@
     activity = null,
     canEditDetails = false,
     editorsCanEditDetails = true,
+    includeInMemories = true,
     onRefresh,
   }: Props = $props();
 
@@ -834,7 +837,7 @@
           onMarked={(next) => (activityFeed = next)}
         />
       {:else}
-        <SharedSpaceMembers {space} {members} {editorsCanEditDetails} onChanged={onRefresh} />
+        <SharedSpaceMembers {space} {members} {editorsCanEditDetails} {includeInMemories} onChanged={onRefresh} />
       {/if}
     </div>
   {/key}

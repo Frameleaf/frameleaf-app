@@ -75,7 +75,11 @@ describe('HNSW ef_construction tuning and HOT-update trigger hygiene', () => {
 
   it('records migration 1796125000000 in ORDER and emits reversible DDL in up() and down()', async () => {
     const order = (await readFile(new URL('migrations/ORDER', import.meta.url), 'utf8')).trim().split('\n');
-    expect(order.at(-1)).toBe('1796125000000-HnswTuningAndHotTableUpdates');
+    // later migrations are appended after it
+    expect(order).toContain('1796125000000-HnswTuningAndHotTableUpdates');
+    expect(order.indexOf('1796125000000-HnswTuningAndHotTableUpdates')).toBeGreaterThan(
+      order.indexOf('1796124000000-LargeLibrarySchemaAndIndexHygiene'),
+    );
 
     const record = async (runner: (db: any) => Promise<void>) => {
       const statements: string[] = [];

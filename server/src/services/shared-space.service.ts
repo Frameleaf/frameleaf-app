@@ -424,10 +424,12 @@ export class SharedSpaceService extends BaseService {
       },
       members.map(({ user }) => user.id),
     );
+    const includeInMemories = await this.albumUserRepository.getIncludeInMemories(id, auth.user.id);
     return {
       members: members.map((member) => ({ ...member, supporter: isSupporter(member.user.id) })),
       editorsCanEditDetails: album.editorsCanEditDetails,
       canEditDetails: canEditSpaceDetails(album, auth.user.id),
+      ...(includeInMemories !== undefined && { includeInMemories }),
     };
   }
 
@@ -727,13 +729,24 @@ export class SharedSpaceService extends BaseService {
   /* Editors change details (FL-794)                                     */
   /* ------------------------------------------------------------------ */
 
-  /** The owner's switch: whether editors may name people and change items' date, place and description. */
+  /**
+   * The owner's switch: whether editors may name people and change items' date, place and description. And
+   * (FL-829) each member's own switch: whether the space's items may appear in their memories.
+   */
   async updateSettings(auth: AuthDto, id: string, dto: SharedSpaceSettingsDto): Promise<SharedSpaceMembersResponseDto> {
     const space = await this.requireSpaceMembership(auth, id);
-    if (spaceOwnerId(space) !== auth.user.id) {
-      throw new ForbiddenException("Only the shared space owner can change the space's settings");
+    if (dto.editorsCanEditDetails !== undefined) {
+      if (spaceOwnerId(space) !== auth.user.id) {
+        throw new ForbiddenException("Only the shared space owner can change the space's settings");
+      }
+      await this.albumRepository.update(id, { editorsCanEditDetails: dto.editorsCanEditDetails }, auth.user.id);
     }
-    await this.albumRepository.update(id, { editorsCanEditDetails: dto.editorsCanEditDetails }, auth.user.id);
+    if (dto.includeInMemories !== undefined) {
+      await this.albumUserRepository.update(
+        { albumId: id, userId: auth.user.id },
+        { includeInMemories: dto.includeInMemories },
+      );
+    }
     return this.getMembers(auth, id);
   }
 

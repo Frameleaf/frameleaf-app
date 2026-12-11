@@ -234,6 +234,14 @@ const MemoryOccasionSchema = z
   })
   .meta({ id: 'MemoryOccasionDto' });
 
+/** FL-829: the shared space a memory of other members' items was made from. */
+const MemorySourceSpaceSchema = z
+  .object({
+    id: z.uuidv4().describe('Shared space ID'),
+    name: z.string().describe('The shared space name'),
+  })
+  .meta({ id: 'MemorySourceSpaceDto' });
+
 const MemoryOccasionsStatusSchema = z
   .object({
     hasParent: z.boolean().describe('Whether anyone has been added as a mother or father'),
@@ -285,6 +293,9 @@ const MemoryResponseSchema = z
       .array(MemorySlimAssetSchema)
       .optional()
       .describe('The items in the same order, when the search asked for `slim`')
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
+    sourceSpace: MemorySourceSpaceSchema.optional()
+      .describe("The shared space this memory's items come from; absent for the owner's own memories")
       .meta(new HistoryBuilder().added('v3').getExtensions()),
   })
   .meta({ id: 'MemoryResponseDto' });
@@ -517,6 +528,7 @@ export const mapMemory = (
     title: curation?.title ?? null,
     ...(entity.occasion &&
       typeof subjectId === 'string' && { occasion: { kind: entity.occasion, personId: subjectId } }),
+    ...(entity.sourceSpace && { sourceSpace: { id: entity.sourceSpace.id, name: entity.sourceSpace.name } }),
     ...(slim
       ? {
           assets: [],

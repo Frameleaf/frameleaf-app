@@ -47,7 +47,7 @@ export const load = (async ({ params, url, depends }) => {
   // from the first paint; the panel itself pages older events on demand.
   const [
     space,
-    { members, canEditDetails = false, editorsCanEditDetails = true },
+    { members, canEditDetails = false, editorsCanEditDetails = true, includeInMemories = true },
     tree,
     { albums: linkedAlbums },
     people,
@@ -81,6 +81,7 @@ export const load = (async ({ params, url, depends }) => {
     members,
     canEditDetails,
     editorsCanEditDetails,
+    includeInMemories,
     albums: [...tree.albums, ...tree.collections.flatMap((collection) => collection.albums)],
     linkedAlbums,
     people,

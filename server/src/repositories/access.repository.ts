@@ -16,6 +16,7 @@ import {
   isNotLockedAsset,
   isPrintBack,
   memoryHasNoHiddenItem,
+  memoryInCurrentSpace,
   tagHasVisibleAssetOrNoAssets,
   tagIsSuppressed,
   withDefaultVisibility,
@@ -576,6 +577,7 @@ class MemoryAccess {
       ...privacyOptions(hideNsfwAssets),
       ...(revealLockedOwnerId && { revealLockedOwnerId }),
     };
+    // FL-829: a memory made from a shared space only while its owner is still in the space
     return this.db
       .selectFrom('memory')
       .select('memory.id')
@@ -583,6 +585,7 @@ class MemoryAccess {
       .where('memory.ownerId', '=', userId)
       .where('memory.deletedAt', 'is', null)
       .where(memoryHasNoHiddenItem(sql.ref('memory.id'), options))
+      .where(memoryInCurrentSpace())
       .$if(!!getHiddenContentFilter(privacyOptions(hideNsfwAssets)), (qb) =>
         qb.where((eb) =>
           eb.or([

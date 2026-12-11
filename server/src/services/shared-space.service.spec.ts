@@ -1589,6 +1589,21 @@ describe(SharedSpaceService.name, () => {
       expect(asEditorView.canEditDetails).toBe(true);
     });
 
+    it('lets any member change only their own Show in my memories switch (FL-829)', async () => {
+      const { space, editor } = spaceWith();
+      mocks.albumUser.getInvitesForAlbum.mockResolvedValue([]);
+      mocks.albumUser.getIncludeInMemories.mockResolvedValue(false);
+
+      const result = await sut.updateSettings(AuthFactory.create(editor), space.id, { includeInMemories: false });
+
+      expect(mocks.albumUser.update).toHaveBeenCalledWith(
+        { albumId: space.id, userId: editor.id },
+        { includeInMemories: false },
+      );
+      expect(mocks.album.update).not.toHaveBeenCalled();
+      expect(result).toEqual(expect.objectContaining({ includeInMemories: false }));
+    });
+
     it('names a linked person for the space only, and logs the old name', async () => {
       const { space, editor } = spaceWith();
       const linkId = newUuid();
