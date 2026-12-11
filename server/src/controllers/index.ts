@@ -167,6 +167,7 @@ import { StudioCaptionTranslationController } from 'src/controllers/studio-capti
 import { StudioCatalogController } from 'src/controllers/studio-catalog.controller.js';
 import { StudioCutoutController } from 'src/controllers/studio-cutout.controller.js';
 import { StudioEditorImportController } from 'src/controllers/studio-editor-import.controller.js';
+import { StudioSendBackController } from 'src/controllers/studio-send-back.controller.js';
 import { StudioExportController } from 'src/controllers/studio-export.controller.js';
 import { StudioMediaController } from 'src/controllers/studio-media.controller.js';
 import { StudioMovieController } from 'src/controllers/studio-movie.controller.js';
@@ -369,6 +370,7 @@ export const controllers = [
   StudioCaptionTranslationController,
   StudioMovieController,
   StudioEditorImportController,
+  StudioSendBackController,
   StudioVoiceCleanupController,
   StudioBundleController,
   StudioExportController,
