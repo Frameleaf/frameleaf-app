@@ -64775,13 +64775,13 @@
         },
         {
           "name": "workflow_run_wait_due",
-          "definition": "CREATE INDEX workflow_run_wait_due ON public.workflow_run_wait USING btree (\"resumeAt\") WHERE (\"resumedAt\" IS NULL)",
+          "definition": "CREATE INDEX workflow_run_wait_due ON public.workflow_run_wait USING btree (\"createdAt\") WHERE (\"finishedAt\" IS NULL)",
           "tableName": "workflow_run_wait",
           "columnNames": [
-            "resumeAt"
+            "createdAt"
           ],
           "using": "btree",
-          "where": "(\"resumedAt\" IS NULL)",
+          "where": "(\"finishedAt\" IS NULL)",
           "unique": false,
           "synchronize": true
         }

@@ -1612,7 +1612,7 @@ export class WorkflowExecutionService extends BaseService {
       if (
         blocks[stoppedIndex]?.kind === 'ask' &&
         job.values?.answer !== 'yes' &&
-        !blocks.slice(stoppedIndex + 1).some((block) => isAnswerSplit(block))
+        blocks.slice(stoppedIndex + 1).every((block) => !isAnswerSplit(block))
       ) {
         await log({ result: WorkflowResult.Halted });
         return;
