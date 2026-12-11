@@ -22,6 +22,7 @@
   import { DEFAULT_FRAME_OPTIONS, FRAME_SETTINGS_URL, loadFrameOptions } from '$lib/frameleaf/frame-options';
   import { clearPrivateBrowserState } from '$lib/frameleaf/private-browser-state';
   import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { eventManager } from '$lib/managers/event-manager.svelte';
   import { Route } from '$lib/route';
   import { getAssetMediaUrl } from '$lib/utils';
   import { acquireWakeLock, releaseWakeLock } from '$lib/utils/wakelock.svelte';
@@ -147,6 +148,10 @@
     abort.abort();
     cache?.forget();
     clearPrivateBrowserState();
+    // the rest of a sign-out, without the server call (the session is already gone), so Sign in
+    // reaches the login form instead of bouncing back here
+    authManager.reset();
+    eventManager.emit('AuthLogout');
   };
 
   const fail = (error: unknown) => {
@@ -285,6 +290,9 @@
     const isFavorite = items.some((item) => !favorites.has(item.assetId));
     try {
       await Promise.all(items.map((item) => updateAsset({ id: item.assetId, updateAssetDto: { isFavorite } })));
+      if (status === 'signed-out') {
+        return;
+      }
       for (const item of items) {
         if (isFavorite) {
           favorites.add(item.assetId);
