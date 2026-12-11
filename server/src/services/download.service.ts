@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/com
 import { parse } from 'node:path';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { DownloadRepository } from 'src/repositories/download.repository.js';
+import type { SharedLinkVisitor } from 'src/utils/shared-link-activity.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { mapAsset } from 'src/dtos/asset-response.dto.js';
 import {
@@ -123,7 +124,18 @@ export class DownloadService extends BaseService {
     return { totalSize, archives };
   }
 
-  async downloadArchive(auth: AuthDto, request: DownloadArchiveDto): Promise<ReadStreamResponse> {
+  async downloadArchive(
+    auth: AuthDto,
+    request: DownloadArchiveDto,
+    visitor?: SharedLinkVisitor,
+  ): Promise<ReadStreamResponse> {
+    const archive = await this.buildArchive(auth, request);
+    // FL-915: an archive made through a shared link is one download of that link; not waited for
+    void this.recordSharedLinkActivity(auth, 'download', visitor);
+    return archive;
+  }
+
+  private async buildArchive(auth: AuthDto, request: DownloadArchiveDto): Promise<ReadStreamResponse> {
     if (request.includeLibraryMetadata && (auth.sharedLink || auth.apiKey || auth.system)) {
       throw new ForbiddenException('Private library export requires a signed-in account');
     }

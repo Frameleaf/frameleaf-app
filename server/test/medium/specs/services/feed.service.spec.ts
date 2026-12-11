@@ -216,7 +216,7 @@ describe('FeedService (medium)', () => {
     await ctx.get(AssetRepository).lock([lockedCopy.id], AssetLockReason.Marked, me.id);
     await partnerCopy(lockedCopy.id, me.id, sam.id);
 
-    await expect(sut.getFeed(authOf(me.id), {})).resolves.toEqual({ items: [], nextCursor: null });
+    await expect(sut.getFeed(authOf(me.id), {})).resolves.toEqual({ items: [], nextCursor: null, seenAt: null });
     await expect(sut.getUnseenCount(authOf(me.id))).resolves.toEqual({ count: 0 });
     // and the reaction cannot be made by someone who cannot see the item
     await expect(sut.upsertReaction(authOf(me.id), locked.id, { emoji: '😮', albumId: album.id })).rejects.toThrow(
@@ -248,7 +248,7 @@ describe('FeedService (medium)', () => {
     // Sam leaves the album: his reaction no longer shows
     await ctx.get(AlbumUserRepository).delete({ albumId: album.id, userId: sam.id });
     await expect(sut.getReactions(authOf(me.id), asset.id, { albumId: album.id })).resolves.toEqual({ reactions: [] });
-    await expect(sut.getFeed(authOf(me.id), {})).resolves.toEqual({ items: [], nextCursor: null });
+    await expect(sut.getFeed(authOf(me.id), {})).resolves.toEqual({ items: [], nextCursor: null, seenAt: null });
 
     // and he can still take it back
     await sut.deleteReaction(authOf(sam.id), asset.id, { albumId: album.id });

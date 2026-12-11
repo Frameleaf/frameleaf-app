@@ -1,6 +1,7 @@
 import { Readable } from 'node:stream';
 import {
   type RemoteItem,
+  type RemoteItemDetails,
   type RemoteSource,
   RemoteSourceAuthError,
   RemoteSourceError,
@@ -22,6 +23,9 @@ export type FakeRemoteFile = {
   albumHint?: string | null;
   caption?: string;
   favourite?: boolean;
+  tags?: string[];
+  /** Goes into Locked, as a hidden image does on a connection that asks for it. */
+  locked?: boolean;
 };
 
 export const FAKE_PROVIDER = 'fake';
@@ -33,6 +37,8 @@ export class FakeRemoteSource implements RemoteSource {
   readonly opened: Array<{ remoteId: string; start: number }> = [];
   /** Set to cut each download short after this many bytes, once. */
   failAfterBytes?: number;
+  /** Set to make every `details` fail. */
+  failDetails = false;
 
   constructor(
     public files: FakeRemoteFile[],
@@ -104,6 +110,15 @@ export class FakeRemoteSource implements RemoteSource {
       );
     }
     return Promise.resolve(Readable.from([bytes]));
+  }
+
+  details(remoteId: string): Promise<RemoteItemDetails> {
+    this.check();
+    const file = this.files.find((candidate) => candidate.path === remoteId);
+    if (this.failDetails || !file) {
+      return Promise.reject(new RemoteSourceError('The file is no longer at the source'));
+    }
+    return Promise.resolve({ tags: file.tags, locked: file.locked });
   }
 }
 

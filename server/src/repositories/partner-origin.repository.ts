@@ -18,6 +18,7 @@ import { publicationDatabase, publicationTransaction } from 'src/queue/transacti
 import { recordLedgerAdded } from 'src/repositories/asset-ledger.repository.js';
 import { lockFilePath } from 'src/repositories/physical-file.repository.js';
 import { DB } from 'src/schema/index.js';
+import { lockAssetRowsForExif } from 'src/utils/database.js';
 import { isInOwnerFolder, ownLibraryPath } from 'src/utils/library-path.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { onStacksJoined } from 'src/utils/locked-stacks.js';
@@ -382,6 +383,8 @@ export class PartnerOriginRepository {
       );
     await this.db.transaction().execute(async (trx) => {
       if (exifColumns.length > 0) {
+        // FL-2046: the copy's asset row before its exif row, as metadata extraction takes them
+        await lockAssetRowsForExif(trx, [copyAssetId]);
         await sql`
           UPDATE asset_exif copy SET ${assignments(exifColumns)}
           FROM asset_exif source

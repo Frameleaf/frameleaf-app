@@ -383,6 +383,53 @@ describe(RunningJobService.name, () => {
       expect(result.queues).toEqual([expect.objectContaining({ name: QueueName.ThumbnailGeneration, active: 2 })]);
     });
 
+    it('leaves out work held for a feature that is switched off, but not work still running (FL-1872)', async () => {
+      mocks.systemMetadata.get.mockImplementation((key: SystemMetadataKey) =>
+        Promise.resolve(
+          key === SystemMetadataKey.SystemConfig
+            ? { machineLearning: { facialRecognition: { enabled: false } } }
+            : null,
+        ),
+      );
+      mocks.job.getPausedQueues.mockResolvedValue(new Set([QueueName.FacialRecognition, QueueName.SmartSearch]));
+      mocks.job.observeQueueRun.mockImplementation((name: QueueName) =>
+        Promise.resolve(
+          name === QueueName.FacialRecognition || name === QueueName.SmartSearch
+            ? { ...idle, waiting: 1, startedAt: new Date() }
+            : name === QueueName.FaceDetection
+              ? { ...idle, active: 1, waiting: 2, startedAt: new Date() }
+              : idle,
+        ),
+      );
+      const run = (id: string, pausedQueues: QueueName[], waiting = 0) => ({
+        id,
+        kind: pausedQueues[0],
+        createdAt: new Date(),
+        finishedAt: null,
+        active: 0,
+        waiting,
+        delayed: 0,
+        blocked: 0,
+        retrying: 0,
+        paused: 1,
+        pausedQueues,
+      });
+      mocks.job.listRuns.mockResolvedValue([
+        run('faces-only', [QueueName.FacialRecognition]),
+        run('faces-and-waiting', [QueueName.FacialRecognition], 1),
+        run('faces-and-search', [QueueName.FacialRecognition, QueueName.SmartSearch]),
+      ] as never);
+
+      const result = await sut.getRunning(authStub.admin);
+
+      // the paused face job is gone; the search queue (feature on) and the face job already running stay
+      expect(result.queues.map(({ name, state }) => [name, state])).toEqual([
+        [QueueName.FaceDetection, 'running'],
+        [QueueName.SmartSearch, 'paused'],
+      ]);
+      expect(result.durableRuns?.map(({ id }) => id)).toEqual(['faces-and-waiting', 'faces-and-search']);
+    });
+
     it('reports an unavailable queue without losing the viewer’s other work', async () => {
       vi.mocked(operations.list).mockResolvedValue({ items: [operationStub()], total: 1 });
       mocks.job.observeQueueRun.mockImplementation((name: QueueName) =>

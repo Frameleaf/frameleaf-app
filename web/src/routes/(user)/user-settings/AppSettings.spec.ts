@@ -53,13 +53,15 @@ describe('AppSettings: Look & playback (FL-368)', () => {
     addMessages('dev', en);
   });
 
-  it('groups the page under five headings', () => {
+  it('groups the page under its headings, with the tile badges and their preview before playback', () => {
     render(AppSettings);
 
     expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual([
       'Appearance',
       'Browsing',
       'Boards',
+      'Badges on photo tiles',
+      'Preview',
       'Photos and videos',
       'Safety',
     ]);

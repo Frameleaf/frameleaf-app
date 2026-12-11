@@ -14,8 +14,10 @@
    * the switch, then the results.
    */
   import { formatLuxon } from '$lib/frameleaf/date-format';
+  import AssistantActions from '$lib/components/frameleaf/AssistantActions.svelte';
   import AssistantModeSwitch from '$lib/components/frameleaf/AssistantModeSwitch.svelte';
   import Badge from '$lib/components/frameleaf/Badge.svelte';
+  import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
   import {
     answeredWithRules,
@@ -34,6 +36,7 @@
     mdiCheckCircleOutline,
     mdiClose,
     mdiCreationOutline,
+    mdiHistory,
     mdiImageSearchOutline,
     mdiLockOutline,
     mdiMagnify,
@@ -71,6 +74,11 @@
   const assets = $derived(response?.results.assets.items ?? []);
   const reasons = $derived(reasonsByAsset(response));
   const simple = $derived(answeredWithRules(response));
+  /** FL-986: the answer is to a request for a change; its results are what the change is about. */
+  const request = $derived(response?.request);
+  /** What was on screen when the question was asked: a request about "these" changes those. */
+  let shownIds = $state<string[]>([]);
+  let historyOpen = $state(false);
 
   const ask = () => {
     const question = query.trim();
@@ -79,6 +87,10 @@
     }
     query = question;
     feedback = undefined;
+    // a card about "these" hides the grid, so the items on screen are still the ones before it
+    if (response?.request?.about !== null) {
+      shownIds = assets.map((asset) => asset.id);
+    }
     onAsk(question);
   };
 
@@ -137,7 +149,22 @@
       <Badge value={$t('frameleaf_assistant_beta')} label={$t('frameleaf_assistant_beta')} tone="ai" />
     </label>
     <AssistantModeSwitch classic={false} onChange={onClassic} />
+    {#if !disabled}
+      <button
+        type="button"
+        class="la-link la-history-toggle"
+        aria-expanded={historyOpen}
+        onclick={() => (historyOpen = !historyOpen)}
+      >
+        <Icon icon={mdiHistory} size="18" aria-hidden="true" />
+        {$t('frameleaf_assistant_history')}
+      </button>
+    {/if}
   </div>
+
+  {#if !disabled}
+    <AssistantActions response={loading || problem ? undefined : response} {shownIds} {historyOpen} />
+  {/if}
 
   {#if problem === 'disabled'}
     <p class="la-route" role="status">
@@ -168,21 +195,30 @@
         {/each}
       </div>
     </div>
+  {:else if request?.about === null}
+    <!-- a request about the items on screen: the card above is the whole answer -->
   {:else if response && assets.length === 0}
-    <div class="la-empty" role="status">
-      <Icon icon={mdiImageSearchOutline} size="34" aria-hidden="true" />
-      <h3>{$t('frameleaf_assistant_none_title')}</h3>
-      <p>{response.summary}</p>
+    <EmptyState
+      icon={mdiImageSearchOutline}
+      title={$t('frameleaf_assistant_none_title')}
+      message={response.summary}
+      action={{ label: $t('frameleaf_assistant_try_classic'), onClick: onClassic }}
+    >
       {#each response.warnings as warning, index (index)}
-        <p>{warning}</p>
+        <p class="la-empty-note">{warning}</p>
       {/each}
-      <p>{$t('frameleaf_assistant_none_hint')}</p>
-      <button type="button" class="la-button" onclick={onClassic}>{$t('frameleaf_assistant_try_classic')}</button>
-    </div>
+      <p class="la-empty-note">{$t('frameleaf_assistant_none_hint')}</p>
+    </EmptyState>
   {:else if response}
     <p class="la-route" class:is-warn={simple}>
       <Icon icon={simple ? mdiMagnify : mdiServerOutline} size="18" aria-hidden="true" />
-      {simple ? $t('frameleaf_assistant_answered_simple') : $t('frameleaf_assistant_answered_server')}
+      {#if simple}
+        {$t('frameleaf_assistant_answered_simple')}
+      {:else if response.answeredOn}
+        {$t('frameleaf_assistant_answered_home', { values: { name: response.answeredOn } })}
+      {:else}
+        {$t('frameleaf_assistant_answered_server')}
+      {/if}
     </p>
     <p class="la-summary" role="status">
       <Icon icon={mdiCheckCircleOutline} size="18" aria-hidden="true" />
@@ -405,27 +441,10 @@
       animation: none;
     }
   }
-  .la-empty {
-    display: grid;
-    justify-items: center;
-    gap: var(--fl-space-3);
-    padding: var(--fl-space-16) var(--fl-space-6);
-    color: var(--fl-muted);
-    text-align: center;
-    border: 1px dashed var(--fl-border);
-    border-radius: var(--fl-radius-card);
-  }
-  .la-empty h3,
-  .la-empty p {
+  /* Under the empty state's action: what the assistant warned about, and how to ask another way. */
+  .la-empty-note {
+    max-width: 44ch;
     margin: 0;
-  }
-  .la-empty h3 {
-    color: var(--fl-text);
-    font: var(--fl-type-headline);
-  }
-  .la-empty p {
-    max-width: 520px;
-    line-height: 1.55;
   }
   .la-feedback {
     display: flex;
@@ -449,6 +468,12 @@
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-pill);
     cursor: pointer;
+  }
+  .la-history-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--fl-space-2);
+    min-height: 44px;
   }
   .la-link {
     padding: 0;

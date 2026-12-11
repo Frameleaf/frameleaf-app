@@ -190,6 +190,12 @@ export class StudioEditorImportStartDto extends createZodDto(
         .max(200)
         .optional()
         .describe('The album that added files go into, in the person’s language; defaults to the project name'),
+      movieUploadId: z
+        .uuid()
+        .optional()
+        .describe(
+          'A movie exported from the other editor (an upload of .mov, .mp4, .m4v or .mxf), to compare the import with. Kept with the import and removed when its last timeline is done',
+        ),
     })
     .meta({ id: 'StudioEditorImportStartDto' }),
 ) {}

@@ -2,6 +2,7 @@ import z from 'zod';
 import type { VideoStreamInfo } from 'src/types.js';
 import type { TranscriptionClip } from 'src/utils/studio-transcription.js';
 import { MediaOperationKind, MediaOperationStatus, MlWorkload } from 'src/enum.js';
+import { CloudMlJobCreate, CloudMlJobCreateOutcomeSchema, CloudMlJobCreateSchema } from 'src/utils/cloud-create.js';
 import {
   CLOUD_JOB_STATUSES,
   CLOUD_VIDEO_MAX_FPS,
@@ -353,7 +354,8 @@ export const cloudVideoRequest = (
     : { mode: settings.creative ? 'creative' : 'faithful', targetScale: settings.upscale, items: [clip] };
 
 /** The cloud workloads a job of this kind is sent as. */
-export type CloudMlJobWorkload = 'restoration' | 'upscale' | 'interpolation' | 'transcription' | 'generative-edit';
+export type CloudMlJobWorkload =
+  'restoration' | 'upscale' | 'interpolation' | 'transcription' | 'generative-edit' | 'animate' | 'restyle';
 
 /**
  * The stages Activity shows (prototype `activity-feed.mjs`): Queued → Starting (cold start) → Running
@@ -483,7 +485,7 @@ export const cloudPhotoOperationRequest = (
 export const CloudMlJobSnapshotSchema = z.object({
   version: z.literal(1),
   // not in CLOUD_ML_JOB_PURPOSES: that enum reaches Activity, which the native apps decode strictly
-  purpose: z.enum([...CLOUD_ML_JOB_PURPOSES, 'transcription', 'generative']),
+  purpose: z.enum([...CLOUD_ML_JOB_PURPOSES, 'transcription', 'generative', 'create']),
   stage: z.enum(CLOUD_ML_JOB_STAGES),
   restorationId: z.string().min(1),
   /** Empty for a Studio clip whose source is not a library asset. */
@@ -493,7 +495,15 @@ export const CloudMlJobSnapshotSchema = z.object({
   sourceChecksumHex: z.string(),
   sourceType: z.enum(['image', 'video', 'audio']),
   destinationId: z.string().min(1),
-  workload: z.enum(['restoration', 'upscale', 'interpolation', 'transcription', 'generative-edit']),
+  workload: z.enum([
+    'restoration',
+    'upscale',
+    'interpolation',
+    'transcription',
+    'generative-edit',
+    'animate',
+    'restyle',
+  ]),
   appWorkload: z.enum(MlWorkload),
   model: z.object({ sku: z.string().min(1), rev: z.string().min(1), label: z.string().min(1) }),
   request: z.record(z.string(), z.unknown()),
@@ -516,6 +526,8 @@ export const CloudMlJobSnapshotSchema = z.object({
   photoOperation: z.enum(['repair', 'colourise']).optional(),
   /** FL-906: set on a generative edit, whose `restorationId` is the develop version it makes. */
   generative: CloudMlJobGenerativeSchema.optional(),
+  /** FL-1080: set on an Animate or Restyle job, whose `restorationId` is the creation's own id (no row). */
+  create: CloudMlJobCreateSchema.optional(),
   consent: z.object({
     version: z.string().min(1),
     textSha256: z.string().nullable(),
@@ -634,6 +646,8 @@ export type CloudMlJobEstimateRecord = {
   batchId?: string;
   /** FL-906: a generative edit; what it asked for is made into its version when it is confirmed. */
   generative?: CloudMlJobGenerative & { request: CloudMlJobGenerativeRequest };
+  /** FL-1080: an Animate or Restyle estimate, at a fixed price per delivered result. */
+  create?: CloudMlJobCreate;
 };
 
 /** FL-906: a generative edit as asked for, recorded with its version once the estimate is confirmed. */
@@ -700,6 +714,8 @@ export const CloudMlJobResultSchema = z.object({
     .union([z.literal(2), z.literal(4)])
     .nullable()
     .default(null),
+  /** FL-1080: what became of each photo of an Animate or Restyle job, once its result document was read. */
+  create: CloudMlJobCreateOutcomeSchema.nullable().default(null),
 });
 export type CloudMlJobResult = z.infer<typeof CloudMlJobResultSchema>;
 
@@ -720,6 +736,7 @@ export const emptyCloudMlJobResult = (): CloudMlJobResult => ({
   reconciled: false,
   upscaleScale: null,
   transcript: null,
+  create: null,
 });
 
 /** The result as stored, or a fresh one when there is none or it cannot be read. */
@@ -850,6 +867,8 @@ export const cloudMlJobSpentUsd = (
         result: unknown;
         holdUsd: number | null;
         approvedMaximumUsd?: number | null;
+        /** FL-1080: a Create job's confirmed total, reserved in full while it runs (nothing is held). */
+        createTotalUsd?: number | null;
         settledUsd: number | null;
       }
     | { reservedUsd: number; settledUsd: number | null }
@@ -881,10 +900,11 @@ export const cloudMlJobSpentUsd = (
     const submitted = result.submission?.attemptedAt ? result.submission.holdUsd : null;
     const held = result.job ? Math.max(result.job.holdUsd, submitted ?? 0) : submitted;
     const maximum = row.approvedMaximumUsd ?? result.job?.routing?.approvedMaximumUsd;
-    total +=
+    const reserved =
       maximum === undefined || maximum === null
         ? (held ?? (row.holdUsd ?? 0) * CLOUD_ML_JOB_PRICE_TOLERANCE)
         : Math.max(maximum, result.job?.routing?.approvedMaximumUsd ?? 0, held ?? 0);
+    total += Math.max(reserved, row.createTotalUsd ?? 0);
   }
   return Math.round(total * 1_000_000) / 1_000_000;
 };
@@ -945,7 +965,9 @@ export const cloudMlJobActivity = (operation: {
   const result = parseCloudMlJobResult(operation.result);
   return {
     // ponytail: Activity shows the job's own label; a new value here would break strict native decoders
-    purpose: purpose === 'transcription' || purpose === 'generative' ? 'restoration' : purpose,
+    purpose: ['transcription', 'generative', 'create'].includes(purpose)
+      ? 'restoration'
+      : (purpose as CloudMlJobPurpose),
     stage,
     activityStage: cloudMlJobActivityStage(operation.status as MediaOperationStatus, result),
     model: model.label,
@@ -1078,4 +1100,6 @@ export const CLOUD_ML_JOB_INPUT_TYPES: Readonly<Record<CloudMlJobWorkload, reado
   upscale: ['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/heic', 'image/heif'],
   transcription: ['audio/wav'],
   'generative-edit': ['image/jpeg', 'image/png', 'image/webp', 'text/plain'],
+  animate: ['image/jpeg', 'text/plain'],
+  restyle: ['image/jpeg'],
 };
