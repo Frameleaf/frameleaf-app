@@ -214,8 +214,8 @@
     act(name);
   };
   $effect(() => {
-    globalThis.addEventListener('keydown', onKey, true);
-    return () => globalThis.removeEventListener('keydown', onKey, true);
+    addEventListener('keydown', onKey, { capture: true });
+    return () => removeEventListener('keydown', onKey, { capture: true });
   });
 
   // Centre the current photo in the strip without moving the page itself.
@@ -234,7 +234,7 @@
         thumb.getBoundingClientRect().left -
         element.getBoundingClientRect().left -
         (element.clientWidth - thumb.offsetWidth) / 2;
-      const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const reduce = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
       element.scrollTo({ left: element.scrollLeft + offset, behavior: reduce ? 'auto' : 'smooth' });
     });
   });
@@ -247,9 +247,7 @@
 
   const thisYear = DateTime.now().year;
   const time = (value: string) =>
-    DateTime.fromISO(value, { zone: 'utc' })
-      .setLocale(lang ?? 'en')
-      .toLocaleString(DateTime.TIME_SIMPLE);
+    formatLuxon(DateTime.fromISO(value, { zone: 'utc' }).setLocale(lang ?? 'en'), DateTime.TIME_SIMPLE);
   const caption = (photo: TidyRewindItemDto) =>
     [$t('tidy_years_ago', { values: { count: thisYear - photo.year } }), photo.city, time(photo.localDateTime)]
       .filter(Boolean)
@@ -381,7 +379,11 @@
       >
         <Icon icon={mdiChevronLeft} size="28" aria-hidden />
       </button>
-      <figure class={decision ? `is-${decision}` : ''}>
+      <figure
+        class:is-keep={decision === 'keep'}
+        class:is-favourite={decision === 'favourite'}
+        class:is-trash={decision === 'trash'}
+      >
         {#key item.id}
           <img src={preview(item.id)} alt={[item.year, item.city].filter(Boolean).join(', ')} />
         {/key}
@@ -395,7 +397,12 @@
             </span>
           {/if}
           {#if decision}
-            <span class="badge is-{decision}">
+            <span
+              class="badge"
+              class:is-keep={decision === 'keep'}
+              class:is-favourite={decision === 'favourite'}
+              class:is-trash={decision === 'trash'}
+            >
               <Icon icon={DECIDED[decision].icon} size="14" aria-hidden />
               {$t(DECIDED[decision].label)}
             </span>
@@ -474,7 +481,9 @@
                     {@const chosen = run.decided[photo.id]}
                     <button
                       type="button"
-                      class={chosen ? `is-${chosen}` : ''}
+                      class:is-keep={chosen === 'keep'}
+                      class:is-favourite={chosen === 'favourite'}
+                      class:is-trash={chosen === 'trash'}
                       aria-current={index === run.index ? 'true' : undefined}
                       aria-label={$t('tidy_rewind_strip_photo', {
                         values: { year: String(photo.year), index: index + 1 },
@@ -891,7 +900,7 @@
     padding: var(--fl-space-2);
     color: inherit;
     font: inherit;
-    text-align: left;
+    text-align: start;
     background: var(--fl-raised);
     border: 2px solid transparent;
     border-radius: var(--fl-radius-card);
@@ -1023,7 +1032,7 @@
     gap: var(--fl-space-2);
     color: var(--fl-muted);
     font-size: var(--fl-font-callout);
-    text-align: left;
+    text-align: start;
   }
   .promise > :global(svg) {
     flex: none;

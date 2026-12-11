@@ -4,7 +4,6 @@
    * far, today's Rewind, and the "Make room" piles with the space each could free. Duplicates is the existing
    * duplicate review; the rest open their lane. A pile with nothing in it is not shown. Nothing moves from here.
    */
-  import Button from '$lib/components/frameleaf/Button.svelte';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import TidyFailed from '$lib/components/frameleaf/tidy/TidyFailed.svelte';
   import {
@@ -360,7 +359,7 @@
     gap: var(--fl-space-1);
     justify-items: end;
     padding: var(--fl-space-4) var(--fl-space-5);
-    text-align: right;
+    text-align: end;
     background: var(--fl-panel);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
@@ -516,7 +515,7 @@
     gap: var(--fl-space-2);
     padding: var(--fl-space-4);
     color: inherit;
-    text-align: left;
+    text-align: start;
     text-decoration: none;
     background: var(--fl-panel);
     border: 1px solid var(--fl-border);
@@ -560,7 +559,7 @@
   .thumbs > span {
     width: 44px;
     height: 44px;
-    margin-left: calc(var(--fl-space-2) * -1.25);
+    margin-inline-start: calc(var(--fl-space-2) * -1.25);
     overflow: hidden;
     background: var(--fl-raised);
     border: 2px solid var(--fl-panel);
@@ -633,7 +632,7 @@
     }
     .freed {
       justify-items: start;
-      text-align: left;
+      text-align: start;
     }
   }
   @media (max-width: 640px) {

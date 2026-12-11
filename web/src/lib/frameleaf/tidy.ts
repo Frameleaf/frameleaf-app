@@ -124,7 +124,7 @@ export const rewindResume = (items: (Item & { decision?: string | null })[]): Re
       log.push(item.id);
     }
   }
-  const next = items.findIndex((item) => !decided[item.id]);
+  const next = items.findIndex((item) => !Object.hasOwn(decided, item.id));
   return next === -1
     ? { index: 0, decided, log, finished: items.length > 0 }
     : { index: next, decided, log, finished: false };
@@ -145,7 +145,9 @@ export const rewindDecide = (run: RewindRun, decision: RewindDecision, items: It
   const decided = { ...run.decided, [item.id]: decision };
   const log = [...run.log.filter((id) => id !== item.id), item.id];
   const order = [...items.keys()];
-  const next = [...order.slice(run.index + 1), ...order.slice(0, run.index)].find((i) => !decided[items[i].id]);
+  const next = [...order.slice(run.index + 1), ...order.slice(0, run.index)].find(
+    (i) => !Object.hasOwn(decided, items[i].id),
+  );
   return next === undefined
     ? { index: run.index, decided, log, finished: true }
     : { index: next, decided, log, finished: false };
