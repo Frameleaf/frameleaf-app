@@ -915,7 +915,7 @@ dialog.crt-flow::backdrop {
   bottom: 0;
   left: var(--cr-at);
   width: 2px;
-  margin-left: -1px; /* rtl: physical; fl-tokens-allow: centres the 2px divider line */
+  margin-left: -1px; /* fl-tokens-allow: centres the 2px divider line (rtl: physical) */
   background: white;
   box-shadow: 0 0 0 1px rgb(0 0 0 / 30%);
 }
