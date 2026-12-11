@@ -596,13 +596,13 @@ describe(MemoryService.name, () => {
 
     /** The instant sent through, kept as the database would keep it. */
     const rememberThrough = (through?: Date) => {
-      let state = through ? { through: through.toISOString() } : null;
+      let state: object | null = through ? { through: through.toISOString() } : null;
       mocks.systemMetadata.get.mockImplementation((key) =>
         Promise.resolve(((key as string) === 'on-this-day-push' ? state : null) as never),
       );
       mocks.systemMetadata.set.mockImplementation((key, value) => {
         if ((key as string) === 'on-this-day-push') {
-          state = value as { through: string };
+          state = value;
         }
         return Promise.resolve();
       });
@@ -670,6 +670,27 @@ describe(MemoryService.name, () => {
         assetIds: ['best', 'next'],
         dedupeKey: `memories/${userId}/2026-12-10`,
       });
+    });
+
+    it('sends one a day, even when the time is moved later after it went out', async () => {
+      const [userId] = newUuids();
+      mocks.database.tryLock.mockResolvedValue(true);
+      mocks.database.holdsLock.mockResolvedValue(true);
+      rememberThrough();
+      mocks.user.getList.mockResolvedValue([{ id: userId }] as never);
+      let pushTime = '08:30';
+      mocks.user.getMetadata.mockImplementation(() =>
+        Promise.resolve(preferences({ pushTime, pushTimeZone: 'America/Phoenix' })),
+      );
+      mocks.memory.getOnThisDayItems.mockResolvedValue([
+        { id: 'best', localDateTime: new Date('2025-12-10T12:00:00.000Z'), city: null, yearCount: 1 },
+      ]);
+
+      await sut.announceOnThisDay(NOW);
+      pushTime = '08:31';
+      await sut.announceOnThisDay(new Date(NOW.getTime() + 60_000));
+
+      expect(mocks.event.emit).toHaveBeenCalledTimes(1);
     });
 
     it('still sends after a restart at the chosen minute, and one failure costs nobody else theirs', async () => {

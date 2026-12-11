@@ -142125,7 +142125,7 @@
             "type": "string"
           },
           "pushTimeZone": {
-            "description": "Your time zone for pushTime, such as America/Edmonton; empty follows the server",
+            "description": "Your time zone for pushTime, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too",
             "maxLength": 64,
             "type": "string"
           },

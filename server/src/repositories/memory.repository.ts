@@ -442,8 +442,8 @@ export class MemoryRepository implements IBulkAsset {
       .select('memory.id');
     return (
       this.db
-        .selectFrom('memory_asset')
-        .innerJoin('asset', 'asset.id', 'memory_asset.assetId')
+        // each photo once, however many of the day's memories hold it
+        .selectFrom('asset')
         .leftJoin('asset_best_photo_score', 'asset_best_photo_score.assetId', 'asset.id')
         .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
         .select(['asset.id', 'asset.localDateTime', 'asset_exif.city'])
@@ -451,7 +451,6 @@ export class MemoryRepository implements IBulkAsset {
         .select(
           sql<number>`(count(*) over (partition by date_part('year', asset."localDateTime")))::int`.as('yearCount'),
         )
-        .where('memory_asset.memoriesId', 'in', memories)
         .where('asset.deletedAt', 'is', null)
         .where('asset.visibility', '=', AssetVisibility.Timeline)
         .where(isNotLocked('asset'))
@@ -459,6 +458,7 @@ export class MemoryRepository implements IBulkAsset {
           withMemoryAssetFilters(
             eb
               .selectFrom('memory_asset')
+              .innerJoin('memory', 'memory.id', 'memory_asset.memoriesId')
               .innerJoin('asset', 'asset.id', 'memory_asset.assetId')
               .select('asset.id')
               .where('memory_asset.memoriesId', 'in', memories),

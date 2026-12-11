@@ -82,7 +82,9 @@ const MemoriesUpdateSchema = z
       .max(64)
       .refine((zone) => zone === '' || IANAZone.isValidZone(zone), 'Unknown time zone')
       .optional()
-      .describe('Your time zone for pushTime, such as America/Edmonton; empty follows the server'),
+      .describe(
+        'Your time zone for pushTime, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too',
+      ),
   })
   .optional()
   .meta({ id: 'MemoriesUpdate' });

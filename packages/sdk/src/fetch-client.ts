@@ -4985,7 +4985,7 @@ export type MemoriesUpdate = {
     occasions?: boolean;
     /** When the On this day notification arrives, as HH:mm on your clock */
     pushTime?: string;
-    /** Your time zone for pushTime, such as America/Edmonton; empty follows the server */
+    /** Your time zone for pushTime, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too */
     pushTimeZone?: string;
     /** Whether memories appear in web sidebar */
     sidebarWeb?: boolean;

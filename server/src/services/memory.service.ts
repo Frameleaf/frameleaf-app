@@ -350,7 +350,12 @@ export class MemoryService extends BaseService {
     }
     // kept in the database, so a restart at the chosen minute still sends, and never twice. After a pause
     // (the server was off or asleep) only the last few minutes count: a morning push never arrives at night.
-    const state = (await this.systemMetadataRepository.get(ON_THIS_DAY_STATE)) as { through?: string } | null;
+    const state = (await this.systemMetadataRepository.get(ON_THIS_DAY_STATE)) as {
+      through?: string;
+      /** the day each person was last notified, so a time changed after today's push doesn't send a second */
+      sent?: Record<string, string>;
+    } | null;
+    const sent = { ...state?.sent };
     // a time ahead of now was written by a clock that ran fast; trusting it would send nothing until then
     const through = state?.through ? Date.parse(state.through) : NaN;
     const known = Number.isNaN(through) || through > now.getTime() ? 0 : through;
@@ -366,7 +371,7 @@ export class MemoryService extends BaseService {
         const { memories, privacy } = getPreferences(await this.userRepository.getMetadata(ownerId));
         const day =
           memories.enabled && onThisDayPushDay(memories.pushTime, memories.pushTimeZone || serverZone, since, now);
-        if (!day) {
+        if (!day || sent[ownerId] === day) {
           continue;
         }
         // what the owner's memories list shows them, with sensitive items counted as hidden: a notification
@@ -404,12 +409,13 @@ export class MemoryService extends BaseService {
           assetIds: items.map(({ id }) => id),
           dedupeKey: `memories/${ownerId}/${day}`,
         });
+        sent[ownerId] = day;
       } catch (error) {
         // one person's trouble never costs the others their notification
         this.logger.warn(`Could not send an On this day notification to ${ownerId}: ${error}`);
       }
     }
-    await this.systemMetadataRepository.set(ON_THIS_DAY_STATE, { through: now.toISOString() });
+    await this.systemMetadataRepository.set(ON_THIS_DAY_STATE, { through: now.toISOString(), sent });
   }
 
   /**
