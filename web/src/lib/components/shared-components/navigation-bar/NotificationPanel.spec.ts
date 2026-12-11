@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { goto } from '$app/navigation';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
-import { backupPageUrl } from '$lib/frameleaf/settings-areas';
+import { backupPageUrl, commandCenterUrl } from '$lib/frameleaf/settings-areas';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { Route } from '$lib/route';
 import { notificationManager } from '$lib/stores/notification-manager.svelte';
@@ -100,6 +100,21 @@ describe('NotificationPanel', () => {
     await fireEvent.click(screen.getByText('2 imported originals need attention'));
 
     await waitFor(() => expect(goto).toHaveBeenCalledWith(Route.missingMediaUtility()));
+  });
+
+  it('opens Legacy contact from a legacy contact notice (FL-2027)', async () => {
+    sdkMock.updateNotification.mockResolvedValue(undefined as never);
+    notificationManager.notifications = [
+      {
+        ...notification('legacy', 'Sam asked for access to your library'),
+        data: JSON.stringify({ kind: 'legacy-claim', ownerId: 'owner-1', claimId: 'claim-1' }),
+      },
+    ];
+    render(NotificationPanel, { onNavigate: vi.fn() });
+
+    await fireEvent.click(screen.getByText('Sam asked for access to your library'));
+
+    await waitFor(() => expect(goto).toHaveBeenCalledWith(commandCenterUrl('privacy', 'legacy-contact')));
   });
 
   it('opens Backup › On this server from a library data snapshot that did not finish (FL-657)', async () => {
