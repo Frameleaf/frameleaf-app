@@ -52,6 +52,7 @@
     mdiTrashCanOutline,
     mdiUndo,
   } from '@mdi/js';
+  import { formatLuxon } from '$lib/frameleaf/date-format';
   import { DateTime } from 'luxon';
   import { tick } from 'svelte';
   import { t } from 'svelte-i18n';
@@ -70,11 +71,7 @@
   let queue: Promise<void> = Promise.resolve();
 
   const lang = $derived(tidyLocale($locale));
-  const today = $derived(
-    DateTime.now()
-      .setLocale(lang ?? 'en')
-      .toLocaleString({ day: 'numeric', month: 'long' }),
-  );
+  const today = $derived(formatLuxon(DateTime.now().setLocale(lang ?? 'en'), { day: 'numeric', month: 'long' }));
   const summary = $derived(rewindSummary(run, items));
   const years = $derived(rewindByYear(run, items));
   const item = $derived(items[run.index]);
@@ -180,7 +177,7 @@
 
   const setStrip = (next: string) => {
     strip = next === 'years' ? 'years' : 'photos';
-    const url = new URL(page.url);
+    const url = new URL(page.url.href);
     if (strip === 'years') {
       url.searchParams.set('strip', 'years');
     } else {
@@ -217,8 +214,8 @@
     act(name);
   };
   $effect(() => {
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
+    globalThis.addEventListener('keydown', onKey, true);
+    return () => globalThis.removeEventListener('keydown', onKey, true);
   });
 
   // Centre the current photo in the strip without moving the page itself.

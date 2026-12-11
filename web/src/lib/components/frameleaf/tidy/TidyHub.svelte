@@ -43,6 +43,7 @@
     mdiPlay,
     mdiShieldCheckOutline,
   } from '@mdi/js';
+  import { formatLuxon } from '$lib/frameleaf/date-format';
   import { DateTime } from 'luxon';
   import { t } from 'svelte-i18n';
 
@@ -60,16 +61,18 @@
   const size = (bytes: number) => sizeLabel(bytes, lang);
   const count = (value: number) => value.toLocaleString(lang);
   const dayLabel = (days = 0) =>
-    DateTime.now()
-      .plus({ days })
-      .setLocale(lang ?? 'en')
-      .toLocaleString({ day: 'numeric', month: 'long' });
+    formatLuxon(
+      DateTime.now()
+        .plus({ days })
+        .setLocale(lang ?? 'en'),
+      { day: 'numeric', month: 'long' },
+    );
 
   /** One photo from each of the first three years, as the mock's collage. */
   const pickArt = (items: TidyRewindItemDto[]) => {
     const picked: TidyRewindItemDto[] = [];
     for (const item of items) {
-      if (!picked.some(({ year }) => year === item.year)) {
+      if (picked.every(({ year }) => year !== item.year)) {
         picked.push(item);
       }
     }
@@ -138,8 +141,8 @@
   const freedSince = (since: string) => {
     const when = DateTime.fromISO(since).setLocale(lang ?? 'en');
     return when.year === DateTime.now().year
-      ? when.toLocaleString({ month: 'long' })
-      : when.toLocaleString({ month: 'long', year: 'numeric' });
+      ? formatLuxon(when, { month: 'long' })
+      : formatLuxon(when, { month: 'long', year: 'numeric' });
   };
   const thumb = (id: string) => getAssetMediaUrl({ id, size: AssetMediaSize.Thumbnail });
   const href = (id: TidyQueueId) =>

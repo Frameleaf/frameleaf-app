@@ -54,6 +54,7 @@
     mdiTrashCanOutline,
     mdiUndo,
   } from '@mdi/js';
+  import { formatLuxon } from '$lib/frameleaf/date-format';
   import { DateTime } from 'luxon';
   import { t } from 'svelte-i18n';
 
@@ -224,9 +225,7 @@
     return key ? $t(key) : '';
   };
   const day = (value: string) =>
-    DateTime.fromISO(value, { zone: 'utc' })
-      .setLocale(lang ?? 'en')
-      .toLocaleString(DateTime.DATE_MED);
+    formatLuxon(DateTime.fromISO(value, { zone: 'utc' }).setLocale(lang ?? 'en'), DateTime.DATE_MED);
   const thumb = (id: string) => getAssetMediaUrl({ id, size: AssetMediaSize.Thumbnail });
 </script>
 
@@ -323,7 +322,7 @@
         {$t('tidy_lane_never_offered')}
       </p>
 
-      <ul class="grid is-{lane}">
+      <ul class="grid" class:is-videos={lane === 'videos'}>
         {#each items as item (item.id)}
           {@const why = reason(item)}
           <li>
@@ -358,12 +357,12 @@
       <div class="bar" role="region" aria-label={$t('tidy_lane_what_next')}>
         <div class="bar-text">
           <strong>
-            {picked.length
+            {picked.length > 0
               ? $t('tidy_lane_selected', { values: { count: picked.length, size: size(pickedBytes) } })
               : $t('tidy_lane_nothing_selected')}
           </strong>
           <small>
-            {picked.length && featureFlagsManager.value.trash
+            {picked.length > 0 && featureFlagsManager.value.trash
               ? $t('tidy_trash_promise', { values: { days: serverConfigManager.value.trashDays } })
               : $t('tidy_lane_nothing_selected_hint')}
           </small>
@@ -377,7 +376,7 @@
           {#if featureFlagsManager.value.trash}
             <Button variant="primary" disabled={busy || picked.length === 0} onclick={() => void move('trash')}>
               <Icon icon={mdiTrashCanOutline} size="18" aria-hidden />
-              {picked.length
+              {picked.length > 0
                 ? $t('tidy_lane_move_count', { values: { count: picked.length, size: size(pickedBytes) } })
                 : $t('tidy_move_to_trash')}
             </Button>
