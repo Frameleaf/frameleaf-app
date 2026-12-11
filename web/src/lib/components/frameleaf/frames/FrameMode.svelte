@@ -1,27 +1,35 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import Logo from '$lib/components/frameleaf/Logo.svelte';
+  import { formatDate, formatTime } from '$lib/frameleaf/date-format';
   import {
     CONTROLS_TIMEOUT_MS,
     ControlsTimer,
+    FeedError,
     FrameImageCache,
     FrameQueue,
     PRELOAD_SLIDES,
     RELOAD_MS,
     WAKE_MS,
     backoffDelay,
+    deleteFrameCaches,
+    frameFavorites,
+    isAborted,
+    isRefused,
     isUnauthorized,
     nightPhase,
     timeToday,
   } from '$lib/frameleaf/frame-mode';
   import { DEFAULT_FRAME_OPTIONS, FRAME_SETTINGS_URL, loadFrameOptions } from '$lib/frameleaf/frame-options';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
   import { Route } from '$lib/route';
   import { getAssetMediaUrl } from '$lib/utils';
   import { acquireWakeLock, releaseWakeLock } from '$lib/utils/wakelock.svelte';
-  import { AssetMediaSize, getFrameFeed, updateAsset, type FrameItemDto } from '@frameleaf/sdk';
+  import { AssetMediaSize, getFrameFeed, pingServer, updateAsset, type FrameItemDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
     mdiAccountClockOutline,
+    mdiAlertCircleOutline,
     mdiClose,
     mdiCogOutline,
     mdiHeart,
@@ -37,14 +45,14 @@
   } from '@mdi/js';
   import { onMount } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
-  import { locale, t } from 'svelte-i18n';
+  import { t } from 'svelte-i18n';
 
   /** FL-848: frame mode, the household’s frame photos full screen with no app chrome (FL-812 mock). */
 
   type Layer = { key: number; items: FrameItemDto[]; srcs: string[] };
 
   let options = $state(DEFAULT_FRAME_OPTIONS);
-  let status = $state<'loading' | 'empty' | 'playing' | 'signed-out'>('loading');
+  let status = $state<'loading' | 'empty' | 'playing' | 'signed-out' | 'error'>('loading');
   let offline = $state(false);
   let layers = $state<Layer[]>([]);
   let paused = $state(false);
@@ -54,7 +62,11 @@
   let wokenUntil = $state(0);
   const favorites = new SvelteSet<string>();
 
-  const queue = new FrameQueue((cursor) => getFrameFeed({ cursor }));
+  const userId = authManager.user?.id ?? '';
+  // Leaving frame mode drops requests in flight, and nothing is shown or retried after.
+  const abort = new AbortController();
+  let destroyed = false;
+  const queue = new FrameQueue((cursor) => getFrameFeed({ cursor }, { signal: abort.signal }));
   let cache: FrameImageCache | undefined;
   const timer = new ControlsTimer((visible) => (controls = visible), CONTROLS_TIMEOUT_MS);
   let layerKey = 0;
@@ -70,42 +82,46 @@
 
   // An upright phone shows one photo at a time.
   const isWide = () => innerWidth / innerHeight > 3 / 4;
-  // Pictures at the screen’s size: the preview up to about 1800 device pixels, the full size above.
+  // The preview, unless the screen is wider than about 2560 device pixels.
   const size = () =>
-    Math.max(screen.width, screen.height) * (devicePixelRatio || 1) > 1800
+    Math.max(screen.width, screen.height) * (devicePixelRatio || 1) > 2560
       ? AssetMediaSize.Fullsize
       : AssetMediaSize.Preview;
   const urlOf = (item: FrameItemDto) => getAssetMediaUrl({ id: item.assetId, size: size() });
 
-  // The clock without am or pm, as the mock draws it: "9:41".
-  const formatTime = (date: Date) =>
-    new Intl.DateTimeFormat($locale ?? undefined, { hour: 'numeric', minute: '2-digit' })
-      .formatToParts(date)
-      .filter((part) => part.type !== 'dayPeriod')
-      .map((part) => part.value)
-      .join('')
-      .trim();
+  // In the person’s own time format.
+  const clockTime = (date: Date) => formatTime(date, { hour: 'numeric', minute: '2-digit' });
   // "11 pm", or "7:30 am" when the minutes matter.
   const plainTime = (time: string) => {
     const date = timeToday(time);
-    return new Intl.DateTimeFormat($locale ?? undefined, {
-      hour: 'numeric',
-      minute: date.getMinutes() ? '2-digit' : undefined,
-    }).format(date);
+    return formatTime(date, { hour: 'numeric', minute: date.getMinutes() ? '2-digit' : undefined });
   };
-  const dateLine = $derived(
-    new Intl.DateTimeFormat($locale ?? undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(now),
-  );
+  const dateLine = $derived(formatDate(now, { weekday: 'long', month: 'long', day: 'numeric' }));
+
+  const online = () => {
+    offline = false;
+    failures = 0;
+  };
+
+  // Object URLs are kept for the slides on screen (one fading out) and those preloaded, no more.
+  const keepHeld = () => {
+    const upcoming = queue.upcoming(PRELOAD_SLIDES, isWide(), options.twoUp).flat();
+    cache?.keep([...layers.flatMap((layer) => layer.items), ...upcoming].map((item) => item.assetId));
+  };
 
   const show = (items: FrameItemDto[], srcs: string[]) => {
+    if (destroyed) {
+      return;
+    }
     layers = [...layers.slice(-1), { key: ++layerKey, items, srcs }];
+    keepHeld();
   };
 
-  const display = async (items: FrameItemDto[]) => {
+  const display = async (items: FrameItemDto[], fromSaved = false) => {
     if (items.length === 0 || !cache) {
       return;
     }
-    const srcs = await Promise.all(items.map((item) => cache!.load(item, urlOf(item))));
+    const srcs = await Promise.all(items.map((item) => cache!.load(item, urlOf(item), fromSaved)));
     show(items, srcs);
   };
 
@@ -124,14 +140,27 @@
     }
   };
 
+  // Signed out: the photos saved on this browser go too.
+  const signOut = () => {
+    status = 'signed-out';
+    cache?.forget();
+    void deleteFrameCaches();
+  };
+
   const fail = (error: unknown) => {
-    if (isUnauthorized(error)) {
-      status = 'signed-out';
+    if (destroyed || isAborted(error)) {
       return;
     }
-    // The server answered but refused one photo: it is skipped.
-    const answer = (error as { status?: number } | undefined)?.status;
-    if (answer !== undefined && answer < 500) {
+    if (isUnauthorized(error)) {
+      signOut();
+      return;
+    }
+    if (isRefused(error)) {
+      // A refused feed shows a message and tries again; a refused photo is skipped.
+      if (error instanceof FeedError) {
+        status = 'error';
+        scheduleRetry();
+      }
       return;
     }
     if (!offline) {
@@ -141,23 +170,38 @@
     scheduleRetry();
   };
 
+  // A retry already waiting is left alone, so repeated failures can’t keep pushing it back.
   const scheduleRetry = () => {
-    clearTimeout(retryTimer);
+    if (destroyed || retryTimer !== undefined) {
+      return;
+    }
     failures++;
-    retryTimer = setTimeout(() => void reconnect(), backoffDelay(failures));
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined;
+      void reconnect();
+    }, backoffDelay(failures));
   };
 
   const reconnect = async () => {
+    if (destroyed) {
+      return;
+    }
     try {
-      await (queue.started ? queue.read() : queue.fill(PRELOAD_SLIDES * 2));
-      offline = false;
-      failures = 0;
-      if (status === 'loading') {
+      await (queue.started ? queue.probe() : queue.fill(PRELOAD_SLIDES * 2));
+      online();
+      if (status === 'loading' || status === 'error') {
+        status = 'loading';
         await begin();
       }
     } catch (error) {
       fail(error);
     }
+  };
+
+  const retryNow = () => {
+    clearTimeout(retryTimer);
+    retryTimer = undefined;
+    void reconnect();
   };
 
   const preload = () => {
@@ -200,7 +244,8 @@
         moved = queue.next(wide, options.twoUp);
       }
       if (moved) {
-        await display(queue.current(wide, options.twoUp));
+        // a photo shown before is drawn again from its saved copy
+        await display(queue.current(wide, options.twoUp), !forward);
         preload();
       }
     } catch (error) {
@@ -231,7 +276,7 @@
     if (items.length === 0) {
       return;
     }
-    const isFavorite = !items.every((item) => favorites.has(item.assetId));
+    const isFavorite = items.some((item) => !favorites.has(item.assetId));
     try {
       await Promise.all(items.map((item) => updateAsset({ id: item.assetId, updateAssetDto: { isFavorite } })));
       for (const item of items) {
@@ -241,10 +286,11 @@
           favorites.delete(item.assetId);
         }
       }
+      frameFavorites.write(userId, favorites);
       say(isFavorite ? 'favorited' : undefined);
     } catch (error) {
       if (isUnauthorized(error)) {
-        status = 'signed-out';
+        signOut();
         return;
       }
       say('favorite-failed');
@@ -261,6 +307,14 @@
   };
 
   const onKeydown = (event: KeyboardEvent) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) {
+      return;
+    }
+    // Space and the arrows belong to a focused button or field; Escape still leaves.
+    const onControl = event.target instanceof Element && event.target.matches('button, input, textarea');
+    if (onControl && (event.key === ' ' || event.key.startsWith('Arrow'))) {
+      return;
+    }
     if (status !== 'playing' || phase === 'asleep') {
       if (event.key === 'Escape') {
         exit();
@@ -301,13 +355,27 @@
   });
 
   onMount(() => {
-    cache = new FrameImageCache();
+    cache = new FrameImageCache(userId, { signal: abort.signal, onNetwork: online });
+    for (const id of frameFavorites.read(userId)) {
+      favorites.add(id);
+    }
     void acquireWakeLock('frame');
     const clock = setInterval(() => (now = new Date()), 15_000);
-    // A fresh page once a day, while the server can be reached.
+    // A fresh page once a day, once the server answers; else an hour later.
     let reloadTimer: ReturnType<typeof setTimeout>;
     const scheduleReload = (delay: number) => {
-      reloadTimer = setTimeout(() => (offline ? scheduleReload(60 * 60 * 1000) : location.reload()), delay);
+      reloadTimer = setTimeout(() => void reloadIfReachable(), delay);
+    };
+    const reloadIfReachable = async () => {
+      try {
+        await pingServer({ signal: abort.signal });
+      } catch {
+        if (!destroyed) {
+          scheduleReload(60 * 60 * 1000);
+        }
+        return;
+      }
+      location.reload();
     };
     scheduleReload(RELOAD_MS);
 
@@ -326,6 +394,8 @@
     })();
 
     return () => {
+      destroyed = true;
+      abort.abort();
       clearInterval(clock);
       clearTimeout(reloadTimer);
       clearTimeout(retryTimer);
@@ -350,7 +420,7 @@
 
 {#snippet clockFace(withDate: boolean)}
   <div class="fr-clock" aria-label={$t('frameleaf_frame_clock')}>
-    <strong>{formatTime(now)}</strong>
+    <strong>{clockTime(now)}</strong>
     {#if withDate}<span>{dateLine}</span>{/if}
   </div>
 {/snippet}
@@ -397,6 +467,16 @@
         {#if FRAME_SETTINGS_URL}
           <a class="fr-button is-primary" href={FRAME_SETTINGS_URL}>{$t('frameleaf_frame_empty_action')}</a>
         {/if}
+        <button type="button" class="fr-button" onclick={exit}>{$t('frameleaf_frame_exit')}</button>
+      </div>
+    </div>
+  {:else if status === 'error'}
+    <div class="fr-message" role="status">
+      <span class="fr-message-icon"><Icon icon={mdiAlertCircleOutline} size="28" aria-hidden={true} /></span>
+      <h1>{$t('frameleaf_frame_error_title')}</h1>
+      <p>{$t('frameleaf_frame_error_body')}</p>
+      <div class="fr-message-actions">
+        <button type="button" class="fr-button is-primary" onclick={retryNow}>{$t('frameleaf_frame_retry')}</button>
         <button type="button" class="fr-button" onclick={exit}>{$t('frameleaf_frame_exit')}</button>
       </div>
     </div>

@@ -53,8 +53,30 @@ export const timeToday = (time: string) => {
 export const backoffDelay = (failures: number) =>
   Math.min(BACKOFF_MAX_MS, BACKOFF_START_MS * 2 ** Math.max(0, failures - 1));
 
-export const isUnauthorized = (error: unknown) =>
-  (isHttpError(error) && error.status === 401) || (error as { status?: number } | undefined)?.status === 401;
+/** The HTTP status of a failed request; undefined when the server was not reached. */
+export const statusOf = (error: unknown) =>
+  isHttpError(error) ? error.status : (error as { status?: number } | undefined)?.status;
+
+export const isUnauthorized = (error: unknown) => statusOf(error) === 401;
+
+/** The server answered and refused, so a saved copy must not stand in (429 only means wait). */
+export const isRefused = (error: unknown) => {
+  const status = statusOf(error);
+  return status !== undefined && status >= 400 && status < 500 && status !== 429;
+};
+
+/** A failure of the feed request itself, as opposed to one photo. */
+export class FeedError extends Error {
+  readonly status: number | undefined;
+
+  constructor(readonly reason: unknown) {
+    super('Feed request failed');
+    this.status = statusOf(reason);
+  }
+}
+
+/** A request dropped because frame mode was left. */
+export const isAborted = (error: unknown) => (error as { name?: string } | undefined)?.name === 'AbortError';
 
 /** Shows the controls on activity and hides them after four seconds of none. */
 export class ControlsTimer {
@@ -99,7 +121,17 @@ export class FrameQueue {
   #slides: number[] = [];
   #loading: Promise<void> | undefined;
 
-  constructor(private page: FeedPage) {}
+  #page: FeedPage;
+
+  constructor(page: FeedPage) {
+    this.#page = async (cursor) => {
+      try {
+        return await page(cursor);
+      } catch (error) {
+        throw isAborted(error) ? error : new FeedError(error);
+      }
+    };
+  }
 
   get empty() {
     return this.cursor === null && this.items.length === 0;
@@ -132,10 +164,19 @@ export class FrameQueue {
     if (this.cursor === null) {
       return 0;
     }
-    const result = await this.page(this.cursor);
+    const result = await this.#page(this.cursor);
     this.items.push(...result.items);
     this.cursor = result.nextCursor;
     return result.items.length;
+  }
+
+  /** A real request, from the start once the feed ran out, to learn the server can be reached. */
+  async probe() {
+    if (this.cursor === null) {
+      await this.#page();
+      return 0;
+    }
+    return this.read();
   }
 
   /** The photos of the slide starting at `index`. */
@@ -206,22 +247,71 @@ export class FrameQueue {
   }
 }
 
-const CACHE_NAME = 'frameleaf-frame';
-const SAVED_KEY = 'frameleaf-frame-saved';
+const CACHE_PREFIX = 'frameleaf-frame';
+
+/** Per-account names, so another account on this browser never sees them. */
+export const frameStorageKeys = (userId: string) => ({
+  cache: `${CACHE_PREFIX}:${userId}`,
+  saved: `${CACHE_PREFIX}-saved:${userId}`,
+  favorites: `${CACHE_PREFIX}-favorites:${userId}`,
+});
+
+/** Deletes every account’s saved frame photos (at sign-out, and on a frame that was signed out). */
+export const deleteFrameCaches = async () => {
+  if (!('caches' in globalThis)) {
+    return;
+  }
+  try {
+    const names = await caches.keys();
+    await Promise.all(names.filter((name) => name.startsWith(CACHE_PREFIX)).map((name) => caches.delete(name)));
+  } catch {
+    // Blocked storage holds nothing to delete.
+  }
+};
+
+/** Favourites set from this frame, so the heart survives a reload. */
+export const frameFavorites = {
+  read: (userId: string): string[] => {
+    try {
+      return JSON.parse(localStorage.getItem(frameStorageKeys(userId).favorites) ?? '[]') as string[];
+    } catch {
+      return [];
+    }
+  },
+  write: (userId: string, ids: Iterable<string>) => {
+    try {
+      localStorage.setItem(frameStorageKeys(userId).favorites, JSON.stringify([...ids]));
+    } catch {
+      // Storage full: the heart resets on the next reload.
+    }
+  },
+};
 
 type Saved = { item: FrameItemDto; url: string };
 
+type CacheOptions = { limit?: number; signal?: AbortSignal; onNetwork?: () => void };
+
 /**
  * The last 50 photos shown, kept in the Cache API (and their details in local storage) so the frame
- * carries on through a network blip. Pictures are drawn from object URLs made here.
+ * carries on through a network blip. Only the slides on screen and preloaded hold object URLs (`keep`);
+ * any other is drawn again from the saved copy when needed.
  */
 export class FrameImageCache {
   #objectUrls = new Map<string, string>();
   #saved: Saved[] = [];
+  #released = false;
+  #keys: ReturnType<typeof frameStorageKeys>;
+  #limit: number;
+  #signal?: AbortSignal;
+  #onNetwork?: () => void;
 
-  constructor(private limit = CACHE_LIMIT) {
+  constructor(userId: string, { limit = CACHE_LIMIT, signal, onNetwork }: CacheOptions = {}) {
+    this.#keys = frameStorageKeys(userId);
+    this.#limit = limit;
+    this.#signal = signal;
+    this.#onNetwork = onNetwork;
     try {
-      this.#saved = JSON.parse(localStorage.getItem(SAVED_KEY) ?? '[]') as Saved[];
+      this.#saved = JSON.parse(localStorage.getItem(this.#keys.saved) ?? '[]') as Saved[];
     } catch {
       this.#saved = [];
     }
@@ -232,45 +322,78 @@ export class FrameImageCache {
     return this.#saved.map(({ item }) => item);
   }
 
-  /** An object URL for the picture; from the network, else from the saved copy. */
-  async load(item: FrameItemDto, url: string): Promise<string> {
+  /** How many object URLs are held. */
+  get held() {
+    return this.#objectUrls.size;
+  }
+
+  /**
+   * An object URL for the picture: from the network, else from the saved copy when the server can’t be
+   * reached or fails. `fromSaved` tries the saved copy first, for a photo shown before.
+   */
+  async load(item: FrameItemDto, url: string, fromSaved = false): Promise<string> {
     const known = this.#objectUrls.get(item.assetId);
     if (known) {
       return known;
     }
-    const blob = await this.#fetch(url);
-    const objectUrl = this.#objectUrls.get(item.assetId) ?? URL.createObjectURL(blob);
-    this.#objectUrls.set(item.assetId, objectUrl);
-    this.#remember(item, url);
-    return objectUrl;
+    const cached = fromSaved ? await this.#match(url) : undefined;
+    const blob = cached ? await cached.blob() : await this.#fetch(url);
+    return this.#hold(item, blob, url);
   }
 
-  /** A saved photo's picture, without the network. */
+  /** A saved photo’s picture, without the network. */
   async loadSaved(item: FrameItemDto): Promise<string> {
     const saved = this.#saved.find((entry) => entry.item.assetId === item.assetId);
-    if (!saved) {
+    const cached = saved ? await this.#match(saved.url) : undefined;
+    if (!cached) {
       throw new Error('Not saved');
     }
-    return this.load(item, saved.url);
+    return this.#hold(item, await cached.blob());
+  }
+
+  /** Revokes the object URLs of every photo but these. */
+  keep(assetIds: Iterable<string>) {
+    const wanted = new Set(assetIds);
+    for (const [assetId, objectUrl] of this.#objectUrls) {
+      if (!wanted.has(assetId)) {
+        URL.revokeObjectURL(objectUrl);
+        this.#objectUrls.delete(assetId);
+      }
+    }
+  }
+
+  #hold(item: FrameItemDto, blob: Blob, url?: string) {
+    if (this.#released) {
+      throw new DOMException('Frame mode was left', 'AbortError');
+    }
+    let objectUrl = this.#objectUrls.get(item.assetId);
+    if (!objectUrl) {
+      objectUrl = URL.createObjectURL(blob);
+      this.#objectUrls.set(item.assetId, objectUrl);
+    }
+    if (url) {
+      this.#remember(item, url);
+    }
+    return objectUrl;
   }
 
   async #fetch(url: string) {
     let failure: unknown;
     try {
-      const response = await fetch(url, { credentials: 'same-origin' });
+      const response = await fetch(url, { signal: this.#signal });
       if (response.ok) {
         await this.#store(url, response.clone());
-        return await response.blob();
+        const blob = await response.blob();
+        this.#onNetwork?.();
+        return blob;
       }
       failure = Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
-      if (response.status === 401) {
-        throw failure;
-      }
     } catch (error) {
-      if (isUnauthorized(error)) {
-        throw error;
-      }
       failure = error;
+    }
+    // A refused photo is never shown from the saved copy; only an unreachable or failing server is.
+    if (isAborted(failure) || isRefused(failure)) {
+      throw failure;
     }
     const cached = await this.#match(url);
     if (cached) {
@@ -280,7 +403,7 @@ export class FrameImageCache {
   }
 
   async #open() {
-    return 'caches' in globalThis ? caches.open(CACHE_NAME) : undefined;
+    return 'caches' in globalThis ? caches.open(this.#keys.cache) : undefined;
   }
 
   async #store(url: string, response: Response) {
@@ -301,7 +424,7 @@ export class FrameImageCache {
 
   #remember(item: FrameItemDto, url: string) {
     this.#saved = [...this.#saved.filter((entry) => entry.item.assetId !== item.assetId), { item, url }];
-    const evicted = this.#saved.splice(0, Math.max(0, this.#saved.length - this.limit));
+    const evicted = this.#saved.splice(0, Math.max(0, this.#saved.length - this.#limit));
     for (const { item: old, url: oldUrl } of evicted) {
       const objectUrl = this.#objectUrls.get(old.assetId);
       if (objectUrl) {
@@ -313,17 +436,29 @@ export class FrameImageCache {
         .catch(() => {});
     }
     try {
-      localStorage.setItem(SAVED_KEY, JSON.stringify(this.#saved));
+      localStorage.setItem(this.#keys.saved, JSON.stringify(this.#saved));
     } catch {
       // Storage full: the pictures stay cached for this visit.
     }
   }
 
-  /** Lets go of the object URLs; the saved copies stay. */
-  release() {
-    for (const objectUrl of this.#objectUrls.values()) {
-      URL.revokeObjectURL(objectUrl);
+  /** Forgets this account’s saved photos: object URLs, the list and the cache. */
+  forget() {
+    this.keep([]);
+    this.#saved = [];
+    try {
+      localStorage.removeItem(this.#keys.saved);
+    } catch {
+      // Blocked storage keeps nothing.
     }
-    this.#objectUrls.clear();
+    if ('caches' in globalThis) {
+      void caches.delete(this.#keys.cache).catch(() => {});
+    }
+  }
+
+  /** Lets go of the object URLs for good; no new one is made after this. The saved copies stay. */
+  release() {
+    this.#released = true;
+    this.keep([]);
   }
 }

@@ -4,10 +4,16 @@ import { DEFAULT_FRAME_OPTIONS } from '$lib/frameleaf/frame-options';
 import {
   CONTROLS_TIMEOUT_MS,
   ControlsTimer,
+  FeedError,
+  FrameImageCache,
   FrameQueue,
   WAKE_MS,
   backoffDelay,
+  deleteFrameCaches,
+  frameFavorites,
+  frameStorageKeys,
   isNightTime,
+  isRefused,
   nightPhase,
 } from './frame-mode';
 
@@ -93,10 +99,144 @@ describe('FrameQueue', () => {
     expect(page).toHaveBeenCalledTimes(1);
   });
 
-  it('passes a failure on, so the frame can go offline', async () => {
+  it('passes a failure on as a feed failure, keeping the status', async () => {
     const queue = new FrameQueue(() => Promise.reject(new TypeError('Failed to fetch')));
-    await expect(queue.fill(3)).rejects.toThrow('Failed to fetch');
+    await expect(queue.fill(3)).rejects.toBeInstanceOf(FeedError);
     expect(queue.started).toBe(false);
+    const refused = new FrameQueue(() => Promise.reject(Object.assign(new Error('Forbidden'), { status: 403 })));
+    const error = await refused.fill(3).catch((error: unknown) => error);
+    expect(error).toMatchObject({ status: 403 });
+    expect(isRefused(error)).toBe(true);
+  });
+
+  it('probes with a real request once the feed ran out', async () => {
+    const page = pages([item('a')]);
+    const queue = new FrameQueue(vi.fn(() => Promise.resolve({ items: [item('a')], nextCursor: null })));
+    await queue.fill(3);
+    await queue.probe();
+    expect(page).not.toHaveBeenCalled();
+    const ended = new FrameQueue(page);
+    ended.cursor = null;
+    await ended.probe();
+    expect(page).toHaveBeenCalledWith(undefined);
+  });
+});
+
+describe('isRefused', () => {
+  it('is any 4xx but 429; never a network failure or a 5xx', () => {
+    expect([400, 403, 404, 410, 429, 500, 503].map((status) => isRefused({ status }))).toEqual([
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+    ]);
+    expect(isRefused(new TypeError('Failed to fetch'))).toBe(false);
+  });
+});
+
+describe('FrameImageCache', () => {
+  const stores = new Map<string, Map<string, Response>>();
+  const fakeCaches = {
+    open: (name: string) => {
+      const store = stores.get(name) ?? new Map<string, Response>();
+      stores.set(name, store);
+      return Promise.resolve({
+        put: (url: string, response: Response) => Promise.resolve(void store.set(url, response)),
+        match: (url: string) => Promise.resolve(store.get(url)?.clone()),
+        delete: (url: string) => Promise.resolve(store.delete(url)),
+      });
+    },
+    keys: () => Promise.resolve([...stores.keys()]),
+    delete: (name: string) => Promise.resolve(stores.delete(name)),
+  };
+  let next = 0;
+  const fetchMock = vi.fn<typeof fetch>();
+
+  beforeEach(() => {
+    stores.clear();
+    localStorage.clear();
+    fetchMock.mockReset();
+    vi.stubGlobal('caches', fakeCaches);
+    vi.stubGlobal('fetch', fetchMock);
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:${next++}`);
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const ok = () => Promise.resolve(new Response(new Blob(['x']), { status: 200 }));
+  const answer = (status: number) => Promise.resolve(new Response(null, { status }));
+
+  it('keeps saved photos per account and tells when the network answered', async () => {
+    const onNetwork = vi.fn();
+    fetchMock.mockImplementation(ok);
+    await new FrameImageCache('anna', { onNetwork }).load(item('a'), '/a');
+    expect(onNetwork).toHaveBeenCalledOnce();
+    expect([...stores.keys()]).toEqual([frameStorageKeys('anna').cache]);
+    expect(new FrameImageCache('anna').saved.map(({ assetId }) => assetId)).toEqual(['a']);
+    expect(new FrameImageCache('ben').saved).toEqual([]);
+  });
+
+  it('uses the saved copy when the server can’t be reached or fails, never when it refuses', async () => {
+    fetchMock.mockImplementation(ok);
+    await new FrameImageCache('anna').load(item('a'), '/a');
+
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    await expect(new FrameImageCache('anna').load(item('a'), '/a')).resolves.toMatch(/^blob:/);
+    fetchMock.mockImplementation(() => answer(503));
+    await expect(new FrameImageCache('anna').load(item('a'), '/a')).resolves.toMatch(/^blob:/);
+    for (const status of [403, 404, 410]) {
+      fetchMock.mockImplementation(() => answer(status));
+      await expect(new FrameImageCache('anna').load(item('a'), '/a')).rejects.toMatchObject({ status });
+    }
+  });
+
+  it('holds object URLs only for the photos it is told to keep, and none after release', async () => {
+    fetchMock.mockImplementation(ok);
+    const cache = new FrameImageCache('anna');
+    for (const id of ['a', 'b', 'c']) {
+      await cache.load(item(id), `/${id}`);
+    }
+    cache.keep(['c']);
+    expect(cache.held).toBe(1);
+    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2);
+
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    await expect(cache.load(item('a'), '/a', true)).resolves.toMatch(/^blob:/);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    await expect(cache.loadSaved(item('b'))).resolves.toMatch(/^blob:/);
+
+    cache.release();
+    expect(cache.held).toBe(0);
+    await expect(cache.loadSaved(item('a'))).rejects.toMatchObject({ name: 'AbortError' });
+    expect(cache.held).toBe(0);
+  });
+
+  it('forgets an account, and sign-out deletes every saved frame cache', async () => {
+    fetchMock.mockImplementation(ok);
+    const cache = new FrameImageCache('anna');
+    await cache.load(item('a'), '/a');
+    await new FrameImageCache('ben').load(item('b'), '/b');
+    cache.forget();
+    await Promise.resolve();
+    expect(new FrameImageCache('anna').saved).toEqual([]);
+    expect([...stores.keys()]).toEqual([frameStorageKeys('ben').cache]);
+    await deleteFrameCaches();
+    expect(stores.size).toBe(0);
+  });
+});
+
+describe('frameFavorites', () => {
+  it('keeps favourites per account', () => {
+    frameFavorites.write('anna', new Set(['a', 'b']));
+    expect(frameFavorites.read('anna')).toEqual(['a', 'b']);
+    expect(frameFavorites.read('ben')).toEqual([]);
   });
 });
 
