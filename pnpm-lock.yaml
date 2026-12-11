@@ -202,6 +202,7 @@ overrides:
   lodash-es: ^4.18.1
   minimatch@>=7.4.0 <11.0.10: ^11.0.10
   node-forge: ^1.4.4
+  node-gyp: ^13.2.0
   qs: ^6.16.1
   serialize-javascript: ^7.1.3
   socket.io-parser: ^4.2.7
@@ -9889,8 +9890,8 @@ packages:
     resolution: {integrity: sha512-LA4ZjwlnUblHVgq0oBF3Jl/6h/Nvs5fzBLwdEF4nuxnFdsfajde4WfxtJr3CaiH+F6ewcIB/q4jQ4UzPyid+CQ==}
     hasBin: true
 
-  node-gyp@13.1.0:
-    resolution: {integrity: sha512-FpNzOLFACKG0oRBYbZ5WOeWD1EqRTIWX90MaRIWTO18lVYPx8fqIjrdS3pihjnCkSmgop6zVGkSqg1vXZLksuw==}
+  node-gyp@13.2.0:
+    resolution: {integrity: sha512-hRNGzgl+ikdZourc5ci/X+xs4bsIi3XspJtdTTpUDWO4k9S5vJAFh/QH6PffFt229Gyl+YlO+U5pGK4ujkY/GA==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
     hasBin: true
 
@@ -18634,7 +18635,7 @@ snapshots:
   bcrypt@6.0.0:
     dependencies:
       node-addon-api: 8.9.2
-      node-gyp: 13.1.0
+      node-gyp: 13.2.0
       node-gyp-build: 4.8.4
 
   better-sqlite3@13.0.3:
@@ -22923,7 +22924,7 @@ snapshots:
 
   node-gyp-build@4.8.4: {}
 
-  node-gyp@13.1.0:
+  node-gyp@13.2.0:
     dependencies:
       env-paths: 2.2.1
       exponential-backoff: 3.1.3
@@ -24657,7 +24658,7 @@ snapshots:
       '@img/colour': 1.1.0
       detect-libc: 2.1.2
       node-addon-api: 8.9.2
-      node-gyp: 13.1.0
+      node-gyp: 13.2.0
       semver: 7.8.5
     optionalDependencies:
       '@img/sharp-darwin-arm64': 0.35.5
