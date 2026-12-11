@@ -105,7 +105,7 @@
     "messages/core": 191311,
     "messages/rest": 45509,
     "messages/settings": 270313,
-    "messages/studio": 12391
+    "messages/studio": 13371
   },
   "raises": [
     {
@@ -703,6 +703,17 @@
       "removed": 0,
       "routes": {
         "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 21497
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 980,
+      "date": "2026-12-10",
+      "raised": 1,
+      "reason": "FL-1566: send to another editor strings in the Studio messages",
+      "removed": 0,
+      "routes": {
+        "messages/studio": 980
       }
     }
   ]

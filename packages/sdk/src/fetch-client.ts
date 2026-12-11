@@ -22942,6 +22942,33 @@ export type StudioProjectDiffDto = {
     /** More paths changed than are listed */
     truncated: boolean;
 };
+export type StudioSendBackDto = {
+    /** The media an archive with the media would hold */
+    media: {
+        /** Files of yours the project uses */
+        files: number;
+        /** Their size together */
+        sizeBytes: number;
+        /** Files the project uses that are not yours to send or are no longer in your library; their clips are written as missing media */
+        unnamed: number;
+    };
+    /** The project name, which names the file */
+    name: string;
+    targets: {
+        /** The name of the file this target downloads */
+        fileName: string;
+        /** What this file cannot carry, naming the clips */
+        staysBehind: {
+            /** The clips it applies to, by name */
+            clips: string[];
+            code: StudioSendBackNoteCode;
+        }[];
+        target: StudioSendBackTarget;
+    }[];
+};
+export type StudioSendBackFileDto = {
+    target: StudioSendBackTarget;
+};
 export type StudioSourceParentDto = {
     checksum: string;
     id: string;
@@ -45726,6 +45753,49 @@ export function diffStudioProjectRevision({ against, id, revision }: {
     }));
 }
 /**
+ * See what another editor would get
+ */
+export function getStudioSendBack({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: StudioSendBackDto;
+    }>(`/studio/projects/${encodeURIComponent(id)}/send-back`, {
+        ...opts
+    }));
+}
+/**
+ * Download a Studio project for another editor
+ */
+export function downloadStudioSendBack({ id, studioSendBackFileDto }: {
+    id: string;
+    studioSendBackFileDto: StudioSendBackFileDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchBlob<{
+        status: 200;
+        data: Blob;
+    }>(`/studio/projects/${encodeURIComponent(id)}/send-back`, oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: studioSendBackFileDto
+    })));
+}
+/**
+ * Download a Studio project with its media for another editor
+ */
+export function downloadStudioSendBackArchive({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchBlob<{
+        status: 200;
+        data: Blob;
+    }>(`/studio/projects/${encodeURIComponent(id)}/send-back/archive`, {
+        ...opts,
+        method: "POST"
+    }));
+}
+/**
  * Resolve an exact saved Studio source
  */
 export function resolveStudioProjectSource({ id, studioSourceResolutionRequestDto }: {
@@ -53436,6 +53506,20 @@ export enum Id {
 }
 export enum DestinationId {
     Local = "local"
+}
+export enum StudioSendBackNoteCode {
+    Effects = "effects",
+    Titles = "titles",
+    UpperTracks = "upper-tracks",
+    PictureMoves = "picture-moves",
+    Nests = "nests",
+    Grades = "grades"
+}
+export enum StudioSendBackTarget {
+    Premiere = "premiere",
+    Resolve = "resolve",
+    Finalcut = "finalcut",
+    Edl = "edl"
 }
 export enum StudioSourceParentKind {
     ProjectImport = "project-import",
