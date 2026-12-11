@@ -202,10 +202,27 @@ const sha256 = (value: string) => createHash('sha256').update(value).digest();
 export const normalizePairCode = (code: string) => code.toUpperCase().replaceAll(/[^A-Z0-9]/g, '');
 const newPairCode = () =>
   Array.from({ length: PAIR_CODE_LENGTH }, () => PAIR_CODE_ALPHABET[randomInt(PAIR_CODE_ALPHABET.length)]).join('');
+/** Inserts with a fresh code, trying again when it happens to match a live one (the code index is unique). */
+const withFreshCode = async <T>(insert: (code: string) => Promise<T>): Promise<{ code: string; result: T }> => {
+  for (let attempt = 1; ; attempt++) {
+    const code = newPairCode();
+    try {
+      return { code, result: await insert(code) };
+    } catch (error) {
+      if (attempt >= 3 || (error as { code?: string })?.code !== '23505') {
+        throw error;
+      }
+    }
+  }
+};
 const pairExpiry = () => new Date(Date.now() + FRAME_PAIR_MINUTES * 60 * 1000);
 
 /** Administrators and adults pair, rename and remove frames; child and guest accounts can't. */
 const requireAdult = (auth: AuthDto) => {
+  // a signed-in person only: a key, a connected app or a shared link could otherwise mint a token that reads the whole library
+  if (!auth.session || auth.apiKey || auth.oauthApp || auth.sharedLink) {
+    throw new ForbiddenException('Pair, rename or remove a frame while signed in to Frameleaf.');
+  }
   const kind = auth.user.accountKind ?? AccountKind.Standard;
   if (!auth.user.isAdmin && kind !== AccountKind.Standard) {
     throw new ForbiddenException("Child and guest accounts can't pair, rename or remove a frame.");
@@ -302,13 +319,16 @@ export class FrameService {
     if ((await this.frameRepository.countPendingPairings()) >= MAX_PENDING_PAIRINGS) {
       throw new ServiceUnavailableException('Too many frames are waiting to be paired. Try again in a few minutes.');
     }
-    const code = newPairCode();
     const pollId = randomBytes(32).toString('base64url');
     const expiresAt = pairExpiry();
-    await this.frameRepository.startPairing(sha256(code), sha256(pollId), expiresAt, dto.kind ?? '');
+    const { code } = await withFreshCode((code) =>
+      this.frameRepository.startPairing(sha256(code), sha256(pollId), expiresAt, dto.kind ?? ''),
+    );
     return { code, pollId, expiresAt: expiresAt.toISOString() };
   }
 
+  // ponytail: count then pair is two statements, so two adults pairing at the same moment can reach 11 frames;
+  // an advisory lock around both if that ever matters
   private async requireRoom() {
     if ((await this.frameRepository.countDevices()) >= MAX_FRAMES) {
       throw new ConflictException(FRAME_LIMIT);
@@ -319,9 +339,10 @@ export class FrameService {
   async createOffer(auth: AuthDto): Promise<FramePairOfferResponseDto> {
     requireAdult(auth);
     await this.requireRoom();
-    const code = newPairCode();
     const expiresAt = pairExpiry();
-    const offerId = await this.frameRepository.createOffer(auth.user.id, sha256(code), expiresAt);
+    const { code, result: offerId } = await withFreshCode((code) =>
+      this.frameRepository.createOffer(auth.user.id, sha256(code), expiresAt),
+    );
     return { offerId, code, expiresAt: expiresAt.toISOString() };
   }
 
@@ -430,7 +451,8 @@ export class FrameService {
     if (!device) {
       throw new UnauthorizedException('This frame is not paired.');
     }
-    if (device.revokedAt) {
+    // a frame whose owner's account is being deleted stops at once, like a removed one
+    if (device.revokedAt || device.ownerDeletedAt) {
       throw new GoneException(FRAME_REMOVED);
     }
     if (via === 'relay') {

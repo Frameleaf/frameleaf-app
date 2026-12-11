@@ -179,7 +179,7 @@ describe('FrameService (medium)', () => {
 
   /** An adult's or a child's session; `factory.auth` leaves the account kind out. */
   const authAs = (user: { id: string; name?: string }, accountKind = 'standard') => {
-    const auth = factory.auth({ user });
+    const auth = factory.auth({ user, session: {} });
     auth.user.accountKind = accountKind;
     return auth;
   };
@@ -212,6 +212,10 @@ describe('FrameService (medium)', () => {
     await expect(sut.pollPairing(pollId)).resolves.toEqual({ paired: false, token: null });
     await expect(sut.claimPairing(auth, { code: 'ZZZZZZ' })).rejects.toBeInstanceOf(BadRequestException);
     // a child or a guest can't pair
+    // nor can an API key, even an adult's: the frame token it would mint reads the whole library
+    await expect(sut.claimPairing(factory.auth({ user: other, apiKey: {} }), { code })).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
     for (const kind of ['child', 'guest']) {
       await expect(sut.claimPairing(authAs(other, kind), { code })).rejects.toBeInstanceOf(ForbiddenException);
     }

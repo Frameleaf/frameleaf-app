@@ -251,6 +251,8 @@ export class FrameRepository {
       .selectFrom('frame_device')
       .select((eb) => eb.fn.countAll<string>().as('count'))
       .where('tokenHash', 'is', null)
+      // expired codes don't count, so a burst of unclaimed codes can't block pairing past their ten minutes
+      .where('pairExpiresAt', '>', new Date())
       .executeTakeFirstOrThrow();
     return Number(row.count);
   }
@@ -300,9 +302,16 @@ export class FrameRepository {
   async getDeviceByToken(tokenHash: Buffer) {
     const device = await this.devices
       .selectFrom('frame_device')
-      .select(['id', 'ownerId', 'sources', 'lastSeenAt', 'revokedAt'])
-      .where('tokenHash', '=', tokenHash)
-      .where('ownerId', 'is not', null)
+      .innerJoin('user', 'user.id', 'frame_device.ownerId')
+      .select([
+        'frame_device.id',
+        'frame_device.ownerId',
+        'frame_device.sources',
+        'frame_device.lastSeenAt',
+        'frame_device.revokedAt',
+        'user.deletedAt as ownerDeletedAt',
+      ])
+      .where('frame_device.tokenHash', '=', tokenHash)
       .executeTakeFirst();
     if (
       device &&
