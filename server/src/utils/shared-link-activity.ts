@@ -90,7 +90,7 @@ export const downloadVisitorOf = (request: VisitorRequest, address?: string): Sh
     return;
   }
   const range = request.headers.range;
-  if (range && !range.trim().startsWith('bytes=0-')) {
+  if (range && !range.trimStart().startsWith('bytes=0-')) {
     return;
   }
   return { address: address || undefined, sessionToken: sessionTokenOf(request) };
