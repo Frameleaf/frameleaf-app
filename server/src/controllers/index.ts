@@ -167,7 +167,6 @@ import { StudioCaptionTranslationController } from 'src/controllers/studio-capti
 import { StudioCatalogController } from 'src/controllers/studio-catalog.controller.js';
 import { StudioCutoutController } from 'src/controllers/studio-cutout.controller.js';
 import { StudioEditorImportController } from 'src/controllers/studio-editor-import.controller.js';
-import { StudioSendBackController } from 'src/controllers/studio-send-back.controller.js';
 import { StudioExportController } from 'src/controllers/studio-export.controller.js';
 import { StudioMediaController } from 'src/controllers/studio-media.controller.js';
 import { StudioMovieController } from 'src/controllers/studio-movie.controller.js';
@@ -176,6 +175,7 @@ import { StudioPreviewController } from 'src/controllers/studio-preview.controll
 import { StudioProjectImportController } from 'src/controllers/studio-project-import.controller.js';
 import { StudioProjectController } from 'src/controllers/studio-project.controller.js';
 import { StudioReframeController } from 'src/controllers/studio-reframe.controller.js';
+import { StudioSendBackController } from 'src/controllers/studio-send-back.controller.js';
 import { StudioSourceResolutionController } from 'src/controllers/studio-source-resolution.controller.js';
 import { StudioSourceController } from 'src/controllers/studio-source.controller.js';
 import { StudioVoiceCleanupController } from 'src/controllers/studio-voice-cleanup.controller.js';
