@@ -16479,6 +16479,8 @@ export type PrintCropDto = {
 export type GalleryPrintOrderCreateDto = {
     address: PrintAddressDto;
     email: string;
+    /** A key the app makes for one checkout attempt; sending it again returns the same order, never a second one */
+    idempotencyKey: string;
     items: {
         captureId: string;
         crop?: PrintCropDto;
@@ -16487,6 +16489,7 @@ export type GalleryPrintOrderCreateDto = {
         quantity: number;
         sizeId: string;
     }[];
+    /** As for a household order */
     paymentToken?: string | null;
     speedId: SpeedId;
 };
@@ -19710,8 +19713,10 @@ export type PrintLineDto = {
 };
 export type PrintOrderCreateDto = {
     address: PrintAddressDto;
+    /** A key the app makes for one checkout attempt; sending it again returns the same order, never a second one */
+    idempotencyKey: string;
     items: PrintLineDto[];
-    /** The payment Frameleaf Cloud’s card form made; no card details reach this server. Sandbox: `sandbox-declined` is declined, `sandbox-unreachable` cannot reach Frameleaf Cloud */
+    /** The payment Frameleaf Cloud’s card form made; no card details reach this server. Sandbox: a `sandbox-…` token pays except `sandbox-declined` (declined) and `sandbox-unreachable` (cannot reach Frameleaf Cloud); no token is declined */
     paymentToken?: string | null;
     speedId: SpeedId;
 };

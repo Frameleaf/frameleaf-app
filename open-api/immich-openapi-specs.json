@@ -125051,6 +125051,12 @@
             "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
             "type": "string"
           },
+          "idempotencyKey": {
+            "description": "A key the app makes for one checkout attempt; sending it again returns the same order, never a second one",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
           "items": {
             "items": {
               "additionalProperties": false,
@@ -125072,7 +125078,7 @@
                   "type": "string"
                 },
                 "quantity": {
-                  "maximum": 100,
+                  "maximum": 20,
                   "minimum": 1,
                   "type": "integer"
                 },
@@ -125089,12 +125095,13 @@
               ],
               "type": "object"
             },
-            "maxItems": 200,
+            "maxItems": 50,
             "minItems": 1,
             "type": "array"
           },
           "paymentToken": {
             "default": null,
+            "description": "As for a household order",
             "maxLength": 500,
             "nullable": true,
             "type": "string"
@@ -125110,6 +125117,7 @@
         "required": [
           "address",
           "email",
+          "idempotencyKey",
           "items",
           "speedId"
         ],
@@ -172976,6 +172984,12 @@
           "address": {
             "$ref": "#/components/schemas/PrintAddressDto"
           },
+          "idempotencyKey": {
+            "description": "A key the app makes for one checkout attempt; sending it again returns the same order, never a second one",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/PrintLineDto"
@@ -172986,7 +173000,7 @@
           },
           "paymentToken": {
             "default": null,
-            "description": "The payment Frameleaf Cloud’s card form made; no card details reach this server. Sandbox: `sandbox-declined` is declined, `sandbox-unreachable` cannot reach Frameleaf Cloud",
+            "description": "The payment Frameleaf Cloud’s card form made; no card details reach this server. Sandbox: a `sandbox-…` token pays except `sandbox-declined` (declined) and `sandbox-unreachable` (cannot reach Frameleaf Cloud); no token is declined",
             "maxLength": 500,
             "nullable": true,
             "type": "string"
@@ -173001,6 +173015,7 @@
         },
         "required": [
           "address",
+          "idempotencyKey",
           "items",
           "speedId"
         ],

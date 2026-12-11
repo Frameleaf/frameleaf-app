@@ -64653,6 +64653,25 @@
           "synchronize": true
         },
         {
+          "type": "text",
+          "primary": false,
+          "name": "payment",
+          "tableName": "print_order",
+          "nullable": false,
+          "isArray": false,
+          "default": "'pending'::text",
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "idempotencyKey",
+          "tableName": "print_order",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
           "type": "jsonb",
           "primary": false,
           "name": "events",
@@ -64739,6 +64758,18 @@
       ],
       "indexes": [
         {
+          "name": "print_order_ownerId_createdAt_idx",
+          "definition": "CREATE INDEX \"print_order_ownerId_createdAt_idx\" ON public.print_order USING btree (\"ownerId\", \"createdAt\")",
+          "tableName": "print_order",
+          "columnNames": [
+            "ownerId",
+            "createdAt"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
           "name": "print_order_open_idx",
           "definition": "CREATE INDEX print_order_open_idx ON public.print_order USING btree (\"updatedAt\") WHERE (status <> 'delivered'::text)",
           "tableName": "print_order",
@@ -64751,15 +64782,15 @@
           "synchronize": true
         },
         {
-          "name": "print_order_ownerId_createdAt_idx",
-          "definition": "CREATE INDEX \"print_order_ownerId_createdAt_idx\" ON public.print_order USING btree (\"ownerId\", \"createdAt\")",
+          "name": "print_order_ownerId_idempotencyKey_key",
+          "definition": "CREATE UNIQUE INDEX \"print_order_ownerId_idempotencyKey_key\" ON public.print_order USING btree (\"ownerId\", \"idempotencyKey\")",
           "tableName": "print_order",
           "columnNames": [
             "ownerId",
-            "createdAt"
+            "idempotencyKey"
           ],
           "using": "btree",
-          "unique": false,
+          "unique": true,
           "synchronize": true
         }
       ],
@@ -65072,6 +65103,17 @@
       ],
       "indexes": [
         {
+          "name": "photography_price_list_ownerId_idx",
+          "definition": "CREATE INDEX \"photography_price_list_ownerId_idx\" ON public.photography_price_list USING btree (\"ownerId\")",
+          "tableName": "photography_price_list",
+          "columnNames": [
+            "ownerId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        },
+        {
           "name": "photography_price_list_ownerId_default_key",
           "definition": "CREATE UNIQUE INDEX \"photography_price_list_ownerId_default_key\" ON public.photography_price_list USING btree (\"ownerId\") WHERE (\"isDefault\" = true)",
           "tableName": "photography_price_list",
@@ -65081,17 +65123,6 @@
           "using": "btree",
           "where": "(\"isDefault\" = true)",
           "unique": true,
-          "synchronize": true
-        },
-        {
-          "name": "photography_price_list_ownerId_idx",
-          "definition": "CREATE INDEX \"photography_price_list_ownerId_idx\" ON public.photography_price_list USING btree (\"ownerId\")",
-          "tableName": "photography_price_list",
-          "columnNames": [
-            "ownerId"
-          ],
-          "using": "btree",
-          "unique": false,
           "synchronize": true
         }
       ],
