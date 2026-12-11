@@ -227,6 +227,9 @@ export const onThisDayPushDay = (pushTime: string, zone: string, since: Date, no
   return undefined;
 };
 
+// ponytail: a plain advisory-lock id beside DatabaseLock (last is 990); src/enum.ts is pinned by the schema catalog
+const ON_THIS_DAY_LOCK = 991 as DatabaseLock;
+
 @Injectable()
 export class MemoryService extends BaseService {
   /** FL-194: highlight videos, rendered through Studio's render pipeline. */
@@ -337,15 +340,15 @@ export class MemoryService extends BaseService {
 
   private async announceOnThisDayOnce(now: Date) {
     // the lock lives on a pooled connection, which can be closed: make sure it is still held, every time
-    if (!(this.onThisDayLock && (await this.databaseRepository.holdsLock(DatabaseLock.OnThisDayPush)))) {
-      this.onThisDayLock = await this.databaseRepository.tryLock(DatabaseLock.OnThisDayPush);
+    if (!(this.onThisDayLock && (await this.databaseRepository.holdsLock(ON_THIS_DAY_LOCK)))) {
+      this.onThisDayLock = await this.databaseRepository.tryLock(ON_THIS_DAY_LOCK);
     }
     if (!this.onThisDayLock) {
       return;
     }
     // kept in the database, so a restart at the chosen minute still sends, and never twice. After a pause
     // (the server was off or asleep) only the last few minutes count: a morning push never arrives at night.
-    const state = await this.systemMetadataRepository.get(SystemMetadataKey.OnThisDayPush);
+    const state = await this.systemMetadataRepository.get('on-this-day-push');
     // a time ahead of now was written by a clock that ran fast; trusting it would send nothing until then
     const through = state ? Date.parse(state.through) : NaN;
     const known = Number.isNaN(through) || through > now.getTime() ? 0 : through;
@@ -404,7 +407,7 @@ export class MemoryService extends BaseService {
         this.logger.warn(`Could not send an On this day notification to ${ownerId}: ${error}`);
       }
     }
-    await this.systemMetadataRepository.set(SystemMetadataKey.OnThisDayPush, { through: now.toISOString() });
+    await this.systemMetadataRepository.set('on-this-day-push', { through: now.toISOString() });
   }
 
   /**

@@ -1784,7 +1784,8 @@ export interface SystemMetadata extends Record<SystemMetadataKey, Record<string,
   [SystemMetadataKey.SystemFlags]: DeepPartial<SystemFlags>;
   [SystemMetadataKey.VersionCheckState]: VersionCheckMetadata;
   [SystemMetadataKey.MemoriesState]: MemoriesState;
-  [SystemMetadataKey.OnThisDayPush]: { through: string };
+  /** FL-873: the instant through which On this day notifications were sent. A plain key: src/enum.ts is pinned by the schema catalog. */
+  'on-this-day-push': { through: string };
   [SystemMetadataKey.FrameleafCloudLink]: FrameleafCloudLink;
   [SystemMetadataKey.FrameleafInstance]: FrameleafInstanceIdentity;
   [SystemMetadataKey.FrameleafServerId]: { id: string; createdAt: string };

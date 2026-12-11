@@ -598,10 +598,10 @@ describe(MemoryService.name, () => {
     const rememberThrough = (through?: Date) => {
       let state = through ? { through: through.toISOString() } : null;
       mocks.systemMetadata.get.mockImplementation((key) =>
-        Promise.resolve((key === SystemMetadataKey.OnThisDayPush ? state : null) as never),
+        Promise.resolve((key === 'on-this-day-push' ? state : null) as never),
       );
       mocks.systemMetadata.set.mockImplementation((key, value) => {
-        if (key === SystemMetadataKey.OnThisDayPush) {
+        if (key === 'on-this-day-push') {
           state = value as { through: string };
         }
         return Promise.resolve();

@@ -556,8 +556,6 @@ export enum SystemMetadataKey {
   /** FL-1383, FL-1384: when the nightly people care last did its one-time and catch-up work. */
   PeopleCareState = 'people-care-state',
   MemoriesState = 'memories-state',
-  /** FL-873: the instant through which On this day notifications have been sent. */
-  OnThisDayPush = 'on-this-day-push',
   AdminOnboarding = 'admin-onboarding',
   MaintenanceMode = 'maintenance-mode',
   /** FL-360: a Frameleaf Manager library move has paused uploads, changes and job queues. */
@@ -2782,8 +2780,6 @@ export enum DatabaseLock {
   DesktopTranscode = 989,
   /** FL-1827: held for the life of the process by the one worker that runs the Best Photos scan. */
   BestPhotosScan = 990,
-  /** FL-873: held for the life of the process by the one worker that sends On this day notifications. */
-  OnThisDayPush = 991,
 }
 
 export enum MaintenanceAction {
