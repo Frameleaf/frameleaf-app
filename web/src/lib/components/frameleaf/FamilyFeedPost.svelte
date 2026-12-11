@@ -229,7 +229,7 @@
   {/if}
 
   {#if photos.length > 0}
-    <div class="mosaic n{photos.length}">
+    <div class="mosaic" data-count={photos.length}>
       {#each photos as assetId, index (assetId)}
         <a href={feedAssetHref(item, assetId)} aria-label={$t('frameleaf_feed_open_item')}>
           <img
@@ -405,28 +405,28 @@
     font-weight: 600;
     background: rgb(0 0 0 / 50%);
   }
-  .mosaic.n1 {
+  .mosaic[data-count='1'] {
     grid-template-rows: 300px;
   }
-  .mosaic.n2 {
+  .mosaic[data-count='2'] {
     grid-template-columns: 1fr 1fr;
     grid-template-rows: 240px;
   }
-  .mosaic.n3 {
+  .mosaic[data-count='3'] {
     grid-template-columns: 2fr 1fr;
     grid-template-rows: 130px 130px;
   }
-  .mosaic.n4,
-  .mosaic.n5 {
+  .mosaic[data-count='4'],
+  .mosaic[data-count='5'] {
     grid-template-columns: 2fr 1fr 1fr;
     grid-template-rows: 150px 150px;
   }
-  .mosaic.n3 a:first-child,
-  .mosaic.n4 a:first-child,
-  .mosaic.n5 a:first-child {
+  .mosaic[data-count='3'] a:first-child,
+  .mosaic[data-count='4'] a:first-child,
+  .mosaic[data-count='5'] a:first-child {
     grid-row: span 2;
   }
-  .mosaic.n4 a:last-child {
+  .mosaic[data-count='4'] a:last-child {
     grid-column: span 2;
   }
 
@@ -504,11 +504,11 @@
       gap: var(--fl-space-3);
       padding: var(--fl-space-4);
     }
-    .mosaic.n4,
-    .mosaic.n5 {
+    .mosaic[data-count='4'],
+    .mosaic[data-count='5'] {
       grid-template-rows: 110px 110px;
     }
-    .mosaic.n1 {
+    .mosaic[data-count='1'] {
       grid-template-rows: 220px;
     }
   }
