@@ -12,6 +12,7 @@ import {
   type AssetMediaResponseDto,
 } from '@frameleaf/sdk';
 import { toastManager } from '@frameleaf/ui';
+import { DateTime } from 'luxon';
 import { tick } from 'svelte';
 import { t } from 'svelte-i18n';
 import { get } from 'svelte/store';
@@ -326,7 +327,7 @@ async function fileUploader(
 ): Promise<string | undefined> {
   const fileCreatedAt = new Date(assetFile.lastModified).toISOString();
   // FL-2055: a file with no date of its own is dated on the server in the zone it was uploaded from, not in UTC
-  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const timeZone = DateTime.local().zoneName;
   const $t = get(t);
   const wasInitiallyLoggedIn = !!authManager.authenticated;
 

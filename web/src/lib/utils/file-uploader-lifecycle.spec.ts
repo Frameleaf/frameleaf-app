@@ -381,7 +381,7 @@ describe('upload preflight lifetime', () => {
       'visibility',
     ]);
     // FL-2055: the browser's zone, so a file with no date of its own keeps its local day
-    expect(data.get('timeZone')).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
+    expect(data.get('timeZone')).toBe(new Intl.DateTimeFormat().resolvedOptions().timeZone);
     expect(data.get('fileCreatedAt')).toBe(new Date(file.lastModified).toISOString());
     expect(data.get('fileModifiedAt')).toBe(data.get('fileCreatedAt'));
     expect(data.get('isFavorite')).toBe('false');
