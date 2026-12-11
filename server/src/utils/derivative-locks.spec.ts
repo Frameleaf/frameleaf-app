@@ -48,6 +48,11 @@ describe('derivative locks (FL-106, FL-195 follow-up)', () => {
     const made = queries.find(({ sql }) => sql.includes('jsonb_array_elements'))!;
     expect(made.sql).toContain("snapshot -> 'create' -> 'items'");
     expect(made.sql).toContain("result ->> 'inputId' = source ->> 'inputId'");
+    // only completed jobs, through the (kind, status) index, and only results still on file: a result deleted for
+    // good is skipped instead of failing the lock on the asset_lock foreign key
+    expect(made.sql).toContain('operation.status = $');
+    expect(made.parameters).toContain('completed');
+    expect(made.sql).toContain("JOIN asset made ON made.id::text = result ->> 'resultAssetId'");
     const insert = queries.find(({ sql }) => sql.includes('INSERT INTO asset_lock'))!;
     expect(JSON.stringify(insert.parameters)).toContain(RESULT);
     expect(insert.sql).toContain('NULL, true');
@@ -106,6 +111,33 @@ describe('derivative locks (FL-106, FL-195 follow-up)', () => {
     // the delete leaves every result whose files are encrypted alone
     expect(queries[removeIndex].sql).toContain('NOT EXISTS');
     expect(queries[removeIndex].sql).toContain('locked_encryption');
+  });
+
+  it('releases the inherited lock of an Animate or Restyle result once its source is unlocked (FL-1080)', async () => {
+    const { db, queries } = scriptedKysely(({ sql, parameters }) => {
+      // no Studio export table at all: the Create results are still released
+      if (sql.includes('to_regclass')) {
+        return { rows: [{ present: false }] };
+      }
+      if (sql.includes('jsonb_array_elements') && JSON.stringify(parameters).includes(SOURCE)) {
+        return { rows: [{ resultAssetId: RESULT }] };
+      }
+      if (sql.includes('DELETE FROM asset_lock')) {
+        return { rows: [{ assetId: RESULT }] };
+      }
+      return { rows: [] };
+    });
+
+    await expect(releaseDerivedResults(db, [SOURCE])).resolves.toEqual([RESULT]);
+
+    const made = queries.find(({ sql }) => sql.includes('jsonb_array_elements'))!;
+    // released only while the source is no longer locked
+    expect(made.sql).toContain('NOT EXISTS');
+    expect(made.sql).toContain('asset_lock');
+    const remove = queries.find(({ sql }) => sql.includes('DELETE FROM asset_lock'))!;
+    expect(remove.sql).toContain('inherited = true');
+    expect(JSON.stringify(remove.parameters)).toContain(RESULT);
+    expect(queries.some(({ sql }) => sql.includes('UPDATE studio_export_version_source'))).toBe(false);
   });
 
   it('releases nothing while every version made from the source has another locked source', async () => {

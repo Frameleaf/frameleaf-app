@@ -364,8 +364,9 @@ const failureOf = (error: unknown): CloudMlJobFailure | null => {
  * destination, and turning Frameleaf Cloud processing off stops every job.
  */
 /**
- * FL-1080: once Frameleaf Cloud has finished a Create job, its results are made and charged, so a cancel that
- * arrives later is ignored and the results are still added (a cancel cannot take back what was paid for).
+ * FL-1080: once Frameleaf Cloud has completed a Create job, its results are made and charged, so it can no longer be
+ * cancelled: the save that records the completion drops a cancel asked for meanwhile, and the repository refuses
+ * later ones (`requestCancelWithin`). Until that save, a step's transfer is not stopped for a cancel either.
  */
 const pastCancel = (run: JobRun) => !!run.snapshot.create && run.result.job?.status === 'completed';
 
@@ -2473,7 +2474,8 @@ export class CloudMlJobService {
       return false;
     }
     const failures = run.result.transientFailures + 1;
-    if (counted && failures > CLOUD_ML_JOB_MAX_TRANSIENT_FAILURES) {
+    // FL-1080: the results of a completed Create job are paid for; collecting them is tried again however often it fails
+    if (counted && failures > CLOUD_ML_JOB_MAX_TRANSIENT_FAILURES && !pastCancel(run)) {
       return false;
     }
     // a refused access token is signed again on the next read; one refused for a day will not pass
@@ -3350,8 +3352,7 @@ export class CloudMlJobService {
       });
     }
     const { machineLearning } = await this.getConfig();
-    // the results are made and paid for: a cancel that arrived meanwhile is dropped, and they are still added
-    if (!(await this.mediaOperationRepository.beginValidation(operation.id, claimToken, false, undefined, true))) {
+    if (!(await this.mediaOperationRepository.beginValidation(operation.id, claimToken))) {
       return 'lost';
     }
     const placed: string[] = [];
@@ -3360,42 +3361,37 @@ export class CloudMlJobService {
     let recorded = run.result;
     let outcome: Awaited<ReturnType<MediaOperationRepository['publishValidated']>>;
     try {
-      outcome = await this.mediaOperationRepository.publishValidated(
-        operation.id,
-        claimToken,
-        async (trx) => {
-          const published = await this.createService().createRepository.publish(
-            trx as unknown as Kysely<DB>,
-            ownerId,
-            files,
-            { nsfwHiding: isNsfwHidingEnabled(machineLearning) },
-          );
-          locked = published.locked;
-          added = files.filter((file) => published.added.includes(file));
-          // recorded on the job in the same transaction: the link from each original to what it made
-          recorded = {
-            ...run.result,
-            create: {
-              items: (run.result.create?.items ?? []).map((item) => {
-                const file = added.find((entry) => entry.tmp === delivered.get(item.inputId));
-                return file ? { ...item, resultAssetId: file.asset.id } : item;
-              }),
-            },
-          };
-          await trx
-            .updateTable('media_operation')
-            .set({ result: recorded as unknown as Record<string, unknown> })
-            .where('id', '=', operation.id)
-            .execute();
-          for (const file of added) {
-            this.storageRepository.mkdirSync(path.dirname(file.path));
-            await this.storageRepository.rename(file.tmp, file.path);
-            placed.push(file.path);
-          }
-          return true;
-        },
-        true,
-      );
+      outcome = await this.mediaOperationRepository.publishValidated(operation.id, claimToken, async (trx) => {
+        const published = await this.createService().createRepository.publish(
+          trx as unknown as Kysely<DB>,
+          ownerId,
+          files,
+          { nsfwHiding: isNsfwHidingEnabled(machineLearning) },
+        );
+        locked = published.locked;
+        added = files.filter((file) => published.added.includes(file));
+        // recorded on the job in the same transaction: the link from each original to what it made
+        recorded = {
+          ...run.result,
+          create: {
+            items: (run.result.create?.items ?? []).map((item) => {
+              const file = added.find((entry) => entry.tmp === delivered.get(item.inputId));
+              return file ? { ...item, resultAssetId: file.asset.id } : item;
+            }),
+          },
+        };
+        await trx
+          .updateTable('media_operation')
+          .set({ result: recorded as unknown as Record<string, unknown> })
+          .where('id', '=', operation.id)
+          .execute();
+        for (const file of added) {
+          this.storageRepository.mkdirSync(path.dirname(file.path));
+          await this.storageRepository.rename(file.tmp, file.path);
+          placed.push(file.path);
+        }
+        return true;
+      });
     } catch (error) {
       for (const file of placed) {
         await this.storageRepository.unlink(file).catch(() => {});
@@ -4119,6 +4115,7 @@ export class CloudMlJobService {
       totalUnits: progress?.total ?? 0,
       progress: counted ? Math.min(99, Math.round((progress.done / progress.total) * 100)) : 0,
       leaseMs: CLOUD_ML_JOB_LEASE_MS,
+      dropCancel: pastCancel(run),
     });
     if (!written) {
       if (!options.quiet) {
@@ -4129,7 +4126,7 @@ export class CloudMlJobService {
     if (options.quiet) {
       return true;
     }
-    if ((written.status === MediaOperationStatus.Cancelling || written.cancelRequestedAt) && !pastCancel(run)) {
+    if (written.status === MediaOperationStatus.Cancelling || written.cancelRequestedAt) {
       await this.cancel(run);
       return false;
     }

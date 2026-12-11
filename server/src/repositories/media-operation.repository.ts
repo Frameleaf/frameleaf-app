@@ -1211,6 +1211,11 @@ export class MediaOperationRepository {
        * against the job: a run that lasts days gets its automatic retry back each time it moves forward.
        */
       resetAutoRetries?: boolean;
+      /**
+       * FL-1080: this write records work that can no longer be cancelled (a Create job Frameleaf Cloud completed and
+       * charged): a cancel asked for meanwhile is dropped and the job carries on.
+       */
+      dropCancel?: boolean;
     },
     executor?: Kysely<DB>,
     requireActiveClaim = false,
@@ -1227,6 +1232,10 @@ export class MediaOperationRepository {
           // FL-1590: a batch's closing write runs late in its transaction; now() would date the lease from its start.
           claimExpiresAt: sql<Date>`clock_timestamp() + ${sql.lit(patch.leaseMs)} * interval '1 millisecond'`,
           ...(patch.resetAutoRetries ? { autoRetries: 0 } : {}),
+          ...(patch.dropCancel && {
+            status: sql<MediaOperationStatus>`case when status = ${MediaOperationStatus.Cancelling} then ${MediaOperationStatus.Rendering} else status end`,
+            cancelRequestedAt: null,
+          }),
         })
         .where('id', '=', id)
         .where('claimToken', '=', claimToken)
@@ -1347,20 +1356,9 @@ export class MediaOperationRepository {
     id: string,
     claimToken: string,
     publish: (trx: Transaction<DB>) => Promise<boolean>,
-    pastCancel = false,
   ): Promise<'completed' | 'rejected' | 'lost'> {
     let completed: MediaOperationChange | undefined;
     const outcome = await this.db.transaction().execute(async (trx): Promise<'completed' | 'rejected' | 'lost'> => {
-      if (pastCancel) {
-        // FL-1080: work already done and paid for is published; a cancel that arrived while it was checked is dropped
-        await trx
-          .updateTable('media_operation')
-          .set({ status: MediaOperationStatus.Validating, cancelRequestedAt: null })
-          .where('id', '=', id)
-          .where('claimToken', '=', claimToken)
-          .where('status', '=', MediaOperationStatus.Cancelling)
-          .execute();
-      }
       const held = await trx
         .selectFrom('media_operation')
         .select(['id', 'ownerId'])
@@ -1392,24 +1390,14 @@ export class MediaOperationRepository {
     claimToken: string,
     requireActiveClaim = false,
     executor?: Kysely<DB>,
-    pastCancel = false,
   ): Promise<boolean> {
     const write = (db: Kysely<DB>) =>
       db
         .updateTable('media_operation')
-        .set({
-          status: MediaOperationStatus.Validating,
-          heartbeatAt: sql<Date>`now()`,
-          // FL-1080: a cancel that arrived after the work was done and paid for is dropped
-          ...(pastCancel && { cancelRequestedAt: null }),
-        })
+        .set({ status: MediaOperationStatus.Validating, heartbeatAt: sql<Date>`now()` })
         .where('id', '=', id)
         .where('claimToken', '=', claimToken)
-        .where('status', 'in', [
-          MediaOperationStatus.Preparing,
-          MediaOperationStatus.Rendering,
-          ...(pastCancel ? [MediaOperationStatus.Cancelling] : []),
-        ])
+        .where('status', 'in', [MediaOperationStatus.Preparing, MediaOperationStatus.Rendering])
         .$if(requireActiveClaim, (qb) =>
           qb
             .where('claimExpiresAt', '>', sql<Date>`clock_timestamp()`)
@@ -1784,6 +1772,10 @@ export class MediaOperationRepository {
         // Unsafe edit executors may start between the owner's read and this write.
         .$if(queuedOnly, (qb) => qb.where('status', '=', MediaOperationStatus.Queued).where('claimToken', 'is', null))
         .where('status', 'not in', [...TERMINAL_MEDIA_OPERATION_STATUSES])
+        // FL-1080: a Create job Frameleaf Cloud has completed is made and charged; it can no longer be cancelled
+        .where(
+          sql<boolean>`not (${sql.ref('snapshot')} ? 'create' and coalesce(${sql.ref('result')} -> 'job' ->> 'status', '') = 'completed')`,
+        )
         .returningAll()
         .executeTakeFirst()) as unknown as MediaOperation | undefined
     );

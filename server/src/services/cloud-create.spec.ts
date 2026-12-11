@@ -632,30 +632,36 @@ describe('Create (FL-1080)', () => {
       expect(mocks.notification.create).not.toHaveBeenCalled();
     });
 
-    it('a cancel asked for once the job is done does not drop its charged results', async () => {
+    it('a cancel during the download, then a download error, still adds the charged results', async () => {
       await restyledBoth();
-      // the owner cancels as the cloud finishes: the job is Cancelling (requestCancel) when the step saves the result
-      mocks.mediaOperation.setBulkResult.mockResolvedValue({
-        status: MediaOperationStatus.Cancelling,
-        cancelRequestedAt: now,
-        pauseRequestedAt: null,
-      });
-      // as the repository: a Cancelling job moves to validating only when told the work is already paid for
-      mocks.mediaOperation.beginValidation.mockImplementation((_id, _token, _active, _executor, pastCancel) =>
-        Promise.resolve(!!pastCancel),
+      // as the repository: a save that records the completed job drops the cancel (dropCancel); any other sees it
+      mocks.mediaOperation.setBulkResult.mockImplementation((_id, _token, patch) =>
+        Promise.resolve(
+          patch.dropCancel
+            ? { status: MediaOperationStatus.Rendering, cancelRequestedAt: null, pauseRequestedAt: null }
+            : { status: MediaOperationStatus.Cancelling, cancelRequestedAt: now, pauseRequestedAt: null },
+        ),
       );
+      mocks.frameleafCloudMl.downloadOutput.mockRejectedValueOnce(new Error('connection reset'));
 
       await sut.step(following(), 'claim', now);
 
+      // the error only retries: nothing is cancelled at the cloud, acknowledged or failed
+      expect(mocks.mediaOperation.requeue).toHaveBeenCalled();
       expect(mocks.frameleafCloudMl.cancelJob).not.toHaveBeenCalled();
-      expect(mocks.mediaOperation.publishValidated).toHaveBeenCalledWith(
-        OPERATION_ID,
-        'claim',
-        expect.any(Function),
-        true,
-      );
+      expect(mocks.frameleafCloudMl.deleteJob).not.toHaveBeenCalled();
+      expect(mocks.mediaOperation.fail).not.toHaveBeenCalled();
+      expect(createRepository.publish).not.toHaveBeenCalled();
+      const saved = mocks.mediaOperation.setBulkResult.mock.calls.at(-1)!;
+      expect(saved[2]).toMatchObject({ dropCancel: true });
+
+      // the retry picks the job up where it was saved and adds the results
+      const retried = claimed(saved[2].result as Record<string, unknown>);
+      await sut.step(retried, 'claim', now);
+
       expect(createRepository.publish).toHaveBeenCalled();
       expect(mocks.notification.create).toHaveBeenCalled();
+      expect(mocks.frameleafCloudMl.cancelJob).not.toHaveBeenCalled();
     });
 
     it('adds nothing and ends declined when every photo is refused', async () => {
