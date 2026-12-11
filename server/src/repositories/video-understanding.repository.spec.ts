@@ -42,6 +42,18 @@ describe(VideoUnderstandingRepository.name, () => {
     }
   });
 
+  it('reads each scene’s file name, date and place in the search query itself', async () => {
+    const { db, queries } = scriptedKysely();
+    try {
+      await new VideoUnderstandingRepository(db).searchScenes({ ownerId: assetId }, 'lake', 24);
+      expect(queries).toHaveLength(1);
+      expect(queries[0].sql).toContain('left join "asset_exif" on "asset_exif"."assetId" = "asset"."id"');
+      expect(queries[0].sql).toContain('"asset"."originalFileName", "asset"."fileCreatedAt", "asset_exif"."city"');
+    } finally {
+      await db.destroy();
+    }
+  });
+
   it('queues a video being read again only when its read stopped writing long ago', async () => {
     const { db } = scriptedKysely();
     try {

@@ -15690,6 +15690,7 @@ export type PersonVideoDto = {
     city: string | null;
     durationMs: number;
     fileCreatedAt: string;
+    originalFileName: string;
 };
 export type PersonVideoAppearancesResponseDto = {
     hasNextPage: boolean;
@@ -20629,6 +20630,9 @@ export type VideoSceneHitDto = {
     assetId: string;
     caption: string | null;
     chapterId: string;
+    city: string | null;
+    fileCreatedAt: string;
+    originalFileName: string;
     startMs: number;
     title: string;
 };

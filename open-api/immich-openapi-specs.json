@@ -149524,6 +149524,9 @@
           "fileCreatedAt": {
             "format": "date-time",
             "type": "string"
+          },
+          "originalFileName": {
+            "type": "string"
           }
         },
         "required": [
@@ -149531,7 +149534,8 @@
           "assetId",
           "city",
           "durationMs",
-          "fileCreatedAt"
+          "fileCreatedAt",
+          "originalFileName"
         ],
         "type": "object"
       },
@@ -203232,6 +203236,17 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
           },
+          "city": {
+            "nullable": true,
+            "type": "string"
+          },
+          "fileCreatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "originalFileName": {
+            "type": "string"
+          },
           "startMs": {
             "maximum": 9007199254740991,
             "minimum": 0,
@@ -203245,6 +203260,9 @@
           "assetId",
           "caption",
           "chapterId",
+          "city",
+          "fileCreatedAt",
+          "originalFileName",
           "startMs",
           "title"
         ],

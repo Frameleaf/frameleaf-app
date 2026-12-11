@@ -733,6 +733,7 @@ export class VideoUnderstandingService extends BaseService {
           .map(({ timestampMs }) => timestampMs);
         return {
           assetId: video.id,
+          originalFileName: video.originalFileName,
           durationMs,
           fileCreatedAt: new Date(video.fileCreatedAt).toISOString(),
           city: video.city ?? null,
@@ -759,6 +760,9 @@ export class VideoUnderstandingService extends BaseService {
         startMs: hit.startMs,
         title: hit.title ?? hit.generatedTitle,
         caption: hit.caption,
+        originalFileName: hit.originalFileName,
+        fileCreatedAt: new Date(hit.fileCreatedAt).toISOString(),
+        city: hit.city ?? null,
       })),
       remaining: library.remaining,
     };

@@ -348,7 +348,7 @@ export class VideoUnderstandingRepository {
     const [items, count] = await Promise.all([
       base
         .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
-        .select(['asset.id', 'asset.duration', 'asset.fileCreatedAt', 'asset_exif.city'])
+        .select(['asset.id', 'asset.originalFileName', 'asset.duration', 'asset.fileCreatedAt', 'asset_exif.city'])
         .orderBy('asset.fileCreatedAt', 'desc')
         .orderBy('asset.id', 'desc')
         .limit(size + 1)
@@ -364,7 +364,11 @@ export class VideoUnderstandingRepository {
     const pattern = `%${query.replaceAll(/[\\%_]/g, (match) => `\\${match}`)}%`;
     return this.eligibleVideos(scope)
       .innerJoin('video_chapter', 'video_chapter.assetId', 'asset.id')
+      .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
       .select([
+        'asset.originalFileName',
+        'asset.fileCreatedAt',
+        'asset_exif.city',
         'video_chapter.id',
         'video_chapter.assetId',
         'video_chapter.startMs',

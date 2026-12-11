@@ -317,6 +317,71 @@ describe(VideoUnderstandingService.name, () => {
     });
   });
 
+  describe('lists', () => {
+    const fileCreatedAt = new Date('2026-06-01T10:00:00Z');
+
+    beforeEach(() => {
+      repo.countLibrary.mockResolvedValue({ total: 10, remaining: 2 });
+    });
+
+    it('gives each of a person’s videos its file name, date and place', async () => {
+      mocks.access.person.checkOwnerAccess.mockResolvedValue(new Set([jamie]));
+      repo.getPersonVideos.mockResolvedValue({
+        items: [{ id: assetId, originalFileName: 'lake.mp4', duration: 24_000, fileCreatedAt, city: null }],
+        hasNextPage: false,
+        total: 1,
+      } as never);
+      repo.getFaces.mockResolvedValue([]);
+      repo.getChapterFrames.mockResolvedValue(new Map());
+
+      const { items } = await sut.getPersonAppearances(auth, jamie, {});
+      expect(items).toEqual([
+        {
+          assetId,
+          originalFileName: 'lake.mp4',
+          durationMs: 24_000,
+          fileCreatedAt: fileCreatedAt.toISOString(),
+          city: null,
+          appearances: [],
+        },
+      ]);
+    });
+
+    it('gives each scene found its video’s file name, date and place', async () => {
+      const chapterId = newUuid();
+      repo.searchScenes.mockResolvedValue([
+        {
+          id: chapterId,
+          assetId,
+          startMs: 60_000,
+          frameMs: 70_000,
+          generatedTitle: 'Lake',
+          title: null,
+          caption: 'A lake at dawn.',
+          originalFileName: 'lake.mp4',
+          fileCreatedAt,
+          city: 'Calgary',
+        },
+      ] as never);
+
+      await expect(sut.searchScenes(auth, { query: 'lake' })).resolves.toEqual({
+        items: [
+          {
+            assetId,
+            chapterId,
+            startMs: 60_000,
+            title: 'Lake',
+            caption: 'A lake at dawn.',
+            originalFileName: 'lake.mp4',
+            fileCreatedAt: fileCreatedAt.toISOString(),
+            city: 'Calgary',
+          },
+        ],
+        remaining: 2,
+      });
+    });
+  });
+
   describe('captions', () => {
     it('never names anyone, since everyone who may open the video reads them', async () => {
       vi.spyOn(

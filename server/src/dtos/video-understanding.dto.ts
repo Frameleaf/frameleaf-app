@@ -91,6 +91,7 @@ const PersonVideoAppearancesQuerySchema = z
 const PersonVideoSchema = z
   .object({
     assetId: z.uuidv4(),
+    originalFileName: z.string(),
     durationMs: z.int(),
     fileCreatedAt: z.string().meta({ format: 'date-time' }),
     city: z.string().nullable(),
@@ -122,6 +123,9 @@ const VideoSceneHitSchema = z
     startMs: z.int().min(0),
     title: z.string(),
     caption: z.string().nullable(),
+    originalFileName: z.string(),
+    fileCreatedAt: z.string().meta({ format: 'date-time' }),
+    city: z.string().nullable(),
   })
   .meta({ id: 'VideoSceneHitDto' });
 
