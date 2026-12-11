@@ -2379,23 +2379,23 @@ Every `style` field is optional. A field left out is unchanged. `null` removes t
 
 **Colours.** A colour in these commands is `#rrggbb` or `#rrggbbaa` (hexadecimal digits of either case; the last pair is alpha, `00` clear to `ff` opaque), and is stored exactly as given. Every other CSS form (`#rgb`, `rgb()`, `rgba()`, names, `oklch()`) is refused (`…/colour-with-alpha`, `…/colour-rgba-function`, `…/colour-short-hex`). A stored graph may still hold other forms, because the web editor's colour fields and its caption styles write them: the caption styles write `rgba(r, g, b, a)` for `backgroundColor` and for `textShadow.color`. A native client reads such a value as the colour it names. The forms a native client must read are `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb(r, g, b)` and `rgba(r, g, b, a)` (render spec X12); for any other CSS form it keeps the value and draws the field's default. When it rewrites the field, it writes `#rrggbb` followed by `round(a × 255)` as two hexadecimal digits (`rgba(0, 0, 0, 0.55)` becomes `#0000008c`). The render spec (`studio/spec/layers.md`, `studio/spec/text.md`) says how the alpha is applied.
 
-| `style` field      | Value                                                         | Absent in the graph means |
-| ------------------ | ------------------------------------------------------------- | ------------------------- |
-| `color`            | colour; _kept_                                                | (always present)          |
-| `fontSize`         | 8..500, in pixels of the canvas                               | 60                        |
-| `fontFamily`       | a family of `fonts.families` in the parameter catalogue       | `Inter` (`fonts.default`) |
-| `fontWeight`       | `normal`, `medium`, `semibold` or `bold` (400, 500, 600, 700) | `normal`                  |
+| `style` field      | Value                                                         | Absent in the graph means  |
+| ------------------ | ------------------------------------------------------------- | -------------------------- |
+| `color`            | colour; _kept_                                                | (always present)           |
+| `fontSize`         | 8..500, in pixels of the canvas                               | 60                         |
+| `fontFamily`       | a family of `fonts.families` in the parameter catalogue       | `Inter` (`fonts.default`)  |
+| `fontWeight`       | `normal`, `medium`, `semibold` or `bold` (400, 500, 600, 700) | `normal`                   |
 | `fontWeightValue`  | integer 100..900: the weight as a number (below)              | the weight of `fontWeight` |
-| `fontStyle`        | `normal` or `italic`                                          | `normal`                  |
-| `underline`        | boolean                                                       | `false`                   |
-| `lineHeight`       | 0.5..3, a multiple of the font size                           | 1.2                       |
-| `letterSpacing`    | −20..100, in pixels                                           | 0                         |
-| `textPadding`      | 0..160, in pixels                                             | 16                        |
-| `backgroundColor`  | colour                                                        | no background             |
-| `backgroundRadius` | 0..999 (the editor offers 0..200; a pill style writes 999)    | 0                         |
-| `textShadow`       | `{ offsetX, offsetY, blur, color }`, or `null`                | no shadow                 |
-| `stroke`           | `{ width, color }`, or `null`                                 | no outline                |
-| `textStyleScale`   | 0.5..6; not clearable; see below                              | 1                         |
+| `fontStyle`        | `normal` or `italic`                                          | `normal`                   |
+| `underline`        | boolean                                                       | `false`                    |
+| `lineHeight`       | 0.5..3, a multiple of the font size                           | 1.2                        |
+| `letterSpacing`    | −20..100, in pixels                                           | 0                          |
+| `textPadding`      | 0..160, in pixels                                             | 16                         |
+| `backgroundColor`  | colour                                                        | no background              |
+| `backgroundRadius` | 0..999 (the editor offers 0..200; a pill style writes 999)    | 0                          |
+| `textShadow`       | `{ offsetX, offsetY, blur, color }`, or `null`                | no shadow                  |
+| `stroke`           | `{ width, color }`, or `null`                                 | no outline                 |
+| `textStyleScale`   | 0.5..6; not clearable; see below                              | 1                          |
 
 `textShadow` and `stroke` are written whole: every field of the object is required and no other is allowed. `offsetX` and `offsetY` are −100..100, `blur` is 0..160, and `width` is 0..24. `textAlign` and `verticalAlign` are not `style` fields: `clip.update`'s `position` writes them (12.6.2).
 
