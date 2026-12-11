@@ -2034,7 +2034,7 @@ export type AdminConfigClipDto = {
     enabled: boolean;
     /** Name of the model to use */
     modelName: string;
-    wildlife: AdminConfigWildlifeDto;
+    wildlife?: AdminConfigWildlifeDto;
     zeroShotTagging: AdminConfigZeroShotTaggingDto;
 };
 export type AdminConfigDuplicateDetectionDto = {

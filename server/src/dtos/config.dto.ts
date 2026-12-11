@@ -478,7 +478,8 @@ const AdminConfigWildlifeSchema = z
 
 export const CLIPConfigSchema = AdminConfigMachineLearningModelSchema.extend({
   zeroShotTagging: AdminConfigZeroShotTaggingSchema,
-  wildlife: AdminConfigWildlifeSchema,
+  // optional in a request, so settings clients from before FL-1002 can still save; it reads as off
+  wildlife: AdminConfigWildlifeSchema.default({ enabled: false, scope: 'all' }),
 }).meta({ id: 'AdminConfigClipDto' });
 
 export const DuplicateDetectionConfigSchema = AdminConfigMachineLearningTaskSchema.extend({

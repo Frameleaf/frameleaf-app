@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/com
 import { setTimeout as delay } from 'node:timers/promises';
 import type { SystemConfig } from 'src/config.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import type { DesktopClipReadGuard } from 'src/repositories/desktop-clip-index.repository.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import type { MlSelection } from 'src/repositories/machine-learning.repository.js';
 import { SPECIES_LABELS, SpeciesGroup } from 'src/constants/species-labels.js';

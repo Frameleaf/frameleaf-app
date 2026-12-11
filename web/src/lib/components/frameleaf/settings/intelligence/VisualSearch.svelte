@@ -340,7 +340,7 @@
           label={$t('wildlife_settings_switch')}
           checked={wildlife.enabled}
           held={disabled}
-          onChange={(value) => (settingsDraft.draft.machineLearning.clip.wildlife.enabled = value)}
+          onChange={(value) => wildlife && (wildlife.enabled = value)}
         />
       </Row>
       {#if wildlife.enabled}
@@ -353,7 +353,7 @@
               { value: WildlifeScope.All, label: $t('wildlife_settings_scope_all') },
               { value: WildlifeScope.Birds, label: $t('wildlife_settings_scope_birds') },
             ]}
-            onChange={(value) => (settingsDraft.draft.machineLearning.clip.wildlife.scope = value as WildlifeScope)}
+            onChange={(value) => wildlife && (wildlife.scope = value as WildlifeScope)}
           />
         </Row>
       {/if}

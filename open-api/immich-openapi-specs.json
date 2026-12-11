@@ -88096,7 +88096,6 @@
         "required": [
           "enabled",
           "modelName",
-          "wildlife",
           "zeroShotTagging"
         ],
         "type": "object"
