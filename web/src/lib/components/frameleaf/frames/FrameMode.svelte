@@ -267,6 +267,8 @@
         await queue.fill(PRELOAD_SLIDES * 2);
         if (fresh) {
           online();
+          // begin() may need to step past a refused first photo, which a busy step would ignore
+          busy = false;
           await begin();
           return;
         }
