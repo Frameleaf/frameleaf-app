@@ -222,6 +222,8 @@ describe('canonical system configuration storage', () => {
   it('keeps a file approved before "Who people can see when sharing" listing everyone (FL-865)', async () => {
     const approved = cloneDeep(defaults) as typeof defaults;
     delete (approved.server as Partial<typeof defaults.server>).userVisibility;
+    // approved before FL-865, so before Birds and wildlife too
+    delete (approved.machineLearning.clip as Partial<typeof defaults.machineLearning.clip>).wildlife;
     mocks.config.getEnv.mockReturnValue({ ...mockEnvData({}), configFile: 'settings.json' });
     mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify({ trash: { days: defaults.trash.days } }));
     mocks.systemMetadata.getEffectiveConfigEpoch.mockResolvedValue({
