@@ -1079,7 +1079,8 @@
           }
         }}
       />
-      {@const pickedUser = partnerPickList.find((user) => user.id === dialog?.userId)}
+      {@const pickedId = dialog.userId}
+      {@const pickedUser = partnerPickList.find((user) => user.id === pickedId)}
       {#if pickedUser}
         <Notice tone="info" title={$t('partner_scope_add_notice_title', { values: { name: pickedUser.name } })}>
           {$t('partner_scope_add_notice_body')}
