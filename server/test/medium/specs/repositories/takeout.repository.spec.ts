@@ -592,4 +592,215 @@ describe(TakeoutRepository.name, () => {
     await sut.withImport(user.id, row.id, (tx) => sut.includeTrashed(tx, row.id));
     await expect(sut.getItem(row.id, trashed)).resolves.toMatchObject({ state: 'ready' });
   });
+
+  describe('another export’s format (FL-1045)', () => {
+    /** One staged photo of a Flickr export with its item, as the scan records it; the fixture is made up. */
+    const seedFlickr = async (
+      sut: TakeoutRepository,
+      importId: string,
+      sourceId: string,
+      name: string,
+      item: {
+        metadata?: Record<string, unknown>;
+        candidates?: Array<{ id: string; path: string; metadata: Record<string, unknown> }>;
+        albums?: string[];
+        warnings?: string[];
+      } = {},
+    ) => {
+      const id = takeoutStableId(`${sourceId}:${name}`);
+      await sut.recordFile({
+        id,
+        importId,
+        sourceId,
+        entryName: name,
+        relativePath: name,
+        folder: '',
+        name,
+        kind: 'image',
+        path: `/staging/${id}`,
+        size: 10,
+        checksum: randomBytes(32),
+        legacyChecksum: randomBytes(20),
+        modifiedAt: new Date(0),
+        metadata: null,
+      });
+      await sut.recordItem({
+        id,
+        importId,
+        state: 'ready',
+        metadata: { title: name, ...item.metadata } as never,
+        sidecarId: null,
+        candidates: (item.candidates ?? []) as never,
+        albums: item.albums ?? [],
+        warnings: (item.warnings ?? []) as never,
+        locked: false,
+        refreshAlbums: true,
+      });
+      return id;
+    };
+
+    const seedFlickrImport = async (sut: TakeoutRepository, ownerId: string) => {
+      const row = await sut.create(ownerId, 'Flickr import', { ...TAKEOUT_DEFAULT_OPTIONS, format: 'flickr' });
+      const add = (name: string) =>
+        sut.withImport(ownerId, row.id, (tx) =>
+          sut.addSource(tx, { importId: row.id, name, kind: 'zip', path: `/staging/${name}`, size: 100 }),
+        );
+      return { row, photos: await add('data-download-1.zip'), account: await add('account-data.zip') };
+    };
+
+    it('keeps the format on the import and reads every part’s files together', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const { row, photos, account } = await seedFlickrImport(sut, user.id);
+      await seedFlickr(sut, row.id, photos.id, 'sunset_49213456789_o.jpg');
+      const sidecarId = takeoutStableId(`${account.id}:photo_49213456789.json`);
+      await sut.recordFile({
+        id: sidecarId,
+        importId: row.id,
+        sourceId: account.id,
+        entryName: 'photo_49213456789.json',
+        relativePath: 'photo_49213456789.json',
+        folder: '',
+        name: 'photo_49213456789.json',
+        kind: 'sidecar',
+        path: `/staging/${sidecarId}`,
+        size: 10,
+        checksum: randomBytes(32),
+        legacyChecksum: randomBytes(20),
+        modifiedAt: new Date(0),
+        metadata: { title: 'Sunset', flickr: { photoId: '49213456789', albums: [], albumIds: [] } } as never,
+      });
+
+      expect((await sut.get(user.id, row.id))?.options).toMatchObject({ format: 'flickr' });
+      const files = await sut.files(row.id);
+      expect(files.map((file) => file.name).toSorted()).toEqual(['photo_49213456789.json', 'sunset_49213456789_o.jpg']);
+      expect(files.find((file) => file.kind === 'sidecar')?.metadata).toMatchObject({
+        flickr: { photoId: '49213456789' },
+      });
+    });
+
+    it('marks private photos for Locked only when asked, and withholds them from then on', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const { row, photos } = await seedFlickrImport(sut, user.id);
+      const open = await seedFlickr(sut, row.id, photos.id, 'public_1_o.jpg');
+      const secret = await seedFlickr(sut, row.id, photos.id, 'private_2_o.jpg', { metadata: { private: true } });
+      // Its chosen details are public, but details it could still take are private: it stays private either way.
+      const disputed = await seedFlickr(sut, row.id, photos.id, 'disputed_3_o.jpg', {
+        candidates: [
+          { id: randomUUID(), path: 'photo_3.json', metadata: { title: 'A' } },
+          { id: randomUUID(), path: 'photo_3.json', metadata: { title: 'B', private: true } },
+        ],
+      });
+      const done = await seedFlickr(sut, row.id, photos.id, 'done_4_o.jpg', { metadata: { private: true } });
+      await sut.itemDone(done, 'imported');
+
+      // Nothing is Locked until the owner asks.
+      expect((await sut.counts(row.id)).hiddenLocked).toBe(0);
+      expect((await sut.items(row.id, { offset: 0, limit: 100, includeLocked: false })).total).toBe(4);
+
+      await sut.withImport(user.id, row.id, (tx) => sut.lockPrivate(tx, row.id));
+
+      await expect(sut.getItem(row.id, open)).resolves.toMatchObject({ locked: false, withheld: false });
+      await expect(sut.getItem(row.id, secret)).resolves.toMatchObject({
+        locked: true,
+        withheld: true,
+        warnings: ['locked'],
+      });
+      await expect(sut.getItem(row.id, disputed)).resolves.toMatchObject({ locked: true });
+      // A photo already brought in as a normal photo is not changed behind the owner's back.
+      await expect(sut.getItem(row.id, done)).resolves.toMatchObject({ locked: false });
+      expect((await sut.counts(row.id)).hiddenLocked).toBe(2);
+      const listed = await sut.items(row.id, { offset: 0, limit: 100, includeLocked: false });
+      expect(listed.items.map((item) => item.id).toSorted()).toEqual([open, done].toSorted());
+
+      // Asking twice changes nothing more.
+      await sut.withImport(user.id, row.id, (tx) => sut.lockPrivate(tx, row.id));
+      await expect(sut.getItem(row.id, secret)).resolves.toMatchObject({ warnings: ['locked'] });
+    });
+
+    it('lists the albums the export names with their counts, leaving Locked items out for a locked session', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const { row, photos } = await seedFlickrImport(sut, user.id);
+      await seedFlickr(sut, row.id, photos.id, 'a_1_o.jpg', { albums: ['Trips', '2019'] });
+      await seedFlickr(sut, row.id, photos.id, 'b_2_o.jpg', { albums: ['Trips'] });
+      await seedFlickr(sut, row.id, photos.id, 'c_3_o.jpg', {
+        albums: ['Trips', 'Private'],
+        metadata: { private: true },
+      });
+      await seedFlickr(sut, row.id, photos.id, 'd_4_o.jpg');
+
+      await expect(sut.itemAlbums(row.id, false)).resolves.toEqual([
+        { folder: '2019', count: 1 },
+        { folder: 'Private', count: 1 },
+        { folder: 'Trips', count: 3 },
+      ]);
+      // A flat export has no folders, so the folder listing has nothing to say.
+      await expect(sut.albums(row.id, true)).resolves.toEqual([]);
+
+      await sut.withImport(user.id, row.id, (tx) => sut.lockPrivate(tx, row.id));
+      await expect(sut.itemAlbums(row.id, false)).resolves.toEqual([
+        { folder: '2019', count: 1 },
+        { folder: 'Trips', count: 2 },
+      ]);
+      await expect(sut.itemAlbums(row.id, true)).resolves.toEqual([
+        { folder: '2019', count: 1 },
+        { folder: 'Private', count: 1 },
+        { folder: 'Trips', count: 3 },
+      ]);
+    });
+
+    it('counts the photos imported without their details', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const { row, photos } = await seedFlickrImport(sut, user.id);
+      await seedFlickr(sut, row.id, photos.id, 'a_1_o.jpg');
+      await seedFlickr(sut, row.id, photos.id, 'b_2_o.jpg', { warnings: ['no_sidecar'] });
+      const imported = await seedFlickr(sut, row.id, photos.id, 'c_3_o.jpg', { warnings: ['no_sidecar'] });
+      await sut.itemDone(imported, 'imported');
+
+      await expect(sut.report(row.id)).resolves.toEqual({ missingMetadata: 2 });
+    });
+
+    it('takes albums a later scan learned of for items still waiting, never for one already imported', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const { row, photos } = await seedFlickrImport(sut, user.id);
+      const waiting = await seedFlickr(sut, row.id, photos.id, 'a_1_o.jpg', { albums: ['Trips'] });
+      const imported = await seedFlickr(sut, row.id, photos.id, 'b_2_o.jpg', { albums: ['Trips'] });
+      await sut.itemDone(imported, 'imported');
+
+      // `albums.json` arrived in a part added after the first scan.
+      for (const id of [waiting, imported]) {
+        await sut.recordItem({
+          id,
+          importId: row.id,
+          state: 'ready',
+          metadata: { title: 'x' },
+          sidecarId: null,
+          candidates: [],
+          albums: ['Trips', 'Favourites'],
+          warnings: [],
+          locked: false,
+          refreshAlbums: true,
+        });
+      }
+
+      await expect(sut.getItem(row.id, waiting)).resolves.toMatchObject({ albums: ['Trips', 'Favourites'] });
+      await expect(sut.getItem(row.id, imported)).resolves.toMatchObject({ albums: ['Trips'], state: 'imported' });
+    });
+
+    it('keeps a Flickr album apart from a Google Photos folder of the same name', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const { album: google } = await ctx.newAlbum({ ownerId: user.id, albumName: 'Trips' });
+      const { album: flickr } = await ctx.newAlbum({ ownerId: user.id, albumName: 'Trips' });
+
+      await expect(sut.setAlbumFor(user.id, '', 'Trips', google.id)).resolves.toBe(google.id);
+      await expect(sut.setAlbumFor(user.id, 'flickr', 'Trips', flickr.id)).resolves.toBe(flickr.id);
+      await expect(sut.getAlbumFor(user.id, '', 'Trips')).resolves.toBe(google.id);
+      await expect(sut.getAlbumFor(user.id, 'flickr', 'Trips')).resolves.toBe(flickr.id);
+    });
+  });
 });

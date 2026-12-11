@@ -64,6 +64,7 @@ import {
   isTakeoutAlbumSelected,
   isTakeoutLockedFolder,
   isTakeoutYearFolder,
+  parseTakeoutFormat,
   parseTakeoutOptions,
   takeoutState,
 } from 'src/utils/takeout.js';
@@ -180,7 +181,8 @@ export class TakeoutService {
     const row = await this.repository.create(
       auth.user.id,
       dto.name,
-      { ...TAKEOUT_DEFAULT_OPTIONS },
+      // FL-1045: the format is fixed here, because the scan reads the archives by it
+      { ...TAKEOUT_DEFAULT_OPTIONS, ...(dto.format && dto.format !== 'google' && { format: dto.format }) },
       directory ? { name: path.basename(directory) || directory, path: directory } : undefined,
     );
     await this.staging.prepare(auth.user.id, row.id);
@@ -322,14 +324,22 @@ export class TakeoutService {
   async startImport(auth: AuthDto, id: string, dto: TakeoutOptionsDto): Promise<TakeoutResponseDto> {
     this.requireSession(auth);
     requireUploadsNotPaused(auth);
-    const options = parseTakeoutOptions(dto);
+    const chosen = parseTakeoutOptions(dto);
+    // FL-1045: the format is the import's, set when it was created; it is never one of these choices
+    delete chosen.format;
     await this.mapErrors(() =>
       this.repository.withImport(auth.user.id, id, async (tx, row, operation) => {
         const state = takeoutState(row.phase, operation);
         if (row.phase === 'sources' || row.phase === 'scanning' || !TAKEOUT_REVIEWABLE_STATES.includes(state)) {
           throw new TakeoutConflict('This import is not ready to import yet');
         }
+        // FL-1045: the choices change with every run; the format the import was created with does not.
+        const format = parseTakeoutFormat(row.options);
+        const options = format === 'google' ? chosen : { ...chosen, format };
         await this.repository.setOptions(tx, id, options);
+        if (options.lockPrivate) {
+          await this.repository.lockPrivate(tx, id);
+        }
         // With review on, items whose sidecars disagree wait for the owner while everything else
         // imports; otherwise they import with the sidecar chosen for them.
         if (!options.sidecarReview) {
@@ -639,13 +649,19 @@ export class TakeoutService {
     const state = takeoutState(row.phase, operation);
     const options = parseTakeoutOptions(row.options);
     const busy = TAKEOUT_BUSY_STATES.includes(state);
-    const [sources, counts, albums, summary] = await Promise.all([
+    // FL-1045: another source's albums are the ones its own lists name, not its folders
+    const listAlbums = (includeLocked: boolean) =>
+      options.format
+        ? this.repository.itemAlbums(row.id, includeLocked)
+        : this.repository.albums(row.id, includeLocked);
+    const [sources, counts, albums, summary, report] = await Promise.all([
       this.repository.sources(row.id),
       this.repository.counts(row.id),
-      detail ? this.repository.albums(row.id, !!getLockedOwnerId(auth)) : Promise.resolve([]),
+      detail ? listAlbums(!!getLockedOwnerId(auth)) : Promise.resolve([]),
       detail && !busy && row.phase !== 'sources' && row.phase !== 'scanning'
         ? this.repository.matchSummary(auth.user.id, row.id)
         : Promise.resolve({ newAssets: 0, matchedOriginals: 0 }),
+      detail && options.format ? this.repository.report(row.id) : undefined,
     ]);
     const action = operation?.snapshot.action;
 
@@ -671,14 +687,15 @@ export class TakeoutService {
       sources: sources.map((source) => sourceDto(source)),
       options,
       albums: albums
-        .filter(({ folder }) => !isTakeoutLockedFolder(folder))
+        .filter(({ folder }) => !!options.format || !isTakeoutLockedFolder(folder))
         .map(({ folder, count }) => ({
           folder,
-          name: path.posix.basename(folder),
+          name: options.format ? folder : path.posix.basename(folder),
           count,
           selected: isTakeoutAlbumSelected(folder, options),
-          year: isTakeoutYearFolder(folder),
+          year: !options.format && isTakeoutYearFolder(folder),
         })),
+      ...(report && { report }),
     };
   }
 

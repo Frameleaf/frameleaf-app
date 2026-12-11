@@ -204,6 +204,9 @@ describe(TakeoutWorkerService.name, () => {
       livePhoto as never,
       { getEnv: () => ({ storage: { importRoots } }) } as never,
       {} as never,
+      // FL-1045: tags and a file's own date are only read for another export's format
+      {} as never,
+      {} as never,
     );
   });
 
