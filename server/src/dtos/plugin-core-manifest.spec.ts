@@ -4,7 +4,12 @@ import { PluginManifestDto } from 'src/dtos/plugin-manifest.dto.js';
 import { PLUGIN_TEMPLATE_CATEGORIES } from 'src/dtos/plugin.dto.js';
 import { SearchFilterSchema } from 'src/dtos/search.dto.js';
 import { WorkflowType } from 'src/enum.js';
-import { type WorkflowMethodDefinition, workflowIssues } from 'src/utils/workflow-definition.js';
+import {
+  type WorkflowMethodDefinition,
+  toDefinition,
+  workflowActions,
+  workflowIssues,
+} from 'src/utils/workflow-definition.js';
 
 // FL-1970: the automation templates the core plugin ships must open, fill in and run with no further input.
 type Step = { method: string; config?: Record<string, unknown> | null };
@@ -17,6 +22,7 @@ type Template = {
   source?: { filter: Record<string, unknown> };
   schedule?: { cron: string };
   blanks?: Blank[];
+  tree?: Record<string, unknown>[];
 };
 type Method = {
   name: string;
@@ -78,12 +84,37 @@ const filledFilterIssues = (template: Template) => {
   return filter === undefined ? [] : (SearchFilterSchema.safeParse(filter).error?.issues ?? []);
 };
 
+/**
+ * FL-1979: the definition a template becomes once its blanks are answered. A template with a tree is built from
+ * it, each action of the tree taking the answered settings of the step at its position.
+ */
+const filledDefinition = (template: Template) => {
+  const filled = fill(template);
+  if (!filled.tree) return filled;
+  const definition = toDefinition({ ...filled, steps: [], tree: filled.tree });
+  for (const [index, action] of workflowActions(definition.steps).entries()) {
+    action.config = filled.steps[index].config ?? null;
+  }
+  return definition;
+};
+
 const isEmpty = (value: unknown) => value === '' || (Array.isArray(value) && value.length === 0);
 
 describe('core plugin manifest', () => {
   it('is a valid manifest', () => {
     const result = PluginManifestDto.schema.safeParse(raw);
     expect(result.error?.issues ?? []).toEqual([]);
+  });
+
+  it('ships about a hundred templates, 16 of them Advanced', () => {
+    expect(raw.templates.length).toBeGreaterThanOrEqual(95);
+    expect(raw.templates.filter((template) => template.tree)).toHaveLength(16);
+  });
+
+  it('marks exactly the templates with blocks as Advanced', () => {
+    for (const template of raw.templates) {
+      expect(template.categories?.includes('advanced'), template.name).toBe(!!template.tree);
+    }
   });
 
   it('keeps the four original templates', () => {
@@ -176,11 +207,12 @@ describe('core plugin manifest', () => {
       const description = (template as Template & { description: string }).description;
       // a description that states only the condition reads "Taken with…", "Pictures…", "Video…"
       expect(description).toMatch(
-        /^(Adds|Archives|Marks|Sends|Every|Stacks|Moves|Writes|Takes|Tells|Shares|Emails|Notifies|Sets|Fixes|Applies|Exports|Backs|Tags|Starts) /,
+        /^(Adds|Archives|Marks|Sends|Every|Stacks|Moves|Writes|Takes|Tells|Shares|Emails|Notifies|Sets|Fixes|Applies|Exports|Backs|Tags|Starts|Asks|Sorts) /,
       );
       for (const step of template.steps) {
         const albumName = step.config?.albumName;
-        if (typeof albumName === 'string' && albumName !== '') {
+        // an album named from the photo ({{city}} {{year}}) is described in words instead
+        if (typeof albumName === 'string' && albumName !== '' && !albumName.includes('{{')) {
           expect(description).toContain(`an album called ${albumName}`);
         }
       }
@@ -216,7 +248,18 @@ describe('core plugin manifest', () => {
     });
 
     it('can be turned on once its blanks are answered', () => {
-      expect(workflowIssues(fill(template) as never, definitions)).toEqual([]);
+      expect(workflowIssues(filledDefinition(template) as never, definitions)).toEqual([]);
+    });
+
+    it('moves photos to the Trash only after asking first when it is Advanced', () => {
+      const trashes = template.steps.some((step) => step.method.endsWith('#assetTrash'));
+      if (template.tree && trashes) {
+        expect(template.tree[0]?.kind).toBe('ask');
+      }
+    });
+
+    it('never runs another automation, which a template cannot name', () => {
+      expect(JSON.stringify(template.tree ?? [])).not.toContain('"run"');
     });
   });
 });

@@ -1,9 +1,11 @@
 import { WorkflowTrigger } from '@frameleaf/plugin-sdk';
 import { createZodDto } from 'nestjs-zod';
+import { isDeepStrictEqual } from 'node:util';
 import z from 'zod';
 import { JsonSchemaSchema } from 'src/dtos/json-schema.dto.js';
 import { pluginTemplateGalleryShape } from 'src/dtos/plugin.dto.js';
 import { PluginManifestWorkflowTypeSchema } from 'src/enum.js';
+import { toDefinition, workflowActions } from 'src/utils/workflow-definition.js';
 import { WorkflowScheduleSchema } from 'src/utils/workflow-source.js';
 
 const pluginNameRegex = /^[a-z0-9-]+[a-z0-9]$/;
@@ -51,6 +53,30 @@ const PluginManifestTemplateSchema = z
     schedule: WorkflowScheduleSchema.optional().describe('When a scheduled template runs, as a workflow schedule'),
   })
   .superRefine((template, context) => {
+    // FL-1979: a tree must read as a workflow's tree does, and `steps` must be its actions, in order
+    if (template.tree) {
+      try {
+        const actions = workflowActions(
+          toDefinition({ trigger: template.trigger, steps: [], tree: template.tree }).steps,
+        );
+        const same =
+          actions.length === template.steps.length &&
+          actions.every(
+            (action, index) =>
+              action.method === template.steps[index].method &&
+              isDeepStrictEqual(action.config, template.steps[index].config ?? null),
+          );
+        if (!same) {
+          context.addIssue({
+            code: 'custom',
+            path: ['steps'],
+            message: 'Steps must list the actions of the tree, in order',
+          });
+        }
+      } catch (error) {
+        context.addIssue({ code: 'custom', path: ['tree'], message: (error as Error).message });
+      }
+    }
     const keys = new Set<string>();
     for (const [index, blank] of (template.blanks ?? []).entries()) {
       if (keys.has(blank.key)) {

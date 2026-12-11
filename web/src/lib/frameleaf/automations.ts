@@ -14,7 +14,10 @@ import {
   draftHasBlocks,
   emptyDraft,
   findMethod,
+  flattenWorkflowActions,
   isFilterMethod,
+  nodesHaveBlocks,
+  parseResponseTree,
   type WorkflowDraft,
   type WorkflowDraftStep,
 } from '$lib/frameleaf/workflows';
@@ -403,30 +406,42 @@ function writeBlank(draft: WorkflowDraft, path: string, value: unknown) {
   cursor[keys.at(-1)!] = value;
 }
 
+/** FL-1979: the template an automation was set up from (its key), so suggestions leave it out. */
+export const TEMPLATE_EXTRA_KEY = 'template';
+
 /**
- * A new automation from a template: off, named after it, with its photos, schedule and steps, and each
- * blank's answer written where the blank says (ids as a list, text trimmed). Every blank must be
- * answered: a template with one left open could match every photo, so it is refused. `text` is the
- * title and description the person saw.
+ * A new automation from a template: off, named after it, with its photos, schedule and steps (or, for an
+ * Advanced template, its tree of actions and blocks), and each blank's answer written where the blank says
+ * (ids as a list, text trimmed). A blank's `steps.<index>` is the action at that position in the tree.
+ * Every blank must be answered: a template with one left open could match every photo, so it is refused.
+ * `text` is the title and description the person saw. The template's key is kept in `extra.template`.
  */
 export function draftFromTemplate(
   template: PluginTemplateResponseDto,
   answers: Record<string, unknown>,
   text: { title: string; description: string } = template,
 ): WorkflowDraft {
+  // FL-1979: `tree` is newer than the generated client
+  const { tree: rawTree } = template as PluginTemplateResponseDto & { tree?: Record<string, unknown>[] };
+  const tree = rawTree && rawTree.length > 0 ? parseResponseTree(cloneJson(rawTree)) : undefined;
   const draft: WorkflowDraft = {
     ...emptyDraft(template.trigger),
     name: text.title,
     description: text.description,
+    extra: { [TEMPLATE_EXTRA_KEY]: template.key },
     ...(template.source && { source: cloneJson(template.source) }),
     ...(template.schedule && { schedule: cloneJson(template.schedule) }),
-    steps: template.steps.map((step) => ({
-      method: step.method,
-      config: cloneJson(step.config),
-      enabled: step.enabled !== false,
-      extra: {},
-      storedSecrets: [],
-    })),
+    // the tree's own action objects, so an answer written into a step lands in the tree too
+    steps: tree
+      ? flattenWorkflowActions(tree)
+      : template.steps.map((step) => ({
+          method: step.method,
+          config: cloneJson(step.config),
+          enabled: step.enabled !== false,
+          extra: {},
+          storedSecrets: [],
+        })),
+    ...(tree && nodesHaveBlocks(tree) && { tree }),
   };
   for (const blank of template.blanks ?? []) {
     const value = answers[blank.key];

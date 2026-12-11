@@ -23,7 +23,7 @@ it('keeps new automation templates out of the legacy closed-enum endpoint', asyn
   ]);
 });
 
-it('passes a template icon, categories, photos, schedule, blanks and suggestion through, and leaves them out when unset', async () => {
+it('passes a template icon, categories, photos, schedule, blanks, suggestion and tree through, and leaves them out when unset', async () => {
   const { sut, mocks } = newTestService(PluginService);
   const extras = {
     icon: 'mdiImageAlbum',
@@ -32,6 +32,7 @@ it('passes a template icon, categories, photos, schedule, blanks and suggestion 
     schedule: { cron: '0 9 * * 0' },
     blanks: [{ key: 'album', kind: 'album', label: 'Which album', path: 'steps.0.config.albumIds' }],
     suggest: { filter: { isPanorama: { eq: true } }, minimum: 10 },
+    tree: [{ kind: 'wait', config: { minutes: 60 }, paths: [] }],
   };
   const base = { title: 'T', description: 'D', trigger: WorkflowTrigger.AssetCreate, steps: [], uiHints: [] };
   mocks.plugin.search.mockResolvedValue([

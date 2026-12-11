@@ -653,7 +653,7 @@ export function exportDocument(share: WorkflowShareResponseDto): Record<string, 
   };
 }
 
-const parseResponseTree = (nodes: Record<string, unknown>[]): WorkflowDraftNode[] =>
+export const parseResponseTree = (nodes: Record<string, unknown>[]): WorkflowDraftNode[] =>
   nodes.map((node) => {
     if (isRawBlock(node)) {
       const paths = Array.isArray(node.paths) ? (node.paths as Record<string, unknown>[]) : [];
