@@ -460,9 +460,22 @@ export class LockedFileRepository {
       .select('partner.sharedWithId')
       .where('partner.sharedById', '=', asUuid(ownerId))
       .where('user.deletedAt', 'is', null)
+      // FL-2023: a child's guardians never get the child's Locked items, so no key entry for them
+      // ponytail: also leaves out a guardian whose partnership came from a legacy release of a then-adult account
+      .where(
+        sql<boolean>`not exists (select 1 from "user_guardian" where "user_guardian"."childId" = "partner"."sharedById" and "user_guardian"."guardianId" = "partner"."sharedWithId")`,
+      )
       .orderBy('partner.sharedWithId')
       .execute();
     return rows.map(({ sharedWithId }) => sharedWithId);
+  }
+
+  /** FL-2023: the child's guardians, who get an item once it is no longer Locked. */
+  async getGuardianIds(childId: string): Promise<string[]> {
+    const { rows } = await sql<{
+      guardianId: string;
+    }>`select "guardianId" from "user_guardian" where "childId" = ${childId}`.execute(this.db);
+    return rows.map(({ guardianId }) => guardianId);
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })

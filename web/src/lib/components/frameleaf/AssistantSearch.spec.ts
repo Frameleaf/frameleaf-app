@@ -105,6 +105,11 @@ describe('AssistantSearch (FL-918)', () => {
     expect(screen.getByText(/Answered with simple search/)).toBeInTheDocument();
   });
 
+  it('names the home computer that answered', () => {
+    render(AssistantSearch, props({ response: { ...answer('planner'), answeredOn: 'Mac Studio' } }));
+    expect(screen.getByText(/Answered by Mac Studio, at home/)).toBeInTheDocument();
+  });
+
   it('says nothing matches and offers classic search', async () => {
     const onClassic = vi.fn();
     const response = { ...answer('rules', []), warnings: ['Dates were read loosely'] } as AssistantAskResponseDto;

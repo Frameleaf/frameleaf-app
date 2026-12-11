@@ -2,7 +2,10 @@ import { FRAMELEAF_EVENT_TRIGGERS, WorkflowTrigger } from '@frameleaf/plugin-sdk
 import { BadRequestException, Injectable } from '@nestjs/common';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { WorkflowBatch, WorkflowRepository, WorkflowStepUpsert } from 'src/repositories/workflow.repository.js';
-import type { WorkflowDefinitionDocument } from 'src/schema/tables/workflow-definition.table.js';
+import type {
+  WorkflowDefinitionDocument,
+  WorkflowDefinitionNode,
+} from 'src/schema/tables/workflow-definition.table.js';
 import { OnEvent } from 'src/decorators.js';
 import { mapTemplate } from 'src/dtos/plugin.dto.js';
 import {
@@ -18,6 +21,7 @@ import {
   WorkflowResponseDto,
   WorkflowSearchDto,
   WorkflowShareResponseDto,
+  WorkflowTestRunResponseDto,
   WorkflowUpdateDto,
   mapWorkflow,
   mapWorkflowShare,
@@ -39,12 +43,14 @@ import {
   WorkflowDefinitionInput,
   WorkflowMethodDefinition,
   definitionFromSteps,
+  isDefinitionBlock,
   isKnownTrigger,
   needsAdvanced,
   resolveDefinitionMethod,
   restoreCredentials,
   toDefinition,
   workflowActions,
+  workflowBlocks,
   workflowIssues,
 } from 'src/utils/workflow-definition.js';
 import { isFrameleafEventTrigger } from 'src/utils/workflow-event.js';
@@ -205,6 +211,100 @@ export class WorkflowService extends BaseService {
       issues,
       actions: actions.filter((step) => step.enabled).map((step) => step.method),
     };
+  }
+
+  /**
+   * FL-1977: a test run. Counts the photos that reach each action and block and take each path, from
+   * "Which photos" and each path's own condition, as they are today. Nothing runs and nothing changes:
+   * a step that can stop a photo (a built-in filter, another plugin's step, a failure) makes every count
+   * after it "up to", and Wait, Ask me first and At most are passed straight through.
+   */
+  async testRun(auth: AuthDto, dto: WorkflowPreviewDto): Promise<WorkflowTestRunResponseDto> {
+    let steps: WorkflowDefinitionInput['steps'] = dto.steps ?? [];
+    let tree = dto.tree;
+    if (dto.workflowId) {
+      await this.requireAccess({ auth, permission: Permission.WorkflowRead, ids: [dto.workflowId] });
+      const stored = this.definitionOf(await this.findOrFail(dto.workflowId));
+      steps = this.withStoredCredentials(steps, stored);
+      tree = tree ? this.withStoredCredentials(tree, stored) : tree;
+    }
+    const definition = this.parseDefinition({ ...dto, steps, tree });
+    const issues = workflowIssues(definition, await this.pluginRepository.getForValidation());
+    const at = new Date();
+    const base = await this.prepareSource(definition.source ?? { filter: {} }, at, auth.user.id);
+    type Prepared = Awaited<ReturnType<WorkflowService['prepareSource']>>;
+    const count = (also: Prepared[], not: Prepared[]) =>
+      this.workflowRepository.countSources(auth.user.id, base, also, not);
+    const nodes: WorkflowTestRunResponseDto['nodes'] = [];
+    /** Returns whether a photo can have stopped by the end of `list`. */
+    const walk = async (
+      list: WorkflowDefinitionNode[],
+      reached: number,
+      also: Prepared[],
+      not: Prepared[],
+      upTo: boolean,
+    ): Promise<boolean> => {
+      for (const node of list) {
+        if (!isDefinitionBlock(node)) {
+          nodes.push({ id: node.id, reached, upTo, wouldWait: false, paths: [] });
+          upTo ||= node.enabled && (!!getPreviewFilter(node.method, node.config) || !isCoreAction(node.method));
+          continue;
+        }
+        const entry: (typeof nodes)[number] = {
+          id: node.id,
+          reached,
+          upTo,
+          wouldWait: ['wait', 'ask', 'limit'].includes(node.kind),
+          paths: [],
+        };
+        nodes.push(entry);
+        if (node.kind === 'onError') {
+          // how many fail cannot be known: every photo that reaches the step could
+          entry.upTo = true;
+          for (const path of node.paths) {
+            entry.paths.push({ id: path.id, count: reached });
+            await walk(path.steps, reached, also, not, true);
+          }
+          continue;
+        }
+        const earlier: Prepared[] = [];
+        let left = true;
+        for (const path of node.paths) {
+          const prepared = path.source ? await this.prepareSource(path.source, at, auth.user.id) : undefined;
+          const pathAlso = prepared ? [...also, prepared] : also;
+          const pathNot = [...not, ...earlier];
+          // a path without a condition takes every photo left, so a path after it gets none
+          const taken = left ? await count(pathAlso, pathNot) : 0;
+          entry.paths.push({ id: path.id, count: taken });
+          upTo = (await walk(path.steps, taken, pathAlso, pathNot, entry.upTo)) || upTo;
+          if (prepared) earlier.push(prepared);
+          else left = false;
+        }
+      }
+      return upTo;
+    };
+    const total = await count([], []);
+    await walk(definition.steps, total, [], [], false);
+    await this.validateSource(base.source, auth.user.id, base.embeddingKey);
+    return { count: total, evaluatedAt: at.toISOString(), issues, nodes };
+  }
+
+  /**
+   * FL-1977: Run another automation runs one of the owner's own automations, and never itself. Checked
+   * when the automation is saved turned on; one saved off keeps what was written, as any issue does.
+   */
+  private async assertRunTargets(auth: AuthDto, definition: WorkflowDefinitionDocument, selfId?: string) {
+    const targets = workflowBlocks(definition.steps).flatMap((block) =>
+      block.kind === 'run' && typeof block.config?.workflowId === 'string' ? [block.config.workflowId] : [],
+    );
+    for (const targetId of new Set(targets)) {
+      const target = targetId === selfId ? undefined : await this.workflowRepository.get(targetId).catch(() => {});
+      if (!target || target.ownerId !== auth.user.id) {
+        throw new BadRequestException(
+          'Pause this workflow before saving. Run another automation needs one of your other automations.',
+        );
+      }
+    }
   }
 
   /**
@@ -425,6 +525,7 @@ export class WorkflowService extends BaseService {
     const enabled = workflowDto.enabled ?? true;
     this.assertMayUseTrigger(auth, definition);
     this.assertCanEnable(enabled, definition, methods);
+    if (enabled) await this.assertRunTargets(auth, definition);
     const generated = this.signEventSteps(definition, methods);
 
     const workflow = await this.workflowRepository.create(
@@ -470,6 +571,7 @@ export class WorkflowService extends BaseService {
       this.assertMayUseTrigger(auth, definition);
     }
     this.assertCanEnable(workflowDto.enabled ?? current.enabled, definition, methods);
+    if (workflowDto.enabled ?? current.enabled) await this.assertRunTargets(auth, definition, id);
     let replaces = changesDefinition;
     let generated = changesDefinition ? this.signEventSteps(definition, methods) : undefined;
     if (!changesDefinition && workflowDto.enabled) {
@@ -561,6 +663,8 @@ export class WorkflowService extends BaseService {
         runId,
         attempt: (run.attempt ?? 0) + 1,
         manual: true,
+        // FL-1977: the retry carries on down the path the photo was on
+        ...(run.path && { path: run.path }),
         ...(runsWhileOff && { runsWhileOff: true }),
         executionId: crypto.randomUUID(),
       },
