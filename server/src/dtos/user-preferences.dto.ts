@@ -71,6 +71,10 @@ const MemoriesUpdateSchema = z
       .enum(OCCASION_REGION_SETTINGS)
       .optional()
       .describe("Whose Mother's Day and Father's Day dates to use; auto follows the account's language and country"),
+    weeklyRecapPush: z
+      .boolean()
+      .optional()
+      .describe('Whether to send a notification when the weekly recap is ready; off by default'),
   })
   .optional()
   .meta({ id: 'MemoriesUpdate' });
@@ -543,6 +547,9 @@ const MemoriesResponseSchema = z
     occasionRegion: z
       .string()
       .describe("Whose Mother's Day and Father's Day dates to use; auto follows the account's language and country"),
+    weeklyRecapPush: z
+      .boolean()
+      .describe('Whether to send a notification when the weekly recap is ready; off by default'),
   })
   .meta({ id: 'MemoriesResponse' });
 

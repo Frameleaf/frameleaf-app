@@ -154,6 +154,7 @@ const getDefaultPreferences = (): FrameleafUserPreferences => {
       sidebarWeb: true,
       occasions: true,
       occasionRegion: 'auto',
+      weeklyRecapPush: false,
     },
     people: {
       enabled: true,

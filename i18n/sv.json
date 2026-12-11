@@ -14606,6 +14606,7 @@
   "frameleaf_memories_year_in_review_title": "{year} i sammandrag",
   "frameleaf_memories_years_ago": "{count, plural, one {För ett år sedan} other {För # år sedan}}",
   "frameleaf_memories_years_ago_in": "{count, plural, one {För ett år sedan i {place}} other {För # år sedan i {place}}}",
+  "frameleaf_memory_weekly_recap_title": "Din vecka: {range}",
   "frameleaf_merged_description": "Identiska filer slås ihop automatiskt, och den äldsta kopian behålls. Ångra återställer båda som de var, och Frameleaf slår inte ihop dem igen.",
   "frameleaf_merged_identical_photos": "Identiska bilder",
   "frameleaf_merged_in_library": "{count, plural, one {# bild blev en i ditt bibliotek} other {# bilder blev en i ditt bibliotek}}",

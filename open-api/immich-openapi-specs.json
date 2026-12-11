@@ -142067,6 +142067,10 @@
           "sidebarWeb": {
             "description": "Whether memories appear in web sidebar",
             "type": "boolean"
+          },
+          "weeklyRecapPush": {
+            "description": "Whether to send a notification when the weekly recap is ready; off by default",
+            "type": "boolean"
           }
         },
         "required": [
@@ -142074,7 +142078,8 @@
           "enabled",
           "occasionRegion",
           "occasions",
-          "sidebarWeb"
+          "sidebarWeb",
+          "weeklyRecapPush"
         ],
         "type": "object"
       },
@@ -142111,6 +142116,10 @@
           },
           "sidebarWeb": {
             "description": "Whether memories appear in web sidebar",
+            "type": "boolean"
+          },
+          "weeklyRecapPush": {
+            "description": "Whether to send a notification when the weekly recap is ready; off by default",
             "type": "boolean"
           }
         },
@@ -142512,6 +142521,23 @@
         ],
         "type": "object"
       },
+      "MemoryRecapDto": {
+        "properties": {
+          "generatedBy": {
+            "description": "What wrote the recap's words; 'template' for the built-in wording",
+            "type": "string"
+          },
+          "week": {
+            "description": "The Monday the recapped week starts on, 'yyyy-MM-dd'",
+            "type": "string"
+          }
+        },
+        "required": [
+          "generatedBy",
+          "week"
+        ],
+        "type": "object"
+      },
       "MemoryResponseDto": {
         "properties": {
           "assets": {
@@ -142587,6 +142613,16 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
+          },
+          "recap": {
+            "$ref": "#/components/schemas/MemoryRecapDto",
+            "description": "Set when this memory is a weekly recap",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
           },
           "seenAt": {
             "description": "Date when memory was seen",

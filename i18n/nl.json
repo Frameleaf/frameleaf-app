@@ -14610,6 +14610,7 @@
   "frameleaf_memories_year_in_review_title": "{year} in terugblik",
   "frameleaf_memories_years_ago": "{count, plural, one {Een jaar geleden} other {# jaar geleden}}",
   "frameleaf_memories_years_ago_in": "{count, plural, one {Een jaar geleden in {place}} other {# jaar geleden in {place}}}",
+  "frameleaf_memory_weekly_recap_title": "Je week: {range}",
   "frameleaf_merged_description": "Identieke bestanden worden vanzelf samengevoegd, waarbij de oudste kopie behouden blijft. Met Ongedaan maken staan beide weer zoals ze waren, en Frameleaf voegt ze niet opnieuw samen.",
   "frameleaf_merged_identical_photos": "Identieke foto’s",
   "frameleaf_merged_in_library": "{count, plural, one {# foto is er één geworden in je bibliotheek} other {# foto’s zijn er één geworden in je bibliotheek}}",

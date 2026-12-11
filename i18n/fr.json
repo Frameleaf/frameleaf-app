@@ -14608,6 +14608,7 @@
   "frameleaf_memories_year_in_review_title": "Rétrospective {year}",
   "frameleaf_memories_years_ago": "{count, plural, one {Il y a un an} other {Il y a # ans}}",
   "frameleaf_memories_years_ago_in": "{count, plural, one {Il y a un an à {place}} other {Il y a # ans à {place}}}",
+  "frameleaf_memory_weekly_recap_title": "Votre semaine : {range}",
   "frameleaf_merged_description": "Les fichiers identiques sont fusionnés automatiquement, en conservant la copie la plus ancienne. L’annulation restaure les deux copies telles qu’elles étaient, et Frameleaf ne les fusionnera plus.",
   "frameleaf_merged_identical_photos": "Photos identiques",
   "frameleaf_merged_in_library": "{count, plural, one {# photo fusionnée dans votre bibliothèque} other {# photos fusionnées en une seule dans votre bibliothèque}}",

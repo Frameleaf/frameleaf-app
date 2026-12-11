@@ -74,6 +74,10 @@
         "title": "Souvenirs",
         "body": "{count} nouveaux souvenirs sont prêts"
       },
+      "memories-weekly-recap": {
+        "title": "Souvenirs",
+        "body": "Votre semaine en photos est prête"
+      },
       "partner-added": {
         "title": "Accès modifié",
         "body": "{senderName} a partagé sa bibliothèque avec vous"
@@ -486,6 +490,10 @@
       "memories-many": {
         "title": "Recuerdos",
         "body": "{count} recuerdos nuevos están listos"
+      },
+      "memories-weekly-recap": {
+        "title": "Recuerdos",
+        "body": "Tu semana en fotos está lista"
       },
       "partner-added": {
         "title": "Acceso modificado",
@@ -900,6 +908,10 @@
         "title": "Erinnerungen",
         "body": "{count} neue Erinnerungen sind bereit"
       },
+      "memories-weekly-recap": {
+        "title": "Erinnerungen",
+        "body": "Deine Woche in Fotos ist bereit"
+      },
       "partner-added": {
         "title": "Zugriff geändert",
         "body": "{senderName} hat die Bibliothek mit dir geteilt"
@@ -1312,6 +1324,10 @@
       "memories-many": {
         "title": "Ricordi",
         "body": "{count} nuovi ricordi sono pronti"
+      },
+      "memories-weekly-recap": {
+        "title": "Ricordi",
+        "body": "La tua settimana in foto è pronta"
       },
       "partner-added": {
         "title": "Accesso modificato",
@@ -1726,6 +1742,10 @@
         "title": "Memórias",
         "body": "{count} novas memórias estão prontas"
       },
+      "memories-weekly-recap": {
+        "title": "Memórias",
+        "body": "A sua semana em fotos está pronta"
+      },
       "partner-added": {
         "title": "Acesso alterado",
         "body": "{senderName} partilhou a sua biblioteca consigo"
@@ -2138,6 +2158,10 @@
       "memories-many": {
         "title": "Herinneringen",
         "body": "{count} nieuwe herinneringen staan klaar"
+      },
+      "memories-weekly-recap": {
+        "title": "Herinneringen",
+        "body": "Je week in foto’s staat klaar"
       },
       "partner-added": {
         "title": "Toegang gewijzigd",
@@ -2552,6 +2576,10 @@
         "title": "Wspomnienia",
         "body": "Nowe wspomnienia są gotowe: {count}"
       },
+      "memories-weekly-recap": {
+        "title": "Wspomnienia",
+        "body": "Twój tydzień na zdjęciach jest gotowy"
+      },
       "partner-added": {
         "title": "Zmieniono dostęp",
         "body": "{senderName} udostępnia Ci swoją bibliotekę"
@@ -2964,6 +2992,10 @@
       "memories-many": {
         "title": "Minnen",
         "body": "{count} nya minnen är klara"
+      },
+      "memories-weekly-recap": {
+        "title": "Minnen",
+        "body": "Din vecka i bilder är klar"
       },
       "partner-added": {
         "title": "Åtkomsten ändrades",
@@ -3378,6 +3410,10 @@
         "title": "Minder",
         "body": "{count} nye minder er klar"
       },
+      "memories-weekly-recap": {
+        "title": "Minder",
+        "body": "Din uge i billeder er klar"
+      },
       "partner-added": {
         "title": "Adgang ændret",
         "body": "{senderName} delte sit bibliotek med dig"
@@ -3790,6 +3826,10 @@
       "memories-many": {
         "title": "Minner",
         "body": "{count} nye minner er klare"
+      },
+      "memories-weekly-recap": {
+        "title": "Minner",
+        "body": "Uken din i bilder er klar"
       },
       "partner-added": {
         "title": "Tilgangen er endret",

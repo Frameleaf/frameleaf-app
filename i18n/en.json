@@ -14513,6 +14513,7 @@
   "frameleaf_memories_year_in_review_title": "{year} in review",
   "frameleaf_memories_years_ago": "{count, plural, one {One year ago} other {# years ago}}",
   "frameleaf_memories_years_ago_in": "{count, plural, one {One year ago in {place}} other {# years ago in {place}}}",
+  "frameleaf_memory_weekly_recap_title": "Your week: {range}",
   "frameleaf_merged_description": "Identical files are merged by themselves, keeping the oldest copy. Undo puts both back as they were, and Frameleaf will not merge them again.",
   "frameleaf_merged_identical_photos": "Identical photos",
   "frameleaf_merged_in_library": "{count, plural, one {# photo became one in your library} other {# photos became one in your library}}",

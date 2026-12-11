@@ -14610,6 +14610,7 @@
   "frameleaf_memories_year_in_review_title": "{year} i oppsummering",
   "frameleaf_memories_years_ago": "{count, plural, one {For ett år siden} other {For # år siden}}",
   "frameleaf_memories_years_ago_in": "{count, plural, one {For ett år siden i {place}} other {For # år siden i {place}}}",
+  "frameleaf_memory_weekly_recap_title": "Uken din: {range}",
   "frameleaf_merged_description": "Identiske filer slås sammen av seg selv, og den eldste kopien beholdes. Angre setter begge tilbake slik de var, og Frameleaf slår dem ikke sammen igjen.",
   "frameleaf_merged_identical_photos": "Identiske bilder",
   "frameleaf_merged_in_library": "{count, plural, one {# bilde ble ett i biblioteket ditt} other {# bilder ble ett i biblioteket ditt}}",

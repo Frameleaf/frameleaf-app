@@ -39,6 +39,7 @@ export const preferencesFactory = Sync.makeFactory<UserPreferencesResponseDto>({
     occasionRegion: 'auto',
     occasions: false,
     sidebarWeb: false,
+    weeklyRecapPush: false,
   },
   people: {
     enabled: false,
