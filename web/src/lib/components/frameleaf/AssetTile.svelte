@@ -38,10 +38,12 @@
   import type { TileQuickActions } from '$lib/frameleaf/tile-actions';
   import { lockBadgeLabelKey } from '$lib/frameleaf/locked-view';
   import { prefersReducedMotion } from '$lib/frameleaf/motion';
+  import { isRawFileName } from '$lib/frameleaf/raw-file-names';
   import { cantShowPhoto, isGettingReady, thumbnailFailures } from '$lib/frameleaf/thumbnail-state.svelte';
   import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
   import { Route } from '$lib/route';
   import { mediaQueryManager } from '$lib/stores/media-query-manager.svelte';
+  import { readTileBadges, tileBadges } from '$lib/stores/tile-badges.store';
   import { getAssetMediaUrl, getAssetPlaybackUrl } from '$lib/utils';
   import { getAltText } from '$lib/utils/thumbnail-util';
   import { fromTimelinePlainDateTime } from '$lib/utils/timeline-util';
@@ -194,6 +196,12 @@
   };
 
   const coarsePointer = $derived(mediaQueryManager.pointerCoarse);
+  /**
+   * FL-852: the badges this person chose to see (Look & playback). A badge that is off is only not
+   * drawn; nothing else about the item reads it. Every badge sits over the photo, so none moves it.
+   */
+  const badges = $derived(readTileBadges($tileBadges));
+  const isRaw = $derived(isRawFileName(asset.originalFileName));
   const isLive = $derived(asset.isImage && !!asset.livePhotoVideoId);
   const isPanorama = $derived(!!asset.projectionType && asset.projectionType !== ProjectionType.NONE);
   const stackCount = $derived(asset.stack?.assetCount ?? 0);
@@ -224,9 +232,9 @@
   const durationSeconds = $derived(asset.duration ? Number(asset.duration) / 1000 : 0);
   const stars = $derived(typeof rating === 'number' ? rating : typeof asset.rating === 'number' ? asset.rating : 0);
   // Browse never shows ratings and Work always does (September 24); in the Timeline they are chrome,
-  // not content, and show on hover or while the item is selected.
+  // not content, and show on hover or while the item is selected, unless "Star rating" keeps them on.
   const showRating = $derived(
-    stars !== 0 && layout !== 'browse' && (layout === 'work' || hovered || selected || !!previewMode),
+    stars !== 0 && layout !== 'browse' && (layout === 'work' || badges.rating || hovered || selected || !!previewMode),
   );
   const title = $derived($getAltText(asset));
   const withCaption = $derived(layout !== 'list' && captionHeight > 0);
@@ -590,26 +598,29 @@
       {/if}
       <!-- A photo that can't be shown says so along the bottom of the tile, where the badges would be. -->
       <span class="fl-tile-badges" hidden={cantShow && imageFailed}>
-        {#if asset.isVideo}
+        {#if asset.isVideo && badges.duration}
           <span class="fl-badge">
             <Icon icon={mdiPlay} size="12" />
             <!-- FL-1409: no "0:00" until the video's length is known. -->
             {#if durationSeconds > 0}{durationLabel(durationSeconds)}{/if}
           </span>
         {/if}
-        {#if isLive}
+        {#if isLive && badges.live}
           <span class="fl-badge" title={$t('frameleaf_library_badge_live_photo')}>
             <Icon icon={mdiMotionPlayOutline} size="13" />
             <span class="fl-sr">{$t('frameleaf_library_badge_live_photo')}</span>
           </span>
         {/if}
-        {#if isPanorama}
+        {#if isRaw && badges.raw}
+          <span class="fl-badge fl-badge-raw">{$t('frameleaf_prefs_look_tile_badges_raw')}</span>
+        {/if}
+        {#if isPanorama && badges.panorama}
           <span class="fl-badge fl-badge-icon" title={$t('frameleaf_library_badge_panorama')}>
             <Icon icon={mdiPanoramaVariantOutline} size="13" />
             <span class="fl-sr">{$t('frameleaf_library_badge_panorama')}</span>
           </span>
         {/if}
-        {#if stackCount > 1}
+        {#if stackCount > 1 && badges.stack}
           <span class="fl-badge" title={$t('stacked_assets_count', { values: { count: stackCount } })}>
             <Icon icon={mdiLayersOutline} size="12" />
             {stackCount}
@@ -625,20 +636,20 @@
             <span class="fl-sr">{label}</span>
           </span>
         {/if}
-        {#if isLocked || sensitive}
+        {#if (isLocked || sensitive) && badges.locked}
           {@const label = isLocked ? $t(lockLabelKey) : $t('frameleaf_library_badge_sensitive')}
           <span class="fl-badge fl-badge-icon" title={label}>
             <Icon icon={mdiShieldLockOutline} size="13" />
             <span class="fl-sr">{label}</span>
           </span>
         {/if}
-        {#if isOffline}
+        {#if isOffline && badges.offline}
           <span class="fl-badge fl-badge-icon" title={$t('asset_offline')}>
             <Icon icon={mdiCloudOffOutline} size="13" />
             <span class="fl-sr">{$t('asset_offline')}</span>
           </span>
         {/if}
-        {#if asset.isFavorite}
+        {#if asset.isFavorite && badges.favorite}
           <span class="fl-badge fl-badge-icon fl-favorite" title={$t('favorite')}>
             <Icon icon={mdiHeart} size="12" />
             <span class="fl-sr">{$t('favorite')}</span>
@@ -978,6 +989,9 @@
   }
   .fl-favorite {
     color: var(--fl-tile-favorite);
+  }
+  .fl-badge-raw {
+    letter-spacing: 0.4px; /* fl-tokens-allow: optical spacing for the capitals, under the 2px step */
   }
   .fl-tile-rating {
     position: absolute;
