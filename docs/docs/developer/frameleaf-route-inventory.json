@@ -70,6 +70,7 @@
     "/partners/[userId]/[[photos=photos]]/[[assetId=id]]",
     "/people",
     "/people/[personId]/[[photos=photos]]/[[assetId=id]]",
+    "/people/family-tree",
     "/people/manage",
     "/pets",
     "/pets/[petId=id]/[[photos=photos]]/[[assetId=id]]",
