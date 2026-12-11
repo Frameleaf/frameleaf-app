@@ -694,12 +694,12 @@ export class LibraryMove {
     };
     // With thumbnails on their own drive the server reads /data/thumbs from there, not from the copied folder.
     // A thumbnail move's manifest is the thumbnails folder itself, read back at /data/thumbs.
-    type Entry = { path: string; directory: boolean; sha256?: string };
+    type Entry = { path: string; directory: boolean; sha256?: string; link?: string };
     const files: Entry[] = [];
     let upload: Entry | undefined, thumbnail: Entry | undefined;
     for await (const line of manifestLines(join(this.state(review.id), 'manifest.json'))) {
       const entry = JSON.parse(line) as Entry;
-      if (entry.directory || (!moved && thumbnails && (entry.path === 'thumbs' || entry.path.startsWith('thumbs/')))) continue;
+      if (entry.directory || entry.link !== undefined || (!moved && thumbnails && (entry.path === 'thumbs' || entry.path.startsWith('thumbs/')))) continue;
       if (files.length < 64) files.push(entry);
       if (/(^|\/)upload\//.test(entry.path)) upload ??= entry;
       if (/(^|\/)thumbs\//.test(entry.path)) thumbnail ??= entry;
