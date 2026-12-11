@@ -71,17 +71,6 @@ export function buildActionIndexMap(nodes: readonly WorkflowDraftNode[]): Map<Wo
   return map;
 }
 
-/** Moves one element in an array without mutating the original. */
-export function moveListItem<T>(items: readonly T[], from: number, to: number): T[] {
-  if (from === to || from < 0 || to < 0 || from >= items.length || to >= items.length) {
-    return [...items];
-  }
-  const next = [...items];
-  const [moved] = next.splice(from, 1);
-  next.splice(to, 0, moved);
-  return next;
-}
-
 /** Whether a `switch` block ends with a fallback Otherwise path (`source === null`). */
 export const hasOtherwisePath = (block: WorkflowDraftBlock): boolean =>
   block.kind === 'switch' && block.paths.length > 0 && block.paths.at(-1)?.source === null;
@@ -101,15 +90,6 @@ export function removeSwitchPath(block: WorkflowDraftBlock, pathIndex: number): 
     return block;
   }
   return { ...block, paths: block.paths.filter((_, index) => index !== pathIndex) };
-}
-
-/** Reorders a conditional path within a `switch` block (never moving past a trailing Otherwise path). */
-export function moveSwitchPath(block: WorkflowDraftBlock, from: number, to: number): WorkflowDraftBlock {
-  const maxConditional = hasOtherwisePath(block) ? block.paths.length - 2 : block.paths.length - 1;
-  if (from < 0 || to < 0 || from > maxConditional || to > maxConditional) {
-    return block;
-  }
-  return { ...block, paths: moveListItem(block.paths, from, to) };
 }
 
 /** Adds or removes the optional trailing Otherwise path on a `switch` block. */

@@ -7,11 +7,15 @@
    * so its switch, extra fields and stored credentials survive. A step whose method is not installed is
    * kept as it is, named only as "not available". Each action has its own on/off switch; one that is off
    * stays in place, dimmed, with "Off" beside its switch.
+   *
+   * FL-1978: under the actions the list offers the blocks only Advanced can show; picking one adds it and
+   * the automation opens in Advanced.
    */
   import Button from '$lib/components/frameleaf/Button.svelte';
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
   import Toggle from '$lib/components/frameleaf/Toggle.svelte';
   import WorkflowParameter from '$lib/components/frameleaf/WorkflowParameter.svelte';
+  import { ADVANCED_BLOCK_ICONS, advancedBlockLabel } from '$lib/frameleaf/automation-canvas';
   import { automationParts, moveAction } from '$lib/frameleaf/automations';
   import '$lib/frameleaf/automations.css';
   import {
@@ -19,12 +23,14 @@
     isFilterMethod,
     methodSchema,
     schemaDefaults,
+    WORKFLOW_BLOCK_KINDS,
+    type WorkflowBlockKind,
     type WorkflowDraft,
     type WorkflowProblem,
   } from '$lib/frameleaf/workflows';
   import type { PluginMethodResponseDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
-  import { mdiChevronDown, mdiChevronUp, mdiClose, mdiFlashOutline, mdiPlus } from '@mdi/js';
+  import { mdiChevronDown, mdiChevronUp, mdiClose, mdiFlashOutline, mdiLockOutline, mdiPlus } from '@mdi/js';
   import { tick } from 'svelte';
   import { t } from 'svelte-i18n';
 
@@ -32,12 +38,15 @@
     draft,
     methods,
     problems = [],
+    onAdvancedBlock,
     onChange,
   }: {
     draft: WorkflowDraft;
     methods: PluginMethodResponseDto[];
     /** The draft's problems; those at an installed action show under it. */
     problems?: WorkflowProblem[];
+    /** Adds a block only Advanced can show; without it (an automation an event starts) none is offered. */
+    onAdvancedBlock?: (kind: WorkflowBlockKind) => void;
     onChange: (draft: WorkflowDraft) => void;
   } = $props();
 
@@ -52,6 +61,14 @@
     methods
       .filter((method) => !isFilterMethod(method))
       .filter((method) => method.title.toLowerCase().includes(query.trim().toLowerCase())),
+  );
+
+  const advanced = $derived(
+    onAdvancedBlock
+      ? WORKFLOW_BLOCK_KINDS.map((kind) => ({ kind, label: advancedBlockLabel(kind, $t) })).filter(({ label }) =>
+          label.toLowerCase().includes(query.trim().toLowerCase()),
+        )
+      : [],
   );
 
   /** The list opens with the cursor in its search field. */
@@ -213,6 +230,27 @@
     {:else}
       <p class="au-muted">{$t('automation_action_none')}</p>
     {/if}
+    {#if advanced.length > 0}
+      <p class="note" id="{uid}-advanced">
+        <Icon icon={mdiLockOutline} size="14" aria-hidden />
+        {$t('automation_picker_advanced_note')}
+      </p>
+      <div class="choices advanced" role="group" aria-labelledby="{uid}-advanced">
+        {#each advanced as block (block.kind)}
+          <button
+            type="button"
+            onclick={() => {
+              adding = false;
+              query = '';
+              onAdvancedBlock?.(block.kind);
+            }}
+          >
+            <Icon icon={ADVANCED_BLOCK_ICONS[block.kind]} size="18" aria-hidden />
+            {block.label}
+          </button>
+        {/each}
+      </div>
+    {/if}
   </div>
 {/if}
 
@@ -309,6 +347,23 @@
   }
   .choices button:hover {
     border-color: var(--fl-accent);
+  }
+  /* prototype automations.css `.au-picker-note` and `.au-picker.advanced` */
+  .note {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-2);
+    margin: var(--fl-space-1) 0 0;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+  }
+  .choices.advanced button {
+    border-style: dashed;
+    color: var(--fl-muted);
+  }
+  .choices.advanced button:hover {
+    border-color: var(--fl-ai);
+    color: var(--fl-text);
   }
   /* the mock hides the move buttons on phones; the remove button stays */
   @media (max-width: 640px) {

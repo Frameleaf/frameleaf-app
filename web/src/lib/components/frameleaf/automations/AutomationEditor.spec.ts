@@ -1,11 +1,13 @@
 import { WorkflowTrigger, WorkflowType, type PluginMethodResponseDto, type WorkflowResponseDto } from '@frameleaf/sdk';
 import { fireEvent, screen, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
+import { get } from 'svelte/store';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { emptyDiscoveryQuery } from '$lib/components/discovery/query';
 import { confirmFrameleaf } from '$lib/frameleaf/confirm';
 import { workflowFromSearch } from '$lib/frameleaf/workflow-source';
 import { draftFromWorkflow, draftToUpdateDto, emptyDraft, type WorkflowDraft } from '$lib/frameleaf/workflows';
+import { automationsView } from '$lib/stores/preferences.store';
 import { renderWithTooltips } from '$tests/helpers';
 import en from '../../../../../../i18n/en.json';
 import AutomationEditor from './AutomationEditor.svelte';
@@ -73,6 +75,7 @@ beforeEach(() => {
   ];
   sdkMock.getWorkflowCapabilities.mockResolvedValue({ timezone: 'UTC', sourceFilters: true } as never);
   flags.featureFlagsManager.value.smartSearch = true;
+  automationsView.set('simple');
   Element.prototype.scrollIntoView ??= () => {};
 });
 
@@ -889,28 +892,9 @@ describe('AutomationEditor', () => {
     });
   });
 
-  describe('Advanced branching editor (FL-1975)', () => {
-    it('switches to Advanced, adds If / otherwise, locks Simple and saves tree', async () => {
-      sdkMock.createWorkflow.mockResolvedValue(workflow({ needsAdvanced: true }));
-      setup(emptyDraft());
-
-      await fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
-      await fireEvent.click(screen.getByRole('button', { name: 'Add If / otherwise' }));
-
-      expect(screen.getByRole('button', { name: 'Simple' })).toBeDisabled();
-      expect(screen.getByText(en.automation_mode_simple_locked)).toBeInTheDocument();
-      expect(screen.getByText('If / otherwise')).toBeInTheDocument();
-      expect(screen.getByText('Otherwise')).toBeInTheDocument();
-
-      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-      await vi.waitFor(() => expect(sdkMock.createWorkflow).toHaveBeenCalledOnce());
-      const dto = sdkMock.createWorkflow.mock.calls[0][0].workflowCreateDto;
-      expect(dto.tree).toHaveLength(1);
-      expect(dto.tree?.[0]).toMatchObject({ kind: 'split' });
-    });
-
-    it('opens a needsAdvanced workflow in Advanced and sends tree when removing the last block', async () => {
-      const stored = workflow({
+  describe('Simple | Advanced (FL-1978)', () => {
+    const switchStored = () =>
+      workflow({
         needsAdvanced: true,
         tree: [
           {
@@ -926,16 +910,90 @@ describe('AutomationEditor', () => {
           },
         ],
       });
+    const view = () => within(screen.getByRole('group', { name: 'View' }));
+    const blocks = () => within(screen.getByRole('complementary', { name: 'Blocks' }));
+
+    it('opens in Simple, and remembers Advanced once it is picked', async () => {
+      setup(emptyDraft());
+      expect(view().getByRole('button', { name: 'Simple' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.queryByRole('complementary', { name: 'Blocks' })).not.toBeInTheDocument();
+
+      await fireEvent.click(view().getByRole('button', { name: 'Advanced' }));
+      expect(view().getByRole('button', { name: 'Advanced' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('complementary', { name: 'Blocks' })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Do this' })).not.toBeInTheDocument();
+      expect(get(automationsView)).toBe('advanced');
+    });
+
+    it('opens the next automation in the view that was remembered', () => {
+      automationsView.set('advanced');
+      setup(emptyDraft());
+      expect(screen.getByRole('complementary', { name: 'Blocks' })).toBeInTheDocument();
+    });
+
+    it("lists Simple's Advanced-only blocks in the action picker; picking one opens Advanced", async () => {
+      setup(emptyDraft());
+      await fireEvent.click(screen.getByRole('button', { name: 'Add an action' }));
+      expect(screen.getByText(en.automation_picker_advanced_note)).toBeInTheDocument();
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Wait' }));
+      expect(view().getByRole('button', { name: 'Advanced' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('button', { name: 'Control: Wait, 1 day' })).toBeInTheDocument();
+      expect(screen.getByRole('note')).toHaveTextContent('This automation uses a wait');
+      expect(get(automationsView)).toBe('simple');
+    });
+
+    it('adds If / otherwise on the canvas, locks Simple, says why and saves the tree', async () => {
+      sdkMock.createWorkflow.mockResolvedValue(workflow({ needsAdvanced: true }));
+      setup(emptyDraft());
+
+      await fireEvent.click(view().getByRole('button', { name: 'Advanced' }));
+      expect(screen.queryByRole('note')).not.toBeInTheDocument();
+      await fireEvent.click(blocks().getByRole('button', { name: 'If / otherwise' }));
+
+      expect(view().getByRole('button', { name: 'Simple' })).toBeDisabled();
+      expect(view().getByRole('button', { name: 'Simple' })).toHaveAttribute(
+        'title',
+        'This automation uses blocks only Advanced can show',
+      );
+      expect(screen.getByRole('note')).toHaveTextContent(
+        'This automation uses a split, so it opens in Advanced. Remove that block to edit it in Simple.',
+      );
+      expect(screen.getByRole('button', { name: /^Logic: If \/ otherwise/ })).toBeInTheDocument();
+
+      await fireEvent.click(blocks().getByRole('button', { name: 'Wait' }));
+      expect(screen.getByRole('note')).toHaveTextContent(
+        'This automation uses a split and a wait, so it opens in Advanced. Remove those blocks to edit it in Simple.',
+      );
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await vi.waitFor(() => expect(sdkMock.createWorkflow).toHaveBeenCalledOnce());
+      const dto = sdkMock.createWorkflow.mock.calls[0][0].workflowCreateDto;
+      expect(dto.tree).toHaveLength(1);
+      expect(dto.tree?.[0]).toMatchObject({ kind: 'split' });
+    });
+
+    it('opens an automation only Advanced can show there without changing the remembered view', async () => {
+      const stored = switchStored();
       sdkMock.updateWorkflow.mockResolvedValue(workflow({ needsAdvanced: false }));
       setup(draftFromWorkflow(stored), stored);
 
-      expect(screen.getByRole('button', { name: 'Advanced' })).toHaveAttribute('aria-pressed', 'true');
-      expect(screen.getByRole('button', { name: 'Simple' })).toBeDisabled();
-      expect(screen.getByDisplayValue('Route media')).toBeInTheDocument();
-      expect(screen.getByDisplayValue('Videos')).toBeInTheDocument();
+      expect(view().getByRole('button', { name: 'Advanced' })).toHaveAttribute('aria-pressed', 'true');
+      expect(view().getByRole('button', { name: 'Simple' })).toBeDisabled();
+      expect(screen.getByRole('note')).toHaveTextContent(
+        'This automation uses a choice of paths, so it opens in Advanced.',
+      );
+      expect(get(automationsView)).toBe('simple');
 
-      await fireEvent.click(screen.getByRole('button', { name: 'Remove Choose a path' }));
-      expect(screen.getByRole('button', { name: 'Simple' })).not.toBeDisabled();
+      await fireEvent.click(screen.getByRole('button', { name: /^Logic: Choose a path/ }));
+      expect(screen.getByDisplayValue('Route media')).toBeInTheDocument();
+      expect(screen.getByRole('textbox', { name: 'Path 1' })).toHaveValue('Videos');
+
+      // without the block the automation is one Simple can show again, and Simple is what is remembered
+      await fireEvent.click(screen.getByRole('button', { name: 'Remove block' }));
+      expect(screen.queryByRole('note')).not.toBeInTheDocument();
+      expect(view().getByRole('button', { name: 'Simple' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('heading', { name: 'Do this' })).toBeInTheDocument();
 
       await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       await vi.waitFor(() => expect(sdkMock.updateWorkflow).toHaveBeenCalledOnce());
@@ -943,20 +1001,59 @@ describe('AutomationEditor', () => {
       expect(dto.tree).toEqual([]);
     });
 
-    it('lets Choose a path add paths and toggle Otherwise', async () => {
+    it('lets Choose a path add and remove paths and Otherwise', async () => {
+      const stored = switchStored();
+      setup(draftFromWorkflow(stored), stored);
+      await fireEvent.click(screen.getByRole('button', { name: /^Logic: Choose a path/ }));
+
+      expect(screen.getByRole('textbox', { name: 'Path 1' })).toHaveValue('Videos');
+      expect(screen.getByRole('textbox', { name: 'Path 2' })).toHaveValue('Photos');
+      expect(screen.queryByRole('button', { name: 'Add Otherwise' })).not.toBeInTheDocument();
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Remove path 3' }));
+      await fireEvent.click(screen.getByRole('button', { name: 'Add a path' }));
+      expect(screen.getByRole('textbox', { name: 'Path 3' })).toBeInTheDocument();
+      await fireEvent.click(screen.getByRole('button', { name: 'Add Otherwise' }));
+      expect(screen.queryByRole('button', { name: 'Add Otherwise' })).not.toBeInTheDocument();
+    });
+
+    it('offers the blocks that need Advanced under the actions, and opens there when one is picked', async () => {
       setup(emptyDraft());
-      await fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
-      await fireEvent.click(screen.getByRole('button', { name: 'Add Choose a path' }));
+      await fireEvent.click(screen.getByRole('button', { name: 'Add an action' }));
+      const needs = within(
+        screen.getByRole('group', { name: 'These need Advanced, and the automation will open there:' }),
+      );
+      expect(needs.getAllByRole('button').map((button) => button.textContent?.trim())).toEqual([
+        'If / otherwise',
+        'Choose a path',
+        'Wait',
+        'Ask me first',
+        'At most',
+        'Remember a value',
+        'Run another automation',
+        'If a step fails',
+      ]);
 
-      expect(screen.getByRole('textbox', { name: 'Path 1 name' })).toBeInTheDocument();
-      expect(screen.getByRole('textbox', { name: 'Path 2 name' })).toBeInTheDocument();
-      expect(screen.getByText('Otherwise')).toBeInTheDocument();
+      await fireEvent.click(needs.getByRole('button', { name: 'Wait' }));
+      expect(screen.getByRole('button', { name: 'Control: Wait, 1 day' })).toBeInTheDocument();
+      expect(view().getByRole('button', { name: 'Simple' })).toBeDisabled();
+      expect(screen.getByRole('note')).toHaveTextContent('This automation uses a wait, so it opens in Advanced.');
+      expect(get(automationsView)).toBe('simple');
+    });
 
-      await fireEvent.click(screen.getByRole('button', { name: 'Add path' }));
-      expect(screen.getByRole('textbox', { name: 'Path 3 name' })).toBeInTheDocument();
+    it('shows what starts the automation and which photos it is about beside the canvas', async () => {
+      automationsView.set('advanced');
+      setup(emptyDraft());
+      await fireEvent.click(screen.getByRole('button', { name: /^Start: A photo or video is added/ }));
+      const selected = () => within(screen.getByRole('complementary', { name: 'Selected block' }));
+      await fireEvent.change(selected().getByRole('combobox', { name: 'Start when' }), {
+        target: { value: 'Schedule' },
+      });
+      expect(screen.getByRole('button', { name: /^Start: On a schedule/ })).toBeInTheDocument();
 
-      await fireEvent.click(screen.getByRole('button', { name: 'Remove Otherwise' }));
-      expect(screen.getByRole('button', { name: 'Add Otherwise' })).toBeInTheDocument();
+      await fireEvent.click(screen.getByRole('button', { name: /^Photos: Which photos/ }));
+      expect(selected().getByText(/Any search filter works here/)).toBeInTheDocument();
+      expect(await selected().findAllByRole('button', { name: 'Add a condition' })).toHaveLength(2);
     });
   });
 });

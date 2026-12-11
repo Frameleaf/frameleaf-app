@@ -179,6 +179,9 @@ export const libraryStartLayout = persisted<LibraryLayout | null>('frameleaf-lib
 
 export const albumTreeDropdown = persisted<boolean>('album-tree-open', false, {});
 
+// FL-1978: the view automations open in (Simple cards or the Advanced canvas), as the person last picked.
+export const automationsView = persisted<'simple' | 'advanced'>('frameleaf-automations-view', 'simple', {});
+
 // Primary sidebar width (px) when expanded, and whether it is collapsed to an icon-only rail.
 // The prototype's `.sidebar` is 228px (styles.css:291); a width the person dragged to is kept.
 export const SIDEBAR_DEFAULT_WIDTH = 228;

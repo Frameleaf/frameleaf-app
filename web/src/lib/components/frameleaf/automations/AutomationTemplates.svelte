@@ -120,6 +120,14 @@
     mdiWebhook,
   };
   const iconFor = (name: string | undefined) => (name && Object.hasOwn(ICONS, name) ? ICONS[name] : mdiRobotOutline);
+  /**
+   * FL-1978: a template with blocks only Advanced can show carries them as a `tree`.
+   * ponytail: read untyped until the SDK is regenerated with the templates that carry one.
+   */
+  const isAdvanced = (template: PluginTemplateResponseDto) => {
+    const tree = (template as { tree?: unknown }).tree;
+    return Array.isArray(tree) && tree.length > 0;
+  };
 
   const id = $props.id();
   let category = $state<TemplateCategory>('all');
@@ -198,7 +206,10 @@
           {@const text = textOf(template)}
           <li>
             <button type="button" class="card" onclick={() => onChoose(template)}>
-              <span class="icon" aria-hidden="true"><Icon icon={iconFor(template.icon)} size="22" /></span>
+              <span class="top">
+                <span class="icon" aria-hidden="true"><Icon icon={iconFor(template.icon)} size="22" /></span>
+                {#if isAdvanced(template)}<span class="pill">{$t('automation_mode_advanced')}</span>{/if}
+              </span>
               <strong>{text.title}</strong>
               <span class="description">{text.description}</span>
             </button>
@@ -336,6 +347,21 @@
   .card strong {
     font-weight: 600;
     overflow-wrap: anywhere;
+  }
+  .top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--fl-space-2);
+  }
+  /* prototype automations.css `.au-pill.ai`: a template only Advanced can show */
+  .pill {
+    padding: var(--fl-space-half) var(--fl-space-2);
+    border-radius: var(--fl-radius-pill);
+    background: var(--fl-ai-soft);
+    color: var(--fl-ai);
+    font-size: var(--fl-font-micro);
+    font-weight: 600;
   }
   .icon {
     display: grid;
