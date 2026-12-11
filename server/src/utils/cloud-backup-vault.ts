@@ -17,7 +17,7 @@ import {
   readCatalog,
   treePathOf,
 } from 'src/utils/cloud-backup-catalog.js';
-import { jxlReconstruct, sha256OfFile } from 'src/utils/cloud-backup-jxl.js';
+import { isJxlRefusal, jxlReconstruct, sha256OfFile } from 'src/utils/cloud-backup-jxl.js';
 
 /**
  * Cloud backup's repository in the backup engine (FL-1676): one per server, under `r/v1/<vault id>/` in its
@@ -207,10 +207,8 @@ export async function restoreVaultFile(
         throw new VaultFileError('damaged', key);
       }
       await jxlReconstruct(stored, destination).catch((error: unknown) => {
-        // an existing destination is the caller's mistake, not damage
-        throw (error as NodeJS.ErrnoException).code === 'EEXIST'
-          ? error
-          : new VaultFileError('damaged', key, { cause: error });
+        // only djxl refusing the bytes is damage; a missing tool or a full disk is this server's trouble
+        throw isJxlRefusal(error) ? new VaultFileError('damaged', key, { cause: error }) : error;
       });
       return await sha256OfFile(destination);
     } finally {

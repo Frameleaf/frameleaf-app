@@ -88,6 +88,8 @@ export class BackupSource implements Source {
   constructor(
     folders: readonly BackupSourceFolder[],
     private fail: (error: unknown) => void,
+    /** FL-1033: where a JPEG XL is made, a folder the caller clears. */
+    private jxlScratch?: string,
   ) {
     for (const { name, files } of folders) {
       if (this.top.includes(name)) {
@@ -240,11 +242,11 @@ export class BackupSource implements Source {
     // A second read of a file that changed size replaces what the first one found, whatever it ends in.
     this.opened.add(key);
     this.hashed.delete(key);
-    const { hashed, listed, streamedEntries, fail } = this;
+    const { hashed, listed, streamedEntries, fail, jxlScratch } = this;
     const plain = file.open ?? (() => createReadStream(file.path, { highWaterMark: 1024 * 1024 }));
     return (async function* () {
       // FL-1033: null whenever the JPEG XL is not proven to turn back into this very file
-      const recon = file.recompress && !file.open ? await jxlRecompress(file.path) : null;
+      const recon = file.recompress && !file.open ? await jxlRecompress(file.path, jxlScratch) : null;
       const content = recon ? () => createReadStream(recon.path, { highWaterMark: 1024 * 1024 }) : plain;
       const hash = createHash('sha256');
       let size = 0;

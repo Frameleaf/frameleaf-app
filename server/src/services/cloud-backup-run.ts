@@ -18,7 +18,12 @@ import {
   lockedKeyTreePath,
   treeKey,
 } from 'src/utils/cloud-backup-catalog.js';
-import { JXL_JPEG_RECON, cloudBackupJxlEnabled } from 'src/utils/cloud-backup-jxl.js';
+import {
+  JXL_JPEG_RECON,
+  cloudBackupJxlEnabled,
+  jxlReconstruct,
+  sha256OfFile as measure,
+} from 'src/utils/cloud-backup-jxl.js';
 import { BackupSource, type BackupSourceFile } from 'src/utils/cloud-backup-source.js';
 import { VaultFileError, readVaultCatalog, readVaultFile } from 'src/utils/cloud-backup-vault.js';
 import {
@@ -303,6 +308,7 @@ export class CloudBackupRunner {
         },
       ],
       options.fail,
+      options.scratch,
     );
 
     try {
@@ -508,6 +514,44 @@ export class CloudBackupRunner {
     };
 
     /**
+     * FL-1033: how the last backup holds a file it has no record of: as it is, or as a JPEG XL that turns back
+     * into it. Null when it holds neither. ponytail: reads the stored file whole into memory; only for a file
+     * the last catalog does not describe, which is rare.
+     */
+    const storedAs = async (
+      tree: string,
+      path: string,
+      size: number,
+    ): Promise<{
+      read: { sha256: string; size: number };
+      transform: ReturnType<typeof manifestFileTransform>;
+    } | null> => {
+      const disk = await measure(path);
+      if (!last || disk.size !== size) {
+        return null;
+      }
+      return withStored(tree, Number.MAX_SAFE_INTEGER, async () => {
+        const stored = await measure(copy);
+        if (stored.sha256 === disk.sha256 && stored.size === disk.size) {
+          return { read: disk, transform: {} };
+        }
+        const back = `${copy}.jpg`;
+        try {
+          await jxlReconstruct(copy, back);
+          const again = await measure(back);
+          return again.sha256 === disk.sha256 && again.size === disk.size
+            ? {
+                read: disk,
+                transform: { transform: JXL_JPEG_RECON, storedSha256: stored.sha256, storedSize: stored.size },
+              }
+            : null;
+        } finally {
+          await rm(back, { force: true });
+        }
+      });
+    };
+
+    /**
      * What the last backup holds of a file that could not be read, when this one still describes it truly: the
      * engine kept those bytes, they were recorded for this very item (or person) in this role, never only for
      * this path, which another item may have had, and the key file an encrypted one needs is in this backup too.
@@ -618,15 +662,21 @@ export class CloudBackupRunner {
           file.role !== LOCKED_KEY_BACKUP_ROLE &&
           (file.ownerId === null || lockedOwners.has(file.ownerId) || previousSealed.has(file.tree));
         sealed = mayBeSealed ? await sealedFileOwnerKeyId(file.path) : null;
-        if (before?.size !== listed.size && (before?.transform || mayRecompress(file))) {
-          // FL-1033: storage may hold a JPEG XL of this path that the last catalog does not describe as this
-          // file. The engine only keeps one whose size and time are unchanged, and the catalog of that run
-          // describes it, so this should not happen; were it to, hashing the file on disk would describe
-          // bytes storage does not hold. It is reported as not backed up instead.
-          return leftOut(file);
+        if (before?.size === listed.size) {
+          read = before;
+          transform = manifestFileTransform(before);
+        } else if (before?.transform || mayRecompress(file)) {
+          // FL-1033: storage may hold this file as JPEG XL, and the last catalog does not say (a run that left
+          // it out, say). Hashing the file on disk would describe bytes storage may not hold, so what storage
+          // holds is read and compared instead; a file it does not truly hold is reported as not backed up.
+          const found = await storedAs(file.tree, file.path, listed.size).catch(() => null);
+          if (!found) {
+            return leftOut(file);
+          }
+          ({ read, transform } = found);
+        } else {
+          read = { sha256: await this.hashFile(file.path), size: listed.size };
         }
-        read = before?.size === listed.size ? before : { sha256: await this.hashFile(file.path), size: listed.size };
-        transform = before?.size === listed.size ? manifestFileTransform(before) : {};
         outcome.skipped++;
       }
       if (sealed && !sealedKeyIdSet.has(sealed)) {

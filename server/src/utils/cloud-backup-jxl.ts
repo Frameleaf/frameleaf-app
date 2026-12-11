@@ -1,10 +1,11 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdtemp, open, rm, stat } from 'node:fs/promises';
+import { mkdtemp, open, rename, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { executionSignal } from 'src/utils/execution-signal.js';
 
 /**
  * FL-1033: Cloud Backup can store a JPEG original as JPEG XL made with `cjxl --lossless_jpeg=1`, which
@@ -24,8 +25,20 @@ export const cloudBackupJxlEnabled = () => process.env.FRAMELEAF_CLOUD_BACKUP_JX
 const run = promisify(execFile);
 /** A 100 MP JPEG takes a few seconds; anything slower is left as it is. */
 const TOOL_TIMEOUT_MS = 120_000;
+/** Stopping the backup stops the tool too. */
 const tool = (name: 'cjxl' | 'djxl', args: string[]) =>
-  run(name, args, { timeout: TOOL_TIMEOUT_MS, maxBuffer: 1024 * 1024, windowsHide: true });
+  run(name, args, { timeout: TOOL_TIMEOUT_MS, maxBuffer: 1024 * 1024, windowsHide: true, signal: executionSignal() });
+/**
+ * ponytail: two threads, so a first backup of a large library with this on leaves the server room for its
+ * other work; raise it, or lower cjxl's effort, if that first run is too slow.
+ */
+const CJXL_THREADS = '--num_threads=2';
+
+/**
+ * True when djxl ran and refused the stored bytes: they are not a JPEG XL it can turn back. A missing
+ * tool, a full disk or a timeout is this server's trouble, not damage to the backup.
+ */
+export const isJxlRefusal = (error: unknown) => typeof (error as { code?: unknown })?.code === 'number';
 
 export const sha256OfFile = async (path: string) => {
   const hash = createHash('sha256');
@@ -62,16 +75,17 @@ export type JxlRecompressed = {
  * tools refuse, the tools missing, a file that changed meanwhile, no saving): the caller stores the file
  * as it is.
  */
-export const jxlRecompress = async (path: string): Promise<JxlRecompressed | null> => {
+export const jxlRecompress = async (path: string, scratchRoot = tmpdir()): Promise<JxlRecompressed | null> => {
   let scratch: string | undefined;
   try {
     if (!(await isJpeg(path))) {
       return null;
     }
-    scratch = await mkdtemp(join(tmpdir(), 'frameleaf-jxl-'));
+    // under the backup run's own scratch folder, which it clears, so a crash leaves nothing behind for good
+    scratch = await mkdtemp(join(scratchRoot, 'frameleaf-jxl-'));
     const jxl = join(scratch, 'stored.jxl');
     const back = join(scratch, 'back.jpg');
-    await tool('cjxl', [path, jxl, '--lossless_jpeg=1', '--quiet']);
+    await tool('cjxl', [path, jxl, '--lossless_jpeg=1', CJXL_THREADS, '--quiet']);
     await tool('djxl', [jxl, back, '--quiet']);
     const [original, again, stored] = await Promise.all([sha256OfFile(path), sha256OfFile(back), stat(jxl)]);
     await rm(back, { force: true });
@@ -91,28 +105,27 @@ export const jxlRecompress = async (path: string): Promise<JxlRecompressed | nul
 
 /**
  * Turns a stored JPEG XL back into its JPEG at `destination`, which must not exist. The caller compares
- * what was written with the catalog; a JPEG XL that cannot be turned back throws and leaves nothing.
+ * what was written with the catalog; a JPEG XL that cannot be turned back throws and leaves nothing. djxl
+ * writes beside `destination`, on the same disk, so nothing of the photo is left anywhere else.
  */
 export const jxlReconstruct = async (jxl: string, destination: string): Promise<void> => {
   // `wx` first: never over something that is there (djxl itself would overwrite)
   await (await open(destination, 'wx', 0o600)).close();
-  const scratch = await mkdtemp(join(tmpdir(), 'frameleaf-jxl-'));
-  const back = join(scratch, 'back.jpg');
+  // djxl writes the format its output file is named for
+  const back = `${destination}.djxl.jpg`;
   try {
     await tool('djxl', [jxl, back, '--quiet']);
-    const out = await open(destination, 'r+');
+    const written = await open(back, 'r');
     try {
-      for await (const part of createReadStream(back, { highWaterMark: 1024 * 1024 })) {
-        await out.writeFile(part as Buffer);
-      }
-      await out.sync();
+      await written.sync();
     } finally {
-      await out.close();
+      await written.close();
     }
+    await rename(back, destination);
   } catch (error) {
     await rm(destination, { force: true });
     throw error;
   } finally {
-    await rm(scratch, { recursive: true, force: true });
+    await rm(back, { force: true });
   }
 };

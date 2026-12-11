@@ -382,6 +382,30 @@ describe.skipIf(!hasJxlTools)('a JPEG stored as lossless JPEG XL (FL-1033)', () 
     await expect(stat(wrong)).rejects.toThrow(/ENOENT/);
     await expect(stat(`${wrong}.stored`)).rejects.toThrow(/ENOENT/);
 
+    // bytes djxl refuses are damage; a server without djxl is not
+    const notJxl = await restoreVaultFile(repository, snapshot, plainKey, join(root, 'not-jxl'), undefined, {
+      transform: 'jxl-jpeg-recon',
+      storedSha256: source.hashed.get(plainKey)!.sha256,
+      storedSize: 5000,
+    }).catch((error: unknown) => error);
+    expect((notJxl as VaultFileError).reason).toBe('damaged');
+    vi.stubEnv('PATH', '');
+    try {
+      const noTool = await restoreVaultFile(
+        repository,
+        snapshot,
+        key,
+        join(root, 'no-tool'),
+        undefined,
+        transform,
+      ).catch((error: unknown) => error);
+      expect(noTool).not.toBeInstanceOf(VaultFileError);
+      expect((noTool as NodeJS.ErrnoException).code).toBe('ENOENT');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    await expect(stat(join(root, 'no-tool'))).rejects.toThrow(/ENOENT/);
+
     // the next run: nothing changed, so neither file is read or made into JPEG XL again
     const next = sourceOf();
     const again = await backup(repository, next, {});
