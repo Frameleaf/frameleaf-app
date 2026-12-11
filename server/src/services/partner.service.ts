@@ -102,7 +102,8 @@ export class PartnerService extends BaseService {
     await this.requireNotGuardianOfChild(auth, sharedWithId);
     // FL-784: a wider scope sends Locked items too, so it asks what sharing the library asks
     await this.requireUnlockedToShare(auth);
-    const scope = await this.resolveScope(auth.user.id, dto);
+    const existing = (await this.partnerRepository.getScope(partnerId)) ?? null;
+    const scope = await this.resolveScope(auth.user.id, dto, existing);
     await this.partnerRepository.setScope(partnerId, scope);
     // the backfill walks again under the new scope; items already copied are skipped
     await startPartnerBackfill(
@@ -237,7 +238,11 @@ export class PartnerService extends BaseService {
   }
 
   /** A scope as saved: Everything is `null`. Only the owner's own albums and people can be chosen. */
-  private async resolveScope(ownerId: string, dto: PartnerScopeUpdateDto): Promise<PartnerScopeChoice | null> {
+  private async resolveScope(
+    ownerId: string,
+    dto: PartnerScopeUpdateDto,
+    existing: PartnerScopeChoice | null = null,
+  ): Promise<PartnerScopeChoice | null> {
     if (dto.mode === 'everything') {
       return null;
     }
@@ -254,7 +259,9 @@ export class PartnerService extends BaseService {
       throw new BadRequestException('Choose folders from your library');
     }
     const labels = await this.partnerRepository.getScopeLabels(ownerId, scope);
-    if (labels.albums.length !== scope.albumIds.length || labels.people.length !== scope.personIds.length) {
+    const allowedAlbums = new Set([...labels.albums.map(({ id }) => id), ...(existing?.albumIds ?? [])]);
+    const allowedPeople = new Set([...labels.people.map(({ id }) => id), ...(existing?.personIds ?? [])]);
+    if (scope.albumIds.some((id) => !allowedAlbums.has(id)) || scope.personIds.some((id) => !allowedPeople.has(id))) {
       throw new BadRequestException('Choose only your own albums and people');
     }
     return scope;
