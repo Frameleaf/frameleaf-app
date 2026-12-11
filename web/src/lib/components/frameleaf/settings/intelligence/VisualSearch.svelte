@@ -18,8 +18,12 @@
    * (each ships a learned head, `server/resources/aesthetic-heads`); an own model gets a note that it
    * keeps the basic quality check. When an update brings a learned score for the chosen model, the
    * photos scored before it are offered "Recalculate tonight / now".
+   *
+   * FL-1002: "Birds and wildlife" names the bird or animal in a photo from its search reading
+   * (`machineLearning.clip.wildlife`), off until it is turned on, with how far the naming has got.
    */
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';
   import Advanced from '$lib/components/frameleaf/settings/kit/Advanced.svelte';
   import Amount from '$lib/components/frameleaf/settings/kit/Amount.svelte';
   import Field from '$lib/components/frameleaf/settings/kit/Field.svelte';
@@ -45,18 +49,22 @@
   import { handleError } from '$lib/utils/handle-error';
   import {
     getLibraryProgress,
+    getWildlifeStatus,
     LibraryProgressFeature,
     LibraryRedoQueue,
     LibraryRedoWhen,
     redoBestPhotos,
+    WildlifeScope,
     type LibraryProgressResponseDto,
+    type WildlifeStatusDto,
   } from '@frameleaf/sdk';
   import { requireSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { queueManager } from '$lib/managers/queue-manager.svelte';
-  import { mdiImageSearchOutline, mdiStarOutline, mdiStarShootingOutline } from '@mdi/js';
+  import { mdiCheckCircleOutline, mdiImageSearchOutline, mdiStarOutline, mdiStarShootingOutline } from '@mdi/js';
+  import { Icon } from '@frameleaf/ui';
   import { onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { locale, t } from 'svelte-i18n';
 
   onMount(() => queueManager.listen());
 
@@ -155,6 +163,61 @@
       handleError(error, failedSave());
     }
   };
+
+  // FL-1002: Birds and wildlife. What the server has named so far, for the setting as it was saved.
+  const wildlife = $derived(ml.clip.wildlife);
+  const wildlifeSaved = $derived(saved.clip.wildlife);
+  let wildlifeStatus = $state<WildlifeStatusDto>();
+  const readWildlifeStatus = async () => {
+    try {
+      wildlifeStatus = (await getWildlifeStatus()) ?? undefined;
+    } catch {
+      // without it the section says only what the switch does
+    }
+  };
+  // Read again once a change to the setting is saved, and now and then while it looks through the photos.
+  $effect(() => {
+    void wildlifeSaved?.enabled;
+    void wildlifeSaved?.scope;
+    void readWildlifeStatus();
+  });
+  $effect(() => {
+    if (!wildlifeStatus?.running) {
+      return;
+    }
+    const timer = setInterval(() => void readWildlifeStatus(), 15_000);
+    return () => clearInterval(timer);
+  });
+  const wildlifeUnsaved = $derived(
+    !!wildlife &&
+      !!wildlifeSaved &&
+      (wildlife.enabled !== wildlifeSaved.enabled || wildlife.scope !== wildlifeSaved.scope),
+  );
+  const number = (value: number) => value.toLocaleString($locale ?? undefined);
+  const wildlifeLine = $derived.by(() => {
+    if (!wildlife?.enabled) {
+      return { kind: 'off' as const, text: $t('wildlife_settings_off') };
+    }
+    if (!wildlifeStatus?.enabled || wildlifeUnsaved) {
+      return;
+    }
+    const values = {
+      checked: number(wildlifeStatus.checked),
+      total: number(wildlifeStatus.total),
+      named: wildlifeStatus.named,
+      kinds: wildlifeStatus.kinds,
+    };
+    if (wildlifeStatus.running) {
+      return { kind: 'working' as const, text: $t('wildlife_settings_working', { values }) };
+    }
+    if (wildlifeStatus.named === 0) {
+      return { kind: 'on' as const, text: $t('wildlife_settings_none', { values }) };
+    }
+    return { kind: 'on' as const, text: $t('wildlife_settings_on', { values }) };
+  });
+  const wildlifeFraction = $derived(
+    wildlifeStatus && wildlifeStatus.total > 0 ? Math.min(1, wildlifeStatus.checked / wildlifeStatus.total) : 0,
+  );
 
   const hero = $derived.by(() => {
     if (!on) {
@@ -266,6 +329,54 @@
     </Advanced>
   </Section>
 
+  {#if wildlife && ml.clip.enabled}
+    <Section title={$t('wildlife_settings_section')} description={$t('wildlife_settings_section_note')}>
+      <Row label={$t('wildlife_settings_switch')} help={$t('wildlife_settings_switch_help')}>
+        <Switch
+          label={$t('wildlife_settings_switch')}
+          checked={wildlife.enabled}
+          held={disabled}
+          onChange={(value) => (settingsDraft.draft.machineLearning.clip.wildlife.enabled = value)}
+        />
+      </Row>
+      {#if wildlife.enabled}
+        <Row label={$t('wildlife_settings_scope')} help={$t('wildlife_settings_scope_help')}>
+          <SegmentedControl
+            label={$t('wildlife_settings_scope')}
+            value={wildlife.scope}
+            {disabled}
+            options={[
+              { value: WildlifeScope.All, label: $t('wildlife_settings_scope_all') },
+              { value: WildlifeScope.Birds, label: $t('wildlife_settings_scope_birds') },
+            ]}
+            onChange={(value) => (settingsDraft.draft.machineLearning.clip.wildlife.scope = value as WildlifeScope)}
+          />
+        </Row>
+      {/if}
+      {#if wildlifeLine?.kind === 'working'}
+        <div class="wildlife-status" role="status">
+          <strong>{$t('wildlife_settings_working_title')}</strong>
+          <div
+            class="wildlife-bar"
+            role="progressbar"
+            aria-label={$t('wildlife_settings_checked_label')}
+            aria-valuemin={0}
+            aria-valuemax={wildlifeStatus?.total ?? 0}
+            aria-valuenow={wildlifeStatus?.checked ?? 0}
+          >
+            <span style="width: {Math.round(wildlifeFraction * 100)}%"></span>
+          </div>
+          <span>{wildlifeLine.text}</span>
+        </div>
+      {:else if wildlifeLine}
+        <p class="wildlife-status is-line" role="status">
+          {#if wildlifeLine.kind === 'on'}<Icon icon={mdiCheckCircleOutline} size="16" aria-hidden />{/if}
+          <span>{wildlifeLine.text}</span>
+        </p>
+      {/if}
+    </Section>
+  {/if}
+
   {#if askSearch && ml.clip.enabled}
     <Section title={$t('frameleaf_intel_ask_section')}>
       <Row label={$t('frameleaf_intel_ask')} help={$t('frameleaf_intel_ask_help')}>
@@ -329,3 +440,42 @@
     </Section>
   {/if}
 </KitPage>
+
+<style>
+  /* Tidy's species review (`.tdy-setting-status`): one quiet line under the setting, with a bar while it works. */
+  .wildlife-status {
+    display: grid;
+    gap: var(--fl-space-2);
+    margin: 0;
+    padding: var(--fl-space-4) 0 var(--fl-space-5);
+    border-top: 1px solid var(--fl-border);
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+    line-height: 1.5;
+  }
+  .wildlife-status strong {
+    color: var(--fl-text);
+    font-weight: 600;
+  }
+  .wildlife-status.is-line {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-2);
+  }
+  .wildlife-status.is-line :global(svg) {
+    flex: none;
+    color: var(--fl-accent);
+  }
+  .wildlife-bar {
+    height: 6px;
+    overflow: hidden;
+    border-radius: var(--fl-radius-pill);
+    background: var(--fl-raised);
+  }
+  .wildlife-bar span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--fl-accent);
+  }
+</style>

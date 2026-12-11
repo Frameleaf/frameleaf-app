@@ -64,6 +64,7 @@ export const RESERVED_BASE_PATHS: ReadonlySet<string> = new Set([
   'trash',
   'user-settings',
   'utilities',
+  'wildlife',
   'workflows',
 ]);
 

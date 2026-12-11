@@ -112,6 +112,7 @@
     "/utilities/live-photos",
     "/utilities/missing-media",
     "/utilities/obtainium",
+    "/wildlife/[[photos=photos]]/[[assetId=id]]",
     "/workflows",
     "/workflows/[workflowId]"
   ],
