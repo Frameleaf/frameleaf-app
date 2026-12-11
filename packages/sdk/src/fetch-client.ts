@@ -22151,6 +22151,8 @@ export type StudioEditorImportStartDto = {
         assetId: string | null;
         key: string;
     }[];
+    /** A movie exported from the other editor (an upload of .mov, .mp4, .m4v or .mxf), to compare the import with. Kept with the import and removed when its last timeline is done */
+    movieUploadId?: string;
     /** The timelines to bring; each becomes a project */
     timelines: number[];
 };

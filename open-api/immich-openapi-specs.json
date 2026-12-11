@@ -71205,7 +71205,7 @@
     },
     "/studio/editor-imports/uploads": {
       "post": {
-        "description": "Keeps a Final Cut Pro XML (.fcpxml, or a .fcpxmld bundle as a ZIP archive), Final Cut Pro 7 XML (.xml, which Premiere Pro and DaVinci Resolve also export), OpenTimelineIO (.otio, .otioz, or .otiod as a ZIP archive) or EDL (.edl) file for an import, or a CDL (.cdl, .cc, .ccc) or LUT (.cube) file to apply to the clips it names. Uploads are kept for 24 hours.",
+        "description": "Keeps a Final Cut Pro XML (.fcpxml, or a .fcpxmld bundle as a ZIP archive), Final Cut Pro 7 XML (.xml, which Premiere Pro and DaVinci Resolve also export), OpenTimelineIO (.otio, .otioz, or .otiod as a ZIP archive) or EDL (.edl) file for an import, a CDL (.cdl, .cc, .ccc) or LUT (.cube) file to apply to the clips it names, or a movie exported from the other editor (.mov, .mp4, .m4v, .mxf) to compare the import with. Uploads are kept for 24 hours.",
         "operationId": "uploadStudioEditorImportFile",
         "parameters": [],
         "requestBody": {
@@ -71216,7 +71216,7 @@
               }
             }
           },
-          "description": "A project file, or a CDL or LUT file to go with it",
+          "description": "A project file, a CDL or LUT file to go with it, or a movie of the original",
           "required": true
         },
         "responses": {
@@ -188479,6 +188479,12 @@
             },
             "maxItems": 5000,
             "type": "array"
+          },
+          "movieUploadId": {
+            "description": "A movie exported from the other editor (an upload of .mov, .mp4, .m4v or .mxf), to compare the import with. Kept with the import and removed when its last timeline is done",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
           },
           "timelines": {
             "description": "The timelines to bring; each becomes a project",
