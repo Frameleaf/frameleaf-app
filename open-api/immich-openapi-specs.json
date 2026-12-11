@@ -25183,6 +25183,265 @@
         "x-immich-state": "Stable"
       }
     },
+    "/assets/{id}/video-chapters/{chapterId}": {
+      "patch": {
+        "description": "Renames a chapter; null puts Frameleaf’s title back. Captions cannot be changed. A renamed title is what scene search matches.",
+        "operationId": "updateVideoChapter",
+        "parameters": [
+          {
+            "name": "chapterId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Asset ID",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoChapterUpdateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoChapterDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Rename a video chapter",
+        "tags": [
+          "Video understanding"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.update",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/assets/{id}/video-faces/name": {
+      "put": {
+        "description": "Names everyone in the face group as one of your people, or as a new person, then looks for them among the unnamed faces in your other videos.",
+        "operationId": "nameVideoFace",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoFaceNameDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoFaceNameResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Name an unknown face in a video",
+        "tags": [
+          "Video understanding"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.update",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/assets/{id}/video-understanding": {
+      "get": {
+        "description": "How far Frameleaf has read the video (waiting, reading, ready, short or failed), the people in it with the times they appear, and for videos of two minutes or more its chapters. While it is being read, what was found so far.",
+        "operationId": "getVideoUnderstanding",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoUnderstandingResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get the people and chapters of a video",
+        "tags": [
+          "Video understanding"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/assets/{id}/video-understanding/retry": {
+      "post": {
+        "description": "Asks Frameleaf to read the video again from the start, for example after it could not be read.",
+        "operationId": "retryVideoUnderstanding",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoUnderstandingResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Read a video again",
+        "tags": [
+          "Video understanding"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.update",
+        "x-immich-state": "Alpha"
+      }
+    },
     "/assets/{id}/video/playback": {
       "get": {
         "description": "Streams the video file for the specified asset. This endpoint also supports byte range requests.",
@@ -52418,6 +52677,85 @@
         "x-immich-state": "Stable"
       }
     },
+    "/people/{id}/video-appearances": {
+      "get": {
+        "description": "A page of your videos the person is found in, newest first, with the times they appear, and how many of your videos Frameleaf has still to read.",
+        "operationId": "getPersonVideoAppearances",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "default": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "size",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 24,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonVideoAppearancesResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get the videos a person is in",
+        "tags": [
+          "Video understanding"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "person.read",
+        "x-immich-state": "Alpha"
+      }
+    },
     "/pets": {
       "get": {
         "description": "Retrieve the signed-in account’s pet identities.",
@@ -64617,6 +64955,74 @@
         ],
         "x-immich-permission": "asset.read",
         "x-immich-state": "Stable"
+      }
+    },
+    "/search/video-scenes": {
+      "get": {
+        "description": "Chapters of your videos whose title (a rename wins over Frameleaf’s) or caption has the words, with where each starts.",
+        "operationId": "searchVideoScenes",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 24,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "query",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 500,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoSceneSearchResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Search video scenes",
+        "tags": [
+          "Video understanding"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
       }
     },
     "/server/about": {
@@ -87047,6 +87453,10 @@
       "description": "Endpoints for viewing and updating the current users, including product key information, profile picture data, onboarding progress, and more."
     },
     {
+      "name": "Video understanding",
+      "description": "Frameleaf reads videos in the background: the people in them, with the times they appear, and for videos of two minutes or more scene chapters with a title and a caption each. Results follow the video’s own access; Locked and hidden items reach only those who could already open them."
+    },
+    {
       "name": "Views",
       "description": "Endpoints for specialized views, such as the folder view."
     },
@@ -89512,6 +89922,9 @@
             },
             "minItems": 1,
             "type": "array"
+          },
+          "videoUnderstanding": {
+            "$ref": "#/components/schemas/AdminConfigVideoUnderstandingDto"
           }
         },
         "required": [
@@ -90400,6 +90813,18 @@
         },
         "required": [
           "deleteDelay"
+        ],
+        "type": "object"
+      },
+      "AdminConfigVideoUnderstandingDto": {
+        "properties": {
+          "enabled": {
+            "description": "Read videos in the background for the people in them and, for videos of two minutes or more, scene chapters",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
         ],
         "type": "object"
       },
@@ -149018,6 +149443,98 @@
         },
         "type": "object"
       },
+      "PersonVideoAppearancesQueryDto": {
+        "properties": {
+          "page": {
+            "default": 1,
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "size": {
+            "default": 24,
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "PersonVideoAppearancesResponseDto": {
+        "properties": {
+          "hasNextPage": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PersonVideoDto"
+            },
+            "type": "array"
+          },
+          "libraryVideoCount": {
+            "description": "Videos in your library",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "remaining": {
+            "description": "Videos of your library Frameleaf has still to read",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total": {
+            "description": "Videos this person is found in",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hasNextPage",
+          "items",
+          "libraryVideoCount",
+          "remaining",
+          "total"
+        ],
+        "type": "object"
+      },
+      "PersonVideoDto": {
+        "properties": {
+          "appearances": {
+            "items": {
+              "$ref": "#/components/schemas/VideoAppearanceDto"
+            },
+            "type": "array"
+          },
+          "assetId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "city": {
+            "nullable": true,
+            "type": "string"
+          },
+          "durationMs": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "fileCreatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "appearances",
+          "assetId",
+          "city",
+          "durationMs",
+          "fileCreatedAt"
+        ],
+        "type": "object"
+      },
       "PetAssetObservationSearchDto": {
         "properties": {
           "assetId": {
@@ -201900,6 +202417,25 @@
         ],
         "type": "string"
       },
+      "VideoAppearanceDto": {
+        "properties": {
+          "endMs": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "startMs": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "endMs",
+          "startMs"
+        ],
+        "type": "object"
+      },
       "VideoCardDto": {
         "properties": {
           "failedAt": {
@@ -201971,6 +202507,64 @@
           "ok",
           "softwareSpeed",
           "speed"
+        ],
+        "type": "object"
+      },
+      "VideoChapterDto": {
+        "properties": {
+          "caption": {
+            "nullable": true,
+            "type": "string"
+          },
+          "endMs": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "generatedTitle": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "renamed": {
+            "type": "boolean"
+          },
+          "startMs": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": {
+            "description": "The renamed title, or Frameleaf’s",
+            "type": "string"
+          }
+        },
+        "required": [
+          "caption",
+          "endMs",
+          "generatedTitle",
+          "id",
+          "renamed",
+          "startMs",
+          "title"
+        ],
+        "type": "object"
+      },
+      "VideoChapterUpdateDto": {
+        "properties": {
+          "title": {
+            "description": "Null puts Frameleaf’s title back",
+            "maxLength": 200,
+            "minLength": 1,
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
         ],
         "type": "object"
       },
@@ -202098,6 +202692,60 @@
           "failed"
         ],
         "type": "string"
+      },
+      "VideoFaceNameDto": {
+        "properties": {
+          "clusterKey": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "description": "A new person with this name",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "personId": {
+            "description": "One of your people",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "clusterKey"
+        ],
+        "type": "object"
+      },
+      "VideoFaceNameResponseDto": {
+        "properties": {
+          "created": {
+            "description": "A new person was made",
+            "type": "boolean"
+          },
+          "matchedElsewhere": {
+            "description": "Faces in your other videos that now show this person",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "personId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "created",
+          "matchedElsewhere",
+          "name",
+          "personId"
+        ],
+        "type": "object"
       },
       "VideoMomentCoverDto": {
         "properties": {
@@ -202541,11 +203189,182 @@
         ],
         "type": "object"
       },
+      "VideoPersonDto": {
+        "properties": {
+          "appearances": {
+            "description": "Where they are in the video, earliest first",
+            "items": {
+              "$ref": "#/components/schemas/VideoAppearanceDto"
+            },
+            "type": "array"
+          },
+          "clusterKey": {
+            "description": "Groups the faces of one unknown person in this video; name them with PUT video-faces/name",
+            "nullable": true,
+            "type": "string"
+          },
+          "name": {
+            "nullable": true,
+            "type": "string"
+          },
+          "personId": {
+            "description": "The viewer’s own person; null for someone not named (yet)",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "appearances",
+          "clusterKey",
+          "name",
+          "personId"
+        ],
+        "type": "object"
+      },
+      "VideoSceneHitDto": {
+        "properties": {
+          "assetId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "caption": {
+            "nullable": true,
+            "type": "string"
+          },
+          "chapterId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "startMs": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetId",
+          "caption",
+          "chapterId",
+          "startMs",
+          "title"
+        ],
+        "type": "object"
+      },
+      "VideoSceneSearchQueryDto": {
+        "properties": {
+          "limit": {
+            "default": 24,
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "query": {
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "type": "object"
+      },
+      "VideoSceneSearchResponseDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VideoSceneHitDto"
+            },
+            "type": "array"
+          },
+          "remaining": {
+            "description": "Videos of your library Frameleaf has still to read",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "remaining"
+        ],
+        "type": "object"
+      },
       "VideoTrimMode": {
         "description": "Precise cuts are frame accurate and re-encode; fast cuts snap to keyframes and copy the streams when nothing else in the recipe needs a re-encode",
         "enum": [
           "precise",
           "fast"
+        ],
+        "type": "string"
+      },
+      "VideoUnderstandingResponseDto": {
+        "properties": {
+          "chapters": {
+            "description": "Cover the part read so far with no gaps; empty for short videos",
+            "items": {
+              "$ref": "#/components/schemas/VideoChapterDto"
+            },
+            "type": "array"
+          },
+          "durationMs": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "enabled": {
+            "description": "Whether this server reads videos",
+            "type": "boolean"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/VideoPersonDto"
+            },
+            "type": "array"
+          },
+          "progress": {
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "readUpToMs": {
+            "description": "How far the read has got; null before it starts",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/VideoUnderstandingState"
+          }
+        },
+        "required": [
+          "chapters",
+          "durationMs",
+          "enabled",
+          "people",
+          "progress",
+          "readUpToMs",
+          "state"
+        ],
+        "type": "object"
+      },
+      "VideoUnderstandingState": {
+        "description": "How far Frameleaf has read the video",
+        "enum": [
+          "waiting",
+          "reading",
+          "ready",
+          "short",
+          "failed"
         ],
         "type": "string"
       },

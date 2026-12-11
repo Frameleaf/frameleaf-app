@@ -2156,6 +2156,10 @@ export type AdminConfigOcrDto = {
     /** Name of the model to use */
     modelName: string;
 };
+export type AdminConfigVideoUnderstandingDto = {
+    /** Read videos in the background for the people in them and, for videos of two minutes or more, scene chapters */
+    enabled: boolean;
+};
 export type AdminConfigMachineLearningDto = {
     availabilityChecks: AdminConfigMachineLearningAvailabilityChecksDto;
     clip: AdminConfigClipDto;
@@ -2169,6 +2173,7 @@ export type AdminConfigMachineLearningDto = {
     ocr: AdminConfigOcrDto;
     /** ML service URLs */
     urls: string[];
+    videoUnderstanding?: AdminConfigVideoUnderstandingDto;
 };
 export type AdminConfigMapDto = {
     /** Dark map style URL */
@@ -8814,6 +8819,60 @@ export type AssetSourceImportDto = {
     importedFrom: ImportedFrom;
     pageUrl: string;
     title?: string;
+};
+export type VideoChapterUpdateDto = {
+    /** Null puts Frameleaf’s title back */
+    title: string | null;
+};
+export type VideoChapterDto = {
+    caption: string | null;
+    endMs: number;
+    generatedTitle: string;
+    id: string;
+    renamed: boolean;
+    startMs: number;
+    /** The renamed title, or Frameleaf’s */
+    title: string;
+};
+export type VideoFaceNameDto = {
+    clusterKey: string;
+    /** A new person with this name */
+    name?: string;
+    /** One of your people */
+    personId?: string;
+};
+export type VideoFaceNameResponseDto = {
+    /** A new person was made */
+    created: boolean;
+    /** Faces in your other videos that now show this person */
+    matchedElsewhere: number;
+    name: string;
+    personId: string;
+};
+export type VideoAppearanceDto = {
+    endMs: number;
+    startMs: number;
+};
+export type VideoPersonDto = {
+    /** Where they are in the video, earliest first */
+    appearances: VideoAppearanceDto[];
+    /** Groups the faces of one unknown person in this video; name them with PUT video-faces/name */
+    clusterKey: string | null;
+    name: string | null;
+    /** The viewer’s own person; null for someone not named (yet) */
+    personId: string | null;
+};
+export type VideoUnderstandingResponseDto = {
+    /** Cover the part read so far with no gaps; empty for short videos */
+    chapters: VideoChapterDto[];
+    durationMs: number;
+    /** Whether this server reads videos */
+    enabled: boolean;
+    people: VideoPersonDto[];
+    progress: number;
+    /** How far the read has got; null before it starts */
+    readUpToMs: number | null;
+    state: VideoUnderstandingState;
 };
 export type AssetWaveformChannelDto = {
     /** Highest sample in each bucket, -1 to 1 */
@@ -15627,6 +15686,23 @@ export type PersonStatisticsResponseDto = {
     /** Number of videos among the assets */
     videos: number;
 };
+export type PersonVideoDto = {
+    appearances: VideoAppearanceDto[];
+    assetId: string;
+    city: string | null;
+    durationMs: number;
+    fileCreatedAt: string;
+};
+export type PersonVideoAppearancesResponseDto = {
+    hasNextPage: boolean;
+    items: PersonVideoDto[];
+    /** Videos in your library */
+    libraryVideoCount: number;
+    /** Videos of your library Frameleaf has still to read */
+    remaining: number;
+    /** Videos this person is found in */
+    total: number;
+};
 export type PetResponseDto = {
     /** Number of assets with a confirmed observation of this pet */
     assetCount: number;
@@ -20550,6 +20626,18 @@ export type StatisticsSearchDto = {
 export type SearchStatisticsResponseDto = {
     /** Total number of matching assets */
     total: number;
+};
+export type VideoSceneHitDto = {
+    assetId: string;
+    caption: string | null;
+    chapterId: string;
+    startMs: number;
+    title: string;
+};
+export type VideoSceneSearchResponseDto = {
+    items: VideoSceneHitDto[];
+    /** Videos of your library Frameleaf has still to read */
+    remaining: number;
 };
 export type ServerAboutResponseDto = {
     /** Build identifier */
@@ -25924,6 +26012,10 @@ export type PersonThumbnailDto = {
     /** Cache version: the person's current updatedAt. A matching thumbnail is served as immutable. */
     updatedAt?: string;
 };
+export type PersonVideoAppearancesQueryDto = {
+    page?: number;
+    size?: number;
+};
 export type PetAssetObservationSearchDto = {
     /** Asset whose pet observations to list */
     assetId: string;
@@ -27168,6 +27260,10 @@ export type UtilityActivityQueryDto = {
 export type VideoMomentSimilarDto = {
     /** Most moments to return */
     limit?: number;
+};
+export type VideoSceneSearchQueryDto = {
+    limit?: number;
+    query: string;
 };
 export type WorkflowSearchDto = {
     /** Workflow description */
@@ -33263,6 +33359,66 @@ export function viewAsset({ c, dynamicRange, edited, faceSource, id, key, size, 
         slug
     }))}`, {
         ...opts
+    }));
+}
+/**
+ * Rename a video chapter
+ */
+export function updateVideoChapter({ chapterId, id, videoChapterUpdateDto }: {
+    chapterId: string;
+    id: string;
+    videoChapterUpdateDto: VideoChapterUpdateDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: VideoChapterDto;
+    }>(`/assets/${encodeURIComponent(id)}/video-chapters/${encodeURIComponent(chapterId)}`, oazapfts.json({
+        ...opts,
+        method: "PATCH",
+        body: videoChapterUpdateDto
+    })));
+}
+/**
+ * Name an unknown face in a video
+ */
+export function nameVideoFace({ id, videoFaceNameDto }: {
+    id: string;
+    videoFaceNameDto: VideoFaceNameDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: VideoFaceNameResponseDto;
+    }>(`/assets/${encodeURIComponent(id)}/video-faces/name`, oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: videoFaceNameDto
+    })));
+}
+/**
+ * Get the people and chapters of a video
+ */
+export function getVideoUnderstanding({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: VideoUnderstandingResponseDto;
+    }>(`/assets/${encodeURIComponent(id)}/video-understanding`, {
+        ...opts
+    }));
+}
+/**
+ * Read a video again
+ */
+export function retryVideoUnderstanding({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: VideoUnderstandingResponseDto;
+    }>(`/assets/${encodeURIComponent(id)}/video-understanding/retry`, {
+        ...opts,
+        method: "POST"
     }));
 }
 /**
@@ -40074,6 +40230,24 @@ export function getPersonThumbnail({ id, updatedAt }: {
     }));
 }
 /**
+ * Get the videos a person is in
+ */
+export function getPersonVideoAppearances({ id, page, size }: {
+    id: string;
+    page?: number;
+    size?: number;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: PersonVideoAppearancesResponseDto;
+    }>(`/people/${encodeURIComponent(id)}/video-appearances${QS.query(QS.explode({
+        page,
+        size
+    }))}`, {
+        ...opts
+    }));
+}
+/**
  * Retrieve pets
  */
 export function getAllPets({ withHidden }: {
@@ -43165,6 +43339,23 @@ export function getSearchSuggestions({ country, includeNull, lensModel, make, mo
         model,
         state,
         "type": $type
+    }))}`, {
+        ...opts
+    }));
+}
+/**
+ * Search video scenes
+ */
+export function searchVideoScenes({ limit, query }: {
+    limit?: number;
+    query: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: VideoSceneSearchResponseDto;
+    }>(`/search/video-scenes${QS.query(QS.explode({
+        limit,
+        query
     }))}`, {
         ...opts
     }));
@@ -50764,6 +50955,13 @@ export enum AssetMediaSize {
     Fullsize = "fullsize",
     Preview = "preview",
     Thumbnail = "thumbnail"
+}
+export enum VideoUnderstandingState {
+    Waiting = "waiting",
+    Reading = "reading",
+    Ready = "ready",
+    Short = "short",
+    Failed = "failed"
 }
 export enum AssetWaveformChannelMode {
     Mono = "mono",

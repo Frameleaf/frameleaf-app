@@ -174,7 +174,10 @@ describe(VideoUnderstandingService.name, () => {
     };
 
     beforeEach(() => {
-      vi.spyOn(sut as never, 'selectRoutedMlDestination').mockResolvedValue(selection as never);
+      vi.spyOn(
+        sut as unknown as { selectRoutedMlDestination: () => Promise<unknown> },
+        'selectRoutedMlDestination',
+      ).mockResolvedValue(selection);
       mocks.media.transcode.mockResolvedValue();
       mocks.storage.checkFileExists.mockResolvedValue(true);
       mocks.machineLearning.detectFaces.mockResolvedValue({
