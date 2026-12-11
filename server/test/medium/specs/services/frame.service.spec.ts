@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { Kysely, sql } from 'kysely';
 import { AssetLockReason, AssetType, AssetVisibility, UserMetadataKey } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
@@ -8,6 +8,7 @@ import { FrameRepository } from 'src/repositories/frame.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MemoryRepository } from 'src/repositories/memory.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
+import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
@@ -27,10 +28,24 @@ describe('FrameService (medium)', () => {
   const setup = async () => {
     const { ctx } = newMediumService(BaseService, {
       database,
-      real: [AccessRepository, AlbumRepository, AssetRepository, MemoryRepository, PersonRepository, UserRepository],
+      real: [
+        AccessRepository,
+        AlbumRepository,
+        AssetRepository,
+        MemoryRepository,
+        PersonRepository,
+        SystemMetadataRepository,
+        UserRepository,
+      ],
       mock: [LoggingRepository],
     });
-    const sut = new FrameService(new FrameRepository(database), ctx.get(AccessRepository), ctx.get(UserRepository));
+    const sut = new FrameService(
+      new FrameRepository(database),
+      ctx.get(AccessRepository),
+      ctx.get(UserRepository),
+      ctx.get(AssetRepository),
+      ctx.get(SystemMetadataRepository),
+    );
     const { user } = await ctx.newUser();
     let minute = 0;
     /** A photo of its own day, so the page rules drop none. */
@@ -153,5 +168,73 @@ describe('FrameService (medium)', () => {
       wedding.push(asset.id);
     }
     expect(new Set(await ids(undefined, `album:${album.id}`))).toEqual(new Set(wedding));
+  });
+
+  it('pairs a frame with a single-use code and scopes its token to its own feed (FL-858)', async () => {
+    const { ctx, sut, user, photo } = await setup();
+    const auth = factory.auth({ user });
+    const shown = await photo();
+    const locked = await photo();
+    await ctx.get(AssetRepository).lock([locked.id], AssetLockReason.Marked, user.id);
+    const { user: other } = await ctx.newUser();
+    const { asset: theirs } = await ctx.newAsset({ ownerId: other.id });
+
+    // a code that ran out
+    const stale = await sut.startPairing();
+    await sql`update frame_device set "pairExpiresAt" = now() - interval '1 minute'`.execute(database);
+    await expect(sut.claimPairing(auth, { code: stale.code, name: 'Hall' })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    await expect(sut.pollPairing(stale.pollId)).rejects.toBeInstanceOf(NotFoundException);
+
+    const { code, pollId } = await sut.startPairing();
+    await expect(sut.pollPairing(pollId)).resolves.toEqual({ paired: false, token: null });
+    await expect(sut.claimPairing(auth, { code: 'ZZZZZZZZ', name: 'Hall' })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    // someone else's album is not theirs to put on a frame
+    const { album } = await ctx.newAlbum({ ownerId: other.id });
+    await expect(
+      sut.claimPairing(auth, {
+        code,
+        name: 'Hall',
+        sources: { highlights: false, memories: false, albumIds: [album.id], personIds: [] },
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    const device = await sut.claimPairing(auth, { code: code.toLowerCase(), name: 'Hall' });
+    expect(device).toMatchObject({ name: 'Hall', lastSeenAt: null, sources: { highlights: true } });
+    await expect(sut.claimPairing(auth, { code, name: 'Again' })).rejects.toBeInstanceOf(BadRequestException);
+
+    const { token } = await sut.pollPairing(pollId);
+    expect(token).toEqual(expect.any(String));
+    // the token is given once
+    await expect(sut.pollPairing(pollId)).rejects.toBeInstanceOf(NotFoundException);
+
+    const feed = await sut.getDeviceFeed(token!, 'lan');
+    expect(feed.items.map(({ assetId }) => assetId)).toEqual([shown.id]);
+    // in the feed, but this test library has no preview file
+    await expect(sut.getDeviceImage(token!, 'lan', shown.id, 'preview')).rejects.toThrow('Photo not ready yet');
+    await expect(sut.getDeviceImage(token!, 'lan', locked.id, 'preview')).rejects.toThrow('Photo not found');
+    await expect(sut.getDeviceImage(token!, 'lan', theirs.id, 'thumbnail')).rejects.toThrow('Photo not found');
+    await expect(sut.getDeviceFeed('not-a-token', 'lan')).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(sut.getDeviceFeed(undefined, null)).rejects.toBeInstanceOf(UnauthorizedException);
+    // through the relay, and this server has no plan
+    await expect(sut.getDeviceFeed(token!, 'relay')).rejects.toBeInstanceOf(ForbiddenException);
+
+    const [listed] = await sut.getDevices(auth);
+    expect(listed).toMatchObject({ id: device.id, name: 'Hall' });
+    expect(listed.lastSeenAt).not.toBeNull();
+    await expect(sut.getDevices(factory.auth({ user: other }))).resolves.toEqual([]);
+    await expect(sut.revokeDevice(factory.auth({ user: other }), device.id)).rejects.toBeInstanceOf(NotFoundException);
+
+    await expect(sut.updateDevice(auth, device.id, { name: 'Kitchen' })).resolves.toMatchObject({ name: 'Kitchen' });
+    await sut.updateDevice(auth, device.id, {
+      sources: { highlights: false, memories: true, albumIds: [], personIds: [] },
+    });
+    await expect(sut.getDeviceFeed(token!, 'lan')).resolves.toEqual({ items: [], nextCursor: null });
+
+    await sut.revokeDevice(auth, device.id);
+    await expect(sut.getDeviceFeed(token!, 'lan')).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(sut.getDevices(auth)).resolves.toEqual([]);
   });
 });

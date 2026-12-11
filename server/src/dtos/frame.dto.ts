@@ -88,6 +88,79 @@ const FrameFeedResponseSchema = z
   })
   .meta({ id: 'FrameFeedResponseDto' });
 
+/** FL-858: how long a frame's pairing code works. */
+export const FRAME_PAIR_MINUTES = 10;
+
+const FrameSourcesSchema = z
+  .object({
+    highlights: z.boolean().default(true).describe('The whole library, best first'),
+    memories: z.boolean().default(false).describe('Photos in memories'),
+    albumIds: z.array(uuid).max(MAX_SOURCES).default([]).describe('Albums'),
+    personIds: z.array(uuid).max(MAX_SOURCES).default([]).describe('People'),
+  })
+  .meta({ id: 'FrameSourcesDto' });
+
+const FramePairStartResponseSchema = z
+  .object({
+    code: z.string().describe('Eight characters the frame shows; its owner types them into Frameleaf'),
+    pollId: z.string().describe('What the frame sends to `pair/poll`; keep it on the frame'),
+    expiresAt: z.string().meta({ format: 'date-time' }).describe('When the code stops working'),
+  })
+  .meta({ id: 'FramePairStartResponseDto' });
+
+const FramePairPollSchema = z.object({ pollId: z.string().min(1).max(128) }).meta({ id: 'FramePairPollDto' });
+
+const FramePairPollResponseSchema = z
+  .object({
+    paired: z.boolean().describe('False while nobody has entered the code yet'),
+    token: z
+      .string()
+      .nullable()
+      .describe('The frame token, given once: send it as `x-frameleaf-frame-token`. Null while not paired'),
+  })
+  .meta({ id: 'FramePairPollResponseDto' });
+
+const frameName = z.string().trim().min(1).max(100).describe('What the owner calls this frame');
+
+const FramePairClaimSchema = z
+  .object({
+    code: z.string().min(1).max(32).describe('The code the frame shows'),
+    name: frameName,
+    sources: FrameSourcesSchema.optional().describe('What the frame shows; highlights when left out'),
+  })
+  .meta({ id: 'FramePairClaimDto' });
+
+const FrameDeviceUpdateSchema = z
+  .object({ name: frameName.optional(), sources: FrameSourcesSchema.optional() })
+  .meta({ id: 'FrameDeviceUpdateDto' });
+
+const FrameDeviceSchema = z
+  .object({
+    id: z.uuidv4(),
+    name: z.string(),
+    sources: FrameSourcesSchema,
+    createdAt: z.string().meta({ format: 'date-time' }),
+    lastSeenAt: z.string().meta({ format: 'date-time' }).nullable().describe('When the frame last asked for photos'),
+  })
+  .meta({ id: 'FrameDeviceDto' });
+
+const FrameImageQuerySchema = z
+  .object({
+    size: z
+      .enum(['preview', 'thumbnail'])
+      .default('preview')
+      .describe('`preview` fills a screen; `thumbnail` is small'),
+  })
+  .meta({ id: 'FrameImageQueryDto' });
+
+export class FrameSourcesDto extends createZodDto(FrameSourcesSchema) {}
+export class FramePairStartResponseDto extends createZodDto(FramePairStartResponseSchema) {}
+export class FramePairPollDto extends createZodDto(FramePairPollSchema) {}
+export class FramePairPollResponseDto extends createZodDto(FramePairPollResponseSchema) {}
+export class FramePairClaimDto extends createZodDto(FramePairClaimSchema) {}
+export class FrameDeviceUpdateDto extends createZodDto(FrameDeviceUpdateSchema) {}
+export class FrameDeviceDto extends createZodDto(FrameDeviceSchema) {}
+export class FrameImageQueryDto extends createZodDto(FrameImageQuerySchema) {}
 export class FrameFeedQueryDto extends createZodDto(FrameFeedQuerySchema) {}
 export class FrameItemDto extends createZodDto(FrameItemSchema) {}
 export class FrameFeedResponseDto extends createZodDto(FrameFeedResponseSchema) {}

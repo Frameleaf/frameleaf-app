@@ -1,20 +1,40 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import type { FrameleafVia } from 'src/middleware/frameleaf-via.middleware.js';
 import {
   FRAME_FEED_PAGE_SIZE,
+  FRAME_PAIR_MINUTES,
+  FrameDeviceDto,
+  FrameDeviceUpdateDto,
   FrameFeedQueryDto,
   FrameFeedResponseDto,
   FrameItemDto,
+  FramePairClaimDto,
+  FramePairPollResponseDto,
+  FramePairStartResponseDto,
   FrameSources,
   defaultFrameSources,
   parseFrameSources,
 } from 'src/dtos/frame.dto.js';
-import { Permission } from 'src/enum.js';
+import { AssetFileType, CacheControl, Permission, SystemMetadataKey } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
+import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { FrameRepository } from 'src/repositories/frame.repository.js';
+import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
-import { requireAccess } from 'src/utils/access.js';
+import { checkAccess, requireAccess } from 'src/utils/access.js';
 import { getDimensions } from 'src/utils/asset.util.js';
+import { FileDownloadResponse } from 'src/utils/file.js';
+import { RELAY_NEEDS_PLAN, remoteEntitlement } from 'src/utils/frameleaf-remote-access.js';
+import { mimeTypes } from 'src/utils/mime-types.js';
 import { getPreferences } from 'src/utils/preferences.js';
 
 type FrameCandidate = Awaited<ReturnType<FrameRepository['getCandidates']>>[number];
@@ -127,12 +147,33 @@ const mapFrameItem = (candidate: FrameCandidate): FrameItemDto => {
   };
 };
 
+type FrameDevice = NonNullable<Awaited<ReturnType<FrameRepository['getDeviceByToken']>>>;
+
+/** FL-858: letters and digits that are not mistaken for one another on a small screen. */
+const PAIR_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const PAIR_CODE_LENGTH = 8;
+/** `pair/start` is public: past this many unfinished pairings, new ones wait for old ones to run out. */
+const MAX_PENDING_PAIRINGS = 500;
+
+const sha256 = (value: string) => createHash('sha256').update(value).digest();
+export const normalizePairCode = (code: string) => code.toUpperCase().replaceAll(/[^A-Z0-9]/g, '');
+
+const mapFrameDevice = (device: Omit<FrameDevice, 'ownerId'>): FrameDeviceDto => ({
+  id: device.id,
+  name: device.name,
+  sources: { ...defaultFrameSources(), ...device.sources },
+  createdAt: new Date(device.createdAt).toISOString(),
+  lastSeenAt: device.lastSeenAt ? new Date(device.lastSeenAt).toISOString() : null,
+});
+
 @Injectable()
 export class FrameService {
   constructor(
     private frameRepository: FrameRepository,
     private accessRepository: AccessRepository,
     private userRepository: UserRepository,
+    private assetRepository: AssetRepository,
+    private systemMetadataRepository: SystemMetadataRepository,
   ) {}
 
   /** FL-815: a page of the signed-in person's frame feed. */
@@ -141,12 +182,7 @@ export class FrameService {
     if (!sources) {
       throw new BadRequestException('Invalid sources');
     }
-    if (sources.albumIds.length > 0) {
-      await requireAccess(this.accessRepository, { auth, permission: Permission.AlbumRead, ids: sources.albumIds });
-    }
-    if (sources.personIds.length > 0) {
-      await requireAccess(this.accessRepository, { auth, permission: Permission.PersonRead, ids: sources.personIds });
-    }
+    await this.requireSources(auth, sources);
     return this.feedFor(auth.user.id, sources, dto.cursor);
   }
 
@@ -193,5 +229,157 @@ export class FrameService {
         more ? { phase: state.phase, after: { score: last.score, id: last.id } } : other(state.phase),
       ),
     };
+  }
+
+  /** The sources a person may choose: only albums and people they can open. */
+  private async requireSources(auth: AuthDto, sources: FrameSources) {
+    if (sources.albumIds.length > 0) {
+      await requireAccess(this.accessRepository, { auth, permission: Permission.AlbumRead, ids: sources.albumIds });
+    }
+    if (sources.personIds.length > 0) {
+      await requireAccess(this.accessRepository, { auth, permission: Permission.PersonRead, ids: sources.personIds });
+    }
+  }
+
+  /** FL-858: a frame asks to be paired and gets a code to show and a poll id to keep. */
+  async startPairing(): Promise<FramePairStartResponseDto> {
+    if ((await this.frameRepository.countPendingPairings()) >= MAX_PENDING_PAIRINGS) {
+      throw new ServiceUnavailableException('Too many frames are waiting to be paired. Try again in a few minutes.');
+    }
+    const code = Array.from(
+      { length: PAIR_CODE_LENGTH },
+      () => PAIR_CODE_ALPHABET[randomInt(PAIR_CODE_ALPHABET.length)],
+    ).join('');
+    const pollId = randomBytes(32).toString('base64url');
+    const expiresAt = new Date(Date.now() + FRAME_PAIR_MINUTES * 60 * 1000);
+    await this.frameRepository.startPairing(sha256(code), sha256(pollId), expiresAt);
+    return { code, pollId, expiresAt: expiresAt.toISOString() };
+  }
+
+  /** FL-858: the frame's poll. Once its owner entered the code it gets its token, one time only. */
+  async pollPairing(pollId: string): Promise<FramePairPollResponseDto> {
+    const token = randomBytes(32).toString('base64url');
+    const state = await this.frameRepository.finishPairing(sha256(pollId), sha256(token));
+    if (state === 'unknown') {
+      throw new NotFoundException('This pairing ran out or was already finished. Start again.');
+    }
+    return state === 'paired' ? { paired: true, token } : { paired: false, token: null };
+  }
+
+  /** FL-858: the owner enters the code a frame shows. A code works once and for ten minutes. */
+  async claimPairing(auth: AuthDto, dto: FramePairClaimDto): Promise<FrameDeviceDto> {
+    const sources = { ...defaultFrameSources(), ...dto.sources };
+    await this.requireSources(auth, sources);
+    const device = await this.frameRepository.claimPairing(sha256(normalizePairCode(dto.code)), {
+      ownerId: auth.user.id,
+      name: dto.name,
+      sources,
+      // the frame has this long to collect its token
+      pairExpiresAt: new Date(Date.now() + FRAME_PAIR_MINUTES * 60 * 1000),
+    });
+    if (!device) {
+      throw new BadRequestException('That code is not right or has run out. Check the code on the frame.');
+    }
+    return mapFrameDevice(device);
+  }
+
+  async getDevices(auth: AuthDto): Promise<FrameDeviceDto[]> {
+    const devices = await this.frameRepository.getDevices(auth.user.id);
+    return devices.map((device) => mapFrameDevice(device));
+  }
+
+  async updateDevice(auth: AuthDto, id: string, dto: FrameDeviceUpdateDto): Promise<FrameDeviceDto> {
+    const sources = dto.sources && { ...defaultFrameSources(), ...dto.sources };
+    if (sources) {
+      await this.requireSources(auth, sources);
+    }
+    const device = await this.frameRepository.updateDevice(auth.user.id, id, {
+      ...(dto.name === undefined ? {} : { name: dto.name }),
+      ...(sources ? { sources } : {}),
+    });
+    if (!device) {
+      throw new NotFoundException('Frame not found');
+    }
+    return mapFrameDevice(device);
+  }
+
+  /** The frame's token stops working with the next request it makes. */
+  async revokeDevice(auth: AuthDto, id: string): Promise<void> {
+    const device = await this.frameRepository.updateDevice(auth.user.id, id, { revokedAt: new Date() });
+    if (!device) {
+      throw new NotFoundException('Frame not found');
+    }
+  }
+
+  /**
+   * FL-858: the frame behind a token. Through the relay a frame is let in only when this server's plan
+   * includes it; on the home network and on the server's own address it always is.
+   */
+  private async frameFor(token: string | undefined, via: FrameleafVia | null): Promise<FrameDevice> {
+    if (via === 'relay') {
+      const license = await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafLicense);
+      if (!remoteEntitlement(license).relay) {
+        throw new ForbiddenException(RELAY_NEEDS_PLAN);
+      }
+    }
+    const device = token ? await this.frameRepository.getDeviceByToken(sha256(token)) : undefined;
+    if (!device) {
+      throw new UnauthorizedException('This frame is not paired, or its access was removed.');
+    }
+    return device;
+  }
+
+  /** What the frame shows now: an album or a person its owner can no longer open drops out. */
+  private async frameSources(device: FrameDevice): Promise<FrameSources> {
+    const sources = { ...defaultFrameSources(), ...device.sources };
+    const auth = { user: { id: device.ownerId! } } as AuthDto;
+    const allowed = async (permission: Permission, ids: string[]) =>
+      ids.length === 0 ? [] : [...(await checkAccess(this.accessRepository, { auth, permission, ids }))];
+    return {
+      ...sources,
+      albumIds: await allowed(Permission.AlbumRead, sources.albumIds),
+      personIds: await allowed(Permission.PersonRead, sources.personIds),
+    };
+  }
+
+  /** FL-858: a page of a paired frame's feed. */
+  async getDeviceFeed(token: string | undefined, via: FrameleafVia | null, cursor?: string) {
+    const device = await this.frameFor(token, via);
+    return this.feedFor(device.ownerId!, await this.frameSources(device), cursor);
+  }
+
+  /** FL-858: one photo of a paired frame's feed, as a preview or a thumbnail. Any other photo is not found. */
+  async getDeviceImage(
+    token: string | undefined,
+    via: FrameleafVia | null,
+    assetId: string,
+    size: 'preview' | 'thumbnail',
+  ): Promise<FileDownloadResponse> {
+    const device = await this.frameFor(token, via);
+    const userId = device.ownerId!;
+    const { suppression } = getPreferences(await this.userRepository.getMetadata(userId)).privacy;
+    const [inFeed] = await this.frameRepository.getCandidates({
+      userId,
+      hiddenContent: { userId, ...suppression, includeNsfw: true },
+      sources: await this.frameSources(device),
+      assetId,
+      limit: 1,
+    });
+    if (!inFeed) {
+      throw new NotFoundException('Photo not found');
+    }
+    const type = size === 'thumbnail' ? AssetFileType.Thumbnail : AssetFileType.Preview;
+    const { path } = await this.assetRepository.getForThumbnail(assetId, type, true);
+    if (!path) {
+      throw new NotFoundException('Photo not ready yet');
+    }
+    return new FileDownloadResponse({
+      path,
+      fileName: `${assetId}_${size}`,
+      contentType: mimeTypes.lookup(path),
+      cacheControl: CacheControl.PrivateWithCache,
+      // a frame never reads an encrypted Locked file
+      viewerId: null,
+    });
   }
 }

@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { Kysely, SqlBool, sql } from 'kysely';
+import { Kysely, SqlBool, Updateable, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import type { FrameSources } from 'src/dtos/frame.dto.js';
+import type { FrameDeviceTable } from 'src/schema/tables/frame-device.table.js';
 import type { HiddenContentFilter } from 'src/utils/hidden-content.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetStatus, AssetType, AssetVisibility, LibraryScope } from 'src/enum.js';
@@ -17,13 +18,21 @@ export type FrameCandidateOptions = {
   sources: FrameSources;
   /**
    * `scored`: photos with a Best Photos score, best first. `unscored`: the ones without, newest id first.
-   * The two are read apart so that each follows an index instead of sorting the library.
+   * The two are read apart so that each follows an index instead of sorting the library. Left out only
+   * with `assetId` (FL-858), where one photo is asked about and order does not matter.
    */
-  phase: 'scored' | 'unscored';
+  phase?: 'scored' | 'unscored';
   /** Keyset: only photos after this one in the phase's order (`score` counts in `scored` only). */
   after?: { score: number; id: string };
   limit: number;
+  /** FL-858: only this photo, to ask whether a frame may show it. */
+  assetId?: string;
 };
+
+/** FL-858: `frame_device` is typed outside `DB`: one more table there tips the server over TS2590. */
+type FrameDeviceDB = { frame_device: FrameDeviceTable };
+
+const DEVICE_COLUMNS = ['id', 'ownerId', 'name', 'sources', 'createdAt', 'lastSeenAt'] as const;
 
 /**
  * FL-815: a photo that reads as a page of text is a document or a receipt, not a picture for a frame.
@@ -150,8 +159,9 @@ export class FrameRepository {
           select 1 from stack where stack.id = asset."stackId" and stack."primaryAssetId" = asset.id
         ))`,
         )
+        .$if(!!options.assetId, (qb) => qb.where('asset.id', '=', options.assetId!))
         // the left join with this turns into a plain join, or into "has no score"
-        .where('asset_best_photo_score.score', scored ? 'is not' : 'is', null)
+        .$if(phase !== undefined, (qb) => qb.where('asset_best_photo_score.score', scored ? 'is not' : 'is', null))
         // only the viewer's own photos unless an album brings in someone else's: lets (ownerId, score) lead
         .$if(scored && sources.albumIds.length === 0, (qb) =>
           qb.where('asset_best_photo_score.ownerId', '=', asUuid(userId)),
@@ -169,5 +179,108 @@ export class FrameRepository {
         .limit(options.limit)
         .execute()
     );
+  }
+
+  private get devices() {
+    return this.db as unknown as Kysely<FrameDeviceDB>;
+  }
+
+  /** FL-858: a pairing a frame asked for; pairings nobody finished in time are cleared on the way. */
+  async startPairing(pairCodeHash: Buffer, pairPollHash: Buffer, pairExpiresAt: Date) {
+    await this.devices
+      .deleteFrom('frame_device')
+      .where('tokenHash', 'is', null)
+      .where('pairExpiresAt', '<', new Date())
+      .execute();
+    await this.devices.insertInto('frame_device').values({ pairCodeHash, pairPollHash, pairExpiresAt }).execute();
+  }
+
+  /** How many pairings are waiting: `pair/start` is public, so the service caps them. */
+  async countPendingPairings() {
+    const row = await this.devices
+      .selectFrom('frame_device')
+      .select((eb) => eb.fn.countAll<string>().as('count'))
+      .where('tokenHash', 'is', null)
+      .executeTakeFirstOrThrow();
+    return Number(row.count);
+  }
+
+  /** The owner entered the code: the pairing becomes theirs and the code is used up. */
+  claimPairing(
+    pairCodeHash: Buffer,
+    values: { ownerId: string; name: string; sources: FrameSources; pairExpiresAt: Date },
+  ) {
+    return this.devices
+      .updateTable('frame_device')
+      .set({ ...values, pairCodeHash: null })
+      .where('pairCodeHash', '=', pairCodeHash)
+      .where('ownerId', 'is', null)
+      .where('pairExpiresAt', '>', new Date())
+      .returning(DEVICE_COLUMNS)
+      .executeTakeFirst();
+  }
+
+  /** `claimed` once the owner entered the code; the token hash is stored by the one poll that wins. */
+  async finishPairing(pairPollHash: Buffer, tokenHash: Buffer): Promise<'unknown' | 'pending' | 'paired'> {
+    const paired = await this.devices
+      .updateTable('frame_device')
+      .set({ tokenHash, pairPollHash: null, pairExpiresAt: null })
+      .where('pairPollHash', '=', pairPollHash)
+      .where('ownerId', 'is not', null)
+      .where('tokenHash', 'is', null)
+      .where('pairExpiresAt', '>', new Date())
+      .returning('id')
+      .executeTakeFirst();
+    if (paired) {
+      return 'paired';
+    }
+    const pending = await this.devices
+      .selectFrom('frame_device')
+      .select('id')
+      .where('pairPollHash', '=', pairPollHash)
+      .where('pairExpiresAt', '>', new Date())
+      .executeTakeFirst();
+    return pending ? 'pending' : 'unknown';
+  }
+
+  /** The frame a token belongs to, unless it was revoked. Notes that it was seen, at most every five minutes. */
+  async getDeviceByToken(tokenHash: Buffer) {
+    const device = await this.devices
+      .selectFrom('frame_device')
+      .select(DEVICE_COLUMNS)
+      .where('tokenHash', '=', tokenHash)
+      .where('revokedAt', 'is', null)
+      .where('ownerId', 'is not', null)
+      .executeTakeFirst();
+    if (device && (!device.lastSeenAt || Date.now() - new Date(device.lastSeenAt).getTime() > 5 * 60 * 1000)) {
+      await this.devices
+        .updateTable('frame_device')
+        .set({ lastSeenAt: new Date() })
+        .where('id', '=', device.id)
+        .execute();
+    }
+    return device;
+  }
+
+  getDevices(ownerId: string) {
+    return this.devices
+      .selectFrom('frame_device')
+      .select(DEVICE_COLUMNS)
+      .where('ownerId', '=', ownerId)
+      .where('revokedAt', 'is', null)
+      .orderBy('createdAt', 'asc')
+      .execute();
+  }
+
+  /** Rename, change sources or revoke one of the owner's frames. */
+  updateDevice(ownerId: string, id: string, values: Updateable<FrameDeviceTable>) {
+    return this.devices
+      .updateTable('frame_device')
+      .set(values)
+      .where('id', '=', id)
+      .where('ownerId', '=', ownerId)
+      .where('revokedAt', 'is', null)
+      .returning(DEVICE_COLUMNS)
+      .executeTakeFirst();
   }
 }

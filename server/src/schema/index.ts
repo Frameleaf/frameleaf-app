@@ -172,6 +172,7 @@ import { EagleImportItemTable, EagleImportTable } from 'src/schema/tables/eagle-
 import { FaceFolderExclusionTable } from 'src/schema/tables/face-folder-exclusion.table.js';
 import { FaceSearchTable } from 'src/schema/tables/face-search.table.js';
 import { FoundFileTable } from 'src/schema/tables/found-file.table.js';
+import { FrameDeviceTable } from 'src/schema/tables/frame-device.table.js';
 import { GeodataPlaceNameTable } from 'src/schema/tables/geodata-place-name.table.js';
 import { GeodataPlacesTable } from 'src/schema/tables/geodata-places.table.js';
 import { HouseholdCommentTable, HouseholdRemoteAuthorTable } from 'src/schema/tables/household-comment.table.js';
@@ -574,6 +575,8 @@ export class ImmichDatabase {
     FaceFolderExclusionTable,
     LegacyContactTable,
     LegacyClaimTable,
+    // FL-858: typed outside DB (TS2590), see FrameDeviceDB in frame.repository.ts
+    FrameDeviceTable,
     UserGuardianTable,
     AssetReactionTable,
     FeedSeenTable,
