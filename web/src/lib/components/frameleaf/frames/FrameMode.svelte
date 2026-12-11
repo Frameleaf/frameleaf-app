@@ -127,12 +127,15 @@
     if (items.length === 0 || !cache) {
       return;
     }
+    // ponytail: a photo the server refused stays skipped until the frame reloads (daily); no saved
+    // copy or held URL stands in for it
+    if (items.some((item) => refusedIds.has(item.assetId))) {
+      throw Object.assign(new Error('Refused earlier'), { status: 403 });
+    }
     const turn = ++displays;
     let srcs: string[];
     try {
-      // a refused photo is asked for again rather than drawn from its saved copy
-      const saved = fromSaved && !items.some((item) => refusedIds.has(item.assetId));
-      srcs = await Promise.all(items.map((item) => cache!.load(item, urlOf(item), saved)));
+      srcs = await Promise.all(items.map((item) => cache!.load(item, urlOf(item), fromSaved)));
     } catch (error) {
       if (isRefused(error)) {
         for (const item of items) {
