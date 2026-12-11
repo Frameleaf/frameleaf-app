@@ -41,7 +41,8 @@ import { UUIDParamDto } from 'src/validation.js';
 const FRAME_TOKEN_HEADER = 'x-frameleaf-frame-token';
 const FrameToken = () => ApiHeader({ name: FRAME_TOKEN_HEADER, required: true, description: 'The frame token' });
 
-@ApiTags(ApiTag.Frames)
+// ponytail: listed under Memories; a Frames tag would edit src/enum.ts, which the schema catalog pins
+@ApiTags(ApiTag.Memories)
 @Controller('frames')
 export class FrameController {
   constructor(

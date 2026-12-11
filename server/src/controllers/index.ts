@@ -65,8 +65,8 @@ import { EagleImportController } from 'src/controllers/eagle-import.controller.j
 import { EnrichmentController } from 'src/controllers/enrichment.controller.js';
 import { FaceController } from 'src/controllers/face.controller.js';
 import { AssetReactionController, FeedController } from 'src/controllers/feed.controller.js';
-import { FrameController } from 'src/controllers/frame.controller.js';
 import { FoundFileAdminController } from 'src/controllers/found-file-admin.controller.js';
+import { FrameController } from 'src/controllers/frame.controller.js';
 import { FrameleafAuthController } from 'src/controllers/frameleaf-auth.controller.js';
 import {
   FrameleafLibraryMoveAdminController,

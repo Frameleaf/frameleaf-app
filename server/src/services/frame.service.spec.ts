@@ -43,7 +43,7 @@ describe('frame feed (FL-815)', () => {
     );
   });
 
-  it('keeps the best photo of a ten-minute burst and spreads a day out', () => {
+  it('shows the best photo of a ten-minute burst first, its other shots last, and spreads a day out', () => {
     const at = (time: string, score: number) => candidate({ localDateTime: new Date(time), score });
     const burst = [at('2024-06-10T12:00:00.000Z', 0.9), at('2024-06-10T12:05:00.000Z', 0.8)];
     const sameDay = [
@@ -53,8 +53,22 @@ describe('frame feed (FL-815)', () => {
     ];
     const other = at('2024-06-11T12:00:00.000Z', 0.1);
     const page = pickFramePage([...burst, ...sameDay, other], DAY);
-    // the second shot of the burst is the only one left out; the other day goes between two of the same day
-    expect(page.map(({ id }) => id)).toEqual([burst[0].id, other.id, sameDay[0].id, sameDay[1].id, sameDay[2].id]);
+    // the second shot of the burst waits for the end of the page; the other day goes between two of the same day
+    expect(page.map(({ id }) => id)).toEqual([
+      burst[0].id,
+      other.id,
+      sameDay[0].id,
+      sameDay[1].id,
+      sameDay[2].id,
+      burst[1].id,
+    ]);
+  });
+
+  it('never leaves out a photo, even when a whole page is one burst', () => {
+    const shots = Array.from({ length: 50 }, (_, i) =>
+      candidate({ localDateTime: new Date(Date.UTC(2024, 5, 10, 12, 0, i)), score: Math.random() }),
+    );
+    expect(new Set(pickFramePage(shots, DAY).map(({ id }) => id))).toEqual(new Set(shots.map(({ id }) => id)));
   });
 
   it('round-trips a cursor and refuses a made-up one', () => {
