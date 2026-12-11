@@ -248,6 +248,8 @@ export type StudioTitleStyle = {
   /** A family of the engine's font catalogue (`fonts.families` of the parameter catalogue). */
   fontFamily?: string | null;
   fontWeight?: StudioTitleFontWeight | null;
+  /** FL-1644: a whole number 100..900, drawn while `fontWeight` is its nearest name; send both. */
+  fontWeightValue?: number | null;
   fontStyle?: 'normal' | 'italic' | null;
   underline?: boolean | null;
   lineHeight?: number | null;
@@ -266,6 +268,7 @@ export type StudioTitleSpan = {
   fontSize?: number;
   fontFamily?: string;
   fontWeight?: StudioTitleFontWeight;
+  fontWeightValue?: number;
   fontStyle?: 'normal' | 'italic';
   underline?: boolean;
   color?: string;
