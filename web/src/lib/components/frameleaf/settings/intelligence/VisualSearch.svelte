@@ -64,7 +64,7 @@
   import { mdiCheckCircleOutline, mdiImageSearchOutline, mdiStarOutline, mdiStarShootingOutline } from '@mdi/js';
   import { Icon } from '@frameleaf/ui';
   import { onMount } from 'svelte';
-  import { locale, t } from 'svelte-i18n';
+  import { t } from 'svelte-i18n';
 
   onMount(() => queueManager.listen());
 
@@ -175,14 +175,15 @@
       // without it the section says only what the switch does
     }
   };
-  // Read again once a change to the setting is saved, and now and then while it looks through the photos.
+  // Read again once a change to the setting is saved, and every 15 seconds while the saved setting is on
+  // (a pass may start later, or stop and be started again).
   $effect(() => {
     void wildlifeSaved?.enabled;
     void wildlifeSaved?.scope;
     void readWildlifeStatus();
   });
   $effect(() => {
-    if (!wildlifeStatus?.running) {
+    if (!wildlifeSaved?.enabled) {
       return;
     }
     const timer = setInterval(() => void readWildlifeStatus(), 15_000);
@@ -193,24 +194,27 @@
       !!wildlifeSaved &&
       (wildlife.enabled !== wildlifeSaved.enabled || wildlife.scope !== wildlifeSaved.scope),
   );
-  const number = (value: number) => value.toLocaleString($locale ?? undefined);
   const wildlifeLine = $derived.by(() => {
+    // A switch that has not been saved yet says nothing about what the server is doing.
+    if (wildlifeUnsaved) {
+      return;
+    }
     if (!wildlife?.enabled) {
       return { kind: 'off' as const, text: $t('wildlife_settings_off') };
     }
-    if (!wildlifeStatus?.enabled || wildlifeUnsaved) {
+    if (!wildlifeStatus?.enabled) {
       return;
     }
-    const values = {
-      checked: number(wildlifeStatus.checked),
-      total: number(wildlifeStatus.total),
-      named: wildlifeStatus.named,
-      kinds: wildlifeStatus.kinds,
-    };
-    if (wildlifeStatus.running) {
+    const { checked, total, named, kinds, running } = wildlifeStatus;
+    const values = { checked, total, named, kinds };
+    if (running) {
       return { kind: 'working' as const, text: $t('wildlife_settings_working', { values }) };
     }
-    if (wildlifeStatus.named === 0) {
+    if (named === 0) {
+      // "Nothing found" is said only of a pass that really finished: a stopped one is not complete.
+      if (total === 0 || checked < total) {
+        return;
+      }
       return { kind: 'on' as const, text: $t('wildlife_settings_none', { values }) };
     }
     return { kind: 'on' as const, text: $t('wildlife_settings_on', { values }) };

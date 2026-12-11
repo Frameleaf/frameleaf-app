@@ -42,11 +42,14 @@
   let field = $state<HTMLInputElement>();
   const pickerId = $props.id();
 
-  // A slow answer about a photo the person has already left is dropped.
-  let loadingFor = '';
+  let trigger = $state<HTMLButtonElement>();
+
+  // Every change of photo is a new visit. A slow answer from an earlier visit is dropped, even when the
+  // person has come back to the same photo (A, then B, then A again).
+  let visit = 0;
   $effect(() => {
     const id = assetId;
-    loadingFor = id;
+    const mine = ++visit;
     wildlife = null;
     open = false;
     typed = '';
@@ -54,7 +57,7 @@
     void (async () => {
       try {
         const answer = await getAssetWildlife({ id });
-        if (loadingFor === id) {
+        if (visit === mine) {
           wildlife = answer ?? null;
         }
       } catch {
@@ -76,12 +79,13 @@
     await tick();
     field?.focus();
     const id = assetId;
+    const mine = visit;
     try {
       const [near, names] = await Promise.all([
         getAssetWildlifeChoices({ id }),
         allNames.length > 0 ? Promise.resolve(allNames) : getWildlifeNames(),
       ]);
-      if (loadingFor === id) {
+      if (visit === mine) {
         closest = near ?? [];
         allNames = names ?? [];
       }
@@ -95,13 +99,20 @@
     typed = '';
   };
 
+  // Escape puts the cursor back on "Not right?", where it came from.
+  const closeAndReturn = async () => {
+    closePicker();
+    await tick();
+    trigger?.focus();
+  };
+
   const save = async (change: () => Promise<WildlifeAssetDto>) => {
     busy = true;
-    const id = assetId;
+    const mine = visit;
     try {
       const answer = await change();
       // the viewer may have moved on to another photo while this was saved
-      if (loadingFor === id) {
+      if (visit === mine) {
         wildlife = answer;
         closePicker();
       }
@@ -137,7 +148,13 @@
           </a>
         {/if}
         {#if corrected}
-          <small class="wild-quiet">{removed ? $t('wildlife_you_removed') : $t('wildlife_you_named')}</small>
+          <small class="wild-quiet">
+            {#if wildlife.canEdit}
+              {removed ? $t('wildlife_you_removed') : $t('wildlife_you_named')}
+            {:else}
+              {removed ? $t('wildlife_row_removed_by_owner') : $t('wildlife_row_corrected_by_owner')}
+            {/if}
+          </small>
           {#if wildlife.canEdit}
             <button type="button" class="wild-text-button" disabled={busy} onclick={() => void undo()}>
               <Icon icon={mdiUndo} size="14" aria-hidden />
@@ -146,6 +163,7 @@
           {/if}
         {:else if wildlife.canEdit}
           <button
+            bind:this={trigger}
             type="button"
             class="wild-text-button"
             aria-expanded={open}
@@ -170,7 +188,7 @@
               onkeydown={(event) => {
                 if (event.key === 'Escape') {
                   event.stopPropagation();
-                  closePicker();
+                  void closeAndReturn();
                 }
               }}
             />

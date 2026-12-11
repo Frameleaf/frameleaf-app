@@ -101,6 +101,25 @@ describe('WildlifeRow', () => {
     expect(screen.queryByRole('button', { name: 'Not right?' })).not.toBeInTheDocument();
   });
 
+  it('says the owner named or removed it, not "You", to someone who doesn’t own the photo', async () => {
+    sdkMock.getAssetWildlife.mockResolvedValue({ name: 'Moose', group: 'Mammals', source: 'user', canEdit: false });
+    render(WildlifeRow, { assetId: 'asset-1' });
+
+    expect(await screen.findByText('Named by the owner')).toBeInTheDocument();
+    expect(screen.queryByText('You named this')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+  });
+
+  it('puts the cursor back on "Not right?" when Escape closes the list', async () => {
+    render(WildlifeRow, { assetId: 'asset-1' });
+
+    const trigger = await screen.findByRole('button', { name: 'Not right?' });
+    await fireEvent.click(trigger);
+    await fireEvent.keyDown(screen.getByRole('searchbox', { name: 'Find a bird or animal' }), { key: 'Escape' });
+
+    await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
   it('draws no row when the photo has no name (or naming is off)', async () => {
     sdkMock.getAssetWildlife.mockResolvedValue({ name: null, group: null, source: null, canEdit: true });
     render(WildlifeRow, { assetId: 'asset-1' });
