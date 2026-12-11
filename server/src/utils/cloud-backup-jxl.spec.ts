@@ -50,6 +50,8 @@ describe.skipIf(!hasTools)('lossless JPEG XL for Cloud Backup (FL-1033)', () => 
         const back = join(root, `back-${stored.length}.jpg`);
         await jxlReconstruct(recon.path, back);
         expect((await readFile(back)).equals(original)).toBe(true);
+        // only this server can read the photo it brought back
+        expect((await stat(back)).mode & 0o777).toBe(0o600);
         stored.push(path);
       } finally {
         await recon.cleanup();
@@ -78,7 +80,7 @@ describe.skipIf(!hasTools)('lossless JPEG XL for Cloud Backup (FL-1033)', () => 
   });
 
   it('refuses a damaged JPEG XL and writes nothing', async () => {
-    const path = (await jpegs()).find((name) => name.endsWith('baseline.jpg'));
+    const path = (await jpegs()).find((name) => name.endsWith('baseline.jpg'))!;
     const recon = (await jxlRecompress(path))!;
     const damaged = join(root, 'damaged.jxl');
     const body = await readFile(recon.path);

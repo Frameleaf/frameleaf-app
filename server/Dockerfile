@@ -354,7 +354,8 @@ RUN . /etc/os-release && \
   /usr/share/lintian/overrides/libjpeg62-turbo
 
 COPY --from=base-server-dev /usr/local/lib/ /usr/local/lib/
-COPY --from=base-server-dev /usr/local/bin/cjxl /usr/local/bin/djxl /usr/local/bin/dcraw_emu /usr/local/bin/darktable /usr/local/bin/darktable-cli /usr/local/bin/djpeg /usr/local/bin/magick /usr/local/bin/
+COPY --from=base-server-dev /usr/local/bin/dcraw_emu /usr/local/bin/darktable /usr/local/bin/darktable-cli /usr/local/bin/djpeg /usr/local/bin/magick /usr/local/bin/
+COPY --from=base-server-dev /usr/local/bin/cjxl /usr/local/bin/djxl /usr/local/bin/
 COPY --from=base-server-dev /usr/local/share/ /usr/local/share/
 COPY --from=base-server-dev /build/ /build/
 

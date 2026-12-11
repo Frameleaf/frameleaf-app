@@ -114,6 +114,8 @@ export const jxlReconstruct = async (jxl: string, destination: string): Promise<
   // djxl writes the format its output file is named for
   const back = `${destination}.djxl.jpg`;
   try {
+    // made 0600 before djxl writes into it, so the photo is never readable by others, not even while decoding
+    await (await open(back, 'wx', 0o600)).close();
     await tool('djxl', [jxl, back, '--quiet']);
     const written = await open(back, 'r');
     try {
