@@ -53223,6 +53223,9 @@ export enum StudioMovieMusicKind {
     Generated = "generated",
     Song = "song"
 }
+export enum StudioMovieTemplate {
+    ThroughTheYears = "through-the-years"
+}
 export enum StudioMovieSongKind {
     Audio = "audio",
     Video = "video"
@@ -53233,9 +53236,6 @@ export enum StudioMovieStep {
     Cuts = "cuts",
     Title = "title",
     Done = "done"
-}
-export enum StudioMovieTemplate {
-    ThroughTheYears = "through-the-years"
 }
 export enum StudioPreviewQuality {
     Draft = "draft",

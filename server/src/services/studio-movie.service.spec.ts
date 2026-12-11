@@ -872,7 +872,7 @@ describe(StudioMovieService.name, () => {
       const context = setup(
         yearsSnapshot({
           music: { kind: 'generated', mood: 'warm' },
-          years: { ...(yearsSnapshot().years as object), labels: false },
+          years: { ...(yearsSnapshot() as unknown as { years: object }).years, labels: false },
         }),
       );
       await run(context);
