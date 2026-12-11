@@ -25595,7 +25595,7 @@
   "wildlife_settings_section_note": "Désactivé tant que vous ne l’activez pas. Tout se fait sur votre serveur ; aucune photo ne quitte la maison.",
   "wildlife_settings_switch": "Nommer les oiseaux et la faune",
   "wildlife_settings_switch_help": "Frameleaf ajoute le nom de l’oiseau ou de l’animal qu’il voit, comme « Great blue heron » ou « Elk », pour que vous puissiez le rechercher. Les animaux de compagnie gardent leur propre nom.",
-  "wildlife_settings_working": "{checked, plural, one {# photo examinée} other {# photos examinées}} sur {total, number} · {named, plural, one {# nommée} other {# nommées}} jusqu’ici. Vous pouvez continuer à utiliser Frameleaf.",
+  "wildlife_settings_working": "{checked, number} photos examinées sur {total, number} · {named} nommées jusqu’ici. Vous pouvez continuer à utiliser Frameleaf.",
   "wildlife_settings_working_title": "Examen de vos photos",
   "wildlife_you_named": "Vous avez choisi ce nom",
   "wildlife_you_removed": "Vous l’avez retiré",
