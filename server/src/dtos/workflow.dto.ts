@@ -112,7 +112,7 @@ const TreeInputSchema = z
   .nullable()
   .optional()
   .describe(
-    'Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). "split" and "switch": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: "setVar" (config { name, value }) remembers a value later steps use as {{name}}; "run" (config { workflowId }) hands the photo to another of your automations; "onError" (config { retries }, one path) guards the action before it. Given, it replaces steps',
+    'Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). "split" and "switch": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: "setVar" (config { name, value }) remembers a value later steps use as {{name}}; "run" (config { workflowId }) hands the photo to another of your automations; "onError" (config { retries }, one path) guards the action before it. FL-1976: a run stops at "wait" (config { minutes } or { until: "HH:mm" }), "ask" (config { by: notification | email | both, days: 1 | 3 | 7, onTimeout: skip | continue }) and "limit" (config { count, per: hour | day }) and carries on later; a "split" with config { on: "answer" } takes its first path when Ask me first was answered yes. Given, it replaces steps',
   );
 const LayoutSchema = z.unknown().optional().describe('Where each block sits in the Advanced canvas, kept as written');
 
@@ -433,6 +433,28 @@ export class WorkflowTestRunResponseDto extends createZodDto(
         .describe('Every action and block, in definition order'),
     })
     .meta({ id: 'WorkflowTestRunResponseDto' }),
+) {}
+export class WorkflowApprovalResponseDto extends createZodDto(
+  z
+    .object({
+      id: z.uuid(),
+      workflowId: z.uuid(),
+      workflowName: z.string(),
+      assetId: z.uuid().describe('The photo the automation asks about'),
+      askedAt: z.string(),
+      answerBy: z.string().describe('When the request gives up waiting for an answer'),
+    })
+    .meta({ id: 'WorkflowApprovalResponseDto' }),
+) {}
+export class WorkflowApprovalAnswerDto extends createZodDto(
+  z
+    .object({ answer: z.enum(['yes', 'no']).meta({ id: 'WorkflowApprovalAnswer' }) })
+    .meta({ id: 'WorkflowApprovalAnswerDto' }),
+) {}
+export class WorkflowWaitingResponseDto extends createZodDto(
+  z
+    .object({ count: z.int().nonnegative().describe('Photos stopped at a Wait, Ask me first or At most block') })
+    .meta({ id: 'WorkflowWaitingResponseDto' }),
 ) {}
 export class WorkflowCapabilitiesDto extends createZodDto(
   z

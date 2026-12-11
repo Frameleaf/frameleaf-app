@@ -86656,6 +86656,105 @@
         "x-immich-permission": "workflow.create"
       }
     },
+    "/workflows/approvals": {
+      "get": {
+        "description": "The photos your automations stopped at an Ask me first block and nobody has answered for.",
+        "operationId": "getWorkflowApprovals",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WorkflowApprovalResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List approvals",
+        "tags": [
+          "Workflows"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.0.0",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "workflow.read"
+      }
+    },
+    "/workflows/approvals/{id}": {
+      "post": {
+        "description": "Say yes or no to one photo an automation asked about. Its run carries on within a minute.",
+        "operationId": "answerWorkflowApproval",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowApprovalAnswerDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Answer an approval",
+        "tags": [
+          "Workflows"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.0.0",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "workflow.update"
+      }
+    },
     "/workflows/automation/capabilities": {
       "get": {
         "operationId": "getWorkflowCapabilities",
@@ -87417,6 +87516,101 @@
           }
         ],
         "summary": "Retrieve a workflow",
+        "tags": [
+          "Workflows"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.0.0",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "workflow.read"
+      }
+    },
+    "/workflows/{id}/waiting": {
+      "delete": {
+        "description": "Forget the photos stopped in the workflow. None of their remaining steps run.",
+        "operationId": "cancelWorkflowWaiting",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Cancel waiting photos",
+        "tags": [
+          "Workflows"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.0.0",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "workflow.update"
+      },
+      "get": {
+        "description": "How many photos are stopped in the workflow at a Wait, Ask me first or At most block.",
+        "operationId": "getWorkflowWaiting",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowWaitingResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Count waiting photos",
         "tags": [
           "Workflows"
         ],
@@ -204750,6 +204944,63 @@
         ],
         "type": "object"
       },
+      "WorkflowApprovalAnswer": {
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "type": "string"
+      },
+      "WorkflowApprovalAnswerDto": {
+        "properties": {
+          "answer": {
+            "$ref": "#/components/schemas/WorkflowApprovalAnswer"
+          }
+        },
+        "required": [
+          "answer"
+        ],
+        "type": "object"
+      },
+      "WorkflowApprovalResponseDto": {
+        "properties": {
+          "answerBy": {
+            "description": "When the request gives up waiting for an answer",
+            "type": "string"
+          },
+          "askedAt": {
+            "type": "string"
+          },
+          "assetId": {
+            "description": "The photo the automation asks about",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "workflowId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "workflowName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "answerBy",
+          "askedAt",
+          "assetId",
+          "id",
+          "workflowId",
+          "workflowName"
+        ],
+        "type": "object"
+      },
       "WorkflowBatchReason": {
         "enum": [
           "manual",
@@ -204935,7 +205186,7 @@
             "type": "array"
           },
           "tree": {
-            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). \"split\" and \"switch\": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: \"setVar\" (config { name, value }) remembers a value later steps use as {{name}}; \"run\" (config { workflowId }) hands the photo to another of your automations; \"onError\" (config { retries }, one path) guards the action before it. Given, it replaces steps",
+            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). \"split\" and \"switch\": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: \"setVar\" (config { name, value }) remembers a value later steps use as {{name}}; \"run\" (config { workflowId }) hands the photo to another of your automations; \"onError\" (config { retries }, one path) guards the action before it. FL-1976: a run stops at \"wait\" (config { minutes } or { until: \"HH:mm\" }), \"ask\" (config { by: notification | email | both, days: 1 | 3 | 7, onTimeout: skip | continue }) and \"limit\" (config { count, per: hour | day }) and carries on later; a \"split\" with config { on: \"answer\" } takes its first path when Ask me first was answered yes. Given, it replaces steps",
             "items": {
               "additionalProperties": {},
               "type": "object"
@@ -205212,7 +205463,7 @@
             "type": "array"
           },
           "tree": {
-            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). \"split\" and \"switch\": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: \"setVar\" (config { name, value }) remembers a value later steps use as {{name}}; \"run\" (config { workflowId }) hands the photo to another of your automations; \"onError\" (config { retries }, one path) guards the action before it. Given, it replaces steps",
+            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). \"split\" and \"switch\": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: \"setVar\" (config { name, value }) remembers a value later steps use as {{name}}; \"run\" (config { workflowId }) hands the photo to another of your automations; \"onError\" (config { retries }, one path) guards the action before it. FL-1976: a run stops at \"wait\" (config { minutes } or { until: \"HH:mm\" }), \"ask\" (config { by: notification | email | both, days: 1 | 3 | 7, onTimeout: skip | continue }) and \"limit\" (config { count, per: hour | day }) and carries on later; a \"split\" with config { on: \"answer\" } takes its first path when Ask me first was answered yes. Given, it replaces steps",
             "items": {
               "additionalProperties": {},
               "type": "object"
@@ -205948,7 +206199,7 @@
             "type": "array"
           },
           "tree": {
-            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). \"split\" and \"switch\": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: \"setVar\" (config { name, value }) remembers a value later steps use as {{name}}; \"run\" (config { workflowId }) hands the photo to another of your automations; \"onError\" (config { retries }, one path) guards the action before it. Given, it replaces steps",
+            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). \"split\" and \"switch\": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: \"setVar\" (config { name, value }) remembers a value later steps use as {{name}}; \"run\" (config { workflowId }) hands the photo to another of your automations; \"onError\" (config { retries }, one path) guards the action before it. FL-1976: a run stops at \"wait\" (config { minutes } or { until: \"HH:mm\" }), \"ask\" (config { by: notification | email | both, days: 1 | 3 | 7, onTimeout: skip | continue }) and \"limit\" (config { count, per: hour | day }) and carries on later; a \"split\" with config { on: \"answer\" } takes its first path when Ask me first was answered yes. Given, it replaces steps",
             "items": {
               "additionalProperties": {},
               "type": "object"
@@ -205964,6 +206215,20 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "WorkflowWaitingResponseDto": {
+        "properties": {
+          "count": {
+            "description": "Photos stopped at a Wait, Ask me first or At most block",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ],
         "type": "object"
       },
       "YearInReviewDto": {
