@@ -10007,7 +10007,7 @@
   "frameleaf_feed_load_failed": "Nyhetene ble ikke lastet inn. Sjekk tilkoblingen, og prøv igjen.",
   "frameleaf_feed_load_more": "Last flere",
   "frameleaf_feed_loading": "Laster inn nyheter…",
-  "frameleaf_feed_new_count": "{count, number} nye",
+  "frameleaf_feed_new_count": "{count, plural, one {# ny} other {# nye}}",
   "frameleaf_feed_open_item": "Åpne bilde",
   "frameleaf_feed_open_place": "Åpne {place}",
   "frameleaf_feed_privacy": "Bare det som er delt med deg, vises her. Låste og skjulte bilder vises aldri.",

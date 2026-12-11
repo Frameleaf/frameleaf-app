@@ -38,6 +38,8 @@ describe('FL-861 Family Feed & Emoji Reactions', () => {
     ...over,
   });
   const quietSdk = () => {
+    // posts read their counts once near the screen: with no observer they count as near at once
+    vi.stubGlobal('IntersectionObserver', undefined);
     sdkMock.markFeedSeen.mockResolvedValue(undefined as never);
     sdkMock.searchUsers.mockResolvedValue([]);
     sdkMock.getAssetReactions.mockResolvedValue({ reactions: [] });

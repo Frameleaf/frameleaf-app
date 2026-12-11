@@ -10007,7 +10007,7 @@
   "frameleaf_feed_load_failed": "Die Neuigkeiten wurden nicht geladen. Prüfe deine Verbindung und versuche es erneut.",
   "frameleaf_feed_load_more": "Mehr laden",
   "frameleaf_feed_loading": "Neuigkeiten werden geladen…",
-  "frameleaf_feed_new_count": "{count, number} neu",
+  "frameleaf_feed_new_count": "{count, plural, one {# neu} other {# neu}}",
   "frameleaf_feed_open_item": "Foto öffnen",
   "frameleaf_feed_open_place": "{place} öffnen",
   "frameleaf_feed_privacy": "Hier erscheint nur, was mit dir geteilt wurde. Gesperrte und ausgeblendete Fotos erscheinen nie.",

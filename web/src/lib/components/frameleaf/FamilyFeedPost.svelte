@@ -370,10 +370,10 @@
   }
   blockquote {
     margin: 0;
-    padding-left: var(--fl-space-4);
+    padding-inline-start: var(--fl-space-4);
     line-height: 1.5;
     overflow-wrap: anywhere;
-    border-left: 3px solid var(--fl-border);
+    border-inline-start: 3px solid var(--fl-border);
   }
 
   /* The mosaic (prototype `.hh-mosaic`): one large photo and up to four beside it. */

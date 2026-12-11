@@ -10001,7 +10001,7 @@
   "frameleaf_feed_load_failed": "Nyhederne blev ikke indlæst. Tjek din forbindelse, og prøv igen.",
   "frameleaf_feed_load_more": "Indlæs flere",
   "frameleaf_feed_loading": "Indlæser nyheder…",
-  "frameleaf_feed_new_count": "{count, number} nye",
+  "frameleaf_feed_new_count": "{count, plural, one {# ny} other {# nye}}",
   "frameleaf_feed_open_item": "Åbn foto",
   "frameleaf_feed_open_place": "Åbn {place}",
   "frameleaf_feed_privacy": "Kun det, der er delt med dig, vises her. Låste og skjulte fotos vises aldrig.",

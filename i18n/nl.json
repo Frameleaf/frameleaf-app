@@ -10007,7 +10007,7 @@
   "frameleaf_feed_load_failed": "Het nieuws is niet geladen. Controleer je verbinding en probeer het opnieuw.",
   "frameleaf_feed_load_more": "Meer laden",
   "frameleaf_feed_loading": "Nieuws wordt geladen…",
-  "frameleaf_feed_new_count": "{count, number} nieuw",
+  "frameleaf_feed_new_count": "{count, plural, one {# nieuw} other {# nieuw}}",
   "frameleaf_feed_open_item": "Foto openen",
   "frameleaf_feed_open_place": "{place} openen",
   "frameleaf_feed_privacy": "Alleen wat met jou is gedeeld, staat hier. Vergrendelde en verborgen foto’s nooit.",

@@ -9910,7 +9910,7 @@
   "frameleaf_feed_load_failed": "What’s new didn’t load. Check your connection, then try again.",
   "frameleaf_feed_load_more": "Load more",
   "frameleaf_feed_loading": "Loading what’s new…",
-  "frameleaf_feed_new_count": "{count, number} new",
+  "frameleaf_feed_new_count": "{count, plural, one {# new} other {# new}}",
   "frameleaf_feed_open_item": "Open photo",
   "frameleaf_feed_open_place": "Open {place}",
   "frameleaf_feed_privacy": "Only what’s shared with you shows here. Locked and hidden photos never do.",
