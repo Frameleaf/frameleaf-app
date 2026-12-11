@@ -1814,6 +1814,66 @@ describe(AssetService.name, () => {
       );
     });
 
+    it('an edit and the metadata write for the same photo both finish, without a deadlock (FL-2046)', async () => {
+      const { sut, ctx } = setup();
+      ctx.getMock(JobRepository).queue.mockResolvedValue();
+      const { user } = await ctx.newUser();
+      const auth = factory.auth({ user });
+      const { asset } = await ctx.newAsset({ ownerId: user.id });
+      await ctx.newExif({ assetId: asset.id, description: '' });
+
+      // Metadata extraction holds the asset row (`assertPublicationSource`), then writes the asset and its exif row.
+      const holding = Promise.withResolvers<number>();
+      const proceed = Promise.withResolvers<void>();
+      const extraction = ctx.database.transaction().execute(async (tx) => {
+        const { rows } = await sql<{ pid: number }>`SELECT pg_backend_pid() AS pid`.execute(tx);
+        await tx.selectFrom('asset').select('id').where('id', '=', asset.id).forUpdate().execute();
+        holding.resolve(rows[0].pid);
+        await proceed.promise;
+        const assets = new AssetRepository(tx);
+        await assets.update({ id: asset.id, fileModifiedAt: new Date('2024-01-01T00:00:00Z') });
+        await assets.upsertExif({
+          exif: { assetId: asset.id, description: 'From the file' },
+          lockedPropertiesBehavior: 'skip',
+        });
+      });
+      const extractionPid = await holding.promise;
+
+      const editing = sut.update(auth, asset.id, { description: 'Caption', isFavorite: true });
+      const settled = Promise.allSettled([extraction, editing]);
+      try {
+        // The edit waits on a lock the extraction holds: the asset row now; before FL-2046, it already held the
+        // exif row the extraction writes next, and Postgres ended one of the two with a deadlock.
+        const deadline = Date.now() + 10_000;
+        for (;;) {
+          const { rows } = await sql<{ waiting: number }>`
+            SELECT count(*)::int AS waiting FROM pg_stat_activity
+            WHERE ${extractionPid}::int = ANY(pg_blocking_pids(pid))
+          `.execute(ctx.database);
+          if (rows[0].waiting > 0) {
+            break;
+          }
+          if (Date.now() > deadline) {
+            throw new Error('The edit never waited on the extraction');
+          }
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+      } finally {
+        proceed.resolve();
+      }
+
+      const [extracted, edited] = await settled;
+      expect(extracted).toEqual({ status: 'fulfilled', value: undefined });
+      expect(edited.status).toBe('fulfilled');
+      await expect(ctx.get(AssetRepository).getById(asset.id, { exifInfo: true })).resolves.toEqual(
+        expect.objectContaining({
+          isFavorite: true,
+          fileModifiedAt: new Date('2024-01-01T00:00:00Z'),
+          exifInfo: expect.objectContaining({ description: 'Caption' }),
+        }),
+      );
+    });
+
     it('should automatically lock lockable columns', async () => {
       const { sut, ctx } = setup();
       ctx.getMock(JobRepository).queue.mockResolvedValue();

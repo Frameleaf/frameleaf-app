@@ -68,19 +68,41 @@ def test_accelerator_cache_does_not_write_to_staged_weights(
     assert list(staged_model.parent.iterdir()) == [staged_model]
 
 
-@pytest.mark.parametrize("native", [False, True])
-def test_native_coreml_keeps_float32_accumulation_and_bounded_specialization(
-    staged_model: Path, monkeypatch: pytest.MonkeyPatch, native: bool
+@pytest.mark.parametrize(
+    ("mode", "expected_units", "expected_strategy", "expected_low_precision"),
+    [
+        ("container", "ALL", "FastPrediction", "1"),
+        ("native-production", "ALL", "FastPrediction", "1"),
+        ("native-profile", "CPUAndGPU", "Default", "0"),
+        ("native-observer", "CPUAndGPU", "Default", "0"),
+    ],
+)
+def test_native_coreml_keeps_float32_only_during_qualification_and_fast_in_production(
+    staged_model: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+    expected_units: str,
+    expected_strategy: str,
+    expected_low_precision: str,
 ) -> None:
-    monkeypatch.setattr("frameleaf_ml.sessions.ort.current_policy", lambda: object() if native else None)
+    from frameleaf_ml.native_ort import NativeOrtPolicy
+
+    policy = {
+        "container": None,
+        "native-production": NativeOrtPolicy("CoreMLExecutionProvider", None, observer=None),
+        "native-profile": NativeOrtPolicy("CoreMLExecutionProvider", tmp_path, observer=None),
+        "native-observer": NativeOrtPolicy("CoreMLExecutionProvider", None, observer=Mock()),
+    }[mode]
+    monkeypatch.setattr("frameleaf_ml.sessions.ort.current_policy", lambda: policy)
     session = OrtSession.__new__(OrtSession)
     session.model_path = staged_model
     session.providers = ["CoreMLExecutionProvider", "CPUExecutionProvider"]
     options, cpu = session._provider_options_default
     assert options["ModelFormat"] == "MLProgram"
-    assert options["MLComputeUnits"] == ("CPUAndGPU" if native else "ALL")
-    assert options["SpecializationStrategy"] == ("Default" if native else "FastPrediction")
-    assert options["AllowLowPrecisionAccumulationOnGPU"] == ("0" if native else "1")
+    assert options["MLComputeUnits"] == expected_units
+    assert options["SpecializationStrategy"] == expected_strategy
+    assert options["AllowLowPrecisionAccumulationOnGPU"] == expected_low_precision
     assert not Path(options["ModelCacheDirectory"]).is_relative_to(staged_model.parent)
     assert cpu == {"arena_extend_strategy": "kSameAsRequested"}
 

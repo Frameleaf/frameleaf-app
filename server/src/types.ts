@@ -932,6 +932,15 @@ export type JobItem =
         executionId?: string;
         /** The automatic retry starts at the step that failed; earlier steps already applied. */
         fromStepId?: string;
+        /** FL-1977: the path an earlier attempt took at each block; a retry takes the same ones. */
+        path?: Array<{ blockId: string; pathId: string | null }>;
+        /** FL-1977: values the run already knows: `album` from the trigger, and what it remembered before a retry. */
+        values?: Record<string, string>;
+        /**
+         * FL-1976: the run stopped at this block (Wait, Ask me first, At most) and carries on after it;
+         * `waitId` is its `workflow_run_wait` row.
+         */
+        resume?: { waitId: string; blockId: string };
         /** The complete definition at failure; continuation is refused if it has changed. */
         definitionSha256?: string;
         /** A manual retry is never retried automatically. */
@@ -1093,6 +1102,8 @@ export type MemoriesState = {
   lastYearInReviewYear?: number;
   /** the most recent calendar year person and pet recaps were generated for (FL-62) */
   lastPersonRecapYear?: number;
+  /** the Monday ('yyyy-MM-dd') of the most recent week weekly recaps were generated for (FL-970) */
+  lastWeeklyRecapWeek?: string;
 };
 export type MediaLocation = { location: string };
 
@@ -1919,6 +1930,8 @@ export type UserPreferences = {
     occasions: boolean;
     /** FL-880: a region from `OCCASION_REGIONS`, or `auto` to follow the account's locale */
     occasionRegion: string;
+    /** FL-970: a push when the weekly recap is ready; off unless the person turns it on */
+    weeklyRecapPush: boolean;
     /** FL-873: when the On this day notification arrives, HH:mm on the owner's clock */
     pushTime: string;
     /** FL-873: the owner's IANA time zone for `pushTime`; empty follows the server's */

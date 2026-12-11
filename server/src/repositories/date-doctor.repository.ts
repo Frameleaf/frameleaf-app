@@ -8,6 +8,7 @@ import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { JobName, QueueName } from 'src/enum.js';
 import { publicationDatabase } from 'src/queue/transaction.js';
 import { DB } from 'src/schema/index.js';
+import { lockAssetRowsForExif } from 'src/utils/database.js';
 import { hasDateToCheck } from 'src/utils/date-sanity.js';
 import { isDefaultVisible } from 'src/utils/locked.js';
 
@@ -373,6 +374,11 @@ export class DateDoctorRepository {
    */
   async applyFixes(ownerId: string, items: DateFixWrite[], asked: DateFixAsked, effects: DateFixEffects) {
     return this.db.transaction().execute(async (tx) => {
+      // FL-2046: the asset rows before their exif rows, as metadata extraction takes them
+      await lockAssetRowsForExif(
+        tx,
+        items.map(({ assetId }) => assetId),
+      );
       // the EXIF rows are held from the zone check to the write, so an edit of the zone alone cannot slip in between
       await sql`select "assetId" from asset_exif where "assetId" = any(${items.map(({ assetId }) => assetId)}::uuid[])
         order by "assetId" for update`.execute(tx);

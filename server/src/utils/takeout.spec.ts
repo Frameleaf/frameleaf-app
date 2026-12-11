@@ -6,6 +6,7 @@ import {
   isTakeoutAlbumSelected,
   isTakeoutLockedFolder,
   isTakeoutYearFolder,
+  parseTakeoutFormat,
   parseTakeoutOptions,
   parseTakeoutSidecar,
   takeoutCreatedPatch,
@@ -363,5 +364,63 @@ describe('identities', () => {
   it('pairs a Live Photo’s still and motion parts by name', () => {
     expect(takeoutLivePhotoKey('IMG_1.HEIC')).toBe(takeoutLivePhotoKey('IMG_1.MP4'));
     expect(takeoutLivePhotoKey('PXL_1.MP.jpg')).toBe(takeoutLivePhotoKey('PXL_1.mp4'));
+  });
+});
+
+describe('import formats (FL-1045)', () => {
+  it('reads an import without a format, or with one it does not know, as Google Photos', () => {
+    expect(parseTakeoutFormat({ format: 'flickr' })).toBe('flickr');
+    for (const options of [undefined, null, {}, { format: 'google' }, { format: 'picasa' }, { format: 7 }, 'flickr']) {
+      expect(parseTakeoutFormat(options)).toBe('google');
+    }
+  });
+
+  it('keeps Google Photos options exactly as they were: no format, no private choice', () => {
+    expect(parseTakeoutOptions({})).toEqual({ ...TAKEOUT_DEFAULT_OPTIONS });
+    expect(parseTakeoutOptions({ format: 'google', lockPrivate: false })).toEqual({ ...TAKEOUT_DEFAULT_OPTIONS });
+    expect(parseTakeoutOptions({ format: 'unknown', lockPrivate: 'yes' })).toEqual({ ...TAKEOUT_DEFAULT_OPTIONS });
+  });
+
+  it('keeps another format and the private choice when they are set', () => {
+    expect(parseTakeoutOptions({ format: 'flickr', lockPrivate: true, albums: false })).toEqual({
+      ...TAKEOUT_DEFAULT_OPTIONS,
+      albums: false,
+      format: 'flickr',
+      lockPrivate: true,
+    });
+  });
+
+  it('takes another export’s album titles as albums, year-like and Locked-like names included', () => {
+    const flickr = { albums: true, format: 'flickr' as const };
+    expect(isTakeoutAlbumSelected('2019', flickr)).toBe(true);
+    expect(isTakeoutAlbumSelected('Locked Folder', flickr)).toBe(true);
+    expect(isTakeoutAlbumSelected('Trips', { ...flickr, selectedAlbums: ['2019'] })).toBe(false);
+    expect(isTakeoutAlbumSelected('2019', { ...flickr, selectedAlbums: ['2019'] })).toBe(true);
+    expect(isTakeoutAlbumSelected('Trips', { ...flickr, albums: false })).toBe(false);
+    expect(isTakeoutAlbumSelected('', flickr)).toBe(false);
+    // Google Photos is unchanged.
+    expect(isTakeoutAlbumSelected('Photos from 2019', { albums: true })).toBe(false);
+    expect(isTakeoutAlbumSelected('Locked Folder', { albums: true })).toBe(false);
+  });
+
+  it('leaves another export’s date out of what is written without checking the file', () => {
+    const details = {
+      title: 'a.jpg',
+      description: 'd',
+      takenAt: '2019-05-04T13:22:10.000Z',
+      latitude: 1,
+      longitude: 2,
+    };
+    expect(takeoutCreatedPatch(details, { ...TAKEOUT_DEFAULT_OPTIONS, format: 'flickr' })).toEqual({
+      description: 'd',
+      latitude: 1,
+      longitude: 2,
+    });
+    expect(takeoutCreatedPatch(details, { ...TAKEOUT_DEFAULT_OPTIONS })).toEqual({
+      description: 'd',
+      dateTimeOriginal: '2019-05-04T13:22:10.000Z',
+      latitude: 1,
+      longitude: 2,
+    });
   });
 });

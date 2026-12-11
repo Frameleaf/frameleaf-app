@@ -441,6 +441,10 @@
       "legacy-claim-admin": {
         "title": "Un contact légataire demande l’accès",
         "body": "{contactName} a demandé l’accès à la bibliothèque de {ownerName} en tant que contact légataire. Elle sera partagée à la fin de la période d’attente, sauf si {ownerName} refuse."
+      },
+      "memories-weekly-recap": {
+        "title": "Souvenirs",
+        "body": "Votre semaine en photos est prête"
       }
     }
   },
@@ -886,6 +890,10 @@
       "legacy-claim-admin": {
         "title": "Un contacto de legado ha solicitado acceso",
         "body": "{contactName} ha solicitado acceso a la biblioteca de {ownerName} como su contacto de legado. Se compartirá cuando termine el periodo de espera, salvo que {ownerName} lo rechace."
+      },
+      "memories-weekly-recap": {
+        "title": "Recuerdos",
+        "body": "Tu semana en fotos está lista"
       }
     }
   },
@@ -1331,6 +1339,10 @@
       "legacy-claim-admin": {
         "title": "Ein Nachlasskontakt fragt Zugriff an",
         "body": "{contactName} hat als Nachlasskontakt Zugriff auf die Bibliothek von {ownerName} angefragt. Sie wird nach Ablauf der Wartezeit geteilt, sofern {ownerName} nicht ablehnt."
+      },
+      "memories-weekly-recap": {
+        "title": "Erinnerungen",
+        "body": "Deine Woche in Fotos ist bereit"
       }
     }
   },
@@ -1776,6 +1788,10 @@
       "legacy-claim-admin": {
         "title": "Un contatto erede ha chiesto l’accesso",
         "body": "{contactName} ha chiesto l’accesso alla libreria di {ownerName} come suo contatto erede. Verrà condivisa al termine del periodo di attesa, a meno che {ownerName} non rifiuti."
+      },
+      "memories-weekly-recap": {
+        "title": "Ricordi",
+        "body": "La tua settimana in foto è pronta"
       }
     }
   },
@@ -2221,6 +2237,10 @@
       "legacy-claim-admin": {
         "title": "Um contacto de legado pediu acesso",
         "body": "{contactName} pediu acesso à biblioteca de {ownerName} como contacto de legado. Será partilhada quando terminar o período de espera, a menos que {ownerName} recuse."
+      },
+      "memories-weekly-recap": {
+        "title": "Memórias",
+        "body": "A sua semana em fotos está pronta"
       }
     }
   },
@@ -2666,6 +2686,10 @@
       "legacy-claim-admin": {
         "title": "Een nalatenschapscontact vraagt toegang",
         "body": "{contactName} heeft als nalatenschapscontact toegang gevraagd tot de bibliotheek van {ownerName}. Die wordt gedeeld als de wachttijd voorbij is, tenzij {ownerName} weigert."
+      },
+      "memories-weekly-recap": {
+        "title": "Herinneringen",
+        "body": "Je week in foto’s staat klaar"
       }
     }
   },
@@ -3111,6 +3135,10 @@
       "legacy-claim-admin": {
         "title": "Kontakt spadkowy prosi o dostęp",
         "body": "{contactName} jako kontakt spadkowy prosi o dostęp do biblioteki użytkownika {ownerName}. Zostanie ona udostępniona po zakończeniu okresu oczekiwania, chyba że {ownerName} odmówi."
+      },
+      "memories-weekly-recap": {
+        "title": "Wspomnienia",
+        "body": "Twój tydzień na zdjęciach jest gotowy"
       }
     }
   },
@@ -3556,6 +3584,10 @@
       "legacy-claim-admin": {
         "title": "En arvskontakt ber om åtkomst",
         "body": "{contactName} har som arvskontakt bett om åtkomst till biblioteket som tillhör {ownerName}. Det delas när väntetiden är slut, om inte {ownerName} nekar."
+      },
+      "memories-weekly-recap": {
+        "title": "Minnen",
+        "body": "Din vecka i bilder är klar"
       }
     }
   },
@@ -4001,6 +4033,10 @@
       "legacy-claim-admin": {
         "title": "En arvekontakt beder om adgang",
         "body": "{contactName} har som arvekontakt bedt om adgang til biblioteket, der tilhører {ownerName}. Det deles, når ventetiden er slut, medmindre {ownerName} afviser."
+      },
+      "memories-weekly-recap": {
+        "title": "Minder",
+        "body": "Din uge i billeder er klar"
       }
     }
   },
@@ -4446,6 +4482,10 @@
       "legacy-claim-admin": {
         "title": "En arvekontakt ber om tilgang",
         "body": "{contactName} har som arvekontakt bedt om tilgang til biblioteket til {ownerName}. Det deles når ventetiden er over, med mindre {ownerName} avslår."
+      },
+      "memories-weekly-recap": {
+        "title": "Minner",
+        "body": "Uken din i bilder er klar"
       }
     }
   }

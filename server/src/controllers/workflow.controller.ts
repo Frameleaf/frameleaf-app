@@ -4,6 +4,8 @@ import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import {
   LegacyWorkflowTriggerResponseDto,
+  WorkflowApprovalAnswerDto,
+  WorkflowApprovalResponseDto,
   WorkflowBatchParamsDto,
   WorkflowBatchResponseDto,
   WorkflowCapabilitiesDto,
@@ -17,7 +19,9 @@ import {
   WorkflowRunParamsDto,
   WorkflowSearchDto,
   WorkflowShareResponseDto,
+  WorkflowTestRunResponseDto,
   WorkflowUpdateDto,
+  WorkflowWaitingResponseDto,
 } from 'src/dtos/workflow.dto.js';
 import { Permission } from 'src/enum.js';
 import { Auth, Authenticated } from 'src/middleware/auth.guard.js';
@@ -84,6 +88,69 @@ export class WorkflowController {
   @Authenticated({ permission: Permission.WorkflowRead })
   previewWorkflow(@Auth() auth: AuthDto, @Body() dto: WorkflowPreviewDto): Promise<WorkflowPreviewResponseDto> {
     return this.service.preview(auth, dto);
+  }
+
+  @Post('test-run')
+  @HttpCode(HttpStatus.OK)
+  @Authenticated({ permission: Permission.WorkflowRead })
+  @Endpoint({
+    summary: 'Test run a workflow',
+    description:
+      'Count the photos that would reach each action and block, and take each path, without running anything or changing a photo.',
+    history: HistoryBuilder.v3(),
+  })
+  testRunWorkflow(@Auth() auth: AuthDto, @Body() dto: WorkflowPreviewDto): Promise<WorkflowTestRunResponseDto> {
+    return this.service.testRun(auth, dto);
+  }
+
+  @Get('approvals')
+  @Authenticated({ permission: Permission.WorkflowRead })
+  @Endpoint({
+    summary: 'List approvals',
+    description: 'The photos your automations stopped at an Ask me first block and nobody has answered for.',
+    history: HistoryBuilder.v3(),
+  })
+  getWorkflowApprovals(@Auth() auth: AuthDto): Promise<WorkflowApprovalResponseDto[]> {
+    return this.service.getApprovals(auth);
+  }
+
+  @Post('approvals/:id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Authenticated({ permission: Permission.WorkflowUpdate })
+  @Endpoint({
+    summary: 'Answer an approval',
+    description: 'Say yes or no to one photo an automation asked about. Its run carries on within a minute.',
+    history: HistoryBuilder.v3(),
+  })
+  answerWorkflowApproval(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+    @Body() dto: WorkflowApprovalAnswerDto,
+  ): Promise<void> {
+    return this.service.answerApproval(auth, id, dto.answer);
+  }
+
+  @Get(':id/waiting')
+  @Authenticated({ permission: Permission.WorkflowRead })
+  @Endpoint({
+    summary: 'Count waiting photos',
+    description: 'How many photos are stopped in the workflow at a Wait, Ask me first or At most block.',
+    history: HistoryBuilder.v3(),
+  })
+  getWorkflowWaiting(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<WorkflowWaitingResponseDto> {
+    return this.service.getWaiting(auth, id);
+  }
+
+  @Delete(':id/waiting')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Authenticated({ permission: Permission.WorkflowUpdate })
+  @Endpoint({
+    summary: 'Cancel waiting photos',
+    description: 'Forget the photos stopped in the workflow. None of their remaining steps run.',
+    history: HistoryBuilder.v3(),
+  })
+  cancelWorkflowWaiting(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
+    return this.service.cancelWaiting(auth, id);
   }
 
   @Post(':id/batches')

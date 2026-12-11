@@ -3,10 +3,11 @@ import { Kysely, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import type { HiddenContentFilter } from 'src/utils/hidden-content.js';
 import type { InterchangeCandidate } from 'src/utils/studio-interchange/media.js';
-import { AssetStatus, AssetType, AssetVisibility } from 'src/enum.js';
+import { AssetStatus, AssetType, AssetVisibility, MediaOperationKind } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { hiddenContentAssetIdExists } from 'src/utils/database.js';
 import { isLocked, isNotLocked } from 'src/utils/locked.js';
+import { TERMINAL_MEDIA_OPERATION_STATUSES } from 'src/utils/media-operation.js';
 
 const kindOf = (type: string): InterchangeCandidate['kind'] =>
   type === AssetType.Video
@@ -25,6 +26,30 @@ const kindOf = (type: string): InterchangeCandidate['kind'] =>
 @Injectable()
 export class StudioEditorImportRepository {
   constructor(@InjectKysely() private db: Kysely<DB>) {}
+
+  /**
+   * FL-2042: movies of the original whose import is over. Every build that named the movie has
+   * ended (completed, failed for good or cancelled, whether or not a worker ran it), and the last was
+   * queued over a minute ago, so the builds of one start are never judged before all are queued.
+   */
+  // ponytail: scans the import jobs for each kept movie; there are a handful per owner per day
+  getFinishedMovieUploads(limit = 100): Promise<{ id: string; ownerId: string }[]> {
+    const named = (status: boolean) => sql<boolean>`exists (
+      select 1 from media_operation o
+      where o.kind = ${MediaOperationKind.StudioEditorImport}
+        and o."ownerId" = u."ownerId"
+        and o.snapshot->>'movieUploadId' = u.id::text
+        ${status ? sql`and (o.status not in (${sql.join([...TERMINAL_MEDIA_OPERATION_STATUSES])}) or o."createdAt" > now() - interval '1 minute')` : sql``}
+    )`;
+    return this.db
+      .selectFrom('studio_bundle_upload as u')
+      .select(['u.id', 'u.ownerId'])
+      .where(sql<boolean>`u.manifest->>'kind' = 'studio-editor-import'`)
+      .where(named(false))
+      .where((eb) => eb.not(named(true)))
+      .limit(limit)
+      .execute();
+  }
 
   private owned(ownerId: string) {
     return this.db

@@ -4,7 +4,7 @@ import { Settings } from 'luxon';
 import { tick } from 'svelte';
 import { locale } from 'svelte-i18n';
 import { readable } from 'svelte/store';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DRAG_SELECT_EVENT } from '$lib/components/timeline/drag-select';
 import { clearLocksRevealed, markLocksRevealed } from '$lib/components/timeline/lock-reveal';
 import { thumbnailFailures } from '$lib/frameleaf/thumbnail-state.svelte';
@@ -12,6 +12,7 @@ import { authManager } from '$lib/managers/auth-manager.svelte';
 import type { TimelineDay } from '$lib/managers/timeline-manager/timeline-day.svelte';
 import { bucketTimelineAssets } from '$lib/managers/timeline-manager/timeline-month.svelte';
 import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
+import { defaultTileBadges, tileBadges, type TileBadges } from '$lib/stores/tile-badges.store';
 import { timelineAssetFactory, toResponseDto } from '@test-data/factories/asset-factory';
 import AssetTile from './AssetTile.svelte';
 import LibraryDayGroup from './LibraryDayGroup.svelte';
@@ -597,5 +598,260 @@ describe('AssetTile for a photo with no thumbnail (FL-1409)', () => {
       height: 133,
     });
     expect(known.container.querySelector('.fl-tile-badges')).toHaveTextContent('1:05');
+  });
+});
+
+// FL-852: the badges a person chose in Look & playback. A badge that is off is only not drawn.
+describe('AssetTile badges chosen in Look & playback (FL-852)', () => {
+  const everything = () =>
+    asset({
+      isVideo: true,
+      isImage: false,
+      duration: 18_000,
+      isFavorite: true,
+      isOffline: true,
+      rating: 4,
+      projectionType: 'EQUIRECTANGULAR',
+      originalFileName: 'Summit.CR3',
+      visibility: AssetVisibility.Locked,
+      stack: { id: 'stack-1', assetCount: 4, primaryAssetId: 'asset-1' },
+    });
+  const live = () => asset({ id: 'asset-2', livePhotoVideoId: 'motion-1' });
+  const choose = (change: Partial<TileBadges>) => tileBadges.set({ ...defaultTileBadges(), ...change });
+  const drawn = (container: HTMLElement) =>
+    [...container.querySelectorAll(':scope .fl-tile-badges .fl-badge')].map((badge) =>
+      badge.classList.contains('fl-favorite')
+        ? 'favorite'
+        : (badge.getAttribute('title') ?? badge.textContent?.trim() ?? ''),
+    );
+
+  beforeEach(() => {
+    vi.spyOn(authManager, 'authenticated', 'get').mockReturnValue(true);
+    vi.spyOn(authManager, 'user', 'get').mockReturnValue({ id: 'owner-1', isAdmin: false } as never);
+    // a tile with a caption shows the capture time, which reads the date format from preferences
+    vi.spyOn(authManager, 'preferences', 'get').mockReturnValue({} as never);
+  });
+  afterEach(() => tileBadges.set(defaultTileBadges()));
+
+  it('draws the same badges as before until something is changed: no RAW label, stars only on hover', async () => {
+    const { container } = render(AssetTile, { asset: everything(), width: 200, height: 133 });
+
+    expect(drawn(container)).toEqual([
+      '0:18',
+      'frameleaf_library_badge_panorama',
+      'stacked_assets_count',
+      'frameleaf_library_badge_locked',
+      'asset_offline',
+      'favorite',
+    ]);
+    expect(container.querySelector('.fl-tile-rating')).toBeNull();
+    await fireEvent.pointerEnter(screen.getByRole('button', { name: 'A photo' }), { pointerType: 'mouse' });
+    expect(container.querySelector('.fl-tile-rating')).not.toBeNull();
+
+    const photo = render(AssetTile, { asset: live(), width: 200, height: 133 });
+    expect(drawn(photo.container)).toEqual(['frameleaf_library_badge_live_photo']);
+  });
+
+  it.each([
+    ['duration', '0:18'],
+    ['panorama', 'frameleaf_library_badge_panorama'],
+    ['stack', 'stacked_assets_count'],
+    ['locked', 'frameleaf_library_badge_locked'],
+    ['offline', 'asset_offline'],
+    ['favorite', 'favorite'],
+  ] as const)('leaves out only the %s badge when it is off', (id, label) => {
+    choose({ [id]: false });
+    const { container } = render(AssetTile, { asset: everything(), width: 200, height: 133 });
+
+    expect(drawn(container)).not.toContain(label);
+    expect(drawn(container)).toHaveLength(5);
+  });
+
+  it('leaves out the Live Photo badge when it is off, and the photo still plays on a hold', async () => {
+    vi.useFakeTimers();
+    try {
+      choose({ live: false });
+      const { container } = render(AssetTile, { asset: live(), width: 200, height: 133 });
+      expect(drawn(container)).toEqual([]);
+
+      await fireEvent.pointerDown(screen.getByRole('button', { name: 'A photo' }), {
+        ...touch,
+        clientX: 5,
+        clientY: 5,
+      });
+      await vi.advanceTimersByTimeAsync(450);
+      expect(container.querySelector('video')).toHaveAttribute('src', '/api/assets/motion-1/video/playback');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the stars on the photo with "Star rating" on, except in Browse', () => {
+    choose({ rating: true });
+    const { container } = render(AssetTile, { asset: asset({ rating: 3 }), width: 200, height: 133 });
+    expect(container.querySelectorAll(':scope .fl-tile-rating svg')).toHaveLength(3);
+
+    const browse = render(AssetTile, {
+      asset: asset({ id: 'asset-2', rating: 3 }),
+      width: 200,
+      height: 200,
+      layout: 'browse',
+    });
+    expect(browse.container.querySelector('.fl-tile-rating')).toBeNull();
+
+    const unrated = render(AssetTile, { asset: asset({ id: 'asset-3', rating: 0 }), width: 200, height: 133 });
+    expect(unrated.container.querySelector('.fl-tile-rating')).toBeNull();
+  });
+
+  it('labels a RAW original with "RAW" on, by the ending of its file name', () => {
+    choose({ raw: true });
+    const raw = render(AssetTile, { asset: asset({ originalFileName: 'DSC_0042.NEF' }), width: 200, height: 133 });
+    expect(drawn(raw.container)).toEqual(['frameleaf_prefs_look_tile_badges_raw']);
+
+    const jpeg = render(AssetTile, {
+      asset: asset({ id: 'asset-2', originalFileName: 'DSC_0042.jpg' }),
+      width: 200,
+      height: 133,
+    });
+    expect(drawn(jpeg.container)).toEqual([]);
+    const unnamed = render(AssetTile, { asset: asset({ id: 'asset-3' }), width: 200, height: 133 });
+    expect(drawn(unnamed.container)).toEqual([]);
+  });
+
+  it('treats a Locked item as Locked with its badge hidden: its file is still never named', () => {
+    choose({ locked: false });
+    const { container } = render(AssetTile, {
+      asset: asset({ visibility: AssetVisibility.Locked, originalFileName: 'Passport.jpg' }),
+      width: 200,
+      height: 184,
+      layout: 'timeline',
+      captionHeight: 24,
+      showFileName: true,
+    });
+
+    expect(drawn(container)).toEqual([]);
+    expect(container).not.toHaveTextContent('Passport');
+    expect(screen.getByRole('button', { name: 'A photo' })).not.toHaveAttribute('title');
+  });
+
+  it('treats an offline original as offline with its badge hidden: the tile still says it can’t be shown', async () => {
+    choose({ offline: false });
+    vi.spyOn(thumbnailFailures, 'check').mockImplementation(() => {});
+    const { container } = render(AssetTile, { asset: asset({ isOffline: true }), width: 200, height: 133 });
+    expect(drawn(container)).toEqual([]);
+
+    await fireEvent.error(container.querySelector('img')!);
+    expect(container.querySelector('[data-thumbnail-pending]')).toBeNull();
+    expect(container.querySelector('[data-broken-asset]')).toHaveAccessibleName('frameleaf_thumbnail_cant_show');
+  });
+
+  it('changes a tile already on screen without moving it: the badges sit over the photo', async () => {
+    const { container } = render(AssetTile, {
+      asset: { ...everything(), visibility: AssetVisibility.Timeline },
+      width: 200,
+      height: 133,
+    });
+    const tile = screen.getByTestId('frameleaf-asset-tile');
+    const before = tile.getAttribute('style');
+    const row = container.querySelector('.fl-tile-badges')!;
+
+    tileBadges.set({
+      duration: false,
+      live: false,
+      panorama: false,
+      stack: false,
+      favorite: false,
+      rating: false,
+      raw: false,
+      offline: false,
+      locked: false,
+    });
+    await tick();
+
+    expect(drawn(container)).toEqual([]);
+    // The same row, still inside the photo's own layer, and a tile of the same size.
+    expect(container.querySelector('.fl-tile-badges')).toBe(row);
+    expect(row.closest('.fl-tile-media')).not.toBeNull();
+    expect(tile.getAttribute('style')).toBe(before);
+
+    choose({ raw: true, rating: true });
+    await tick();
+    expect(drawn(container)).toContain('frameleaf_prefs_look_tile_badges_raw');
+    expect(container.querySelector('.fl-tile-rating')).not.toBeNull();
+    expect(tile.getAttribute('style')).toBe(before);
+  });
+
+  it('draws in Work what Work always drew, whatever is switched off or on (owner, 2026-11-10)', () => {
+    tileBadges.set({
+      duration: false,
+      live: false,
+      panorama: false,
+      stack: false,
+      favorite: false,
+      rating: false,
+      raw: true,
+      offline: false,
+      locked: false,
+    });
+    const { container } = render(AssetTile, {
+      asset: { ...everything(), visibility: AssetVisibility.Timeline },
+      width: 200,
+      height: 184,
+      layout: 'work',
+      captionHeight: 24,
+    });
+
+    expect(drawn(container)).toEqual([
+      '0:18',
+      'frameleaf_library_badge_panorama',
+      'stacked_assets_count',
+      'asset_offline',
+      'favorite',
+    ]);
+    expect(container.querySelectorAll(':scope .fl-tile-rating svg')).toHaveLength(4);
+
+    const locked = render(AssetTile, {
+      asset: asset({ id: 'asset-2', visibility: AssetVisibility.Locked }),
+      width: 200,
+      height: 184,
+      layout: 'work',
+      captionHeight: 24,
+    });
+    expect(drawn(locked.container)).toEqual(['frameleaf_library_badge_locked']);
+  });
+
+  it('keeps the shield on a sensitive item that is not in Locked, whatever "Why it is in Locked" says', () => {
+    choose({ locked: false });
+    const marked = render(AssetTile, { asset: asset(), width: 200, height: 133, sensitive: true });
+    expect(drawn(marked.container)).toEqual(['frameleaf_library_badge_sensitive']);
+
+    // In Locked the switch decides, sensitive or not.
+    const locked = render(AssetTile, {
+      asset: asset({ id: 'asset-2', visibility: AssetVisibility.Locked }),
+      width: 200,
+      height: 133,
+      sensitive: true,
+    });
+    expect(drawn(locked.container)).toEqual([]);
+  });
+
+  it('never labels a Locked item RAW: its file name stays unread', () => {
+    choose({ raw: true });
+    const { container } = render(AssetTile, {
+      asset: asset({ visibility: AssetVisibility.Locked, originalFileName: 'DSC_0042.NEF' }),
+      width: 200,
+      height: 133,
+    });
+
+    expect(drawn(container)).toEqual(['frameleaf_library_badge_locked']);
+    expect(container).not.toHaveTextContent('frameleaf_prefs_look_tile_badges_raw');
+  });
+
+  it('falls back to the usual badges when what was stored is not whole', () => {
+    tileBadges.set({ favorite: false } as TileBadges);
+    const { container } = render(AssetTile, { asset: everything(), width: 200, height: 133 });
+
+    expect(drawn(container)).toHaveLength(5);
+    expect(drawn(container)).not.toContain('favorite');
   });
 });
