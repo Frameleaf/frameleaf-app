@@ -263,7 +263,7 @@ export const defaultFrameSettings = (): FrameSettings => ({
   skips: { videos: true, blurryAndNearCopies: true, archived: true, sharedWithYou: false, unnamedPeople: false },
   look: {
     intervalSeconds: 60,
-    clock: 'off',
+    clock: 'time',
     captions: true,
     twoUp: true,
     night: { enabled: true, from: '23:00', until: '07:00', mode: 'off' },

@@ -166,7 +166,7 @@ describe('household frame settings (FL-2021)', () => {
       skips: { videos: true, blurryAndNearCopies: true, archived: true, sharedWithYou: false, unnamedPeople: false },
       look: {
         intervalSeconds: 60,
-        clock: 'off',
+        clock: 'time',
         captions: true,
         twoUp: true,
         night: { enabled: true, from: '23:00', until: '07:00', mode: 'off' },
@@ -180,7 +180,7 @@ describe('household frame settings (FL-2021)', () => {
 
   it('reads the saved settings', async () => {
     const { sut } = setup({ look: { intervalSeconds: 300 } });
-    await expect(sut.getSettings()).resolves.toMatchObject({ look: { intervalSeconds: 300, clock: 'off' } });
+    await expect(sut.getSettings()).resolves.toMatchObject({ look: { intervalSeconds: 300, clock: 'time' } });
   });
 
   it('lets administrators and adults change them, not child or guest accounts', async () => {
