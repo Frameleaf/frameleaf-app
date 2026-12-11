@@ -16,7 +16,7 @@ import {
   WildlifeSummaryDto,
 } from 'src/dtos/wildlife.dto.js';
 import { FrameleafWorker, Permission, SystemMetadataKey } from 'src/enum.js';
-import { queueExecution } from 'src/queue/context.js';
+import { publishJobResult, queueExecution } from 'src/queue/context.js';
 import { BaseService } from 'src/services/base.service.js';
 import { l2Normalize, parseEmbedding } from 'src/utils/embedding.js';
 import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
@@ -32,6 +32,7 @@ import {
   gatePrompt,
   nameSpecies,
   speciesPrompt,
+  wildlifeSetting,
 } from 'src/utils/wildlife.js';
 
 export type WildlifeProgress = {
@@ -42,6 +43,8 @@ export type WildlifeProgress = {
   scope: string;
   /** Bumped by every new pass, so a pass already running notices it was restarted and follows the new one. */
   generation?: number;
+  /** The pass stopped on an error; it carries on from `cursor` after a short wait or a restart. */
+  failed?: boolean;
 };
 
 type NameOptions = { minSimilarity: number; scope: 'all' | 'birds' };
@@ -51,9 +54,7 @@ const QUEUE_VOCABULARY = new Map<string, WildlifeVocabulary>();
 const BATCH = 500;
 // ponytail: a short rest between batches so a million-photo pass never hogs the database; each embedding is read once.
 const BATCH_PAUSE_MS = 200;
-// ponytail: the counts behind the chips and the status line are kept per person (and what their session hides)
-// for five minutes; the owner's own corrections clear them. Move to a shared cache if the server ever runs twice.
-const SUMMARY_CACHE_MS = 5 * 60 * 1000;
+const RETRY_MS = 10 * 60 * 1000;
 
 /**
  * FL-1002: names birds and wildlife in photos from the photo's existing visual-search embedding (no new model:
@@ -63,22 +64,25 @@ const SUMMARY_CACHE_MS = 5 * 60 * 1000;
 @Injectable()
 export class WildlifeService extends BaseService {
   private passRunning = false;
-  private summaries = new Map<string, { at: number; summary: WildlifeSummaryDto }>();
 
-  /** Name one photo as its embedding is made (called after zero-shot tagging). Never throws. */
-  async nameAsset(assetId: string, embedding: string): Promise<void> {
+  /**
+   * Name one photo as its embedding is made (called after zero-shot tagging, with its job's read guard so the
+   * name is written only if that job's result is accepted). Never throws.
+   */
+  async nameAsset(assetId: string, embedding: string, read?: DesktopClipReadGuard): Promise<void> {
     try {
       const { machineLearning } = await this.getConfig({ withCache: true });
-      const { wildlife } = machineLearning.clip;
-      if (!wildlife.enabled || !isSmartSearchEnabled(machineLearning)) {
+      if (!wildlifeSetting(machineLearning.clip).enabled || !isSmartSearchEnabled(machineLearning)) {
         return;
       }
       const vector = parseEmbedding(embedding);
       if (!vector) {
         return;
       }
+      const vocabulary = await this.vocabulary();
       const previous = (await this.searchRepository.getWildlifeRecords([assetId])).get(assetId);
-      await this.apply(assetId, vector, await this.vocabulary(), this.nameOptions(machineLearning), previous);
+      const write = () => this.apply(assetId, vector, vocabulary, this.nameOptions(machineLearning), previous);
+      await (read ? publishJobResult(() => read.publish(write)) : write());
     } catch (error) {
       this.logger.warn(
         `Wildlife naming failed for asset ${assetId}: ${error instanceof Error ? error.message : error}`,
@@ -88,30 +92,40 @@ export class WildlifeService extends BaseService {
 
   @OnEvent({ name: 'ConfigUpdate', workers: [FrameleafWorker.Microservices], server: true })
   onConfigUpdate({ oldConfig, newConfig }: ArgOf<'ConfigUpdate'>) {
-    const before = oldConfig.machineLearning.clip.wildlife;
-    const after = newConfig.machineLearning.clip.wildlife;
+    const before = wildlifeSetting(oldConfig.machineLearning.clip);
+    const after = wildlifeSetting(newConfig.machineLearning.clip);
     if (after.enabled && (!before.enabled || before.scope !== after.scope)) {
-      void this.startPass(after.scope);
+      this.startPass(after.scope).catch((error) => this.passFailed(error));
     }
   }
 
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
   async onBootstrap() {
     const progress = await this.systemMetadataRepository.get(SystemMetadataKey.WildlifeNaming);
-    if (progress?.running) {
-      void this.runPass();
+    const { enabled, scope } = wildlifeSetting((await this.getConfig({ withCache: false })).machineLearning.clip);
+    if (!enabled) {
+      return;
+    }
+    // turned on in a config file (no ConfigUpdate is sent then), or its scope changed: a fresh pass
+    if (!progress || progress.scope !== scope) {
+      this.startPass(scope).catch((error) => this.passFailed(error));
+    } else if (progress.running || progress.failed) {
+      this.resume().catch((error) => this.passFailed(error));
     }
   }
 
   async getStatus(auth: AuthDto): Promise<WildlifeStatusDto> {
     const { machineLearning } = await this.getConfig({ withCache: true });
-    const { enabled, scope } = machineLearning.clip.wildlife;
+    const { enabled, scope } = wildlifeSetting(machineLearning.clip);
     const progress = await this.systemMetadataRepository.get(SystemMetadataKey.WildlifeNaming);
-    const { species } = enabled ? await this.getSummary(auth) : { species: [] };
+    // a stopped pass will carry on, so it reads as still working, never as done
+    const running = enabled && !!(progress?.running || progress?.failed);
+    // counted once the pass is done, not on every poll while it works
+    const { species } = enabled && !running ? await this.getSummary(auth) : { species: [] };
     return {
       enabled,
       scope,
-      running: enabled && !!progress?.running,
+      running,
       // how many photos the server holds is for administrators only
       checked: auth.user.isAdmin ? (progress?.checked ?? 0) : 0,
       total: auth.user.isAdmin ? (progress?.total ?? 0) : 0,
@@ -125,23 +139,20 @@ export class WildlifeService extends BaseService {
     if (!groups) {
       return { groups: [], species: [] };
     }
-    const hidden = getHiddenContentQueryOptions(auth);
-    const key = `${auth.user.id}|${groups.join(',')}|${JSON.stringify(hidden)}`;
-    const cached = this.summaries.get(key);
-    if (cached && Date.now() - cached.at < SUMMARY_CACHE_MS) {
-      return cached.summary;
-    }
-    const species = await this.searchRepository.getWildlifeCounts(auth.user.id, hidden, groups);
+    // not cached: a photo locked a moment ago must drop out of the counts at once
+    const species = await this.searchRepository.getWildlifeCounts(
+      auth.user.id,
+      getHiddenContentQueryOptions(auth),
+      groups,
+    );
     const totals = new Map<string, number>();
     for (const { group, count } of species) {
       totals.set(group, (totals.get(group) ?? 0) + count);
     }
-    const summary = {
+    return {
       groups: [...totals].map(([group, count]) => ({ group, count })).toSorted((a, b) => b.count - a.count),
       species,
     };
-    this.summaries.set(key, { at: Date.now(), summary });
-    return summary;
   }
 
   getNames(): WildlifeNameDto[] {
@@ -188,7 +199,6 @@ export class WildlifeService extends BaseService {
       autoGroup: previous?.autoGroup ?? (previous?.source === 'auto' ? previous.group : null),
     };
     await this.assetRepository.upsertMetadata(id, [{ key: WILDLIFE_KEY, value: next }]);
-    this.forget(auth.user.id);
     return this.getAsset(auth, id);
   }
 
@@ -208,7 +218,6 @@ export class WildlifeService extends BaseService {
     } else if (previous) {
       await this.assetRepository.deleteMetadataByKey(id, WILDLIFE_KEY);
     }
-    this.forget(auth.user.id);
     return this.getAsset(auth, id);
   }
 
@@ -253,8 +262,11 @@ export class WildlifeService extends BaseService {
       for (;;) {
         const progress = await this.systemMetadataRepository.get(SystemMetadataKey.WildlifeNaming);
         const { machineLearning } = await this.getConfig({ withCache: false });
-        const { wildlife } = machineLearning.clip;
-        if (!progress?.running || !wildlife.enabled || !isSmartSearchEnabled(machineLearning)) {
+        if (
+          !progress?.running ||
+          !wildlifeSetting(machineLearning.clip).enabled ||
+          !isSmartSearchEnabled(machineLearning)
+        ) {
           if (progress?.running) {
             await this.systemMetadataRepository.set(SystemMetadataKey.WildlifeNaming, { ...progress, running: false });
           }
@@ -270,31 +282,63 @@ export class WildlifeService extends BaseService {
             await this.apply(row.assetId, vector, vocabulary, options, records.get(row.assetId));
           }
         }
-        const current = await this.systemMetadataRepository.get(SystemMetadataKey.WildlifeNaming);
-        if (current?.generation !== progress.generation) {
+        // only if no new pass started meanwhile; if one did, follow it from its own beginning
+        const saved = await this.systemMetadataRepository.setWhere(
+          SystemMetadataKey.WildlifeNaming,
+          {
+            ...progress,
+            running: rows.length === BATCH,
+            cursor: rows.at(-1)?.assetId ?? progress.cursor,
+            checked: progress.checked + rows.length,
+          },
+          'generation',
+          progress.generation,
+        );
+        if (!saved) {
           continue;
         }
-        await this.systemMetadataRepository.set(SystemMetadataKey.WildlifeNaming, {
-          ...progress,
-          running: rows.length === BATCH,
-          cursor: rows.at(-1)?.assetId ?? progress.cursor,
-          checked: progress.checked + rows.length,
-        });
         if (rows.length < BATCH) {
           return;
         }
         await delay(BATCH_PAUSE_MS);
       }
     } catch (error) {
-      // stopped, not stuck: turning the setting on again (or a restart) carries on from the saved place
-      this.logger.warn(`Wildlife naming pass stopped: ${error instanceof Error ? error.message : error}`);
-      const progress = await this.systemMetadataRepository.get(SystemMetadataKey.WildlifeNaming);
-      if (progress?.running) {
-        await this.systemMetadataRepository.set(SystemMetadataKey.WildlifeNaming, { ...progress, running: false });
-      }
+      await this.passFailed(error);
     } finally {
       this.passRunning = false;
     }
+  }
+
+  /** Stopped, not stuck: the pass keeps its place and carries on after a short wait (or at the next start). */
+  private async passFailed(error: unknown) {
+    this.logger.warn(`Wildlife naming pass stopped: ${error instanceof Error ? error.message : error}`);
+    try {
+      const progress = await this.systemMetadataRepository.get(SystemMetadataKey.WildlifeNaming);
+      if (progress) {
+        await this.systemMetadataRepository.set(SystemMetadataKey.WildlifeNaming, {
+          ...progress,
+          running: false,
+          failed: true,
+        });
+      }
+    } catch {
+      // the next start resumes from what was saved last
+    }
+    setTimeout(() => void this.resume().catch((error_) => this.passFailed(error_)), RETRY_MS).unref();
+  }
+
+  /** Carry on a stopped or unfinished pass from its saved place. */
+  private async resume() {
+    const progress = await this.systemMetadataRepository.get(SystemMetadataKey.WildlifeNaming);
+    if (!progress || (!progress.running && !progress.failed)) {
+      return;
+    }
+    await this.systemMetadataRepository.set(SystemMetadataKey.WildlifeNaming, {
+      ...progress,
+      running: true,
+      failed: false,
+    });
+    await this.runPass();
   }
 
   /* ---------------- internals ---------------- */
@@ -332,26 +376,18 @@ export class WildlifeService extends BaseService {
   private nameOptions(machineLearning: SystemConfig['machineLearning']): NameOptions {
     return {
       minSimilarity: machineLearning.clip.zeroShotTagging.minSimilarity,
-      scope: machineLearning.clip.wildlife.scope,
+      scope: wildlifeSetting(machineLearning.clip).scope,
     };
   }
 
   /** The groups being named, or undefined while naming is off. */
   private async namedGroups(): Promise<string[] | undefined> {
     const { machineLearning } = await this.getConfig({ withCache: true });
-    const { enabled, scope } = machineLearning.clip.wildlife;
+    const { enabled, scope } = wildlifeSetting(machineLearning.clip);
     if (!enabled) {
       return undefined;
     }
     return scope === 'birds' ? ['Birds'] : Object.keys(WILDLIFE_GATES);
-  }
-
-  private forget(ownerId: string) {
-    for (const key of this.summaries.keys()) {
-      if (key.startsWith(`${ownerId}|`)) {
-        this.summaries.delete(key);
-      }
-    }
   }
 
   private async isOwner(auth: AuthDto, id: string) {

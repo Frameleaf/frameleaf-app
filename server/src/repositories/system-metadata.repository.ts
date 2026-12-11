@@ -64,6 +64,23 @@ export class SystemMetadataRepository {
         ARRAY[${field}::text, ${entry}::text], ${json}::text::jsonb)`.execute(this.db);
   }
 
+  /**
+   * Replace a value only while its `field` still holds `expected`, in one statement: a writer that lost the
+   * race (another writer changed it first) changes nothing and is told so.
+   */
+  async setWhere<T extends keyof SystemMetadata>(
+    key: T,
+    value: SystemMetadata[T],
+    field: string,
+    expected: unknown,
+  ): Promise<boolean> {
+    const result = await sql`UPDATE system_metadata SET value = ${JSON.stringify(value)}::text::jsonb
+      WHERE key = ${key} AND coalesce(value -> ${field}::text, 'null'::jsonb) = ${JSON.stringify(expected ?? null)}::text::jsonb`.execute(
+      this.db,
+    );
+    return Number(result.numAffectedRows ?? 0) > 0;
+  }
+
   async set<T extends keyof SystemMetadata>(key: T, value: SystemMetadata[T], overwrite = true): Promise<void> {
     if (
       (

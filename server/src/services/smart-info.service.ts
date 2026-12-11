@@ -347,7 +347,7 @@ export class SmartInfoService extends BaseService {
       }
     });
     await this.zeroShotTaggingService.tagAsset(asset.id, asset.ownerId, persisted.embedding, read);
-    await this.wildlifeService.nameAsset(asset.id, persisted.embedding);
+    await this.wildlifeService.nameAsset(asset.id, persisted.embedding, read);
     await this.classificationService.evaluateAsset(asset.id, asset.ownerId);
     const { reverseGeocoding } = await this.getConfig({ withCache: true });
     if (reverseGeocoding.enabled) {

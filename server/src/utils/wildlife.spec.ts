@@ -46,6 +46,12 @@ describe('nameSpecies', () => {
     expect(nameSpecies(mix([0, 0.4], [2, 0.8], [3, 0.4]), vocabulary, options)).toBeNull();
   });
 
+  it('opens only a group whose own gate beats the pets', () => {
+    // the bird gate is clear but a pet scores higher; the mammal gate beats the pet
+    const photo = mix([0, 0.4], [1, 0.7], [2, 0.5], [3, 0.6], [5, 0.3]);
+    expect(nameSpecies(photo, vocabulary, options)).toMatchObject({ name: 'Red fox' });
+  });
+
   it('names nothing when two species are too close to call', () => {
     expect(nameSpecies(mix([0, 0.6], [3, 0.5], [4, 0.5]), vocabulary, options)).toBeNull();
   });

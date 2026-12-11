@@ -54,6 +54,11 @@ const NOUN: Record<SpeciesGroup, string> = {
   Insects: 'insect',
 };
 
+/** The setting; off when a config file approved before it existed leaves it out (`ADDED_CONFIG_PATHS`). */
+export const wildlifeSetting = (clip: {
+  wildlife?: { enabled: boolean; scope: 'all' | 'birds' };
+}): { enabled: boolean; scope: 'all' | 'birds' } => clip.wildlife ?? { enabled: false, scope: 'all' };
+
 export const speciesPrompt = (name: string, group: SpeciesGroup) => `a photo of a ${name}, a type of ${NOUN[group]}`;
 
 export type WildlifeVocabulary = {
@@ -76,22 +81,19 @@ export const nameSpecies = (
   options: { minSimilarity: number; scope: 'all' | 'birds' },
 ): { name: string; group: SpeciesGroup; score: number } | null => {
   const vector = l2Normalize(embedding);
+  const petBest = Math.max(-1, ...vocabulary.pets.map((pet) => dot(vector, pet)));
+  // a group opens only when its own gate is clear and beats every pet and farm animal
   const open = new Set<SpeciesGroup>();
-  let gateBest = -1;
   for (const { group, embedding: gate } of vocabulary.gates) {
     if (options.scope === 'birds' && group !== 'Birds') {
       continue;
     }
     const score = dot(vector, gate);
-    gateBest = Math.max(gateBest, score);
-    if (score >= options.minSimilarity) {
+    if (score >= options.minSimilarity && score > petBest) {
       open.add(group);
     }
   }
   if (open.size === 0) {
-    return null;
-  }
-  if (vocabulary.pets.some((pet) => dot(vector, pet) > gateBest)) {
     return null;
   }
 
