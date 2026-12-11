@@ -165,6 +165,7 @@ import {
   CloudBackupRestorer,
   IN_PLACE_SCOPES,
   RESTORE_REPLACED_FOLDER,
+  RestoreSpaceError,
   countEncryptedWithOlderKey,
   emptyRestoreResult,
   restorePlan,
@@ -3223,8 +3224,11 @@ export class CloudBackupService {
     // a file system error names its path: shown to administrators, it names it below the media folder only
     const diagnostic = maskMediaPath(errorMessage(error));
     this.logger.error(`${what} ${operation.id} failed: ${diagnostic}`);
+    // FL-2029: a restore with no room says so, to an owner too (its message names sizes only)
     const message =
-      operation.kind === RESTORE_KIND && (operation.snapshot as CloudBackupRestoreSnapshot).owner
+      operation.kind === RESTORE_KIND &&
+      (operation.snapshot as CloudBackupRestoreSnapshot).owner &&
+      !(error instanceof RestoreSpaceError)
         ? 'The owner backup restore stopped. Already restored work is retained; check access and backup availability.'
         : diagnostic;
     const failure = {
@@ -3232,7 +3236,8 @@ export class CloudBackupService {
       errorCode: operation.kind === RESTORE_KIND ? 'cloud_restore_failed' : `cloud_backup_${taskOf(operation)}_failed`,
     };
     const outcome =
-      error instanceof ManagedBackupAuthorizationError
+      // retrying in 30 seconds frees no space
+      error instanceof ManagedBackupAuthorizationError || error instanceof RestoreSpaceError
         ? await this.operations.fail(operation.id, claimToken, failure, { retry: false, requireActiveClaim: true })
         : await this.operations.fail(operation.id, claimToken, failure);
     if (outcome === 'failed') {

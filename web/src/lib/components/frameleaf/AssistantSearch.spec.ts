@@ -107,8 +107,12 @@ describe('AssistantSearch (FL-918)', () => {
 
   it('says nothing matches and offers classic search', async () => {
     const onClassic = vi.fn();
-    render(AssistantSearch, props({ response: answer('rules', []), onClassic }));
-    expect(screen.getByText('Nothing in your library matches')).toBeInTheDocument();
+    const response = { ...answer('rules', []), warnings: ['Dates were read loosely'] } as AssistantAskResponseDto;
+    render(AssistantSearch, props({ response, onClassic }));
+    // FL-1906: the shared empty state, with the warnings and the hint inside it
+    const empty = screen.getByTestId('frameleaf-empty-state');
+    expect(within(empty).getByText('Nothing in your library matches')).toBeInTheDocument();
+    expect(within(empty).getByText('Dates were read loosely')).toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: 'Try classic search' }));
     expect(onClassic).toHaveBeenCalledOnce();
   });

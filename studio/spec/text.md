@@ -15,8 +15,11 @@ The treatment of fonts follows the ASCII effect (`effects/gpu-ascii.md`): what t
 | `fontSize` | number | 8 to 500 | 60 | as stored (an animated value is at least 1, X13) | Font size in px. |
 | `fontFamily` | string | a family of the font catalogue, or a family the project keeps (`metadata.fonts`) | `Inter` | as stored | Family name, never a URL (X4). |
 | `fontWeight` | `normal`, `medium`, `semibold`, `bold` | the four names | `normal` | 400, 500, 600, 700; any other value 400 | Font weight. |
+| `fontWeightValue` | integer | 100 to 900 | none | drawn only while `fontWeight` is its nearest name; otherwise ignored (X4) | The weight as a number, for weights the four names cannot say (100, 300, 900). |
 | `fontStyle` | `normal`, `italic` | the two names | `normal` | as stored | Upright or italic. |
 | `underline` | boolean | | `false` | as stored | Underlines every line (X11). |
+| `strikethrough` | boolean | | `false` | as stored | Draws a line through every line (X11). |
+| `textCase` | `none`, `upper`, `smallCaps` | the three names | `none` | any other value `none` | All caps or small caps; the stored text stays as typed (X4). |
 | `lineHeight` | number | 0.5 to 3 | 1.2 | as stored (animated: at least 0.1) | Line box height as a multiple of the line's font size (X9). |
 | `letterSpacing` | number | −20 to 100 | 0 | as stored | Extra advance in px after **every** character, the last one of a line included (X5). |
 | `textAlign` | `left`, `center`, `right` | the three names | `center` | any other value is read as `center` | Horizontal placement of each line (X9). |
@@ -33,7 +36,7 @@ The treatment of fonts follows the ASCII effect (`effects/gpu-ascii.md`): what t
 | `textMotion` | object `{ in?, out?, loop? }` | protocol 13.7.1 | none | X14 | Per-character, per-word or per-line animation. |
 | `textRole` | `caption` | | none | not read by the renderer | Marks a caption (X21). |
 
-A span is `{ text, fontSize?, fontFamily?, fontWeight?, fontStyle?, underline?, color?, letterSpacing? }`. These seven are the only style fields a span can override; every other field is per item. `textLayoutDrafts`, `captionSource` and `label` are editor state and are never drawn.
+A span is `{ text, fontSize?, fontFamily?, fontWeight?, fontWeightValue?, fontStyle?, underline?, strikethrough?, textCase?, color?, letterSpacing? }`. These ten are the only style fields a span can override; every other field is per item. `textLayoutDrafts`, `captionSource` and `label` are editor state and are never drawn.
 
 The animatable title properties of protocol 13.2.5 map onto these fields: `fontSize`, `lineHeight`, `textPadding`, `backgroundRadius`, `textShadowOffsetX`, `textShadowOffsetY`, `textShadowBlur`, `strokeWidth` and `textStyleScale` (X13).
 
@@ -50,11 +53,13 @@ The 2-D route is the **contract**: its primitives are standard and every native 
 
 **[X4] Style resolution.** The **spans** of a title are its `textSpans` after dropping entries whose `text` is not a string; if none remain, the title has one span, `{ text }`, with `text` read as `""` when absent. When spans exist, the item's `text` is not drawn, even if it differs.
 
-Each span resolves its seven fields as *span value, else item value, else default* (X1). A resolved span has a **face**: style, numeric weight, size and family. The engine names the face as the string
+Each span resolves its ten fields as *span value, else item value, else default* (X1; `fontWeightValue` has no default). **Text case** comes first: a span whose resolved `textCase` is `upper` is laid out and drawn as its text with every character mapped to upper case by the Unicode default (locale-independent) mapping, so a character may become more than one (`ß` becomes `SS`); wrapping, widths, runs and text-motion units all see the capitals (`textCase/upper-wraps-as-capitals`). `smallCaps` leaves the text alone and is part of the face, below. `none`, or any other value, draws the text as typed. The **numeric weight** of a span follows from two of them. Let *n* be the resolved `fontWeight` name and *v* the resolved `fontWeightValue`. The **nearest name** of a number is the one of `normal` 400, `medium` 500, `semibold` 600, `bold` 700 closest to it, the lighter of two equally close (450 is `normal`, 550 is `medium`, 100 is `normal`, 900 is `bold`). If *v* is an integer from 100 to 900 and its nearest name is *n*, the weight is *v*; otherwise it is the weight of *n* (400 for any value that is not one of the four names). So a writer that sets `fontWeightValue` also sets `fontWeight` to its nearest name, and a client that only knows the four names stays in charge: when it writes another name, the number left behind is no longer drawn (`fontWeightValue/left-behind-under-another-name`). The name and the number cascade to a span separately before they are paired (`fontWeightValue/spans-pair-name-and-number`). A resolved span has a **face**: style, small caps or not, numeric weight, size and family. The engine names the face as the string
 
     <style> <weight> <size>px "<family>", sans-serif
 
-for example `italic 600 48px "Playfair Display", sans-serif`, with the size printed as the shortest decimal that round-trips. The goldens carry this string as `font`.
+for example `italic 600 48px "Playfair Display", sans-serif`, with the size printed as the shortest decimal that round-trips. A span whose `textCase` is `smallCaps` has the word `small-caps` between the style and the weight: `normal small-caps 400 32px "Inter", sans-serif` (`textCase/small-caps-is-in-the-face`). The goldens carry this string as `font`.
+
+**Small caps** draws each lower-case letter as a small capital and leaves capitals, digits and punctuation as they are. A family with small-capital glyphs uses them. **Implementation-defined:** for a family without them, the web editor's platform draws the capital at a reduced size, and the advance widths are the platform's for that drawing; the synthetic measurer gives small caps the advances of the text as typed.
 
 - **Weight.** `normal` 400, `medium` 500, `semibold` 600, `bold` 700. When the family has no face of that weight, the text is set in the family's **nearest listed weight**: the face whose weight differs least from the wanted one, the lighter of two equally near. Among the bundled families this happens for Anton and Bebas Neue only, which have 400 alone: every weight of theirs is the 400 face. **Nothing is synthesised:** a native client does not embolden. The advance widths, the ascent and the descent are those of the face used, so the layout is the same at every weight (`platform/missing-weight/…`). **Implementation-defined:** the web editor's platform draws such a face artificially emboldened (heavier ink on the same advances); that ink is not the contract.
 - **Style.** `italic` uses the family's italic face of the weight chosen above. A family without an italic (Anton, Bebas Neue, Orbitron and Space Grotesk among the bundled ones) is set in its upright face of that weight, **not slanted**: a native client does not synthesise an italic. Advances and metrics are the upright face's (`platform/missing-style/…`, `platform/missing-both/…`). **Implementation-defined:** the web editor's platform slants the upright face artificially, on the same advances; that slant is not the contract.
@@ -108,13 +113,13 @@ The comparison is strict: a candidate exactly as wide as A_w fits. The break opp
 - The first word of a paragraph is never split, however long: BREAK runs only for a word that has just been moved to a new line. A single overlong word therefore overflows the box on its own line.
 - After BREAK the last piece continues as the current line, so the next word may join it.
 
-**[X8] Inline flow (`spanLayout: "inline"`).** All spans are concatenated, with nothing between them, into one stream that is wrapped as a whole. **The whole stream is set in the first span's face, size and letter spacing**; a later span changes only the colour and the underline of its characters (**implementation-defined**: its family, size, weight, style and spacing are ignored).
+**[X8] Inline flow (`spanLayout: "inline"`).** All spans are concatenated, with nothing between them, into one stream that is wrapped as a whole. **The whole stream is set in the first span's face, size and letter spacing**; a later span changes only the colour, the underline, the strikethrough and the capitals of `textCase: "upper"` of its characters (**implementation-defined**: its family, size, weight, style, small caps and spacing are ignored).
 
 Tokens: walk the stream by code point. U+000A ends the paragraph. U+0020 ends the current word and is collected into a pending run of spaces. Any other character joins the current word; a word that starts takes the pending spaces as its **leading**. Spaces left pending at the end of a paragraph or of the stream form a word with leading and no text.
 
 Lines, for each paragraph: an empty paragraph gives one empty line. Otherwise keep a list of words on the line and a flag *continued*, false for the first line of the paragraph. For each word: its leading counts if the line already has a word or the line is not continued; the candidate is the line's text + (that leading) + the word's text. If W(candidate) > A_w and the line has a word, emit the line, set *continued*, and start a new line with this word alone and without its leading. Otherwise add the word. Emit the last line if it has a word. So spaces are kept exactly as written, except the run of spaces at a wrap, which is dropped. An overlong word is **not** split in inline flow.
 
-Each emitted line carries **runs**: the maximal stretches of consecutive characters from the same span. A run has the span's colour and underline, an offset o = W(the line's text before the run) (0 for the first run) and a width W(the line's text through the run) − o. The line itself has the first span's colour, and its own underline is off. Runs are defined for text in the Basic Multilingual Plane; with characters outside it the engine's run boundaries are implementation-defined.
+Each emitted line carries **runs**: the maximal stretches of consecutive characters from the same span. A run has the span's colour, underline and strikethrough, an offset o = W(the line's text before the run) (0 for the first run) and a width W(the line's text through the run) − o. The line itself has the first span's colour, and its own underline and strikethrough are off. Runs are defined for text in the Basic Multilingual Plane; with characters outside it the engine's run boundaries are implementation-defined.
 
 **[X9] Lines, block and baselines.** A line set in face F of size z has:
 
@@ -155,6 +160,8 @@ The box follows the text, not the item box: it is as wide as the widest line plu
 - centre line y_u = y_b + max(1, 0.08 × z); thickness t_u = max(1, 0.05 × z);
 - it is a straight stroke from (x, y_u) to (x + u, y_u), t_u thick, centred on y_u, with square (butt) ends, in the fill colour of the line or run.
 
+A **strikethrough** is the same stroke, of the same length u and thickness t_u, centred on y_s = y_b − 0.3 × z. A line or run with both draws the underline first, then the strikethrough (`static/underline-then-strikethrough`). The goldens record both as `underline` draws; the y tells them apart.
+
 The font's own underline metrics are not used. An inline run's underline starts at x_0 + o and uses the run's width.
 
 ## Painting
@@ -167,7 +174,7 @@ The font's own underline metrics are not used. An inline run's underline starts 
 4. For each non-empty line, top to bottom:
    1. **Stroke**, when `stroke` is present with `width` > 0: the outline of the line's glyphs stroked `stroke.color`, **2 × width** wide, centred on the glyph outline, round joins. Half of it lies outside the glyph, so the visible outline is `width` px; the inner half is covered by the fill.
    2. **Fill**: in stack flow the whole line in the line's colour, from origin (x_0, y_b) on the alphabetic baseline, left to right, with the line's letter spacing and kerning. In inline flow each run in its colour from (x_0 + o, y_b).
-   3. **Underline** (X11): after the line's fill in stack flow; after each run's fill in inline flow.
+   3. **Underline**, then **strikethrough** (X11): after the line's fill in stack flow; after each run's fill in inline flow.
 
 The stroke is drawn once per line for the whole line, also in inline flow. Because the shadow belongs to each draw, a line with a stroke casts the shadow of the stroke, then of the fill, then of the underline, each over what was drawn before: the fill's shadow lies over the line's own stroke where they overlap. Lines are drawn in order, so a later line's shadow falls on earlier lines. **Implementation-defined**; a native client reproduces the per-draw shadow.
 
@@ -335,7 +342,7 @@ On a glyph-by-glyph frame the clip, the background (never animated) and the shad
 1. Walk the line by code point with a pen starting at x_0. For each character, its advance a = W(the character alone, F, 0): **each character is measured alone, so kerning between characters is lost on these frames** (implementation-defined).
 2. A character other than U+0020 is drawn at origin (pen, y_b): take the state of its unit (none if it is in no unit). If the state exists and its alpha is 0 or less, the glyph is skipped. Otherwise the glyph is drawn, stroke first then fill as in X12, in its run's colour (inline flow) or the line's, under this transform, applied to the glyph in this order: scale by `scale` about the pivot, rotate by `rotation` about the pivot, then translate by (dx, dy). The pivot is (pen + a ÷ 2, y_b − 0.3 × z). The glyph's alpha is multiplied by the state's alpha, and when soften > 0 the glyph (stroke and fill, before its shadow) is blurred with a Gaussian of standard deviation `soften` px.
 3. The pen advances by a + ℓ after every character, spaces included.
-4. After the line's glyphs, a line with underline (stack flow) draws its underline (X11) with the state of the line's first unit (the first character of the line that is in a unit), with the rotation dropped: scaled about (x_0 + u ÷ 2, y_b), translated by (dx, dy), alpha multiplied; skipped when that alpha is 0 or less. Underlines of inline runs are **not drawn** on glyph-by-glyph frames (implementation-defined).
+4. After the line's glyphs, a line with underline or strikethrough (stack flow) draws each (X11, underline first) with the state of the line's first unit (the first character of the line that is in a unit), with the rotation dropped: scaled about (x_0 + u ÷ 2, y_b), translated by (dx, dy), alpha multiplied; skipped when that alpha is 0 or less. Underlines and strikethroughs of inline runs are **not drawn** on glyph-by-glyph frames (implementation-defined).
 
 The shadow of a moving glyph moves, fades and blurs with it. Motion happens inside the box, before the item's own transform, opacity and effects, and composes with them as any drawn content does.
 
@@ -464,7 +471,7 @@ Binding, given the platform's W, asc and desc:
   The first matching row wins. A face of weight 600 or more multiplies every advance by 1.125; the family and the style change nothing; there is no kerning. W(t, F, ℓ) = Σ over the code points of t of (size × factor × weight factor), plus ℓ once per code point. asc(F) = 0.9375 × size and desc(F) = 0.25 × size, for every face. All factors are dyadic, so the sums are exact for the sizes used.
 
   The `platform` cases use the real 2-D measurer of the machine that wrote the goldens; every width and metric it returned is recorded in `platformMeasurements` as that case's input (as the ASCII atlas is), and the drift gate re-captures them on its own machine. One of them, `platform/project-font/Kept-Sans-bold`, names a family kept with the project (`metadata.fonts`, X4): its single regular face, read from a bundled file's bytes under another family name, answers the bold title, so its lines measure exactly as `platform/missing-weight/Anton-normal`.
-- **`layout` cases** give an item and a box and expect the lines (text, font, size, colour, letter spacing, underline, width, top, baseline, start, line height, runs) with the block height and background box: X4 to X10. Exact.
+- **`layout` cases** give an item and a box and expect the lines (text, font, size, colour, letter spacing, underline, `strikethrough: true` when struck through, width, top, baseline, start, line height, runs) with the block height and background box: X4 to X10. Exact.
 - **`autoHeight` cases** expect the grown box height (X6) on the platform measurer. Exact given the recorded measurements.
 - **`paint` cases** run the engine's 2-D renderer against a recording surface with the synthetic measurer and expect the ordered list of draws: clip, background, stroke, fill and underline, each with its geometry, colours, shadow, alpha, blur and glyph transform (X11, X12, X19). Exact, except the cases whose text motion uses a sine preset (`"exact": false`), at 10⁻⁹.
 - **`styleScale` cases** expect the item after the animated-style resolution of X13. Exact.

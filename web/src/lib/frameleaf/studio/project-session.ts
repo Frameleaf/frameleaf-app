@@ -659,7 +659,14 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
       return;
     }
 
-    emit({ status: 'loading', error: null });
+    // FL-1612: until a saved project has been read, the placeholder the editor is shown holds no
+    // lease. Otherwise the editor takes it for a brand-new project and sends the empty timeline as
+    // its first draft, which is refused while loading and later reported as a lost edit.
+    emit({
+      status: 'loading',
+      error: null,
+      ...(state.project.id === STUDIO_DRAFT_PROJECT_ID && { project: { ...state.project, hasLease: false } }),
+    });
     inflight?.abort();
     inflight = typeof AbortController === 'function' ? new AbortController() : null;
 

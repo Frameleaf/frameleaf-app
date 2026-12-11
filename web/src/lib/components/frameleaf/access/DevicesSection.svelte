@@ -14,6 +14,9 @@
    */
   import { formatLuxon } from '$lib/frameleaf/date-format';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import EmptyRow from '$lib/components/frameleaf/EmptyRow.svelte';
+  import InlineError from '$lib/components/frameleaf/InlineError.svelte';
+  import ListSkeleton from '$lib/components/frameleaf/ListSkeleton.svelte';
   import { idleDevices } from '$lib/components/frameleaf/settings/security/sign-in';
   import { describeSession, otherSessions, sessionDeviceName, sortSessions } from '$lib/frameleaf/personal-access';
   import { locale } from '$lib/stores/preferences.store';
@@ -32,7 +35,19 @@
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { mdiCellphone, mdiDevices, mdiKeyOutline, mdiLaptop, mdiRobotOutline, mdiTablet } from '@mdi/js';
 
-  let { sessions = $bindable([]) }: { sessions?: SessionResponseDto[] } = $props();
+  let {
+    sessions = $bindable([]),
+    loading = false,
+    failed = false,
+    onRetry,
+  }: {
+    sessions?: SessionResponseDto[];
+    /** FL-1906: the list is being read for the first time. */
+    loading?: boolean;
+    /** The list could not be read; `onRetry` reads it again. */
+    failed?: boolean;
+    onRetry?: () => unknown;
+  } = $props();
 
   let working = $state(false);
 
@@ -219,8 +234,12 @@
   <Section title={$t('frameleaf_access_devices_recent')} action={others.length > 0 ? everywhereElse : undefined}>
     {#if recent.length > 0}
       {@render rows(recent, false)}
+    {:else if failed && sessions.length === 0}
+      <InlineError compact message={$t('frameleaf_access_devices_load_failed')} {onRetry} retrying={loading} />
+    {:else if loading && sessions.length === 0}
+      <ListSkeleton rows={2} />
     {:else}
-      <p class="empty">{$t('frameleaf_access_devices_empty')}</p>
+      <EmptyRow icon={mdiDevices} title={$t('frameleaf_access_devices_empty')} />
     {/if}
   </Section>
 
@@ -243,11 +262,3 @@
     />
   </Section>
 </KitPage>
-
-<style>
-  .empty {
-    margin: 0;
-    padding-bottom: var(--fl-space-5);
-    color: var(--fl-muted);
-  }
-</style>

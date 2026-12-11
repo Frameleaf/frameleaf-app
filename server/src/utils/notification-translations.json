@@ -74,6 +74,38 @@
         "title": "Souvenirs",
         "body": "{count} nouveaux souvenirs sont prêts"
       },
+      "memories-on-this-day-one": {
+        "title": "Ce jour-là, il y a 1 an",
+        "body": "{place} · {count} photos"
+      },
+      "memories-on-this-day-one-photo": {
+        "title": "Ce jour-là, il y a 1 an",
+        "body": "{place} · 1 photo"
+      },
+      "memories-on-this-day-one-unnamed": {
+        "title": "Ce jour-là, il y a 1 an",
+        "body": "{count} photos"
+      },
+      "memories-on-this-day-one-unnamed-photo": {
+        "title": "Ce jour-là, il y a 1 an",
+        "body": "1 photo"
+      },
+      "memories-on-this-day": {
+        "title": "Ce jour-là, il y a {years} ans",
+        "body": "{place} · {count} photos"
+      },
+      "memories-on-this-day-photo": {
+        "title": "Ce jour-là, il y a {years} ans",
+        "body": "{place} · 1 photo"
+      },
+      "memories-on-this-day-unnamed": {
+        "title": "Ce jour-là, il y a {years} ans",
+        "body": "{count} photos"
+      },
+      "memories-on-this-day-unnamed-photo": {
+        "title": "Ce jour-là, il y a {years} ans",
+        "body": "1 photo"
+      },
       "partner-added": {
         "title": "Accès modifié",
         "body": "{senderName} a partagé sa bibliothèque avec vous"
@@ -486,6 +518,38 @@
       "memories-many": {
         "title": "Recuerdos",
         "body": "{count} recuerdos nuevos están listos"
+      },
+      "memories-on-this-day-one": {
+        "title": "Tal día como hoy, hace 1 año",
+        "body": "{place} · {count} fotos"
+      },
+      "memories-on-this-day-one-photo": {
+        "title": "Tal día como hoy, hace 1 año",
+        "body": "{place} · 1 foto"
+      },
+      "memories-on-this-day-one-unnamed": {
+        "title": "Tal día como hoy, hace 1 año",
+        "body": "{count} fotos"
+      },
+      "memories-on-this-day-one-unnamed-photo": {
+        "title": "Tal día como hoy, hace 1 año",
+        "body": "1 foto"
+      },
+      "memories-on-this-day": {
+        "title": "Tal día como hoy, hace {years} años",
+        "body": "{place} · {count} fotos"
+      },
+      "memories-on-this-day-photo": {
+        "title": "Tal día como hoy, hace {years} años",
+        "body": "{place} · 1 foto"
+      },
+      "memories-on-this-day-unnamed": {
+        "title": "Tal día como hoy, hace {years} años",
+        "body": "{count} fotos"
+      },
+      "memories-on-this-day-unnamed-photo": {
+        "title": "Tal día como hoy, hace {years} años",
+        "body": "1 foto"
       },
       "partner-added": {
         "title": "Acceso modificado",
@@ -900,6 +964,38 @@
         "title": "Erinnerungen",
         "body": "{count} neue Erinnerungen sind bereit"
       },
+      "memories-on-this-day-one": {
+        "title": "An diesem Tag vor 1 Jahr",
+        "body": "{place} · {count} Fotos"
+      },
+      "memories-on-this-day-one-photo": {
+        "title": "An diesem Tag vor 1 Jahr",
+        "body": "{place} · 1 Foto"
+      },
+      "memories-on-this-day-one-unnamed": {
+        "title": "An diesem Tag vor 1 Jahr",
+        "body": "{count} Fotos"
+      },
+      "memories-on-this-day-one-unnamed-photo": {
+        "title": "An diesem Tag vor 1 Jahr",
+        "body": "1 Foto"
+      },
+      "memories-on-this-day": {
+        "title": "An diesem Tag vor {years} Jahren",
+        "body": "{place} · {count} Fotos"
+      },
+      "memories-on-this-day-photo": {
+        "title": "An diesem Tag vor {years} Jahren",
+        "body": "{place} · 1 Foto"
+      },
+      "memories-on-this-day-unnamed": {
+        "title": "An diesem Tag vor {years} Jahren",
+        "body": "{count} Fotos"
+      },
+      "memories-on-this-day-unnamed-photo": {
+        "title": "An diesem Tag vor {years} Jahren",
+        "body": "1 Foto"
+      },
       "partner-added": {
         "title": "Zugriff geändert",
         "body": "{senderName} hat die Bibliothek mit dir geteilt"
@@ -1312,6 +1408,38 @@
       "memories-many": {
         "title": "Ricordi",
         "body": "{count} nuovi ricordi sono pronti"
+      },
+      "memories-on-this-day-one": {
+        "title": "In questo giorno, 1 anno fa",
+        "body": "{place} · {count} foto"
+      },
+      "memories-on-this-day-one-photo": {
+        "title": "In questo giorno, 1 anno fa",
+        "body": "{place} · 1 foto"
+      },
+      "memories-on-this-day-one-unnamed": {
+        "title": "In questo giorno, 1 anno fa",
+        "body": "{count} foto"
+      },
+      "memories-on-this-day-one-unnamed-photo": {
+        "title": "In questo giorno, 1 anno fa",
+        "body": "1 foto"
+      },
+      "memories-on-this-day": {
+        "title": "In questo giorno, {years} anni fa",
+        "body": "{place} · {count} foto"
+      },
+      "memories-on-this-day-photo": {
+        "title": "In questo giorno, {years} anni fa",
+        "body": "{place} · 1 foto"
+      },
+      "memories-on-this-day-unnamed": {
+        "title": "In questo giorno, {years} anni fa",
+        "body": "{count} foto"
+      },
+      "memories-on-this-day-unnamed-photo": {
+        "title": "In questo giorno, {years} anni fa",
+        "body": "1 foto"
       },
       "partner-added": {
         "title": "Accesso modificato",
@@ -1726,6 +1854,38 @@
         "title": "Memórias",
         "body": "{count} novas memórias estão prontas"
       },
+      "memories-on-this-day-one": {
+        "title": "Neste dia, há 1 ano",
+        "body": "{place} · {count} fotos"
+      },
+      "memories-on-this-day-one-photo": {
+        "title": "Neste dia, há 1 ano",
+        "body": "{place} · 1 foto"
+      },
+      "memories-on-this-day-one-unnamed": {
+        "title": "Neste dia, há 1 ano",
+        "body": "{count} fotos"
+      },
+      "memories-on-this-day-one-unnamed-photo": {
+        "title": "Neste dia, há 1 ano",
+        "body": "1 foto"
+      },
+      "memories-on-this-day": {
+        "title": "Neste dia, há {years} anos",
+        "body": "{place} · {count} fotos"
+      },
+      "memories-on-this-day-photo": {
+        "title": "Neste dia, há {years} anos",
+        "body": "{place} · 1 foto"
+      },
+      "memories-on-this-day-unnamed": {
+        "title": "Neste dia, há {years} anos",
+        "body": "{count} fotos"
+      },
+      "memories-on-this-day-unnamed-photo": {
+        "title": "Neste dia, há {years} anos",
+        "body": "1 foto"
+      },
       "partner-added": {
         "title": "Acesso alterado",
         "body": "{senderName} partilhou a sua biblioteca consigo"
@@ -2138,6 +2298,38 @@
       "memories-many": {
         "title": "Herinneringen",
         "body": "{count} nieuwe herinneringen staan klaar"
+      },
+      "memories-on-this-day-one": {
+        "title": "Op deze dag, 1 jaar geleden",
+        "body": "{place} · {count} foto's"
+      },
+      "memories-on-this-day-one-photo": {
+        "title": "Op deze dag, 1 jaar geleden",
+        "body": "{place} · 1 foto"
+      },
+      "memories-on-this-day-one-unnamed": {
+        "title": "Op deze dag, 1 jaar geleden",
+        "body": "{count} foto's"
+      },
+      "memories-on-this-day-one-unnamed-photo": {
+        "title": "Op deze dag, 1 jaar geleden",
+        "body": "1 foto"
+      },
+      "memories-on-this-day": {
+        "title": "Op deze dag, {years} jaar geleden",
+        "body": "{place} · {count} foto's"
+      },
+      "memories-on-this-day-photo": {
+        "title": "Op deze dag, {years} jaar geleden",
+        "body": "{place} · 1 foto"
+      },
+      "memories-on-this-day-unnamed": {
+        "title": "Op deze dag, {years} jaar geleden",
+        "body": "{count} foto's"
+      },
+      "memories-on-this-day-unnamed-photo": {
+        "title": "Op deze dag, {years} jaar geleden",
+        "body": "1 foto"
       },
       "partner-added": {
         "title": "Toegang gewijzigd",
@@ -2552,6 +2744,38 @@
         "title": "Wspomnienia",
         "body": "Nowe wspomnienia są gotowe: {count}"
       },
+      "memories-on-this-day-one": {
+        "title": "Tego dnia, rok temu",
+        "body": "{place} · zdjęcia: {count}"
+      },
+      "memories-on-this-day-one-photo": {
+        "title": "Tego dnia, rok temu",
+        "body": "{place} · 1 zdjęcie"
+      },
+      "memories-on-this-day-one-unnamed": {
+        "title": "Tego dnia, rok temu",
+        "body": "Zdjęcia: {count}"
+      },
+      "memories-on-this-day-one-unnamed-photo": {
+        "title": "Tego dnia, rok temu",
+        "body": "1 zdjęcie"
+      },
+      "memories-on-this-day": {
+        "title": "Tego dnia, lat temu: {years}",
+        "body": "{place} · zdjęcia: {count}"
+      },
+      "memories-on-this-day-photo": {
+        "title": "Tego dnia, lat temu: {years}",
+        "body": "{place} · 1 zdjęcie"
+      },
+      "memories-on-this-day-unnamed": {
+        "title": "Tego dnia, lat temu: {years}",
+        "body": "Zdjęcia: {count}"
+      },
+      "memories-on-this-day-unnamed-photo": {
+        "title": "Tego dnia, lat temu: {years}",
+        "body": "1 zdjęcie"
+      },
       "partner-added": {
         "title": "Zmieniono dostęp",
         "body": "{senderName} udostępnia Ci swoją bibliotekę"
@@ -2964,6 +3188,38 @@
       "memories-many": {
         "title": "Minnen",
         "body": "{count} nya minnen är klara"
+      },
+      "memories-on-this-day-one": {
+        "title": "Den här dagen för 1 år sedan",
+        "body": "{place} · {count} bilder"
+      },
+      "memories-on-this-day-one-photo": {
+        "title": "Den här dagen för 1 år sedan",
+        "body": "{place} · 1 bild"
+      },
+      "memories-on-this-day-one-unnamed": {
+        "title": "Den här dagen för 1 år sedan",
+        "body": "{count} bilder"
+      },
+      "memories-on-this-day-one-unnamed-photo": {
+        "title": "Den här dagen för 1 år sedan",
+        "body": "1 bild"
+      },
+      "memories-on-this-day": {
+        "title": "Den här dagen för {years} år sedan",
+        "body": "{place} · {count} bilder"
+      },
+      "memories-on-this-day-photo": {
+        "title": "Den här dagen för {years} år sedan",
+        "body": "{place} · 1 bild"
+      },
+      "memories-on-this-day-unnamed": {
+        "title": "Den här dagen för {years} år sedan",
+        "body": "{count} bilder"
+      },
+      "memories-on-this-day-unnamed-photo": {
+        "title": "Den här dagen för {years} år sedan",
+        "body": "1 bild"
       },
       "partner-added": {
         "title": "Åtkomsten ändrades",
@@ -3378,6 +3634,38 @@
         "title": "Minder",
         "body": "{count} nye minder er klar"
       },
+      "memories-on-this-day-one": {
+        "title": "På denne dag for 1 år siden",
+        "body": "{place} · {count} billeder"
+      },
+      "memories-on-this-day-one-photo": {
+        "title": "På denne dag for 1 år siden",
+        "body": "{place} · 1 billede"
+      },
+      "memories-on-this-day-one-unnamed": {
+        "title": "På denne dag for 1 år siden",
+        "body": "{count} billeder"
+      },
+      "memories-on-this-day-one-unnamed-photo": {
+        "title": "På denne dag for 1 år siden",
+        "body": "1 billede"
+      },
+      "memories-on-this-day": {
+        "title": "På denne dag for {years} år siden",
+        "body": "{place} · {count} billeder"
+      },
+      "memories-on-this-day-photo": {
+        "title": "På denne dag for {years} år siden",
+        "body": "{place} · 1 billede"
+      },
+      "memories-on-this-day-unnamed": {
+        "title": "På denne dag for {years} år siden",
+        "body": "{count} billeder"
+      },
+      "memories-on-this-day-unnamed-photo": {
+        "title": "På denne dag for {years} år siden",
+        "body": "1 billede"
+      },
       "partner-added": {
         "title": "Adgang ændret",
         "body": "{senderName} delte sit bibliotek med dig"
@@ -3790,6 +4078,38 @@
       "memories-many": {
         "title": "Minner",
         "body": "{count} nye minner er klare"
+      },
+      "memories-on-this-day-one": {
+        "title": "På denne dagen for 1 år siden",
+        "body": "{place} · {count} bilder"
+      },
+      "memories-on-this-day-one-photo": {
+        "title": "På denne dagen for 1 år siden",
+        "body": "{place} · 1 bilde"
+      },
+      "memories-on-this-day-one-unnamed": {
+        "title": "På denne dagen for 1 år siden",
+        "body": "{count} bilder"
+      },
+      "memories-on-this-day-one-unnamed-photo": {
+        "title": "På denne dagen for 1 år siden",
+        "body": "1 bilde"
+      },
+      "memories-on-this-day": {
+        "title": "På denne dagen for {years} år siden",
+        "body": "{place} · {count} bilder"
+      },
+      "memories-on-this-day-photo": {
+        "title": "På denne dagen for {years} år siden",
+        "body": "{place} · 1 bilde"
+      },
+      "memories-on-this-day-unnamed": {
+        "title": "På denne dagen for {years} år siden",
+        "body": "{count} bilder"
+      },
+      "memories-on-this-day-unnamed-photo": {
+        "title": "På denne dagen for {years} år siden",
+        "body": "1 bilde"
       },
       "partner-added": {
         "title": "Tilgangen er endret",

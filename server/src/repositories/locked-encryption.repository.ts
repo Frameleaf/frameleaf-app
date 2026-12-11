@@ -73,6 +73,10 @@ export class LockedEncryptionRepository {
       .select('locked_encryption.userId')
       .where('partner.sharedWithId', '=', asUuid(partnerId))
       .where('user.deletedAt', 'is', null)
+      // FL-2023: a guardian is never a partner for the child's Locked items
+      .where(
+        sql<boolean>`not exists (select 1 from "user_guardian" where "user_guardian"."childId" = "partner"."sharedById" and "user_guardian"."guardianId" = "partner"."sharedWithId")`,
+      )
       .orderBy('locked_encryption.userId')
       .execute();
     return rows.map(({ userId }) => userId);

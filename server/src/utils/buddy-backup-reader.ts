@@ -11,6 +11,7 @@ import {
   createBuddyDirectory,
   flushBuddyDirectory,
 } from './buddy-backup-vault.ts';
+import { readBackupPersonProfiles } from './person-profile-backup.ts';
 import type { BuddyManifest } from '../services/buddy-backup-capture.service.ts';
 
 /** Both peer recovery and offline recovery use this authenticated reader; it has no Cloud dependency. */
@@ -84,6 +85,9 @@ export class BuddyBackupReader {
       throw new Error('Buddy snapshot manifest binding failed');
     if (manifest.metadata !== undefined) {
       manifest.metadata = readBuddyMetadata(manifest.metadata);
+    }
+    if (manifest.personProfiles !== undefined) {
+      manifest.personProfiles = readBackupPersonProfiles(manifest.personProfiles);
     }
     if (manifest.bootConfiguration !== undefined) {
       const { readBuddyBootConfiguration } = await import('./buddy-boot-configuration.ts');

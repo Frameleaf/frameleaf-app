@@ -2,6 +2,7 @@ import { parseRecoveryCode } from '@frameleaf/backup-core';
 import z from 'zod';
 import type { CloudBackupKeyMode } from 'src/types.js';
 import { ChecksumAlgorithm } from 'src/enum.js';
+import { type BackupPersonProfile, isBackupPersonProfile } from 'src/utils/person-profile-backup.js';
 
 /**
  * Cloud backup (FL-160): the bucket key's formats, the claim and the checks every part of the backup agent
@@ -349,6 +350,11 @@ export const cloudBackupPersonSchema = z.object({
   birthDate: z.string().max(32).nullable(),
   isHidden: z.boolean(),
   isFavorite: z.boolean(),
+  /**
+   * FL-1643: that owner's date of passing and private notes for the person, when they kept any. Absent in older
+   * backups; one this server cannot read is left out and the person still comes back.
+   */
+  profile: z.custom<BackupPersonProfile>(isBackupPersonProfile).optional().catch(undefined),
 });
 export type CloudBackupPerson = z.infer<typeof cloudBackupPersonSchema>;
 

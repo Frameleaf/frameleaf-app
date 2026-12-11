@@ -3094,13 +3094,18 @@ const fonts = catalogue.fonts.families.map((entry) => entry.family);
 const font = rule((value) => fonts.includes(value), "a family of the engine's font catalogue");
 const weight = among('normal', 'medium', 'semibold', 'bold');
 const slant = among('normal', 'italic');
+const textCase = among('none', 'upper', 'smallCaps');
+const weightValue = rule((value) => Number.isInteger(value) && value >= 100 && value <= 900, 'an integer from 100 to 900');
 const TITLE_FIELDS = [
   ['color', colour, false],
   ['fontSize', between(8, 500)],
   ['fontFamily', font],
   ['fontWeight', weight],
+  ['fontWeightValue', weightValue],
   ['fontStyle', slant],
   ['underline', bool],
+  ['strikethrough', bool],
+  ['textCase', textCase],
   ['lineHeight', between(0.5, 3)],
   ['letterSpacing', between(-20, 100)],
   ['textPadding', between(0, 160)],
@@ -3111,7 +3116,7 @@ const TITLE_OBJECTS = [
   ['textShadow', [['offsetX', between(-100, 100)], ['offsetY', between(-100, 100)], ['blur', between(0, 160)], ['color', colour]]],
   ['stroke', [['width', between(0, 24)], ['color', colour]]],
 ];
-const SPAN_FIELDS = [['fontSize', between(8, 500)], ['fontFamily', font], ['fontWeight', weight], ['fontStyle', slant], ['underline', bool], ['color', colour], ['letterSpacing', between(-20, 100)]];
+const SPAN_FIELDS = [['fontSize', between(8, 500)], ['fontFamily', font], ['fontWeight', weight], ['fontWeightValue', weightValue], ['fontStyle', slant], ['underline', bool], ['strikethrough', bool], ['textCase', textCase], ['color', colour], ['letterSpacing', between(-20, 100)]];
 
 /** 14.3.4: a preset's fields at a scale. */
 function scaledStyle(state, presetId, scale) {
@@ -3133,13 +3138,14 @@ const STYLE_FIELDS_A_PRESET_MAY_OMIT = ['backgroundColor', 'textShadow', 'stroke
 /** 14.3.2: the fields a title style writes on this canvas, and those it removes. */
 function titleStyle(state, style) {
   const named = catalogue.titleStyles.aliases[style] ?? style;
-  if (named === 'plain') return { set: { fontWeight: 'medium' }, remove: [] };
-  if (named === 'bold') return { set: { fontWeight: 'bold' }, remove: [] };
+  // FL-1644: a style writes a weight name, which replaces a numeric weight (14.3.4)
+  if (named === 'plain') return { set: { fontWeight: 'medium' }, remove: ['fontWeightValue'] };
+  if (named === 'bold') return { set: { fontWeight: 'bold' }, remove: ['fontWeightValue'] };
   const preset = catalogue.titleStyles.presets.find((entry) => entry.id === named) ?? invalid(`style: unknown title style "${style}"`);
   const step = catalogue.titleStyles.sizes[preset.fontSize.size];
   const size = Math.min(step.max, Math.max(step.min, Math.round(state.canvas.height * step.heightFactor)));
   const set = { ...preset.fields, fontSize: Math.round(size * preset.fontSize.multiplier) };
-  return { set, remove: STYLE_FIELDS_A_PRESET_MAY_OMIT.filter((field) => !(field in set)) };
+  return { set, remove: [...STYLE_FIELDS_A_PRESET_MAY_OMIT.filter((field) => !(field in set)), 'fontWeightValue'] };
 }
 const withStyle = (state, clip, style) => {
   const { set, remove } = titleStyle(state, style);
@@ -3636,6 +3642,8 @@ Object.assign(commands, {
         next[name] = given;
       }
     }
+    // FL-1644: a weight name written without a number replaces the number (14.3.4)
+    if (style.fontWeight !== undefined && style.fontWeightValue === undefined) next = without(next, 'fontWeightValue');
     for (const [name, fields] of TITLE_OBJECTS) {
       const given = style[name];
       if (given === undefined) continue;
