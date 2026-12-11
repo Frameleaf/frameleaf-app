@@ -32,6 +32,7 @@ import { BaseService } from 'src/services/base.service.js';
 import { DetailChanges, EMPTY_DETAILS, RestoreDetailsMode, detailChanges } from 'src/utils/cloud-backup-details.js';
 import { restoredChecksum } from 'src/utils/cloud-backup.js';
 import { updateLockedColumns } from 'src/utils/database.js';
+import { restoredPersonProfile } from 'src/utils/person-profile-backup.js';
 import { upsertTags } from 'src/utils/tag.js';
 
 export type OwnerRestoreDetailsContext = {
@@ -427,10 +428,19 @@ export class CloudBackupDetailsService extends BaseService {
         .execute();
       if (persons.some((person) => person.ownerId !== ownerId)) throw new Error('Owner restore person unavailable');
     }
+    const person = people[personId];
     if (await repositories.person.getByGroupId({ ownerId, personGroupId: personId })) {
+      // FL-1643: outside a transaction a restore can stop after making the person and before their profile; the
+      // next pass finds the person here, so a profile they still lack is put back now. One they have is kept.
+      if (
+        !context &&
+        person?.profile &&
+        !(await repositories.person.getProfile({ ownerId, personGroupId: personId }))
+      ) {
+        await this.restoreProfile(repositories.person, ownerId, personId, person);
+      }
       return personId;
     }
-    const person = people[personId];
     const owner = await repositories.user.get(ownerId, {});
     if (!person || person.ownerId !== ownerId || !owner) {
       if (context) throw new Error('Owner restore person unavailable');
@@ -445,7 +455,25 @@ export class CloudBackupDetailsService extends BaseService {
       isHidden: person.isHidden,
       isFavorite: person.isFavorite,
     });
+    await this.restoreProfile(repositories.person, ownerId, personId, person);
     return personId;
+  }
+
+  /**
+   * FL-1643: the owner's date of passing and notes come back with a person the backup puts back. Only ever from
+   * that owner's own record (the callers have checked `person.ownerId`), so no one is given another's notes; a
+   * backup with no profile leaves whatever the library holds alone.
+   */
+  private async restoreProfile(
+    repository: PersonRepository,
+    ownerId: string,
+    personGroupId: string,
+    person: CloudBackupPerson,
+  ) {
+    const profile = person.ownerId === ownerId ? restoredPersonProfile(person.profile) : undefined;
+    if (profile) {
+      await repository.upsertProfile({ ownerId, personGroupId }, profile);
+    }
   }
 
   private async buddyPersonFor(
@@ -507,6 +535,7 @@ export class CloudBackupDetailsService extends BaseService {
       }
       await repositories.person.create(values);
     }
+    await this.restoreProfile(repositories.person, ownerId, personId, person);
     return personId;
   }
 }

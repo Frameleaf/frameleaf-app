@@ -58,6 +58,23 @@ export const ENGINE_CONTROLS_STRINGS = {
     host: 'frameleaf_studio_controls_fonts_weight_name_900',
     engine: 'engineControls.fonts.weightNames.900',
   },
+  controlsTextStrikethrough: {
+    host: 'frameleaf_studio_controls_text_strikethrough',
+    engine: 'engineControls.text.strikethrough',
+  },
+  controlsTextCase: { host: 'frameleaf_studio_controls_text_case', engine: 'engineControls.text.case' },
+  controlsTextCaseAsTyped: {
+    host: 'frameleaf_studio_controls_text_case_as_typed',
+    engine: 'engineControls.text.caseAsTyped',
+  },
+  controlsTextCaseAllCaps: {
+    host: 'frameleaf_studio_controls_text_case_all_caps',
+    engine: 'engineControls.text.caseAllCaps',
+  },
+  controlsTextCaseSmallCaps: {
+    host: 'frameleaf_studio_controls_text_case_small_caps',
+    engine: 'engineControls.text.caseSmallCaps',
+  },
   controlsFontsKeptNote: { host: 'frameleaf_studio_controls_fonts_kept_note', engine: 'engineControls.fonts.keptNote' },
   controlsFontsAddFailed: {
     host: 'frameleaf_studio_controls_fonts_add_failed',
