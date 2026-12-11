@@ -170,6 +170,14 @@ export class FrameQueue {
     return result.items.length;
   }
 
+  /** Starts the feed over with no cursor, as after the server refused one. */
+  restart() {
+    this.items = [];
+    this.position = 0;
+    this.cursor = undefined;
+    this.#slides = [];
+  }
+
   /** A real request, from the start once the feed ran out, to learn the server can be reached. */
   async probe() {
     if (this.cursor === null) {
@@ -255,19 +263,6 @@ export const frameStorageKeys = (userId: string) => ({
   saved: `${CACHE_PREFIX}-saved:${userId}`,
   favorites: `${CACHE_PREFIX}-favorites:${userId}`,
 });
-
-/** Deletes every account’s saved frame photos (at sign-out, and on a frame that was signed out). */
-export const deleteFrameCaches = async () => {
-  if (!('caches' in globalThis)) {
-    return;
-  }
-  try {
-    const names = await caches.keys();
-    await Promise.all(names.filter((name) => name.startsWith(CACHE_PREFIX)).map((name) => caches.delete(name)));
-  } catch {
-    // Blocked storage holds nothing to delete.
-  }
-};
 
 /** Favourites set from this frame, so the heart survives a reload. */
 export const frameFavorites = {
@@ -407,8 +402,15 @@ export class FrameImageCache {
   }
 
   async #store(url: string, response: Response) {
+    // nothing is written (nor the cache made again) once the frame was left or signed out
+    if (this.#released) {
+      return;
+    }
     try {
-      await (await this.#open())?.put(url, response);
+      const cache = await this.#open();
+      if (!this.#released) {
+        await cache?.put(url, response);
+      }
     } catch {
       // A full or missing cache only loses the offline copy.
     }
@@ -423,6 +425,9 @@ export class FrameImageCache {
   }
 
   #remember(item: FrameItemDto, url: string) {
+    if (this.#released) {
+      return;
+    }
     this.#saved = [...this.#saved.filter((entry) => entry.item.assetId !== item.assetId), { item, url }];
     const evicted = this.#saved.splice(0, Math.max(0, this.#saved.length - this.#limit));
     for (const { item: old, url: oldUrl } of evicted) {
@@ -442,9 +447,9 @@ export class FrameImageCache {
     }
   }
 
-  /** Forgets this account’s saved photos: object URLs, the list and the cache. */
+  /** Forgets this account’s saved photos (object URLs, the list and the cache) and saves nothing more. */
   forget() {
-    this.keep([]);
+    this.release();
     this.#saved = [];
     try {
       localStorage.removeItem(this.#keys.saved);

@@ -12,7 +12,6 @@
     RELOAD_MS,
     WAKE_MS,
     backoffDelay,
-    deleteFrameCaches,
     frameFavorites,
     isAborted,
     isRefused,
@@ -21,6 +20,7 @@
     timeToday,
   } from '$lib/frameleaf/frame-mode';
   import { DEFAULT_FRAME_OPTIONS, FRAME_SETTINGS_URL, loadFrameOptions } from '$lib/frameleaf/frame-options';
+  import { clearPrivateBrowserState } from '$lib/frameleaf/private-browser-state';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { Route } from '$lib/route';
   import { getAssetMediaUrl } from '$lib/utils';
@@ -140,11 +140,13 @@
     }
   };
 
-  // Signed out: the photos saved on this browser go too.
+  // Signed out: requests in flight stop, and this browser forgets what a sign-out forgets (saved
+  // photos and their lists, favourites) so nothing late can write them back.
   const signOut = () => {
     status = 'signed-out';
+    abort.abort();
     cache?.forget();
-    void deleteFrameCaches();
+    clearPrivateBrowserState();
   };
 
   const fail = (error: unknown) => {
@@ -185,6 +187,10 @@
   const reconnect = async () => {
     if (destroyed) {
       return;
+    }
+    // After a refusal the feed starts over: its cursor may be what was refused.
+    if (status === 'error') {
+      queue.restart();
     }
     try {
       await (queue.started ? queue.probe() : queue.fill(PRELOAD_SLIDES * 2));
@@ -418,6 +424,16 @@
   {/if}
 {/snippet}
 
+{#snippet offlineNotice()}
+  <div class="fr-chip is-block" role="status">
+    <Icon icon={mdiWifiOff} size="18" aria-hidden={true} />
+    <div>
+      <strong>{$t('frameleaf_frame_offline_title')}</strong>
+      <span>{$t('frameleaf_frame_offline_body')}</span>
+    </div>
+  </div>
+{/snippet}
+
 {#snippet clockFace(withDate: boolean)}
   <div class="fr-clock" aria-label={$t('frameleaf_frame_clock')}>
     <strong>{clockTime(now)}</strong>
@@ -458,6 +474,8 @@
         {$t('frameleaf_frame_loading')}
       </p>
     </div>
+    <!-- the first load couldn’t reach the server and nothing was saved yet -->
+    {#if offline}{@render offlineNotice()}{/if}
   {:else if status === 'empty'}
     <div class="fr-message" role="status">
       <span class="fr-message-icon"><Icon icon={mdiImageOffOutline} size="28" aria-hidden={true} /></span>
@@ -524,13 +542,7 @@
       </div>
     {/if}
     {#if offline}
-      <div class="fr-chip is-block" role="status">
-        <Icon icon={mdiWifiOff} size="18" aria-hidden={true} />
-        <div>
-          <strong>{$t('frameleaf_frame_offline_title')}</strong>
-          <span>{$t('frameleaf_frame_offline_body')}</span>
-        </div>
-      </div>
+      {@render offlineNotice()}
     {:else if phase === 'dim'}
       <p class="fr-chip">
         <Icon icon={mdiWeatherNight} size="16" aria-hidden={true} />

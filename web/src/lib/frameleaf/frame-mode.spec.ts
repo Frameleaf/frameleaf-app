@@ -1,6 +1,7 @@
 import type { FrameFeedResponseDto, FrameItemDto } from '@frameleaf/sdk';
 import '$lib/__mocks__/sdk.mock';
 import { DEFAULT_FRAME_OPTIONS } from '$lib/frameleaf/frame-options';
+import { clearPrivateBrowserState } from '$lib/frameleaf/private-browser-state';
 import {
   CONTROLS_TIMEOUT_MS,
   ControlsTimer,
@@ -9,7 +10,6 @@ import {
   FrameQueue,
   WAKE_MS,
   backoffDelay,
-  deleteFrameCaches,
   frameFavorites,
   frameStorageKeys,
   isNightTime,
@@ -107,6 +107,19 @@ describe('FrameQueue', () => {
     const error = await refused.fill(3).catch((error: unknown) => error);
     expect(error).toMatchObject({ status: 403 });
     expect(isRefused(error)).toBe(true);
+  });
+
+  it('starts over with no cursor', async () => {
+    const page = pages([item('a')], [item('b')]);
+    const queue = new FrameQueue(page);
+    await queue.fill(2);
+    queue.next(true, true);
+    queue.restart();
+    expect(queue.started).toBe(false);
+    expect(queue.items).toEqual([]);
+    await queue.fill(1);
+    expect(page).toHaveBeenLastCalledWith(undefined);
+    expect(queue.current(true, true)[0].assetId).toBe('a');
   });
 
   it('probes with a real request once the feed ran out', async () => {
@@ -218,17 +231,33 @@ describe('FrameImageCache', () => {
     expect(cache.held).toBe(0);
   });
 
-  it('forgets an account, and sign-out deletes every saved frame cache', async () => {
+  it('forgets an account, and a photo still loading can’t save it back', async () => {
     fetchMock.mockImplementation(ok);
     const cache = new FrameImageCache('anna');
     await cache.load(item('a'), '/a');
     await new FrameImageCache('ben').load(item('b'), '/b');
+
+    let answer!: (response: Response) => void;
+    fetchMock.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    const late = cache.load(item('c'), '/c');
     cache.forget();
+    answer(new Response(new Blob(['x']), { status: 200 }));
+    await expect(late).rejects.toMatchObject({ name: 'AbortError' });
     await Promise.resolve();
     expect(new FrameImageCache('anna').saved).toEqual([]);
     expect([...stores.keys()]).toEqual([frameStorageKeys('ben').cache]);
-    await deleteFrameCaches();
-    expect(stores.size).toBe(0);
+  });
+
+  it('is cleared, favourites and all, by what a sign-out clears', async () => {
+    fetchMock.mockImplementation(ok);
+    await new FrameImageCache('anna').load(item('a'), '/a');
+    await new FrameImageCache('ben').load(item('b'), '/b');
+    frameFavorites.write('anna', ['a']);
+    clearPrivateBrowserState();
+    await vi.waitFor(() => expect(stores.size).toBe(0));
+    expect(new FrameImageCache('anna').saved).toEqual([]);
+    expect(new FrameImageCache('ben').saved).toEqual([]);
+    expect(frameFavorites.read('anna')).toEqual([]);
   });
 });
 
