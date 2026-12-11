@@ -424,12 +424,12 @@
   {/if}
 {/snippet}
 
-{#snippet offlineNotice()}
+{#snippet offlineNotice(saved = true)}
   <div class="fr-chip is-block" role="status">
     <Icon icon={mdiWifiOff} size="18" aria-hidden={true} />
     <div>
       <strong>{$t('frameleaf_frame_offline_title')}</strong>
-      <span>{$t('frameleaf_frame_offline_body')}</span>
+      {#if saved}<span>{$t('frameleaf_frame_offline_body')}</span>{/if}
     </div>
   </div>
 {/snippet}
@@ -475,7 +475,7 @@
       </p>
     </div>
     <!-- the first load couldn’t reach the server and nothing was saved yet -->
-    {#if offline}{@render offlineNotice()}{/if}
+    {#if offline}{@render offlineNotice(false)}{/if}
   {:else if status === 'empty'}
     <div class="fr-message" role="status">
       <span class="fr-message-icon"><Icon icon={mdiImageOffOutline} size="28" aria-hidden={true} /></span>
