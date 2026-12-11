@@ -8,6 +8,7 @@ import { SessionRepository } from 'src/repositories/session.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
+import { emptySuppressionPreferences } from 'src/utils/hidden-content.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
@@ -422,7 +423,7 @@ describe('push device registry (FL-228)', () => {
     );
     await memories.create(memory(other.id, 2020), new Set([theirs.id]));
 
-    const rules = { userId: user.id, tagIds: [], petIds: [], includeNsfw: true };
+    const rules = { ...emptySuppressionPreferences(), userId: user.id, includeNsfw: true };
     const hidden = (personIds: string[]) => ({ hiddenContent: { ...rules, personIds } });
     const items = await memories.getOnThisDayItems(user.id, day, hidden([person.personGroupId]));
     expect(items.map(({ id }) => id)).toEqual([best.id, good.id]);
