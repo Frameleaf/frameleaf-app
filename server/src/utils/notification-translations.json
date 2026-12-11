@@ -402,6 +402,14 @@
         "title": "Votre demande a été annulée",
         "body": "{ownerName} a modifié ses réglages de contact légataire, votre demande d’accès à sa bibliothèque a donc été annulée."
       },
+      "legacy-claim-withdrawn": {
+        "title": "{contactName} a retiré sa demande",
+        "body": "{contactName} ne demande plus l’accès à votre bibliothèque. Rien n’a été partagé."
+      },
+      "legacy-contact-declined": {
+        "title": "{contactName} n’est plus votre contact légataire",
+        "body": "{contactName} a refusé ou s’est retiré. Choisissez quelqu’un d’autre dans Réglages, sous Votre connexion et votre confidentialité."
+      },
       "legacy-claim-released": {
         "title": "Vous avez maintenant accès",
         "body": "La période d’attente est terminée : la bibliothèque de {ownerName} est désormais partagée avec vous. Ses photos et vidéos sont copiées dans votre bibliothèque comme celles d’un partenaire."
@@ -814,6 +822,14 @@
       "legacy-claim-cancelled": {
         "title": "Tu solicitud se ha cancelado",
         "body": "{ownerName} ha cambiado los ajustes de su contacto de legado, así que tu solicitud de acceso a su biblioteca se ha cancelado."
+      },
+      "legacy-claim-withdrawn": {
+        "title": "{contactName} ha retirado su solicitud",
+        "body": "{contactName} ya no pide acceso a tu biblioteca. No se ha compartido nada."
+      },
+      "legacy-contact-declined": {
+        "title": "{contactName} ya no es tu contacto de legado",
+        "body": "{contactName} ha rechazado o ha renunciado. Elige a otra persona en Ajustes, en Tu inicio de sesión y privacidad."
       },
       "legacy-claim-released": {
         "title": "Ya tienes acceso",
@@ -1228,6 +1244,14 @@
         "title": "Deine Anfrage wurde storniert",
         "body": "{ownerName} hat die Einstellungen für den Nachlasskontakt geändert, daher wurde deine Zugriffsanfrage für die Bibliothek storniert."
       },
+      "legacy-claim-withdrawn": {
+        "title": "{contactName} hat die Anfrage zurückgezogen",
+        "body": "{contactName} bittet nicht mehr um Zugriff auf deine Bibliothek. Es wurde nichts geteilt."
+      },
+      "legacy-contact-declined": {
+        "title": "{contactName} ist nicht mehr dein Nachlasskontakt",
+        "body": "{contactName} hat abgelehnt oder ist zurückgetreten. Wähle in den Einstellungen unter Deine Anmeldung und Privatsphäre jemand anderen."
+      },
       "legacy-claim-released": {
         "title": "Du hast jetzt Zugriff",
         "body": "Die Wartezeit ist abgelaufen, daher wird die Bibliothek von {ownerName} jetzt mit dir geteilt. Die Fotos und Videos werden wie die eines Partners in deine Bibliothek kopiert."
@@ -1640,6 +1664,14 @@
       "legacy-claim-cancelled": {
         "title": "La tua richiesta è stata annullata",
         "body": "{ownerName} ha modificato le impostazioni del contatto erede, quindi la tua richiesta di accesso alla sua libreria è stata annullata."
+      },
+      "legacy-claim-withdrawn": {
+        "title": "{contactName} ha ritirato la richiesta",
+        "body": "{contactName} non chiede più l’accesso alla tua libreria. Non è stato condiviso nulla."
+      },
+      "legacy-contact-declined": {
+        "title": "{contactName} non è più il tuo contatto erede",
+        "body": "{contactName} ha rifiutato o ha rinunciato. Scegli un’altra persona in Impostazioni, in Il tuo accesso e la privacy."
       },
       "legacy-claim-released": {
         "title": "Ora hai accesso",
@@ -2054,6 +2086,14 @@
         "title": "O seu pedido foi cancelado",
         "body": "{ownerName} alterou as definições do contacto de legado, por isso o seu pedido de acesso à biblioteca foi cancelado."
       },
+      "legacy-claim-withdrawn": {
+        "title": "{contactName} retirou o pedido",
+        "body": "{contactName} já não pede acesso à sua biblioteca. Nada foi partilhado."
+      },
+      "legacy-contact-declined": {
+        "title": "{contactName} já não é o seu contacto de legado",
+        "body": "{contactName} recusou ou renunciou. Escolha outra pessoa em Definições, em O seu início de sessão e privacidade."
+      },
       "legacy-claim-released": {
         "title": "Já tem acesso",
         "body": "O período de espera terminou, por isso a biblioteca de {ownerName} está agora partilhada consigo. As fotografias e vídeos são copiados para a sua biblioteca como os de um parceiro."
@@ -2466,6 +2506,14 @@
       "legacy-claim-cancelled": {
         "title": "Je verzoek is geannuleerd",
         "body": "{ownerName} heeft de instellingen voor het nalatenschapscontact gewijzigd, dus je verzoek om toegang tot de bibliotheek is geannuleerd."
+      },
+      "legacy-claim-withdrawn": {
+        "title": "{contactName} heeft het verzoek ingetrokken",
+        "body": "{contactName} vraagt niet langer om toegang tot je bibliotheek. Er is niets gedeeld."
+      },
+      "legacy-contact-declined": {
+        "title": "{contactName} is niet langer je nalatenschapscontact",
+        "body": "{contactName} heeft geweigerd of is teruggetreden. Kies iemand anders in Instellingen, onder Jouw inloggen en privacy."
       },
       "legacy-claim-released": {
         "title": "Je hebt nu toegang",
@@ -2880,6 +2928,14 @@
         "title": "Twoja prośba została anulowana",
         "body": "{ownerName} zmienia ustawienia kontaktu spadkowego, więc Twoja prośba o dostęp do biblioteki została anulowana."
       },
+      "legacy-claim-withdrawn": {
+        "title": "{contactName} wycofuje prośbę",
+        "body": "{contactName} nie prosi już o dostęp do Twojej biblioteki. Nic nie zostało udostępnione."
+      },
+      "legacy-contact-declined": {
+        "title": "{contactName} nie jest już Twoim kontaktem spadkowym",
+        "body": "{contactName} odmawia lub rezygnuje. Wybierz kogoś innego w Ustawieniach, w sekcji Twoje logowanie i prywatność."
+      },
       "legacy-claim-released": {
         "title": "Masz teraz dostęp",
         "body": "Okres oczekiwania się zakończył, więc biblioteka użytkownika {ownerName} jest teraz Ci udostępniona. Zdjęcia i filmy są kopiowane do Twojej biblioteki jak od partnera."
@@ -3292,6 +3348,14 @@
       "legacy-claim-cancelled": {
         "title": "Din begäran avbröts",
         "body": "{ownerName} ändrade inställningarna för arvskontakt, så din begäran om åtkomst till biblioteket avbröts."
+      },
+      "legacy-claim-withdrawn": {
+        "title": "{contactName} drog tillbaka sin begäran",
+        "body": "{contactName} ber inte längre om åtkomst till ditt bibliotek. Inget delades."
+      },
+      "legacy-contact-declined": {
+        "title": "{contactName} är inte längre din arvskontakt",
+        "body": "{contactName} tackade nej eller avsade sig uppdraget. Välj någon annan i Inställningar, under Din inloggning och sekretess."
       },
       "legacy-claim-released": {
         "title": "Nu har du åtkomst",
@@ -3706,6 +3770,14 @@
         "title": "Din anmodning blev annulleret",
         "body": "{ownerName} ændrede indstillingerne for arvekontakt, så din anmodning om adgang til biblioteket blev annulleret."
       },
+      "legacy-claim-withdrawn": {
+        "title": "{contactName} trak sin anmodning tilbage",
+        "body": "{contactName} beder ikke længere om adgang til dit bibliotek. Intet blev delt."
+      },
+      "legacy-contact-declined": {
+        "title": "{contactName} er ikke længere din arvekontakt",
+        "body": "{contactName} afslog eller trak sig. Vælg en anden i Indstillinger under Dit login og privatliv."
+      },
       "legacy-claim-released": {
         "title": "Du har nu adgang",
         "body": "Ventetiden er slut, så biblioteket, der tilhører {ownerName}, deles nu med dig. Fotos og videoer kopieres til dit bibliotek som fra en partner."
@@ -4118,6 +4190,14 @@
       "legacy-claim-cancelled": {
         "title": "Forespørselen din ble kansellert",
         "body": "{ownerName} endret innstillingene for arvekontakt, så forespørselen din om tilgang til biblioteket ble kansellert."
+      },
+      "legacy-claim-withdrawn": {
+        "title": "{contactName} trakk forespørselen sin",
+        "body": "{contactName} ber ikke lenger om tilgang til biblioteket ditt. Ingenting ble delt."
+      },
+      "legacy-contact-declined": {
+        "title": "{contactName} er ikke lenger arvekontakten din",
+        "body": "{contactName} avslo eller trakk seg. Velg noen andre i Innstillinger, under Din pålogging og personvern."
       },
       "legacy-claim-released": {
         "title": "Du har nå tilgang",

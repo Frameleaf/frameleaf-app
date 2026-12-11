@@ -47,6 +47,8 @@ type LegacyNoticeKey =
   | 'legacy-claim-reminder'
   | 'legacy-claim-refused'
   | 'legacy-claim-cancelled'
+  | 'legacy-claim-withdrawn'
+  | 'legacy-contact-declined'
   | 'legacy-claim-released'
   | 'legacy-claim-admin';
 
@@ -157,6 +159,10 @@ export class LegacyContactService extends BaseService {
     const user = await this.userRepository.get(contactId, {});
     if (!user) {
       throw new BadRequestException('Invalid user');
+    }
+    // FL-851: a legacy contact ends up holding the whole library, so it is a full account
+    if (user.accountKind === AccountKind.Child || user.accountKind === AccountKind.Guest) {
+      throw new BadRequestException('Children and guests cannot be legacy contacts');
     }
 
     // under the owner's lock, so a claim made meanwhile is either cancelled here or sees the new wait
@@ -284,6 +290,55 @@ export class LegacyContactService extends BaseService {
       systemTemplate: { version: 1, key: 'legacy-claim-admin', args: adminArgs },
     });
     return mapClaim(claim)!;
+  }
+
+  /**
+   * FL-851: the contact takes back a waiting request; the owner is told and nothing is shared. Only a waiting
+   * claim can be withdrawn: a released library is the owner's to take back (by removing the partnership).
+   */
+  async withdraw(auth: AuthDto, ownerId: string): Promise<void> {
+    const contactId = auth.user.id;
+    const withdrawn = await this.legacyContactRepository.withOwnerLock(ownerId, async (locked) => {
+      const contact = await locked.getContact(ownerId);
+      if (!contact || !sameId(contact.contactId, contactId)) {
+        throw new ForbiddenException('You are not their legacy contact');
+      }
+      // the owner has one contact, so their waiting claims are this contact's
+      return locked.cancelWaitingClaims(ownerId);
+    });
+    if (withdrawn.length === 0) {
+      throw new BadRequestException('This request is no longer waiting');
+    }
+    await this.notifyUser(ownerId, {
+      key: 'legacy-claim-withdrawn',
+      claimId: withdrawn[0].id,
+      ownerId,
+      args: { contactName: auth.user.name },
+    });
+  }
+
+  /**
+   * FL-851: the contact declines the invitation, or steps down later. As when the owner removes them: a waiting
+   * claim is cancelled, a release that was never recorded ends, and a finished handover stays the owner's to end.
+   */
+  async decline(auth: AuthDto, ownerId: string): Promise<void> {
+    const contactId = auth.user.id;
+    const revoked = await this.legacyContactRepository.withOwnerLock(ownerId, async (locked) => {
+      const contact = await locked.getContact(ownerId);
+      if (!contact || !sameId(contact.contactId, contactId)) {
+        throw new ForbiddenException('You are not their legacy contact');
+      }
+      await locked.cancelWaitingClaims(ownerId);
+      const revoked = await locked.revokeUnfinishedReleases(ownerId);
+      await locked.removeContact(ownerId);
+      return revoked;
+    });
+    await this.lockedEncryption.onLegacyReleasesRevoked(ownerId, revoked);
+    await this.notifyUser(ownerId, {
+      key: 'legacy-contact-declined',
+      ownerId,
+      args: { contactName: auth.user.name },
+    });
   }
 
   /** The owner refuses a waiting claim; the contact is told. */
