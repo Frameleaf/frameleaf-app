@@ -102,6 +102,7 @@
     STUDIO_DRAFT_PROJECT_ID,
     type StudioProjectSessionState,
   } from '$lib/frameleaf/studio/project-session';
+  import { createStudioLeasePresence } from '$lib/frameleaf/studio/lease-presence';
   import { saveStudioWork, studioUnsavedKey } from '$lib/frameleaf/studio/save-work';
   import { loadStudioWorkspace, saveStudioWorkspaceLayout } from '$lib/frameleaf/studio/workspace';
   import { readEditorContinuity, reportStudioPlayhead } from '$lib/frameleaf/editor-continuity';
@@ -413,6 +414,7 @@
     projectId: data.projectId,
     name: $t('frameleaf_studio_untitled_project'),
     engineRevision: pinnedFreecutRevision,
+    presence: createStudioLeasePresence(clientId),
     onChange: (next) => {
       sessionState = next;
     },

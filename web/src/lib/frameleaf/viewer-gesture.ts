@@ -123,9 +123,12 @@ export class ViewerGesture {
   }
 }
 
-/** Targets that keep their own pointer behaviour: controls, fields and video players. */
+/**
+ * Targets that keep their own pointer behaviour: controls, fields, video players and the 360°
+ * look-around, where a drag pans the view and must never also swipe to the next item (FL-2060).
+ */
 export const GESTURE_EXEMPT_SELECTOR =
-  'button, a, input, select, textarea, video, media-controller, [role="button"], [contenteditable="true"]';
+  'button, a, input, select, textarea, video, media-controller, [role="button"], [contenteditable="true"], [data-viewer-look-around]';
 
 export const isGestureExempt = (target: EventTarget | null): boolean =>
   target instanceof Element && !!target.closest(GESTURE_EXEMPT_SELECTOR);
