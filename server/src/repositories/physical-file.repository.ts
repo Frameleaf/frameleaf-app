@@ -162,6 +162,7 @@ export const countPathReferences = async (
       restoration."previewBeforePath", restoration."previewAfterPath",
       restoration."resultPath", restoration."resultPreviewPath"
     )
+    UNION ALL SELECT 1 FROM public.asset_companion_file companion WHERE companion.path = ${path}
   ) retained`.execute(trx);
   return (
     Number(assetRefs.count) +

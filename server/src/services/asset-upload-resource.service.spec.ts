@@ -366,6 +366,85 @@ describe('resumable asset byte commit boundaries', () => {
     });
   });
 
+  describe('iPhone edit companions (FL-1036)', () => {
+    const verify = (h: ReturnType<typeof setup>) =>
+      h.mutate({
+        state: 'verified',
+        finalPath: join(folder, 'verified.jpg'),
+        verifiedChecksum: h.row().expectedChecksum,
+        legacyChecksum: Buffer.alloc(20),
+      });
+    const sha256 = (value: string) => createHash('sha256').update(value).digest();
+
+    it('records the adjustment data and unedited original with the asset it publishes', async () => {
+      const h = setup();
+      await h.service.attachUploadCompanions(auth, h.row().id, {
+        'ios-adjustment': { buffer: Buffer.from('<plist/>'), originalname: 'IMG_0001.AAE' },
+        'ios-unadjusted': { buffer: Buffer.from('original'), originalname: 'IMG_0001.HEIC' },
+      });
+      expect((await readdir(folder)).toSorted()).toEqual([
+        'companion-ios-adjustment.aae',
+        'companion-ios-unadjusted.heic',
+      ]);
+      verify(h);
+      await h.service['finalize'](auth, h.row().id, async () => {});
+      expect(h.uploads.publish).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), {
+        companions: [
+          {
+            kind: 'ios-adjustment',
+            path: join(folder, 'companion-ios-adjustment.aae'),
+            checksum: sha256('<plist/>'),
+            size: 8,
+          },
+          {
+            kind: 'ios-unadjusted',
+            path: join(folder, 'companion-ios-unadjusted.heic'),
+            checksum: sha256('original'),
+            size: 8,
+          },
+        ],
+      });
+    });
+
+    it('publishes exactly as before when none are sent', async () => {
+      const h = setup();
+      verify(h);
+      await h.service['finalize'](auth, h.row().id, async () => {});
+      expect(h.uploads.publish).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        expect.anything(),
+        undefined,
+      );
+    });
+
+    it('replaces an earlier unedited original sent with another extension', async () => {
+      const h = setup();
+      const send = (name: string) =>
+        h.service.attachUploadCompanions(auth, h.row().id, {
+          'ios-unadjusted': { buffer: Buffer.from(name), originalname: name },
+        });
+      await send('IMG_0001.JPG');
+      await send('IMG_0001.HEIC');
+      expect(await readdir(folder)).toEqual(['companion-ios-unadjusted.heic']);
+    });
+
+    it('refuses adjustment data over 1 MB, an empty request, and companions after the photo parts', async () => {
+      const h = setup();
+      await expect(
+        h.service.attachUploadCompanions(auth, h.row().id, {
+          'ios-adjustment': { buffer: Buffer.alloc(1024 * 1024 + 1) },
+        }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(h.service.attachUploadCompanions(auth, h.row().id, {})).rejects.toThrow(BadRequestException);
+      h.mutate({ offset: 2 });
+      await expect(
+        h.service.attachUploadCompanions(auth, h.row().id, { 'ios-adjustment': { buffer: Buffer.from('<plist/>') } }),
+      ).rejects.toThrow(ConflictException);
+      expect(await readdir(folder)).toEqual([]);
+    });
+  });
+
   it('keeps completed Connect bytes private until an explicit authorized commit', async () => {
     const harness = setup();
     harness.mutate({

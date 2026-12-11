@@ -8,10 +8,10 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { type Transaction, sql } from 'kysely';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, readdir, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import type { IncomingHttpHeaders } from 'node:http';
 import type { Readable } from 'node:stream';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -44,6 +44,12 @@ import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { AssetMediaService } from 'src/services/asset-media.service.js';
 import { identityMatchingEnabled } from 'src/services/icloud-identity.service.js';
 import { requireAccess, requireUploadAccess } from 'src/utils/access.js';
+import {
+  ASSET_COMPANION_KINDS,
+  type AssetCompanionFile,
+  type AssetCompanionKind,
+  MAX_ADJUSTMENT_DATA_BYTES,
+} from 'src/utils/asset-companion.js';
 import {
   ASSET_UPLOAD_LIMITS,
   UploadSourceIdentity,
@@ -231,6 +237,80 @@ export class AssetUploadResourceService {
 
   private sidecarPath(id: string) {
     return join(this.folder(id), 'metadata.xmp');
+  }
+
+  /**
+   * FL-1036: an iPhone photo's Photos adjustment data (AAE) and, when the photo sent is the rendered edit, its
+   * unedited original. Attached like the XMP sidecar, before the photo parts, and recorded when it is published.
+   */
+  async attachUploadCompanions(
+    auth: AuthDto,
+    id: string,
+    files: Partial<Record<AssetCompanionKind, { buffer: Buffer; originalname?: string }>>,
+  ): Promise<void> {
+    const owner = await this.owner(auth);
+    const attached = ASSET_COMPANION_KINDS.flatMap((kind) => (files[kind] ? [{ kind, ...files[kind] }] : []));
+    if (attached.length === 0) throw new BadRequestException('No companion file was sent');
+    if (attached.some((file) => file.buffer.length === 0)) throw new BadRequestException('A companion file is empty');
+    if ((files['ios-adjustment']?.buffer.length ?? 0) > MAX_ADJUSTMENT_DATA_BYTES)
+      throw new BadRequestException('Adjustment data is larger than 1 MB');
+    await this.withStreamAdmission(auth, id, async (check) => {
+      await this.uploads.locked(id, owner, async (tx, resource) => {
+        await check(tx);
+        if (resource.state !== 'receiving' || resource.offset !== 0 || resource.metadata.publication) {
+          throw new ConflictException('Attach companion files before sending the photo parts');
+        }
+        const directory = this.folder(id);
+        await mkdir(directory, { recursive: true, mode: 0o700 });
+        const existing = await readdir(directory);
+        for (const file of attached) {
+          const name = this.companionName(file.kind, file.originalname);
+          const temporary = join(directory, `${randomUUID()}.partial`);
+          try {
+            await writeFile(temporary, file.buffer, { flag: 'wx', mode: 0o600 });
+            // a second attach replaces the first, whatever extension it had
+            for (const old of existing) {
+              if (old !== name && this.isCompanionName(file.kind, old)) await rm(join(directory, old), { force: true });
+            }
+            await rename(temporary, join(directory, name));
+          } finally {
+            await rm(temporary, { force: true });
+          }
+        }
+      });
+    });
+  }
+
+  private companionName(kind: AssetCompanionKind, originalName?: string) {
+    const extension = kind === 'ios-adjustment' ? '.aae' : extname(originalName ?? '').toLowerCase();
+    return `companion-${kind}${/^\.[a-z0-9]{1,10}$/.test(extension) ? extension : ''}`;
+  }
+
+  private isCompanionName(kind: AssetCompanionKind, name: string) {
+    return name === `companion-${kind}` || name.startsWith(`companion-${kind}.`);
+  }
+
+  /** The companion files attached to an upload, with their size and SHA-256. */
+  private async companionFiles(id: string): Promise<AssetCompanionFile[]> {
+    const folder = this.folder(id);
+    const names = await readdir(folder).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    });
+    const files: AssetCompanionFile[] = [];
+    for (const kind of ASSET_COMPANION_KINDS) {
+      const name = names.find((entry) => this.isCompanionName(kind, entry));
+      if (!name) continue;
+      const path = join(folder, name);
+      const hash = createHash('sha256');
+      let size = 0;
+      for await (const chunk of createReadStream(path)) {
+        hash.update(chunk as Buffer);
+        size += (chunk as Buffer).length;
+      }
+      files.push({ kind, path, checksum: hash.digest(), size });
+    }
+    return files;
   }
 
   async head(auth: AuthDto, id: string) {
@@ -943,6 +1023,9 @@ export class AssetUploadResourceService {
       // FL-1852: a photo put back is complete once published, so it is locked first; `ingest` locks what a copy matched
       if (restored && row.metadata.visibility === AssetVisibility.Locked)
         await this.media.lockExistingCopy(auth, row.metadata, restored.id, this.lockedOnce(row));
+      // ponytail: companions are kept only for a newly created asset, like the XMP sidecar; a duplicate or a
+      // photo put back leaves them to the folder sweep.
+      const companions = restored ? [] : await this.companionFiles(id);
       row = await this.uploads.locked(id, auth.user.id, async (tx, current) => {
         await check(tx);
         if (current.state === 'published') {
@@ -957,7 +1040,17 @@ export class AssetUploadResourceService {
           });
         return restored
           ? this.uploads.publishRestored(tx, current, restored.id, restored.visible)
-          : this.uploads.publish(tx, current, prepared, sidecarExists ? { sidecarPath: sidecar } : undefined);
+          : this.uploads.publish(
+              tx,
+              current,
+              prepared,
+              sidecarExists || companions.length > 0
+                ? {
+                    ...(sidecarExists ? { sidecarPath: sidecar } : {}),
+                    ...(companions.length > 0 ? { companions } : {}),
+                  }
+                : undefined,
+            );
       });
     }
     if (
