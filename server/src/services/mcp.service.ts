@@ -102,7 +102,7 @@ function tool<T extends z.ZodObject, R extends object>(
   annotations?: ToolAnnotations,
   title?: string,
   /** FL-1015: the data for the grid card (`ui://frameleaf/grid`), sent in the result's `_meta` only. */
-  grid?: (args: z.output<T>, data: R) => Promise<GridMeta>,
+  grid?: (args: z.output<T>, data: R) => Promise<GridMeta | undefined>,
 ) {
   return {
     description,
@@ -118,7 +118,8 @@ function tool<T extends z.ZodObject, R extends object>(
         throw new BadRequestException('Invalid tool arguments');
       }
       const data = await execute(parsed.data);
-      return { data, meta: grid && { [GRID_META_KEY]: await grid(parsed.data, data) } };
+      const gridData = grid ? await grid(parsed.data, data) : undefined;
+      return { data, ...(gridData && { meta: { [GRID_META_KEY]: gridData } }) };
     },
   };
 }
@@ -293,26 +294,31 @@ export class McpService extends BaseService {
     query: string,
     results: { id: string; reasons?: string[] }[],
     previewUrl: (assetId: string) => Promise<string>,
-  ): Promise<GridMeta> {
-    const { server } = await this.getConfig({ withCache: true });
-    const items: GridMeta['items'] = [];
-    for (const { id, reasons } of results) {
-      if (items.length === GRID_SIZE) {
-        break;
+  ): Promise<GridMeta | undefined> {
+    try {
+      const { server } = await this.getConfig({ withCache: true });
+      const items: GridMeta['items'] = [];
+      for (const { id, reasons } of results) {
+        if (items.length === GRID_SIZE) {
+          break;
+        }
+        if (await this.assetRepository.isCastable(id, auth.hiddenContent, true)) {
+          items.push({ url: await previewUrl(id), alt: reasons?.join(' ') ?? '' });
+        }
       }
-      if (await this.assetRepository.isCastable(id, auth.hiddenContent, true)) {
-        items.push({ url: await previewUrl(id), alt: reasons?.join(' ') ?? '' });
-      }
+      const resource = auth.oauthApp?.resource;
+      return {
+        serverName: server.name.trim(),
+        total: results.length,
+        items,
+        ...(resource && {
+          openUrl: new URL(`/search?query=${encodeURIComponent(JSON.stringify({ query }))}`, resource).href,
+        }),
+      };
+    } catch (error) {
+      this.logger.warn(`Could not build MCP Apps grid card: ${error}`);
+      return undefined;
     }
-    const resource = auth.oauthApp?.resource;
-    return {
-      serverName: server.name.trim(),
-      total: results.length,
-      items,
-      ...(resource && {
-        openUrl: new URL(`/search?query=${encodeURIComponent(JSON.stringify({ query }))}`, resource).href,
-      }),
-    };
   }
 
   private getAssistantTools(auth: AuthDto, origin: string) {

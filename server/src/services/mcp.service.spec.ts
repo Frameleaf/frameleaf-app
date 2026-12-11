@@ -655,5 +655,34 @@ describe(McpService.name, () => {
       // the signed URLs reach the card only, never the model's text
       expect(content[0].text).not.toContain('preview');
     });
+
+    it('keeps search results when signing preview URLs for the grid card fails', async () => {
+      resource = 'https://photos.example.test/api/mcp';
+      await connect('library:read');
+      askAssistant.mockResolvedValue({
+        results: { assets: { items: [{ id: assetId, visibility: AssetVisibility.Timeline }] } },
+        reasons: [],
+      });
+      previewUrl.mockRejectedValueOnce(new Error('signing key unavailable'));
+
+      const result = await client.callTool({ name: 'search_library', arguments: { query: 'lake' } });
+
+      expect(result.isError).toBeUndefined();
+      expect(result.structuredContent).toEqual({ data: [{ id: assetId }] });
+      expect(result._meta).toBeUndefined();
+    });
+
+    it('ships all eleven languages, ResizeObserver sizing and teardown handling in the grid card', async () => {
+      resource = 'https://photos.example.test/api/mcp';
+      await connect('library:read');
+
+      const { contents } = await client.readResource({ uri: GRID_URI });
+      const html = 'text' in contents[0] ? contents[0].text : '';
+      for (const locale of ['en', 'fr', 'es', 'de', 'it', 'pt', 'nl', 'pl', 'sv', 'da', 'nb_NO']) {
+        expect(html).toContain(`"${locale}":`);
+      }
+      expect(html).toContain('ResizeObserver');
+      expect(html).toContain('ui/resource-teardown');
+    });
   });
 });

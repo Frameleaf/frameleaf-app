@@ -20,8 +20,25 @@ export type GridMeta = {
   openUrl?: string;
 };
 
-// ponytail: English only and the system font. The chat host's CSP blocks web fonts, and the card has
-// four words of copy; localise it from the host's `locale` when a second language is asked for.
+/**
+ * Supported card copy in English plus all ten Frameleaf translations. The chat host's CSP blocks
+ * external requests, so the tiny catalogue lives inline and follows `hostContext.locale`.
+ * Product name `Frameleaf` stays in English and uninflected.
+ */
+export const GRID_STRINGS = {
+  en: { open: 'Open in Frameleaf', one: 'photo', many: 'photos', of: 'of' },
+  fr: { open: 'Ouvrir dans Frameleaf', one: 'photo', many: 'photos', of: 'sur' },
+  es: { open: 'Abrir en Frameleaf', one: 'foto', many: 'fotos', of: 'de' },
+  de: { open: 'In Frameleaf öffnen', one: 'Foto', many: 'Fotos', of: 'von' },
+  it: { open: 'Apri in Frameleaf', one: 'foto', many: 'foto', of: 'di' },
+  pt: { open: 'Abrir no Frameleaf', one: 'foto', many: 'fotos', of: 'de' },
+  nl: { open: 'Openen in Frameleaf', one: 'foto', many: "foto's", of: 'van' },
+  pl: { open: 'Otwórz w Frameleaf', one: 'zdjęcie', few: 'zdjęcia', many: 'zdjęć', of: 'z', ofOne: 'zdjęcia' },
+  sv: { open: 'Öppna i Frameleaf', one: 'foto', many: 'foton', of: 'av' },
+  da: { open: 'Åbn i Frameleaf', one: 'foto', many: 'fotos', of: 'af' },
+  nb_NO: { open: 'Åpne i Frameleaf', one: 'bilde', many: 'bilder', of: 'av' },
+} as const;
+
 export const GRID_HTML = `<!doctype html>
 <html lang="en">
 <head>
@@ -54,13 +71,17 @@ button svg{width:18px;height:18px;fill:currentColor}
 <div class="card" hidden>
 <header><span><img class="logo light-logo" alt="Frameleaf"><img class="logo dark-logo" alt="Frameleaf"></span><span id="server"></span></header>
 <div class="grid"></div>
-<footer><span id="count"></span><button type="button" id="open" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14,3V5H17.59L7.76,14.83L9.17,16.24L19,6.41V10H21V3M19,19H5V5H12V3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V12H19V19Z"/></svg>Open in Frameleaf</button></footer>
+<footer><span id="count"></span><button type="button" id="open" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14,3V5H17.59L7.76,14.83L9.17,16.24L19,6.41V10H21V3M19,19H5V5H12V3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V12H19V19Z"/></svg><span id="open-label">Open in Frameleaf</span></button></footer>
 </div>
 <script>
 (() => {
+  const strings = ${JSON.stringify(GRID_STRINGS)};
   const pending = new Map();
   let nextId = 1;
   let openUrl;
+  let lastCount;
+  let lastHeight = 0;
+  let lang = 'en';
   const post = (message) => window.parent.postMessage({ jsonrpc: '2.0', ...message }, '*');
   const request = (method, params) =>
     new Promise((resolve) => {
@@ -68,17 +89,66 @@ button svg{width:18px;height:18px;fill:currentColor}
       pending.set(id, resolve);
       post({ id, method, params });
     });
-  const setTheme = (context) => {
-    if (context && (context.theme === 'light' || context.theme === 'dark')) {
-      document.documentElement.dataset.theme = context.theme;
+  const resolveLocale = (raw) => {
+    if (typeof raw !== 'string' || !raw.trim()) {
+      return 'en';
+    }
+    const base = raw.trim().replaceAll('_', '-').toLowerCase().split('-')[0];
+    if (base === 'nb' || base === 'no') {
+      return 'nb_NO';
+    }
+    return Object.hasOwn(strings, base) ? base : 'en';
+  };
+  const formatCount = (shown, total) => {
+    const s = strings[lang] || strings.en;
+    if (shown === total) {
+      let noun = total === 1 ? s.one : s.many;
+      if (s.few && total !== 1 && total % 10 >= 2 && total % 10 <= 4 && (total % 100 < 12 || total % 100 > 14)) {
+        noun = s.few;
+      }
+      return total + ' ' + noun;
+    }
+    const noun = total === 1 ? (s.ofOne || s.one) : s.many;
+    return shown + ' ' + s.of + ' ' + total + ' ' + noun;
+  };
+  const applyLocale = (raw) => {
+    lang = resolveLocale(raw);
+    document.documentElement.lang = lang.replaceAll('_', '-');
+    document.getElementById('open-label').textContent = (strings[lang] || strings.en).open;
+    if (lastCount) {
+      document.getElementById('count').textContent = formatCount(lastCount.shown, lastCount.total);
     }
   };
+  const applyHostContext = (context) => {
+    if (!context) {
+      return;
+    }
+    if (context.theme === 'light' || context.theme === 'dark') {
+      document.documentElement.dataset.theme = context.theme;
+    }
+    if (context.locale) {
+      applyLocale(context.locale);
+    }
+  };
+  const card = document.querySelector('.card');
+  const notifySize = () => {
+    if (card.hidden) {
+      return;
+    }
+    const height = Math.ceil(Math.max(document.documentElement.scrollHeight, card.getBoundingClientRect().height));
+    if (height > 0 && height !== lastHeight) {
+      lastHeight = height;
+      post({ method: 'ui/notifications/size-changed', params: { height } });
+    }
+  };
+  const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => notifySize()) : undefined;
+  resizeObserver?.observe(card);
+  applyLocale(typeof navigator !== 'undefined' ? navigator.language : 'en');
   const render = (result) => {
     const grid = result && result._meta && result._meta['${GRID_META_KEY}'];
     if (!grid || !Array.isArray(grid.items)) {
       return;
     }
-    const card = document.querySelector('.card');
     if (grid.openUrl) {
       const origin = new URL(grid.openUrl).origin;
       document.querySelector('.light-logo').src = origin + '/frameleaf/frameleaf-logo-on-light.svg';
@@ -94,13 +164,12 @@ button svg{width:18px;height:18px;fill:currentColor}
     });
     document.querySelector('.grid').replaceChildren(...images);
     const shown = images.length;
-    const noun = grid.total === 1 ? 'photo' : 'photos';
-    document.getElementById('count').textContent =
-      shown === grid.total ? grid.total + ' ' + noun : shown + ' of ' + grid.total + ' ' + noun;
+    lastCount = { shown, total: grid.total };
+    document.getElementById('count').textContent = formatCount(shown, grid.total);
     openUrl = grid.openUrl;
     document.getElementById('open').hidden = !openUrl;
     card.hidden = false;
-    post({ method: 'ui/notifications/size-changed', params: { height: document.documentElement.scrollHeight } });
+    notifySize();
   };
   window.addEventListener('message', (event) => {
     const message = event.data;
@@ -113,7 +182,13 @@ button svg{width:18px;height:18px;fill:currentColor}
     } else if (message.method === 'ui/notifications/tool-result') {
       render(message.params);
     } else if (message.method === 'ui/notifications/host-context-changed') {
-      setTheme(message.params);
+      applyHostContext(message.params);
+    } else if (message.method === 'ui/resource-teardown') {
+      resizeObserver?.disconnect();
+      pending.clear();
+      if (message.id !== undefined) {
+        post({ id: message.id, result: {} });
+      }
     }
   });
   document.getElementById('open').addEventListener('click', () => openUrl && request('ui/open-link', { url: openUrl }));
@@ -122,7 +197,7 @@ button svg{width:18px;height:18px;fill:currentColor}
     appInfo: { name: 'Frameleaf', version: '1.0.0' },
     appCapabilities: {},
   }).then((result) => {
-    setTheme(result && result.hostContext);
+    applyHostContext(result && result.hostContext);
     post({ method: 'ui/notifications/initialized' });
   });
 })();
