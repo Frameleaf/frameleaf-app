@@ -11,7 +11,7 @@
   import VideoFrame from '$lib/components/frameleaf/video-understanding/VideoFrame.svelte';
   import { formatMomentTime } from '$lib/frameleaf/enrichment';
   import { resolveEntityName } from '$lib/frameleaf/filter-entity-names';
-  import { lookUpVideos, videoDetails, videoTitle, videoWhere } from '$lib/frameleaf/video-hit-details.svelte';
+  import { videoTitle, videoWhere } from '$lib/frameleaf/video-hit-details';
   import { openVideoAt } from '$lib/frameleaf/video-understanding.svelte';
   import { locale } from '$lib/stores/preferences.store';
   import {
@@ -109,30 +109,21 @@
   const hits = $derived(
     found?.kind === 'person' ? found.videos.length : found?.kind === 'scenes' ? found.scenes.length : 0,
   );
-  $effect(() => {
-    if (found?.kind === 'person') {
-      lookUpVideos(found.videos.map((video) => video.assetId));
-    } else if (found?.kind === 'scenes') {
-      lookUpVideos(found.scenes.map((scene) => scene.assetId));
-    }
-  });
 
   const heading = $derived(
     found?.kind === 'person' || loading?.kind === 'person'
       ? $t('frameleaf_video_search_person_title', {
-          values: { name: found?.kind === 'person' ? found.person.name : loading?.kind === 'person' ? loading.name : '' },
+          values: {
+            name: found?.kind === 'person' ? found.person.name : loading?.kind === 'person' ? loading.name : '',
+          },
         })
       : $t('frameleaf_video_search_scenes_title'),
   );
   const show = $derived(failed || !!loading || hits > 0);
 
   /** "Lake morning · Aug 16 · Lake Louise": the video and where it was taken. */
-  const whereOf = (assetId: string, video?: PersonVideoDto) => {
-    const asset = videoDetails(assetId);
-    return [videoTitle(asset), videoWhere(asset, $locale, video && { date: video.fileCreatedAt, city: video.city })]
-      .filter(Boolean)
-      .join(' · ');
-  };
+  const whereOf = (video: PersonVideoDto | VideoSceneHitDto) =>
+    [videoTitle(video), videoWhere(video, $locale)].filter(Boolean).join(' · ');
 </script>
 
 {#if show}
@@ -174,7 +165,7 @@
               type="button"
               onclick={() => void openVideoAt(video.assetId, first, person.id)}
               aria-label={$t('frameleaf_video_opens_at_label', {
-                values: { name: videoTitle(videoDetails(video.assetId)), time },
+                values: { name: videoTitle(video), time },
               })}
             >
               <span class="thumb">
@@ -188,7 +179,7 @@
                     values: { name: person.name, count: video.appearances.length },
                   })}
                 </strong>
-                <span class="where">{whereOf(video.assetId, video)}</span>
+                <span class="where">{whereOf(video)}</span>
                 <span class="opens">{$t('frameleaf_video_opens_at', { values: { time } })}</span>
               </span>
             </button>
@@ -212,7 +203,7 @@
               <span class="text">
                 <strong>{scene.title}</strong>
                 {#if scene.caption}<span class="caption">{scene.caption}</span>{/if}
-                <span class="where">{whereOf(scene.assetId)}</span>
+                <span class="where">{whereOf(scene)}</span>
                 <span class="opens">{$t('frameleaf_video_opens_at', { values: { time } })}</span>
               </span>
             </button>

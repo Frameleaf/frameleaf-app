@@ -9,7 +9,7 @@
   import TimeChips from '$lib/components/frameleaf/video-understanding/TimeChips.svelte';
   import VideoFrame from '$lib/components/frameleaf/video-understanding/VideoFrame.svelte';
   import { formatMomentTime } from '$lib/frameleaf/enrichment';
-  import { lookUpVideos, videoDetails, videoTitle, videoWhere } from '$lib/frameleaf/video-hit-details.svelte';
+  import { videoTitle, videoWhere } from '$lib/frameleaf/video-hit-details';
   import { CARD_TIME_CHIPS, openVideoAt } from '$lib/frameleaf/video-understanding.svelte';
   import { locale } from '$lib/stores/preferences.store';
   import { getPersonVideoAppearances, type PersonResponseDto, type PersonVideoDto } from '@frameleaf/sdk';
@@ -65,8 +65,6 @@
     page = 0;
     void load(id, 1);
   });
-
-  $effect(() => lookUpVideos(items.map((item) => item.assetId)));
 
   // more cards as the list's end comes into view
   let sentinel = $state<HTMLElement>();
@@ -130,13 +128,12 @@
     <div class="cards">
       {#each items as item (item.assetId)}
         {@const first = item.appearances[0]?.startMs ?? 0}
-        {@const asset = videoDetails(item.assetId)}
         <article class="card">
           <button
             type="button"
             class="open"
             aria-label={$t('frameleaf_video_opens_at_label', {
-              values: { name: videoTitle(asset), time: formatMomentTime(first) },
+              values: { name: videoTitle(item), time: formatMomentTime(first) },
             })}
             onclick={() => open(item.assetId, first)}
           >
@@ -146,8 +143,8 @@
               <span class="badge length">{formatMomentTime(item.durationMs)}</span>
             </span>
             <span class="text">
-              {#if asset}<strong>{videoTitle(asset)}</strong>{/if}
-              <small>{videoWhere(asset, $locale, { date: item.fileCreatedAt, city: item.city })}</small>
+              <strong>{videoTitle(item)}</strong>
+              <small>{videoWhere(item, $locale)}</small>
             </span>
           </button>
           <div class="times">

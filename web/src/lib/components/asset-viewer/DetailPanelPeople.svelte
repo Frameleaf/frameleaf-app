@@ -34,9 +34,7 @@
 
   const { asset, isOwner, previousRoute, onFacesChanged, foundPersonIds }: Props = $props();
 
-  let people = $derived(
-    Array.from(faceManager.people).filter((person) => !foundPersonIds?.includes(person.id)),
-  );
+  let people = $derived(Array.from(faceManager.people).filter((person) => !foundPersonIds?.includes(person.id)));
   /**
    * FL-38 (V-22): with the legacy "Edit people" side panel gone, a detected face nobody is
    * assigned to gets its own "Unnamed person" chip and chip menu, as the prototype's

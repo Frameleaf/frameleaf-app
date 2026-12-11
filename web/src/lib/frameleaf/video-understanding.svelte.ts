@@ -196,7 +196,7 @@ class VideoUnderstandingStore {
       return { ...data, people };
     });
     // the person is now looked for in the owner's other videos, so what is kept for those is out of date
-    for (const id of [...this.#entries.keys()]) {
+    for (const id of this.#entries.keys()) {
       if (id !== assetId) {
         this.#entries.delete(id);
       }

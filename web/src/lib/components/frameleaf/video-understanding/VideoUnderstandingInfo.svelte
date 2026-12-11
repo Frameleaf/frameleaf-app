@@ -162,38 +162,38 @@
 
   <!-- A read video with no chapters has no Chapters section; reading shows that more are coming. -->
   {#if shown === VideoUnderstandingState.Short || reading || data.chapters.length > 0}
-  <section aria-label={$t('frameleaf_video_chapters')} bind:this={chaptersSection}>
-    <div class="fl-info-heading-row">
-      <h3 class="fl-info-heading">
-        {$t('frameleaf_video_chapters')}
-        {#if data.chapters.length > 0}<span class="count">{data.chapters.length}</span>{/if}
-      </h3>
-    </div>
-    {#if shown === VideoUnderstandingState.Short}
-      <p class="quiet">
-        {$t('frameleaf_video_chapters_short', {
-          values: { minutes: MIN_CHAPTER_MS / 60_000, length: formatMomentTime(data.durationMs) },
-        })}
-      </p>
-    {:else}
-      {#if data.chapters.length > 0}
-      <ol class="chapters">
-        {#each data.chapters as chapter (chapter.id)}
-          <VideoChapterRow
-            {assetId}
-            {chapter}
-            playing={playing?.id === chapter.id}
-            canRename={canEdit}
-            onseek={(ms) => seek(ms)}
-          />
-        {/each}
-      </ol>
+    <section aria-label={$t('frameleaf_video_chapters')} bind:this={chaptersSection}>
+      <div class="fl-info-heading-row">
+        <h3 class="fl-info-heading">
+          {$t('frameleaf_video_chapters')}
+          {#if data.chapters.length > 0}<span class="count">{data.chapters.length}</span>{/if}
+        </h3>
+      </div>
+      {#if shown === VideoUnderstandingState.Short}
+        <p class="quiet">
+          {$t('frameleaf_video_chapters_short', {
+            values: { minutes: MIN_CHAPTER_MS / 60_000, length: formatMomentTime(data.durationMs) },
+          })}
+        </p>
+      {:else}
+        {#if data.chapters.length > 0}
+          <ol class="chapters">
+            {#each data.chapters as chapter (chapter.id)}
+              <VideoChapterRow
+                {assetId}
+                {chapter}
+                playing={playing?.id === chapter.id}
+                canRename={canEdit}
+                onseek={(ms) => seek(ms)}
+              />
+            {/each}
+          </ol>
+        {/if}
+        <p class="quiet footer">
+          {$t(reading ? 'frameleaf_video_chapters_more_coming' : 'frameleaf_video_chapters_footer')}
+        </p>
       {/if}
-      <p class="quiet footer">
-        {$t(reading ? 'frameleaf_video_chapters_more_coming' : 'frameleaf_video_chapters_footer')}
-      </p>
-    {/if}
-  </section>
+    </section>
   {/if}
 {/if}
 

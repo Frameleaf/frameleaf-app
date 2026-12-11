@@ -32,9 +32,29 @@
   let { assetId, ms }: Props = $props();
 
   let filmstrip = $state<AssetFilmstripResponseDto | null>(null);
+  let element = $state<HTMLElement>();
+  // a long list of cards reads each filmstrip only once its frame scrolls into view
+  let seen = $state(typeof IntersectionObserver === 'undefined');
+  $effect(() => {
+    const target = element;
+    if (!target || seen) {
+      return;
+    }
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        seen = true;
+        observer.disconnect();
+      }
+    });
+    observer.observe(target);
+    return () => observer.disconnect();
+  });
   $effect(() => {
     const id = assetId;
     filmstrip = null;
+    if (!seen) {
+      return;
+    }
     let live = true;
     void filmstripOf(id).then((result) => {
       if (live) {
@@ -68,7 +88,7 @@
   });
 </script>
 
-<span class="frame" aria-hidden="true">
+<span class="frame" aria-hidden="true" bind:this={element}>
   {#if style}
     <span class="sprite" {style}></span>
   {:else}

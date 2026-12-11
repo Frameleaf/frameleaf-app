@@ -10,6 +10,7 @@ import {
   nextChapterStart,
   previousChapterStart,
   shownState,
+  videoUnderstanding,
 } from '$lib/frameleaf/video-understanding.svelte';
 import en from '../../../../../../i18n/en.json';
 import PersonInVideos from './PersonInVideos.svelte';
@@ -68,6 +69,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   sdkMock.getAssetInfo.mockReturnValue(new Promise(() => {}));
+  videoUnderstanding.choose(ASSET_ID, null);
   sdkMock.getAssetFilmstrip.mockReturnValue(new Promise(() => {}));
 });
 
@@ -98,6 +100,38 @@ describe('chapter steps', () => {
   });
 });
 
+describe('the reading store', () => {
+  it('asks again until the reading settles, then keeps it', async () => {
+    const id = '00000000-0000-4000-8000-0000000000a2';
+    sdkMock.getVideoUnderstanding.mockResolvedValueOnce(understood({ state: VideoUnderstandingState.Waiting }));
+    await videoUnderstanding.load(id);
+    sdkMock.getVideoUnderstanding.mockResolvedValueOnce(understood());
+    await videoUnderstanding.load(id);
+    await videoUnderstanding.load(id);
+    expect(sdkMock.getVideoUnderstanding).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops other videos after naming a face, and clears the choice when the player leaves', async () => {
+    const other = '00000000-0000-4000-8000-0000000000a3';
+    sdkMock.getVideoUnderstanding.mockResolvedValue(understood());
+    await videoUnderstanding.load(ASSET_ID, true);
+    await videoUnderstanding.load(other, true);
+    sdkMock.nameVideoFace.mockResolvedValue({ personId: PERSON_ID, name: 'Jamie', created: false });
+    const unbind = videoUnderstanding.bindPlayer(ASSET_ID, () => {});
+    await videoUnderstanding.nameFace(ASSET_ID, 'k1', { personId: PERSON_ID });
+
+    expect(videoUnderstanding.entry(other)).toBeUndefined();
+    const people = videoUnderstanding.entry(ASSET_ID)?.data?.people ?? [];
+    expect(people).toHaveLength(1);
+    expect(people[0].appearances).toHaveLength(3);
+    expect(videoUnderstanding.chosenIn(ASSET_ID)).toBe(PERSON_ID);
+
+    unbind();
+    expect(videoUnderstanding.chosenIn(ASSET_ID)).toBeNull();
+    expect(videoUnderstanding.named).toBeNull();
+  });
+});
+
 describe('VideoUnderstandingInfo', () => {
   it('lists the people and chapters of a read video', () => {
     render(VideoUnderstandingInfo, { assetId: ASSET_ID, data: understood(), canEdit: true });
@@ -108,6 +142,15 @@ describe('VideoUnderstandingInfo', () => {
     expect(
       screen.getByText('Frameleaf wrote these titles and captions. Rename any title that isn’t right.'),
     ).toBeInTheDocument();
+  });
+
+  it('leaves out Chapters for a read video that has none, and naming for non-owners', () => {
+    render(VideoUnderstandingInfo, { assetId: ASSET_ID, data: understood({ chapters: [] }), canEdit: false });
+    expect(screen.queryByText('Chapters')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Frameleaf wrote these titles and captions. Rename any title that isn’t right.'),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add a name' })).not.toBeInTheDocument();
   });
 
   it('says a short video has no chapters', () => {
@@ -170,6 +213,7 @@ describe('PersonInVideos', () => {
           durationMs: 288_000,
           fileCreatedAt: '2026-08-16T10:00:00.000Z',
           city: 'Lake Louise',
+          originalFileName: 'Lake morning.mp4',
           appearances: [
             { startMs: 12_000, endMs: 20_000 },
             { startMs: 100_000, endMs: 110_000 },
@@ -184,6 +228,8 @@ describe('PersonInVideos', () => {
     });
     render(PersonInVideos, { person: { id: PERSON_ID, name: 'Jamie' } });
     expect(await screen.findByText('Jamie appears at')).toBeInTheDocument();
+    expect(screen.getByText('Lake morning')).toBeInTheDocument();
+    expect(sdkMock.getAssetInfo).not.toHaveBeenCalled();
     expect(screen.getByText(/14 of 212 are left/)).toBeInTheDocument();
     expect(screen.getByText('+1')).toBeInTheDocument();
   });
@@ -218,6 +264,7 @@ describe('SearchVideoHits', () => {
           durationMs: 288_000,
           fileCreatedAt: '2026-08-16T10:00:00.000Z',
           city: null,
+          originalFileName: 'Lake morning.mp4',
           appearances: [{ startMs: 12_000, endMs: 20_000 }],
         },
       ],
@@ -236,13 +283,23 @@ describe('SearchVideoHits', () => {
     sdkMock.searchPerson.mockResolvedValue([]);
     sdkMock.searchVideoScenes.mockResolvedValue({
       items: [
-        { assetId: ASSET_ID, chapterId: 'c2', startMs: 160_000, title: 'Cutting the cake', caption: 'Candles out' },
+        {
+          assetId: ASSET_ID,
+          chapterId: 'c2',
+          startMs: 160_000,
+          title: 'Cutting the cake',
+          caption: 'Candles out',
+          originalFileName: 'Birthday.mov',
+          fileCreatedAt: '2026-08-16T10:00:00.000Z',
+          city: 'Calgary',
+        },
       ],
       remaining: 14,
     });
     const view = render(SearchVideoHits, { query: 'cake' });
     expect(await screen.findByText('Scenes in your videos')).toBeInTheDocument();
     expect(screen.getByText('Opens at 2:40')).toBeInTheDocument();
+    expect(screen.getByText(/^Birthday · .*Calgary$/)).toBeInTheDocument();
     expect(screen.getByText(/still reading 14 of your videos/)).toBeInTheDocument();
 
     sdkMock.searchVideoScenes.mockResolvedValue({ items: [], remaining: 0 });
