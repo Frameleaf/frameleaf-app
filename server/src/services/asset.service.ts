@@ -1035,9 +1035,8 @@ export class AssetService extends BaseService {
   }
 
   /** FL-1974: read before the write, so a photo that already was a favourite does not start an automation again. */
-  private async notYetFavorite(ids: string[]): Promise<string[]> {
-    const rows = (await this.assetRepository.getByIds(ids)) ?? [];
-    return rows.filter((asset) => !asset.isFavorite).map((asset) => asset.id);
+  private notYetFavorite(ids: string[]): Promise<string[]> {
+    return this.assetRepository.getNotFavoriteIds(ids);
   }
 
   private async afterLibraryScopeChange(ids: string[], ownerId: string): Promise<void> {
