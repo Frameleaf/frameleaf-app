@@ -254,6 +254,7 @@ import { UserService } from 'src/services/user.service.js';
 import { UtilitiesService } from 'src/services/utilities.service.js';
 import { VersionService } from 'src/services/version.service.js';
 import { VideoMomentIndexService } from 'src/services/video-moment-index.service.js';
+import { VideoUnderstandingService } from 'src/services/video-understanding.service.js';
 import { ViewService } from 'src/services/view.service.js';
 import { WorkerInventoryService } from 'src/services/worker-inventory.service.js';
 import { WorkflowExecutionService } from 'src/services/workflow-execution.service.js';
@@ -518,6 +519,7 @@ export const services = [
   UserService,
   VersionService,
   VideoMomentIndexService,
+  VideoUnderstandingService,
   ViewService,
   WorkflowExecutionService,
   WorkflowService,

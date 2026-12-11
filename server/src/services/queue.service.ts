@@ -739,6 +739,11 @@ export class QueueService extends BaseService {
       jobs.push({ name: JobName.AutoStackQueueAll });
     }
 
+    // FL-1044: videos still to be read, while "Read videos" is on; their queue keeps to quiet hours
+    if (config.machineLearning.enabled && config.machineLearning.videoUnderstanding.enabled) {
+      jobs.push({ name: JobName.VideoUnderstandingQueueAll, data: {} });
+    }
+
     // FL-79: the local analytics collector runs every night. It only reads counts and sizes and
     // writes them to this server's database, never elsewhere. FL-71: an administrator can turn it
     // off ("Collect local metrics"); the collector also checks the setting when it runs.

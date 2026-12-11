@@ -1254,6 +1254,15 @@ const AdminConfigSchemaWithVisibility = z
         }).meta({ id: 'AdminConfigOcrDto' }),
         imageDescription: ImageDescriptionConfigSchema.default(imageDescriptionDefaults),
         nsfwDetection: NsfwDetectionConfigSchema.default(nsfwDetectionDefaults),
+        // FL-1044: off by default, since reading every video is heavy on a large library; optional in a request
+        videoUnderstanding: z
+          .object({
+            enabled: configBool.describe(
+              'Read videos in the background for the people in them and, for videos of two minutes or more, scene chapters',
+            ),
+          })
+          .meta({ id: 'AdminConfigVideoUnderstandingDto' })
+          .default({ enabled: false }),
       })
       .meta({ id: 'AdminConfigMachineLearningDto' }),
     map: z
@@ -2041,6 +2050,7 @@ export const defaults = Object.freeze<SystemConfig>({
     },
     imageDescription: imageDescriptionDefaults,
     nsfwDetection: nsfwDetectionDefaults,
+    videoUnderstanding: { enabled: false },
   },
   map: {
     enabled: true,

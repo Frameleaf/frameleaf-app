@@ -404,6 +404,11 @@ import {
   VideoStreamVariantTable,
 } from 'src/schema/tables/video-stream.table.js';
 import {
+  VideoChapterTable,
+  VideoFaceTable,
+  VideoUnderstandingTable,
+} from 'src/schema/tables/video-understanding.table.js';
+import {
   WorkflowBatchItemTable,
   WorkflowBatchTable,
   WorkflowCausationTable,
@@ -577,6 +582,10 @@ export class ImmichDatabase {
     UserGuardianTable,
     AssetReactionTable,
     FeedSeenTable,
+    // FL-1022 / FL-1044: typed outside DB (TS2590), see VideoUnderstandingDB in video-understanding.repository.ts
+    VideoUnderstandingTable,
+    VideoChapterTable,
+    VideoFaceTable,
     GeodataPlacesTable,
     GeodataPlaceNameTable,
     AssetGeonameTable,

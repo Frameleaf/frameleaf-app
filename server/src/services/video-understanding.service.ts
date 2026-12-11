@@ -1,0 +1,815 @@
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { SystemConfig } from 'src/config.js';
+import type { AuthDto } from 'src/dtos/auth.dto.js';
+import type { ArgOf } from 'src/repositories/event.repository.js';
+import type { MachineLearningRepository, MlSelection } from 'src/repositories/machine-learning.repository.js';
+import type { VideoMomentSourceRow } from 'src/repositories/video-moment.repository.js';
+import type { JobOf } from 'src/types.js';
+import { OnEvent, OnJob } from 'src/decorators.js';
+import {
+  PersonVideoAppearancesQueryDto,
+  PersonVideoAppearancesResponseDto,
+  VideoChapterDto,
+  VideoChapterUpdateDto,
+  VideoFaceNameDto,
+  VideoFaceNameResponseDto,
+  VideoSceneSearchQueryDto,
+  VideoSceneSearchResponseDto,
+  VideoUnderstandingResponseDto,
+} from 'src/dtos/video-understanding.dto.js';
+import {
+  AssetStatus,
+  AssetType,
+  AssetVisibility,
+  FrameleafWorker,
+  JobName,
+  JobStatus,
+  MlWorkload,
+  Permission,
+  QueueName,
+  TranscodeTarget,
+  VideoUnderstandingState,
+} from 'src/enum.js';
+import { advanceJobProgress, jobSignal, queueExecution } from 'src/queue/context.js';
+import { JobDependencyUnavailable } from 'src/queue/dependency.js';
+import { VideoMomentRepository } from 'src/repositories/video-moment.repository.js';
+import {
+  VideoChapter,
+  VideoFace,
+  VideoUnderstandingRepository,
+  VideoUnderstandingScope,
+} from 'src/repositories/video-understanding.repository.js';
+import { BaseService } from 'src/services/base.service.js';
+import { IdentityPostValidator } from 'src/services/identity-post-validator.service.js';
+import { ImageDescriptionPromptAssembler, KnownPerson } from 'src/services/prompt-assembler.service.js';
+import { requireAccess } from 'src/utils/access.js';
+import { cloudDescriptionDestination } from 'src/utils/cloud-description-batch.js';
+import { sourceFingerprint } from 'src/utils/enrichment-plan.js';
+import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
+import { deferForLockedKey, makeWorkDirFor, withPlainCopy } from 'src/utils/locked-read.js';
+import { getLockedOwnerId } from 'src/utils/locked.js';
+import { ThumbnailConfig } from 'src/utils/media.js';
+import {
+  isFacialRecognitionEnabled,
+  isImageDescriptionEnabled,
+  isMachineLearningEnabled,
+  isSmartSearchEnabled,
+} from 'src/utils/misc.js';
+import {
+  FILMSTRIP_SINGLE_PASS_MAX_MS,
+  getFilmstripCardDecode,
+  getFilmstripFrameCommand,
+  getFilmstripPassCommand,
+} from 'src/utils/studio-media.js';
+import {
+  CHAPTER_MIN_VIDEO_MS,
+  SCENE_FRAME_HEIGHT,
+  TimeRange,
+  VIDEO_UNDERSTANDING_VERSION,
+  carryRenamedTitles,
+  collapseAppearances,
+  cosineDistance,
+  createFaceClusterer,
+  evenTimes,
+  faceSampleTimes,
+  parseEmbedding,
+  planChapters,
+  sceneFrameCount,
+  titleFromCaption,
+} from 'src/utils/video-understanding.js';
+
+/** Scene frames sent per CLIP request. */
+const CLIP_BATCH = 16;
+/** Share of the progress bar the scene pass takes; the rest goes chapter by chapter. */
+const SCENE_PASS_SHARE = 0.25;
+
+const DONE = new Set<string>([VideoUnderstandingState.Ready, VideoUnderstandingState.Short]);
+
+class ReadFailure extends Error {
+  constructor(
+    readonly reason: 'unreadable' | 'model-error',
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+const isEligible = (source: Pick<VideoMomentSourceRow, 'status' | 'deletedAt' | 'visibility'>) =>
+  source.status === AssetStatus.Active && source.deletedAt === null && source.visibility !== AssetVisibility.Hidden;
+
+const isEnabled = (config: Pick<SystemConfig, 'machineLearning'>) =>
+  isMachineLearningEnabled(config.machineLearning) && config.machineLearning.videoUnderstanding.enabled;
+
+/** Where faces were looked for: chapter frames when the video has chapters, else every 10 seconds. */
+const faceSampleTimesFor = (durationMs: number, chapters: Pick<VideoChapter, 'frameMs'>[]) =>
+  chapters.length > 0 ? chapters.map(({ frameMs }) => frameMs) : faceSampleTimes(durationMs);
+
+/**
+ * FL-1022 / FL-1044: Frameleaf reads videos in the background, one at a time on the video queue, and only
+ * while "Read videos" is on. Per video it samples, never decodes every frame: for a video of two minutes or
+ * more, about one small frame every three seconds (at most 120, one ffmpeg pass like the filmstrip) is
+ * CLIP-encoded and cut into scene chapters where neighbouring frames jump; each chapter's middle frame is
+ * captioned and looked at for faces. Shorter videos are looked at for faces every ten seconds. Faces match
+ * the owner's people with the owner's recognition threshold; the rest are grouped so they can be named.
+ * What is found is written as it goes, so a video being read already shows what was found so far.
+ */
+@Injectable()
+export class VideoUnderstandingService extends BaseService {
+  @Inject(VideoUnderstandingRepository)
+  private videoUnderstandingRepository!: VideoUnderstandingRepository;
+
+  @Inject(VideoMomentRepository)
+  private videoMomentRepository!: VideoMomentRepository;
+
+  private readonly promptAssembler = new ImageDescriptionPromptAssembler();
+  private readonly identityPostValidator = new IdentityPostValidator();
+
+  /* ------------------------------------------------------------------ */
+  /* Queueing                                                            */
+  /* ------------------------------------------------------------------ */
+
+  /** A new or changed video is read (a read from the same original is skipped by the job). */
+  @OnEvent({ name: 'AssetMetadataExtracted', workers: [FrameleafWorker.Microservices] })
+  async onAssetMetadataExtracted({ assetId }: ArgOf<'AssetMetadataExtracted'>) {
+    if (!isEnabled(await this.getConfig({ withCache: true }))) {
+      return;
+    }
+    const asset = await this.videoUnderstandingRepository.getAsset(assetId);
+    if (asset?.type === AssetType.Video) {
+      await this.jobRepository.queue({ name: JobName.VideoUnderstanding, data: { id: assetId } });
+    }
+  }
+
+  /** Switching it on starts reading the library (under quiet hours, like the other heavy work). */
+  @OnEvent({ name: 'ConfigUpdate', workers: [FrameleafWorker.Microservices], server: true })
+  async onConfigUpdate({ oldConfig, newConfig }: ArgOf<'ConfigUpdate'>) {
+    if (isEnabled(newConfig) && !isEnabled(oldConfig)) {
+      await this.jobRepository.queue({ name: JobName.VideoUnderstandingQueueAll, data: {} });
+    }
+  }
+
+  @OnJob({ name: JobName.VideoUnderstandingQueueAll, queue: QueueName.VideoDuplicateDetection })
+  async handleQueueAll({ force }: JobOf<JobName.VideoUnderstandingQueueAll> = {}): Promise<JobStatus> {
+    if (!isEnabled(await this.getConfig({ withCache: false }))) {
+      return JobStatus.Skipped;
+    }
+    await this.jobRepository.queueSelection(
+      JobName.VideoUnderstanding,
+      this.videoUnderstandingRepository.selectionForQueueAll(force),
+      force ? { force } : {},
+    );
+    return JobStatus.Success;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Reading one video                                                   */
+  /* ------------------------------------------------------------------ */
+
+  @OnJob({ name: JobName.VideoUnderstanding, queue: QueueName.VideoDuplicateDetection })
+  async handleVideoUnderstanding({ id, force }: JobOf<JobName.VideoUnderstanding>): Promise<JobStatus> {
+    const config = await this.getConfig({ withCache: true });
+    if (!isEnabled(config)) {
+      return JobStatus.Skipped;
+    }
+
+    const source = await this.videoMomentRepository.getVideoSource(id);
+    if (!source || !isEligible(source)) {
+      return JobStatus.Skipped;
+    }
+    const durationMs = Math.round(Number(source.format.duration ?? source.duration ?? 0));
+    const fingerprint = sourceFingerprint(source);
+    const existing = await this.videoUnderstandingRepository.getState(id);
+    if (
+      !force &&
+      existing &&
+      DONE.has(existing.state) &&
+      existing.sourceFingerprint === fingerprint &&
+      existing.version === VIDEO_UNDERSTANDING_VERSION
+    ) {
+      return JobStatus.Skipped;
+    }
+
+    const renamed = await this.videoUnderstandingRepository.startRead(id, {
+      sourceFingerprint: fingerprint,
+      durationMs,
+    });
+    try {
+      if (!Number.isFinite(durationMs) || durationMs <= 0) {
+        throw new ReadFailure('unreadable', 'The video has no length');
+      }
+      const state = await withPlainCopy(source.originalPath, (path) =>
+        this.read({ ...source, originalPath: path }, durationMs, config, renamed),
+      );
+      await this.videoUnderstandingRepository.setState(id, {
+        state,
+        progress: 1,
+        readUpToMs: durationMs,
+        readAt: new Date(),
+      });
+      return JobStatus.Success;
+    } catch (error) {
+      deferForLockedKey(error);
+      if (
+        error instanceof JobDependencyUnavailable ||
+        queueExecution.getStore()?.dependencyReason ||
+        jobSignal()?.aborted
+      ) {
+        // nothing went wrong with the video; it is read again from the start when the job comes back
+        await this.videoUnderstandingRepository.setState(id, { state: VideoUnderstandingState.Waiting, progress: 0 });
+        throw error;
+      }
+      const reason = error instanceof ReadFailure ? error.reason : 'model-error';
+      this.logger.warn(`Could not read video ${id}: ${errorMessage(error)}`);
+      await this.videoUnderstandingRepository.setState(id, {
+        state: VideoUnderstandingState.Failed,
+        failureReason: reason,
+      });
+      return JobStatus.Failed;
+    }
+  }
+
+  private async read(
+    source: VideoMomentSourceRow,
+    durationMs: number,
+    config: SystemConfig,
+    renamed: Array<TimeRange & { title: string }>,
+  ): Promise<VideoUnderstandingState> {
+    const { machineLearning } = config;
+    const work = await makeWorkDirFor(source.originalPath, 'video-understanding');
+    try {
+      const wantsChapters = durationMs >= CHAPTER_MIN_VIDEO_MS && isSmartSearchEnabled(machineLearning);
+      const chapters = wantsChapters ? await this.findScenes(source, durationMs, config, work) : [];
+      const base = wantsChapters ? SCENE_PASS_SHARE : 0;
+      if (wantsChapters) {
+        await this.videoUnderstandingRepository.setState(source.id, { progress: base });
+      }
+
+      const frameTimes =
+        chapters.length > 0
+          ? chapters.map(({ startMs, endMs }) => Math.round((startMs + endMs) / 2))
+          : faceSampleTimes(durationMs);
+      const faces = isFacialRecognitionEnabled(machineLearning)
+        ? await this.faceReader(source.ownerId, source.id, config)
+        : undefined;
+      const caption = chapters.length > 0 ? await this.captioner(source.ownerId, source.id, config) : undefined;
+      const titles = carryRenamedTitles(renamed, chapters);
+
+      let framesCut = 0;
+      for (const [index, timeMs] of frameTimes.entries()) {
+        jobSignal()?.throwIfAborted();
+        const path = await this.cutFrame(source, timeMs, config, join(work, `frame-${index}.jpeg`));
+        if (path) {
+          framesCut++;
+        }
+        const found = path && faces ? await faces(path, timeMs) : [];
+
+        const chapter = chapters[index];
+        if (chapter) {
+          const text = path && caption ? await caption(path, found) : null;
+          await this.videoUnderstandingRepository.insertChapter({
+            assetId: source.id,
+            startMs: chapter.startMs,
+            endMs: chapter.endMs,
+            frameMs: timeMs,
+            generatedTitle: (text && titleFromCaption(text)) || `Scene ${index + 1}`,
+            title: titles.get(index) ?? null,
+            caption: text,
+            provenance: text ? { modelName: machineLearning.imageDescription.modelName, titleFrom: 'caption' } : null,
+          });
+        }
+        await this.videoUnderstandingRepository.setState(source.id, {
+          progress: base + ((1 - base) * (index + 1)) / frameTimes.length,
+          readUpToMs: chapter ? chapter.endMs : Math.min(durationMs, frameTimes[index + 1] ?? durationMs),
+        });
+        advanceJobProgress(1);
+      }
+
+      if (frameTimes.length > 0 && framesCut === 0) {
+        throw new ReadFailure('unreadable', 'No frame could be cut from this video');
+      }
+      return durationMs >= CHAPTER_MIN_VIDEO_MS ? VideoUnderstandingState.Ready : VideoUnderstandingState.Short;
+    } finally {
+      await rm(work, { recursive: true, force: true });
+    }
+  }
+
+  /** The scene pass: small frames in one ffmpeg run (one seek each past ten minutes), CLIP-encoded and cut. */
+  private async findScenes(
+    source: VideoMomentSourceRow,
+    durationMs: number,
+    config: SystemConfig,
+    work: string,
+  ): Promise<TimeRange[]> {
+    const count = sceneFrameCount(durationMs);
+    const times = evenTimes(durationMs, count);
+    const cut = await this.cutSceneFrames(source, durationMs, times, config, work);
+    if (cut.length === 0) {
+      throw new ReadFailure('unreadable', 'No scene frame could be cut from this video');
+    }
+
+    const embeddings: number[][] = [];
+    try {
+      const selection = await this.selectRoutedMlDestination({
+        workload: MlWorkload.Clip,
+        jobId: source.id,
+        jobName: JobName.VideoUnderstanding,
+        ownerId: source.ownerId,
+      });
+      for (let offset = 0; offset < cut.length; offset += CLIP_BATCH) {
+        const batch = cut.slice(offset, offset + CLIP_BATCH);
+        const encoded = await this.machineLearningRepository.encodeImages(
+          selection,
+          batch.map(({ path }) => path),
+          config.machineLearning.clip,
+          jobSignal(),
+        );
+        embeddings.push(...encoded.map((value) => parseEmbedding(value)));
+        advanceJobProgress(1);
+      }
+    } catch (error) {
+      if (error instanceof JobDependencyUnavailable) {
+        throw error;
+      }
+      jobSignal()?.throwIfAborted();
+      throw new ReadFailure('model-error', errorMessage(error));
+    }
+
+    const distances = embeddings.map((embedding, index) =>
+      index === 0 ? 0 : cosineDistance(embeddings[index - 1], embedding),
+    );
+    return planChapters(
+      cut.map(({ timeMs }) => timeMs),
+      distances,
+      durationMs,
+    );
+  }
+
+  private async cutSceneFrames(
+    source: VideoMomentSourceRow,
+    durationMs: number,
+    times: number[],
+    config: SystemConfig,
+    work: string,
+  ): Promise<Array<{ timeMs: number; path: string }>> {
+    const video = source.videoStream;
+    const cardDecode = getFilmstripCardDecode(config.ffmpeg, video);
+    const withFallback = async (run: (decode: string[]) => Promise<void>) => {
+      try {
+        await run(cardDecode);
+      } catch (error) {
+        if (cardDecode.length === 0) {
+          throw error;
+        }
+        await run([]);
+      }
+    };
+
+    const found = async (paths: Array<{ timeMs: number; path: string }>) => {
+      const kept: Array<{ timeMs: number; path: string }> = [];
+      for (const frame of paths) {
+        if (await this.storageRepository.checkFileExists(frame.path)) {
+          kept.push(frame);
+        }
+      }
+      return kept;
+    };
+
+    if (durationMs <= FILMSTRIP_SINGLE_PASS_MAX_MS) {
+      try {
+        await withFallback((decode) =>
+          this.mediaRepository.transcode(
+            source.originalPath,
+            join(work, 'scene-%d.jpg'),
+            getFilmstripPassCommand(config.ffmpeg, video, durationMs, times.length, SCENE_FRAME_HEIGHT, decode),
+          ),
+        );
+        const cut = await found(times.map((timeMs, index) => ({ timeMs, path: join(work, `scene-${index + 1}.jpg`) })));
+        if (cut.length > 0) {
+          return cut;
+        }
+      } catch (error) {
+        jobSignal()?.throwIfAborted();
+        this.logger.warn(`Could not cut the scene frames of ${source.id} in one pass, seeking per frame: ${error}`);
+      }
+    }
+
+    const cut: Array<{ timeMs: number; path: string }> = [];
+    for (const [index, timeMs] of times.entries()) {
+      const path = join(work, `seek-${index}.jpg`);
+      try {
+        await withFallback((decode) =>
+          this.mediaRepository.transcode(
+            source.originalPath,
+            path,
+            getFilmstripFrameCommand(config.ffmpeg, video, timeMs, SCENE_FRAME_HEIGHT, decode),
+          ),
+        );
+        cut.push({ timeMs, path });
+      } catch (error) {
+        jobSignal()?.throwIfAborted();
+        this.logger.debug(`Could not cut scene frame ${index} of ${source.id}: ${error}`);
+      }
+    }
+    return found(cut);
+  }
+
+  /** One frame at preview size, as the moment frames are cut; null when the seek yields nothing. */
+  private async cutFrame(
+    source: VideoMomentSourceRow,
+    timeMs: number,
+    config: SystemConfig,
+    path: string,
+  ): Promise<string | null> {
+    try {
+      const command = ThumbnailConfig.create(
+        { ...config.ffmpeg, targetResolution: config.image.preview.size.toString() },
+        timeMs / 1000,
+      ).getCommand(TranscodeTarget.Video, source.videoStream, undefined, source.format);
+      await this.mediaRepository.transcode(source.originalPath, path, command);
+      return (await this.storageRepository.checkFileExists(path)) ? path : null;
+    } catch (error) {
+      jobSignal()?.throwIfAborted();
+      this.logger.debug(`Could not cut a frame of ${source.id} at ${timeMs} ms: ${error}`);
+      return null;
+    }
+  }
+
+  /**
+   * Finds and stores the faces of one frame: each matches the owner's nearest named-or-not person within the
+   * owner's recognition threshold, and every face gets the video's cluster it falls in.
+   */
+  private async faceReader(ownerId: string, assetId: string, config: SystemConfig) {
+    const { facialRecognition } = config.machineLearning;
+    const clusterGroupId = await this.videoUnderstandingRepository.getClusterGroupId(ownerId);
+    const cluster = createFaceClusterer(facialRecognition.maxDistance);
+    const owned = new Map<string, { name: string } | null>();
+    let selection: MlSelection | undefined;
+
+    const personOf = async (personGroupId: string) => {
+      if (!owned.has(personGroupId)) {
+        const person = await this.personRepository.getByGroupId({ ownerId, personGroupId });
+        owned.set(personGroupId, person && !person.isHidden ? { name: person.name } : null);
+      }
+      return owned.get(personGroupId);
+    };
+
+    return async (path: string, timeMs: number): Promise<Array<KnownPerson>> => {
+      let detected: Awaited<ReturnType<MachineLearningRepository['detectFaces']>>;
+      try {
+        selection ??= await this.selectRoutedMlDestination({
+          workload: MlWorkload.Face,
+          jobId: assetId,
+          jobName: JobName.VideoUnderstanding,
+          ownerId,
+        });
+        detected = await this.machineLearningRepository.detectFaces(selection, path, facialRecognition, jobSignal());
+      } catch (error) {
+        if (error instanceof JobDependencyUnavailable) {
+          throw error;
+        }
+        jobSignal()?.throwIfAborted();
+        throw new ReadFailure('model-error', errorMessage(error));
+      }
+
+      const known: KnownPerson[] = [];
+      const rows = [];
+      for (const face of detected.faces) {
+        const [match] = clusterGroupId
+          ? await this.searchRepository.searchFaces({
+              clusterGroupId,
+              embedding: face.embedding,
+              maxDistance: facialRecognition.maxDistance,
+              numResults: 1,
+              hasPerson: true,
+            })
+          : [];
+        const matchedId = match?.personGroupId ?? null;
+        const person = matchedId ? await personOf(matchedId) : null;
+        const personGroupId = person ? matchedId : null;
+        const { x1, y1, x2, y2 } = face.boundingBox;
+        rows.push({
+          assetId,
+          timestampMs: timeMs,
+          boundingBoxX1: Math.round(x1),
+          boundingBoxY1: Math.round(y1),
+          boundingBoxX2: Math.round(x2),
+          boundingBoxY2: Math.round(y2),
+          imageWidth: detected.imageWidth,
+          imageHeight: detected.imageHeight,
+          embedding: face.embedding,
+          personGroupId,
+          clusterKey: cluster(parseEmbedding(face.embedding)),
+          matchedAt: personGroupId ? new Date() : null,
+        });
+        if (person?.name) {
+          known.push({
+            name: person.name,
+            faceConfidence: 1,
+            boxCenter:
+              detected.imageWidth && detected.imageHeight
+                ? [(x1 + x2) / 2 / detected.imageWidth, (y1 + y2) / 2 / detected.imageHeight]
+                : [0.5, 0.5],
+          });
+        }
+      }
+      await this.videoUnderstandingRepository.insertFaces(rows);
+      return known;
+    };
+  }
+
+  /**
+   * One short caption per chapter frame through the saved description model, with the names found in the
+   * frame. Frameleaf Cloud describes only in batches, so chapters routed there keep a plain title. A caption
+   * that fails leaves the chapter without one; it does not fail the video.
+   */
+  private async captioner(ownerId: string, assetId: string, config: SystemConfig) {
+    const { imageDescription } = config.machineLearning;
+    if (!isImageDescriptionEnabled(config.machineLearning)) {
+      return;
+    }
+    let selection: MlSelection;
+    try {
+      selection = await this.selectRoutedMlDestination({
+        workload: MlWorkload.Enrichment,
+        jobId: assetId,
+        jobName: JobName.VideoUnderstanding,
+        ownerId,
+      });
+    } catch (error) {
+      if (error instanceof JobDependencyUnavailable) {
+        throw error;
+      }
+      this.logger.warn(`Chapters of video ${assetId} get no captions: ${errorMessage(error)}`);
+      return;
+    }
+    if (await cloudDescriptionDestination(this.mlDestinationRepository, selection.destinationId)) {
+      return;
+    }
+    const captionConfig = {
+      ...imageDescription,
+      prompt: { ...imageDescription.prompt, style: 'terse' as const, sentenceCountTarget: 1 },
+    };
+
+    return async (path: string, knownPersons: KnownPerson[]): Promise<string | null> => {
+      try {
+        const { prompt } = this.promptAssembler.build({ config: captionConfig.prompt, knownPersons, nsfw: null });
+        const result = await this.machineLearningRepository.describeImage(
+          selection,
+          path,
+          captionConfig,
+          undefined,
+          prompt,
+        );
+        let caption = result.description?.trim() ?? '';
+        if (caption && knownPersons.length > 0) {
+          caption = this.identityPostValidator.validate(caption, knownPersons).description.trim();
+        }
+        return caption || null;
+      } catch (error) {
+        jobSignal()?.throwIfAborted();
+        this.logger.warn(`Could not caption a chapter of video ${assetId}: ${errorMessage(error)}`);
+        return null;
+      }
+    };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Reads and changes                                                   */
+  /* ------------------------------------------------------------------ */
+
+  async get(auth: AuthDto, assetId: string): Promise<VideoUnderstandingResponseDto> {
+    await requireAccess(this.accessRepository, { auth, permission: Permission.AssetRead, ids: [assetId] });
+    return this.present(auth, assetId);
+  }
+
+  async renameChapter(
+    auth: AuthDto,
+    assetId: string,
+    chapterId: string,
+    dto: VideoChapterUpdateDto,
+  ): Promise<VideoChapterDto> {
+    await requireAccess(this.accessRepository, { auth, permission: Permission.AssetUpdate, ids: [assetId] });
+    const chapter = await this.videoUnderstandingRepository.renameChapter(assetId, chapterId, dto.title);
+    if (!chapter) {
+      throw new NotFoundException('Chapter not found');
+    }
+    return mapChapter(chapter);
+  }
+
+  /** Owner decision 14: anyone who can edit the video can ask for another go. */
+  async retry(auth: AuthDto, assetId: string): Promise<VideoUnderstandingResponseDto> {
+    await requireAccess(this.accessRepository, { auth, permission: Permission.AssetUpdate, ids: [assetId] });
+    if (!isEnabled(await this.getConfig({ withCache: true }))) {
+      throw new BadRequestException('Reading videos is switched off on this server');
+    }
+    const asset = await this.videoUnderstandingRepository.getAsset(assetId);
+    if (asset?.type !== AssetType.Video) {
+      throw new BadRequestException('Only videos are read');
+    }
+    await this.videoUnderstandingRepository.setState(assetId, {
+      state: VideoUnderstandingState.Waiting,
+      progress: 0,
+      readUpToMs: null,
+      failureReason: null,
+    });
+    await this.jobRepository.queue({ name: JobName.VideoUnderstanding, data: { id: assetId, force: true } });
+    return this.present(auth, assetId);
+  }
+
+  /**
+   * Owner decision 7 (mock): an unknown face is named as one of the owner's people or as a new person; then
+   * the owner's other unmatched faces in videos are matched against it.
+   */
+  async nameFace(auth: AuthDto, assetId: string, dto: VideoFaceNameDto): Promise<VideoFaceNameResponseDto> {
+    await requireAccess(this.accessRepository, { auth, permission: Permission.AssetUpdate, ids: [assetId] });
+    const asset = await this.videoUnderstandingRepository.getAsset(assetId);
+    if (!asset || asset.ownerId !== auth.user.id) {
+      throw new BadRequestException('Only the owner of the video names the people in it');
+    }
+    if (!(await this.videoUnderstandingRepository.hasCluster(assetId, dto.clusterKey))) {
+      throw new NotFoundException('Face not found');
+    }
+
+    let personGroupId: string;
+    let name: string;
+    let created = false;
+    if (dto.personId) {
+      await requireAccess(this.accessRepository, { auth, permission: Permission.PersonUpdate, ids: [dto.personId] });
+      const person = await this.personRepository.getByGroupId({ ownerId: asset.ownerId, personGroupId: dto.personId });
+      if (!person) {
+        throw new BadRequestException('Person not found');
+      }
+      personGroupId = person.personGroupId;
+      name = person.name;
+    } else {
+      name = dto.name!.trim();
+      const group = await this.personRepository.createGroup(asset.ownerId);
+      await this.personRepository.create({ ownerId: asset.ownerId, personGroupId: group.id, name, faceAssetId: null });
+      personGroupId = group.id;
+      created = true;
+    }
+
+    await this.videoUnderstandingRepository.assignCluster(assetId, dto.clusterKey, personGroupId);
+    const { machineLearning } = await this.getConfig({ withCache: true });
+    const matchedElsewhere = await this.videoUnderstandingRepository.rematchUnmatched(
+      asset.ownerId,
+      { assetId, clusterKey: dto.clusterKey, personGroupId },
+      machineLearning.facialRecognition.maxDistance,
+    );
+    return { personId: personGroupId, name, created, matchedElsewhere };
+  }
+
+  /** The person's videos in the viewer's own library, with the times they appear. */
+  async getPersonAppearances(
+    auth: AuthDto,
+    personId: string,
+    dto: PersonVideoAppearancesQueryDto,
+  ): Promise<PersonVideoAppearancesResponseDto> {
+    await requireAccess(this.accessRepository, { auth, permission: Permission.PersonRead, ids: [personId] });
+    const page = dto.page ?? 1;
+    const size = dto.size ?? 24;
+    const scope = this.scopeOf(auth);
+    const [videos, library] = await Promise.all([
+      this.videoUnderstandingRepository.getPersonVideos(scope, personId, page, size),
+      this.videoUnderstandingRepository.countLibrary(scope),
+    ]);
+    const assetIds = videos.items.map(({ id }) => id);
+    const [faces, chapters] = await Promise.all([
+      this.videoUnderstandingRepository.getFaces(assetIds),
+      this.videoUnderstandingRepository.getChapterFrames(assetIds),
+    ]);
+
+    return {
+      items: videos.items.map((video) => {
+        const durationMs = Math.round(Number(video.duration ?? 0));
+        const hits = faces
+          .filter((face) => face.assetId === video.id && face.personGroupId === personId)
+          .map(({ timestampMs }) => timestampMs);
+        return {
+          assetId: video.id,
+          durationMs,
+          fileCreatedAt: new Date(video.fileCreatedAt).toISOString(),
+          city: video.city ?? null,
+          appearances: collapseAppearances(hits, faceSampleTimesFor(durationMs, chapters.get(video.id) ?? [])),
+        };
+      }),
+      hasNextPage: videos.hasNextPage,
+      total: videos.total,
+      remaining: library.remaining,
+      libraryVideoCount: library.total,
+    };
+  }
+
+  async searchScenes(auth: AuthDto, dto: VideoSceneSearchQueryDto): Promise<VideoSceneSearchResponseDto> {
+    const scope = this.scopeOf(auth);
+    const [hits, library] = await Promise.all([
+      this.videoUnderstandingRepository.searchScenes(scope, dto.query, dto.limit ?? 24),
+      this.videoUnderstandingRepository.countLibrary(scope),
+    ]);
+    return {
+      items: hits.map((hit) => ({
+        assetId: hit.assetId,
+        chapterId: hit.id,
+        startMs: hit.startMs,
+        title: hit.title ?? hit.generatedTitle,
+        caption: hit.caption,
+      })),
+      remaining: library.remaining,
+    };
+  }
+
+  /** Lists read only the caller's own library, Locked items only unlocked, and nothing the session hides. */
+  private scopeOf(auth: AuthDto): VideoUnderstandingScope {
+    return {
+      ownerId: auth.user.id,
+      lockedOwnerId: getLockedOwnerId(auth),
+      privacy: getHiddenContentQueryOptions(auth),
+    };
+  }
+
+  private async present(auth: AuthDto, assetId: string): Promise<VideoUnderstandingResponseDto> {
+    const [config, asset, row] = await Promise.all([
+      this.getConfig({ withCache: true }),
+      this.videoUnderstandingRepository.getAsset(assetId),
+      this.videoUnderstandingRepository.getState(assetId),
+    ]);
+    const durationMs = Math.round(Number(asset?.duration ?? row?.durationMs ?? 0));
+    const state = (row?.state as VideoUnderstandingState | undefined) ?? VideoUnderstandingState.Waiting;
+    const response: VideoUnderstandingResponseDto = {
+      enabled: isEnabled(config),
+      state,
+      progress: row ? Math.min(1, Math.max(0, row.progress)) : 0,
+      readUpToMs: row?.readUpToMs ?? null,
+      durationMs,
+      people: [],
+      chapters: [],
+    };
+    if (state === VideoUnderstandingState.Waiting || state === VideoUnderstandingState.Failed) {
+      return response;
+    }
+
+    const [chapters, faces] = await Promise.all([
+      this.videoUnderstandingRepository.getChapters(assetId),
+      this.videoUnderstandingRepository.getFaces([assetId]),
+    ]);
+    response.chapters = chapters.map((chapter) => mapChapter(chapter));
+    response.people = await this.peopleOf(auth.user.id, faces, faceSampleTimesFor(durationMs, chapters));
+    return response;
+  }
+
+  /**
+   * The people of a video as the viewer may see them: names come only from the viewer's own people, as a
+   * photo's faces do; someone the viewer has no person for is listed without a name, and a person the viewer
+   * hid is left out.
+   */
+  private async peopleOf(viewerId: string, faces: VideoFace[], sampleTimes: number[]) {
+    const groupIds = [...new Set(faces.map(({ personGroupId }) => personGroupId).filter((id) => id !== null))];
+    const people = new Map(
+      (await this.videoUnderstandingRepository.getPeople(viewerId, groupIds)).map((person) => [
+        person.personGroupId,
+        person,
+      ]),
+    );
+
+    const groups = new Map<
+      string,
+      { personId: string | null; clusterKey: string | null; name: string | null; hits: number[] }
+    >();
+    for (const face of faces) {
+      const person = face.personGroupId ? people.get(face.personGroupId) : undefined;
+      if (person?.isHidden) {
+        continue;
+      }
+      const key = person ? `p:${person.personGroupId}` : `c:${face.clusterKey}`;
+      let group = groups.get(key);
+      if (!group) {
+        group = person
+          ? { personId: person.personGroupId, clusterKey: null, name: person.name || null, hits: [] }
+          : { personId: null, clusterKey: face.clusterKey, name: null, hits: [] };
+        groups.set(key, group);
+      }
+      group.hits.push(face.timestampMs);
+    }
+
+    return groups
+      .values()
+      .map(({ hits, ...person }) => ({ ...person, appearances: collapseAppearances(hits, sampleTimes) }))
+      .filter(({ appearances }) => appearances.length > 0)
+      .toArray()
+      .toSorted((a, b) => a.appearances[0].startMs - b.appearances[0].startMs);
+  }
+}
+
+const mapChapter = (chapter: VideoChapter): VideoChapterDto => ({
+  id: chapter.id,
+  startMs: chapter.startMs,
+  endMs: chapter.endMs,
+  title: chapter.title ?? chapter.generatedTitle,
+  generatedTitle: chapter.generatedTitle,
+  caption: chapter.caption,
+  renamed: chapter.title !== null,
+});

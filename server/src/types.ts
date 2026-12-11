@@ -886,6 +886,9 @@ export type JobItem =
     }
   /** FL-59: caption a newly described video's reusable frames, when "Describe video moments" is on. */
   | { name: JobName.VideoMomentCaptions; data: IEntityJob }
+  /** FL-1022 / FL-1044: `force` reads a video again even when it was read from the same original. */
+  | { name: JobName.VideoUnderstandingQueueAll; data?: IBaseJob }
+  | { name: JobName.VideoUnderstanding; data: IEntityJob }
   | { name: JobName.NsfwDetectionQueueAll; data: IBaseJob }
   | { name: JobName.NsfwDetection; data: IEntityJob }
 

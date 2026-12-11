@@ -399,6 +399,8 @@ export const endpointTags: Record<ApiTag, string> = {
     'Administrative endpoints for managing users, including creating, updating, deleting, and restoring users. Also includes endpoints for resetting passwords and PIN codes.',
   [ApiTag.Users]:
     'Endpoints for viewing and updating the current users, including product key information, profile picture data, onboarding progress, and more.',
+  [ApiTag.VideoUnderstanding]:
+    'Frameleaf reads videos in the background: the people in them, with the times they appear, and for videos of two minutes or more scene chapters with a title and a caption each. Results follow the video’s own access; Locked and hidden items reach only those who could already open them.',
   [ApiTag.Views]: 'Endpoints for specialized views, such as the folder view.',
   [ApiTag.Workflows]:
     'A workflow is a set of actions that run whenever a triggering event occurs. Workflows also can include filters to further limit execution.',
