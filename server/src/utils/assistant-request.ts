@@ -28,8 +28,19 @@ const about = (value: string | undefined) => {
   return !text || THESE.test(text) ? null : text;
 };
 
+/**
+ * A bare verb ("favourite …", "lock …", "tag …") is a request only when what follows clearly points at
+ * items; otherwise "favorite photos of mom" or "lock screen wallpapers" are searches.
+ */
+const POINTED = String.raw`(?:these|those|them|this|it|the|my|our|all|every|each)\b`;
+
 const NAMED = String.raw`(?:\s+(?:called|named|titled)\s+(?<name>.+?))?`;
 const SONG = String.raw`(?:\s+(?:to|with)\s+the\s+song\s+(?<song>.+?))?`;
+
+const albumName = ({ name }: Record<string, string | undefined>, subject: string | null) => {
+  const given = clean(name) ?? subject?.replace(/^(?:the|my)\s+/i, '');
+  return given ? { name: (given[0].toUpperCase() + given.slice(1)).slice(0, 200) } : {};
+};
 
 /** Each rule: the tool, its pattern and how the named groups become arguments. Order matters. */
 const RULES: {
@@ -55,20 +66,34 @@ const RULES: {
       String.raw`^(?:make|create|start)\s+(?:me\s+)?(?:an|a new)\s+album\s+(?:of|from|with|for)\s+(?<about>.+?)${NAMED}$`,
       'i',
     ),
-    arguments: ({ name }, subject) => {
-      const given = clean(name) ?? subject?.replace(/^(?:the|my)\s+/i, '');
-      return given ? { name: (given[0].toUpperCase() + given.slice(1)).slice(0, 200) } : {};
-    },
+    arguments: albumName,
+  },
+  {
+    tool: 'create_album',
+    pattern: new RegExp(
+      String.raw`^(?:make|create|start)\s+(?:me\s+)?(?:an|a|a new)\s+album\s+(?:called|named|titled)\s+(?<name>.+?)(?:\s+(?:of|from|with|for)\s+(?<about>.+))?$`,
+      'i',
+    ),
+    arguments: albumName,
+  },
+  {
+    tool: 'create_album',
+    pattern: new RegExp(String.raw`^(?:add|put)\s+(?<about>.+?)\s+(?:to|in|into)\s+a\s+new\s+album${NAMED}$`, 'i'),
+    arguments: albumName,
   },
   {
     tool: 'favourite',
-    pattern:
-      /^(?:(?:favou?rite|heart)\s+(?<about>.+)|(?:add|put)\s+(?<about2>.+?)\s+(?:to|in|into)\s+(?:my\s+|the\s+)?favou?rites)$/i,
+    pattern: new RegExp(
+      String.raw`^(?:(?:favou?rite|heart)\s+(?<about>${POINTED}.*)|(?:add|put)\s+(?<about2>.+?)\s+(?:to|in|into)\s+(?:my\s+|the\s+)?favou?rites)$`,
+      'i',
+    ),
   },
   {
     tool: 'move_to_locked',
-    pattern:
-      /^(?:lock\s+(?<about>.+)|(?:move|put|add)\s+(?<about2>.+?)\s+(?:to|in|into)\s+(?:my\s+|the\s+)?locked(?:\s+folder)?)$/i,
+    pattern: new RegExp(
+      String.raw`^(?:lock\s+(?<about>${POINTED}.*)|(?:move|put|add)\s+(?<about2>.+?)\s+(?:to|in|into)\s+(?:my\s+|the\s+)?locked(?:\s+folder)?)$`,
+      'i',
+    ),
   },
   {
     tool: 'add_to_album',
@@ -81,7 +106,7 @@ const RULES: {
   },
   {
     tool: 'tag',
-    pattern: /^(?:tag|label)\s+(?<about>.+?)\s+(?:as|with)\s+(?<tags>.+)$/i,
+    pattern: new RegExp(String.raw`^(?:tag|label)\s+(?<about>${POINTED}.*?)\s+(?:as|with)\s+(?<tags>.+)$`, 'i'),
     arguments: ({ tags }) => {
       const names = (tags ?? '')
         .split(/\s*,\s*|\s+and\s+/i)
@@ -120,7 +145,7 @@ export const readAssistantRequest = (question: string): AssistantRequest | undef
     .trim()
     .replaceAll(/\s+/g, ' ')
     .replace(/^(?:please|can you|could you|would you)\s+/i, '')
-    .replace(/[\s.!?]+(?:please)?$/i, '');
+    .replace(/(?:[\s.!?,]|\bplease)+$/i, '');
   for (const rule of RULES) {
     const groups = rule.pattern.exec(text)?.groups;
     if (!groups) {

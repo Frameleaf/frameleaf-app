@@ -74,6 +74,7 @@
   const id = $props.id();
   const PAGE = 50;
   const POLL_MS = 1500;
+  const MAX_POLLS = 200;
   const ACTIVE = new Set<string>([
     MediaOperationStatus.Queued,
     MediaOperationStatus.Preparing,
@@ -93,7 +94,11 @@
   let pollTimer: ReturnType<typeof setTimeout> | undefined;
   let handled: AssistantAskResponseDto | undefined;
 
-  onDestroy(() => clearTimeout(pollTimer));
+  let destroyed = false;
+  onDestroy(() => {
+    destroyed = true;
+    clearTimeout(pollTimer);
+  });
 
   const words = (action: AssistantActionResponseDto, phrase: ActionPhrase) => {
     const { key, values } = actionText(action, phrase);
@@ -156,13 +161,15 @@
 
   /** Undo waits for the background job, so the card says "Working on it" until it has finished. */
   const watch = (action: AssistantActionResponseDto) => {
+    let polls = 0;
     const check = async () => {
       try {
         const job = await getMediaOperation({ id: action.mediaOperationId! });
-        if (turn?.action?.id !== action.id || turn.phase !== 'working') {
+        if (destroyed || turn?.action?.id !== action.id || turn.phase !== 'working') {
           return;
         }
-        if (ACTIVE.has(job.status)) {
+        // ponytail: stop watching after ~5 minutes (a job paused for quiet hours); the change was accepted
+        if (ACTIVE.has(job.status) && ++polls < MAX_POLLS) {
           pollTimer = setTimeout(() => void check(), POLL_MS);
           return;
         }
@@ -176,7 +183,11 @@
     pollTimer = setTimeout(() => void check(), POLL_MS);
   };
 
-  const confirm = async () => {
+  /** A 401 on a Locked change means the PIN; asked once, so an expired session is not asked again and again. */
+  const needsPin = (error: unknown, action: AssistantActionResponseDto, retried: boolean) =>
+    !retried && action.kind === 'move_to_locked' && isHttpError(error) && error.status === 401;
+
+  const confirm = async (retried = false) => {
     const current = turn;
     if (!current?.action || current.phase !== 'proposal') {
       return;
@@ -184,7 +195,7 @@
     if (current.action.needsUnlock) {
       withPin(() => {
         turn = { ...current, action: { ...current.action!, needsUnlock: false } };
-        void confirm();
+        void confirm(true);
       });
       return;
     }
@@ -214,16 +225,16 @@
         }),
       });
     } catch (error) {
-      if (isHttpError(error) && error.status === 401) {
+      if (needsPin(error, current.action, retried)) {
         turn = current;
-        withPin(() => void confirm());
+        withPin(() => void confirm(true));
         return;
       }
       turn = { ...current, phase: 'failed', message: getServerErrorMessage(error) };
     }
   };
 
-  const undo = async (action: AssistantActionResponseDto) => {
+  const undo = async (action: AssistantActionResponseDto, retried = false) => {
     if (undoing) {
       return;
     }
@@ -243,10 +254,10 @@
           : $t('frameleaf_assistant_action_undone'),
       );
     } catch (error) {
-      if (isHttpError(error) && error.status === 401) {
+      if (needsPin(error, action, retried)) {
         // taking items out of Locked needs the PIN, as Unlock always does
         undoing = undefined;
-        withPin(() => void undo(action));
+        withPin(() => void undo(action, true));
         return;
       }
       toastManager.danger(getServerErrorMessage(error) || $t('frameleaf_assistant_action_undo_failed'));

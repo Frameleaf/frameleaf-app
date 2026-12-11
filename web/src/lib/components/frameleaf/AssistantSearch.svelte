@@ -86,7 +86,8 @@
     }
     query = question;
     feedback = undefined;
-    if (assets.length > 0) {
+    // a card about "these" hides the grid, so the items on screen are still the ones before it
+    if (response?.request?.about !== null) {
       shownIds = assets.map((asset) => asset.id);
     }
     onAsk(question);

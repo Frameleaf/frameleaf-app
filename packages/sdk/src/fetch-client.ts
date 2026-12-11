@@ -8992,6 +8992,27 @@ export type AssistantReasonDto = {
     /** Why this item matched, most specific first */
     items: AssistantReasonItemDto[];
 };
+export type AssistantRequestArgumentsDto = {
+    /** `add_to_album`: the album, by name */
+    album?: string;
+    /** `create_album`: the name of the new album */
+    name?: string;
+    /** `share_with`: the partner, by name */
+    person?: string;
+    /** `make_movie`: a song from the library, by name */
+    song?: string;
+    /** `tag`: the tags, by name */
+    tags?: string[];
+    /** `make_movie`: the title at the start of the movie */
+    title?: string;
+};
+export type AssistantRequestDto = {
+    /** What was searched for the change; null when the question means the items already on screen */
+    about: string | null;
+    arguments: AssistantRequestArgumentsDto;
+    /** The change asked for, as `POST /assistant/actions` names it. Plain string */
+    tool: string;
+};
 export type SearchFacetCountResponseDto = {
     /** Number of assets with this facet value */
     count: number;
@@ -9032,27 +9053,6 @@ export type SearchAssetResponseDto = {
 export type SearchResponseDto = {
     albums: SearchAlbumResponseDto;
     assets: SearchAssetResponseDto;
-};
-export type AssistantRequestArgumentsDto = {
-    /** `add_to_album`: the album, by name */
-    album?: string;
-    /** `create_album`: the name of the new album */
-    name?: string;
-    /** `share_with`: the partner, by name */
-    person?: string;
-    /** `make_movie`: a song from the library, by name */
-    song?: string;
-    /** `tag`: the tags, by name */
-    tags?: string[];
-    /** `make_movie`: the title at the start of the movie */
-    title?: string;
-};
-export type AssistantRequestDto = {
-    /** What was searched for the change; null when the question means the items already on screen */
-    about: string | null;
-    arguments: AssistantRequestArgumentsDto;
-    /** The change asked for, as `POST /assistant/actions` names it. Plain string */
-    tool: string;
 };
 export type AssistantAskResponseDto = {
     /** What planned the search: `planner` (a planner model) or `rules`. Plain string; new values may appear */

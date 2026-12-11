@@ -8,6 +8,10 @@ describe(readAssistantRequest.name, () => {
     ['album covers'],
     ['make an album'],
     ['share'],
+    ['favorite photos of mom'],
+    ['heart shaped cookies'],
+    ['lock screen wallpapers'],
+    ['tag sale photos with mom'],
   ])('leaves a search alone: %s', (question) => {
     expect(readAssistantRequest(question)).toBeUndefined();
   });
@@ -49,6 +53,13 @@ describe(readAssistantRequest.name, () => {
       },
     ],
     ['make me a movie from these', { tool: 'make_movie', arguments: {}, about: null }],
+    ['put these in a new album called Lisbon', { tool: 'create_album', arguments: { name: 'Lisbon' }, about: null }],
+    [
+      'create a new album called Lisbon with the tram photos',
+      { tool: 'create_album', arguments: { name: 'Lisbon' }, about: 'the tram photos' },
+    ],
+    ['Can you favorite these please?', { tool: 'favourite', arguments: {}, about: null }],
+    ['lock these, please', { tool: 'move_to_locked', arguments: {}, about: null }],
   ])('reads a request: %s', (question, expected) => {
     expect(readAssistantRequest(question)).toEqual(expected);
   });
