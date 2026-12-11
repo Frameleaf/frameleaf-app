@@ -142,6 +142,7 @@ import { PluginRepository } from 'src/repositories/plugin.repository.js';
 import { PreservationFileRepository } from 'src/repositories/preservation-files.repository.js';
 import { PreservationRepository } from 'src/repositories/preservation.repository.js';
 import { PrintBackRepository } from 'src/repositories/print-back.repository.js';
+import { PrintRepository } from 'src/repositories/print.repository.js';
 import { ProcessRepository } from 'src/repositories/process.repository.js';
 import { PushDeviceRepository } from 'src/repositories/push-device.repository.js';
 import { RateLimitRepository } from 'src/repositories/rate-limit.repository.js';
@@ -208,6 +209,7 @@ export const repositories = [
   ConnectMediaRepository,
   AssetSourceRepository,
   LegacyContactRepository,
+  PrintRepository,
   BookmarkRepository,
   FeedRepository,
   DevelopBatchRepository,

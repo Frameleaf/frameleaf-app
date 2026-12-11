@@ -753,6 +753,8 @@ export class QueueService extends BaseService {
       { name: JobName.UserAccessEnd },
       // FL-833: due legacy claims are released, and waiting ones reminded, every night whatever the tidy-up step does
       { name: JobName.LegacyClaimRelease },
+      // FL-1065: print orders' statuses, and book and calendar drafts trashed over 30 days ago
+      { name: JobName.PrintOrderSync },
     );
 
     await this.jobRepository.queueAll(jobs);

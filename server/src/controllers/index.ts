@@ -145,6 +145,8 @@ import { PlaybackSelfTestController } from 'src/controllers/playback-self-test.c
 import { PluginController } from 'src/controllers/plugin.controller.js';
 import { PreservationController } from 'src/controllers/preservation.controller.js';
 import { PrintBackController } from 'src/controllers/print-back.controller.js';
+import { PrintStoreController } from 'src/controllers/print-store.controller.js';
+import { PrintController } from 'src/controllers/print.controller.js';
 import { PrivateLogsController } from 'src/controllers/private-logs.controller.js';
 import { PushController } from 'src/controllers/push.controller.js';
 import { QueueController } from 'src/controllers/queue.controller.js';
@@ -339,6 +341,8 @@ export const controllers = [
   OAuthController,
   PasskeyController,
   LegacyContactController,
+  PrintController,
+  PrintStoreController,
   PartnerController,
   PersonController,
   PetController,

@@ -188,6 +188,8 @@ import { PluginService } from 'src/services/plugin.service.js';
 import { PreservationWorkerService } from 'src/services/preservation-worker.service.js';
 import { PreservationService } from 'src/services/preservation.service.js';
 import { PrintBackService } from 'src/services/print-back.service.js';
+import { PrintStoreService } from 'src/services/print-store.service.js';
+import { PrintService } from 'src/services/print.service.js';
 import { PrivateLogsService } from 'src/services/private-logs.service.js';
 import { PrivateMlLogsService } from 'src/services/private-ml-logs.service.js';
 import { PushService } from 'src/services/push.service.js';
@@ -432,6 +434,8 @@ export const services = [
   PartnerLockedNoticeService,
   PartnerPeopleService,
   LegacyContactService,
+  PrintService,
+  PrintStoreService,
   PartnerService,
   PasskeyService,
   PartnerCopyService,

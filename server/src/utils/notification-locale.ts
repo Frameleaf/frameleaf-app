@@ -111,6 +111,11 @@ const argumentsOf = {
   'legacy-claim-cancelled': z.object({ ownerName: name }).strict(),
   'legacy-claim-released': z.object({ ownerName: name }).strict(),
   'legacy-claim-admin': z.object({ contactName: name, ownerName: name }).strict(),
+  'print-order-printing': z.object({ number: name }).strict(),
+  'print-order-shipped': z.object({ number: name }).strict(),
+  'print-order-delivered': z.object({ number: name }).strict(),
+  'print-order-reprint': z.object({ number: name }).strict(),
+  'print-order-failed': z.object({ number: name }).strict(),
 } as const;
 
 type TemplateKey = keyof typeof argumentsOf;
@@ -450,6 +455,17 @@ export const NOTIFICATION_CATALOGS: NotificationCatalogs = {
       'legacy-claim-admin': {
         title: 'Legacy contact asked for access',
         body: "{contactName} asked for access to {ownerName}'s library as their legacy contact. It is shared when the waiting period ends unless {ownerName} refuses.",
+      },
+      'print-order-printing': { title: 'Your order is being printed', body: 'Order {number} is at the print lab.' },
+      'print-order-shipped': { title: 'Your order is on its way', body: 'Order {number} has shipped.' },
+      'print-order-delivered': { title: 'Your order was delivered', body: 'Order {number} was delivered.' },
+      'print-order-reprint': {
+        title: 'Your reprint is on its way',
+        body: 'A new copy of order {number} is being printed at no cost.',
+      },
+      'print-order-failed': {
+        title: "Your order couldn't be sent",
+        body: "The print files for order {number} couldn't be made, so nothing was sent to the print lab. Open the order to try again.",
       },
     },
   },

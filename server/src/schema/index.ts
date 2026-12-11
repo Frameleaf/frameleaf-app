@@ -300,6 +300,7 @@ import {
   PreservationRestoreItemTable,
   PreservationRestoreTable,
 } from 'src/schema/tables/preservation.table.js';
+import { PhotographyPriceListTable, PrintOrderTable, PrintProjectTable } from 'src/schema/tables/print.table.js';
 import { PushDeviceActivityTable, PushDeviceTable } from 'src/schema/tables/push-device.table.js';
 import {
   RenderWorkerAuditTable,
@@ -574,6 +575,10 @@ export class ImmichDatabase {
     FaceFolderExclusionTable,
     LegacyContactTable,
     LegacyClaimTable,
+    // FL-1065, FL-1067, FL-1069: typed outside `DB` (TS2590), see `PrintTables`
+    PrintOrderTable,
+    PrintProjectTable,
+    PhotographyPriceListTable,
     UserGuardianTable,
     AssetReactionTable,
     FeedSeenTable,

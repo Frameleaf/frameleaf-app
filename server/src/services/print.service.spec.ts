@@ -1,0 +1,274 @@
+import { BadRequestException, ConflictException, ForbiddenException, HttpException } from '@nestjs/common';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AuthSession } from 'src/database.js';
+import type { AuthDto } from 'src/dtos/auth.dto.js';
+import { JobName, JobStatus } from 'src/enum.js';
+import { type PrintAssetFacts, type PrintOrderRow, PrintRepository } from 'src/repositories/print.repository.js';
+import { PrintService, mapPrintOrder } from 'src/services/print.service.js';
+import { AutoMocked, ServiceMocks, automock, newTestService } from 'test/utils.js';
+
+const ME = '5b1c0d2e-0000-4000-8000-000000000001';
+const PARTNER = '5b1c0d2e-0000-4000-8000-000000000002';
+const PHOTO = '5b1c0d2e-0000-4000-8000-0000000000a1';
+const ORDER = '5b1c0d2e-0000-4000-8000-0000000000b1';
+
+const auth: AuthDto = {
+  user: { id: ME, name: 'Me', email: 'me@example.com', isAdmin: false, quotaSizeInBytes: null, quotaUsageInBytes: 0 },
+  session: { id: 'session', hasElevatedPermission: false } as AuthSession,
+};
+const facts = (overrides: Partial<PrintAssetFacts> = {}): PrintAssetFacts => ({
+  id: PHOTO,
+  ownerId: ME,
+  isVideo: false,
+  width: 4000,
+  height: 3000,
+  locked: false,
+  partnerCopy: false,
+  trashed: false,
+  revisionId: null,
+  title: 'IMG_1.jpg',
+  ...overrides,
+});
+const address = {
+  name: 'Me',
+  line1: '1 Main St',
+  line2: '',
+  city: 'Calgary',
+  region: 'AB',
+  postcode: 'T2P 1A1',
+  country: 'Canada',
+  phone: '',
+};
+const orderRow = (overrides: Partial<PrintOrderRow> = {}): PrintOrderRow => ({
+  id: ORDER,
+  ownerId: ME,
+  cloudOrderId: null,
+  status: 'ordered',
+  fulfilment: 'preparing',
+  failure: null,
+  items: [],
+  totals: { subtotal: 0, shipping: 0, tax: 0, total: 0 },
+  currency: 'CAD',
+  speedId: 'standard',
+  address,
+  paymentId: 'sandbox-1',
+  events: {},
+  tracking: null,
+  problem: null,
+  reprint: null,
+  submittedAt: null,
+  shootId: null,
+  client: null,
+  createdAt: new Date('2026-12-10T15:00:00Z'),
+  updatedAt: new Date('2026-12-10T15:00:00Z'),
+  ...overrides,
+});
+const line = { assetId: PHOTO, productId: 'prints', sizeId: '13x18', optionId: 'lustre', quantity: 2 };
+
+describe(PrintService.name, () => {
+  let sut: PrintService;
+  let mocks: ServiceMocks;
+  let prints: AutoMocked<PrintRepository>;
+
+  beforeEach(() => {
+    ({ sut, mocks } = newTestService(PrintService));
+    prints = automock(PrintRepository, { args: [{} as never] });
+    Object.assign(sut, { printRepository: prints });
+    vi.spyOn(sut, 'requireAccess').mockResolvedValue(new Set([PHOTO]));
+    prints.getHiddenFromSession.mockResolvedValue(new Set());
+    prints.getAssetFacts.mockResolvedValue([facts()]);
+    prints.createOrder.mockImplementation((order) => Promise.resolve(orderRow({ ...order })));
+    mocks.systemMetadata.get.mockResolvedValue({ cloudUserId: 'x' } as never);
+  });
+
+  describe('quote', () => {
+    it('prices a line with its print quality', async () => {
+      const quote = await sut.quote(auth, { items: [line] });
+      expect(quote.lines[0]).toMatchObject({
+        unitPrice: 129,
+        lineTotal: 258,
+        quality: 'good',
+        unprintableReason: null,
+      });
+      expect(quote.totals).toEqual({ subtotal: 258, shipping: 699, tax: 48, total: 1005 });
+    });
+
+    it('warns when a photo is too small for the size, and names the largest good size', async () => {
+      prints.getAssetFacts.mockResolvedValue([facts({ width: 1200, height: 900 })]);
+      const quote = await sut.quote(auth, { items: [{ ...line, sizeId: '20x30' }] });
+      expect(quote.lines[0]).toMatchObject({ quality: 'low', largestGoodSizeId: '13x18' });
+      expect(quote.lines[0].warning).toMatch(/Too small for 20 × 30 cm/);
+    });
+
+    it('leaves a video out of the totals with its reason', async () => {
+      prints.getAssetFacts.mockResolvedValue([facts({ isVideo: true })]);
+      const quote = await sut.quote(auth, { items: [line] });
+      expect(quote.lines[0].quality).toBe('unprintable');
+      expect(quote.totals.total).toBe(0);
+    });
+
+    it('never prints someone else’s Locked item, or a partner’s locked copy', async () => {
+      prints.getAssetFacts.mockResolvedValue([facts({ locked: true, ownerId: PARTNER })]);
+      await expect(sut.quote(auth, { items: [line] })).rejects.toBeInstanceOf(ForbiddenException);
+      prints.getAssetFacts.mockResolvedValue([facts({ locked: true, partnerCopy: true })]);
+      await expect(sut.quote(auth, { items: [line] })).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('prints my own Locked item', async () => {
+      prints.getAssetFacts.mockResolvedValue([facts({ locked: true })]);
+      await expect(sut.quote(auth, { items: [line] })).resolves.toBeDefined();
+    });
+
+    it('refuses photos hidden from this session', async () => {
+      prints.getHiddenFromSession.mockResolvedValue(new Set([PHOTO]));
+      await expect(sut.quote(auth, { items: [line] })).rejects.toBeInstanceOf(BadRequestException);
+    });
+  });
+
+  describe('createOrder', () => {
+    const dto = { items: [line], speedId: 'standard' as const, address, paymentToken: null };
+
+    it('needs Frameleaf Cloud', async () => {
+      mocks.systemMetadata.get.mockResolvedValue(null);
+      await expect(sut.createOrder(auth, dto)).rejects.toBeInstanceOf(ConflictException);
+      expect(prints.createOrder).not.toHaveBeenCalled();
+    });
+
+    it('pays, records the order and queues its files', async () => {
+      const order = await sut.createOrder(auth, dto);
+      expect(order).toMatchObject({ status: 'ordered', fulfilment: 'preparing', totals: { total: 1005 } });
+      expect(prints.createOrder).toHaveBeenCalledWith(
+        expect.objectContaining({ paymentId: expect.stringMatching(/^sandbox-/) }),
+      );
+      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.PrintOrderRender, data: { id: ORDER } });
+    });
+
+    it('charges nothing for a PO box, a declined card or no connection', async () => {
+      await expect(
+        sut.createOrder(auth, { ...dto, address: { ...address, line1: 'PO Box 12' } }),
+      ).rejects.toBeInstanceOf(ConflictException);
+      await expect(sut.createOrder(auth, { ...dto, paymentToken: 'sandbox-declined' })).rejects.toMatchObject({
+        status: 402,
+      });
+      await expect(sut.createOrder(auth, { ...dto, paymentToken: 'sandbox-unreachable' })).rejects.toBeInstanceOf(
+        HttpException,
+      );
+      expect(prints.createOrder).not.toHaveBeenCalled();
+    });
+
+    it('refuses a product the lab can’t make for the address', async () => {
+      await expect(
+        sut.createOrder(auth, {
+          ...dto,
+          items: [{ ...line, productId: 'metal', sizeId: '20x30', optionId: 'gloss' }],
+          address: { ...address, country: 'New Zealand' },
+        }),
+      ).rejects.toMatchObject({ response: { code: 'unavailable' } });
+    });
+  });
+
+  describe('syncOrder', () => {
+    it('moves a submitted order on and tells its owner', async () => {
+      const submitted = orderRow({
+        fulfilment: 'submitted',
+        cloudOrderId: 'sandbox-abc',
+        submittedAt: new Date('2026-12-10T15:00:00Z'),
+      });
+      prints.updateOrder.mockImplementation((_id, patch) => Promise.resolve({ ...submitted, ...patch }));
+      mocks.user.get.mockResolvedValue({ id: ME, metadata: [] } as never);
+      mocks.notification.create.mockResolvedValue({ id: 'n' } as never);
+      const updated = await sut.syncOrder(submitted, new Date('2026-12-14T15:00:00Z'));
+      expect(updated.status).toBe('shipped');
+      expect(updated.tracking?.number).toMatch(/^FL /);
+      expect(mocks.notification.create).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Your order is on its way' }),
+      );
+    });
+
+    it('leaves orders still being prepared alone', async () => {
+      const preparing = orderRow();
+      expect(await sut.syncOrder(preparing)).toBe(preparing);
+      expect(prints.updateOrder).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('handleOrderRender', () => {
+    it('skips an order that is no longer being prepared', async () => {
+      prints.getOrder.mockResolvedValue(orderRow({ fulfilment: 'submitted' }));
+      await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Skipped);
+    });
+
+    it('marks the order failed and tells its owner when a file can’t be made', async () => {
+      prints.getOrder.mockResolvedValue(
+        orderRow({
+          items: [
+            { ...line, revisionId: null, projectId: null, crop: null, title: 'Print', detail: '', unitPrice: 129 },
+          ],
+        }),
+      );
+      prints.getPrintSource.mockResolvedValue(undefined);
+      prints.updateOrder.mockResolvedValue(undefined);
+      mocks.user.get.mockResolvedValue({ id: ME, metadata: [] } as never);
+      mocks.notification.create.mockResolvedValue({ id: 'n' } as never);
+      await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Failed);
+      expect(prints.updateOrder).toHaveBeenLastCalledWith(ORDER, expect.objectContaining({ fulfilment: 'failed' }));
+    });
+  });
+
+  it('re-queues orders interrupted while being prepared', async () => {
+    prints.getPreparingOrderIds.mockResolvedValue([ORDER]);
+    await sut.onBootstrap();
+    expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.PrintOrderRender, data: { id: ORDER } }]);
+  });
+
+  describe('projects', () => {
+    it('designs a book from chosen photos and refuses a stale save', async () => {
+      vi.spyOn(sut, 'checkAccess').mockResolvedValue(new Set([PHOTO]));
+      prints.getLayoutCandidates.mockResolvedValue([
+        {
+          id: PHOTO,
+          date: '2026-06-01T12:00:00.000Z',
+          score: null,
+          width: 4000,
+          height: 3000,
+          isVideo: false,
+          stackId: null,
+          checksum: 'a',
+          title: 'A',
+        },
+      ]);
+      prints.createProject.mockImplementation((project) =>
+        Promise.resolve({
+          ...project,
+          id: ORDER,
+          revision: 1,
+          trashedAt: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        }),
+      );
+      const project = await sut.createProject(auth, { kind: 'book', assetIds: [PHOTO], sizeId: '20x20' });
+      expect(project.book).toMatchObject({ coverId: PHOTO, pages: 24 });
+      expect(project.price).toBeGreaterThan(0);
+
+      prints.getProject.mockResolvedValue({
+        ...prints.createProject.mock.calls[0][0],
+        id: ORDER,
+        revision: 2,
+        trashedAt: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      } as never);
+      prints.updateProject.mockResolvedValue(undefined);
+      await expect(
+        sut.updateProject(auth, ORDER, { revision: 1, title: 'Summer', book: project.book! }),
+      ).rejects.toMatchObject({ response: { code: 'revision' } });
+    });
+  });
+
+  it('shows an order with its timeline', () => {
+    const view = mapPrintOrder(orderRow({ status: 'printing', events: { ordered: '2026-12-10T15:00:00.000Z' } }));
+    expect(view.timeline.map((step) => step.state)).toEqual(['done', 'current', 'waiting', 'waiting']);
+    expect(view.number).toHaveLength(8);
+  });
+});

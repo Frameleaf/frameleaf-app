@@ -409,6 +409,26 @@
       "legacy-claim-admin": {
         "title": "Un contact légataire demande l’accès",
         "body": "{contactName} a demandé l’accès à la bibliothèque de {ownerName} en tant que contact légataire. Elle sera partagée à la fin de la période d’attente, sauf si {ownerName} refuse."
+      },
+      "print-order-printing": {
+        "title": "Votre commande est en cours d’impression",
+        "body": "La commande {number} est au laboratoire d’impression."
+      },
+      "print-order-shipped": {
+        "title": "Votre commande est en route",
+        "body": "La commande {number} a été expédiée."
+      },
+      "print-order-delivered": {
+        "title": "Votre commande a été livrée",
+        "body": "La commande {number} a été livrée."
+      },
+      "print-order-reprint": {
+        "title": "Votre réimpression est en route",
+        "body": "Une nouvelle copie de la commande {number} est imprimée sans frais."
+      },
+      "print-order-failed": {
+        "title": "Votre commande n’a pas pu être envoyée",
+        "body": "Les fichiers d’impression de la commande {number} n’ont pas pu être créés : rien n’a été envoyé au laboratoire. Ouvrez la commande pour réessayer."
       }
     }
   },
@@ -822,6 +842,26 @@
       "legacy-claim-admin": {
         "title": "Un contacto de legado ha solicitado acceso",
         "body": "{contactName} ha solicitado acceso a la biblioteca de {ownerName} como su contacto de legado. Se compartirá cuando termine el periodo de espera, salvo que {ownerName} lo rechace."
+      },
+      "print-order-printing": {
+        "title": "Tu pedido se está imprimiendo",
+        "body": "El pedido {number} está en el laboratorio de impresión."
+      },
+      "print-order-shipped": {
+        "title": "Tu pedido está en camino",
+        "body": "El pedido {number} se ha enviado."
+      },
+      "print-order-delivered": {
+        "title": "Tu pedido se ha entregado",
+        "body": "El pedido {number} se ha entregado."
+      },
+      "print-order-reprint": {
+        "title": "Tu reimpresión está en camino",
+        "body": "Se está imprimiendo una copia nueva del pedido {number} sin coste."
+      },
+      "print-order-failed": {
+        "title": "No se pudo enviar tu pedido",
+        "body": "No se pudieron crear los archivos de impresión del pedido {number}, así que no se envió nada al laboratorio. Abre el pedido para volver a intentarlo."
       }
     }
   },
@@ -1235,6 +1275,26 @@
       "legacy-claim-admin": {
         "title": "Ein Nachlasskontakt fragt Zugriff an",
         "body": "{contactName} hat als Nachlasskontakt Zugriff auf die Bibliothek von {ownerName} angefragt. Sie wird nach Ablauf der Wartezeit geteilt, sofern {ownerName} nicht ablehnt."
+      },
+      "print-order-printing": {
+        "title": "Deine Bestellung wird gedruckt",
+        "body": "Bestellung {number} ist im Fotolabor."
+      },
+      "print-order-shipped": {
+        "title": "Deine Bestellung ist unterwegs",
+        "body": "Bestellung {number} wurde versandt."
+      },
+      "print-order-delivered": {
+        "title": "Deine Bestellung wurde zugestellt",
+        "body": "Bestellung {number} wurde zugestellt."
+      },
+      "print-order-reprint": {
+        "title": "Dein Nachdruck ist unterwegs",
+        "body": "Eine neue Kopie von Bestellung {number} wird kostenlos gedruckt."
+      },
+      "print-order-failed": {
+        "title": "Deine Bestellung konnte nicht gesendet werden",
+        "body": "Die Druckdateien für Bestellung {number} konnten nicht erstellt werden, daher wurde nichts an das Fotolabor gesendet. Öffne die Bestellung, um es erneut zu versuchen."
       }
     }
   },
@@ -1648,6 +1708,26 @@
       "legacy-claim-admin": {
         "title": "Un contatto erede ha chiesto l’accesso",
         "body": "{contactName} ha chiesto l’accesso alla libreria di {ownerName} come suo contatto erede. Verrà condivisa al termine del periodo di attesa, a meno che {ownerName} non rifiuti."
+      },
+      "print-order-printing": {
+        "title": "Il tuo ordine è in stampa",
+        "body": "L’ordine {number} è al laboratorio di stampa."
+      },
+      "print-order-shipped": {
+        "title": "Il tuo ordine è in viaggio",
+        "body": "L’ordine {number} è stato spedito."
+      },
+      "print-order-delivered": {
+        "title": "Il tuo ordine è stato consegnato",
+        "body": "L’ordine {number} è stato consegnato."
+      },
+      "print-order-reprint": {
+        "title": "La tua ristampa è in viaggio",
+        "body": "Una nuova copia dell’ordine {number} viene stampata senza costi."
+      },
+      "print-order-failed": {
+        "title": "Non è stato possibile inviare il tuo ordine",
+        "body": "Non è stato possibile creare i file di stampa dell’ordine {number}, quindi non è stato inviato nulla al laboratorio. Apri l’ordine per riprovare."
       }
     }
   },
@@ -2061,6 +2141,26 @@
       "legacy-claim-admin": {
         "title": "Um contacto de legado pediu acesso",
         "body": "{contactName} pediu acesso à biblioteca de {ownerName} como contacto de legado. Será partilhada quando terminar o período de espera, a menos que {ownerName} recuse."
+      },
+      "print-order-printing": {
+        "title": "A sua encomenda está a ser impressa",
+        "body": "A encomenda {number} está no laboratório de impressão."
+      },
+      "print-order-shipped": {
+        "title": "A sua encomenda está a caminho",
+        "body": "A encomenda {number} foi enviada."
+      },
+      "print-order-delivered": {
+        "title": "A sua encomenda foi entregue",
+        "body": "A encomenda {number} foi entregue."
+      },
+      "print-order-reprint": {
+        "title": "A sua reimpressão está a caminho",
+        "body": "Uma nova cópia da encomenda {number} está a ser impressa sem custos."
+      },
+      "print-order-failed": {
+        "title": "Não foi possível enviar a sua encomenda",
+        "body": "Não foi possível criar os ficheiros de impressão da encomenda {number}, por isso nada foi enviado ao laboratório. Abra a encomenda para tentar novamente."
       }
     }
   },
@@ -2474,6 +2574,26 @@
       "legacy-claim-admin": {
         "title": "Een nalatenschapscontact vraagt toegang",
         "body": "{contactName} heeft als nalatenschapscontact toegang gevraagd tot de bibliotheek van {ownerName}. Die wordt gedeeld als de wachttijd voorbij is, tenzij {ownerName} weigert."
+      },
+      "print-order-printing": {
+        "title": "Je bestelling wordt afgedrukt",
+        "body": "Bestelling {number} is bij het fotolab."
+      },
+      "print-order-shipped": {
+        "title": "Je bestelling is onderweg",
+        "body": "Bestelling {number} is verzonden."
+      },
+      "print-order-delivered": {
+        "title": "Je bestelling is bezorgd",
+        "body": "Bestelling {number} is bezorgd."
+      },
+      "print-order-reprint": {
+        "title": "Je herdruk is onderweg",
+        "body": "Er wordt kosteloos een nieuw exemplaar van bestelling {number} gedrukt."
+      },
+      "print-order-failed": {
+        "title": "Je bestelling kon niet worden verzonden",
+        "body": "De afdrukbestanden voor bestelling {number} konden niet worden gemaakt, dus er is niets naar het fotolab gestuurd. Open de bestelling om het opnieuw te proberen."
       }
     }
   },
@@ -2887,6 +3007,26 @@
       "legacy-claim-admin": {
         "title": "Kontakt spadkowy prosi o dostęp",
         "body": "{contactName} jako kontakt spadkowy prosi o dostęp do biblioteki użytkownika {ownerName}. Zostanie ona udostępniona po zakończeniu okresu oczekiwania, chyba że {ownerName} odmówi."
+      },
+      "print-order-printing": {
+        "title": "Twoje zamówienie jest drukowane",
+        "body": "Zamówienie {number} jest w laboratorium."
+      },
+      "print-order-shipped": {
+        "title": "Twoje zamówienie jest w drodze",
+        "body": "Zamówienie {number} zostało wysłane."
+      },
+      "print-order-delivered": {
+        "title": "Twoje zamówienie zostało dostarczone",
+        "body": "Zamówienie {number} zostało dostarczone."
+      },
+      "print-order-reprint": {
+        "title": "Twój dodruk jest w drodze",
+        "body": "Nowa kopia zamówienia {number} jest drukowana bezpłatnie."
+      },
+      "print-order-failed": {
+        "title": "Nie udało się wysłać zamówienia",
+        "body": "Nie udało się przygotować plików do druku zamówienia {number}, więc nic nie zostało wysłane do laboratorium. Otwórz zamówienie, aby spróbować ponownie."
       }
     }
   },
@@ -3300,6 +3440,26 @@
       "legacy-claim-admin": {
         "title": "En arvskontakt ber om åtkomst",
         "body": "{contactName} har som arvskontakt bett om åtkomst till biblioteket som tillhör {ownerName}. Det delas när väntetiden är slut, om inte {ownerName} nekar."
+      },
+      "print-order-printing": {
+        "title": "Din beställning skrivs ut",
+        "body": "Beställning {number} finns hos fotolabbet."
+      },
+      "print-order-shipped": {
+        "title": "Din beställning är på väg",
+        "body": "Beställning {number} har skickats."
+      },
+      "print-order-delivered": {
+        "title": "Din beställning har levererats",
+        "body": "Beställning {number} har levererats."
+      },
+      "print-order-reprint": {
+        "title": "Ditt nytryck är på väg",
+        "body": "Ett nytt exemplar av beställning {number} skrivs ut utan kostnad."
+      },
+      "print-order-failed": {
+        "title": "Din beställning kunde inte skickas",
+        "body": "Utskriftsfilerna för beställning {number} kunde inte skapas, så inget skickades till fotolabbet. Öppna beställningen för att försöka igen."
       }
     }
   },
@@ -3713,6 +3873,26 @@
       "legacy-claim-admin": {
         "title": "En arvekontakt beder om adgang",
         "body": "{contactName} har som arvekontakt bedt om adgang til biblioteket, der tilhører {ownerName}. Det deles, når ventetiden er slut, medmindre {ownerName} afviser."
+      },
+      "print-order-printing": {
+        "title": "Din bestilling bliver printet",
+        "body": "Bestilling {number} er hos fotolaboratoriet."
+      },
+      "print-order-shipped": {
+        "title": "Din bestilling er på vej",
+        "body": "Bestilling {number} er afsendt."
+      },
+      "print-order-delivered": {
+        "title": "Din bestilling er leveret",
+        "body": "Bestilling {number} er leveret."
+      },
+      "print-order-reprint": {
+        "title": "Dit genoptryk er på vej",
+        "body": "Et nyt eksemplar af bestilling {number} bliver printet uden beregning."
+      },
+      "print-order-failed": {
+        "title": "Din bestilling kunne ikke sendes",
+        "body": "Printfilerne til bestilling {number} kunne ikke laves, så intet blev sendt til fotolaboratoriet. Åbn bestillingen for at prøve igen."
       }
     }
   },
@@ -4126,6 +4306,26 @@
       "legacy-claim-admin": {
         "title": "En arvekontakt ber om tilgang",
         "body": "{contactName} har som arvekontakt bedt om tilgang til biblioteket til {ownerName}. Det deles når ventetiden er over, med mindre {ownerName} avslår."
+      },
+      "print-order-printing": {
+        "title": "Bestillingen din skrives ut",
+        "body": "Bestilling {number} er hos fotolaboratoriet."
+      },
+      "print-order-shipped": {
+        "title": "Bestillingen din er på vei",
+        "body": "Bestilling {number} er sendt."
+      },
+      "print-order-delivered": {
+        "title": "Bestillingen din er levert",
+        "body": "Bestilling {number} er levert."
+      },
+      "print-order-reprint": {
+        "title": "Nytrykket ditt er på vei",
+        "body": "Et nytt eksemplar av bestilling {number} skrives ut uten kostnad."
+      },
+      "print-order-failed": {
+        "title": "Bestillingen din kunne ikke sendes",
+        "body": "Utskriftsfilene for bestilling {number} kunne ikke lages, så ingenting ble sendt til fotolaboratoriet. Åpne bestillingen for å prøve igjen."
       }
     }
   }
