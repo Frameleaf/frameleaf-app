@@ -2733,16 +2733,16 @@
   position: absolute;
   border: 2px solid var(--phw-eye-box);
   border-radius: 6px;
-  box-shadow: 0 0 0 1px #0009;
+  box-shadow: 0 0 0 1px #0009; /* fl-tokens-allow: dark hairline so the box shows on any photo */
 }
 .phw-eye-box small {
   position: absolute;
   top: calc(100% + 4px);
   left: -2px;
-  padding: 2px 6px;
+  padding: 2px 6px; /* fl-tokens-allow: label sized to the box edge, as in the mock */
   border-radius: 5px;
   background: var(--phw-eye-box);
-  color: #10140f;
+  color: #10140f; /* fl-tokens-allow: dark text on the bright box colour, over a photo */
   font-size: var(--fl-font-xs, 11px);
   font-weight: 600;
   white-space: nowrap;
@@ -2753,16 +2753,16 @@
   bottom: calc(100% + 4px);
 }
 :is(.phw-eye-box, .phw-eye-box-legend li)[data-eyes='open'] {
-  --phw-eye-box: #3ecf6e;
+  --phw-eye-box: #3ecf6e; /* fl-tokens-allow: box colours from the approved mock, drawn over photos */
 }
 :is(.phw-eye-box, .phw-eye-box-legend li)[data-eyes='soft'] {
-  --phw-eye-box: #f0b429;
+  --phw-eye-box: #f0b429; /* fl-tokens-allow: box colours from the approved mock, drawn over photos */
 }
 :is(.phw-eye-box, .phw-eye-box-legend li)[data-eyes='closed'] {
-  --phw-eye-box: #ff6b5e;
+  --phw-eye-box: #ff6b5e; /* fl-tokens-allow: box colours from the approved mock, drawn over photos */
 }
 .phw-eye-box[data-eyes='unchecked'] {
-  --phw-eye-box: #c9c9c4;
+  --phw-eye-box: #c9c9c4; /* fl-tokens-allow: box colours from the approved mock, drawn over photos */
 }
 .phw-eye-box-bar {
   display: flex;
@@ -2776,8 +2776,8 @@
   margin-inline-end: var(--fl-space-2);
 }
 .phw-eye-box-bar kbd {
-  margin-inline-start: 6px;
-  padding: 1px 6px;
+  margin-inline-start: var(--fl-space-2);
+  padding: 1px 6px; /* fl-tokens-allow: key badge sized to the text line */
   border: 1px solid var(--fl-border);
   border-radius: 5px;
   font: inherit;
@@ -2796,7 +2796,7 @@
 .phw-eye-box-legend li {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--fl-space-2);
 }
 .phw-eye-box-legend li::before {
   content: '';
