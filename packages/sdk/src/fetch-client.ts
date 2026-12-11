@@ -7673,6 +7673,31 @@ export type CastMediaUrlResponseDto = {
     /** The signed URL path (`/api/cast/{token}`), relative to the server origin. Prefix the server address the Cast receiver can reach. Works without a session token or cookies until `expiresAt`; never contains a session token. */
     path: string;
 };
+export type AssetCreationDto = {
+    /** The result: a new photo (Restyle) or video (Animate) */
+    assetId: string;
+    /** What the AI Wallet was charged for this result, USD; null when not known yet, or for anyone but the requester */
+    chargedUsd?: number | null;
+    /** When the job was confirmed */
+    createdAt: string;
+    kind: CloudCreateKind;
+    /** What the result is called, for example "Natural clip" or "Watercolour" */
+    label: string;
+    /** The Frameleaf Cloud model that made it */
+    modelSku: string;
+    /** The job that made it */
+    operationId: string;
+    /** The original it was made from; null when the caller cannot see the original */
+    sourceAssetId: string | null;
+    /** The original’s file name, only when the caller can see the original */
+    sourceFileName?: string;
+};
+export type AssetCreationsDto = {
+    /** When this item is a result: what it was made from */
+    madeFrom: (AssetCreationDto) | null;
+    /** Results made from this item that the caller can see, newest first */
+    results: AssetCreationDto[];
+};
 export type AssetDevelopCrop = {
     /** Crop height as a fraction of the frame */
     h: number;
@@ -8010,6 +8035,16 @@ export type CloudMlJobModelDto = {
     /** One start fee, USD */
     startFeeUsd: number;
 };
+export type CloudMlJobPerResultDto = {
+    /** How many results are asked for */
+    items: number;
+    /** The prices are samples until they are set; show "Sample price" */
+    sample: boolean;
+    /** The price if every result is made, USD; only results made are taken */
+    totalUsd: number;
+    /** The fixed price of one result, USD */
+    unitUsd: number;
+};
 export type CloudMlJobPerUnitDto = {
     /** Likely cost per unit, start fees included, USD; an estimate, never a price */
     p50Usd: number;
@@ -8076,6 +8111,8 @@ export type CloudMlJobEstimateResponseDto = {
     p50Usd: number;
     /** High end, in nine cases out of ten, USD */
     p90Usd: number;
+    /** FL-1080, Animate and Restyle only: a fixed price per delivered result. Nothing is held; the AI Wallet is charged when results are ready, only for those made */
+    perResult?: CloudMlJobPerResultDto;
     /** The GPU rate per metered second, USD */
     perSecondUsd: number;
     perUnit: CloudMlJobPerUnitDto;
@@ -10039,15 +10076,114 @@ export type ClassificationSettingsDto = {
     /** Whether visual phrases can be compared right now */
     visualSearchAvailable: boolean;
 };
+export type CloudCreationErrorDto = {
+    code: string;
+    message: string;
+};
+export type CloudCreationRefusalDto = {
+    message: string;
+    reason: string;
+};
+export type CloudCreationItemDto = {
+    /** Why Frameleaf Cloud declined this photo; never charged */
+    refusal: (CloudCreationRefusalDto) | null;
+    /** The new item, once made, when the caller can see it now */
+    resultAssetId: string | null;
+    /** null when the caller cannot see the original now */
+    sourceAssetId: string | null;
+    status: CloudCreateItemStatus;
+};
+export type CloudCreationSettingsDto = {
+    hint?: string;
+    lengthSeconds?: number;
+    movement?: CloudCreateMovement;
+    strength?: number;
+    style?: CloudCreateStyle;
+};
+export type CloudCreationJobDto = {
+    activityStage: CloudMlJobActivityStage;
+    /** What the AI Wallet was charged once settled, USD; null until then */
+    chargedUsd: number | null;
+    createdAt: string;
+    /** Why nothing was made: cloud_create_refused (every photo declined), cloud_ml_insufficient_credits, cloud_ml_daily_cap, or another failure */
+    error: (CloudCreationErrorDto) | null;
+    /** Time left, when Frameleaf Cloud says */
+    etaSeconds: number | null;
+    items: CloudCreationItemDto[];
+    kind: CloudCreateKind;
+    /** The job; cancel it with cancelMediaOperation */
+    operationId: string;
+    /** 0 to 100 */
+    progress: number;
+    /** The price if every result is made, USD */
+    quotedTotalUsd: number;
+    /** The prices are samples until they are set */
+    sample: boolean;
+    settings: CloudCreationSettingsDto;
+    /** The originals the caller can see now */
+    sourceAssetIds: string[];
+    /** The first original’s file name */
+    sourceFileName?: string;
+    /** The fixed price of one result, USD */
+    unitUsd: number;
+};
+export type CloudCreatePricesDto = {
+    /** A 10 second clip, USD */
+    animate10Usd: number;
+    /** A 5 second clip, USD */
+    animate5Usd: number;
+    /** One restyled photo, USD */
+    restyleUsd: number;
+    sample: boolean;
+};
+export type CloudCreationsDto = {
+    /** Whether Create can go to Frameleaf Cloud now, from the last check */
+    available: boolean;
+    /** AI Wallet balance minus holds, USD, from the last check */
+    availableUsd: number | null;
+    /** The Frameleaf Cloud destination to estimate with */
+    destinationId: string | null;
+    inProgress: CloudCreationJobDto[];
+    /** The fixed prices Frameleaf Cloud quotes now; null when not linked or not known */
+    prices?: (CloudCreatePricesDto) | null;
+    /** not-set-up, turned-off, kept-on-this-server or an admission refusal, when not available */
+    reason: string | null;
+    /** Results made, newest first */
+    recent: AssetCreationDto[];
+};
+export type CloudCreateRequestDto = {
+    /** Restyle several photos: every photo, at most 20, assetId among them */
+    assetIds?: string[];
+    /** Animate: optional words that guide the movement only, at most 80 characters */
+    hint?: string;
+    kind: CloudCreateKind;
+    /** Animate: the clip length, 5 or 10 seconds */
+    lengthSeconds?: 5 | 10;
+    /** Animate: how the photo moves */
+    movement?: CloudCreateMovement;
+    /** Restyle: from closer to the photo (0.1) to more of the style (1); 0.7 when omitted */
+    strength?: number;
+    /** Restyle: the new look */
+    style?: CloudCreateStyle;
+};
 export type CloudMlJobCreateDto = {
     /** The owner confirmed that the preview or file leaves this server for Frameleaf Cloud */
     acknowledgeDataLeaves: true;
     /** The consent version shown with the estimate */
     consentVersion: string;
+    /** FL-1080: the Animate or Restyle settings shown; refused when they are not what was estimated */
+    create?: CloudCreateRequestDto;
     /** The estimate the owner saw and confirmed */
     estimateId: string;
 };
+export type CloudMlJobCreateResponseDto = {
+    /** How many results are being made */
+    items: number;
+    kind: CloudCreateKind;
+};
 export type CloudMlJobResponseDto = {
+    /** FL-1080: set on an Animate or Restyle job; follow it with getCloudCreation */
+    create?: CloudMlJobCreateResponseDto;
     /** The job in Activity; cancel it there */
     operationId: string;
     /** The restoration or Smooth motion version it renders */
@@ -10059,6 +10195,8 @@ export type CloudMlJobEstimateRequestDto = {
     allowHandTinted?: boolean;
     /** The photo or video */
     assetId: string;
+    /** FL-1080: Animate or Restyle this photo on Frameleaf Cloud at a fixed price per result. With it, purpose and stage are not read (send restoration and full) */
+    create?: CloudCreateRequestDto;
     /** The Frameleaf Cloud processing destination; never inferred */
     destinationId: string;
     /** Smooth motion preview: how many frames each frame becomes (2×, 4× or 8×) */
@@ -11781,6 +11919,8 @@ export type FeedPageResponseDto = {
     items: FeedItemDto[];
     /** Pass as `before` to read the next page; null on the last page */
     nextCursor: string | null;
+    /** Up to when the feed was marked seen before this read; newer items are new to the reader */
+    seenAt: string | null;
 };
 export type FeedSeenDto = {
     /** Mark everything up to this moment as seen (usually the newest item shown); now by default */
@@ -32413,6 +32553,30 @@ export function createCastMediaUrl({ id, castMediaUrlCreateDto }: {
     })));
 }
 /**
+ * Discard a Create result
+ */
+export function discardAssetCreation({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/assets/${encodeURIComponent(id)}/creation/discard`, {
+        ...opts,
+        method: "POST"
+    }));
+}
+/**
+ * Get what was made from an asset
+ */
+export function getAssetCreations({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: AssetCreationsDto;
+    }>(`/assets/${encodeURIComponent(id)}/creations`, {
+        ...opts
+    }));
+}
+/**
  * List develop versions of an asset
  */
 export function getAssetDevelop({ id }: {
@@ -34542,6 +34706,30 @@ export function getClassificationSettings(opts?: Oazapfts.RequestOpts) {
         status: 200;
         data: ClassificationSettingsDto;
     }>("/classification/settings", {
+        ...opts
+    }));
+}
+/**
+ * Get the Create hub
+ */
+export function getCloudCreations(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: CloudCreationsDto;
+    }>("/cloud/ml/creations", {
+        ...opts
+    }));
+}
+/**
+ * Get a Create job
+ */
+export function getCloudCreation({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: CloudCreationJobDto;
+    }>(`/cloud/ml/creations/${encodeURIComponent(id)}`, {
         ...opts
     }));
 }
@@ -50846,6 +51034,10 @@ export enum CastMediaKind {
     Preview = "preview",
     Video = "video"
 }
+export enum CloudCreateKind {
+    Animate = "animate",
+    Restyle = "restyle"
+}
 export enum HdrRenderStatus {
     NotRequested = "not-requested",
     Pending = "pending",
@@ -51165,6 +51357,26 @@ export enum ClassificationMediaType {
 export enum ClassificationReviewDecision {
     Accepted = "accepted",
     Rejected = "rejected"
+}
+export enum CloudCreateItemStatus {
+    Waiting = "waiting",
+    Done = "done",
+    Refused = "refused",
+    Failed = "failed"
+}
+export enum CloudCreateMovement {
+    Gentle = "gentle",
+    Zoom = "zoom",
+    Natural = "natural",
+    Cinemagraph = "cinemagraph"
+}
+export enum CloudCreateStyle {
+    Watercolour = "watercolour",
+    Film = "film",
+    Sketch = "sketch",
+    Oil = "oil",
+    Comic = "comic",
+    Vintage = "vintage"
 }
 export enum ConnectAlbumWorkspace {
     Photo = "photo",
