@@ -2198,6 +2198,10 @@ export class ICloudSyncRepository {
   }
   async block(connectionId: string, ownerId: string, state: string, reason: string): Promise<void> {
     await this.active(async (db) => {
+      // FL-1872: the notification below needs a key-share lock on the owner (its foreign key). Recovery and the
+      // weekly check lock the owner and then the connection, so the owner is taken first here too: taking it
+      // after the connection deadlocked with them, and the connection was then never marked.
+      await db.selectFrom('user').select('id').where('id', '=', ownerId).forKeyShare().execute();
       const { rows } = await sql<{
         state: string;
       }>`SELECT state FROM public.icloud_connection WHERE id=${connectionId}::uuid
