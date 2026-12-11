@@ -89855,10 +89855,10 @@
       },
       "embeddingDimensions": 768,
       "fixtureBase64": "RnJhbWVsZWFmIGRlc2t0b3AgcXVhbGlmaWNhdGlvbiBmaXh0dXJlLgo=",
-      "modelKey": "clip:2241adbfeac04c0b9609a560a16b4cecd5ed31850cb440c8dd57a4884922c720",
+      "modelKey": "clip:a8a90f363c4ee2aeabcc901f274e5fae018b70a00db569844b264b6e918d9fb1",
       "modelName": "ViT-B-16-SigLIP-384__webli",
       "modelSnapshotRevision": "77dda0dfc7afd494b918ec174cddca24854a73d1",
-      "runtimeSourceRevision": "6e2442b7aa6cfcb94ca1a5f1fde3d51c6bbdda53",
+      "runtimeSourceRevision": "c6f2beb66e7403a957771cbc9397ce12ebe5cb1e",
       "spec": {
         "deadlineSeconds": 120,
         "entries": {
@@ -89876,7 +89876,7 @@
         "fixtureKind": "text",
         "fixtureSha256": "af289cd05aec6d98fd5f1bb759d499d5fc00c7d15e267ab3430ad4ed722ca483",
         "minMemoryBytes": 1879048192,
-        "modelKey": "clip:2241adbfeac04c0b9609a560a16b4cecd5ed31850cb440c8dd57a4884922c720",
+        "modelKey": "clip:a8a90f363c4ee2aeabcc901f274e5fae018b70a00db569844b264b6e918d9fb1",
         "models": [
           {
             "artifacts": {
@@ -89896,7 +89896,7 @@
             "type": "textual"
           }
         ],
-        "preprocessingSha256": "995e3d33386e70ab682094c764dd12f430b2c1d0a01c01b4b0047730e2c7973a",
+        "preprocessingSha256": "40e611d3d0ab2b05fe942972b84f4fcd548ece837d31868b112c791aa55e6c9c",
         "protocolVersion": 1,
         "provider": "CPUExecutionProvider"
       },
@@ -89917,10 +89917,10 @@
       },
       "embeddingDimensions": 768,
       "fixtureBase64": "RnJhbWVsZWFmIGRlc2t0b3AgcXVhbGlmaWNhdGlvbiBmaXh0dXJlLgo=",
-      "modelKey": "clip:e02d6010fb2d448894abf6fc978acf225072bdaddeb6bffa8f9e2f02904f91ae",
+      "modelKey": "clip:315328704b5e241ea03f73f46f938999167e5cc351e1510673e90f555704ac9a",
       "modelName": "ViT-B-16-SigLIP-384__webli",
       "modelSnapshotRevision": "77dda0dfc7afd494b918ec174cddca24854a73d1",
-      "runtimeSourceRevision": "6e2442b7aa6cfcb94ca1a5f1fde3d51c6bbdda53",
+      "runtimeSourceRevision": "c6f2beb66e7403a957771cbc9397ce12ebe5cb1e",
       "spec": {
         "deadlineSeconds": 120,
         "entries": {
@@ -89940,7 +89940,7 @@
         "fixtureKind": "text",
         "fixtureSha256": "af289cd05aec6d98fd5f1bb759d499d5fc00c7d15e267ab3430ad4ed722ca483",
         "minMemoryBytes": 1879048192,
-        "modelKey": "clip:e02d6010fb2d448894abf6fc978acf225072bdaddeb6bffa8f9e2f02904f91ae",
+        "modelKey": "clip:315328704b5e241ea03f73f46f938999167e5cc351e1510673e90f555704ac9a",
         "models": [
           {
             "artifacts": {
@@ -89960,7 +89960,7 @@
             "type": "textual"
           }
         ],
-        "preprocessingSha256": "995e3d33386e70ab682094c764dd12f430b2c1d0a01c01b4b0047730e2c7973a",
+        "preprocessingSha256": "40e611d3d0ab2b05fe942972b84f4fcd548ece837d31868b112c791aa55e6c9c",
         "protocolVersion": 1,
         "provider": "CPUExecutionProvider"
       },
@@ -89981,10 +89981,10 @@
       },
       "embeddingDimensions": 768,
       "fixtureBase64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAATUlEQVR4nGN8cECBgRTg0OBAknomBhoDplELCIHRICIIRoOIIBgNohEQRIwKDgkkafjRoDDCgohp1AJCYDSICILRICIIRoOIIKB5EAEAlQgFV4ApXa4AAAAASUVORK5CYII=",
-      "modelKey": "clip:4dde45f5371ceb4c11b100842edf82bfca1deccfa852f0a4f756d7cddddad817",
+      "modelKey": "clip:7abd94f916aba8268bb83db91e5e302ec16eea94a6a2501e8000000f8c0c86b4",
       "modelName": "ViT-B-16-SigLIP-384__webli",
       "modelSnapshotRevision": "77dda0dfc7afd494b918ec174cddca24854a73d1",
-      "runtimeSourceRevision": "6e2442b7aa6cfcb94ca1a5f1fde3d51c6bbdda53",
+      "runtimeSourceRevision": "c6f2beb66e7403a957771cbc9397ce12ebe5cb1e",
       "spec": {
         "deadlineSeconds": 120,
         "entries": {
@@ -90003,7 +90003,7 @@
         "fixtureKind": "image",
         "fixtureSha256": "104696f575dde4de520c8cf72f0952205530b9dd2bb77f82a093aa15e0fa53c2",
         "minMemoryBytes": 1073741824,
-        "modelKey": "clip:4dde45f5371ceb4c11b100842edf82bfca1deccfa852f0a4f756d7cddddad817",
+        "modelKey": "clip:7abd94f916aba8268bb83db91e5e302ec16eea94a6a2501e8000000f8c0c86b4",
         "models": [
           {
             "artifacts": {
@@ -90023,7 +90023,7 @@
             "type": "visual"
           }
         ],
-        "preprocessingSha256": "995e3d33386e70ab682094c764dd12f430b2c1d0a01c01b4b0047730e2c7973a",
+        "preprocessingSha256": "40e611d3d0ab2b05fe942972b84f4fcd548ece837d31868b112c791aa55e6c9c",
         "protocolVersion": 1,
         "provider": "CPUExecutionProvider"
       },
@@ -90046,10 +90046,10 @@
       },
       "embeddingDimensions": 512,
       "fixtureBase64": "RnJhbWVsZWFmIGRlc2t0b3AgcXVhbGlmaWNhdGlvbiBmaXh0dXJlLgo=",
-      "modelKey": "clip:473ca886ecc4a217b4d68ee6485bcc05cc0de0bb64e12aa1420ada6c0ef994e5",
+      "modelKey": "clip:f2f793ba51a6ed02dd70de59d27dfe134480f029c3f38e701fa98cb9b8a69efd",
       "modelName": "ViT-B-32__openai",
       "modelSnapshotRevision": "a857c8de2c07bbcfa6646adfcf31b798845afa1e",
-      "runtimeSourceRevision": "6e2442b7aa6cfcb94ca1a5f1fde3d51c6bbdda53",
+      "runtimeSourceRevision": "c6f2beb66e7403a957771cbc9397ce12ebe5cb1e",
       "spec": {
         "deadlineSeconds": 120,
         "entries": {
@@ -90067,7 +90067,7 @@
         "fixtureKind": "text",
         "fixtureSha256": "af289cd05aec6d98fd5f1bb759d499d5fc00c7d15e267ab3430ad4ed722ca483",
         "minMemoryBytes": 1879048192,
-        "modelKey": "clip:473ca886ecc4a217b4d68ee6485bcc05cc0de0bb64e12aa1420ada6c0ef994e5",
+        "modelKey": "clip:f2f793ba51a6ed02dd70de59d27dfe134480f029c3f38e701fa98cb9b8a69efd",
         "models": [
           {
             "artifacts": {
@@ -90089,7 +90089,7 @@
             "type": "textual"
           }
         ],
-        "preprocessingSha256": "995e3d33386e70ab682094c764dd12f430b2c1d0a01c01b4b0047730e2c7973a",
+        "preprocessingSha256": "40e611d3d0ab2b05fe942972b84f4fcd548ece837d31868b112c791aa55e6c9c",
         "protocolVersion": 1,
         "provider": "CPUExecutionProvider"
       },
@@ -90112,10 +90112,10 @@
       },
       "embeddingDimensions": 512,
       "fixtureBase64": "RnJhbWVsZWFmIGRlc2t0b3AgcXVhbGlmaWNhdGlvbiBmaXh0dXJlLgo=",
-      "modelKey": "clip:249e579328a28a4389eff054ad9e6277c89a34634fd4b2716d845355bcf4901c",
+      "modelKey": "clip:930d944d80b3f0e3a5f9b33dae05bd3c9d886d7b75b3e075745a126948e7f9e3",
       "modelName": "ViT-B-32__openai",
       "modelSnapshotRevision": "a857c8de2c07bbcfa6646adfcf31b798845afa1e",
-      "runtimeSourceRevision": "6e2442b7aa6cfcb94ca1a5f1fde3d51c6bbdda53",
+      "runtimeSourceRevision": "c6f2beb66e7403a957771cbc9397ce12ebe5cb1e",
       "spec": {
         "deadlineSeconds": 120,
         "entries": {
@@ -90135,7 +90135,7 @@
         "fixtureKind": "text",
         "fixtureSha256": "af289cd05aec6d98fd5f1bb759d499d5fc00c7d15e267ab3430ad4ed722ca483",
         "minMemoryBytes": 1879048192,
-        "modelKey": "clip:249e579328a28a4389eff054ad9e6277c89a34634fd4b2716d845355bcf4901c",
+        "modelKey": "clip:930d944d80b3f0e3a5f9b33dae05bd3c9d886d7b75b3e075745a126948e7f9e3",
         "models": [
           {
             "artifacts": {
@@ -90157,7 +90157,7 @@
             "type": "textual"
           }
         ],
-        "preprocessingSha256": "995e3d33386e70ab682094c764dd12f430b2c1d0a01c01b4b0047730e2c7973a",
+        "preprocessingSha256": "40e611d3d0ab2b05fe942972b84f4fcd548ece837d31868b112c791aa55e6c9c",
         "protocolVersion": 1,
         "provider": "CPUExecutionProvider"
       },
@@ -90180,10 +90180,10 @@
       },
       "embeddingDimensions": 512,
       "fixtureBase64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAATUlEQVR4nGN8cECBgRTg0OBAknomBhoDplELCIHRICIIRoOIIBgNohEQRIwKDgkkafjRoDDCgohp1AJCYDSICILRICIIRoOIIKB5EAEAlQgFV4ApXa4AAAAASUVORK5CYII=",
-      "modelKey": "clip:8f932e1db6fc232a6b75458f1e2adf363264cf95715ea8cbcdcaf4def4caef95",
+      "modelKey": "clip:20ad681466f8e2205f942621583f7fb2fba3f12251d29cdb65bcf774dd83e02d",
       "modelName": "ViT-B-32__openai",
       "modelSnapshotRevision": "a857c8de2c07bbcfa6646adfcf31b798845afa1e",
-      "runtimeSourceRevision": "6e2442b7aa6cfcb94ca1a5f1fde3d51c6bbdda53",
+      "runtimeSourceRevision": "c6f2beb66e7403a957771cbc9397ce12ebe5cb1e",
       "spec": {
         "deadlineSeconds": 120,
         "entries": {
@@ -90202,7 +90202,7 @@
         "fixtureKind": "image",
         "fixtureSha256": "104696f575dde4de520c8cf72f0952205530b9dd2bb77f82a093aa15e0fa53c2",
         "minMemoryBytes": 1342177280,
-        "modelKey": "clip:8f932e1db6fc232a6b75458f1e2adf363264cf95715ea8cbcdcaf4def4caef95",
+        "modelKey": "clip:20ad681466f8e2205f942621583f7fb2fba3f12251d29cdb65bcf774dd83e02d",
         "models": [
           {
             "artifacts": {
@@ -90224,7 +90224,7 @@
             "type": "visual"
           }
         ],
-        "preprocessingSha256": "995e3d33386e70ab682094c764dd12f430b2c1d0a01c01b4b0047730e2c7973a",
+        "preprocessingSha256": "40e611d3d0ab2b05fe942972b84f4fcd548ece837d31868b112c791aa55e6c9c",
         "protocolVersion": 1,
         "provider": "CPUExecutionProvider"
       },
@@ -90575,10 +90575,10 @@
       },
       "embeddingDimensions": 1152,
       "fixtureBase64": "RnJhbWVsZWFmIGRlc2t0b3AgcXVhbGlmaWNhdGlvbiBmaXh0dXJlLgo=",
-      "modelKey": "clip:e1bfdd476d62f1bedf2a56879289271b7fb9bc1f6afe7b5815f7932d1de8b590",
+      "modelKey": "clip:9c8548ea59e36893c7eb0856cca74a0415330fea7a313f7323924a701f29d39d",
       "modelName": "ViT-SO400M-16-SigLIP2-384__webli",
       "modelSnapshotRevision": "19baa26af70bd3639ca0ca17d1560cb8056dd983",
-      "runtimeSourceRevision": "6e2442b7aa6cfcb94ca1a5f1fde3d51c6bbdda53",
+      "runtimeSourceRevision": "c6f2beb66e7403a957771cbc9397ce12ebe5cb1e",
       "spec": {
         "deadlineSeconds": 120,
         "entries": {
@@ -90596,7 +90596,7 @@
         "fixtureKind": "text",
         "fixtureSha256": "af289cd05aec6d98fd5f1bb759d499d5fc00c7d15e267ab3430ad4ed722ca483",
         "minMemoryBytes": 2952790016,
-        "modelKey": "clip:e1bfdd476d62f1bedf2a56879289271b7fb9bc1f6afe7b5815f7932d1de8b590",
+        "modelKey": "clip:9c8548ea59e36893c7eb0856cca74a0415330fea7a313f7323924a701f29d39d",
         "models": [
           {
             "artifacts": {
@@ -90946,7 +90946,7 @@
             "type": "textual"
           }
         ],
-        "preprocessingSha256": "995e3d33386e70ab682094c764dd12f430b2c1d0a01c01b4b0047730e2c7973a",
+        "preprocessingSha256": "40e611d3d0ab2b05fe942972b84f4fcd548ece837d31868b112c791aa55e6c9c",
         "protocolVersion": 1,
         "provider": "CPUExecutionProvider"
       },
@@ -91297,10 +91297,10 @@
       },
       "embeddingDimensions": 1152,
       "fixtureBase64": "RnJhbWVsZWFmIGRlc2t0b3AgcXVhbGlmaWNhdGlvbiBmaXh0dXJlLgo=",
-      "modelKey": "clip:d2dd42041427291128b3f5923630dfc8b7fe8a0929ca0ec59ef91acb007d48c4",
+      "modelKey": "clip:493b3a3ed38a59c5f12bd6dbc359eed38332c467ae9951bf082344a4d650ac28",
       "modelName": "ViT-SO400M-16-SigLIP2-384__webli",
       "modelSnapshotRevision": "19baa26af70bd3639ca0ca17d1560cb8056dd983",
-      "runtimeSourceRevision": "6e2442b7aa6cfcb94ca1a5f1fde3d51c6bbdda53",
+      "runtimeSourceRevision": "c6f2beb66e7403a957771cbc9397ce12ebe5cb1e",
       "spec": {
         "deadlineSeconds": 120,
         "entries": {
@@ -91320,7 +91320,7 @@
         "fixtureKind": "text",
         "fixtureSha256": "af289cd05aec6d98fd5f1bb759d499d5fc00c7d15e267ab3430ad4ed722ca483",
         "minMemoryBytes": 2952790016,
-        "modelKey": "clip:d2dd42041427291128b3f5923630dfc8b7fe8a0929ca0ec59ef91acb007d48c4",
+        "modelKey": "clip:493b3a3ed38a59c5f12bd6dbc359eed38332c467ae9951bf082344a4d650ac28",
         "models": [
           {
             "artifacts": {
@@ -91670,7 +91670,7 @@
             "type": "textual"
           }
         ],
-        "preprocessingSha256": "995e3d33386e70ab682094c764dd12f430b2c1d0a01c01b4b0047730e2c7973a",
+        "preprocessingSha256": "40e611d3d0ab2b05fe942972b84f4fcd548ece837d31868b112c791aa55e6c9c",
         "protocolVersion": 1,
         "provider": "CPUExecutionProvider"
       },
@@ -92021,10 +92021,10 @@
       },
       "embeddingDimensions": 1152,
       "fixtureBase64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAATUlEQVR4nGN8cECBgRTg0OBAknomBhoDplELCIHRICIIRoOIIBgNohEQRIwKDgkkafjRoDDCgohp1AJCYDSICILRICIIRoOIIKB5EAEAlQgFV4ApXa4AAAAASUVORK5CYII=",
-      "modelKey": "clip:e71f144a7fa90b7d7aa4289e69c47d0b6f40cf5f0fc39b806939bbfd3b69d365",
+      "modelKey": "clip:a443a1321ca39c69474672e64091d90f93a6aeb3f27c18ded45c498854c7dbaa",
       "modelName": "ViT-SO400M-16-SigLIP2-384__webli",
       "modelSnapshotRevision": "19baa26af70bd3639ca0ca17d1560cb8056dd983",
-      "runtimeSourceRevision": "6e2442b7aa6cfcb94ca1a5f1fde3d51c6bbdda53",
+      "runtimeSourceRevision": "c6f2beb66e7403a957771cbc9397ce12ebe5cb1e",
       "spec": {
         "deadlineSeconds": 120,
         "entries": {
@@ -92043,7 +92043,7 @@
         "fixtureKind": "image",
         "fixtureSha256": "104696f575dde4de520c8cf72f0952205530b9dd2bb77f82a093aa15e0fa53c2",
         "minMemoryBytes": 4563402752,
-        "modelKey": "clip:e71f144a7fa90b7d7aa4289e69c47d0b6f40cf5f0fc39b806939bbfd3b69d365",
+        "modelKey": "clip:a443a1321ca39c69474672e64091d90f93a6aeb3f27c18ded45c498854c7dbaa",
         "models": [
           {
             "artifacts": {
@@ -92393,7 +92393,7 @@
             "type": "visual"
           }
         ],
-        "preprocessingSha256": "995e3d33386e70ab682094c764dd12f430b2c1d0a01c01b4b0047730e2c7973a",
+        "preprocessingSha256": "40e611d3d0ab2b05fe942972b84f4fcd548ece837d31868b112c791aa55e6c9c",
         "protocolVersion": 1,
         "provider": "CPUExecutionProvider"
       },
