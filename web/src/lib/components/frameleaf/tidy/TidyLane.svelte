@@ -25,6 +25,7 @@
     TIDY_ICONS,
     type TidyLaneId,
   } from '$lib/frameleaf/tidy';
+  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
   import { Route } from '$lib/route';
   import { locale } from '$lib/stores/preferences.store';
@@ -175,6 +176,10 @@
       bytes = Math.max(0, bytes - moved.bytes);
       selected = new Set();
       undone = false;
+      // the pile pages by position, so what moved would make the next page skip as many; start it again
+      if (nextPage) {
+        await load(true);
+      }
     } catch (error) {
       handleError(error, to === 'trash' ? $t('tidy_trash_failed') : $t('tidy_archive_failed'));
     } finally {
@@ -358,7 +363,7 @@
               : $t('tidy_lane_nothing_selected')}
           </strong>
           <small>
-            {picked.length
+            {picked.length && featureFlagsManager.value.trash
               ? $t('tidy_trash_promise', { values: { days: serverConfigManager.value.trashDays } })
               : $t('tidy_lane_nothing_selected_hint')}
           </small>
@@ -368,12 +373,15 @@
             <Icon icon={mdiArchiveOutline} size="18" aria-hidden />
             {$t('tidy_move_to_archive')}
           </Button>
-          <Button variant="primary" disabled={busy || picked.length === 0} onclick={() => void move('trash')}>
-            <Icon icon={mdiTrashCanOutline} size="18" aria-hidden />
-            {picked.length
-              ? $t('tidy_lane_move_count', { values: { count: picked.length, size: size(pickedBytes) } })
-              : $t('tidy_move_to_trash')}
-          </Button>
+          <!-- with the trash off a move would delete for good, which Tidy never does: Archive only -->
+          {#if featureFlagsManager.value.trash}
+            <Button variant="primary" disabled={busy || picked.length === 0} onclick={() => void move('trash')}>
+              <Icon icon={mdiTrashCanOutline} size="18" aria-hidden />
+              {picked.length
+                ? $t('tidy_lane_move_count', { values: { count: picked.length, size: size(pickedBytes) } })
+                : $t('tidy_move_to_trash')}
+            </Button>
+          {/if}
         </div>
       </div>
     {/if}

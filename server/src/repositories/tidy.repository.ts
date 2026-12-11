@@ -3,9 +3,10 @@ import { type Expression, type ExpressionBuilder, type Kysely, type SqlBool, sql
 import { InjectKysely } from 'nestjs-kysely';
 import type { SearchFilter } from 'src/dtos/search.dto.js';
 import type { TidyLane } from 'src/dtos/tidy.dto.js';
+import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { AssetType, AssetVisibility, LibraryScope } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
-import { searchFilterPredicate } from 'src/utils/database.js';
+import { searchFilterPredicate, withHiddenContentFilter } from 'src/utils/database.js';
 import { hasGoodDate } from 'src/utils/date-sanity.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { isNotLocked } from 'src/utils/locked.js';
@@ -13,6 +14,12 @@ import { isNotLocked } from 'src/utils/locked.js';
 /** What Rewind did to a photo today, kept on the photo (`asset_metadata`, a free-string key). */
 export const REWIND_KEY = 'frameleaf.tidy-rewind';
 export type RewindRecord = { date: string; decision: string; wasFavorite: boolean };
+
+/**
+ * Photos Tidy took out of Photos that stay in Boards (FL-1986) rather than going to the trash: Undo puts these
+ * back in Photos instead of restoring them from the trash.
+ */
+export const KEPT_KEY = 'frameleaf.tidy-kept';
 
 /**
  * Space Tidy moved to trash, per person (`system_metadata`, one row each): `pending` holds what is still in
@@ -44,6 +51,8 @@ export type LaneRow = {
 export type LaneCriteria = {
   lane: TidyLane;
   ownerId: string;
+  /** The session's hidden content (Locked people, pets and tags; NSFW when hidden): never listed or counted. */
+  hidden: HiddenContentQueryOptions;
   /** Encoded visual phrases per reason; reasons without phrases use only their filter. */
   visual: { reason: string; vectors: string[]; threshold: number; filter: SearchFilter }[];
   filters: { reason: string; filter: SearchFilter }[];
@@ -66,7 +75,12 @@ export class TidyRepository {
    * The owner's own photos taken on any of `dates` (earlier years), newest year first, then by time. Never
    * Locked, archived, hidden, or behind a stack's top photo; in the trash only when Rewind put it there today.
    */
-  async getRewind(ownerId: string, dates: string[], today: string): Promise<RewindRow[]> {
+  async getRewind(
+    ownerId: string,
+    dates: string[],
+    today: string,
+    hidden: HiddenContentQueryOptions,
+  ): Promise<RewindRow[]> {
     if (dates.length === 0) {
       return [];
     }
@@ -88,14 +102,15 @@ export class TidyRepository {
       ])
       .where('asset.ownerId', '=', ownerId)
       .where(sql<boolean>`(asset."localDateTime" at time zone 'UTC')::date = any(${dates}::date[])`)
-      .where(libraryScopePredicate(LibraryScope.Personal))
       .where('asset.visibility', '=', AssetVisibility.Timeline)
       .where(isNotLocked('asset'))
+      .$call((qb) => withHiddenContentFilter(qb, hidden))
       .where(hasGoodDate('asset'))
       .where('asset.dateAccuracy', 'is', null)
+      // in Photos and not in the trash, or taken out of Photos (to the trash, or Boards only) by Rewind today
       .where((eb) =>
         eb.or([
-          eb('asset.deletedAt', 'is', null),
+          eb.and([libraryScopePredicate(LibraryScope.Personal), eb('asset.deletedAt', 'is', null)]),
           eb.and([
             sql<boolean>`asset_metadata.value->>'date' = ${today}`,
             sql<boolean>`asset_metadata.value->>'decision' = 'trash'`,
@@ -185,39 +200,71 @@ export class TidyRepository {
     return new Map(rows.map((row) => [row.id, Number(row.bytes)]));
   }
 
+  /** Remember photos that stayed in Boards when Tidy took them out of Photos. */
+  async setKept(ownerId: string, assetIds: string[]): Promise<void> {
+    if (assetIds.length === 0) {
+      return;
+    }
+    const at = new Date().toISOString();
+    await this.db
+      .insertInto('asset_metadata')
+      .columns(['assetId', 'key', 'value'])
+      .expression((eb) =>
+        eb
+          .selectFrom('asset')
+          .select(['asset.id', sql.lit(KEPT_KEY).as('key'), sql`jsonb_build_object('at', ${at}::text)`.as('value')])
+          .where('asset.ownerId', '=', ownerId)
+          .where('asset.id', 'in', assetIds),
+      )
+      .onConflict((oc) => oc.columns(['assetId', 'key']).doUpdateSet((eb) => ({ value: eb.ref('excluded.value') })))
+      .execute();
+  }
+
+  /** Of these, the owner's photos Tidy kept in Boards; their marks are removed, as they go back to Photos now. */
+  async takeKept(ownerId: string, assetIds: string[]): Promise<string[]> {
+    if (assetIds.length === 0) {
+      return [];
+    }
+    const rows = await this.db
+      .deleteFrom('asset_metadata')
+      .where('key', '=', KEPT_KEY)
+      .where('assetId', 'in', assetIds)
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom('asset')
+            .select('asset.id')
+            .whereRef('asset.id', '=', 'asset_metadata.assetId')
+            .where('asset.ownerId', '=', ownerId),
+        ),
+      )
+      .returning('assetId')
+      .execute();
+    return rows.map(({ assetId }) => assetId);
+  }
+
   /* ---------------- lanes ---------------- */
 
   /**
-   * One page of a lane, and its whole count and bytes. Never favourites, photos with stars, Locked photos,
-   * photos in an album, archived, hidden or Boards-only photos: filtered here, never by a client.
+   * One page of a lane. Never favourites, photos with stars, Locked or hidden-content photos, photos in an album,
+   * archived, hidden or Boards-only photos: filtered here, never by a client.
    */
-  async getLane(criteria: LaneCriteria, page: { offset: number; limit: number }) {
-    const lane = this.lane(criteria);
-    const [totals, items] = await Promise.all([
-      this.db
-        .selectFrom(lane.as('lane'))
-        .select((eb) => [eb.fn.countAll<number>().as('count'), sql<number>`coalesce(sum(lane.bytes), 0)`.as('bytes')])
-        .executeTakeFirstOrThrow(),
-      this.db
-        .selectFrom(lane.as('lane'))
-        .selectAll()
-        .$call((qb) =>
-          criteria.lane === 'videos'
-            ? qb.orderBy('lane.size', 'desc')
-            : criteria.lane === 'bursts'
-              ? qb.orderBy('lane.stackId').orderBy('lane.localDateTime')
-              : qb.orderBy('lane.localDateTime', 'desc'),
-        )
-        .orderBy('lane.id')
-        .offset(page.offset)
-        .limit(page.limit)
-        .execute(),
-    ]);
-    return {
-      total: Number(totals.count),
-      bytes: Number(totals.bytes),
-      items: items.map(({ size: _size, ...row }) => ({ ...row, bytes: Number(row.bytes) }) as LaneRow),
-    };
+  async getLane(criteria: LaneCriteria, page: { offset: number; limit: number }): Promise<LaneRow[]> {
+    const items = await this.db
+      .selectFrom(this.lane(criteria).as('lane'))
+      .selectAll()
+      .$call((qb) =>
+        criteria.lane === 'videos'
+          ? qb.orderBy('lane.size', 'desc')
+          : criteria.lane === 'bursts'
+            ? qb.orderBy('lane.stackId').orderBy('lane.localDateTime')
+            : qb.orderBy('lane.localDateTime', 'desc'),
+      )
+      .orderBy('lane.id')
+      .offset(page.offset)
+      .limit(page.limit)
+      .execute();
+    return items.map(({ size: _size, ...row }) => ({ ...row, bytes: Number(row.bytes) }) as LaneRow);
   }
 
   async countLane(criteria: LaneCriteria): Promise<{ count: number; bytes: number }> {
@@ -228,7 +275,7 @@ export class TidyRepository {
     return { count: Number(row.count), bytes: Number(row.bytes) };
   }
 
-  private lane({ lane, ownerId, visual, filters }: LaneCriteria) {
+  private lane({ lane, ownerId, hidden, visual, filters }: LaneCriteria) {
     type Eb = ExpressionBuilder<DB, 'asset' | 'asset_exif'>;
     const tests: { reason: string; test: (eb: Eb) => Expression<SqlBool> }[] = [];
     // the predicate saved rules use; it reads the photo, its metadata and its own subqueries only
@@ -279,7 +326,8 @@ export class TidyRepository {
       return sql<string>`${builder.end()}`;
     };
 
-    return this.db
+    // each photo's reason is worked out once (the visual tests read its embedding); a photo with none is not listed
+    const candidates = this.db
       .selectFrom('asset')
       .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
       .select((eb) => [
@@ -297,10 +345,12 @@ export class TidyRepository {
       .where('asset.visibility', '=', AssetVisibility.Timeline)
       .where(libraryScopePredicate(LibraryScope.Personal))
       .where(isNotLocked('asset'))
+      .$call((qb) => withHiddenContentFilter(qb, hidden))
       .where('asset.isFavorite', '=', false)
       .where(sql<boolean>`coalesce(asset_exif.rating, 0) < 1`)
       .where(sql<boolean>`not exists (select 1 from album_asset where album_asset."assetId" = asset.id)`)
-      .where((eb) => (tests.length > 0 ? eb.or(tests.map(({ test }) => test(eb))) : sql<SqlBool>`false`));
+      .$if(tests.length === 0, (qb) => qb.where(sql<SqlBool>`false`));
+    return this.db.selectFrom(candidates.as('candidate')).selectAll().where('candidate.reason', 'is not', null);
   }
 
   /* ---------------- ledger ---------------- */

@@ -8,6 +8,9 @@ import TidyLane from './TidyLane.svelte';
 vi.mock('$lib/managers/server-config-manager.svelte', () => ({
   serverConfigManager: { value: { trashDays: 30 } },
 }));
+vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
+  featureFlagsManager: { value: { trash: true } },
+}));
 
 /** Tidy › one pile (FL-992): nothing selected on arrival; trash and Archive act only on the selection. */
 const item = (id: string, name: string): TidyLaneItemDto => ({

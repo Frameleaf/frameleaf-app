@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { SearchFilter } from 'src/dtos/search.dto.js';
 import {
@@ -20,6 +20,7 @@ import { AssetService } from 'src/services/asset.service.js';
 import { ClassificationService } from 'src/services/classification.service.js';
 import { TIDY_UP_PRESETS, TIDY_UP_THRESHOLDS } from 'src/services/tidy-up.service.js';
 import { TrashService } from 'src/services/trash.service.js';
+import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 
 const isLeap = (year: number) => year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
 const pad = (value: number) => String(value).padStart(2, '0');
@@ -74,18 +75,19 @@ const DOWNLOADS: SearchFilter = {
 };
 
 const QUEUE_ORDER: TidyLane[] = ['videos', 'blurry', 'screenshots', 'documents', 'memes', 'bursts'];
-// ponytail: queue figures are kept per person for ten minutes (FL-975); Tidy's own trash and restore clear
-// them. Changes made elsewhere show within ten minutes. Move to a shared cache if the server ever runs twice.
+// ponytail: each pile's count and size are kept per person (and what their session hides) for ten minutes
+// (FL-975), so paging a pile never recounts it; Tidy's own trash and restore clear them. Changes made elsewhere
+// show within ten minutes. Move to a shared cache if the server ever runs twice.
 const QUEUE_CACHE_MS = 10 * 60 * 1000;
 
 /**
  * Tidy (FL-971, FL-975, FL-992): the daily Rewind, the cleanup queues and the clutter lanes. Every list is the
- * signed-in person's own photos. Nothing is deleted: "trash" is the normal move to trash, kept 30 days and
- * never removed from a phone; nothing moves until the person presses a button.
+ * signed-in person's own photos. Nothing is deleted: "trash" is the normal move to trash (refused while the trash
+ * is off), never removed from a phone; nothing moves until the person presses a button.
  */
 @Injectable()
 export class TidyService {
-  private queueCache = new Map<string, { at: number; queues: TidyQueueDto[] }>();
+  private countCache = new Map<string, { at: number; count: number; bytes: number }>();
 
   constructor(
     private logger: LoggingRepository,
@@ -99,15 +101,20 @@ export class TidyService {
 
   async getSummary(auth: AuthDto, date: string): Promise<TidySummaryDto> {
     const [rows, queues, freed] = await Promise.all([
-      this.repository.getRewind(auth.user.id, rewindDates(date), date),
-      this.getQueues(auth.user.id),
+      this.repository.getRewind(auth.user.id, rewindDates(date), date, getHiddenContentQueryOptions(auth)),
+      this.getQueues(auth),
       this.settle(auth.user.id),
     ]);
     return { rewind: rewindTotals(date, rows), queues, freed };
   }
 
   async getRewind(auth: AuthDto, date: string): Promise<TidyRewindDto> {
-    const rows = await this.repository.getRewind(auth.user.id, rewindDates(date), date);
+    const rows = await this.repository.getRewind(
+      auth.user.id,
+      rewindDates(date),
+      date,
+      getHiddenContentQueryOptions(auth),
+    );
     return {
       totals: rewindTotals(date, rows),
       items: rows.map((row) => ({
@@ -164,45 +171,70 @@ export class TidyService {
   }
 
   async getLane(auth: AuthDto, lane: TidyLane, { page, size }: TidyLaneQueryDto): Promise<TidyLanePageDto> {
-    const { criteria, available } = await this.criteria(auth.user.id, lane);
+    const { criteria, available } = await this.criteria(auth, lane);
     const offset = (page - 1) * size;
-    const result = await this.repository.getLane(criteria, { offset, limit: size });
+    const [totals, items] = await Promise.all([
+      this.count(auth, criteria),
+      this.repository.getLane(criteria, { offset, limit: size }),
+    ]);
     return {
       lane,
-      total: result.total,
-      bytes: result.bytes,
+      total: totals.count,
+      bytes: totals.bytes,
       available,
-      items: result.items.map((item) => ({
+      items: items.map((item) => ({
         ...item,
         localDateTime: new Date(item.localDateTime).toISOString(),
         durationMs: item.durationMs === null ? null : Number(item.durationMs),
       })),
-      nextPage: offset + result.items.length < result.total ? page + 1 : null,
+      nextPage: items.length === size && offset + items.length < totals.count ? page + 1 : null,
     };
   }
 
-  /** Move photos to trash from a lane or queue, counting the space they free for "Freed so far". */
+  /**
+   * Move photos to trash from a lane or queue, counting the space they free for "Freed so far". Refused while
+   * the trash is turned off: there a move would be a permanent delete, which Tidy never does.
+   */
   async trash(auth: AuthDto, assetIds: string[]): Promise<TidyCountDto> {
     if (assetIds.length === 0) {
       return { count: 0 };
     }
+    const { trash } = await this.assets.getConfig({ withCache: true });
+    if (!trash.enabled) {
+      throw new BadRequestException('The trash is turned off, so Tidy cannot move photos to it');
+    }
     const bytes = await this.repository.getFreeableBytes(auth.user.id, assetIds);
-    // Photos only: an item that also shows in Boards stays there (FL-1986), and the ledger settles it as kept.
-    await this.assets.deleteAll(auth, { ids: assetIds, force: false, libraryScope: LibraryScope.Personal });
-    await this.repository.changeLedger(auth.user.id, Object.fromEntries(bytes), []);
-    this.queueCache.delete(auth.user.id);
+    // Photos only: an item that also shows in Boards stays there (FL-1986); Undo puts it back in Photos
+    const result = await this.assets.deleteAll(auth, {
+      ids: bytes.keys().toArray(),
+      force: false,
+      libraryScope: LibraryScope.Personal,
+    });
+    const kept = new Set(result?.keptInBoards);
+    await this.repository.setKept(auth.user.id, [...kept]);
+    await this.repository.changeLedger(
+      auth.user.id,
+      Object.fromEntries([...bytes].filter(([id]) => !kept.has(id))),
+      [],
+    );
+    this.forget(auth.user.id);
     return { count: bytes.size };
   }
 
-  /** Undo a move to trash Tidy made. */
+  /** Undo a move Tidy made: out of the trash, or back into Photos for an item that stayed in Boards. */
   async restore(auth: AuthDto, assetIds: string[]): Promise<TidyCountDto> {
     if (assetIds.length === 0) {
       return { count: 0 };
     }
-    const { count } = await this.trashService.restoreAssets(auth, { ids: assetIds });
-    await this.repository.changeLedger(auth.user.id, {}, assetIds);
-    this.queueCache.delete(auth.user.id);
-    return { count };
+    const kept = new Set(await this.repository.takeKept(auth.user.id, assetIds));
+    if (kept.size > 0) {
+      await this.assets.updateAll(auth, { ids: [...kept], libraryScope: LibraryScope.Both });
+    }
+    const trashed = assetIds.filter((id) => !kept.has(id));
+    const { count } = trashed.length > 0 ? await this.trashService.restoreAssets(auth, { ids: trashed }) : { count: 0 };
+    await this.repository.changeLedger(auth.user.id, {}, trashed);
+    this.forget(auth.user.id);
+    return { count: count + kept.size };
   }
 
   /* ---------------- internals ---------------- */
@@ -227,28 +259,49 @@ export class TidyService {
     );
   }
 
-  private async getQueues(ownerId: string): Promise<TidyQueueDto[]> {
-    const cached = this.queueCache.get(ownerId);
-    if (cached && Date.now() - cached.at < QUEUE_CACHE_MS) {
-      return cached.queues;
-    }
+  private async getQueues(auth: AuthDto): Promise<TidyQueueDto[]> {
     const queues: TidyQueueDto[] = [];
     // one pile at a time: on a large library each is a full read of the owner's photos
     for (const lane of QUEUE_ORDER) {
-      const { criteria, available } = await this.criteria(ownerId, lane);
-      const { count, bytes } = await this.repository.countLane(criteria);
+      const { criteria, available } = await this.criteria(auth, lane);
+      const { count, bytes } = await this.count(auth, criteria);
       queues.push({ key: lane, count, bytes, available });
     }
-    this.queueCache.set(ownerId, { at: Date.now(), queues });
     return queues;
+  }
+
+  /** A pile's count and size, from the ten-minute cache when there. */
+  private async count(auth: AuthDto, criteria: LaneCriteria) {
+    const key = `${auth.user.id}|${criteria.lane}|${JSON.stringify(criteria.hidden)}`;
+    const cached = this.countCache.get(key);
+    if (cached && Date.now() - cached.at < QUEUE_CACHE_MS) {
+      return cached;
+    }
+    const fresh = { at: Date.now(), ...(await this.repository.countLane(criteria)) };
+    this.countCache.set(key, fresh);
+    return fresh;
+  }
+
+  private forget(ownerId: string) {
+    for (const key of this.countCache.keys()) {
+      if (key.startsWith(`${ownerId}|`)) {
+        this.countCache.delete(key);
+      }
+    }
   }
 
   /**
    * What each lane looks for. Screenshots, receipts, memes and blurry shots use Tidy up's kinds (FL-1469) at
    * their balanced setting; memes also take forwarded chat pictures and downloads.
    */
-  private async criteria(ownerId: string, lane: TidyLane): Promise<{ criteria: LaneCriteria; available: boolean }> {
-    const criteria: LaneCriteria = { lane, ownerId, visual: [], filters: [] };
+  private async criteria(auth: AuthDto, lane: TidyLane): Promise<{ criteria: LaneCriteria; available: boolean }> {
+    const criteria: LaneCriteria = {
+      lane,
+      ownerId: auth.user.id,
+      hidden: getHiddenContentQueryOptions(auth),
+      visual: [],
+      filters: [],
+    };
     const threshold = TIDY_UP_THRESHOLDS.balanced;
     const visual = async (reason: string, kind: 'documents' | 'memes') => {
       const preset = TIDY_UP_PRESETS[kind];

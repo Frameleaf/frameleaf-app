@@ -8,6 +8,9 @@ import TidyHub from './TidyHub.svelte';
 vi.mock('$lib/managers/server-config-manager.svelte', () => ({
   serverConfigManager: { value: { trashDays: 30 } },
 }));
+vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
+  featureFlagsManager: { value: { trash: true } },
+}));
 
 /** Tidy hub (FL-971, FL-975): Freed so far, today's Rewind and the piles that have something in them. */
 const queue = (key: string, count: number, bytes: number, available = true) => ({ key, count, bytes, available });

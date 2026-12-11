@@ -18,6 +18,7 @@
     TIDY_QUEUES,
     type TidyQueueId,
   } from '$lib/frameleaf/tidy';
+  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
   import { Route } from '$lib/route';
   import { locale } from '$lib/stores/preferences.store';
@@ -149,7 +150,9 @@
   <header class="head">
     <div>
       <h1>{$t('tidy_title')}</h1>
-      <p>{$t('tidy_lead', { values: { days: serverConfigManager.value.trashDays } })}</p>
+      {#if featureFlagsManager.value.trash}
+        <p>{$t('tidy_lead', { values: { days: serverConfigManager.value.trashDays } })}</p>
+      {/if}
     </div>
     {#if withFreed && summary}
       <div class="freed" role="group" aria-label={$t('tidy_freed_so_far')}>

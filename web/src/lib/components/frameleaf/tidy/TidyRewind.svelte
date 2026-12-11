@@ -27,6 +27,7 @@
     type RewindDecision,
     type RewindRun,
   } from '$lib/frameleaf/tidy';
+  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
   import { Route } from '$lib/route';
   import { locale } from '$lib/stores/preferences.store';
@@ -164,7 +165,10 @@
         break;
       }
       default: {
-        decide(name);
+        // with the trash off a move would delete for good, which Tidy never does
+        if (name !== 'trash' || featureFlagsManager.value.trash) {
+          decide(name);
+        }
       }
     }
   };
@@ -265,7 +269,9 @@
 {/snippet}
 
 {#snippet promise()}
-  {$t('tidy_trash_promise', { values: { days: serverConfigManager.value.trashDays } })}
+  {#if featureFlagsManager.value.trash}
+    {$t('tidy_trash_promise', { values: { days: serverConfigManager.value.trashDays } })}
+  {/if}
 {/snippet}
 
 <div class="rewind">
@@ -411,11 +417,13 @@
     </div>
 
     <div class="decide" role="group" aria-label={$t('tidy_rewind_decide')}>
-      <button type="button" class="is-trash" aria-keyshortcuts="Delete" onclick={() => act('trash')}>
-        <Icon icon={mdiTrashCanOutline} size="20" aria-hidden />
-        {$t('tidy_move_to_trash')}
-        <kbd>{$t('tidy_key_delete')}</kbd>
-      </button>
+      {#if featureFlagsManager.value.trash}
+        <button type="button" class="is-trash" aria-keyshortcuts="Delete" onclick={() => act('trash')}>
+          <Icon icon={mdiTrashCanOutline} size="20" aria-hidden />
+          {$t('tidy_move_to_trash')}
+          <kbd>{$t('tidy_key_delete')}</kbd>
+        </button>
+      {/if}
       <button type="button" class="is-keep" aria-keyshortcuts="K" onclick={() => act('keep')}>
         <Icon icon={mdiCheck} size="20" aria-hidden />
         {$t('tidy_rewind_keep')}

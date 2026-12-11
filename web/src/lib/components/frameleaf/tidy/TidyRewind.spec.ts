@@ -8,6 +8,9 @@ import TidyRewind from './TidyRewind.svelte';
 vi.mock('$lib/managers/server-config-manager.svelte', () => ({
   serverConfigManager: { value: { trashDays: 30 } },
 }));
+vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
+  featureFlagsManager: { value: { trash: true } },
+}));
 
 /** Tidy › Rewind (FL-971): one photo at a time, each press applied at once, Undo and Undo all. */
 const photo = (id: string, year: number, extra: Partial<TidyRewindItemDto> = {}): TidyRewindItemDto => ({

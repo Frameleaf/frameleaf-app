@@ -65,8 +65,14 @@ describe(TidyService.name, () => {
       changeLedger: vi.fn(),
       getLedger: vi.fn(),
       getTrashState: vi.fn(),
+      setKept: vi.fn(),
+      takeKept: vi.fn().mockResolvedValue([]),
     };
-    assets = { updateAll: vi.fn(), deleteAll: vi.fn() };
+    assets = {
+      updateAll: vi.fn(),
+      deleteAll: vi.fn().mockResolvedValue({ keptInBoards: [] }),
+      getConfig: vi.fn().mockResolvedValue({ trash: { enabled: true, days: 30 } }),
+    };
     trash = { restoreAssets: vi.fn().mockResolvedValue({ count: 1 }) };
     sut = new TidyService(
       { setContext: vi.fn() } as never,
@@ -88,6 +94,25 @@ describe(TidyService.name, () => {
     expect(repository.setRewind).toHaveBeenCalledWith('owner', [
       { assetId: 'a', record: { date: DATE, decision: 'trash', wasFavorite: false } },
     ]);
+  });
+
+  it('never moves anything while the trash is off, as that would delete it for good', async () => {
+    assets.getConfig.mockResolvedValue({ trash: { enabled: false, days: 30 } });
+    await expect(sut.trash(auth, ['a'])).rejects.toThrow();
+    expect(assets.deleteAll).not.toHaveBeenCalled();
+  });
+
+  it('an item that stays in Boards is not counted as freed, and Undo puts it back in Photos', async () => {
+    assets.deleteAll.mockResolvedValue({ keptInBoards: ['a'] });
+    await sut.trash(auth, ['a']);
+    expect(repository.setKept).toHaveBeenCalledWith('owner', ['a']);
+    expect(repository.changeLedger).toHaveBeenCalledWith('owner', {}, []);
+
+    repository.takeKept.mockResolvedValue(['a']);
+    const result = await sut.restore(auth, ['a']);
+    expect(assets.updateAll).toHaveBeenCalledWith(auth, { ids: ['a'], libraryScope: LibraryScope.Both });
+    expect(trash.restoreAssets).not.toHaveBeenCalled();
+    expect(result).toEqual({ count: 1 });
   });
 
   it('never favourites or trashes photos of another account', async () => {
