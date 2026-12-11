@@ -124,19 +124,29 @@ const hexBytes = (hex: string) => {
 /** RFC 9530 `Repr-Digest` for a SHA-256 of the whole file. */
 export const reprDigest = (sha256: string) => `sha-256=:${base64(hexBytes(sha256))}:`;
 
+const trimTrailingChar = (value: string, char: string) => {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === char) {
+    end -= 1;
+  }
+  return value.slice(0, end);
+};
+
 /** Canonical base64url (no padding) of the metadata's UTF-8 JSON, as the server requires. */
 export const encodeAssetMetadata = (metadata: ResumableUploadMetadata) =>
-  base64(new TextEncoder().encode(JSON.stringify(metadata)))
-    .replaceAll('+', '-')
-    .replaceAll('/', '_')
-    .replace(/=+$/, '');
+  trimTrailingChar(
+    base64(new TextEncoder().encode(JSON.stringify(metadata)))
+      .replaceAll('+', '-')
+      .replaceAll('/', '_'),
+    '=',
+  );
 
 const number = (header: string | null, name: string) => {
   const match = header?.match(new RegExp(`${name}=(\\d+)`));
   return match ? Number(match[1]) : null;
 };
 
-const join = (baseUrl: string, path: string) => `${baseUrl.replace(/\/+$/, '')}${path}`;
+const join = (baseUrl: string, path: string) => `${trimTrailingChar(baseUrl, '/')}${path}`;
 
 const isAbort = (error: unknown) => error instanceof Error && error.name === 'AbortError';
 

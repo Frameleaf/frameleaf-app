@@ -114,7 +114,24 @@ class TestValidation:
         with pytest.raises(assistant_planner.SchemaError):
             check_schema({"type": "object", "properties": {"x": {"type": "string", "oneOf": []}}})
         with pytest.raises(assistant_planner.SchemaError):
+            check_schema({"type": "object", "properties": {"x": {"type": "string", "pattern": "^(a+)+$"}}})
+        with pytest.raises(assistant_planner.SchemaError):
+            check_schema(
+                {
+                    "type": "object",
+                    "properties": {"when": {"type": "string", "format": "date-time", "pattern": "^2025"}},
+                }
+            )
+        with pytest.raises(assistant_planner.SchemaError):
             check_schema({"type": "array"})
+        zod_datetime = {
+            "type": "string",
+            "format": "date-time",
+            "pattern": assistant_planner._ZOD_ISO_DATETIME_PATTERN,
+        }
+        check_schema({"type": "object", "properties": {"when": zod_datetime}})
+        assert conforms("2024-07-01T00:00:00.000Z", zod_datetime)
+        assert not conforms("2024-07-01T00:00:00+02:00", zod_datetime)
         check_schema(TOOL_SCHEMA)
 
     def test_date_times(self) -> None:

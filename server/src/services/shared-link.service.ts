@@ -474,6 +474,14 @@ export class SharedLinkService extends BaseService {
       return null;
     }
 
+    const trimTrailingSlashes = (value: string) => {
+      let end = value.length;
+      while (end > 0 && value[end - 1] === '/') {
+        end -= 1;
+      }
+      return value.slice(0, end);
+    };
+
     const config = await this.getConfig({ withCache: true });
     // FL-887: an upload-only link's preview names the album and shows nothing from it
     if (auth.sharedLink.uploadOnly) {
@@ -484,7 +492,7 @@ export class SharedLinkService extends BaseService {
       return {
         title: link.album ? link.album.albumName : 'Public Share',
         description: 'Add your photos and videos',
-        imageUrl: base ? new URL(`${base.replace(/\/+$/, '')}/feature-panel.png`).href : undefined,
+        imageUrl: base ? new URL(`${trimTrailingSlashes(base)}/feature-panel.png`).href : undefined,
       };
     }
 
@@ -509,7 +517,7 @@ export class SharedLinkService extends BaseService {
       title: sharedLink.album ? sharedLink.album.albumName : 'Public Share',
       description: sharedLink.description || `${assetCount} shared photos & videos`,
       // FL-962: joined, not resolved, so a base path in the address is kept
-      imageUrl: base ? new URL(`${base.replace(/\/+$/, '')}${imagePath}`).href : undefined,
+      imageUrl: base ? new URL(`${trimTrailingSlashes(base)}${imagePath}`).href : undefined,
     };
   }
 

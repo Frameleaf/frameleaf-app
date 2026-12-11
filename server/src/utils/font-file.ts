@@ -42,20 +42,23 @@ export interface FontFacts extends FontFace {
 }
 
 const SFNT = new Set(['00010000', '4f54544f', '74727565', '74797031', '74746366']); // 1.0, OTTO, true, typ1, ttcf
-const SIGNATURES: Record<string, (head: Buffer) => boolean> = {
-  '.ttf': (head) => SFNT.has(head.subarray(0, 4).toString('hex')),
-  '.woff': (head) => head.subarray(0, 4).toString('latin1') === 'wOFF',
-  '.woff2': (head) => head.subarray(0, 4).toString('latin1') === 'wOF2',
+const isSfnt = (head: Buffer) => SFNT.has(head.subarray(0, 4).toString('hex'));
+const SIGNATURES = new Map<string, (head: Buffer) => boolean>([
+  ['.ttf', isSfnt],
+  ['.otf', isSfnt],
+  ['.ttc', isSfnt],
+  ['.otc', isSfnt],
+  ['.woff', (head) => head.subarray(0, 4).toString('latin1') === 'wOFF'],
+  ['.woff2', (head) => head.subarray(0, 4).toString('latin1') === 'wOF2'],
   // A resource-fork file: its data starts at byte 256.
-  '.dfont': (head) => head.subarray(0, 4).toString('hex') === '00000100',
-  '.pfb': (head) => head[0] === 0x80 && head[1] === 0x01,
-  '.pfa': (head) => head.subarray(0, 2).toString('latin1') === '%!',
-};
-for (const extension of ['.otf', '.ttc', '.otc']) SIGNATURES[extension] = SIGNATURES['.ttf'];
+  ['.dfont', (head) => head.subarray(0, 4).toString('hex') === '00000100'],
+  ['.pfb', (head) => head[0] === 0x80 && head[1] === 0x01],
+  ['.pfa', (head) => head.subarray(0, 2).toString('latin1') === '%!'],
+]);
 
 /** Whether the first bytes of a file are those of the font type its name claims. */
 export const hasFontSignature = (head: Buffer, filename: string): boolean =>
-  SIGNATURES[getFilenameExtension(filename).toLowerCase()]?.(head) ?? false;
+  SIGNATURES.get(getFilenameExtension(filename).toLowerCase())?.(head) ?? false;
 
 /** File types a browser loads itself, for the live type tester. Collections and Type 1 show the specimen only. */
 export const isBrowserFont = (filename: string) =>

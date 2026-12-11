@@ -28,7 +28,7 @@ def mo(messages):
 
 def validate():
     source = ROOT / 'frameleaf-connect'
-    strings = {s for path in source.rglob('*.php') for s in re.findall(r"(?:__|esc_html__|esc_attr__)\('((?:\\.|[^'])*)', 'frameleaf-connect'\)", path.read_text())}
+    strings = {s for path in source.rglob('*.php') for s in re.findall(r"(?:__|esc_html__|esc_attr__)\('((?:\\[\s\S]|[^'\\])*)', 'frameleaf-connect'\)", path.read_text())}
     strings |= {'Frameleaf Connect', 'Import authorized Frameleaf images into the WordPress Media Library.'}
     for locale in LOCALES:
         messages = catalogue(source / 'languages' / f'frameleaf-connect-{locale}.po')

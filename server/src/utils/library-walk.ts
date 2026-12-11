@@ -10,7 +10,7 @@ import { QUEUE_TIMING } from 'src/queue/types.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 
 // Node ESM requires the actual CommonJS namespace; Vite can synthesize absent named exports.
-// eslint-disable-next-line import-x/no-named-as-default-member -- Native CJS exports are properties of the default namespace.
+
 const { generateTasks, isDynamicPattern } = glob;
 
 /** Each open directory has a fixed native buffer; no directory listing or lifetime path index. */
