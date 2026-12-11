@@ -221,7 +221,8 @@ export class PartnerCopyService extends BaseService {
    * Copy one source asset into `targetOwnerId`'s library. Returns the copy's id, or undefined when it
    * is skipped: the one-copy rule (the library already holds this content, live or trashed), a target
    * that is the item's own or original owner, or an external-library or Hidden item. A Locked item is
-   * copied locked, so only the recipient's own PIN shows it (spec §4.9, `PartnerLockService`).
+   * copied locked, so only the recipient's own PIN shows it (spec §4.9, `PartnerLockService`); a child's guardian
+   * gets no copy of it at all (FL-2023).
    */
   async copyAsset(
     sourceAssetId: string,
@@ -256,6 +257,13 @@ export class PartnerCopyService extends BaseService {
 
     const locks = BaseService.create(PartnerLockService, this);
     const lockInput = { sourceAssetId: source.id, sourceOwnerId: source.ownerId };
+    // FL-2023: a child's guardians see what the child adds, never its Locked or rule-hidden items
+    if (
+      (await this.userRepository.isGuardian(targetOwnerId, partnerSharedById)) &&
+      (await locks.getCopyLockReason(lockInput))
+    ) {
+      return;
+    }
     if (await this.partnerOriginRepository.libraryHasChecksum(targetOwnerId, source.checksum)) {
       const copyId = await this.partnerOriginRepository.getCopyId('asset', source.id, targetOwnerId);
       const copyOrigin = copyId ? await this.partnerOriginRepository.getOrigin('asset', copyId) : undefined;

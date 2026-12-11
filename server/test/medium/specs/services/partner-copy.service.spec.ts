@@ -671,6 +671,23 @@ describe(PartnerCopyService.name, () => {
       expect(metadata.map(({ key }) => key)).toContain(UserMetadataKey.PartnerLockedNotice);
     });
 
+    it("sends a child's guardian what the child adds, never its Locked items (FL-2023)", async () => {
+      const { sut, ctx } = setup();
+      const { user: child } = await ctx.newUser();
+      const { user: guardian } = await ctx.newUser();
+      await ctx.newPartner({ sharedById: child.id, sharedWithId: guardian.id });
+      await sql`insert into "user_guardian" ("childId", "guardianId") values (${child.id}, ${guardian.id})`.execute(db);
+      const locked = await newSourceAsset(ctx, child.id);
+      await db
+        .insertInto('asset_lock')
+        .values({ assetId: locked.id, reason: AssetLockReason.Detected, lockedBy: null })
+        .execute();
+      const open = await newSourceAsset(ctx, child.id);
+
+      await expect(sut.copyAsset(locked.id, guardian.id, child.id)).resolves.toBeUndefined();
+      await expect(sut.copyAsset(open.id, guardian.id, child.id)).resolves.toBeDefined();
+    });
+
     it("copies an item the partner's Locked rules hide already locked, even when a later copy step fails", async () => {
       const { sut, ctx } = setup();
       const { user: alice } = await ctx.newUser();
