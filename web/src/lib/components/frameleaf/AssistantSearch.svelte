@@ -16,6 +16,7 @@
   import { formatLuxon } from '$lib/frameleaf/date-format';
   import AssistantModeSwitch from '$lib/components/frameleaf/AssistantModeSwitch.svelte';
   import Badge from '$lib/components/frameleaf/Badge.svelte';
+  import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
   import {
     answeredWithRules,
@@ -169,16 +170,17 @@
       </div>
     </div>
   {:else if response && assets.length === 0}
-    <div class="la-empty" role="status">
-      <Icon icon={mdiImageSearchOutline} size="34" aria-hidden="true" />
-      <h3>{$t('frameleaf_assistant_none_title')}</h3>
-      <p>{response.summary}</p>
+    <EmptyState
+      icon={mdiImageSearchOutline}
+      title={$t('frameleaf_assistant_none_title')}
+      message={response.summary}
+      action={{ label: $t('frameleaf_assistant_try_classic'), onClick: onClassic }}
+    >
       {#each response.warnings as warning, index (index)}
-        <p>{warning}</p>
+        <p class="la-empty-note">{warning}</p>
       {/each}
-      <p>{$t('frameleaf_assistant_none_hint')}</p>
-      <button type="button" class="la-button" onclick={onClassic}>{$t('frameleaf_assistant_try_classic')}</button>
-    </div>
+      <p class="la-empty-note">{$t('frameleaf_assistant_none_hint')}</p>
+    </EmptyState>
   {:else if response}
     <p class="la-route" class:is-warn={simple}>
       <Icon icon={simple ? mdiMagnify : mdiServerOutline} size="18" aria-hidden="true" />
@@ -405,27 +407,10 @@
       animation: none;
     }
   }
-  .la-empty {
-    display: grid;
-    justify-items: center;
-    gap: var(--fl-space-3);
-    padding: var(--fl-space-16) var(--fl-space-6);
-    color: var(--fl-muted);
-    text-align: center;
-    border: 1px dashed var(--fl-border);
-    border-radius: var(--fl-radius-card);
-  }
-  .la-empty h3,
-  .la-empty p {
+  /* Under the empty state's action: what the assistant warned about, and how to ask another way. */
+  .la-empty-note {
+    max-width: 44ch;
     margin: 0;
-  }
-  .la-empty h3 {
-    color: var(--fl-text);
-    font: var(--fl-type-headline);
-  }
-  .la-empty p {
-    max-width: 520px;
-    line-height: 1.55;
   }
   .la-feedback {
     display: flex;
