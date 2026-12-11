@@ -98,8 +98,6 @@ export class LibraryService extends BaseService {
 
   @OnEvent({ name: 'ConfigInit', workers: [FrameleafWorker.Microservices] })
   async onConfigInit({ newConfig }: ArgOf<'ConfigInit'>) {
-    // FL-2057: a library left part-removed (before its last item finished it) finishes on the next start
-    await this.jobRepository.queue({ name: JobName.LibraryDeleteCheck, data: {} });
     // This ensures that library watching only occurs in one microservice
     const schedule = new ScheduleLock<SystemConfig>({
       database: this.databaseRepository,

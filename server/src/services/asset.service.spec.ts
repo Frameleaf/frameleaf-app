@@ -2932,7 +2932,7 @@ describe(AssetService.name, () => {
       });
     });
 
-    it("finishes removing a removed library when its last item goes (FL-2057)", async () => {
+    it('finishes removing a removed library when its last item goes (FL-2057)', async () => {
       const asset = AssetFactory.from({ libraryId: 'library-id' }).build();
       mocks.assetJob.getForAssetDeletion.mockResolvedValue(getForAssetDeletion(asset));
 

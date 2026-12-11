@@ -1571,11 +1571,6 @@ describe(LibraryService.name, () => {
       expect(mocks.library.delete).not.toHaveBeenCalled();
     });
 
-    it('checks for part-removed libraries on start (FL-2057)', async () => {
-      await sut.onConfigInit({ newConfig: defaults });
-      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.LibraryDeleteCheck, data: {} });
-    });
-
     it('cancels the waiting work for its items before queueing their removal', async () => {
       const library = factory.library();
       const asset = AssetFactory.create();

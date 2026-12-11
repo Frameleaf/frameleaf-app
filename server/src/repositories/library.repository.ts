@@ -128,7 +128,9 @@ export class LibraryRepository {
       .deleteFrom('library')
       .where('library.id', '=', asUuid(id))
       .where('library.deletedAt', 'is not', null)
-      .where((eb) => eb.not(eb.exists(eb.selectFrom('asset').select('asset.id').where('asset.libraryId', '=', asUuid(id)))))
+      .where((eb) =>
+        eb.not(eb.exists(eb.selectFrom('asset').select('asset.id').where('asset.libraryId', '=', asUuid(id)))),
+      )
       .executeTakeFirst();
     return Number(result.numDeletedRows) > 0;
   }

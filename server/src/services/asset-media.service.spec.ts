@@ -498,7 +498,9 @@ describe(AssetMediaService.name, () => {
 
     it("judges a sidecar by its own name, not the photo's (FL-2057)", () => {
       const body = { filename: 'glarus.nef' };
-      expect(sut.canUploadFile(uploadFile.filename(UploadFieldName.SIDECAR_DATA, 'glarus.nef.xmp', body))).toEqual(true);
+      expect(sut.canUploadFile(uploadFile.filename(UploadFieldName.SIDECAR_DATA, 'glarus.nef.xmp', body))).toEqual(
+        true,
+      );
       expect(() =>
         sut.canUploadFile(uploadFile.filename(UploadFieldName.SIDECAR_DATA, 'glarus.html', { filename: 'a.xmp' })),
       ).toThrowError(BadRequestException);
