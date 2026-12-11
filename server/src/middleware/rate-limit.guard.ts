@@ -180,6 +180,8 @@ export const RATE_LIMITS = Object.freeze({
     principalLimit: 60,
   },
   /** FL-858: a photo frame asking to pair (`frames/v1/pair/*`) and its owner entering the code. */
+  // ponytail: per address only; a botnet against ~10 live codes (31^6 space) has well under 1% per 10 minutes. Add a
+  // server-wide cap on failed redeems if that ever needs to be lower.
   framePair: {
     bucket: 'frame-pair',
     limit: 60,
