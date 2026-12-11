@@ -34,9 +34,9 @@
     "/(user)/raw-support": 690707,
     "/(user)/recently-added/[[assetId=id]]": 884808,
     "/(user)/recently-added/[[photos=photos]]/[[assetId=id]]": 884808,
-    "/(user)/s/[slug]/[[photos=photos]]/[[assetId=id]]": 893323,
+    "/(user)/s/[slug]/[[photos=photos]]/[[assetId=id]]": 911197,
     "/(user)/search/[[photos=photos]]/[[assetId=id]]": 845272,
-    "/(user)/share/[key]/[[photos=photos]]/[[assetId=id]]": 893323,
+    "/(user)/share/[key]/[[photos=photos]]/[[assetId=id]]": 911197,
     "/(user)/shared-links/(list)": 706496,
     "/(user)/shared-links/(list)/[id]/edit": 706962,
     "/(user)/sharing": 749047,
@@ -728,6 +728,18 @@
       "removed": 0,
       "routes": {
         "messages/core": 3951
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 35748,
+      "date": "2026-12-11",
+      "raised": 2,
+      "reason": "FL-971: shared link viewers, a few bytes over after the Tidy strings and main merge",
+      "removed": 0,
+      "routes": {
+        "/(user)/s/[slug]/[[photos=photos]]/[[assetId=id]]": 17874,
+        "/(user)/share/[key]/[[photos=photos]]/[[assetId=id]]": 17874
       }
     }
   ]
