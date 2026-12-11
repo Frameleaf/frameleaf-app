@@ -318,7 +318,7 @@
   {#if !data.candidates.suggestionsEnabled}
     <!-- Library care → "Suggest Live Photo relinking" is off (FL-69): nothing was looked for. -->
     <EmptyRow title={$t('library_care_live_photos_off')} />
-  {:else if rows.length === 0 && filtered}
+  {:else if rows.length === 0 && filtered && candidates.length > 0}
     <EmptyRow
       title={$t('frameleaf_live_photos_no_matches')}
       action={{ label: $t('frameleaf_live_photos_clear_filters'), onClick: clearFilters }}

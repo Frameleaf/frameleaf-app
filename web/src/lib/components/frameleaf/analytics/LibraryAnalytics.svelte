@@ -1034,6 +1034,11 @@
     font-size: 10px;
     text-align: end;
   }
+  /* FL-1906: a notice keeps the chart's frame from collapsing */
+  .card :global(.fl-empty-state.compact) {
+    min-height: 120px;
+    place-content: center;
+  }
   .note {
     margin: var(--fl-space-2) 0 var(--fl-space-3);
     color: var(--fl-muted);

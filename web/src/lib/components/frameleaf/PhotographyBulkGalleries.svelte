@@ -190,6 +190,9 @@
       <p>{$t('frameleaf_photography_bulk_choose_folder')}</p>
       {#if foldersFailed}
         <InlineError compact message={$t('frameleaf_photography_bulk_folders_failed')} onRetry={loadFolders} />
+      {:else if loadingFolders}
+        <!-- the dropdowns are disabled while folders load; screen readers are told why -->
+        <p class="sr-only" role="status">{$t('loading')}</p>
       {/if}
       <ul>
         {#each rows as row (row.index)}
