@@ -14,6 +14,7 @@
    * the switch, then the results.
    */
   import { formatLuxon } from '$lib/frameleaf/date-format';
+  import AssistantActions from '$lib/components/frameleaf/AssistantActions.svelte';
   import AssistantModeSwitch from '$lib/components/frameleaf/AssistantModeSwitch.svelte';
   import Badge from '$lib/components/frameleaf/Badge.svelte';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
@@ -35,6 +36,7 @@
     mdiCheckCircleOutline,
     mdiClose,
     mdiCreationOutline,
+    mdiHistory,
     mdiImageSearchOutline,
     mdiLockOutline,
     mdiMagnify,
@@ -72,6 +74,11 @@
   const assets = $derived(response?.results.assets.items ?? []);
   const reasons = $derived(reasonsByAsset(response));
   const simple = $derived(answeredWithRules(response));
+  /** FL-986: the answer is to a request for a change; its results are what the change is about. */
+  const request = $derived(response?.request);
+  /** What was on screen when the question was asked: a request about "these" changes those. */
+  let shownIds = $state<string[]>([]);
+  let historyOpen = $state(false);
 
   const ask = () => {
     const question = query.trim();
@@ -80,6 +87,10 @@
     }
     query = question;
     feedback = undefined;
+    // a card about "these" hides the grid, so the items on screen are still the ones before it
+    if (response?.request?.about !== null) {
+      shownIds = assets.map((asset) => asset.id);
+    }
     onAsk(question);
   };
 
@@ -138,7 +149,22 @@
       <Badge value={$t('frameleaf_assistant_beta')} label={$t('frameleaf_assistant_beta')} tone="ai" />
     </label>
     <AssistantModeSwitch classic={false} onChange={onClassic} />
+    {#if !disabled}
+      <button
+        type="button"
+        class="la-link la-history-toggle"
+        aria-expanded={historyOpen}
+        onclick={() => (historyOpen = !historyOpen)}
+      >
+        <Icon icon={mdiHistory} size="18" aria-hidden="true" />
+        {$t('frameleaf_assistant_history')}
+      </button>
+    {/if}
   </div>
+
+  {#if !disabled}
+    <AssistantActions response={loading || problem ? undefined : response} {shownIds} {historyOpen} />
+  {/if}
 
   {#if problem === 'disabled'}
     <p class="la-route" role="status">
@@ -169,6 +195,8 @@
         {/each}
       </div>
     </div>
+  {:else if request?.about === null}
+    <!-- a request about the items on screen: the card above is the whole answer -->
   {:else if response && assets.length === 0}
     <EmptyState
       icon={mdiImageSearchOutline}
@@ -184,7 +212,13 @@
   {:else if response}
     <p class="la-route" class:is-warn={simple}>
       <Icon icon={simple ? mdiMagnify : mdiServerOutline} size="18" aria-hidden="true" />
-      {simple ? $t('frameleaf_assistant_answered_simple') : $t('frameleaf_assistant_answered_server')}
+      {#if simple}
+        {$t('frameleaf_assistant_answered_simple')}
+      {:else if response.answeredOn}
+        {$t('frameleaf_assistant_answered_home', { values: { name: response.answeredOn } })}
+      {:else}
+        {$t('frameleaf_assistant_answered_server')}
+      {/if}
     </p>
     <p class="la-summary" role="status">
       <Icon icon={mdiCheckCircleOutline} size="18" aria-hidden="true" />
@@ -434,6 +468,12 @@
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-pill);
     cursor: pointer;
+  }
+  .la-history-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--fl-space-2);
+    min-height: 44px;
   }
   .la-link {
     padding: 0;

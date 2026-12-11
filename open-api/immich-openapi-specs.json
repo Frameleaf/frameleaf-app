@@ -104486,6 +104486,10 @@
             "description": "What planned the search: `planner` (a planner model) or `rules`. Plain string; new values may appear",
             "type": "string"
           },
+          "answeredOn": {
+            "description": "The computer on the home network that planned the search, when it was not this server",
+            "type": "string"
+          },
           "plan": {
             "$ref": "#/components/schemas/AssistantPlanFiltersDto",
             "description": "The search that was run"
@@ -104500,6 +104504,10 @@
               "$ref": "#/components/schemas/AssistantReasonDto"
             },
             "type": "array"
+          },
+          "request": {
+            "$ref": "#/components/schemas/AssistantRequestDto",
+            "description": "Present when the question asks for a change rather than a search. Nothing was changed: propose it with `POST /assistant/actions` for the results of this answer, or for the items already on screen when `about` is null"
           },
           "results": {
             "$ref": "#/components/schemas/SearchResponseDto"
@@ -104680,6 +104688,61 @@
         "required": [
           "kind",
           "text"
+        ],
+        "type": "object"
+      },
+      "AssistantRequestArgumentsDto": {
+        "description": "The arguments read from the question",
+        "properties": {
+          "album": {
+            "description": "`add_to_album`: the album, by name",
+            "type": "string"
+          },
+          "name": {
+            "description": "`create_album`: the name of the new album",
+            "type": "string"
+          },
+          "person": {
+            "description": "`share_with`: the partner, by name",
+            "type": "string"
+          },
+          "song": {
+            "description": "`make_movie`: a song from the library, by name",
+            "type": "string"
+          },
+          "tags": {
+            "description": "`tag`: the tags, by name",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "description": "`make_movie`: the title at the start of the movie",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AssistantRequestDto": {
+        "properties": {
+          "about": {
+            "description": "What was searched for the change; null when the question means the items already on screen",
+            "nullable": true,
+            "type": "string"
+          },
+          "arguments": {
+            "$ref": "#/components/schemas/AssistantRequestArgumentsDto"
+          },
+          "tool": {
+            "description": "The change asked for, as `POST /assistant/actions` names it. Plain string",
+            "type": "string"
+          }
+        },
+        "required": [
+          "about",
+          "arguments",
+          "tool"
         ],
         "type": "object"
       },

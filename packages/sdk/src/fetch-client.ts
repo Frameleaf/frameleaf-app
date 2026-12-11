@@ -9037,6 +9037,27 @@ export type AssistantReasonDto = {
     /** Why this item matched, most specific first */
     items: AssistantReasonItemDto[];
 };
+export type AssistantRequestArgumentsDto = {
+    /** `add_to_album`: the album, by name */
+    album?: string;
+    /** `create_album`: the name of the new album */
+    name?: string;
+    /** `share_with`: the partner, by name */
+    person?: string;
+    /** `make_movie`: a song from the library, by name */
+    song?: string;
+    /** `tag`: the tags, by name */
+    tags?: string[];
+    /** `make_movie`: the title at the start of the movie */
+    title?: string;
+};
+export type AssistantRequestDto = {
+    /** What was searched for the change; null when the question means the items already on screen */
+    about: string | null;
+    arguments: AssistantRequestArgumentsDto;
+    /** The change asked for, as `POST /assistant/actions` names it. Plain string */
+    tool: string;
+};
 export type SearchFacetCountResponseDto = {
     /** Number of assets with this facet value */
     count: number;
@@ -9081,12 +9102,16 @@ export type SearchResponseDto = {
 export type AssistantAskResponseDto = {
     /** What planned the search: `planner` (a planner model) or `rules`. Plain string; new values may appear */
     answeredBy: string;
+    /** The computer on the home network that planned the search, when it was not this server */
+    answeredOn?: string;
     /** The search that was run */
     plan: AssistantPlanFiltersDto;
     /** The question as asked */
     query: string;
     /** Why each result matched, one entry per result */
     reasons: AssistantReasonDto[];
+    /** Present when the question asks for a change rather than a search. Nothing was changed: propose it with `POST /assistant/actions` for the results of this answer, or for the items already on screen when `about` is null */
+    request?: AssistantRequestDto;
     results: SearchResponseDto;
     /** One line describing what was searched */
     summary: string;
