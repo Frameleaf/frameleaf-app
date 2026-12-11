@@ -718,11 +718,11 @@
       }
     },
     {
-      "date": "2026-12-11",
-      "reason": "FL-848: frame mode route for tablets and browsers",
-      "raised": 0,
-      "bytes": 0,
       "added": 1,
+      "bytes": 0,
+      "date": "2026-12-11",
+      "raised": 0,
+      "reason": "FL-848: frame mode route for tablets and browsers",
       "removed": 0,
       "routes": {}
     }
