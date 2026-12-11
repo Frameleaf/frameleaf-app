@@ -102,6 +102,10 @@ const routes = {
   explore: () => '/explore',
   places: () => '/places',
 
+  // frames
+  /** FL-848: frame mode, photos full screen on this device. */
+  frame: () => '/frame',
+
   // folders
   folders: (params?: { path?: string }) => '/folders' + asQueryString(params),
 

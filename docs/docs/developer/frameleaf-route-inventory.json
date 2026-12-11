@@ -59,6 +59,7 @@
     "/favorites/[[photos=photos]]/[[assetId=id]]",
     "/feed",
     "/folders/[[photos=photos]]/[[assetId=id]]",
+    "/frame",
     "/link",
     "/locked/[[photos=photos]]/[[assetId=id]]",
     "/maintenance",

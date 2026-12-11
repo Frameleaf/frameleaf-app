@@ -252,6 +252,8 @@
         "fontWeightValue": { "$ref": "#/$defs/fontWeightValue" },
         "fontStyle": { "enum": ["normal", "italic"] },
         "underline": { "type": "boolean" },
+        "strikethrough": { "type": "boolean" },
+        "textCase": { "enum": ["none", "upper", "smallCaps"] },
         "textAlign": { "enum": ["left", "center", "right"] },
         "verticalAlign": { "enum": ["top", "middle", "bottom"] },
         "lineHeight": { "type": "number" },
@@ -366,6 +368,8 @@
         "fontWeightValue": { "$ref": "#/$defs/fontWeightValue" },
         "fontStyle": { "enum": ["normal", "italic"] },
         "underline": { "type": "boolean" },
+        "strikethrough": { "type": "boolean" },
+        "textCase": { "enum": ["none", "upper", "smallCaps"] },
         "color": { "type": "string" },
         "letterSpacing": { "type": "number" }
       },

@@ -122495,11 +122495,18 @@
             "description": "Pass as `before` to read the next page; null on the last page",
             "nullable": true,
             "type": "string"
+          },
+          "seenAt": {
+            "description": "Up to when the feed was marked seen before this read; newer items are new to the reader",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
           }
         },
         "required": [
           "items",
-          "nextCursor"
+          "nextCursor",
+          "seenAt"
         ],
         "type": "object"
       },

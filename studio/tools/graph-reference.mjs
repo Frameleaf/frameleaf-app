@@ -3094,6 +3094,7 @@ const fonts = catalogue.fonts.families.map((entry) => entry.family);
 const font = rule((value) => fonts.includes(value), "a family of the engine's font catalogue");
 const weight = among('normal', 'medium', 'semibold', 'bold');
 const slant = among('normal', 'italic');
+const textCase = among('none', 'upper', 'smallCaps');
 const weightValue = rule((value) => Number.isInteger(value) && value >= 100 && value <= 900, 'an integer from 100 to 900');
 const TITLE_FIELDS = [
   ['color', colour, false],
@@ -3103,6 +3104,8 @@ const TITLE_FIELDS = [
   ['fontWeightValue', weightValue],
   ['fontStyle', slant],
   ['underline', bool],
+  ['strikethrough', bool],
+  ['textCase', textCase],
   ['lineHeight', between(0.5, 3)],
   ['letterSpacing', between(-20, 100)],
   ['textPadding', between(0, 160)],
@@ -3113,7 +3116,7 @@ const TITLE_OBJECTS = [
   ['textShadow', [['offsetX', between(-100, 100)], ['offsetY', between(-100, 100)], ['blur', between(0, 160)], ['color', colour]]],
   ['stroke', [['width', between(0, 24)], ['color', colour]]],
 ];
-const SPAN_FIELDS = [['fontSize', between(8, 500)], ['fontFamily', font], ['fontWeight', weight], ['fontWeightValue', weightValue], ['fontStyle', slant], ['underline', bool], ['color', colour], ['letterSpacing', between(-20, 100)]];
+const SPAN_FIELDS = [['fontSize', between(8, 500)], ['fontFamily', font], ['fontWeight', weight], ['fontWeightValue', weightValue], ['fontStyle', slant], ['underline', bool], ['strikethrough', bool], ['textCase', textCase], ['color', colour], ['letterSpacing', between(-20, 100)]];
 
 /** 14.3.4: a preset's fields at a scale. */
 function scaledStyle(state, presetId, scale) {
