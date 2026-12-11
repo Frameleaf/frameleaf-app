@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Kysely, Transaction, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
+import type { FlickrJoinFile } from 'src/import-connectors/flickr-export.js';
 import type { MediaOperation, MediaOperationCreate } from 'src/repositories/media-operation.repository.js';
 import { AlbumUserRole, MediaOperationKind, MediaOperationStatus } from 'src/enum.js';
 
@@ -609,12 +610,14 @@ export class TakeoutRepository {
   /**
    * FL-1045: everything staged for an import, whichever source and folder it came from. An export that
    * joins its photos to their details by an id (Flickr) is matched across all of its parts at once.
+   * Only what the join reads; a media file carries no metadata, so only the sidecars' is fetched.
    */
-  async files(importId: string): Promise<TakeoutFile[]> {
-    const { rows } = await sql<Record<string, unknown>>`
-      select * from takeout_file where "importId" = ${importId}::uuid order by id
+  async flickrJoinFiles(importId: string): Promise<FlickrJoinFile[]> {
+    const { rows } = await sql<FlickrJoinFile>`
+      select id, name, "relativePath", kind, case when kind = 'sidecar' then metadata end as metadata
+      from takeout_file where "importId" = ${importId}::uuid order by id
     `.execute(this.db);
-    return rows.map((row) => mapFile(row));
+    return rows.map((row) => ({ ...row, metadata: row.metadata ?? null }));
   }
   /** Staged sidecars are only needed until the scan has matched them; media until it is imported. */
   async stagedSidecarPaths(importId: string): Promise<string[]> {
@@ -816,14 +819,17 @@ export class TakeoutRepository {
    * FL-1045: the owner asked for photos the source marked as not public to go into Locked. Every item
    * not yet finished whose details, or any details it could still take, say so is marked for Locked,
    * and from then on is withheld from a session that has not unlocked Locked. Nothing is ever unmarked.
+   * With `withoutDetails`, an item with no readable details (`no_sidecar`) is marked too: nothing shows
+   * it was public, so it fails closed.
    */
-  async lockPrivate(tx: Kysely<DB>, importId: string): Promise<void> {
+  async lockPrivate(tx: Kysely<DB>, importId: string, withoutDetails = false): Promise<void> {
     await sql`
       update takeout_item set locked = true,
         warnings = case when warnings @> '["locked"]'::jsonb then warnings else warnings || '["locked"]'::jsonb end,
         "updatedAt" = now()
       where "importId" = ${importId}::uuid and not locked and state not in ('imported', 'matched')
-        and (metadata @> '{"private": true}'::jsonb or candidates @> '[{"metadata": {"private": true}}]'::jsonb)
+        and (metadata @> '{"private": true}'::jsonb or candidates @> '[{"metadata": {"private": true}}]'::jsonb
+          ${withoutDetails ? sql`or warnings @> '["no_sidecar"]'::jsonb` : sql``})
     `.execute(tx);
   }
   /**

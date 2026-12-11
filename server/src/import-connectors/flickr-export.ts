@@ -23,7 +23,9 @@ import type { TakeoutMetadata, TakeoutSidecarCandidate } from 'src/utils/takeout
  *   Flickr records it as the camera's wall time without a zone; it is kept as that time in UTC.
  * - **Privacy.** A photo Flickr lists as anything other than public is marked private. It is imported
  *   as a normal photo unless the owner asks for private photos to go into Locked. A photo whose JSON
- *   says nothing about privacy, or has no JSON, is not marked.
+ *   says nothing about privacy is not marked. A photo with no readable JSON (missing, unreadable, or
+ *   too large to read) cannot be shown to be public, so when the owner asks for private photos to go
+ *   into Locked it goes into Locked as well (the import fails closed).
  */
 
 /** One album from `albums.json`. */
@@ -39,6 +41,10 @@ export type FlickrStaged = FlickrStagedPhoto | FlickrStagedAlbums;
 
 const MAX_TAGS = 500;
 const MAX_ALBUMS_PER_PHOTO = 500;
+
+/** A JSON file of the export that carries a photo's details or the album lists, which the join reads. */
+export const isFlickrDetailsJson = (fileName: string) =>
+  /^photo_\d+\.json$/iu.test(fileName) || /^albums(?:[_-]?part[_-]?\d+)?\.json$/iu.test(fileName);
 
 const record = (value: unknown): Record<string, unknown> | undefined =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
@@ -292,13 +298,23 @@ export function joinFlickrExport(files: FlickrJoinFile[]): FlickrJoinedItem[] {
     }
   }
 
-  const items: FlickrJoinedItem[] = [];
-  for (const file of files) {
-    if (file.kind === 'sidecar') {
-      continue;
+  // The number nearest the end of a media file's name is its own photo id. An earlier number is only an
+  // alternative when no media file's name ends in it: otherwise `IMG_1234_5678_o.jpg`, whose own JSON
+  // is missing, would take the details, albums and privacy of the photo `…_1234_o.jpg`.
+  const media = files.filter((file) => file.kind !== 'sidecar');
+  const claimed = new Set(media.flatMap((file) => flickrPhotoIdCandidates(file.name).slice(0, 1)));
+  const photoIdFor = (file: FlickrJoinFile) => {
+    const [own, ...earlier] = flickrPhotoIdCandidates(file.name);
+    if (!own || photos.has(own) || memberships.has(own)) {
+      return own;
     }
-    const ids = flickrPhotoIdCandidates(file.name);
-    const photoId = ids.find((id) => photos.has(id)) ?? ids.find((id) => memberships.has(id)) ?? ids[0];
+    const free = earlier.filter((id) => !claimed.has(id));
+    return free.find((id) => photos.has(id)) ?? free.find((id) => memberships.has(id)) ?? own;
+  };
+
+  const items: FlickrJoinedItem[] = [];
+  for (const file of media) {
+    const photoId = photoIdFor(file);
     const albums = new Set<string>();
     const candidates = new Map<string, TakeoutSidecarCandidate>();
     for (const { file: sidecar, photo } of (photoId && photos.get(photoId)) || []) {

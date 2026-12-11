@@ -477,6 +477,38 @@ describe('flickr-export', () => {
       expect(items.get('49213456804_2_o.jpg')!.candidates[0].metadata.title).toBe('Second take');
     });
 
+    it('never gives a photo whose own JSON is missing the details of another photo named in its title', () => {
+      const items = byName(
+        joinFlickrExport([
+          // Titled after another Flickr photo; its own `photo_49213456807.json` is missing.
+          media('data-1', 'IMG_49213456806_49213456807_o.jpg'),
+          media('data-1', 'other_49213456806_o.jpg'),
+          json(
+            'account',
+            'photo_49213456806.json',
+            photoJson('49213456806', { name: 'Other', privacy: 'public', albums: [{ title: 'Trips' }] }),
+          ),
+          json('account', 'albums.json', { albums: [{ id: '1', title: 'Shared', photos: ['49213456806'] }] }),
+        ]),
+      );
+      expect(items.get('IMG_49213456806_49213456807_o.jpg')).toEqual({
+        fileId: 'data-1:IMG_49213456806_49213456807_o.jpg',
+        name: 'IMG_49213456806_49213456807_o.jpg',
+        candidates: [],
+        albums: [],
+      });
+      expect(items.get('other_49213456806_o.jpg')!.candidates[0].metadata.title).toBe('Other');
+      expect(items.get('other_49213456806_o.jpg')!.albums.toSorted()).toEqual(['Shared', 'Trips']);
+    });
+
+    it('takes an earlier number in a name only when no other photo’s name ends in it', () => {
+      const items = joinFlickrExport([
+        media('data-1', 'IMG_49213456808_49213456809_o.jpg'),
+        json('account', 'photo_49213456808.json', photoJson('49213456808', { name: 'Only one' })),
+      ]);
+      expect(items[0].candidates[0].metadata.title).toBe('Only one');
+    });
+
     it('never treats the export’s other JSON, or a file without an id, as a photo’s details', () => {
       const items = joinFlickrExport([
         media('data-1', 'holiday.jpg'),

@@ -8,7 +8,7 @@ import { OnEvent } from 'src/decorators.js';
 import { BulkIdErrorReason } from 'src/dtos/asset-ids.response.dto.js';
 import { AssetMediaStatus } from 'src/dtos/asset-media-response.dto.js';
 import { AssetVisibility, FrameleafWorker, MediaOperationKind, MediaOperationStatus, StorageFolder } from 'src/enum.js';
-import { joinFlickrExport, parseFlickrJson } from 'src/import-connectors/flickr-export.js';
+import { isFlickrDetailsJson, joinFlickrExport, parseFlickrJson } from 'src/import-connectors/flickr-export.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import {
@@ -20,6 +20,7 @@ import { MetadataRepository } from 'src/repositories/metadata.repository.js';
 import {
   OpenArchive,
   StagedDigest,
+  TAKEOUT_FLICKR_SIDECAR_MAX_BYTES,
   TAKEOUT_SIDECAR_MAX_BYTES,
   TAKEOUT_STAGING_RESERVE_BYTES,
   TakeoutStagingError,
@@ -674,8 +675,18 @@ export class TakeoutWorkerService {
       return 'ignored';
     }
     const kind = isFile(boundary.name);
-    if (!kind || (kind === 'sidecar' && entry.size > TAKEOUT_SIDECAR_MAX_BYTES)) {
+    if (!kind) {
       return 'ignored';
+    }
+    const flickrDetails = kind === 'sidecar' && run.format === 'flickr' && isFlickrDetailsJson(boundary.name);
+    if (kind === 'sidecar' && entry.size > this.sidecarMaxBytes(run, boundary.name)) {
+      if (!flickrDetails) {
+        return 'ignored';
+      }
+      // FL-1045: a photo's details or the album lists, too large even so: counted as refused, so the
+      // import says something was left out. The photo itself still imports (into Locked when asked).
+      this.logger.warn(`Flickr import ${run.row.id}: ${boundary.relativePath} is too large to read`);
+      return 'rejected';
     }
     if (entry.refused) {
       return 'rejected';
@@ -728,9 +739,16 @@ export class TakeoutWorkerService {
     return 'staged';
   }
 
+  /** The largest JSON file of this name the import stages and reads. */
+  private sidecarMaxBytes(run: TakeoutRun, name: string) {
+    return run.format === 'flickr' && isFlickrDetailsJson(name)
+      ? TAKEOUT_FLICKR_SIDECAR_MAX_BYTES
+      : TAKEOUT_SIDECAR_MAX_BYTES;
+  }
+
   /** What a staged JSON file says, read as the import's format reads it; null when it is not one of its files. */
   private async readSidecar(run: TakeoutRun, name: string, staged: string): Promise<TakeoutMetadata | null> {
-    const content = await this.staging.readSidecar(staged);
+    const content = await this.staging.readSidecar(staged, this.sidecarMaxBytes(run, name));
     if (run.format === 'flickr') {
       // The file's row carries how the JSON joins (photo id, albums) beside the photo's details.
       return (parseFlickrJson(name, content) as TakeoutMetadata | undefined) ?? null;
@@ -742,11 +760,12 @@ export class TakeoutWorkerService {
    * FL-1045: a Flickr export. Photos are joined to their `photo_<id>.json` and to `albums.json` by
    * photo id across every part, whichever archive or folder each file arrived in and whatever order
    * the parts were read in. A photo without its JSON is recorded all the same and carries the
-   * `no_sidecar` warning, which the import's report counts. Flickr has no Live Photos to pair.
+   * `no_sidecar` warning, which the import's report counts, and goes into Locked when the owner asks
+   * for private photos to (`TakeoutRepository.lockPrivate`). Flickr has no Live Photos to pair.
    */
   private async matchFlickr(run: TakeoutRun): Promise<void> {
     const { row } = run;
-    const joined = joinFlickrExport(await this.repository.files(row.id));
+    const joined = joinFlickrExport(await this.repository.flickrJoinFiles(row.id));
     run.total = (run.total ?? 0) + joined.length;
     await this.checkpoint(run, true);
     for (const item of joined) {
@@ -1034,9 +1053,15 @@ export class TakeoutWorkerService {
     }
 
     // FL-1045: the source's tags. A photo this import created takes them all; one the library already
-    // had only when the owner asked for missing details to be filled, and never when it is Locked.
+    // had only when the owner asked for missing details to be filled. Never a Locked photo, whether it
+    // was Locked already or this run just locked it: a tag would show it outside Locked.
     const tags = item.metadata.tags ?? [];
-    if (tags.length > 0 && (resultKind === 'created' || (options.updateMatchedMetadata && !asset.locked && filled))) {
+    if (
+      tags.length > 0 &&
+      !item.locked &&
+      !asset.locked &&
+      (resultKind === 'created' || (options.updateMatchedMetadata && filled))
+    ) {
       await this.applyTags(run, asset.id, tags);
     }
 

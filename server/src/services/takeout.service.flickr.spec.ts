@@ -142,7 +142,8 @@ describe(`${TakeoutService.name} (Flickr export, FL-1045)`, () => {
         format: 'flickr',
         lockPrivate: true,
       });
-      expect(repository.lockPrivate).toHaveBeenCalledWith(tx, importId);
+      // A Flickr photo without readable details goes into Locked as well: nothing shows it was public.
+      expect(repository.lockPrivate).toHaveBeenCalledWith(tx, importId, true);
       expect(repository.lockPrivate.mock.invocationCallOrder[0]).toBeLessThan(
         repository.insertOperation.mock.invocationCallOrder[0],
       );

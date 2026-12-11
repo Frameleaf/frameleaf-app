@@ -338,7 +338,8 @@ export class TakeoutService {
         const options = format === 'google' ? chosen : { ...chosen, format };
         await this.repository.setOptions(tx, id, options);
         if (options.lockPrivate) {
-          await this.repository.lockPrivate(tx, id);
+          // A Flickr photo without readable details cannot be shown to be public: it goes into Locked too.
+          await this.repository.lockPrivate(tx, id, format === 'flickr');
         }
         // With review on, items whose sidecars disagree wait for the owner while everything else
         // imports; otherwise they import with the sidecar chosen for them.

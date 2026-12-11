@@ -149,7 +149,7 @@ describe(`${TakeoutWorkerService.name} (Flickr export, FL-1045)`, () => {
         recorded.push(file);
         return Promise.resolve();
       }),
-      files: vi.fn(() => Promise.resolve(recorded)),
+      flickrJoinFiles: vi.fn(() => Promise.resolve(recorded)),
       markSourceScanned: vi.fn(),
       folders: vi.fn().mockResolvedValue([]),
       folderFiles: vi.fn().mockResolvedValue([]),
@@ -383,6 +383,58 @@ describe(`${TakeoutWorkerService.name} (Flickr export, FL-1045)`, () => {
       });
     });
 
+    it('reads a photo JSON over the Google sidecar size, and counts one too large to read as refused', async () => {
+      const sizes: Record<string, number> = {
+        // Larger than a Google Photos sidecar may be, well within what a Flickr photo's JSON may be.
+        'photo_49213456789.json': 5 * 1024 * 1024,
+        // Too large even for Flickr: the photo is imported without its details.
+        'photo_49213456791.json': 65 * 1024 * 1024,
+        'account_profile.json': 5 * 1024 * 1024,
+      };
+      const sidecars = new Map<string, unknown>();
+      repository.getById.mockResolvedValue(rowOf('scanning'));
+      repository.sources.mockResolvedValue([parts[1].source, parts[2].source]);
+      for (const index of [1, 2]) {
+        const { source, entries } = parts[index];
+        staging.openArchive.mockResolvedValueOnce({ source: { size: 100, read: vi.fn() }, close: vi.fn() });
+        staging.readArchiveDirectory.mockResolvedValueOnce(
+          Object.keys(entries).map((name) => ({ name, uncompressedSize: sizes[name] ?? 10, modifiedAt: new Date(0) })),
+        );
+        for (const [name, content] of Object.entries(entries)) {
+          if (content !== null) {
+            sidecars.set(`${stagingDirectory}/${takeoutStableId(`${source.id}:${name}`)}`, content);
+          }
+        }
+      }
+      staging.stageArchiveEntry.mockResolvedValue({
+        size: 10,
+        checksum: Buffer.alloc(32, 2),
+        legacyChecksum: Buffer.alloc(20, 2),
+      });
+      staging.readSidecar.mockImplementation((staged: string) => Promise.resolve(sidecars.get(staged)));
+
+      await sut.run(operationOf('scan'), claimToken);
+
+      const names = recorded.map((file) => file.name);
+      expect(names).toContain('photo_49213456789.json');
+      expect(names).not.toContain('photo_49213456791.json');
+      // The export's other JSON keeps the usual limit and is left out quietly; it is never read.
+      expect(names).not.toContain('account_profile.json');
+      expect(staging.readSidecar).toHaveBeenCalledWith(
+        `${stagingDirectory}/${fileId(1, 'photo_49213456789.json')}`,
+        64 * 1024 * 1024,
+      );
+      expect(repository.markSourceScanned).toHaveBeenCalledWith(parts[1].source.id, 0);
+      expect(repository.markSourceScanned).toHaveBeenCalledWith(parts[2].source.id, 1);
+      const items = new Map(
+        (repository.recordItem.mock.calls as Array<[Record<string, any>]>).map(([item]) => [item.id as string, item]),
+      );
+      expect(items.get(fileId(1, 'beach-clip_49213456791.mp4'))).toMatchObject({
+        candidates: [],
+        warnings: ['no_sidecar'],
+      });
+    });
+
     it('gives the same items whatever order the parts are scanned in', async () => {
       const first = await scan([0, 1, 2]);
       repository.recordItem.mockClear();
@@ -426,7 +478,7 @@ describe(`${TakeoutWorkerService.name} (Flickr export, FL-1045)`, () => {
 
       // Not a Google Photos sidecar, so it says nothing; and the folders are matched the Google way.
       expect(recorded[0].metadata).toBeNull();
-      expect(repository.files).not.toHaveBeenCalled();
+      expect(repository.flickrJoinFiles).not.toHaveBeenCalled();
       expect(repository.folders).toHaveBeenCalledWith(importId);
     });
   });
@@ -551,8 +603,21 @@ describe(`${TakeoutWorkerService.name} (Flickr export, FL-1045)`, () => {
       expect(assets.lock.mock.invocationCallOrder[0]).toBeLessThan(assets.update.mock.invocationCallOrder[0]);
       expect(albums.create).not.toHaveBeenCalled();
       expect(albums.addAssets).not.toHaveBeenCalled();
-      // Its tags are the owner's own and stay with it.
-      expect(tags.bulkTagAssets).toHaveBeenCalled();
+      // A tag would show it outside Locked, so it takes none.
+      expect(tags.upsert).not.toHaveBeenCalled();
+      expect(tags.bulkTagAssets).not.toHaveBeenCalled();
+    });
+
+    it('never tags a matched photo this run puts into Locked', async () => {
+      repository.getById.mockResolvedValue(rowOf('importing', { lockPrivate: true, updateMatchedMetadata: true }));
+      assetMedia.bulkUploadCheck.mockResolvedValue({ results: [{ id: 'sha256', assetId }, { id: 'sha1' }] });
+      pending = [[itemOf({ locked: true, metadata: { ...itemOf().metadata, private: true } })]];
+
+      await sut.run(operationOf('import'), claimToken);
+
+      expect(assets.lock).toHaveBeenCalledWith(expect.anything(), { ids: [assetId] });
+      expect(tags.bulkTagAssets).not.toHaveBeenCalled();
+      expect(albums.addAssets).not.toHaveBeenCalled();
     });
 
     it('imports a photo whose JSON was missing with what the file itself holds', async () => {

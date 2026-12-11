@@ -672,7 +672,7 @@ describe(TakeoutRepository.name, () => {
       });
 
       expect((await sut.get(user.id, row.id))?.options).toMatchObject({ format: 'flickr' });
-      const files = await sut.files(row.id);
+      const files = await sut.flickrJoinFiles(row.id);
       expect(files.map((file) => file.name).toSorted()).toEqual(['photo_49213456789.json', 'sunset_49213456789_o.jpg']);
       expect(files.find((file) => file.kind === 'sidecar')?.metadata).toMatchObject({
         flickr: { photoId: '49213456789' },
@@ -717,6 +717,25 @@ describe(TakeoutRepository.name, () => {
       // Asking twice changes nothing more.
       await sut.withImport(user.id, row.id, (tx) => sut.lockPrivate(tx, row.id));
       await expect(sut.getItem(row.id, secret)).resolves.toMatchObject({ warnings: ['locked'] });
+    });
+
+    it('marks a photo without readable details for Locked too, when asked to fail closed', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const { row, photos } = await seedFlickrImport(sut, user.id);
+      const open = await seedFlickr(sut, row.id, photos.id, 'public_1_o.jpg');
+      const bare = await seedFlickr(sut, row.id, photos.id, 'bare_2_o.jpg', { warnings: ['no_sidecar'] });
+
+      await sut.withImport(user.id, row.id, (tx) => sut.lockPrivate(tx, row.id));
+      await expect(sut.getItem(row.id, bare)).resolves.toMatchObject({ locked: false });
+
+      await sut.withImport(user.id, row.id, (tx) => sut.lockPrivate(tx, row.id, true));
+      await expect(sut.getItem(row.id, bare)).resolves.toMatchObject({
+        locked: true,
+        withheld: true,
+        warnings: ['no_sidecar', 'locked'],
+      });
+      await expect(sut.getItem(row.id, open)).resolves.toMatchObject({ locked: false });
     });
 
     it('lists the albums the export names with their counts, leaving Locked items out for a locked session', async () => {
