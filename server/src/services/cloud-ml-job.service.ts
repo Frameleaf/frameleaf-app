@@ -363,6 +363,12 @@ const failureOf = (error: unknown): CloudMlJobFailure | null => {
  * failure on the cloud's side is refunded in full by Frameleaf Cloud. Nothing ever moves to another
  * destination, and turning Frameleaf Cloud processing off stops every job.
  */
+/**
+ * FL-1080: once Frameleaf Cloud has finished a Create job, its results are made and charged, so a cancel that
+ * arrives later is ignored and the results are still added (a cancel cannot take back what was paid for).
+ */
+const pastCancel = (run: JobRun) => !!run.snapshot.create && run.result.job?.status === 'completed';
+
 /** FL-955: a batch photo an earlier confirmation already queued. */
 const BATCH_ITEM_QUEUED = 'batch-item-queued';
 const CLOUD_PHOTO_UNAVAILABLE = "Frameleaf Cloud isn't available for this yet";
@@ -2352,7 +2358,7 @@ export class CloudMlJobService {
     const abort = new AbortController();
     const signal = AbortSignal.any([abort.signal, this.shutdown.signal]);
     const keepAlive = setInterval(
-      () => void this.watchStep(operation.id, claimToken, abort),
+      () => void this.watchStep(operation.id, claimToken, abort, () => pastCancel(run)),
       CLOUD_ML_JOB_LEASE_MS / 4,
     );
 
@@ -2413,14 +2419,14 @@ export class CloudMlJobService {
   }
 
   /** Renew a step's lease; stop its transfer when the claim is gone or the owner asked to cancel. */
-  private async watchStep(id: string, claimToken: string, abort: AbortController) {
+  private async watchStep(id: string, claimToken: string, abort: AbortController, finishing: () => boolean) {
     try {
       if (!(await this.mediaOperationRepository.heartbeat(id, claimToken, CLOUD_ML_JOB_LEASE_MS))) {
         abort.abort('lost' satisfies StepAbort);
         return;
       }
       const current = await this.mediaOperationRepository.getForWorker(id);
-      if (current?.cancelRequestedAt) {
+      if (current?.cancelRequestedAt && !finishing()) {
         abort.abort('cancel' satisfies StepAbort);
       }
     } catch {
@@ -3198,7 +3204,7 @@ export class CloudMlJobService {
       return;
     }
     const byOutput = new Map(outputs.map((output, index) => [output.outputId, { output, file: files[index] }]));
-    const outcome = await this.readCreateResult(run, files.at(-1)!, byOutput);
+    const { outcome, delivered } = await this.readCreateResult(run, files.at(-1)!, byOutput);
     run.result = { ...run.result, create: outcome, transientFailures: 0, waiting: null };
     const made = outcome.items.filter((item) => item.status === 'done');
     if (made.length === 0) {
@@ -3216,18 +3222,21 @@ export class CloudMlJobService {
     if (!(await this.save(run, { quiet: true }))) {
       return;
     }
-    const published = await this.publishCreate(run, made, byOutput);
+    const published = await this.publishCreate(run, made, delivered);
     if (published !== 'lost') {
       await this.releaseFinished(run, client);
     }
   }
 
-  /** FL-1080: the result document, checked against the job: the model it was sealed for, and each photo it sent. */
+  /**
+   * FL-1080: the result document, checked against the job: the model it was sealed for, and each photo it sent. Also
+   * answers the downloaded file of each photo made, by the photo's input id (the document names its output).
+   */
   private async readCreateResult(
     run: JobRun,
     file: string,
     byOutput: Map<string, { output: { contentType: string }; file: string }>,
-  ): Promise<CloudMlJobCreateOutcome> {
+  ): Promise<{ outcome: CloudMlJobCreateOutcome; delivered: Map<string, string> }> {
     const { snapshot } = run;
     const create = snapshot.create!;
     const invalid = (detail: string) =>
@@ -3249,14 +3258,19 @@ export class CloudMlJobService {
       throw invalid('names another model');
     }
     const expected = create.kind === 'animate' ? 'video/' : 'image/';
-    return {
+    const delivered = new Map<string, string>();
+    const outcome = {
       items: create.items.map((item) => {
         const entry = parsed.data.items.find((candidate) => candidate.photo === item.inputId);
-        const delivered = entry?.status === 'done' && entry.output ? byOutput.get(entry.output) : undefined;
-        if (entry?.status === 'done' && !delivered?.output.contentType.startsWith(expected)) {
+        const output = entry?.status === 'done' && entry.output ? byOutput.get(entry.output) : undefined;
+        const taken = !!output && delivered.values().some((file) => file === output.file);
+        if (entry?.status === 'done' && (!output?.output.contentType.startsWith(expected) || taken)) {
           // the cloud charges an item it calls done; one whose file did not come back cannot be added, so it is
           // recorded as failed (its charge shows in Activity)
           return { inputId: item.inputId, status: 'failed' as const, resultAssetId: null, refusal: null };
+        }
+        if (output) {
+          delivered.set(item.inputId, output.file);
         }
         return {
           inputId: item.inputId,
@@ -3272,6 +3286,7 @@ export class CloudMlJobService {
         };
       }),
     };
+    return { outcome, delivered };
   }
 
   /**
@@ -3282,7 +3297,7 @@ export class CloudMlJobService {
   private async publishCreate(
     run: JobRun,
     made: CloudMlJobCreateOutcome['items'],
-    byOutput: Map<string, { output: { outputId: string }; file: string }>,
+    delivered: Map<string, string>,
   ): Promise<'completed' | 'rejected' | 'lost'> {
     const { snapshot, operation, claimToken } = run;
     const create = snapshot.create!;
@@ -3291,7 +3306,7 @@ export class CloudMlJobService {
     const files: Array<CloudCreatePublication & { tmp: string; path: string; sha1: Buffer; sha256: Buffer }> = [];
     for (const item of made) {
       const source = create.items.find((entry) => entry.inputId === item.inputId)!;
-      const downloaded = byOutput.get(item.inputId)!;
+      const downloaded = { file: delivered.get(item.inputId)! };
       const assetId = this.cryptoRepository.randomUUID();
       const animate = create.kind === 'animate';
       const target = StorageCore.getNestedPath(StorageFolder.Upload, ownerId, `${assetId}.${animate ? 'mp4' : 'jpg'}`);
@@ -3335,7 +3350,8 @@ export class CloudMlJobService {
       });
     }
     const { machineLearning } = await this.getConfig();
-    if (!(await this.mediaOperationRepository.beginValidation(operation.id, claimToken))) {
+    // the results are made and paid for: a cancel that arrived meanwhile is dropped, and they are still added
+    if (!(await this.mediaOperationRepository.beginValidation(operation.id, claimToken, false, undefined, true))) {
       return 'lost';
     }
     const placed: string[] = [];
@@ -3344,37 +3360,42 @@ export class CloudMlJobService {
     let recorded = run.result;
     let outcome: Awaited<ReturnType<MediaOperationRepository['publishValidated']>>;
     try {
-      outcome = await this.mediaOperationRepository.publishValidated(operation.id, claimToken, async (trx) => {
-        const published = await this.createService().createRepository.publish(
-          trx as unknown as Kysely<DB>,
-          ownerId,
-          files,
-          { nsfwHiding: isNsfwHidingEnabled(machineLearning) },
-        );
-        locked = published.locked;
-        added = files.filter((file) => published.added.includes(file));
-        // recorded on the job in the same transaction: the link from each original to what it made
-        recorded = {
-          ...run.result,
-          create: {
-            items: (run.result.create?.items ?? []).map((item) => {
-              const file = added.find((entry) => entry.tmp === byOutput.get(item.inputId)?.file);
-              return file ? { ...item, resultAssetId: file.asset.id } : item;
-            }),
-          },
-        };
-        await trx
-          .updateTable('media_operation')
-          .set({ result: recorded as unknown as Record<string, unknown> })
-          .where('id', '=', operation.id)
-          .execute();
-        for (const file of added) {
-          this.storageRepository.mkdirSync(path.dirname(file.path));
-          await this.storageRepository.rename(file.tmp, file.path);
-          placed.push(file.path);
-        }
-        return true;
-      });
+      outcome = await this.mediaOperationRepository.publishValidated(
+        operation.id,
+        claimToken,
+        async (trx) => {
+          const published = await this.createService().createRepository.publish(
+            trx as unknown as Kysely<DB>,
+            ownerId,
+            files,
+            { nsfwHiding: isNsfwHidingEnabled(machineLearning) },
+          );
+          locked = published.locked;
+          added = files.filter((file) => published.added.includes(file));
+          // recorded on the job in the same transaction: the link from each original to what it made
+          recorded = {
+            ...run.result,
+            create: {
+              items: (run.result.create?.items ?? []).map((item) => {
+                const file = added.find((entry) => entry.tmp === delivered.get(item.inputId));
+                return file ? { ...item, resultAssetId: file.asset.id } : item;
+              }),
+            },
+          };
+          await trx
+            .updateTable('media_operation')
+            .set({ result: recorded as unknown as Record<string, unknown> })
+            .where('id', '=', operation.id)
+            .execute();
+          for (const file of added) {
+            this.storageRepository.mkdirSync(path.dirname(file.path));
+            await this.storageRepository.rename(file.tmp, file.path);
+            placed.push(file.path);
+          }
+          return true;
+        },
+        true,
+      );
     } catch (error) {
       for (const file of placed) {
         await this.storageRepository.unlink(file).catch(() => {});
@@ -4108,7 +4129,7 @@ export class CloudMlJobService {
     if (options.quiet) {
       return true;
     }
-    if (written.status === MediaOperationStatus.Cancelling || written.cancelRequestedAt) {
+    if ((written.status === MediaOperationStatus.Cancelling || written.cancelRequestedAt) && !pastCancel(run)) {
       await this.cancel(run);
       return false;
     }

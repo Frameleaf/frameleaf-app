@@ -28,6 +28,31 @@ describe('derivative locks (FL-106, FL-195 follow-up)', () => {
     expect(insert.sql).toContain('NULL, true');
   });
 
+  it('locks an Animate or Restyle result when its source becomes Locked (FL-1080)', async () => {
+    const { db, queries } = scriptedKysely(({ sql, parameters }) => {
+      // only the source was made into something; nothing was made from the result
+      if (sql.includes('jsonb_array_elements') && JSON.stringify(parameters).includes(SOURCE)) {
+        return { rows: [{ resultAssetId: RESULT, reason: AssetLockReason.Marked }] };
+      }
+      if (sql.includes('to_regclass')) {
+        return { rows: [{ present: true }] };
+      }
+      if (sql.includes('INSERT INTO asset_lock')) {
+        return { rows: [{ assetId: RESULT }] };
+      }
+      return { rows: [] };
+    });
+
+    await expect(lockDerivedResults(db, [SOURCE])).resolves.toEqual([RESULT]);
+
+    const made = queries.find(({ sql }) => sql.includes('jsonb_array_elements'))!;
+    expect(made.sql).toContain("snapshot -> 'create' -> 'items'");
+    expect(made.sql).toContain("result ->> 'inputId' = source ->> 'inputId'");
+    const insert = queries.find(({ sql }) => sql.includes('INSERT INTO asset_lock'))!;
+    expect(JSON.stringify(insert.parameters)).toContain(RESULT);
+    expect(insert.sql).toContain('NULL, true');
+  });
+
   it('releases only inherited result locks of versions with no locked source left', async () => {
     const { db, queries } = scriptedKysely(({ sql, parameters }) => {
       if (sql.includes('to_regclass')) {

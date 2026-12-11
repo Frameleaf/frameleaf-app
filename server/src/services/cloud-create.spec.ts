@@ -634,17 +634,26 @@ describe('Create (FL-1080)', () => {
 
     it('a cancel asked for once the job is done does not drop its charged results', async () => {
       await restyledBoth();
-      // the cancel lands after the step saw the job complete
-      mocks.mediaOperation.setBulkResult
-        .mockResolvedValueOnce({
-          status: MediaOperationStatus.Preparing,
-          cancelRequestedAt: null,
-          pauseRequestedAt: null,
-        })
-        .mockResolvedValue({ status: MediaOperationStatus.Preparing, cancelRequestedAt: now, pauseRequestedAt: null });
+      // the owner cancels as the cloud finishes: the job is Cancelling (requestCancel) when the step saves the result
+      mocks.mediaOperation.setBulkResult.mockResolvedValue({
+        status: MediaOperationStatus.Cancelling,
+        cancelRequestedAt: now,
+        pauseRequestedAt: null,
+      });
+      // as the repository: a Cancelling job moves to validating only when told the work is already paid for
+      mocks.mediaOperation.beginValidation.mockImplementation((_id, _token, _active, _executor, pastCancel) =>
+        Promise.resolve(!!pastCancel),
+      );
 
       await sut.step(following(), 'claim', now);
 
+      expect(mocks.frameleafCloudMl.cancelJob).not.toHaveBeenCalled();
+      expect(mocks.mediaOperation.publishValidated).toHaveBeenCalledWith(
+        OPERATION_ID,
+        'claim',
+        expect.any(Function),
+        true,
+      );
       expect(createRepository.publish).toHaveBeenCalled();
       expect(mocks.notification.create).toHaveBeenCalled();
     });
@@ -818,6 +827,25 @@ describe('Create (FL-1080)', () => {
         sourceAssetId: creek.id,
         chargedUsd: 0.1,
       });
+    });
+
+    it('shows a job’s Locked original and result only in the owner’s unlocked session', async () => {
+      await listed({ locked: [creek.id, 'result-1'] });
+      createRepository.getOne.mockImplementation(async () => (await createRepository.getForAsset(creek.id, []))[0]);
+
+      const job = await createService.getJob(owner, OPERATION_ID);
+
+      expect(job.sourceAssetIds).toEqual([lake.id]);
+      expect(job.items).toEqual([
+        expect.objectContaining({ sourceAssetId: null, resultAssetId: null }),
+        expect.objectContaining({ sourceAssetId: lake.id, resultAssetId: 'result-2' }),
+      ]);
+      expect(job).not.toHaveProperty('sourceFileName');
+      const unlocked = { ...owner, session: { hasElevatedPermission: true } } as unknown as AuthDto;
+      expect((await createService.getJob(unlocked, OPERATION_ID)).items).toEqual([
+        expect.objectContaining({ sourceAssetId: creek.id, resultAssetId: 'result-1' }),
+        expect.objectContaining({ sourceAssetId: lake.id, resultAssetId: 'result-2' }),
+      ]);
     });
 
     it('reads only the caller’s and the owner’s Create jobs', async () => {

@@ -51,9 +51,9 @@ const AssetCreationsSchema = z
 
 const CloudCreationItemSchema = z
   .object({
-    sourceAssetId: z.string(),
+    sourceAssetId: z.string().nullable().describe('null when the caller cannot see the original now'),
     status: z.enum(CLOUD_CREATE_ITEM_STATUSES).meta({ id: 'CloudCreateItemStatus' }),
-    resultAssetId: z.string().nullable().describe('The new item, once made'),
+    resultAssetId: z.string().nullable().describe('The new item, once made, when the caller can see it now'),
     refusal: z
       .object({ reason: z.string(), message: z.string() })
       .meta({ id: 'CloudCreationRefusalDto' })
@@ -70,7 +70,7 @@ const CloudCreationJobSchema = z
     progress: z.number().meta({ format: 'double' }).describe('0 to 100'),
     etaSeconds: z.int().nullable().describe('Time left, when Frameleaf Cloud says'),
     createdAt: z.string().meta({ format: 'date-time' }),
-    sourceAssetIds: z.array(z.string()),
+    sourceAssetIds: z.array(z.string()).describe('The originals the caller can see now'),
     sourceFileName: z.string().optional().describe('The first original’s file name'),
     settings: z
       .object({

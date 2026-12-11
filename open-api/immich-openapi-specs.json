@@ -112187,11 +112187,13 @@
             "nullable": true
           },
           "resultAssetId": {
-            "description": "The new item, once made",
+            "description": "The new item, once made, when the caller can see it now",
             "nullable": true,
             "type": "string"
           },
           "sourceAssetId": {
+            "description": "null when the caller cannot see the original now",
+            "nullable": true,
             "type": "string"
           },
           "status": {
@@ -112268,6 +112270,7 @@
             "$ref": "#/components/schemas/CloudCreationSettingsDto"
           },
           "sourceAssetIds": {
+            "description": "The originals the caller can see now",
             "items": {
               "type": "string"
             },

@@ -1,5 +1,5 @@
 import { Kysely, sql } from 'kysely';
-import { AssetLockReason, AssetVisibility, StudioExportVersionState } from 'src/enum.js';
+import { AssetLockReason, AssetVisibility, MediaOperationKind, StudioExportVersionState } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { isMotionOfLockedStill } from 'src/utils/database.js';
 import { encryptsFilesOf } from 'src/utils/locked-encryption-set.js';
@@ -26,15 +26,19 @@ export const lockDerivedResults = async (db: Kysely<DB>, assetIds: string[]): Pr
   let frontier = [...visited];
 
   while (frontier.length > 0) {
+    // FL-1080: Animate and Restyle results made from these sources, with the reason the source now has
+    const created = await createResultsOf(db, frontier);
     const exists = await sql<{ present: boolean }>`
       SELECT to_regclass('public.studio_export_version_source') IS NOT NULL AS present
     `.execute(db);
-    if (!exists.rows[0]?.present) {
+    if (!exists.rows[0]?.present && created.length === 0) {
       return locked;
     }
 
     // Every published version made from one of these sources, with the reason the source now has.
-    const { rows } = await sql<{ versionId: string; resultAssetId: string | null; reason: AssetLockReason }>`
+    const { rows } = !exists.rows[0]?.present
+      ? { rows: [] }
+      : await sql<{ versionId: string; resultAssetId: string | null; reason: AssetLockReason }>`
       SELECT DISTINCT ON (version.id) version.id AS "versionId", version."resultAssetId", asset_lock.reason
       FROM studio_export_version_source source
       JOIN studio_export_version version ON version.id = source."versionId"
@@ -48,7 +52,7 @@ export const lockDerivedResults = async (db: Kysely<DB>, assetIds: string[]): Pr
           ELSE 1
         END DESC
     `.execute(db);
-    if (rows.length === 0) {
+    if (rows.length === 0 && created.length === 0) {
       return locked;
     }
 
@@ -70,8 +74,9 @@ export const lockDerivedResults = async (db: Kysely<DB>, assetIds: string[]): Pr
       `.execute(db);
     }
 
-    const results = [...new Set(rows.map((row) => row.resultAssetId).filter((id): id is string => !!id))];
-    const reasons = new Map(rows.filter((row) => row.resultAssetId).map((row) => [row.resultAssetId!, row.reason]));
+    const made = [...rows, ...created];
+    const results = [...new Set(made.map((row) => row.resultAssetId).filter((id): id is string => !!id))];
+    const reasons = new Map(made.filter((row) => row.resultAssetId).map((row) => [row.resultAssetId!, row.reason]));
     if (results.length === 0) {
       return locked;
     }
@@ -94,6 +99,45 @@ export const lockDerivedResults = async (db: Kysely<DB>, assetIds: string[]): Pr
   }
 
   return locked;
+};
+
+/**
+ * FL-1080: the Animate and Restyle results made from these sources, with the strongest reason a source now has.
+ * Their link is the Create job (`snapshot.create.items` names each source and its input, `result.create.items`
+ * the result made from that input), so no table of its own is needed.
+ */
+// ponytail: scans the Create jobs' JSON; a partial index on them (a migration) when there are many
+const createResultsOf = async (
+  db: Kysely<DB>,
+  assetIds: string[],
+): Promise<Array<{ resultAssetId: string; reason: AssetLockReason }>> => {
+  const { rows } = await sql<{ resultAssetId: string; reason: AssetLockReason }>`
+    SELECT DISTINCT ON (made."resultAssetId") made."resultAssetId", asset_lock.reason
+    FROM (
+      SELECT (source ->> 'assetId')::uuid AS "sourceId", (result ->> 'resultAssetId')::uuid AS "resultAssetId"
+      FROM media_operation operation
+      CROSS JOIN LATERAL jsonb_array_elements(operation.snapshot -> 'create' -> 'items') AS source
+      CROSS JOIN LATERAL jsonb_array_elements(
+        CASE jsonb_typeof(operation.result -> 'create' -> 'items')
+          WHEN 'array' THEN operation.result -> 'create' -> 'items'
+          ELSE '[]'::jsonb
+        END
+      ) AS result
+      WHERE operation.kind = ${MediaOperationKind.CloudMlJob}
+        AND operation.snapshot ? 'create'
+        AND source ->> 'assetId' = ANY(${assetIds}::text[])
+        AND result ->> 'inputId' = source ->> 'inputId'
+        AND result ->> 'resultAssetId' IS NOT NULL
+    ) made
+    JOIN asset_lock ON asset_lock."assetId" = made."sourceId"
+    ORDER BY made."resultAssetId",
+      CASE asset_lock.reason
+        WHEN ${AssetLockReason.FrameleafLockedFolder} THEN 3
+        WHEN ${AssetLockReason.Marked} THEN 2
+        ELSE 1
+      END DESC
+  `.execute(db);
+  return rows;
 };
 
 /**

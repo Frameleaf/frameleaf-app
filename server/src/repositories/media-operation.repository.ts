@@ -1347,9 +1347,20 @@ export class MediaOperationRepository {
     id: string,
     claimToken: string,
     publish: (trx: Transaction<DB>) => Promise<boolean>,
+    pastCancel = false,
   ): Promise<'completed' | 'rejected' | 'lost'> {
     let completed: MediaOperationChange | undefined;
     const outcome = await this.db.transaction().execute(async (trx): Promise<'completed' | 'rejected' | 'lost'> => {
+      if (pastCancel) {
+        // FL-1080: work already done and paid for is published; a cancel that arrived while it was checked is dropped
+        await trx
+          .updateTable('media_operation')
+          .set({ status: MediaOperationStatus.Validating, cancelRequestedAt: null })
+          .where('id', '=', id)
+          .where('claimToken', '=', claimToken)
+          .where('status', '=', MediaOperationStatus.Cancelling)
+          .execute();
+      }
       const held = await trx
         .selectFrom('media_operation')
         .select(['id', 'ownerId'])
@@ -1381,14 +1392,24 @@ export class MediaOperationRepository {
     claimToken: string,
     requireActiveClaim = false,
     executor?: Kysely<DB>,
+    pastCancel = false,
   ): Promise<boolean> {
     const write = (db: Kysely<DB>) =>
       db
         .updateTable('media_operation')
-        .set({ status: MediaOperationStatus.Validating, heartbeatAt: sql<Date>`now()` })
+        .set({
+          status: MediaOperationStatus.Validating,
+          heartbeatAt: sql<Date>`now()`,
+          // FL-1080: a cancel that arrived after the work was done and paid for is dropped
+          ...(pastCancel && { cancelRequestedAt: null }),
+        })
         .where('id', '=', id)
         .where('claimToken', '=', claimToken)
-        .where('status', 'in', [MediaOperationStatus.Preparing, MediaOperationStatus.Rendering])
+        .where('status', 'in', [
+          MediaOperationStatus.Preparing,
+          MediaOperationStatus.Rendering,
+          ...(pastCancel ? [MediaOperationStatus.Cancelling] : []),
+        ])
         .$if(requireActiveClaim, (qb) =>
           qb
             .where('claimExpiresAt', '>', sql<Date>`clock_timestamp()`)

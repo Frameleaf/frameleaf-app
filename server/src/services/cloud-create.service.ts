@@ -91,7 +91,8 @@ export class CloudCreateService {
       }
     }
     if (published.locked) {
-      // FL-721: files written for Locked items are plain until sealed
+      // FL-721: files written for Locked items are plain until sealed. This runs after the commit; should the server
+      // stop first, the hourly Locked sweep finds the plain files of these Locked items and seals them.
       await queueLockedSealFor(
         { asset: this.assets, job: this.jobs, logger: this.logger },
         published.results.map(({ assetId }) => assetId),
@@ -155,8 +156,9 @@ export class CloudCreateService {
       running.flatMap((creation) => creation.create.items.map((item) => item.assetId)),
     );
     const recent = await this.listResults(auth, creations);
+    const results = await this.visibleResults(auth, running);
     return {
-      inProgress: running.map((creation) => this.jobOf(creation, names)),
+      inProgress: running.map((creation) => this.jobOf(creation, names, results)),
       recent: recent.slice(0, RECENT_RESULTS),
     };
   }
@@ -172,7 +174,7 @@ export class CloudCreateService {
       auth,
       creation.create.items.map((item) => item.assetId),
     );
-    return this.jobOf(creation, names);
+    return this.jobOf(creation, names, await this.visibleResults(auth, [creation]));
   }
 
   /**
@@ -253,6 +255,33 @@ export class CloudCreateService {
     );
   }
 
+  /** The results of these jobs the caller can see now, by the same test as the lists. */
+  private async visibleResults(auth: AuthDto, creations: ParsedCreation[]): Promise<Set<string>> {
+    const ids = [
+      ...new Set(
+        creations.flatMap((creation) =>
+          creation.outcome
+            .values()
+            .flatMap((item) => (item.resultAssetId ? [item.resultAssetId] : []))
+            .toArray(),
+        ),
+      ),
+    ];
+    if (ids.length === 0) {
+      return new Set();
+    }
+    const [assets, allowed] = await Promise.all([
+      this.repository.getAssets(ids),
+      checkAccess(this.access, { auth, permission: Permission.AssetRead, ids }),
+    ]);
+    return new Set(
+      ids.filter((id) => {
+        const asset = assets.get(id);
+        return !!asset && !asset.trashed && allowed.has(id) && this.revealed(auth, asset);
+      }),
+    );
+  }
+
   /**
    * Every made result of these jobs the caller can see now: not in the trash, and Locked only in its owner's unlocked
    * session. The original is named, and the price given, only to a caller who can see the original.
@@ -308,7 +337,8 @@ export class CloudCreateService {
     });
   }
 
-  private jobOf(creation: ParsedCreation, names: Map<string, string>): CloudCreationJobDto {
+  /** A job as the caller may see it now: an original or a result they cannot see (Locked, say) is left out. */
+  private jobOf(creation: ParsedCreation, names: Map<string, string>, results: Set<string>): CloudCreationJobDto {
     const { row, create } = creation;
     const result = parseCloudMlJobResult(row.result);
     const stage = this.stageOf(row);
@@ -321,7 +351,7 @@ export class CloudCreateService {
       progress: stage === 'done' ? 100 : Number(row.progress) || 0,
       etaSeconds: result.job?.progress?.etaSeconds ?? null,
       createdAt: new Date(row.createdAt).toISOString(),
-      sourceAssetIds: create.items.map((item) => item.assetId),
+      sourceAssetIds: create.items.filter((item) => names.has(item.assetId)).map((item) => item.assetId),
       ...(firstName !== undefined && { sourceFileName: firstName }),
       settings: {
         ...(create.movement && { movement: create.movement }),
@@ -337,9 +367,9 @@ export class CloudCreateService {
       items: create.items.map((item) => {
         const outcome = creation.outcome.get(item.inputId);
         return {
-          sourceAssetId: item.assetId,
+          sourceAssetId: names.has(item.assetId) ? item.assetId : null,
           status: (outcome?.status ?? (ended ? 'failed' : 'waiting')) as CloudCreationJobDto['items'][number]['status'],
-          resultAssetId: outcome?.resultAssetId ?? null,
+          resultAssetId: outcome?.resultAssetId && results.has(outcome.resultAssetId) ? outcome.resultAssetId : null,
           refusal: outcome?.refusal ?? null,
         };
       }),

@@ -134,12 +134,55 @@ export class DerivativePrivacyRepository {
       ORDER BY album.id
       FOR SHARE OF album, album_asset, album_user
     `.execute(tx);
-    const reachable = new Set(albums.rows.map((row) => row.assetId));
-    const remaining = ids.filter((id) => !reachable.has(id));
-    if (remaining.length === 0) {
-      return reachable;
+    const inAlbums = new Set(albums.rows.map((row) => row.assetId));
+    const reachable = new Set<string>();
+    const remaining = ids.filter((id) => !inAlbums.has(id));
+    const { rows: items } = remaining.length === 0 ? { rows: [] } : await this.sharedItems(tx, userId, remaining);
+    const owners = new Map(candidates.map((source) => [source.assetId, source.ownerId]));
+    // Match preference writers' per-account lock, including when no preferences row exists yet.
+    for (const ownerId of [
+      ...new Set([...items.map((item) => item.ownerId), ...[...inAlbums].map((id) => owners.get(id)!)]),
+    ].toSorted()) {
+      await sql`SELECT pg_advisory_xact_lock_shared(-2, hashtext(${ownerId})::int)`.execute(tx);
     }
-    const { rows: items } = await sql<{
+    if (items.length > 0 || inAlbums.size > 0) {
+      // ponytail: library-wide membership locks during publication; use a shared per-owner writer protocol if contention grows.
+      // Protect absent matches too: row locks cannot stop new tags/faces/observations or tag reparenting.
+      // NOWAIT avoids deadlocking writers that acquired membership locks before our source/grant locks.
+      try {
+        await sql`LOCK TABLE public.asset_face, public.pet, public.pet_observation, public.tag_asset, public.tag_closure
+          IN SHARE MODE NOWAIT`.execute(tx);
+      } catch (error) {
+        if (error instanceof Error && 'code' in error && error.code === '55P03') {
+          throw new ConflictException('Shared-source privacy is changing; retry publication.');
+        }
+        throw error;
+      }
+    }
+    const hidden = await getOwnerHiddenShareIds(tx, [
+      // an album shares nothing its owner's Locked rules hide, just as an item share does (FL-446)
+      ...[...inAlbums].map((id) => ({ id, ownerId: owners.get(id)! })),
+      ...items.flatMap(({ assetId, sharedAssetId, ownerId }) => [
+        { id: assetId, ownerId },
+        { id: sharedAssetId, ownerId },
+      ]),
+    ]);
+    for (const id of inAlbums) {
+      if (!hidden.has(id)) {
+        reachable.add(id);
+      }
+    }
+    for (const item of items) {
+      if (!hidden.has(item.assetId) && !hidden.has(item.sharedAssetId)) {
+        reachable.add(item.assetId);
+      }
+    }
+    return reachable;
+  }
+
+  /** Items shared directly with `userId` that grant these sources, share-locked. */
+  private async sharedItems(tx: Kysely<DB>, userId: string, remaining: string[]) {
+    return sql<{
       assetId: string;
       sharedAssetId: string;
       ownerId: string;
@@ -158,37 +201,6 @@ export class DerivativePrivacyRepository {
       ORDER BY asset.id, share.id
       FOR SHARE OF share, asset, owner
     `.execute(tx);
-    // Match preference writers' per-account lock, including when no preferences row exists yet.
-    for (const ownerId of [...new Set(items.map((item) => item.ownerId))].toSorted()) {
-      await sql`SELECT pg_advisory_xact_lock_shared(-2, hashtext(${ownerId})::int)`.execute(tx);
-    }
-    if (items.length > 0) {
-      // ponytail: library-wide membership locks during publication; use a shared per-owner writer protocol if contention grows.
-      // Protect absent matches too: row locks cannot stop new tags/faces/observations or tag reparenting.
-      // NOWAIT avoids deadlocking writers that acquired membership locks before our source/grant locks.
-      try {
-        await sql`LOCK TABLE public.asset_face, public.pet, public.pet_observation, public.tag_asset, public.tag_closure
-          IN SHARE MODE NOWAIT`.execute(tx);
-      } catch (error) {
-        if (error instanceof Error && 'code' in error && error.code === '55P03') {
-          throw new ConflictException('Shared-source privacy is changing; retry publication.');
-        }
-        throw error;
-      }
-    }
-    const hidden = await getOwnerHiddenShareIds(
-      tx,
-      items.flatMap(({ assetId, sharedAssetId, ownerId }) => [
-        { id: assetId, ownerId },
-        { id: sharedAssetId, ownerId },
-      ]),
-    );
-    for (const item of items) {
-      if (!hidden.has(item.assetId) && !hidden.has(item.sharedAssetId)) {
-        reachable.add(item.assetId);
-      }
-    }
-    return reachable;
   }
   /**
    * Install inherited privacy on a result created in this transaction. A lock is an `asset_lock`

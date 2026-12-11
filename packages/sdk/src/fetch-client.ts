@@ -10079,9 +10079,10 @@ export type CloudCreationRefusalDto = {
 export type CloudCreationItemDto = {
     /** Why Frameleaf Cloud declined this photo; never charged */
     refusal: (CloudCreationRefusalDto) | null;
-    /** The new item, once made */
+    /** The new item, once made, when the caller can see it now */
     resultAssetId: string | null;
-    sourceAssetId: string;
+    /** null when the caller cannot see the original now */
+    sourceAssetId: string | null;
     status: CloudCreateItemStatus;
 };
 export type CloudCreationSettingsDto = {
@@ -10111,6 +10112,7 @@ export type CloudCreationJobDto = {
     /** The prices are samples until they are set */
     sample: boolean;
     settings: CloudCreationSettingsDto;
+    /** The originals the caller can see now */
     sourceAssetIds: string[];
     /** The first original’s file name */
     sourceFileName?: string;
