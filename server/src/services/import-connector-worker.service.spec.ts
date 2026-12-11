@@ -475,7 +475,9 @@ describe(ImportConnectorWorkerService.name, () => {
       { relinkOne: vi.fn() } as never,
       config as never,
       sut,
+      // FL-1045: a file's own date is only read for another export's format
       tags as never,
+      {} as never,
     );
   });
 

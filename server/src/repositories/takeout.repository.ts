@@ -606,6 +606,16 @@ export class TakeoutRepository {
     `.execute(this.db);
     return rows.map((row) => mapFile(row));
   }
+  /**
+   * FL-1045: everything staged for an import, whichever source and folder it came from. An export that
+   * joins its photos to their details by an id (Flickr) is matched across all of its parts at once.
+   */
+  async files(importId: string): Promise<TakeoutFile[]> {
+    const { rows } = await sql<Record<string, unknown>>`
+      select * from takeout_file where "importId" = ${importId}::uuid order by id
+    `.execute(this.db);
+    return rows.map((row) => mapFile(row));
+  }
   /** Staged sidecars are only needed until the scan has matched them; media until it is imported. */
   async stagedSidecarPaths(importId: string): Promise<string[]> {
     const { rows } = await sql<{
@@ -628,6 +638,11 @@ export class TakeoutRepository {
     albums: string[];
     warnings: TakeoutWarning[];
     locked: boolean;
+    /**
+     * FL-1045: the albums come from the export's own lists, not from the folder, so a later scan can
+     * know more of them (an `albums.json` in a part added since). Pending items take the new list.
+     */
+    refreshAlbums?: boolean;
   }): Promise<void> {
     // A resumed scan meets items it already recorded, and the owner may have decided about them
     // since. Only an item still waiting (in review, where the scan's own pick is not a decision, or
@@ -650,6 +665,13 @@ export class TakeoutRepository {
         and (takeout_item.state = 'review' or takeout_item."sidecarId" is null)
         and jsonb_array_length(takeout_item.candidates) < jsonb_array_length(excluded.candidates)
     `.execute(db);
+      if (item.refreshAlbums) {
+        await sql`
+          update takeout_item set albums = ${json(item.albums)}, "updatedAt" = now()
+          where id = ${item.id}::uuid and "importId" = ${item.importId}::uuid
+            and state in ('ready', 'review', 'skipped') and "assetId" is null and albums <> ${json(item.albums)}
+        `.execute(db);
+      }
       // A private candidate upgrades pending items even when their chosen metadata is retained.
       if (item.locked) {
         await sql`
@@ -788,6 +810,20 @@ export class TakeoutRepository {
       update takeout_item set state = 'ready', "updatedAt" = now()
       where "importId" = ${importId}::uuid and state = 'skipped' and "assetId" is null
         and warnings @> '["trashed"]'::jsonb
+    `.execute(tx);
+  }
+  /**
+   * FL-1045: the owner asked for photos the source marked as not public to go into Locked. Every item
+   * not yet finished whose details, or any details it could still take, say so is marked for Locked,
+   * and from then on is withheld from a session that has not unlocked Locked. Nothing is ever unmarked.
+   */
+  async lockPrivate(tx: Kysely<DB>, importId: string): Promise<void> {
+    await sql`
+      update takeout_item set locked = true,
+        warnings = case when warnings @> '["locked"]'::jsonb then warnings else warnings || '["locked"]'::jsonb end,
+        "updatedAt" = now()
+      where "importId" = ${importId}::uuid and not locked and state not in ('imported', 'matched')
+        and (metadata @> '{"private": true}'::jsonb or candidates @> '[{"metadata": {"private": true}}]'::jsonb)
     `.execute(tx);
   }
   /**
@@ -930,6 +966,75 @@ export class TakeoutRepository {
       group by file.folder order by file.folder
     `.execute(this.db);
     return rows.map((row) => ({ folder: row.folder, count: toNumber(row.count) }));
+  }
+  /**
+   * FL-1045: the albums an export's own lists name, with their item counts, for an export whose albums
+   * are not its folders. Locked items are left out for a session that has not unlocked Locked.
+   */
+  async itemAlbums(
+    importId: string,
+    includeLocked: boolean,
+  ): Promise<
+    Array<{
+      folder: string;
+      count: number;
+    }>
+  > {
+    const { rows } = await sql<{
+      folder: string;
+      count: string;
+    }>`
+      select album.title as folder, count(*) as count
+      from takeout_item item cross join lateral jsonb_array_elements_text(item.albums) as album(title)
+      where item."importId" = ${importId}::uuid
+        ${includeLocked ? sql`` : sql`and not ${itemIsLocked('item')}`}
+      group by album.title order by album.title
+    `.execute(this.db);
+    return rows.map((row) => ({ folder: row.folder, count: toNumber(row.count) }));
+  }
+  /**
+   * FL-1048: what the chats of an import held that it leaves out, summed over every chat file the scan
+   * read. The counts were taken when each chat file was read and live on its row.
+   */
+  async chatSkipped(importId: string): Promise<{
+    skippedStickers: number;
+    skippedVoiceNotes: number;
+    skippedAudio: number;
+    skippedDocuments: number;
+    skippedAnimations: number;
+    skippedOther: number;
+    notIncluded: number;
+  }> {
+    const count = (field: string) =>
+      sql<string>`coalesce(sum(case when jsonb_typeof(metadata #> ${sql.lit(`{chat,skipped,${field}}`)}) = 'number'
+        then (metadata #>> ${sql.lit(`{chat,skipped,${field}}`)})::numeric else 0 end), 0)`;
+    const { rows } = await sql<Record<string, string>>`
+      select ${count('stickers')} as stickers, ${count('voiceNotes')} as "voiceNotes", ${count('audio')} as audio,
+             ${count('documents')} as documents, ${count('animations')} as animations, ${count('other')} as other,
+             ${count('notIncluded')} as "notIncluded"
+      from takeout_file
+      where "importId" = ${importId}::uuid and kind = 'sidecar' and metadata ? 'chat'
+    `.execute(this.db);
+    const row = rows[0] ?? {};
+    return {
+      skippedStickers: toNumber(row.stickers),
+      skippedVoiceNotes: toNumber(row.voiceNotes),
+      skippedAudio: toNumber(row.audio),
+      skippedDocuments: toNumber(row.documents),
+      skippedAnimations: toNumber(row.animations),
+      skippedOther: toNumber(row.other),
+      notIncluded: toNumber(row.notIncluded),
+    };
+  }
+  /** FL-1045: what the import could not bring over as the source had it, as counts. */
+  async report(importId: string): Promise<{ missingMetadata: number }> {
+    const { rows } = await sql<{
+      missing: string;
+    }>`
+      select count(*) as missing from takeout_item
+      where "importId" = ${importId}::uuid and warnings @> '["no_sidecar"]'::jsonb
+    `.execute(this.db);
+    return { missingMetadata: toNumber(rows[0]?.missing) };
   }
   /* ------------------------------------------------------------------ */
   /* Live Photo pairs                                                    */

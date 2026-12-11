@@ -184,7 +184,9 @@ const setup = async () => {
     { relinkOne: vi.fn() } as never,
     config as never,
     connectors,
+    // FL-1045: a file's own date is only read for another export's format
     { upsert: vi.fn().mockResolvedValue([]), bulkTagAssets: vi.fn() } as never,
+    {} as never,
   );
 
   const remote = (file: Partial<FakeRemoteFile> & { path: string }): FakeRemoteFile => ({

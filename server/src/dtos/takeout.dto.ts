@@ -65,6 +65,17 @@ export const TakeoutItemKindSchema = z
   .describe('Photo or video')
   .meta({ id: 'TakeoutItemKind' });
 
+/**
+ * FL-1045: an input choice only. A response names the format as plain text (`options.format`), so a
+ * format added later never breaks a client that decodes responses strictly.
+ */
+export const TakeoutFormatSchema = z
+  .enum(['google', 'flickr', 'whatsapp', 'telegram'])
+  .describe(
+    'The kind of export the import reads: a Google Photos Takeout, a Flickr account export, a WhatsApp chat export or a Telegram Desktop export',
+  )
+  .meta({ id: 'TakeoutFormat' });
+
 const TakeoutMetadataSchema = z
   .object({
     title: z.string().describe('File name Google Photos recorded'),
@@ -77,6 +88,17 @@ const TakeoutMetadataSchema = z
     archived: z.boolean().optional().describe('Archived in Google Photos'),
     locked: z.boolean().optional().describe('In the Google Photos Locked Folder; imported into Locked'),
     trashed: z.boolean().optional().describe('In the Google Photos trash; not imported'),
+    tags: z.array(z.string()).optional().describe('Tags the source recorded'),
+    private: z
+      .boolean()
+      .optional()
+      .describe('The source said the photo was not public; it goes into Locked only when `lockPrivate` is chosen'),
+    sender: z
+      .string()
+      .optional()
+      .describe(
+        'Who sent the photo in a chat; written in front of the description only when `senderInDescription` is chosen',
+      ),
   })
   .meta({ id: 'TakeoutMetadataDto' });
 
@@ -110,6 +132,20 @@ export const TakeoutOptionsSchema = z
       .max(20_000)
       .optional()
       .describe('Album folders to recreate; omitted means every folder that is not a year folder'),
+    lockPrivate: z
+      .boolean()
+      .optional()
+      .describe(
+        'Put photos the source marked as not public into Locked; omitted or false imports them as normal photos',
+      ),
+    albumPerChat: z
+      .boolean()
+      .optional()
+      .describe('Chat exports: make an album for each chat, named after it; omitted means true'),
+    senderInDescription: z
+      .boolean()
+      .optional()
+      .describe('Chat exports: write the sender’s name to the description of each photo; omitted means false'),
   })
   .meta({ id: 'TakeoutOptionsDto' });
 
@@ -128,6 +164,15 @@ const TakeoutOptionsResponseSchema = z
     updateMatchedMetadata: z.boolean(),
     includeTrashed: z.boolean(),
     selectedAlbums: z.array(z.string()).optional(),
+    format: z
+      .string()
+      .optional()
+      .describe(
+        'The kind of export the import reads, when it is not a Google Photos Takeout: `flickr`, `whatsapp` or `telegram`',
+      ),
+    lockPrivate: z.boolean().optional().describe('Photos the source marked as not public go into Locked'),
+    albumPerChat: z.boolean().optional().describe('Present and false when albums per chat were turned off'),
+    senderInDescription: z.boolean().optional().describe('The sender’s name is written to each photo’s description'),
   })
   .meta({ id: 'TakeoutOptionsResponseDto' });
 
@@ -145,6 +190,9 @@ export class TakeoutCreateDto extends createZodDto(
         .max(4096)
         .optional()
         .describe('Administrators only: the directory inside the root, relative to it; empty for the root itself'),
+      format: TakeoutFormatSchema.optional().describe(
+        'The kind of export to import; omitted means a Google Photos Takeout. It cannot be changed afterwards',
+      ),
     })
     .meta({ id: 'TakeoutCreateDto' }),
 ) {}
@@ -283,6 +331,22 @@ const TakeoutCountsSchema = z
   })
   .meta({ id: 'TakeoutCountsDto' });
 
+const TakeoutReportSchema = z
+  .object({
+    missingMetadata: z.int().describe('Photos and videos imported without the details the source kept for them'),
+    skippedStickers: z.int().optional().describe('Chat exports: stickers left out'),
+    skippedVoiceNotes: z.int().optional().describe('Chat exports: voice notes left out'),
+    skippedAudio: z.int().optional().describe('Chat exports: audio files left out'),
+    skippedDocuments: z.int().optional().describe('Chat exports: documents left out'),
+    skippedAnimations: z.int().optional().describe('Chat exports: GIFs and animations left out'),
+    skippedOther: z.int().optional().describe('Chat exports: other attachments left out'),
+    notIncluded: z
+      .int()
+      .optional()
+      .describe('Chat exports: photos and videos a chat mentions that the export does not contain'),
+  })
+  .meta({ id: 'TakeoutReportDto' });
+
 export const TakeoutResponseSchema = z
   .object({
     id: z.uuid(),
@@ -301,6 +365,9 @@ export const TakeoutResponseSchema = z
     sources: z.array(TakeoutSourceSchema),
     options: TakeoutOptionsResponseSchema,
     albums: z.array(TakeoutAlbumSchema),
+    report: TakeoutReportSchema.optional().describe(
+      'What could not be brought over as the source had it; only for an import that is not a Google Photos Takeout, and only when one import is read',
+    ),
   })
   .meta({ id: 'TakeoutResponseDto' });
 export class TakeoutResponseDto extends createZodDto(TakeoutResponseSchema) {}
