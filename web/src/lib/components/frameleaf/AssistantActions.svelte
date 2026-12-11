@@ -414,8 +414,8 @@
               <strong>{what}</strong>
               <span>
                 {formatDateTime(action.appliedAt!)}{#if state === 'undone'}
-                  {' · '}{$t('frameleaf_assistant_history_undone')}{:else if state === 'expired'}
-                  {' · '}{$t('frameleaf_assistant_history_expired', { values: { days: ASSISTANT_UNDO_DAYS } })}{/if}
+                  &middot; {$t('frameleaf_assistant_history_undone')}{:else if state === 'expired'}
+                  &middot; {$t('frameleaf_assistant_history_expired', { values: { days: ASSISTANT_UNDO_DAYS } })}{/if}
               </span>
             </div>
             {#if state === 'undoable'}
