@@ -1,4 +1,4 @@
-import { AssetMediaSize, AssetTypeEnum, AssetVisibility } from '@frameleaf/sdk';
+import { AssetMediaSize, AssetTypeEnum, AssetVisibility, VideoUnderstandingState } from '@frameleaf/sdk';
 import '@testing-library/jest-dom';
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import Hls from 'hls.js';
@@ -10,6 +10,7 @@ import ViewerFooter from '$lib/components/frameleaf/ViewerFooter.svelte';
 import { librarySession } from '$lib/frameleaf/library-session.svelte';
 import { clearMediaSession } from '$lib/frameleaf/media-session';
 import { videoSeek } from '$lib/frameleaf/video-seek.svelte';
+import { videoUnderstanding } from '$lib/frameleaf/video-understanding.svelte';
 import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
@@ -113,6 +114,12 @@ describe('VideoNativeViewer component', () => {
     vi.spyOn(Element.prototype, 'animate').mockReturnValue({ cancel: () => {} } as Animation);
     vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
     vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  });
+
+  // What Frameleaf read in the video (FL-1051) is asked for only where a test wants it.
+  let loadUnderstanding: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    loadUnderstanding = vi.spyOn(videoUnderstanding, 'load').mockResolvedValue();
   });
 
   afterEach(() => {
@@ -280,6 +287,62 @@ describe('VideoNativeViewer component', () => {
       'src',
       getAssetPlaybackUrl({ id: props.asset.id, cacheKey: null }),
     );
+  });
+
+  describe('chapters (FL-1051)', () => {
+    const chapter = (id: string, startMs: number, endMs: number, title: string) => ({
+      id,
+      startMs,
+      endMs,
+      title,
+      generatedTitle: title,
+      caption: null,
+      renamed: false,
+    });
+
+    it('steps between chapters with the buttons and Shift + arrows', async () => {
+      loadUnderstanding.mockRestore();
+      const { createObjectURL, revokeObjectURL } = URL;
+      URL.createObjectURL = vi.fn(() => 'blob:chapters');
+      URL.revokeObjectURL = vi.fn();
+      const props = videoProps();
+      const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((input) =>
+        Promise.resolve(
+          String(input).includes('/video-understanding')
+            ? Response.json({
+                state: VideoUnderstandingState.Ready,
+                enabled: true,
+                progress: 1,
+                durationMs: 300_000,
+                readUpToMs: null,
+                people: [],
+                chapters: [
+                  chapter('c1', 0, 100_000, 'Arriving'),
+                  chapter('c2', 100_000, 200_000, 'Lunch'),
+                  chapter('c3', 200_000, 300_000, 'Swimming'),
+                ],
+              })
+            : new Response(),
+        ),
+      );
+      try {
+        const viewer = renderViewer({ ...props, playOriginalVideo: true });
+        const [next] = await viewer.findAllByRole('button', { name: 'frameleaf_video_next_chapter' });
+        const video = viewer.container.querySelector('video')!;
+        await fireEvent.click(next);
+        expect(video.currentTime).toBe(100);
+        await fireEvent.keyDown(document.body, { key: 'ArrowRight', shiftKey: true });
+        expect(video.currentTime).toBe(200);
+        expect(viewer.getAllByRole('button', { name: 'frameleaf_video_next_chapter' })[0]).toBeDisabled();
+        await fireEvent.keyDown(document.body, { key: 'ArrowLeft', shiftKey: true });
+        expect(video.currentTime).toBe(100);
+        expect(viewer.container.querySelector('track[kind="chapters"]')).toHaveAttribute('src', 'blob:chapters');
+      } finally {
+        fetchMock.mockRestore();
+        URL.createObjectURL = createObjectURL;
+        URL.revokeObjectURL = revokeObjectURL;
+      }
+    });
   });
 
   describe('the library session playhead (FL-31)', () => {

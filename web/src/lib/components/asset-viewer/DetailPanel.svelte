@@ -18,6 +18,8 @@
   import DocumentTextSection from '$lib/components/frameleaf/DocumentTextSection.svelte';
   import VideoMomentsPanel from '$lib/components/frameleaf/VideoMomentsPanel.svelte';
   import ViewerDetailRows from '$lib/components/frameleaf/ViewerDetailRows.svelte';
+  import VideoUnderstandingInfo from '$lib/components/frameleaf/video-understanding/VideoUnderstandingInfo.svelte';
+  import { isRead, videoUnderstanding } from '$lib/frameleaf/video-understanding.svelte';
   import { canEditAssetDetails, spaceDetails } from '$lib/frameleaf/space-details.svelte';
   import { timeToLoadTheMap } from '$lib/constants';
   import { coordinatesOf, ownerLine, type DescriptionReview } from '$lib/frameleaf/info-panel';
@@ -106,6 +108,17 @@
   };
 
   let albums = $derived(refreshAlbums());
+
+  // FL-1051 / FL-1054: what Frameleaf found reading a video; the player loads it too.
+  const readsVideo = $derived(
+    asset.type === AssetTypeEnum.Video && authManager.authenticated && !authManager.isSharedLink,
+  );
+  $effect(() => {
+    if (readsVideo) {
+      void videoUnderstanding.load(asset.id);
+    }
+  });
+  const understood = $derived(readsVideo ? videoUnderstanding.entry(asset.id)?.data : undefined);
 
   let alive = true;
   let generation = 0;
@@ -233,7 +246,15 @@
     <AssetSources assetId={asset.id} canRead={isOwner} added={asset.createdAt} headingClass="fl-info-heading" />
   {/if}
 
-  <DetailPanelPeople {asset} {isOwner} {previousRoute} onFacesChanged={handleRefreshPeople} />
+  {#if understood && isRead(understood)}
+    <!-- FL-1054: for a video Frameleaf has read, its people (with times) and chapters take the People section's place. -->
+    <VideoUnderstandingInfo assetId={asset.id} data={understood} canEdit={canEditDetails} />
+  {:else}
+    <DetailPanelPeople {asset} {isOwner} {previousRoute} onFacesChanged={handleRefreshPeople} />
+    {#if understood}
+      <VideoUnderstandingInfo assetId={asset.id} data={understood} canEdit={canEditDetails} />
+    {/if}
+  {/if}
   <!-- FL-58: the owner's pets in this photo, with add, draw and undo. -->
   <DetailPanelPets {asset} {isOwner} />
 

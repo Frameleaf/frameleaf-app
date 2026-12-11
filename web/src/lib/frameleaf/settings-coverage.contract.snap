@@ -961,6 +961,9 @@
   "machineLearning.urls": {
     "type": "array"
   },
+  "machineLearning.videoUnderstanding.enabled": {
+    "type": "boolean"
+  },
   "map.darkStyle": {
     "type": "string",
     "format": "uri"

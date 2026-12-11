@@ -1,0 +1,258 @@
+import { VideoUnderstandingState, type VideoUnderstandingResponseDto } from '@frameleaf/sdk';
+import '@testing-library/jest-dom';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { addMessages, init } from 'svelte-i18n';
+import { getIntersectionObserverMock } from '$lib/__mocks__/intersection-observer.mock';
+import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import {
+  chaptersToVtt,
+  chapterAt,
+  nextChapterStart,
+  previousChapterStart,
+  shownState,
+} from '$lib/frameleaf/video-understanding.svelte';
+import en from '../../../../../../i18n/en.json';
+import PersonInVideos from './PersonInVideos.svelte';
+import SearchVideoHits from './SearchVideoHits.svelte';
+import VideoUnderstandingInfo from './VideoUnderstandingInfo.svelte';
+
+const navigation = vi.hoisted(() => ({ goto: vi.fn() }));
+vi.mock('$app/navigation', async (original) => ({ ...(await original<object>()), ...navigation }));
+
+const ASSET_ID = '00000000-0000-4000-8000-0000000000a1';
+const PERSON_ID = '00000000-0000-4000-8000-0000000000b1';
+
+const chapter = (id: string, startMs: number, endMs: number, title: string) => ({
+  id,
+  startMs,
+  endMs,
+  title,
+  generatedTitle: title,
+  caption: `${title} caption`,
+  renamed: false,
+});
+
+const chapters = [
+  chapter('c1', 0, 60_000, 'Arriving at the lake'),
+  chapter('c2', 60_000, 150_000, 'Lunch on the dock'),
+  chapter('c3', 150_000, 288_000, 'Swimming'),
+];
+
+const understood = (overrides: Partial<VideoUnderstandingResponseDto> = {}): VideoUnderstandingResponseDto => ({
+  state: VideoUnderstandingState.Ready,
+  enabled: true,
+  progress: 1,
+  durationMs: 288_000,
+  readUpToMs: null,
+  chapters,
+  people: [
+    {
+      personId: PERSON_ID,
+      clusterKey: null,
+      name: 'Jamie',
+      appearances: [
+        { startMs: 12_000, endMs: 20_000 },
+        { startMs: 100_000, endMs: 110_000 },
+      ],
+    },
+    { personId: null, clusterKey: 'k1', name: null, appearances: [{ startMs: 5000, endMs: 9000 }] },
+  ],
+  ...overrides,
+});
+
+beforeAll(async () => {
+  addMessages('en-US', en);
+  await init({ fallbackLocale: 'en-US', initialLocale: 'en-US' });
+  vi.stubGlobal('IntersectionObserver', getIntersectionObserverMock());
+});
+
+beforeEach(() => {
+  sdkMock.getAssetInfo.mockReturnValue(new Promise(() => {}));
+  sdkMock.getAssetFilmstrip.mockReturnValue(new Promise(() => {}));
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+describe('chapter steps', () => {
+  it('finds the playing chapter and the next one, dimming next on the last', () => {
+    expect(chapterAt(chapters, 70_000)?.id).toBe('c2');
+    expect(nextChapterStart(chapters, 70_000)).toBe(150_000);
+    expect(nextChapterStart(chapters, 200_000)).toBeNull();
+  });
+
+  it('goes to the chapter start, or the chapter before in its first 3 seconds', () => {
+    expect(previousChapterStart(chapters, 90_000)).toBe(60_000);
+    expect(previousChapterStart(chapters, 61_000)).toBe(0);
+    expect(previousChapterStart(chapters, 1000)).toBe(0);
+    expect(previousChapterStart([], 1000)).toBeNull();
+  });
+
+  it('writes a chapters track for the seek bar', () => {
+    expect(chaptersToVtt(chapters.slice(0, 1))).toBe('WEBVTT\n\n00:00:00.000 --> 00:01:00.000\nArriving at the lake\n');
+  });
+
+  it('shows a server that does not read videos as not read yet', () => {
+    expect(shownState(understood({ enabled: false }))).toBe(VideoUnderstandingState.Waiting);
+  });
+});
+
+describe('VideoUnderstandingInfo', () => {
+  it('lists the people and chapters of a read video', () => {
+    render(VideoUnderstandingInfo, { assetId: ASSET_ID, data: understood(), canEdit: true });
+    expect(screen.getByText('People in this video')).toBeInTheDocument();
+    expect(screen.getByText('Jamie')).toBeInTheDocument();
+    expect(screen.getByText('Who is this?')).toBeInTheDocument();
+    expect(screen.getByText('Lunch on the dock')).toBeInTheDocument();
+    expect(
+      screen.getByText('Frameleaf wrote these titles and captions. Rename any title that isn’t right.'),
+    ).toBeInTheDocument();
+  });
+
+  it('says a short video has no chapters', () => {
+    render(VideoUnderstandingInfo, {
+      assetId: ASSET_ID,
+      data: understood({ state: VideoUnderstandingState.Short, durationMs: 24_000, chapters: [] }),
+      canEdit: true,
+    });
+    expect(
+      screen.getByText('Chapters are made for videos of 2 minutes or more. This one is 0:24 long.'),
+    ).toBeInTheDocument();
+  });
+
+  it('shows how far reading has got', () => {
+    render(VideoUnderstandingInfo, {
+      assetId: ASSET_ID,
+      data: understood({ state: VideoUnderstandingState.Reading, progress: 0.4, readUpToMs: 115_000 }),
+      canEdit: true,
+    });
+    expect(screen.getByText(/Read up to 1:55 of 4:48/)).toBeInTheDocument();
+    expect(screen.getByText('More chapters appear as Frameleaf reads the rest.')).toBeInTheDocument();
+  });
+
+  it('offers Try again on a video that could not be read, to editors only', async () => {
+    sdkMock.retryVideoUnderstanding.mockResolvedValue(understood({ state: VideoUnderstandingState.Waiting }));
+    const view = render(VideoUnderstandingInfo, {
+      assetId: ASSET_ID,
+      data: understood({ state: VideoUnderstandingState.Failed, people: [], chapters: [] }),
+      canEdit: true,
+    });
+    expect(screen.getByText('Couldn’t read this video')).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(sdkMock.retryVideoUnderstanding).toHaveBeenCalledWith({ id: ASSET_ID });
+
+    await view.rerender({ canEdit: false });
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it('renames a chapter and puts Frameleaf’s title back', async () => {
+    sdkMock.updateVideoChapter.mockResolvedValue({ ...chapters[1], title: 'Picnic', renamed: true });
+    render(VideoUnderstandingInfo, { assetId: ASSET_ID, data: understood(), canEdit: true });
+    await fireEvent.click(screen.getByRole('button', { name: 'Rename chapter: Lunch on the dock' }));
+    const input = screen.getByLabelText('Chapter title');
+    await fireEvent.input(input, { target: { value: 'Picnic' } });
+    await fireEvent.keyDown(input, { key: 'Enter' });
+    expect(sdkMock.updateVideoChapter).toHaveBeenCalledWith({
+      id: ASSET_ID,
+      chapterId: 'c2',
+      videoChapterUpdateDto: { title: 'Picnic' },
+    });
+  });
+});
+
+describe('PersonInVideos', () => {
+  it('lists the videos a person is in with the times they appear', async () => {
+    sdkMock.getPersonVideoAppearances.mockResolvedValue({
+      items: [
+        {
+          assetId: ASSET_ID,
+          durationMs: 288_000,
+          fileCreatedAt: '2026-08-16T10:00:00.000Z',
+          city: 'Lake Louise',
+          appearances: [
+            { startMs: 12_000, endMs: 20_000 },
+            { startMs: 100_000, endMs: 110_000 },
+            { startMs: 200_000, endMs: 210_000 },
+          ],
+        },
+      ],
+      hasNextPage: false,
+      total: 1,
+      remaining: 14,
+      libraryVideoCount: 212,
+    });
+    render(PersonInVideos, { person: { id: PERSON_ID, name: 'Jamie' } });
+    expect(await screen.findByText('Jamie appears at')).toBeInTheDocument();
+    expect(screen.getByText(/14 of 212 are left/)).toBeInTheDocument();
+    expect(screen.getByText('+1')).toBeInTheDocument();
+  });
+
+  it('says when the person is in no video yet', async () => {
+    sdkMock.getPersonVideoAppearances.mockResolvedValue({
+      items: [],
+      hasNextPage: false,
+      total: 0,
+      remaining: 0,
+      libraryVideoCount: 3,
+    });
+    render(PersonInVideos, { person: { id: PERSON_ID, name: 'Jamie' } });
+    expect(await screen.findByText('Jamie hasn’t been found in a video yet')).toBeInTheDocument();
+  });
+
+  it('offers Try again when the videos could not load', async () => {
+    sdkMock.getPersonVideoAppearances.mockRejectedValue(new Error('offline'));
+    render(PersonInVideos, { person: { id: PERSON_ID, name: 'Jamie' } });
+    expect(await screen.findByText('Couldn’t load Jamie’s videos')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+});
+
+describe('SearchVideoHits', () => {
+  it('shows a person in your videos and opens the video where they first appear', async () => {
+    sdkMock.searchPerson.mockResolvedValue([{ id: PERSON_ID, name: 'Jamie' } as never]);
+    sdkMock.getPersonVideoAppearances.mockResolvedValue({
+      items: [
+        {
+          assetId: ASSET_ID,
+          durationMs: 288_000,
+          fileCreatedAt: '2026-08-16T10:00:00.000Z',
+          city: null,
+          appearances: [{ startMs: 12_000, endMs: 20_000 }],
+        },
+      ],
+      hasNextPage: false,
+      total: 1,
+      remaining: 0,
+      libraryVideoCount: 1,
+    });
+    render(SearchVideoHits, { query: 'jamie' });
+    expect(await screen.findByText('Jamie in your videos')).toBeInTheDocument();
+    expect(screen.getByText('Opens at 0:12')).toBeInTheDocument();
+    expect(sdkMock.searchVideoScenes).not.toHaveBeenCalled();
+  });
+
+  it('shows matching scenes for other words, and nothing when none match', async () => {
+    sdkMock.searchPerson.mockResolvedValue([]);
+    sdkMock.searchVideoScenes.mockResolvedValue({
+      items: [
+        { assetId: ASSET_ID, chapterId: 'c2', startMs: 160_000, title: 'Cutting the cake', caption: 'Candles out' },
+      ],
+      remaining: 14,
+    });
+    const view = render(SearchVideoHits, { query: 'cake' });
+    expect(await screen.findByText('Scenes in your videos')).toBeInTheDocument();
+    expect(screen.getByText('Opens at 2:40')).toBeInTheDocument();
+    expect(screen.getByText(/still reading 14 of your videos/)).toBeInTheDocument();
+
+    sdkMock.searchVideoScenes.mockResolvedValue({ items: [], remaining: 0 });
+    await view.rerender({ query: 'nothing' });
+    await waitFor(() => expect(screen.queryByTestId('search-video-hits')).not.toBeInTheDocument());
+  });
+
+  it('says when it could not look inside videos', async () => {
+    sdkMock.searchPerson.mockRejectedValue(new Error('offline'));
+    render(SearchVideoHits, { query: 'cake' });
+    expect(await screen.findByText(/Couldn’t look inside your videos just now/)).toBeInTheDocument();
+  });
+});

@@ -10,7 +10,24 @@
 </script>
 
 <script lang="ts">
+  import { page } from '$app/state';
   import VideoRemoteViewer from '$lib/components/asset-viewer/VideoRemoteViewer.svelte';
+  import VideoChapterLabel from '$lib/components/frameleaf/video-understanding/VideoChapterLabel.svelte';
+  import VideoChapterSkip from '$lib/components/frameleaf/video-understanding/VideoChapterSkip.svelte';
+  import VideoPeopleRow from '$lib/components/frameleaf/video-understanding/VideoPeopleRow.svelte';
+  import VideoSeekMarks from '$lib/components/frameleaf/video-understanding/VideoSeekMarks.svelte';
+  import { canEditAssetDetails } from '$lib/frameleaf/space-details.svelte';
+  import {
+    chapterAt,
+    chaptersToVtt,
+    isRead,
+    nextChapterStart,
+    personKey,
+    previousChapterStart,
+    shownState,
+    videoUnderstanding,
+  } from '$lib/frameleaf/video-understanding.svelte';
+  import { VIEWER_MOMENT_PARAMS } from '$lib/utils/navigation';
   import VideoSpokenOverlay from '$lib/components/frameleaf/VideoSpokenOverlay.svelte';
   import { assetViewerFadeDuration } from '$lib/constants';
   import { librarySession } from '$lib/frameleaf/library-session.svelte';
@@ -36,7 +53,14 @@
     isEnabled,
   } from '$lib/utils';
   import { filmstripToVtt, PLAYER_FILMSTRIP } from '$lib/utils/scrub-previews';
-  import { AssetMediaSize, AssetVisibility, getAssetFilmstrip, MediaKind, type AssetResponseDto } from '@frameleaf/sdk';
+  import {
+    AssetMediaSize,
+    AssetVisibility,
+    getAssetFilmstrip,
+    MediaKind,
+    VideoUnderstandingState,
+    type AssetResponseDto,
+  } from '@frameleaf/sdk';
   import { Icon, LoadingSpinner, shortcuts } from '@frameleaf/ui';
   import {
     mdiCheck,
@@ -769,6 +793,105 @@
     }
   });
 
+  /*
+   * FL-1051 / FL-1054 (prototype `VideoControls.jsx` hooks): chapters on the seek bar, previous and
+   * next chapter, the playing chapter's name, and the people in the video. Only the open video in
+   * the viewer; a video with no chapters keeps the bar exactly as it was.
+   */
+  const readsVideo = $derived(
+    extendedControls && assetId === asset.id && authManager.authenticated && !authManager.isSharedLink,
+  );
+  $effect(() => {
+    if (readsVideo) {
+      void videoUnderstanding.load(assetId);
+    }
+  });
+  const understood = $derived(readsVideo ? videoUnderstanding.entry(assetId)?.data : undefined);
+  const understoodRead = $derived(!!understood && isRead(understood));
+  const chapters = $derived(understood && understoodRead ? understood.chapters : []);
+  const videoPeople = $derived(understood && understoodRead ? understood.people : []);
+  const stillReading = $derived(!!understood && shownState(understood) === VideoUnderstandingState.Reading);
+  const chosenPerson = $derived(
+    videoPeople.find((person) => personKey(person) === videoUnderstanding.chosenIn(assetId)) ?? null,
+  );
+  let timeMs = $state(0);
+  const playingChapter = $derived(chapterAt(chapters, timeMs));
+  $effect(() => {
+    const player = videoPlayer;
+    if (!player || !readsVideo) {
+      return;
+    }
+    const follow = () => {
+      timeMs = player.currentTime * 1000;
+      videoUnderstanding.timeMs = timeMs;
+    };
+    player.addEventListener('timeupdate', follow);
+    player.addEventListener('seeked', follow);
+    follow();
+    return () => {
+      player.removeEventListener('timeupdate', follow);
+      player.removeEventListener('seeked', follow);
+    };
+  });
+  const seekTo = (ms: number) => {
+    if (!videoPlayer) {
+      return;
+    }
+    const seconds = ms / 1000;
+    videoPlayer.currentTime = Number.isFinite(videoPlayer.duration) ? Math.min(seconds, videoPlayer.duration) : seconds;
+    timeMs = ms;
+    videoUnderstanding.timeMs = ms;
+  };
+  $effect(() => (readsVideo ? videoUnderstanding.bindPlayer(assetId, seekTo) : undefined));
+  // While the video is still being read, what has been found so far keeps arriving.
+  $effect(() => {
+    if (!readsVideo || !stillReading) {
+      return;
+    }
+    const id = assetId;
+    const timer = setInterval(() => void videoUnderstanding.load(id, true), 15_000);
+    return () => clearInterval(timer);
+  });
+  // Opened from a result: the address carries the time and the chosen person (`?t=100&person=<id>`).
+  let momentReadFor: string | undefined;
+  $effect(() => {
+    if (!extendedControls || assetId !== asset.id || momentReadFor === assetId) {
+      return;
+    }
+    const id = assetId;
+    momentReadFor = id;
+    untrack(() => {
+      const params = page.url.searchParams;
+      const seconds = Number(params.get(VIEWER_MOMENT_PARAMS.time) ?? NaN);
+      if (Number.isFinite(seconds) && seconds >= 0 && videoSeek.pending?.assetId !== id) {
+        videoSeek.request(id, seconds * 1000);
+      }
+      const person = params.get(VIEWER_MOMENT_PARAMS.person);
+      if (person) {
+        videoUnderstanding.choose(id, person);
+      }
+    });
+  });
+  // The chapter titles as a chapters track: media-chrome shows the title over the seek-bar thumbnail.
+  const chaptersTrackUrl = $derived(
+    chapters.length > 0 ? URL.createObjectURL(new Blob([chaptersToVtt(chapters)], { type: 'text/vtt' })) : undefined,
+  );
+  $effect(() => {
+    const url = chaptersTrackUrl;
+    return () => {
+      if (url) {
+        URL.revokeObjectURL(url);
+      }
+    };
+  });
+  const stepChapter = (direction: 'previous' | 'next') => {
+    const target = direction === 'next' ? nextChapterStart(chapters, timeMs) : previousChapterStart(chapters, timeMs);
+    if (target !== null) {
+      seekTo(target);
+    }
+  };
+  const openChapters = () => assetViewerManager.focusDetailField('chapters');
+
   // The time is only refreshed on HLS fragment decode by default,
   // so manually emit events on seek to update it immediately.
   const onSeeking = (event: Event) => event.currentTarget?.dispatchEvent(new Event('timeupdate'));
@@ -792,17 +915,26 @@
         return videoPlayer?.paused ? videoPlayer?.play() : videoPlayer?.pause();
       },
     },
+    // FL-1051: with chapters, Shift + ← and Shift + → move between them (owner decision 9).
     {
       shortcut: { shift: true, key: 'ArrowLeft' },
-      onShortcut: () =>
-        videoPlayer ? (videoPlayer.currentTime = Math.max(videoPlayer.currentTime - 0.4, 0)) : undefined,
+      onShortcut: () => {
+        if (chapters.length > 0) {
+          return stepChapter('previous');
+        }
+        return videoPlayer ? (videoPlayer.currentTime = Math.max(videoPlayer.currentTime - 0.4, 0)) : undefined;
+      },
     },
     {
       shortcut: { shift: true, key: 'ArrowRight' },
-      onShortcut: () =>
-        videoPlayer
+      onShortcut: () => {
+        if (chapters.length > 0) {
+          return stepChapter('next');
+        }
+        return videoPlayer
           ? (videoPlayer.currentTime = Math.min(videoPlayer.currentTime + 0.4, videoPlayer.duration))
-          : undefined,
+          : undefined;
+      },
     },
     ...(canZoom
       ? [
@@ -874,6 +1006,9 @@
             {#if scrubTrackUrl}
               <track kind="metadata" label="thumbnails" default src={scrubTrackUrl} use:showTrack />
             {/if}
+            {#if chaptersTrackUrl}
+              <track kind="chapters" default src={chaptersTrackUrl} use:showTrack />
+            {/if}
           </hls-video>
         {:else}
           <video
@@ -907,6 +1042,9 @@
           >
             {#if scrubTrackUrl}
               <track kind="metadata" label="thumbnails" default src={scrubTrackUrl} use:showTrack />
+            {/if}
+            {#if chaptersTrackUrl}
+              <track kind="chapters" default src={chaptersTrackUrl} use:showTrack />
             {/if}
           </video>
         {/if}
@@ -948,19 +1086,72 @@
           />
           <!-- Prototype `VideoControls`: the thin scrubber above the Play and time row.
                FL-650: a file played directly scrubs as you drag; a realtime stream seeks on release -->
-          <frameleaf-time-range
-            live={!useHls || undefined}
-            use:onScrubApproach
-            class="h-6 w-full rounded-lg px-2 outline-none"
-          ></frameleaf-time-range>
+          <div class="seek" class:has-person={!!chosenPerson}>
+            <frameleaf-time-range
+              live={!useHls || undefined}
+              use:onScrubApproach
+              class="h-6 w-full rounded-lg px-2 outline-none"
+            >
+              {#if chapters.length > 0}
+                <!-- FL-1051: the chapter's title above the thumbnail, the time under it -->
+                <media-preview-chapter-display slot="preview"></media-preview-chapter-display>
+                <media-preview-thumbnail slot="preview"></media-preview-thumbnail>
+                <media-preview-time-display slot="preview"></media-preview-time-display>
+              {/if}
+            </frameleaf-time-range>
+            {#if understood && understoodRead}
+              <VideoSeekMarks
+                durationMs={understood.durationMs || (asset.duration ?? 0)}
+                {chapters}
+                readUpToMs={stillReading ? (understood.readUpToMs ?? 0) : null}
+                chosen={chosenPerson}
+              />
+            {/if}
+          </div>
+          {#if chapters.length > 0}
+            <!-- Phones: one more row, previous chapter, the chapter's name, next chapter. -->
+            <div class="chapter-row">
+              <VideoChapterSkip direction="previous" {chapters} {timeMs} onseek={seekTo} />
+              <VideoChapterLabel chapter={playingChapter} onopen={openChapters} />
+              <VideoChapterSkip direction="next" {chapters} {timeMs} onseek={seekTo} />
+            </div>
+            <span class="sr-only" aria-live="polite">
+              {playingChapter ? $t('frameleaf_video_chapter_now', { values: { title: playingChapter.title } }) : ''}
+            </span>
+          {/if}
           <media-control-bar part="bottom" class="mb-2 flex h-10 w-full items-center gap-2">
             <media-play-button class="shrink-0 rounded-full p-2 outline-none">
               <Icon slot="play" icon={mdiPlay} />
               <Icon slot="pause" icon={mdiPause} />
             </media-play-button>
+            {#if chapters.length > 0}
+              <span class="chapter-inline">
+                <VideoChapterSkip direction="previous" {chapters} {timeMs} onseek={seekTo} />
+                <VideoChapterSkip direction="next" {chapters} {timeMs} onseek={seekTo} />
+              </span>
+            {/if}
             <media-time-display showduration class="rounded-lg p-2 outline-none"></media-time-display>
+            {#if understood && understoodRead}
+              <span class="chapter-inline">
+                <VideoChapterLabel
+                  chapter={playingChapter}
+                  readingProgress={stillReading ? understood.progress : null}
+                  onopen={openChapters}
+                />
+              </span>
+            {/if}
 
             <span class="grow"></span>
+
+            {#if videoPeople.length > 0}
+              <VideoPeopleRow
+                {assetId}
+                people={videoPeople}
+                {timeMs}
+                canEdit={canEditAssetDetails(asset)}
+                onseek={seekTo}
+              />
+            {/if}
 
             <VideoSpokenOverlay
               slot="toggle"
@@ -1118,6 +1309,44 @@
 
   media-time-display {
     font-variant-numeric: var(--fl-numeric);
+  }
+
+  /* FL-1051: the seek bar carries the chapter ticks and the chosen person's line under it. */
+  .seek {
+    position: relative;
+    width: 100%;
+  }
+  .seek.has-person {
+    margin-bottom: var(--fl-space-2);
+  }
+  media-preview-chapter-display {
+    --media-preview-chapter-background: rgb(0 0 0 / 0.65);
+    --media-preview-chapter-border-radius: 6px;
+    --media-preview-chapter-padding: 2px 8px;
+    --media-preview-chapter-margin: 0 0 6px;
+    max-width: 240px;
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .chapter-inline {
+    display: contents;
+  }
+  .chapter-row {
+    display: none;
+  }
+  @media (max-width: 700px) {
+    .chapter-inline {
+      display: none;
+    }
+    .chapter-row {
+      display: flex;
+      align-items: center;
+      gap: var(--fl-space-2);
+      width: 100%;
+      margin-top: var(--fl-space-2);
+    }
   }
 
   /* Touch: the playback buttons and the scrubber are 44px targets (apple-style.css control height). */

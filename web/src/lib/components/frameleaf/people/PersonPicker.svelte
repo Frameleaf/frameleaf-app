@@ -31,9 +31,23 @@
     namedOnly?: boolean;
     /** Offers "Someone new…"; gets the name typed, or an empty one. */
     onNew?: (name: string) => void;
+    /** The search field's words, when not "Find a person". */
+    searchLabel?: string;
+    /** With it, the new-person row is offered only for a typed name, in these words. */
+    newLabel?: (name: string) => string;
   }
 
-  let { excludeId, label, onPick, onCancel, selectedId, namedOnly = false, onNew }: Props = $props();
+  let {
+    excludeId,
+    label,
+    onPick,
+    onCancel,
+    selectedId,
+    namedOnly = false,
+    onNew,
+    searchLabel,
+    newLabel,
+  }: Props = $props();
 
   const PAGE_SIZE = 50;
   /** A name search waits for typing to pause, so a word is one request rather than one per letter. */
@@ -119,8 +133,8 @@
     bind:value={query}
     type="search"
     class="search"
-    aria-label={$t('frameleaf_people_find_a_person')}
-    placeholder={$t('frameleaf_people_find_a_person')}
+    aria-label={searchLabel ?? $t('frameleaf_people_find_a_person')}
+    placeholder={searchLabel ?? $t('frameleaf_people_find_a_person')}
     data-initial-focus
     oninput={onInput}
     onkeydown={onKeydown}
@@ -155,7 +169,14 @@
   {/if}
   {#if onNew || onCancel}
     <div class="footer">
-      {#if onNew}
+      {#if onNew && newLabel}
+        {#if typed}
+          <button type="button" class="new" onclick={() => onNew(typed)}>
+            <Icon icon={mdiAccountPlusOutline} size="18" aria-hidden="true" />
+            {newLabel(typed)}
+          </button>
+        {/if}
+      {:else if onNew}
         <button type="button" class="new" onclick={() => onNew(typed)}>
           <Icon icon={mdiAccountPlusOutline} size="18" aria-hidden="true" />
           {typed

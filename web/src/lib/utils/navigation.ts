@@ -51,6 +51,21 @@ export const isInaccessibleAssetError = (error: unknown) =>
 const QUERY_VIEWER_PATHS = new Set([COMMAND_CENTER_PATH, '/sharing']);
 const isCommandCenter = () => QUERY_VIEWER_PATHS.has(appPath(page.url.pathname));
 
+/** FL-1054: the viewer's address can open a video at a time with a person chosen; they belong to that one item. */
+export const VIEWER_MOMENT_PARAMS = { time: 't', person: 'person' } as const;
+
+/** The page's query without the open item's moment. */
+const pageSearch = () => {
+  const params = new URLSearchParams(page.url.search);
+  if (!params.has(VIEWER_MOMENT_PARAMS.time) && !params.has(VIEWER_MOMENT_PARAMS.person)) {
+    return page.url.search;
+  }
+  params.delete(VIEWER_MOMENT_PARAMS.time);
+  params.delete(VIEWER_MOMENT_PARAMS.person);
+  const text = params.toString();
+  return text ? `?${text}` : '';
+};
+
 function currentUrlWithoutAsset() {
   if (isCommandCenter()) {
     const params = new URLSearchParams(page.url.search);
@@ -60,14 +75,14 @@ function currentUrlWithoutAsset() {
   // This contains special casing for the /photos/:assetId route, which hangs directly
   // off / instead of a subpath, unlike every other asset-containing route.
   if (isPhotosRoute(page.route.id)) {
-    return Route.photos() + page.url.search;
+    return Route.photos() + pageSearch();
   }
   if (isRecentlyAddedRoute(page.route.id)) {
-    return Route.recentlyAdded() + page.url.search;
+    return Route.recentlyAdded() + pageSearch();
   }
   return isSharedLinkSlugRoute(page.route.id)
-    ? Route.viewSharedLink({ slug: page.data.slug, key: page.data.key }) + page.url.search
-    : withBase(appPath(page.url.pathname).replace(/(\/photos.*)$/, '')) + page.url.search;
+    ? Route.viewSharedLink({ slug: page.data.slug, key: page.data.key }) + pageSearch()
+    : withBase(appPath(page.url.pathname).replace(/(\/photos.*)$/, '')) + pageSearch();
 }
 
 export function currentUrlReplaceAssetId(assetId: string) {
@@ -79,6 +94,8 @@ export function currentUrlReplaceAssetId(assetId: string) {
   }
   // always remove the assetGridScrollTargetParams
   params.delete('at');
+  params.delete(VIEWER_MOMENT_PARAMS.time);
+  params.delete(VIEWER_MOMENT_PARAMS.person);
   const paramsString = params.toString();
   const searchparams = paramsString === '' ? '' : '?' + params.toString();
   // this contains special casing for the /photos/:assetId photos route, which hangs directly

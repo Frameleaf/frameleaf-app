@@ -23,6 +23,7 @@
   import ResultsView from '$lib/components/frameleaf/ResultsView.svelte';
   import SpokenWordsResults from '$lib/components/frameleaf/SpokenWordsResults.svelte';
   import VideoMomentResults from '$lib/components/frameleaf/VideoMomentResults.svelte';
+  import SearchVideoHits from '$lib/components/frameleaf/video-understanding/SearchVideoHits.svelte';
   import SearchChip from '$lib/components/frameleaf/SearchChip.svelte';
   import AssistantModeSwitch from '$lib/components/frameleaf/AssistantModeSwitch.svelte';
   import AssistantSearch from '$lib/components/frameleaf/AssistantSearch.svelte';
@@ -374,6 +375,12 @@
     const condition = searchTerms.filter?.[field];
     return [...new Set([...(condition?.any ?? []), ...(condition?.all ?? [])])];
   };
+
+  /** FL-1054: a search narrowed to one person lists the moments they appear in videos. */
+  const videoHitsPersonId = $derived.by(() => {
+    const ids = searchedIds(terms, 'personIds');
+    return ids.length === 1 ? ids[0] : null;
+  });
 
   $effect(() => {
     const personIds = searchedIds(terms, 'personIds');
@@ -1117,6 +1124,10 @@
           assets={searchResultAssets}
           onFound={(count) => (momentsFound = count)}
         />
+      {/if}
+      {#if videoHitsPersonId || (typeof terms.query === 'string' && terms.query.trim())}
+        <!-- FL-1054: a person in your videos, or scenes whose chapter matches the words. -->
+        <SearchVideoHits query={typeof terms.query === 'string' ? terms.query : ''} personId={videoHitsPersonId} />
       {/if}
       {#if discoveryQuery?.mode === 'speech'}
         <SpokenWordsResults query={discoveryQuery} />

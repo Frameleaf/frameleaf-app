@@ -1104,6 +1104,12 @@ export const SETTINGS_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.fr
     evidence: 'nsfwDetection.threshold',
   },
   {
+    pattern: 'machineLearning.videoUnderstanding.enabled',
+    kind: 'control',
+    file: 'src/lib/components/frameleaf/settings/intelligence/Faces.svelte',
+    evidence: 'videoUnderstanding?.enabled',
+  },
+  {
     pattern: 'machineLearning.ocr.documentFields',
     kind: 'control',
     file: 'src/lib/components/frameleaf/settings/intelligence/TextInPhotos.svelte',
