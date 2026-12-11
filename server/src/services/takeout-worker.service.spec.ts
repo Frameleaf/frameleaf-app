@@ -207,6 +207,7 @@ describe(TakeoutWorkerService.name, () => {
       { getEnv: () => ({ storage: { importRoots } }) } as never,
       {} as never,
       tags as never,
+      {} as never,
     );
   });
 
