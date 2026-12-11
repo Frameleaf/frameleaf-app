@@ -2,6 +2,7 @@ import {
   ChatMedia,
   ChatMediaKind,
   ChatSkipped,
+  chatCaption,
   chatKey,
   countSkipped,
   emptyChatSkipped,
@@ -23,7 +24,8 @@ import {
  * - **Times have no zone.** They are the exporting phone's wall time and are kept as that time in UTC.
  * - **Only photos and videos are imported.** Voice notes (`PTT-`), audio (`AUD-`), stickers (`STK-`,
  *   `.webp`), documents (`DOC-`, any other file) and GIF animations (`GIF-`) are skipped and counted.
- * - **Message text is never kept.** Only each attachment's time and sender leave this module.
+ * - **Only a photo's or video's own caption is kept.** The text sent with an attachment (after it on
+ *   the same message) is its caption; the text of every other message never leaves this module.
  */
 
 const IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'heic', 'heif', 'bmp', 'tif', 'tiff', 'avif', 'jxl', 'dng']);
@@ -44,20 +46,20 @@ export const whatsappChatName = (fileName: string): string | undefined => {
 export const whatsappMediaKind = (fileName: string): ChatMediaKind => {
   const name = chatKey(fileName).toUpperCase();
   const extension = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '';
-  if (/^PTT-/u.test(name) || /-PTT-/u.test(name)) {
+  if (name.startsWith('PTT-') || /-PTT-/u.test(name)) {
     return 'voice';
   }
-  if (/^AUD-/u.test(name) || /-AUDIO-/u.test(name)) {
+  if (name.startsWith('AUD-') || /-AUDIO-/u.test(name)) {
     // An iPhone export names a voice note AUDIO too; it is the one recorded as Opus.
     return extension === 'opus' ? 'voice' : 'audio';
   }
-  if (/^STK-/u.test(name) || /-STICKER-/u.test(name) || extension === 'webp') {
+  if (name.startsWith('STK-') || /-STICKER-/u.test(name) || extension === 'webp') {
     return 'sticker';
   }
-  if (/^GIF-/u.test(name) || /-GIF-/u.test(name) || extension === 'gif') {
+  if (name.startsWith('GIF-') || /-GIF-/u.test(name) || extension === 'gif') {
     return 'animation';
   }
-  if (/^DOC-/u.test(name)) {
+  if (name.startsWith('DOC-')) {
     return 'document';
   }
   if (IMAGE_EXTENSIONS.has(extension)) {
@@ -117,7 +119,7 @@ type Stamp = { a: number; b: number; c: number; yearFirst: boolean; hour: number
 type Message = { stamp: Stamp; head: string; text: string };
 
 /** One line without the marks and narrow spaces WhatsApp adds around names, times and attachments. */
-const clean = (line: string) => chatKey(line).replaceAll(/[  ]/gu, ' ');
+const clean = (line: string) => chatKey(line).replaceAll(/[\u{A0}\u{202F}]/gu, ' ');
 
 const parseHeader = (line: string): { stamp: Stamp; rest: string } | undefined => {
   const match = BRACKET_LINE.exec(line) ?? DASH_LINE.exec(line);
@@ -145,11 +147,10 @@ const parseHeader = (line: string): { stamp: Stamp; rest: string } | undefined =
 
 /** The names of the files a message attaches, on either phone and in any language WhatsApp writes the note in. */
 const attachmentsOf = (message: Message): string[] => {
-  const names: string[] = [];
   // iPhone: <attached: 00000012-PHOTO-2024-01-31-21-05-12.jpg>
-  for (const match of message.text.matchAll(/<[^<>:\n]{1,40}:\s([^<>\n]+\.[A-Za-z0-9]{2,5})>/gu)) {
-    names.push(match[1].trim());
-  }
+  const names = Array.from(message.text.matchAll(/<[^<>:\n]{1,40}:\s([^<>\n]+\.[A-Za-z0-9]{2,5})>/gu), (match) =>
+    match[1].trim(),
+  );
   if (names.length === 0) {
     // Android: IMG-20240131-WA0001.jpg (file attached), alone on the message's first line
     const attached = message.head.match(/(?:^|:\s)([^:\n]+\.[A-Za-z0-9]{2,5})\s\([^()\n]+\)$/u);
@@ -158,6 +159,29 @@ const attachmentsOf = (message: Message): string[] => {
     }
   }
   return names;
+};
+
+/**
+ * The text sent with a message's one attachment: the message without its sender and the attachment's
+ * note. A message naming several files has no caption, as it is not clear which file it belongs to.
+ */
+const captionOf = (message: Message, sender: string | undefined, attachments: string[]): string | undefined => {
+  if (attachments.length !== 1 || !sender) {
+    return;
+  }
+  const prefix = `${sender}: `;
+  if (!message.text.startsWith(prefix)) {
+    return;
+  }
+  const [first, ...rest] = message.text
+    .slice(prefix.length)
+    // iPhone: <attached: 00000012-PHOTO-2024-01-31-21-05-12.jpg>, anywhere in the message
+    .replaceAll(/<[^<>:\n]{1,40}:\s[^<>\n]+\.[A-Za-z0-9]{2,5}>/gu, '')
+    .split('\n');
+  // Android: IMG-20240131-WA0001.jpg (file attached), the whole of the first line
+  const head =
+    first.trim() === attachments[0] || /^\s*[^:\n]+\.[A-Za-z0-9]{2,5}\s\([^()\n]+\)\s*$/u.test(first) ? '' : first;
+  return chatCaption([head, ...rest].join('\n'));
 };
 
 /** "<Media omitted>" and iPhone's "image omitted": the chat was exported without its media. */
@@ -183,6 +207,9 @@ const omittedKind = (message: Message): ChatMediaKind | 'media' | undefined => {
     }
     case 'document': {
       return 'document';
+    }
+    case undefined: {
+      return;
     }
   }
 };
@@ -314,6 +341,7 @@ export function parseWhatsAppChat(text: string): WhatsAppChat {
       }
       continue;
     }
+    const caption = captionOf(message, senders[index], attachments[index]);
     for (const name of attachments[index]) {
       const kind = whatsappMediaKind(name);
       if (kind !== 'photo' && kind !== 'video') {
@@ -325,7 +353,7 @@ export function parseWhatsAppChat(text: string): WhatsAppChat {
       }
       const takenAt = stampTime(message.stamp, dayFirst) ?? whatsappFileNameDate(name);
       const sender = senders[index];
-      media[name] = { ...(takenAt && { takenAt }), ...(sender && { sender }) };
+      media[name] = { ...(takenAt && { takenAt }), ...(sender && { sender }), ...(caption && { caption }) };
     }
   }
 

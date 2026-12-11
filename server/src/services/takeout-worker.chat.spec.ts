@@ -267,6 +267,7 @@ describe(`${TakeoutWorkerService.name} (chat exports, FL-1048)`, () => {
         source: sourceOf(1, 'WhatsApp Chat - Book Club.zip'),
         entries: {
           'WhatsApp Chat with Book Club.txt': [
+            '31/01/2024, 21:04 - Ben: a private message',
             '31/01/2024, 21:05 - Anna: IMG-20240131-WA0001.jpg (file attached)',
             'look at this',
             '31/01/2024, 21:06 - Mum: Home: VID-20240131-WA0002.mp4 (file attached)',
@@ -287,7 +288,7 @@ describe(`${TakeoutWorkerService.name} (chat exports, FL-1048)`, () => {
       const anna: Part = {
         source: sourceOf(2, 'WhatsApp Chat - Anna.zip'),
         entries: {
-          '_chat.txt': '[2024-02-03, 9:15:00 AM] Anna: ‎<attached: 00000007-PHOTO-2024-02-03-09-15-00.jpg>',
+          '_chat.txt': '[2024-02-03, 9:15:00\u{202F}AM] Anna: ‎<attached: 00000007-PHOTO-2024-02-03-09-15-00.jpg>',
           '00000007-PHOTO-2024-02-03-09-15-00.jpg': null,
           '00000008-STICKER-2024-02-03-09-16-00.webp': null,
         },
@@ -312,7 +313,7 @@ describe(`${TakeoutWorkerService.name} (chat exports, FL-1048)`, () => {
         );
       });
 
-      it('keeps the counts of what was left out on the chat file, and none of its text', async () => {
+      it('keeps the counts of what was left out on the chat file, and only the photos’ captions', async () => {
         await scan('whatsapp', [bookClub]);
 
         expect(recorded[0].metadata).toEqual({
@@ -322,7 +323,11 @@ describe(`${TakeoutWorkerService.name} (chat exports, FL-1048)`, () => {
               {
                 name: 'Book Club',
                 media: {
-                  'IMG-20240131-WA0001.jpg': { takenAt: '2024-01-31T21:05:00.000Z', sender: 'Anna' },
+                  'IMG-20240131-WA0001.jpg': {
+                    takenAt: '2024-01-31T21:05:00.000Z',
+                    sender: 'Anna',
+                    caption: 'look at this',
+                  },
                   'VID-20240131-WA0002.mp4': { takenAt: '2024-01-31T21:06:00.000Z', sender: 'Mum: Home' },
                 },
               },
@@ -338,11 +343,18 @@ describe(`${TakeoutWorkerService.name} (chat exports, FL-1048)`, () => {
             },
           },
         });
-        expect(JSON.stringify(recorded)).not.toContain('look at this');
+        expect(JSON.stringify(recorded)).not.toContain('private message');
       });
 
-      it('gives each photo its message’s time and sender, and its chat as its album', async () => {
+      it('gives each photo its message’s time, sender and caption, and its chat as its album', async () => {
         const items = await scan('whatsapp', [bookClub, anna]);
+        // The text sent with the photo is its description.
+        const captioned = {
+          title: 'IMG-20240131-WA0001.jpg',
+          description: 'look at this',
+          takenAt: '2024-01-31T21:05:00.000Z',
+          sender: 'Anna',
+        };
         const chatId = fileId(bookClub, 'WhatsApp Chat with Book Club.txt');
 
         expect(items.size).toBe(4);
@@ -350,15 +362,9 @@ describe(`${TakeoutWorkerService.name} (chat exports, FL-1048)`, () => {
           id: fileId(bookClub, 'IMG-20240131-WA0001.jpg'),
           importId,
           state: 'ready',
-          metadata: { title: 'IMG-20240131-WA0001.jpg', takenAt: '2024-01-31T21:05:00.000Z', sender: 'Anna' },
+          metadata: captioned,
           sidecarId: chatId,
-          candidates: [
-            {
-              id: chatId,
-              path: 'WhatsApp Chat with Book Club.txt',
-              metadata: { title: 'IMG-20240131-WA0001.jpg', takenAt: '2024-01-31T21:05:00.000Z', sender: 'Anna' },
-            },
-          ],
+          candidates: [{ id: chatId, path: 'WhatsApp Chat with Book Club.txt', metadata: captioned }],
           albums: ['Book Club'],
           warnings: [],
           locked: false,
@@ -399,7 +405,7 @@ describe(`${TakeoutWorkerService.name} (chat exports, FL-1048)`, () => {
         ]);
 
         expect(recorded[0].metadata).toBeNull();
-        expect([...items.values()]).toMatchObject([
+        expect(items.values().toArray()).toMatchObject([
           { albums: ['Trip'], warnings: ['no_sidecar'], metadata: { takenAt: '2024-01-31T12:00:00.000Z' } },
         ]);
       });
@@ -420,7 +426,7 @@ describe(`${TakeoutWorkerService.name} (chat exports, FL-1048)`, () => {
         date: '2024-01-31T21:05:12',
         date_unixtime: '1706735112',
         from: 'Anna',
-        text: 'a private message',
+        text: '',
         ...fields,
       });
       const family: Part = {
@@ -429,7 +435,8 @@ describe(`${TakeoutWorkerService.name} (chat exports, FL-1048)`, () => {
           'ChatExport_2024-01-31/result.json': JSON.stringify({
             name: 'Family',
             messages: [
-              message({ photo: 'photos/photo_1.jpg' }),
+              message({ text: 'a private message' }),
+              message({ photo: 'photos/photo_1.jpg', text: 'the pier' }),
               // Forwarded on: Telegram exported the same picture a second time.
               message({ from: 'Ben', forwarded_from: 'Anna', photo: 'photos/photo_2.jpg' }),
               message({ file: 'video_files/clip.mp4', media_type: 'video_file', mime_type: 'video/mp4' }),
@@ -492,13 +499,18 @@ describe(`${TakeoutWorkerService.name} (chat exports, FL-1048)`, () => {
         );
       });
 
-      it('gives each photo and video its message’s time and sender, and the chat as its album', async () => {
+      it('gives each photo and video its message’s time, sender and caption, and the chat as its album', async () => {
         const items = await scan('telegram', [family]);
 
         expect(items.size).toBe(3);
         expect(items.get(fileId(family, 'ChatExport_2024-01-31/photos/photo_1.jpg'))).toMatchObject({
           state: 'ready',
-          metadata: { title: 'photo_1.jpg', takenAt: '2024-01-31T21:05:12.000Z', sender: 'Anna' },
+          metadata: {
+            title: 'photo_1.jpg',
+            description: 'the pier',
+            takenAt: '2024-01-31T21:05:12.000Z',
+            sender: 'Anna',
+          },
           sidecarId: fileId(family, 'ChatExport_2024-01-31/result.json'),
           albums: ['Family'],
           warnings: [],
@@ -524,7 +536,7 @@ describe(`${TakeoutWorkerService.name} (chat exports, FL-1048)`, () => {
           },
         ]);
 
-        expect([...items.values()]).toMatchObject([
+        expect(items.values().toArray()).toMatchObject([
           { albums: ['Holiday group'], warnings: ['no_sidecar'], sidecarId: null },
         ]);
       });
@@ -586,6 +598,31 @@ describe(`${TakeoutWorkerService.name} (chat exports, FL-1048)`, () => {
 
       expect(assets.update).toHaveBeenCalledWith(expect.anything(), assetId, {
         description: 'Anna',
+        dateTimeOriginal: '2024-01-31T21:05:00.000Z',
+      });
+    });
+
+    const captioned = () => itemOf({ metadata: { ...itemOf().metadata, description: 'look at this' } });
+
+    it('writes a photo’s caption to its description', async () => {
+      pending = [[captioned()]];
+
+      await sut.run(operationOf('import'), claimToken);
+
+      expect(assets.update).toHaveBeenCalledWith(expect.anything(), assetId, {
+        description: 'look at this',
+        dateTimeOriginal: '2024-01-31T21:05:00.000Z',
+      });
+    });
+
+    it('writes the sender in front of the caption when the owner asked', async () => {
+      repository.getById.mockResolvedValue(rowOf('importing', 'whatsapp', { senderInDescription: true }));
+      pending = [[captioned()]];
+
+      await sut.run(operationOf('import'), claimToken);
+
+      expect(assets.update).toHaveBeenCalledWith(expect.anything(), assetId, {
+        description: 'Anna: look at this',
         dateTimeOriginal: '2024-01-31T21:05:00.000Z',
       });
     });

@@ -784,7 +784,8 @@ export class TakeoutWorkerService {
 
   /**
    * FL-1048: what a chat's own file says about its photos and videos: when each was sent and by whom,
-   * and what the chat held that is left out, as counts. The messages' text is never kept.
+   * and the caption sent with it, and what the chat held that is left out, as counts. The text of any
+   * other message is never kept.
    */
   private async readChatFile(
     format: 'whatsapp' | 'telegram',
@@ -821,8 +822,8 @@ export class TakeoutWorkerService {
 
   /**
    * FL-1048: a WhatsApp or Telegram chat export. Each staged photo and video is joined to the message
-   * that sent it, which gives it its date and sender, and to its chat, which is the album it joins.
-   * A file no message names is recorded all the same with the `no_sidecar` warning, which the
+   * that sent it, which gives it its date, sender and caption (its description), and to its chat,
+   * which is the album it joins. A file no message names is recorded all the same with the `no_sidecar` warning, which the
    * import's report counts. The same photo sent in two chats is two items with the same bytes: the
    * import brings it in once and adds it to both albums.
    */
@@ -837,8 +838,7 @@ export class TakeoutWorkerService {
       // WhatsApp's files are known by name, so one the chat does not mention is still a photo of it.
       // Telegram's are known by the chat alone (an animation is a video file too), so an unlisted one
       // is imported only when the export came without its `result.json`.
-      importsUnlisted: (file, covered) =>
-        format === 'whatsapp' || (!covered && isTelegramMediaPath(file.relativePath)),
+      importsUnlisted: (file, covered) => format === 'whatsapp' || (!covered && isTelegramMediaPath(file.relativePath)),
       ...(format === 'telegram' && { chatFolder: (file) => telegramExportFolder(file.folder) }),
     });
     run.total = (run.total ?? 0) + items.length;

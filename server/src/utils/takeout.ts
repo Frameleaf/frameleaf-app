@@ -160,8 +160,7 @@ export const parseTakeoutOptions = (value: unknown): TakeoutOptions => {
       TakeoutOptions,
       'selectedAlbums' | 'format' | 'lockPrivate' | 'albumPerChat' | 'senderInDescription'
     >,
-  ) =>
-    typeof stored[key] === 'boolean' ? (stored[key] as boolean) : TAKEOUT_DEFAULT_OPTIONS[key];
+  ) => (typeof stored[key] === 'boolean' ? (stored[key] as boolean) : TAKEOUT_DEFAULT_OPTIONS[key]);
   const selected = Array.isArray(stored.selectedAlbums)
     ? stored.selectedAlbums.filter((folder): folder is string => typeof folder === 'string')
     : undefined;
@@ -502,9 +501,9 @@ export const takeoutCreatedPatch = (metadata: TakeoutMetadata, options: TakeoutO
   if (options.descriptions && metadata.description) {
     patch.description = metadata.description;
   }
-  // FL-1048: a chat's photo has no description of its own; the sender's name is one only when asked for.
-  if (options.senderInDescription && metadata.sender && !patch.description) {
-    patch.description = metadata.sender;
+  // FL-1048: a chat's photo is described by its caption; the sender's name goes in front only when asked for.
+  if (options.senderInDescription && metadata.sender) {
+    patch.description = patch.description ? `${metadata.sender}: ${patch.description}` : metadata.sender;
   }
   // FL-1045: Google's date replaces the file's; another source's date is only for a file without one,
   // which the importer checks before it writes it (`TakeoutWorkerService.importItem`).

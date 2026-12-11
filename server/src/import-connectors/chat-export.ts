@@ -6,9 +6,10 @@ import type { TakeoutMetadata } from 'src/utils/takeout.js';
  * the filesystem: what the scan keeps of a chat's own list of messages, and how the photos and videos
  * staged from an export are joined to it.
  *
- * Only photos and videos are imported. Message text is never read into the library: of a message,
- * only its time and its sender's name are kept, and the sender's name is written to a photo's
- * description only when the owner asks. Everything else a chat holds (voice notes, stickers,
+ * Only photos and videos are imported. Of the message that sent one, its time, its sender's name and
+ * its caption (the text sent with that photo or video) are kept: the caption becomes the photo's
+ * description, and the sender's name is written there only when the owner asks. The text of any other
+ * message is never read into the library. Everything else a chat holds (voice notes, stickers,
  * documents, audio, GIF animations) is skipped and counted.
  */
 
@@ -53,8 +54,17 @@ export const countSkipped = (skipped: ChatSkipped, kind: Exclude<ChatMediaKind, 
   skipped[field[kind]]++;
 };
 
-/** What a chat says about one photo or video: when it was sent, and by whom. */
-export type ChatMedia = { takenAt?: string; sender?: string };
+/** What a chat says about one photo or video: when it was sent, by whom, and the text sent with it. */
+export type ChatMedia = { takenAt?: string; sender?: string; caption?: string };
+
+/** The longest caption kept as a description. */
+export const CHAT_CAPTION_MAX_LENGTH = 2000;
+
+/** A caption as it is kept: trimmed, at most `CHAT_CAPTION_MAX_LENGTH` long; undefined when empty. */
+export const chatCaption = (value: string | undefined): string | undefined => {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed.slice(0, CHAT_CAPTION_MAX_LENGTH).trim() : undefined;
+};
 
 /** One chat: its name when the export gives one, and its photos and videos by their path beside the chat's file. */
 export type ChatManifest = { name?: string; media: Record<string, ChatMedia> };
@@ -68,7 +78,8 @@ const record = (value: unknown): Record<string, unknown> | undefined =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 
 /** Paths and names compare in one Unicode form, without the direction marks chat apps add. */
-export const chatKey = (value: string) => value.normalize('NFC').replaceAll(/[‎‏‪-‮﻿]/gu, '');
+export const chatKey = (value: string) =>
+  value.normalize('NFC').replaceAll(/[\u{200E}\u{200F}\u{202A}-\u{202E}\u{FEFF}]/gu, '');
 
 export type ChatJoinFile = {
   id: string;
@@ -162,13 +173,14 @@ export function joinChatExport(
           continue;
         }
         claimed.add(file.id);
-        const { takenAt, sender } = record(details) ?? {};
+        const { takenAt, sender, caption } = record(details) ?? {};
         items.push({
           fileId: file.id,
           name: file.name,
           chat: name,
           metadata: {
             title: file.name,
+            ...(typeof caption === 'string' && caption !== '' && { description: caption }),
             ...(typeof takenAt === 'string' && { takenAt }),
             ...(typeof sender === 'string' && sender !== '' && { sender: sender.slice(0, 255) }),
           },

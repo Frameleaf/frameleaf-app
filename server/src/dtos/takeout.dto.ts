@@ -97,7 +97,7 @@ const TakeoutMetadataSchema = z
       .string()
       .optional()
       .describe(
-        'Who sent the photo in a chat; written to the description only when `senderInDescription` is chosen',
+        'Who sent the photo in a chat; written in front of the description only when `senderInDescription` is chosen',
       ),
   })
   .meta({ id: 'TakeoutMetadataDto' });

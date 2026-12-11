@@ -424,3 +424,42 @@ describe('import formats (FL-1045)', () => {
     });
   });
 });
+
+describe('chat exports (FL-1048)', () => {
+  it('reads the chat formats and keeps their choices only when they differ from the default', () => {
+    expect(parseTakeoutFormat({ format: 'whatsapp' })).toBe('whatsapp');
+    expect(parseTakeoutFormat({ format: 'telegram' })).toBe('telegram');
+    expect(parseTakeoutOptions({ format: 'whatsapp', albumPerChat: true, senderInDescription: false })).toEqual({
+      ...TAKEOUT_DEFAULT_OPTIONS,
+      format: 'whatsapp',
+    });
+    expect(parseTakeoutOptions({ format: 'telegram', albumPerChat: false, senderInDescription: true })).toEqual({
+      ...TAKEOUT_DEFAULT_OPTIONS,
+      format: 'telegram',
+      albumPerChat: false,
+      senderInDescription: true,
+    });
+  });
+
+  it('makes an album for each chat unless albums per chat are off', () => {
+    const whatsapp = { albums: true, format: 'whatsapp' as const };
+    expect(isTakeoutAlbumSelected('Book Club', whatsapp)).toBe(true);
+    expect(isTakeoutAlbumSelected('Book Club', { ...whatsapp, albumPerChat: false })).toBe(false);
+    expect(isTakeoutAlbumSelected('Book Club', { ...whatsapp, selectedAlbums: ['Family'] })).toBe(false);
+    expect(isTakeoutAlbumSelected('', whatsapp)).toBe(false);
+  });
+
+  it('describes a photo by its caption, with the sender in front only when asked for', () => {
+    const details = { title: 'a.jpg', description: 'the pier', takenAt: '2024-01-31T21:05:00.000Z', sender: 'Anna' };
+    const options = { ...TAKEOUT_DEFAULT_OPTIONS, format: 'whatsapp' as const };
+    expect(takeoutCreatedPatch(details, options)).toEqual({ description: 'the pier' });
+    expect(takeoutCreatedPatch(details, { ...options, senderInDescription: true })).toEqual({
+      description: 'Anna: the pier',
+    });
+    const uncaptioned = { title: 'a.jpg', sender: 'Anna' };
+    expect(takeoutCreatedPatch(uncaptioned, { ...options, senderInDescription: true })).toEqual({
+      description: 'Anna',
+    });
+    expect(takeoutCreatedPatch(details, { ...options, descriptions: false })).toEqual({});
+  });
+});

@@ -2,6 +2,7 @@ import {
   ChatManifest,
   ChatMediaKind,
   ChatSkipped,
+  chatCaption,
   chatKey,
   countSkipped,
   emptyChatSkipped,
@@ -23,7 +24,8 @@ import {
  *   exporting settings to download.)"). It is counted, and nothing fails.
  * - **The date** is the message's: `date_unixtime` when present, otherwise `date`, which is the
  *   exporting computer's wall time and is kept as that time in UTC.
- * - **Message text is never kept.** Only each file's time and sender leave this module.
+ * - **Only a photo's or video's own caption is kept.** The `text` of the message that sent the file is
+ *   its caption; the text of every other message never leaves this module.
  *
  * Field names and shapes vary between Telegram versions; everything is read best-effort.
  */
@@ -40,6 +42,27 @@ const text = (value: unknown): string | undefined => {
   }
   const trimmed = value.trim();
   return trimmed === '' ? undefined : trimmed;
+};
+
+/**
+ * A message's text as one string. Telegram writes it as a string, or as a list of strings and
+ * `{ type, text }` pieces (links, bold, mentions); `text_entities` holds the same pieces in newer
+ * versions.
+ */
+export const telegramMessageText = (message: Record<string, unknown>): string | undefined => {
+  const join = (value: unknown): string | undefined => {
+    if (typeof value === 'string') {
+      return value;
+    }
+    if (!Array.isArray(value)) {
+      return;
+    }
+    return value
+      .map((piece) => (typeof piece === 'string' ? piece : (record(piece)?.text ?? '')))
+      .filter((piece): piece is string => typeof piece === 'string')
+      .join('');
+  };
+  return chatCaption(join(message.text) || join(message.text_entities));
 };
 
 /** The folders of a Telegram export that never hold a photo or video to import, and its thumbnails. */
@@ -139,7 +162,8 @@ const readChat = (value: unknown, skipped: ChatSkipped): ChatManifest | undefine
     }
     const takenAt = parseTelegramDate(message);
     const sender = text(message.from) ?? text(message.actor);
-    media[filePath] = { ...(takenAt && { takenAt }), ...(sender && { sender }) };
+    const caption = telegramMessageText(message);
+    media[filePath] = { ...(takenAt && { takenAt }), ...(sender && { sender }), ...(caption && { caption }) };
   };
   for (const entry of chat.messages) {
     const message = record(entry);

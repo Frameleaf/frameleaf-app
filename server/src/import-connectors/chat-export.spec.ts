@@ -38,7 +38,7 @@ const options = (overrides: Partial<ChatJoinOptions> = {}): ChatJoinOptions => (
     ['source-2', 'WhatsApp Chat - Book Club.zip'],
   ]),
   fallbackName: 'My import',
-  fileNameDate: () => undefined,
+  fileNameDate: () => {},
   importsUnlisted: () => true,
   ...overrides,
 });
@@ -83,7 +83,7 @@ describe('chat exports', () => {
       {
         name: 'Book Club',
         media: {
-          'IMG-20240131-WA0001.jpg': { takenAt: '2024-01-31T21:05:00.000Z', sender: 'Anna' },
+          'IMG-20240131-WA0001.jpg': { takenAt: '2024-01-31T21:05:00.000Z', sender: 'Anna', caption: 'the pier' },
           'VID-20240131-WA0002.mp4': { takenAt: '2024-01-31T21:06:00.000Z' },
           'IMG-20240131-WA0003.jpg': { takenAt: '2024-01-31T21:07:00.000Z', sender: 'Ben' },
         },
@@ -98,7 +98,13 @@ describe('chat exports', () => {
         fileId: photo.id,
         name: 'IMG-20240131-WA0001.jpg',
         chat: 'Book Club',
-        metadata: { title: 'IMG-20240131-WA0001.jpg', takenAt: '2024-01-31T21:05:00.000Z', sender: 'Anna' },
+        // The caption sent with the photo is its description.
+        metadata: {
+          title: 'IMG-20240131-WA0001.jpg',
+          description: 'the pier',
+          takenAt: '2024-01-31T21:05:00.000Z',
+          sender: 'Anna',
+        },
         sidecarId: chat.id,
         missing: false,
       },

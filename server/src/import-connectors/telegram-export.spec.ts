@@ -5,6 +5,7 @@ import {
   parseTelegramExport,
   telegramExportFolder,
   telegramFileKind,
+  telegramMessageText,
 } from 'src/import-connectors/telegram-export.js';
 
 /**
@@ -20,7 +21,7 @@ const message = (overrides: Record<string, unknown> = {}) => ({
   date_unixtime: '1706735112',
   from: 'Anna',
   from_id: 'user1',
-  text: 'a private message',
+  text: '',
   ...overrides,
 });
 
@@ -131,17 +132,40 @@ describe('Telegram Desktop export', () => {
       });
     });
 
-    it('never keeps a message’s text', () => {
+    it('keeps the caption sent with a photo, and never the text of any other message', () => {
       const parsed = parseTelegramExport({
         name: 'Family',
         messages: [
-          message({ photo: 'photos/photo_1.jpg', text: 'our secret caption' }),
-          message({ text: [{ type: 'plain', text: 'another secret' }], text_entities: [{ text: 'secret entity' }] }),
+          message({ photo: 'photos/photo_1.jpg', text: '  the pier at dusk  ' }),
+          message({ text: 'a private message' }),
+          message({
+            id: 3,
+            photo: 'photos/photo_2.jpg',
+            text: ['look ', { type: 'link', text: 'https://example.com' }, { type: 'bold' }],
+          }),
+          message({
+            id: 4,
+            photo: 'photos/photo_3.jpg',
+            text: '',
+            text_entities: [{ type: 'plain', text: 'from entities' }],
+          }),
+          message({ id: 5, photo: 'photos/photo_4.jpg', text: 'a'.repeat(2500) }),
         ],
       });
 
-      expect(JSON.stringify(parsed)).not.toContain('secret');
+      const media = parsed!.chats[0].media;
+      expect(media['photos/photo_1.jpg'].caption).toBe('the pier at dusk');
+      expect(media['photos/photo_2.jpg'].caption).toBe('look https://example.com');
+      expect(media['photos/photo_3.jpg'].caption).toBe('from entities');
+      expect(media['photos/photo_4.jpg'].caption).toHaveLength(2000);
       expect(JSON.stringify(parsed)).not.toContain('private');
+    });
+
+    it('reads a message’s text as a string, or a list of pieces', () => {
+      expect(telegramMessageText({ text: 'hello' })).toBe('hello');
+      expect(telegramMessageText({ text: ['a', { text: 'b' }, 3] })).toBe('ab');
+      expect(telegramMessageText({ text: ' '.repeat(3) })).toBeUndefined();
+      expect(telegramMessageText({})).toBeUndefined();
     });
 
     it('skips and counts stickers, voice messages, audio, documents and animations', () => {
@@ -193,7 +217,13 @@ describe('Telegram Desktop export', () => {
         name: 'Family',
         messages: [
           message({ photo: 'photos/photo_1.jpg' }),
-          message({ id: 2, from: 'Ben', forwarded_from: 'Anna', date_unixtime: '1706821512', photo: 'photos/photo_1.jpg' }),
+          message({
+            id: 2,
+            from: 'Ben',
+            forwarded_from: 'Anna',
+            date_unixtime: '1706821512',
+            photo: 'photos/photo_1.jpg',
+          }),
           message({ id: 3, from: 'Ben', forwarded_from: 'Anna', photo: 'photos/photo_2.jpg' }),
         ],
       });

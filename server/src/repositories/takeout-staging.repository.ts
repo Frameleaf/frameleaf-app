@@ -570,7 +570,7 @@ export class TakeoutStagingRepository {
       if (!info.isFile() || info.size > maxBytes) {
         return undefined;
       }
-      return (await readFile(filePath, 'utf8')).replace(/^\uFEFF/u, '');
+      return (await readFile(filePath, 'utf8')).replace(/^\u{FEFF}/u, '');
     } catch {
       return undefined;
     }

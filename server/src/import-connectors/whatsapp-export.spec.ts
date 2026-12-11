@@ -10,8 +10,8 @@ import {
  * FL-1048: every chat here is made up for the test. No real export, names or messages.
  */
 
-const LRM = '‎';
-const NNBSP = ' ';
+const LRM = '\u{200E}';
+const NNBSP = '\u{202F}';
 const lines = (...rows: string[]) => rows.join('\r\n');
 
 describe('WhatsApp chat export', () => {
@@ -223,17 +223,47 @@ describe('WhatsApp chat export', () => {
       expect(chat.media['IMG-20240131-WA0002.jpg']).toEqual({ takenAt: '2024-01-31T21:06:00.000Z', sender: 'Ben' });
     });
 
-    it('never keeps a message’s text', () => {
+    it('keeps the caption sent with a photo, and never the text of any other message', () => {
       const chat = parseWhatsAppChat(
         lines(
           '31/01/2024, 21:05 - Anna: IMG-20240131-WA0001.jpg (file attached)',
-          'our secret caption',
+          'the pier at dusk',
+          'second line',
           '31/01/2024, 21:06 - Ben: a private message',
+          '31/01/2024, 21:07 - Ben: IMG-20240131-WA0002.jpg (file attached)',
         ),
       );
 
-      expect(JSON.stringify(chat)).not.toContain('secret');
+      expect(chat.media['IMG-20240131-WA0001.jpg']).toEqual({
+        takenAt: '2024-01-31T21:05:00.000Z',
+        sender: 'Anna',
+        caption: 'the pier at dusk\nsecond line',
+      });
+      expect(chat.media['IMG-20240131-WA0002.jpg']).not.toHaveProperty('caption');
       expect(JSON.stringify(chat)).not.toContain('private');
+    });
+
+    it('keeps an iPhone caption, before or after the attachment', () => {
+      const chat = parseWhatsAppChat(
+        lines(
+          `[31/01/2024, 21:05:00] Anna: ${LRM}<attached: 00000001-PHOTO-2024-01-31-21-05-00.jpg>`,
+          'the pier at dusk',
+          `[31/01/2024, 21:06:00] Ben: ${LRM}<attached: 00000002-VIDEO-2024-01-31-21-06-00.mp4> on the way`,
+          `[31/01/2024, 21:07:00] Ben: ${LRM}<attached: 00000003-PHOTO-2024-01-31-21-07-00.jpg>`,
+        ),
+      );
+
+      expect(chat.media['00000001-PHOTO-2024-01-31-21-05-00.jpg'].caption).toBe('the pier at dusk');
+      expect(chat.media['00000002-VIDEO-2024-01-31-21-06-00.mp4'].caption).toBe('on the way');
+      expect(chat.media['00000003-PHOTO-2024-01-31-21-07-00.jpg']).not.toHaveProperty('caption');
+    });
+
+    it('keeps a caption no longer than 2000 characters', () => {
+      const chat = parseWhatsAppChat(
+        lines('31/01/2024, 21:05 - Anna: IMG-20240131-WA0001.jpg (file attached)', 'a'.repeat(2500)),
+      );
+
+      expect(chat.media['IMG-20240131-WA0001.jpg'].caption).toHaveLength(2000);
     });
 
     it('reads a sender whose name holds a colon', () => {
