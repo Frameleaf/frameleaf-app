@@ -1,0 +1,85 @@
+import { PrintBasket, BASKET_KEY } from '$lib/frameleaf/prints/basket.svelte';
+import { readSavedAddress, writeSavedAddress } from '$lib/frameleaf/prints/checkout';
+import {
+  addressComplete,
+  blankAddress,
+  cropFrame,
+  nudgeCrop,
+  sandboxPaymentToken,
+  SANDBOX_DECLINED_CARD,
+  SANDBOX_UNREACHABLE_CARD,
+  stepPages,
+} from '$lib/frameleaf/prints/prints';
+import { printsSearch, readPrintsRoute } from '$lib/frameleaf/prints/route';
+
+const memoryStorage = () => {
+  const values = new Map<string, string>();
+  return {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => void values.set(key, value),
+  } as Storage;
+};
+
+describe('prints helpers (FL-1066)', () => {
+  it('crops a landscape photo to a squarer paper from the sides, centred', () => {
+    const frame = cropFrame({ width: 3000, height: 2000 }, { long: 18, short: 13 }, { turn: 0, x: 50, y: 50 });
+    expect(frame.height).toBe(100);
+    expect(frame.width).toBeCloseTo((18 / 13 / 1.5) * 100);
+    expect(frame.left).toBeCloseTo((100 - frame.width) / 2);
+  });
+
+  it('moves the crop with the arrow keys within 0 to 100', () => {
+    expect(nudgeCrop('ArrowLeft', { x: 2, y: 50 })).toEqual({ x: 0, y: 50 });
+    expect(nudgeCrop('Enter', { x: 50, y: 50 })).toBeNull();
+  });
+
+  it('keeps book pages in steps inside the range', () => {
+    const range = { min: 24, max: 120, step: 2 };
+    expect(stepPages(24, -1, range)).toBe(24);
+    expect(stepPages(118, 4, range)).toBe(120);
+    expect(stepPages(40, 1, range)).toBe(42);
+  });
+
+  it('sends only a sandbox token, never the card', () => {
+    expect(sandboxPaymentToken(SANDBOX_DECLINED_CARD)).toBe('sandbox-declined');
+    expect(sandboxPaymentToken(SANDBOX_UNREACHABLE_CARD.replaceAll(/(\d{4})/g, '$1 '))).toBe('sandbox-unreachable');
+    expect(sandboxPaymentToken('4242 4242 4242 4242')).toBe('sandbox-paid');
+  });
+
+  it('round-trips the route through the address bar', () => {
+    const route = { view: 'order' as const, step: 'crop', photos: 'a,b' };
+    expect(readPrintsRoute(new URLSearchParams(printsSearch(route)))).toEqual(route);
+    expect(printsSearch({ view: 'home' })).toBe('');
+  });
+});
+
+describe('the basket and saved address (FL-1066)', () => {
+  it('keeps lines in storage and never adds a project twice', () => {
+    const storage = memoryStorage();
+    const basket = new PrintBasket(storage);
+    basket.add([{ projectId: 'p1', productId: 'book', quantity: 1 }]);
+    basket.add([
+      { projectId: 'p1', productId: 'book', quantity: 1 },
+      { assetId: 'a1', productId: 'paper', sizeId: 's', quantity: 2 },
+      { assetId: 'a1', productId: 'paper', sizeId: 's', quantity: 1 },
+    ]);
+    expect(basket.lines).toHaveLength(3);
+    expect(new Set(basket.lines.map((line) => line.id)).size).toBe(3);
+    expect(basket.count).toBe(4);
+
+    const again = new PrintBasket(storage);
+    expect(again.lines).toEqual(basket.lines);
+    again.clear();
+    expect(JSON.parse(storage.getItem(BASKET_KEY)!)).toEqual([]);
+  });
+
+  it('keeps only a complete address for next time', () => {
+    const storage = memoryStorage();
+    writeSavedAddress({ ...blankAddress('GB'), name: 'A' }, storage);
+    expect(readSavedAddress(storage)).toBeUndefined();
+    const address = { ...blankAddress('GB'), name: 'A', line1: '1 Road', city: 'Leeds', postcode: 'LS1 1AA' };
+    expect(addressComplete(address)).toBe(true);
+    writeSavedAddress(address, storage);
+    expect(readSavedAddress(storage)).toEqual(address);
+  });
+});

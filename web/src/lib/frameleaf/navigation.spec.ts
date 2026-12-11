@@ -50,7 +50,7 @@ describe('Frameleaf rail destinations', () => {
     ]);
   });
 
-  it('lists Explore as Explore, People & pets, Places & map, Memories, Documents, Tags, Folders', () => {
+  it('lists Explore as Explore, People & pets, Places & map, Memories, Prints & books, Documents, Tags, Folders', () => {
     const explore = buildRailSections(allCapabilities()).find((section) => section.id === 'explore');
 
     expect(explore?.destinations.map(({ id, labelKey }) => [id, labelKey])).toEqual([
@@ -58,6 +58,7 @@ describe('Frameleaf rail destinations', () => {
       ['people', 'frameleaf_rail_people_pets'],
       ['places', 'frameleaf_rail_places_map'],
       ['memories', 'memories'],
+      ['prints', 'frameleaf_prints_title'],
       ['documents', 'frameleaf_documents_title'],
       ['tags', 'tags'],
       ['folders', 'folders'],
@@ -183,6 +184,7 @@ describe('Frameleaf rail destinations', () => {
       'archive',
       'locked',
       'places',
+      'prints',
       'documents',
       'allAlbums',
       'allShared',

@@ -48,6 +48,7 @@
   import { albumDetailsHidden } from '$lib/stores/preferences.store';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { Route } from '$lib/route';
+  import { orderAlbumPrints } from '$lib/frameleaf/prints/entry';
   import { libraryKey } from '$lib/frameleaf/libraries';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { workspaceHref } from '$lib/frameleaf/search-context';
@@ -117,6 +118,8 @@
     mdiCloudOffOutline,
     mdiFolderOutline,
     mdiUpload,
+    mdiBookOpenPageVariantOutline,
+    mdiPrinterOutline,
   } from '@mdi/js';
   import { locale, t } from 'svelte-i18n';
 
@@ -1164,6 +1167,23 @@
             <MenuItem disabled={assetCount === 0} onSelect={() => (preservationExportOpen = true)}>
               <Icon icon={mdiDownloadOutline} size="18" />
               {$t('frameleaf_preservation_album_export')}
+            </MenuItem>
+          </div>
+        {/if}
+        {#if album.kind !== AlbumKind.Space && !boards}
+          <!-- FL-1066 / FL-1068 (approved mock FL-857): prints and a photo book from this album. -->
+          <div role="group" aria-label={$t('frameleaf_prints_menu_group')}>
+            <div class="menu-heading" aria-hidden="true">{$t('frameleaf_prints_menu_group')}</div>
+            <MenuItem disabled={assetCount === 0} onSelect={() => void orderAlbumPrints(album.id)}>
+              <Icon icon={mdiPrinterOutline} size="18" />
+              {$t('frameleaf_prints_order_prints')}
+            </MenuItem>
+            <MenuItem
+              disabled={assetCount === 0}
+              onSelect={() => void goto(Route.prints({ view: 'book', source: `album:${album.id}` }))}
+            >
+              <Icon icon={mdiBookOpenPageVariantOutline} size="18" />
+              {$t('frameleaf_prints_make_book')}
             </MenuItem>
           </div>
         {/if}

@@ -34,6 +34,7 @@
   import { AssetAction } from '$lib/constants';
   import { canSendCopies, sendCopyPermitted } from '$lib/frameleaf/send-copy';
   import { isJpegName } from '$lib/frameleaf/library-care';
+  import { orderPrints } from '$lib/frameleaf/prints/entry';
   import { folderOf } from '$lib/frameleaf/viewer-headline';
   import { isImageAsset, isVideoAsset } from '$lib/frameleaf/viewer-media';
   import {
@@ -88,6 +89,7 @@
     mdiMonitor,
     mdiPause,
     mdiPlayCircleOutline,
+    mdiPrinterOutline,
     mdiWrenchOutline,
   } from '@mdi/js';
   import { MediaQuery } from 'svelte/reactivity';
@@ -474,6 +476,14 @@
 {#each menu.top as id (id)}
   {@render entry(id)}
 {/each}
+<!-- FL-1066 (approved mock FL-857): a print of this photo; never for a video, a trashed, Locked or shared-link item. -->
+{#if userId && !sharedLink && isImageAsset(asset) && !asset.isTrashed && !isLocked}
+  <MenuOption
+    icon={mdiPrinterOutline}
+    text={$t('frameleaf_prints_order_prints')}
+    onClick={() => void orderPrints([asset.id])}
+  />
+{/if}
 
 {#each menu.sections as section (section.id)}
   <MenuOption

@@ -9,6 +9,7 @@ import {
 import { asQueryString } from '@frameleaf/ui/common';
 import { omitBy } from 'lodash-es';
 import { OpenQueryParam, QueryParameter, type SharedLinkTab } from '$lib/constants';
+import { printsSearch, type PrintsRoute } from '$lib/frameleaf/prints/route';
 import {
   analyticsAreaPath,
   areaForSection,
@@ -131,6 +132,9 @@ const routes = {
     `/memories/${id}` + asQueryString(params),
   viewMemoryAsset: ({ id, assetId, ...params }: { id: string; assetId: string; isSaved?: boolean }) =>
     `/memories/${id}/photos/${assetId}` + asQueryString({ assetId, ...params }),
+
+  // prints & books (FL-1066): one page whose view and flow are in the query (lib/frameleaf/prints/route.ts)
+  prints: (route?: PrintsRoute) => '/prints' + (route ? printsSearch(route) : ''),
 
   // partners
   viewPartner: ({ id }: { id: string }) => `/partners/${id}`,

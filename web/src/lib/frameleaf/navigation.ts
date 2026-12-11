@@ -17,6 +17,7 @@ import {
   mdiMapMarkerMultipleOutline,
   mdiMovieEditOutline,
   mdiNewspaperVariantOutline,
+  mdiPrinterOutline,
   mdiProgressClock,
   mdiRobotOutline,
   mdiShieldCheckOutline,
@@ -236,6 +237,7 @@ export type RailDestinationId =
   | 'explore'
   | 'people'
   | 'memories'
+  | 'prints'
   | 'places'
   | 'tags'
   | 'folders'
@@ -390,6 +392,8 @@ export const buildRailSections = (
           Route.places(),
         ),
         ...keep(capabilities.memories, destination('memories', 'memories', mdiHistory, Route.memories())),
+        // FL-1066: Prints & books, after Memories (approved mock FL-857, owner decision 9).
+        destination('prints', 'frameleaf_prints_title', mdiPrinterOutline, Route.prints()),
         destination('documents', 'frameleaf_documents_title', mdiTextBoxSearchOutline, Route.documents()),
         ...keep(capabilities.tags, destination('tags', 'tags', mdiTagMultipleOutline, Route.tags())),
         ...keep(capabilities.folders, destination('folders', 'folders', mdiFolderMultipleOutline, Route.folders())),
