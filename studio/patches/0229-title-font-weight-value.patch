@@ -82,7 +82,39 @@ diff --git a/src/features/editor/components/properties-sidebar/clip-panel/text-s
  
    // Update all selected text items
    const updateTextItems = useCallback(
-@@ -761,24 +762,36 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+@@ -573,6 +574,7 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+             fontSize: singleDraft.fontSize,
+             fontFamily: singleDraft.fontFamily,
+             fontWeight: singleDraft.fontWeight,
++            fontWeightValue: singleDraft.fontWeightValue,
+             fontStyle: singleDraft.fontStyle,
+             underline: singleDraft.underline,
+             color: singleDraft.color ?? item.color,
+@@ -702,13 +704,20 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+   const handleSpanWeightChange = useCallback(
+     (index: number, value: string) => {
+       const nextSpans = cloneTextSpans(activeEditorSpans)
++      const name = value as NonNullable<TextSpan['fontWeight']>
++      const current = nextSpans[index]
++      // Frameleaf (FL-1644): a span draws a number it has or inherits from the title, so a name
++      // picked here also writes its own number whenever one is in play; otherwise none is kept.
++      const numbered =
++        current?.fontWeightValue !== undefined || textItems.some((item) => item.fontWeightValue !== undefined)
+       nextSpans[index] = {
+-        ...(nextSpans[index] ?? { text: '' }),
+-        fontWeight: value as TextSpan['fontWeight'],
++        ...(current ?? { text: '' }),
++        fontWeight: name,
++        fontWeightValue: numbered ? FONT_WEIGHT_MAP[name] : undefined,
+       }
+       updateTextItemsFromSpans(nextSpans)
+     },
+-    [activeEditorSpans, updateTextItemsFromSpans],
++    [activeEditorSpans, textItems, updateTextItemsFromSpans],
+   )
+ 
+   const handleSpanItalicToggle = useCallback(
+@@ -761,24 +770,36 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
      [updateTextItems],
    )
  
@@ -127,7 +159,7 @@ diff --git a/src/features/editor/components/properties-sidebar/clip-panel/text-s
  
    const handleItalicToggle = useCallback(() => {
      const nextStyle: TextItem['fontStyle'] =
-@@ -799,21 +812,16 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+@@ -799,21 +820,16 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
      previousFontFamilyRef.current = currentFontFamily
  
      const currentWeight = sharedFontWeightRef.current
@@ -136,15 +168,15 @@ diff --git a/src/features/editor/components/properties-sidebar/clip-panel/text-s
 -    }
 -
 -    if (supportedFontWeightOptions.some((weight) => weight.value === currentWeight)) {
--      return
--    }
--
--    const fallbackWeight = supportedFontWeightOptions[0]?.value
--    if (!fallbackWeight) {
 +    if (currentWeight === undefined || supportedWeights.includes(currentWeight)) {
        return
      }
  
+-    const fallbackWeight = supportedFontWeightOptions[0]?.value
+-    if (!fallbackWeight) {
+-      return
+-    }
+-
 -    updateTextItems({ fontWeight: fallbackWeight })
 -  }, [sharedValues?.fontFamily, supportedFontWeightOptions, updateTextItems])
 +    // The new font lacks this weight: take its nearest one (the lighter of two equally near).
@@ -156,7 +188,7 @@ diff --git a/src/features/editor/components/properties-sidebar/clip-panel/text-s
  
    // Live preview for color (during picker drag)
    const handleColorLiveChange = useCallback(
-@@ -1124,8 +1132,8 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+@@ -1124,8 +1140,8 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
  
    const fontPreviewText =
      sharedValues.text ?? (firstTextItem ? getTextItemPlainText(firstTextItem) : '')
@@ -167,7 +199,7 @@ diff --git a/src/features/editor/components/properties-sidebar/clip-panel/text-s
    const isItalicActive = sharedValues.fontStyle === 'italic'
    const isUnderlineActive = sharedValues.underline === true
    const shadowOffsetX = sharedValues.shadowOffsetX
-@@ -1401,20 +1409,29 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+@@ -1401,20 +1417,29 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
  
            {!hasStructuredSpanEditor && (
              <PropertyRow label={t('editor.textSection.weight')}>

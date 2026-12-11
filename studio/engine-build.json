@@ -1043,8 +1043,8 @@
     {
       "path": "patches/0229-title-font-weight-value.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
-      "sha256": "610667396ae1d766c17a63f9b44dd1ec7040a8c6cdb8ef82fbd5df03f7b65e71"
+      "sha256": "f4657a293147d4b28533bc979bf8fa3b5ff1a9084bf0f894e8a0437597db4048"
     }
   ],
-  "sourceSha256": "1d8d56e09992504d931c17778041d104f3eed3e370374ca69fa8fc25b7e1433b"
+  "sourceSha256": "eb0f9dcc014bcfec56cbbd9d9f89d26429feb473af1e6844ae606a1c244bc9ea"
 }
