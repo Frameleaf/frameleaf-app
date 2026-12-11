@@ -63,6 +63,7 @@ import {
   openLockedRead,
 } from 'src/utils/locked-read.js';
 import {
+  BURST_SECONDS,
   EVENT_GAP_HOURS,
   MAX_LANDMARK_DAYS_PER_YEAR,
   birthdayAge,
@@ -961,6 +962,7 @@ export class MemoryService extends BaseService {
       try {
         await this.createWeeklyRecapForOwner(ownerId, monday);
       } catch (error) {
+        // ponytail: a failed owner misses that week's recap (the marker below is global); per-owner retry if it matters
         this.logger.error(`Failed to create the weekly recap of ${week} for ${ownerId}: ${error}`);
       }
     }
@@ -997,22 +999,22 @@ export class MemoryService extends BaseService {
       return;
     }
 
-    // one moment of a burst stands for the rest, then best first with a cap per day
-    const moments = new Set(
-      suppressBursts(candidates.toSorted((a, b) => a.localDateTime.getTime() - b.localDateTime.getTime())),
-    );
+    // best first, with a cap per day; the best frame of a burst stands for the rest of it
     const perDay = new Map<string, number>();
     const picked: string[] = [];
+    const pickedAt: number[] = [];
     for (const candidate of candidates) {
+      const at = candidate.localDateTime.getTime();
       const day = candidate.localDateTime.toISOString().slice(0, 10);
       const taken = perDay.get(day) ?? 0;
       if (
         picked.length < MAX_WEEKLY_RECAP_ASSETS &&
         taken < MAX_WEEKLY_RECAP_ASSETS_PER_DAY &&
-        moments.has(candidate)
+        pickedAt.every((other) => !(Math.abs(other - at) < BURST_SECONDS * 1000))
       ) {
         perDay.set(day, taken + 1);
         picked.push(candidate.id);
+        pickedAt.push(at);
       }
     }
     if (picked.length < MIN_WEEKLY_RECAP_ASSETS) {
