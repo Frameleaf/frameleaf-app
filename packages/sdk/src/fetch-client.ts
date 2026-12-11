@@ -4696,6 +4696,10 @@ export type MemoriesResponse = {
     occasionRegion: string;
     /** Whether to make Mother's Day and Father's Day memories */
     occasions: boolean;
+    /** When the On this day notification arrives, as HH:mm on your clock */
+    pushTime: string;
+    /** Your time zone for pushTime; empty follows the server */
+    pushTimeZone: string;
     /** Whether memories appear in web sidebar */
     sidebarWeb: boolean;
 };
@@ -4979,6 +4983,10 @@ export type MemoriesUpdate = {
     occasionRegion?: OccasionRegion;
     /** Whether to make Mother's Day and Father's Day memories */
     occasions?: boolean;
+    /** When the On this day notification arrives, as HH:mm on your clock */
+    pushTime?: string;
+    /** Your time zone for pushTime, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too */
+    pushTimeZone?: string;
     /** Whether memories appear in web sidebar */
     sidebarWeb?: boolean;
 };

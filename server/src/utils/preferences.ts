@@ -170,6 +170,8 @@ const getDefaultPreferences = (): FrameleafUserPreferences => {
       sidebarWeb: true,
       occasions: true,
       occasionRegion: 'auto',
+      pushTime: '09:00',
+      pushTimeZone: '',
     },
     people: {
       enabled: true,
