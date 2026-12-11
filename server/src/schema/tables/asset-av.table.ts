@@ -84,6 +84,14 @@ export class AssetVideoTable {
 
   @Column({ type: 'text' })
   pixelFormat!: string;
+
+  /**
+   * FL-1930: the file's own start timecode (`HH:MM:SS:FF`, `;` before the frames for drop-frame).
+   * Null when the file carries none, and on every row written before the column existed until its
+   * metadata is read again.
+   */
+  @Column({ type: 'text', nullable: true })
+  sourceTimecode!: string | null;
 }
 
 @Table('asset_keyframe')
