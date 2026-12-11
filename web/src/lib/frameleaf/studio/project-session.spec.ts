@@ -1651,6 +1651,7 @@ describe('a lease left by another window of this browser (FL-2060)', () => {
       close: vi.fn(),
     };
     const states: StudioProjectSessionState[] = [];
+    const timers = makeTimers();
     const session = createStudioProjectSession({
       api,
       clientId: 'tab-b',
@@ -1658,11 +1659,11 @@ describe('a lease left by another window of this browser (FL-2060)', () => {
       name: 'Untitled project',
       engineRevision: 'rev',
       onChange: (state) => void states.push(state),
-      setTimer: makeTimers().setTimer,
+      setTimer: timers.setTimer,
       isOnline: () => true,
       presence,
     });
-    return { api, presence, session, last: () => states.at(-1)!, release: (id: string) => released?.(id) };
+    return { api, presence, session, timers, last: () => states.at(-1)!, release: (id: string) => released?.(id) };
   };
 
   it('takes over at open when the window that held it is gone', async () => {
@@ -1670,8 +1671,10 @@ describe('a lease left by another window of this browser (FL-2060)', () => {
     api.acquireLease.mockRejectedValueOnce(heldElsewhere());
     await session.open();
 
-    expect(presence.holderGone).toHaveBeenCalledWith('p-1');
+    expect(presence.holderGone).toHaveBeenCalledWith('p-1', '2026-09-22T12:01:30.000Z');
     expect(api.acquireLease).toHaveBeenLastCalledWith('p-1', { clientId: 'tab-b', takeover: true });
+    // The gone window may have saved meanwhile, so the project is read again before editing.
+    expect(api.get).toHaveBeenCalledTimes(2);
     expect(last()).toMatchObject({ status: 'saved', project: { hasLease: true } });
     expect(presence.hold).toHaveBeenCalledWith('p-1', '2026-09-22T12:01:30.000Z');
   });
@@ -1695,8 +1698,37 @@ describe('a lease left by another window of this browser (FL-2060)', () => {
     release('p-1');
     await flushPromises();
 
-    expect(api.acquireLease).toHaveBeenLastCalledWith('p-1', { clientId: 'tab-b', takeover: true });
+    // Asked for, never taken over: of several waiting windows exactly one gets it.
+    expect(api.acquireLease).toHaveBeenLastCalledWith('p-1', { clientId: 'tab-b', takeover: false });
     expect(last()).toMatchObject({ status: 'saved', project: { hasLease: true } });
+  });
+
+  it('asks once more shortly after when the release has not landed yet', async () => {
+    const { api, session, last, release, timers } = setup(false);
+    api.acquireLease.mockRejectedValueOnce(heldElsewhere()).mockRejectedValueOnce(heldElsewhere());
+    await session.open();
+
+    release('p-1');
+    await flushPromises();
+    expect(last()).toMatchObject({ status: 'lease-lost' });
+    await timers.fire((timer) => timer.ms === 1000);
+
+    expect(api.acquireLease).toHaveBeenCalledTimes(3);
+    expect(last()).toMatchObject({ status: 'saved', project: { hasLease: true } });
+  });
+
+  it('does not take over for a window that closed while it waited for an answer', async () => {
+    const { api, presence, session } = setup(true);
+    let answer!: (gone: boolean) => void;
+    presence.holderGone.mockReturnValueOnce(new Promise<boolean>((resolve) => (answer = resolve)));
+    api.acquireLease.mockRejectedValueOnce(heldElsewhere());
+    const opening = session.open();
+    await flushPromises();
+    await session.dispose();
+    answer(true);
+    await opening;
+
+    expect(api.acquireLease).toHaveBeenCalledTimes(1);
   });
 
   it('tells the other windows when it gives the lease up', async () => {

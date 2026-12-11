@@ -14,8 +14,12 @@ export interface StudioLeasePresence {
   hold(projectId: string, expiresAt: string | null): void;
   /** This window no longer holds the lease; with `announce`, the other windows here hear it is free. */
   drop(projectId: string, announce: boolean): void;
-  /** True when the live lease of `projectId` was recorded here and no window here answers for it. */
-  holderGone(projectId: string): Promise<boolean>;
+  /**
+   * True when the server's live lease of `projectId`, which runs until `expiresAt`, is the very one a
+   * window here recorded, and no window here answers for it. A renewal or a take over by anyone sets
+   * a new expiry, so a matching expiry ties the server's lease to the record.
+   */
+  holderGone(projectId: string, expiresAt: string | null): Promise<boolean>;
   /** Called when another window here gives a lease up. */
   listen(listener: (projectId: string) => void): void;
   close(): void;
@@ -34,11 +38,17 @@ export const createStudioLeasePresence = (
   answerMs = STUDIO_LEASE_ANSWER_MS,
   now: () => number = Date.now,
 ): StudioLeasePresence | undefined => {
-  if (typeof BroadcastChannel !== 'function' || typeof localStorage === 'undefined') {
+  let channel: BroadcastChannel;
+  try {
+    // Reading `localStorage` itself throws where storage is blocked; then there is no presence.
+    if (typeof BroadcastChannel !== 'function' || typeof localStorage === 'undefined') {
+      return undefined;
+    }
+    channel = new BroadcastChannel(CHANNEL);
+  } catch {
     return undefined;
   }
 
-  const channel = new BroadcastChannel(CHANNEL);
   const holding = new Set<string>();
   const waiting = new Map<string, () => void>();
   let listener: ((projectId: string) => void) | undefined;
@@ -46,7 +56,7 @@ export const createStudioLeasePresence = (
   // Storage can refuse (private mode, quota); without it this window simply never takes over.
   const read = (projectId: string): { clientId: string; expiresAt: number } | undefined => {
     try {
-      const [holder, expiresAt] = (localStorage.getItem(storageKey(projectId)) ?? '').split(' ');
+      const [holder, expiresAt] = (localStorage.getItem(storageKey(projectId)) ?? '').split(' ', 2);
       return holder ? { clientId: holder, expiresAt: Number(expiresAt) || 0 } : undefined;
     } catch {
       return undefined;
@@ -77,22 +87,29 @@ export const createStudioLeasePresence = (
       if (!holding.delete(projectId)) {
         return;
       }
-      // Another window here may have taken the lease over since; its record stays.
-      if (read(projectId)?.clientId === clientId) {
-        try {
-          localStorage.removeItem(storageKey(projectId));
-        } catch {
-          // See `read`.
-        }
+      // Another window here may have taken the lease over since: its record stays, and its lease is
+      // not announced as free.
+      if (read(projectId)?.clientId !== clientId) {
+        return;
+      }
+      try {
+        localStorage.removeItem(storageKey(projectId));
+      } catch {
+        // See `read`.
       }
       if (announce) {
         channel.postMessage({ kind: 'released', projectId } satisfies Message);
       }
     },
 
-    holderGone(projectId) {
+    holderGone(projectId, expiresAt) {
       const record = read(projectId);
-      if (!record || record.clientId === clientId || record.expiresAt <= now()) {
+      if (
+        !record ||
+        record.clientId === clientId ||
+        record.expiresAt <= now() ||
+        record.expiresAt !== Date.parse(expiresAt ?? '')
+      ) {
         return Promise.resolve(false);
       }
       return new Promise((resolve) => {
@@ -100,6 +117,7 @@ export const createStudioLeasePresence = (
           waiting.delete(projectId);
           resolve(true);
         }, answerMs);
+        // An answer, or this window closing, settles it as not gone.
         waiting.set(projectId, () => {
           clearTimeout(timer);
           waiting.delete(projectId);
@@ -115,6 +133,9 @@ export const createStudioLeasePresence = (
 
     close() {
       listener = undefined;
+      for (const settle of waiting.values()) {
+        settle();
+      }
       channel.close();
     },
   };

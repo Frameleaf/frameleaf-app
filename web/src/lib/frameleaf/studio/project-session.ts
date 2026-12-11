@@ -386,6 +386,9 @@ type Draft = {
   fromEditor: boolean;
 };
 
+/** How long after a window here announces a release its lease is asked for again (FL-2060). */
+const STUDIO_LEASE_HANDOFF_RETRY_MS = 1000;
+
 const defaultTimer = (callback: () => void, ms: number): CancelTimer => {
   const handle = setTimeout(callback, ms);
   return () => clearTimeout(handle);
@@ -462,6 +465,7 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
   let debounce: CancelTimer | null = null;
   let renew: CancelTimer | null = null;
   let retry: CancelTimer | null = null;
+  let handoff: CancelTimer | null = null;
   let retryMs = STUDIO_SAVE_RETRY_MS;
   let saving: Promise<void> | null = null;
   /** The draft a save is carrying right now; a `stage` meanwhile starts a fresh summary. */
@@ -498,10 +502,11 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
     if (state.project.graphVersion !== graphVersion) {
       state = { ...state, project: { ...state.project, graphVersion } };
     }
+    if (previous.hasLease && (!state.project.hasLease || previous.id !== state.project.id)) {
+      presence?.drop(previous.id, false);
+    }
     if (state.project.hasLease && state.project.id !== STUDIO_DRAFT_PROJECT_ID) {
       presence?.hold(state.project.id, state.project.leaseExpiresAt);
-    } else if (previous.hasLease) {
-      presence?.drop(previous.id, false);
     }
     options.onChange(state);
   };
@@ -514,9 +519,11 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
     cancel(debounce);
     cancel(renew);
     cancel(retry);
+    cancel(handoff);
     debounce = null;
     renew = null;
     retry = null;
+    handoff = null;
   };
 
   const restStatus = (): StudioProjectStatus => {
@@ -699,7 +706,24 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
     }
 
     try {
-      const lease = await openLease(detail.id);
+      let lease: StudioProjectLeaseDto;
+      try {
+        lease = await api.acquireLease(detail.id, { clientId });
+      } catch (error) {
+        // FL-2060: a live lease left by a window of this browser that is gone is taken over rather
+        // than leaving this window in review until it lapses.
+        const held = readStudioConflict(error);
+        if (
+          held?.reason !== 'lease-held' ||
+          !(await presence?.holderGone(detail.id, held.lease?.expiresAt ?? null)) ||
+          gen !== generation
+        ) {
+          throw error;
+        }
+        lease = await api.acquireLease(detail.id, { clientId, takeover: true });
+        // The gone window may have saved after this window first read the project.
+        detail = await api.get(detail.id);
+      }
       if (gen !== generation) {
         return;
       }
@@ -723,21 +747,6 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
         return;
       }
       fail(error, gen);
-    }
-  };
-
-  /**
-   * Take the lease on open. A live lease left by a window of this browser that is gone (FL-2060) is
-   * taken over rather than leaving this window in review until it lapses.
-   */
-  const openLease = async (id: string): Promise<StudioProjectLeaseDto> => {
-    try {
-      return await api.acquireLease(id, { clientId });
-    } catch (error) {
-      if (readStudioConflict(error)?.reason === 'lease-held' && (await presence?.holderGone(id))) {
-        return api.acquireLease(id, { clientId, takeover: true });
-      }
-      throw error;
     }
   };
 
@@ -1167,11 +1176,24 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
     return 'staged';
   };
 
-  // Another window here gave this project's lease up: a window waiting for it takes it (FL-2060).
+  // Another window here gave this project's lease up: a window waiting for it asks for it (FL-2060).
+  // Never a take over, so of several waiting windows exactly one gets it. The release request may
+  // land just after the message, so a refused ask is made once more shortly after.
   presence?.listen((id) => {
-    if (id === projectId && state.status === 'lease-lost') {
-      void acquire(true);
+    if (id !== projectId || state.status !== 'lease-lost') {
+      return;
     }
+    void acquire(false).then((taken) => {
+      if (!taken && !disposed && state.status === 'lease-lost') {
+        cancel(handoff);
+        handoff = setTimer(() => {
+          handoff = null;
+          if (!disposed && state.status === 'lease-lost') {
+            void acquire(false);
+          }
+        }, STUDIO_LEASE_HANDOFF_RETRY_MS);
+      }
+    });
   });
 
   const session: StudioProjectSession = {
