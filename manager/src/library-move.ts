@@ -699,6 +699,9 @@ export class LibraryMove {
     let upload: Entry | undefined, thumbnail: Entry | undefined;
     for await (const line of manifestLines(join(this.state(review.id), 'manifest.json'))) {
       const entry = JSON.parse(line) as Entry;
+      // The server rewrites its mount markers when it starts (and renames a legacy `.immich` one), so only the
+      // library's own files can be read back unchanged.
+      if (/(^|\/)\.(frameleaf|immich)$/.test(entry.path)) continue;
       if (entry.directory || entry.link !== undefined || (!moved && thumbnails && (entry.path === 'thumbs' || entry.path.startsWith('thumbs/')))) continue;
       if (files.length < 64) files.push(entry);
       if (/(^|\/)upload\//.test(entry.path)) upload ??= entry;

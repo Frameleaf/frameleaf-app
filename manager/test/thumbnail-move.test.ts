@@ -283,6 +283,33 @@ test('thumbnails move from the photos folder to a faster drive; the photos are n
   });
 });
 
+for (const damaged of [false, true]) {
+  test(`the read-back skips the mount markers the server rewrites at start${damaged ? ', but not a changed thumbnail' : ''}`, async () => {
+    await fixture(async ({ move, photos, root, step, checkpoint }) => {
+      const docker = (move as any).docker;
+      const readBack = docker.node;
+      let destination = '';
+      // As the server's start does: a new time in every marker, and a legacy one renamed.
+      docker.node = async (id: string, script: string, args: string[]) => {
+        await writeFile(join(destination, '.frameleaf'), String(Date.now()));
+        await rm(join(destination, 'user', '.immich'));
+        if (damaged) await writeFile(join(destination, 'user', 'ab', 'one-thumbnail.webp'), 'damaged');
+        return readBack(id, script, args);
+      };
+      await writeFile(join(photos, 'thumbs', 'user', '.immich'), '1600000000000');
+      const review = await move.review(root, 'thumbs');
+      const { operation } = move.start(review.id, 'request', 'thumbs');
+      destination = destinationOf(root, operation.id);
+      const run = move.run(operation, step(operation), checkpoint(operation.id), status);
+      // The real files are still read back: a changed one stops the move.
+      if (damaged) return void (await assert.rejects(run));
+      await run;
+      assert.ok(docker.checked.includes('user/ab/one-thumbnail.webp'));
+      assert.ok(!docker.checked.some((path: string) => /\.(frameleaf|immich)$/.test(path)));
+    });
+  });
+}
+
 test('thumbnails on a folder of their own move to another drive, changing only that mapping', async () => {
   await fixture(
     async ({ move, store, photos, thumbs, root, step, checkpoint, compose }) => {
