@@ -3,6 +3,7 @@
   import DeleteAction from '$lib/components/asset-viewer/actions/DeleteAction.svelte';
   import RatingAction from '$lib/components/asset-viewer/actions/RatingAction.svelte';
   import ViewerMoreMenu from '$lib/components/frameleaf/ViewerMoreMenu.svelte';
+  import CreateViewerMenu from '$lib/components/frameleaf/create/CreateViewerMenu.svelte';
   import ViewerTitle from '$lib/components/frameleaf/ViewerTitle.svelte';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { sendCopyPermitted } from '$lib/frameleaf/send-copy';
@@ -261,6 +262,10 @@
         <RatingAction {asset} {onAction} keysOnly />
       {/if}
 
+      <!-- FL-1082: Create (Animate, Restyle) before Edit; the owner's photos only, never in the trash or a shared link. -->
+      {#if isOwner && !asset.isTrashed && !sharedLink && asset.type === AssetTypeEnum.Image}
+        <CreateViewerMenu {asset} />
+      {/if}
       <ActionButton action={Edit} />
 
       {#if isOwner}

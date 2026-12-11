@@ -23,6 +23,7 @@
     menuBulkActions,
     primaryBulkActions,
     foreignAssets,
+    ownedAssets,
     selectedStackIds,
     type BulkAction,
     type BulkActionContext,
@@ -47,6 +48,7 @@
     mdiCalendarClock,
     mdiCalendarEdit,
     mdiClose,
+    mdiCreationOutline,
     mdiDatabaseRefreshOutline,
     mdiDeleteForeverOutline,
     mdiDeleteOutline,
@@ -79,6 +81,8 @@
     mdiTextBoxOutline,
   } from '@mdi/js';
   import { untrack } from 'svelte';
+  import CreateSelectionMenu from '$lib/components/frameleaf/create/CreateSelectionMenu.svelte';
+  import { splitSelection } from '$lib/frameleaf/create';
   import { t } from 'svelte-i18n';
   import { canAnimate, leave } from '$lib/frameleaf/motion';
   import type { SelectionBarLeadingAction } from '$lib/frameleaf/selection-bar';
@@ -308,6 +312,13 @@
   };
   let trash = $derived(!!context.trash);
   let locked = $derived(!!context.locked);
+  /** FL-1082: Create (Animate, Restyle) on the person's own photos; never in a shared, read-only or Locked view. */
+  const showCreate = $derived(
+    assets.length > 0 && !context.sharedLinkId && !context.readOnly && !trash && !context.snapshot && !locked,
+  );
+  const createPhotos = $derived(splitSelection(ownedAssets(assets, context.currentUserId)).photos.length);
+  let createOpen = $state(false);
+  let createButton = $state<HTMLButtonElement>();
   let actions = $derived(
     bulkActions({
       canSendCopy: canSendCopies() && sendCopyPermitted(),
@@ -589,6 +600,32 @@
       {/each}
       {#if leading.length > 0 && primary.length > 0}
         <span class="divider" aria-hidden="true"></span>
+      {/if}
+      {#if showCreate}
+        <button
+          bind:this={createButton}
+          type="button"
+          class="action fl-control"
+          class:icon-only={leading.length > 0}
+          title={$t(createPhotos > 0 ? 'frameleaf_create_tool_title' : 'frameleaf_create_photos_only')}
+          aria-label={$t('frameleaf_create_title')}
+          aria-haspopup="menu"
+          aria-expanded={createOpen}
+          disabled={createPhotos === 0}
+          data-testid="selection-create"
+          onclick={() => (createOpen = !createOpen)}
+        >
+          <Icon icon={mdiCreationOutline} size="1.125rem" />
+          <span>{$t('frameleaf_create_title')}</span>
+        </button>
+        {#if createOpen}
+          <CreateSelectionMenu
+            {assets}
+            currentUserId={context.currentUserId}
+            anchor={createButton}
+            onClose={() => (createOpen = false)}
+          />
+        {/if}
       {/if}
       {#each leading as action (action.id)}
         <button

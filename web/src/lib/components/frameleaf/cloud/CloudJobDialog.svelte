@@ -10,6 +10,11 @@
    * follows the same durable job Activity shows, so the two always agree; closing it leaves the job
    * running.
    *
+   * FL-1082: `fixedPrice` is work sold at a set price per result (Create's Animate and Restyle) instead of by
+   * processing time: no model, no range and no hold. The estimate's `perResult` is the price, it is taken from the
+   * AI Wallet when the result is ready, and the button carries it. Once confirmed the dialog closes and hands the
+   * job to its caller, which follows it itself. The metered path is unchanged.
+   *
    * An estimate is sealed for a short while. When it lapses, the model is withdrawn, or the terms
    * change before the job is confirmed, the dialog estimates again and asks for a fresh confirmation.
    */
@@ -42,10 +47,11 @@
     estimateCloudMlJob,
     type CloudMlJobEstimateRequestDto,
     type CloudMlJobEstimateResponseDto,
+    type CloudMlJobPerResultDto,
     type CloudMlJobResponseDto,
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
-  import { mdiAlertCircleOutline, mdiCloudOutline, mdiCloudUploadOutline } from '@mdi/js';
+  import { mdiAlertCircleOutline, mdiCloudOutline, mdiCloudUploadOutline, mdiPlusCircleOutline } from '@mdi/js';
   import { onDestroy, untrack } from 'svelte';
   import { locale, t } from 'svelte-i18n';
   import { getCloudManager } from '$lib/managers/get-cloud-manager.svelte';
@@ -81,6 +87,20 @@
     onSkip?: () => void;
     /** What Cancel says when it ends a batch ("Stop here"). */
     cancelLabel?: string;
+    /**
+     * FL-1082: a set price per result in place of the metered estimate (Animate, Restyle). The figures are the
+     * estimate's `perResult`; the caller supplies the words around them.
+     */
+    fixedPrice?: FixedPrice;
+  };
+
+  export type FixedPrice = {
+    /** The price's note under it ("Sample price. One 5 second clip."), from the server's price. */
+    priceNote: (perResult: CloudMlJobPerResultDto) => string;
+    /** The confirm button, carrying the price ("Make the clip · $0.40"). */
+    payLabel: (amount: string) => string;
+    /** What leaves this server, and when it is paid for. */
+    note: string;
   };
 
   let {
@@ -98,6 +118,7 @@
     steps,
     onSkip,
     cancelLabel,
+    fixedPrice,
   }: Props = $props();
 
   let estimate = $state<CloudMlJobEstimateResponseDto | null>(null);
@@ -226,8 +247,16 @@
           estimateId: estimate.estimateId,
           consentVersion: estimate.consent.version,
           acknowledgeDataLeaves: true,
+          // FL-1082: Create's choices are echoed with the confirmation
+          ...(request?.create && { create: request.create }),
         },
       });
+      if (fixedPrice) {
+        // a set-price job is followed by the screen that asked for it; the confirmation is done
+        onSubmitted?.(job);
+        open = false;
+        return;
+      }
       // watching reads the job list at once and then keeps it current, as Activity does
       if (!destroyed) {
         stopWatching = activitySession.watch();
@@ -300,6 +329,11 @@
   const close = () => {
     open = false;
   };
+
+  /* FL-1082: a set price per result ----------------------------------------- */
+  const fixedTotal = $derived(estimate ? (estimate.perResult?.totalUsd ?? estimate.p50Usd) : 0);
+  const creditShort = $derived(estimate?.refusal?.code === 'insufficient-credits');
+  const shortBy = $derived(estimate ? Math.max(0, Math.round((fixedTotal - estimate.availableUsd) * 100) / 100) : 0);
 </script>
 
 <Dialog {title} closeLabel={$t('close')} bind:open>
@@ -323,7 +357,67 @@
       {#if notice}
         <p class="fcj-note" role="status">{notice}</p>
       {/if}
-      {#if estimate && estimate.models.length > 1}
+      {#if fixedPrice}
+        {#if estimating && !estimate}
+          <p class="fcj-note" aria-busy="true">{$t('frameleaf_cloud_job_estimating')}</p>
+        {:else if estimateError && !estimate}
+          <p class="fcj-refusal" role="alert">
+            <Icon icon={mdiAlertCircleOutline} size="16" aria-hidden={true} />
+            <span>{pausedMessage ?? $t('frameleaf_cloud_job_estimate_error')}</span>
+          </p>
+        {:else if estimate}
+          <dl class="fcj-facts" aria-busy={estimating} data-testid="cloud-job-fixed-price">
+            <dt>{$t('frameleaf_cloud_job_fixed_price')}</dt>
+            <dd>
+              <strong>{formatUsd(fixedTotal)}</strong>
+              {#if estimate.perResult}<small>{fixedPrice.priceNote(estimate.perResult)}</small>{/if}
+            </dd>
+            <dt>{$t('frameleaf_cloud_job_fixed_paid_from')}</dt>
+            <dd>
+              <strong>{$t('frameleaf_cloud_job_fixed_wallet')}</strong>
+              <small>{$t('frameleaf_cloud_job_fixed_paid_when')}</small>
+            </dd>
+            <dt>{$t('frameleaf_cloud_job_fixed_balance')}</dt>
+            <dd class:fcj-short={creditShort}>
+              {formatUsd(estimate.availableUsd, 2)}
+              {#if creditShort}
+                <small>{$t('frameleaf_cloud_job_fixed_short', { values: { amount: formatUsd(shortBy, 2) } })}</small>
+              {:else if !estimate.refusal}
+                <small
+                  >{$t('frameleaf_cloud_job_fixed_left', {
+                    values: { amount: formatUsd(Math.max(0, estimate.availableUsd - fixedTotal), 2) },
+                  })}</small
+                >
+              {/if}
+            </dd>
+          </dl>
+          {#if !estimate.permission.canConfirm}
+            <p class="fcj-refusal" role="alert">
+              <Icon icon={mdiAlertCircleOutline} size="16" aria-hidden={true} />
+              <span>
+                {estimate.permission.reason === 'monthly-cap'
+                  ? $t('frameleaf_cloud_job_monthly_cap', {
+                      values: {
+                        cap: formatUsd(estimate.permission.monthlyCapUsd),
+                        spent: formatUsd(estimate.permission.spentThisMonthUsd),
+                      },
+                    })
+                  : $t('frameleaf_cloud_job_not_allowed')}
+              </span>
+            </p>
+          {:else if estimate.refusal}
+            <p class="fcj-refusal" role="alert">
+              <Icon icon={mdiAlertCircleOutline} size="16" aria-hidden={true} />
+              <span>
+                {creditShort
+                  ? $t('frameleaf_cloud_job_fixed_short_refusal', { values: { amount: formatUsd(shortBy, 2) } })
+                  : $t('frameleaf_cloud_job_fixed_refusal', { values: { message: estimate.refusal.message } })}
+              </span>
+            </p>
+          {/if}
+          <p class="fcj-fixed-note">{fixedPrice.note}</p>
+        {/if}
+      {:else if estimate && estimate.models.length > 1}
         <CloudMlModelSlider
           models={estimate.models}
           value={modelSku}
@@ -333,7 +427,9 @@
         />
       {/if}
 
-      {#if preparing && !estimate}
+      {#if fixedPrice}
+        <!-- the set price is above -->
+      {:else if preparing && !estimate}
         <p class="fcj-note" role="status" aria-busy="true">{$t('frameleaf_cloud_job_preparing')}</p>
       {:else if estimating && !estimate}
         <p class="fcj-note" aria-busy="true">{$t('frameleaf_cloud_job_estimating')}</p>
@@ -430,13 +526,15 @@
           <p class="fcj-note">{$t('frameleaf_cloud_job_disclosure')}</p>
         {/if}
       {/if}
-      <p class="fcj-note">
-        {$t(
-          estimate?.approvedMaximumUsd !== undefined
-            ? 'frameleaf_cloud_job_never_fallback'
-            : 'frameleaf_cloud_job_legacy_price_tolerance',
-        )}
-      </p>
+      {#if !fixedPrice}
+        <p class="fcj-note">
+          {$t(
+            estimate?.approvedMaximumUsd !== undefined
+              ? 'frameleaf_cloud_job_never_fallback'
+              : 'frameleaf_cloud_job_legacy_price_tolerance',
+          )}
+        </p>
+      {/if}
     {:else}
       <div class="fcj-run" aria-live="polite">
         <div class="fcj-run-head">
@@ -500,7 +598,22 @@
       {#if onSkip}
         <Button disabled={submitting} onclick={onSkip}>{$t('frameleaf_studio_cloud_captions_batch_skip')}</Button>
       {/if}
-      {#if estimate?.refusal?.code === 'insufficient-credits'}
+      {#if fixedPrice && creditShort}
+        <!-- FL-1082: short of credit for a set price: Add credit is the main button -->
+        <Button
+          variant="primary"
+          initialFocus
+          onclick={() =>
+            getCloudManager.open('processing', {
+              topUpUrl: estimate?.refusal?.topUpUrl ?? null,
+              creditNeeded: fixedTotal || null,
+              onDone: () => void runEstimate(modelSku),
+            })}
+        >
+          <Icon icon={mdiPlusCircleOutline} size="1.125rem" aria-hidden={true} />
+          {$t('frameleaf_create_add_credit')}
+        </Button>
+      {:else if estimate?.refusal?.code === 'insufficient-credits'}
         <!-- FL-544: one button that fixes it, instead of a sentence; the job is estimated again after -->
         <Button
           variant="primary"
@@ -531,12 +644,15 @@
         <Button
           variant="primary"
           disabled={!estimate || estimating || submitting || canSubmit?.() === false}
+          initialFocus={!!fixedPrice}
           onclick={() => void submit()}
         >
           <Icon icon={mdiCloudUploadOutline} size="1.125rem" aria-hidden={true} />
           {submitting
             ? $t('frameleaf_cloud_job_submitting')
-            : $t('frameleaf_cloud_job_submit', { values: { amount: formatUsd(estimate?.holdUsd ?? 0) } })}
+            : fixedPrice
+              ? fixedPrice.payLabel(formatUsd(fixedTotal))
+              : $t('frameleaf_cloud_job_submit', { values: { amount: formatUsd(estimate?.holdUsd ?? 0) } })}
         </Button>
       {/if}
     {:else if !ended}
