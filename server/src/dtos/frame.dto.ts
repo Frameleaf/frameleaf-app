@@ -60,7 +60,7 @@ const FrameFeedQuerySchema = z
       .max(4096)
       .optional()
       .describe(
-        'What to show, comma separated: `highlights` (the default), `memories`, `album:<album id>`, `person:<person id>`. A photo in any of them can show.',
+        'What to show, comma separated: `highlights`, `memories`, `album:<album id>`, `person:<person id>`. A photo in any of them can show. Left out: what the household chose in frame settings.',
       ),
   })
   .meta({ id: 'FrameFeedQueryDto' });
@@ -203,6 +203,96 @@ const FrameImageQuerySchema = z
   })
   .meta({ id: 'FrameImageQueryDto' });
 
+/** FL-2021: how often a frame may change the photo, in seconds. */
+export const FRAME_INTERVALS = [15, 30, 60, 300, 900, 3600, 86_400] as const;
+
+const timeOfDay = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+  .describe('A time of day, `HH:MM` on a 24-hour clock');
+
+const FrameSettingsSchema = z
+  .object({
+    sources: z
+      .object({
+        highlights: z.boolean().describe('The best recent photos of the library'),
+        memories: z.boolean().describe('On this day in past years, trips and other memories'),
+        albumIds: z.array(uuid).max(MAX_SOURCES).describe('Albums whose every photo can show'),
+        personIds: z.array(uuid).max(MAX_SOURCES).describe('People to show more of'),
+      })
+      .meta({ id: 'FrameSettingsSourcesDto' }),
+    skips: z
+      .object({
+        videos: z.boolean().describe('Leave out videos'),
+        blurryAndNearCopies: z.boolean().describe('Leave out blurry photos and near-copies'),
+        archived: z.boolean().describe('Leave out archived photos'),
+        sharedWithYou: z.boolean().describe('Leave out photos someone else shared with the viewer'),
+        unnamedPeople: z.boolean().describe('Leave out photos of people who have no name'),
+      })
+      .meta({ id: 'FrameSettingsSkipsDto' }),
+    look: z
+      .object({
+        intervalSeconds: z
+          .int()
+          .refine((value) => (FRAME_INTERVALS as readonly number[]).includes(value), {
+            message: `One of ${FRAME_INTERVALS.join(', ')}`,
+          })
+          .describe(`Seconds between photos: one of ${FRAME_INTERVALS.join(', ')}`),
+        clock: z.enum(['off', 'time', 'timeAndDate']).describe('A small clock on the photo'),
+        captions: z.boolean().describe('The place and the year under the photo'),
+        twoUp: z.boolean().describe('Two upright photos side by side on a wide screen'),
+        night: z
+          .object({
+            enabled: z.boolean(),
+            from: timeOfDay,
+            until: timeOfDay,
+            mode: z.enum(['off', 'dim']).describe('`off`: the screen sleeps with a faint clock; `dim`: much darker'),
+          })
+          .meta({ id: 'FrameSettingsNightDto' })
+          .describe('Night hours, by each frame’s own clock'),
+        depthMotion: z.boolean().describe('Gentle depth motion, where the device does not ask for reduced motion'),
+      })
+      .meta({ id: 'FrameSettingsLookDto' }),
+  })
+  .meta({ id: 'FrameSettingsDto' });
+
+export type FrameSettings = z.infer<typeof FrameSettingsSchema>;
+
+/** FL-2021: the household's frame settings before anyone changed them (owner decisions 6, 7, 8, 13 and 18). */
+export const defaultFrameSettings = (): FrameSettings => ({
+  sources: { highlights: true, memories: true, albumIds: [], personIds: [] },
+  skips: { videos: true, blurryAndNearCopies: true, archived: true, sharedWithYou: false, unnamedPeople: false },
+  look: {
+    intervalSeconds: 60,
+    clock: 'off',
+    captions: true,
+    twoUp: true,
+    night: { enabled: true, from: '23:00', until: '07:00', mode: 'off' },
+    depthMotion: true,
+  },
+});
+
+type SavedFrameSettings = {
+  sources?: Partial<FrameSettings['sources']>;
+  skips?: Partial<FrameSettings['skips']>;
+  look?: Partial<Omit<FrameSettings['look'], 'night'>> & { night?: Partial<FrameSettings['look']['night']> };
+};
+
+/** Saved settings over the defaults, so a value added later has its default until someone saves. */
+export const mergeFrameSettings = (saved?: SavedFrameSettings | null): FrameSettings => {
+  const defaults = defaultFrameSettings();
+  return {
+    sources: { ...defaults.sources, ...saved?.sources },
+    skips: { ...defaults.skips, ...saved?.skips },
+    look: {
+      ...defaults.look,
+      ...saved?.look,
+      night: { ...defaults.look.night, ...saved?.look?.night },
+    },
+  };
+};
+
+export class FrameSettingsDto extends createZodDto(FrameSettingsSchema) {}
 export class FrameSourcesDto extends createZodDto(FrameSourcesSchema) {}
 export class FramePairStartDto extends createZodDto(FramePairStartSchema) {}
 export class FramePairOfferResponseDto extends createZodDto(FramePairOfferResponseSchema) {}
