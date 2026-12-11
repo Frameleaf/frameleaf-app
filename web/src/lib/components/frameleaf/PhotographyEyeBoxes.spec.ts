@@ -24,12 +24,12 @@ const children = createRawSnippet(() => ({ render: () => '<img alt="Preview" />'
 describe('PhotographyEyeBoxes (FL-1637)', () => {
   beforeAll(() => addMessages('dev', en));
 
-  it('draws a box coloured by eye state on each face with a position, only while on', () => {
+  it('draws a box coloured by eye state on each face with a position, only while on', async () => {
     const { container, rerender } = render(PhotographyEyeBoxes, { eyes, on: false, children });
     expect(screen.getByRole('img', { name: 'Preview' })).toBeInTheDocument();
     expect(container.querySelector('.phw-eye-box')).toBeNull();
 
-    rerender({ eyes, on: true, children });
+    await rerender({ eyes, on: true, children });
     const boxes = [...container.querySelectorAll<HTMLElement>('.phw-eye-box')];
     expect(boxes.map((box) => box.dataset.eyes)).toEqual(['closed', 'unchecked']);
     expect(boxes.map((box) => box.textContent)).toEqual(['Closed eyes', 'Not checked yet']);
