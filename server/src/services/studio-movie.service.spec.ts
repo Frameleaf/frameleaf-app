@@ -13,6 +13,7 @@ import { MediaOperation, MediaOperationRepository } from 'src/repositories/media
 import { StudioMovieService, studioMovieStep } from 'src/services/studio-movie.service.js';
 import { requireAccess } from 'src/utils/access.js';
 import { selectMlDestination } from 'src/utils/ml-destination.js';
+import { StudioYearsCandidate, alignedFaceTransform } from 'src/utils/studio-movie-years.js';
 import { StudioMovieAsset } from 'src/utils/studio-movie.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 
@@ -53,6 +54,48 @@ const assets: StudioMovieAsset[] = assetIds.map((id, index) => ({
   faceCount: 0,
   embedding: null,
 }));
+
+const personId = '0195e2a0-0000-4000-8000-000000000040';
+/** The photos among the sample assets (every fourth is a video). */
+const photoIds = assetIds.filter((_, index) => index % 4 !== 3);
+const face = { x: 0.4, y: 0.2, width: 0.2, height: 0.3 };
+/** A photo of the person: a large, sharp face seen from the front, unless overridden. */
+const candidate = (
+  assetId: string,
+  day: string,
+  overrides: Partial<StudioYearsCandidate> = {},
+): StudioYearsCandidate => ({
+  assetId,
+  fileName: `${assetId}.jpg`,
+  day,
+  face,
+  aspect: 4 / 3,
+  bestScore: 0.5,
+  eyesOpen: 0.9,
+  eyeSharpness: 0.8,
+  ...overrides,
+});
+/** One photo in each of nine years, 2010 to 2018. */
+const nineYears = photoIds.map((id, index) => candidate(id, `${2010 + index}-06-15`));
+const yearsSnapshot = (overrides: Record<string, unknown> = {}) =>
+  snapshotOf({
+    assetIds: photoIds,
+    sourceName: 'Emma',
+    title: 'Emma through the years',
+    lengthSeconds: 7.2,
+    music: null,
+    years: {
+      labels: true,
+      shots: photoIds.map((assetId, index) => ({
+        assetId,
+        key: index === 0 ? '2010-03' : String(2010 + index),
+        monthly: index === 0,
+        face,
+        aspect: 4 / 3,
+      })),
+    },
+    ...overrides,
+  });
 
 /** Two seconds of clicks at 120 bpm repeated, decoded for the beat finder. */
 const clicks = (seconds: number) => {
@@ -128,6 +171,8 @@ const setup = (snapshot: Record<string, unknown> = snapshotOf()) => {
     getAlbumAssetIds: vi.fn().mockResolvedValue(assetIds),
     getMemoryAssetIds: vi.fn().mockResolvedValue(assetIds),
     getMovieAssets: vi.fn().mockResolvedValue(assets),
+    getYearsPerson: vi.fn().mockResolvedValue({ name: 'Emma', birthDate: null }),
+    getYearsCandidates: vi.fn().mockResolvedValue(nineYears),
     getSong: vi.fn().mockResolvedValue({
       id: songId,
       type: AssetType.Audio,
@@ -500,6 +545,291 @@ describe(StudioMovieService.name, () => {
       await run(context);
       expect(context.operations.acknowledgeCancel).toHaveBeenCalled();
       expect(context.studio.save).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('through the years', () => {
+    const request = { personId, template: 'through-the-years' as const };
+
+    it('picks the best face of each year, oldest first, from one read of the person’s photos', async () => {
+      const { sut, movies, operations } = setup();
+      movies.getYearsCandidates.mockResolvedValue([
+        ...nineYears.toReversed(),
+        // 2012 again: a small face, then a face seen from the side, then a blurred one; none beats the first.
+        candidate('small', '2012-01-02', { face: { x: 0.45, y: 0.4, width: 0.05, height: 0.07 } }),
+        candidate('turned', '2012-03-04', { eyesOpen: null, eyeSharpness: null }),
+        candidate('blurred', '2012-05-06', { eyeSharpness: 0.1, bestScore: 0.2 }),
+        // 2019: the larger, sharper face wins over the one found first.
+        candidate('later-small', '2019-02-01', { face: { x: 0.45, y: 0.4, width: 0.08, height: 0.1 } }),
+        candidate('later-large', '2019-09-01', { bestScore: 0.9 }),
+        candidate('no-day', 'unknown'),
+      ]);
+
+      await expect(sut.create(owner, request)).resolves.toEqual({ id: operationId, status: 'queued' });
+
+      expect(requireAccess).toHaveBeenCalledWith(
+        {},
+        { auth: owner, permission: Permission.PersonRead, ids: [personId] },
+      );
+      expect(movies.getYearsCandidates).toHaveBeenCalledOnce();
+      expect(movies.getMovieAssets).not.toHaveBeenCalled();
+      const created = operations.create.mock.calls[0][0];
+      expect(created).toMatchObject({
+        kind: MediaOperationKind.StudioMovie,
+        label: 'Emma through the years',
+        snapshot: { sourceName: 'Emma', title: 'Emma through the years', music: null, version: 1, projectId: null },
+      });
+      const shots: Array<{ assetId: string; key: string; monthly: boolean }> = created.snapshot.years.shots;
+      expect(shots.map((shot) => shot.key)).toEqual(Array.from({ length: 10 }, (_, index) => String(2010 + index)));
+      expect(shots.every((shot) => !shot.monthly)).toBe(true);
+      expect(shots[2].assetId).toBe(photoIds[2]);
+      expect(shots[9].assetId).toBe('later-large');
+      expect(created.snapshot.assetIds).toEqual(shots.map((shot) => shot.assetId));
+      expect(created.snapshot.years.labels).toBe(true);
+      // ten photos of 0.8 seconds
+      expect(created.snapshot.lengthSeconds).toBe(8);
+    });
+
+    it('picks a photo for each month while the person is under three, then one a year', async () => {
+      const { sut, movies, operations } = setup();
+      movies.getYearsPerson.mockResolvedValue({ name: 'Emma', birthDate: '2018-05-10' });
+      movies.getYearsCandidates.mockResolvedValue([
+        candidate('a', '2018-06-01'),
+        candidate('b', '2018-07-04'),
+        candidate('b-worse', '2018-07-20', { bestScore: 0.1 }),
+        candidate('c', '2019-01-15'),
+        candidate('d', '2020-12-25'),
+        // 35 months old: still monthly. 37 months old, the same year: the year.
+        candidate('e', '2021-04-30'),
+        candidate('f', '2021-06-02'),
+        candidate('f-worse', '2021-11-02', { eyesOpen: 0.1 }),
+        candidate('g', '2022-08-01'),
+        candidate('h', '2023-08-01'),
+        // before they were born: a year, never a month
+        candidate('early', '2017-02-01'),
+      ]);
+
+      await sut.create(owner, { ...request, yearLabels: false });
+
+      const { years } = operations.create.mock.calls[0][0].snapshot;
+      expect(years.labels).toBe(false);
+      expect(years.shots.map((shot: { key: string }) => shot.key)).toEqual([
+        '2017',
+        '2018-06',
+        '2018-07',
+        '2019-01',
+        '2020-12',
+        '2021-04',
+        '2021',
+        '2022',
+        '2023',
+      ]);
+      expect(years.shots.map((shot: { monthly: boolean }) => shot.monthly)).toEqual([
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        false,
+        false,
+      ]);
+      expect(years.shots.map((shot: { assetId: string }) => shot.assetId)).toEqual([
+        'early',
+        'a',
+        'b',
+        'c',
+        'd',
+        'e',
+        'f',
+        'g',
+        'h',
+      ]);
+    });
+
+    it('says so in plain words when fewer than 8 periods have photos', async () => {
+      const { sut, movies, operations } = setup();
+      movies.getYearsPerson.mockResolvedValue({ name: 'Jamie', birthDate: '1984-03-19' });
+      movies.getYearsCandidates.mockResolvedValue(nineYears.slice(0, 5));
+
+      await expect(sut.create(owner, request)).rejects.toThrow(
+        'Only 5 years have photos of Jamie. Through the years needs at least 8. Name Jamie in more photos, or add older photos, and try again.',
+      );
+      expect(operations.create).not.toHaveBeenCalled();
+
+      // The dialog shows the same count before anything is asked for.
+      const preview = await sut.getYears(owner, personId);
+      expect(preview.minimumPeriods).toBe(8);
+      expect(preview.periods).toHaveLength(5);
+    });
+
+    it('reads only what the session shows of the person’s own library, never Locked or hidden photos', async () => {
+      const { sut, movies } = setup();
+      const hiddenContent = {
+        userId: owner.user.id,
+        includeNsfw: true,
+        tagIds: [],
+        personIds: ['0195e2a0-0000-7000-8000-0000000000ff'],
+        petIds: [],
+        scope: 'owned' as const,
+      };
+      await sut.create({ ...owner, hiddenContent }, request);
+      // The repository leaves Locked and rule-hidden photos out of this read whatever the session.
+      expect(movies.getYearsCandidates).toHaveBeenCalledWith(personId, owner.user.id, { hiddenContent });
+      expect(movies.getYearsPerson).toHaveBeenCalledWith(owner.user.id, personId);
+
+      // Someone else's person is refused before any photo is read.
+      movies.getYearsCandidates.mockClear();
+      movies.getYearsPerson.mockResolvedValue(undefined);
+      await expect(sut.create(owner, request)).rejects.toBeInstanceOf(BadRequestException);
+      expect(movies.getYearsCandidates).not.toHaveBeenCalled();
+    });
+
+    it('previews the photo picked for each period', async () => {
+      const { sut } = setup();
+      await expect(sut.getYears(owner, personId)).resolves.toEqual({
+        periods: nineYears.map((photo, index) => ({
+          key: String(2010 + index),
+          monthly: false,
+          assetId: photo.assetId,
+          face,
+        })),
+        minimumPeriods: 8,
+        lengthSeconds: 7.2,
+      });
+    });
+
+    it('lines every face up on the same frame and saves an ordinary project without music', async () => {
+      const context = setup(yearsSnapshot());
+      // A photo locked or trashed since the movie was asked for is no longer among the usable ones.
+      const usable = assets.filter((asset) => asset.id !== photoIds[8]);
+      context.movies.getMovieAssets.mockResolvedValue(usable);
+      // A sideways photo: stored 3000 x 4000, shown 4000 x 3000 like the picture its face was found on.
+      context.catalog.getMediaFacts.mockImplementation((_auth: unknown, id: string) =>
+        Promise.resolve(
+          id === photoIds[1]
+            ? { width: 3000, height: 4000, fps: 0, durationSeconds: 0, frameCount: null, hasAudio: false }
+            : { width: 4000, height: 3000, fps: 0, durationSeconds: 0, frameCount: null, hasAudio: false },
+        ),
+      );
+      await run(context);
+
+      expect(context.operations.fail).not.toHaveBeenCalled();
+      expect(context.machineLearning.generateMusic).not.toHaveBeenCalled();
+      expect(context.imports.upload).not.toHaveBeenCalled();
+      expect(context.studio.create).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ name: 'Emma through the years' }),
+      );
+      const { graph } = context.studio.save.mock.calls[0][2].envelope;
+      const photos = graph.timeline.items.filter((item: { type: string }) => item.type === 'image');
+      const labels = graph.timeline.items.filter((item: { type: string }) => item.type === 'text');
+      expect(photos.map((item: { mediaId: string }) => item.mediaId)).toEqual(photoIds.slice(0, 8));
+      // 0.8 seconds each at 30 frames a second, one after the other
+      expect(photos.map((item: { from: number }) => item.from)).toEqual([0, 24, 48, 72, 96, 120, 144, 168]);
+      expect(photos.every((item: { durationInFrames: number }) => item.durationInFrames === 24)).toBe(true);
+      expect(labels.map((item: { text: string }) => item.text)).toEqual([
+        'Mar 2010',
+        '2011',
+        '2012',
+        '2013',
+        '2014',
+        '2015',
+        '2016',
+        '2017',
+      ]);
+      expect(graph.timeline.items.some((item: { type: string }) => item.type === 'audio')).toBe(false);
+      expect(graph.timeline.transitions).toHaveLength(7);
+      expect(graph.timeline.transitions[0]).toMatchObject({ presentation: 'dissolve', durationInFrames: 6 });
+
+      // The face box (centre 0.5, 0.35 of a 4000 x 3000 photo, 0.3 of its height) lands on the frame:
+      // 0.48 of the canvas height tall, centred at half its width and 0.46 of its height.
+      const expected = { x: 0, y: 216, width: 2304, height: 1728, rotation: 0 };
+      expect(alignedFaceTransform({ width: 1920, height: 1080 }, { width: 4000, height: 3000 }, face)).toEqual(
+        expected,
+      );
+      // The sideways photo too: its sides are swapped to the picture as shown before it is placed.
+      expect(photos.map((item: { transform: unknown }) => item.transform)).toEqual(photos.map(() => expected));
+      expect(photos[1]).toMatchObject({ sourceWidth: 4000, sourceHeight: 3000 });
+      const faceHeight = face.height * expected.height;
+      const faceCentreY = 540 + expected.y + (face.y + face.height / 2 - 0.5) * expected.height;
+      const faceCentreX = 960 + expected.x + (face.x + face.width / 2 - 0.5) * expected.width;
+      expect(faceHeight).toBeCloseTo(0.48 * 1080);
+      expect(faceCentreY).toBeCloseTo(0.46 * 1080);
+      expect(faceCentreX).toBeCloseTo(960);
+      // ...written as transform keyframes on each clip, held from its first frame to its last.
+      expect(graph.timeline.keyframes).toHaveLength(8);
+      const [first] = graph.timeline.keyframes;
+      expect(first.itemId).toBe(photos[0].id);
+      expect(
+        first.properties.map((entry: { property: string; keyframes: Array<{ frame: number; value: number }> }) => [
+          entry.property,
+          entry.keyframes.map(({ frame, value }) => [frame, value]),
+        ]),
+      ).toEqual([
+        [
+          'x',
+          [
+            [0, 0],
+            [23, 0],
+          ],
+        ],
+        [
+          'y',
+          [
+            [0, 216],
+            [23, 216],
+          ],
+        ],
+        [
+          'width',
+          [
+            [0, 2304],
+            [23, 2304],
+          ],
+        ],
+        [
+          'height',
+          [
+            [0, 1728],
+            [23, 1728],
+          ],
+        ],
+      ]);
+
+      const result = context.query.set.mock.calls[0][0].result;
+      expect(result).toMatchObject({
+        projectId,
+        title: 'Emma through the years',
+        lengthSeconds: 6.4,
+        music: null,
+        mood: null,
+        musicImportId: null,
+        musicSeconds: 0,
+        bars: [],
+      });
+      expect(result.shots).toHaveLength(8);
+      expect(result.shots[1]).toEqual({ assetId: photoIds[1], start: 0.8, end: 1.6 });
+    });
+
+    it('adds music made for the movie when asked, and leaves the year off when not wanted', async () => {
+      const context = setup(
+        yearsSnapshot({
+          music: { kind: 'generated', mood: 'warm' },
+          years: { ...(yearsSnapshot().years as object), labels: false },
+        }),
+      );
+      await run(context);
+
+      expect(context.operations.fail).not.toHaveBeenCalled();
+      // nine photos of 0.8 seconds: 7.2 seconds, so eight seconds of music are asked for
+      expect(context.machineLearning.generateMusic.mock.calls[0][1]).toMatchObject({ durationSeconds: 8 });
+      const { graph } = context.studio.save.mock.calls[0][2].envelope;
+      expect(graph.timeline.items.filter((item: { type: string }) => item.type === 'text')).toHaveLength(0);
+      const music = graph.timeline.items.find((item: { type: string }) => item.type === 'audio');
+      expect(music).toMatchObject({ from: 0, durationInFrames: 216, audioFadeOut: 1.8 });
+      expect(context.query.set.mock.calls[0][0].result).toMatchObject({ music: 'generated', mood: 'warm' });
     });
   });
 

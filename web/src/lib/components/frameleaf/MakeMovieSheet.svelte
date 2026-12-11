@@ -509,7 +509,7 @@
           <span class="time">{shortTimecode(time)} / {shortTimecode(result.lengthSeconds)}</span>
           <audio
             bind:this={audio}
-            src={getStudioProjectImportUrl(result.projectId, result.musicImportId)}
+            src={result.musicImportId ? getStudioProjectImportUrl(result.projectId, result.musicImportId) : undefined}
             preload="none"
           ></audio>
         </div>

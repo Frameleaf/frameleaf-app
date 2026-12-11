@@ -22048,21 +22048,28 @@ export type StudioMovieCreateDto = {
     albumId?: string;
     /** Make the movie from these photos and videos */
     assetIds?: string[];
-    /** 30, 60 or 180 seconds; a song shorter than this sets the length */
-    lengthSeconds: 30 | 60 | 180;
+    /** 30, 60 or 180 seconds; a song shorter than this sets the length. Needed unless `template` is set */
+    lengthSeconds?: 30 | 60 | 180;
     /** Make the movie from this memory */
     memoryId?: string;
     /** For `generated` music */
     mood?: StudioMovieMood;
-    music: StudioMovieMusicKind;
+    /** Needed unless `template` is set */
+    music?: StudioMovieMusicKind;
+    /** Make the movie from photos of this person, one of your people; needs `template` */
+    personId?: string;
     /** Try another version: the earlier job. Its project gets the new cut as a new revision, so the current one stays in its history. */
     previousId?: string;
     /** For `song`: an audio file, or a video whose soundtrack is used */
     songAssetId?: string;
     /** What the movie is made from, as the person sees it (the album or memory name) */
     sourceName?: string;
+    /** With `personId`. The number of photos sets the length, so `lengthSeconds` is not used, and `music` may be left out for a movie without music */
+    template?: StudioMovieTemplate;
     /** The title at the start; defaults to the source name */
     title?: string;
+    /** For `through-the-years`: show the year on each photo. On when left out */
+    yearLabels?: boolean;
 };
 export type StudioMovieQueuedDto = {
     /** The job id; it also shows in Activity (`/media-operations/{id}`) */
@@ -22074,6 +22081,30 @@ export type StudioMovieSongDto = {
     id: string;
     kind: StudioMovieSongKind;
     name: string;
+};
+export type StudioMovieYearsFace = {
+    height: number;
+    width: number;
+    /** Left edge, as a share of the photo’s width */
+    x: number;
+    /** Top edge, as a share of the photo’s height */
+    y: number;
+};
+export type StudioMovieYearsPeriod = {
+    /** The photo picked for the period */
+    assetId: string;
+    face: StudioMovieYearsFace;
+    /** `YYYY` for a year; `YYYY-MM` for a month, while the person is under three */
+    key: string;
+    monthly: boolean;
+};
+export type StudioMovieYearsDto = {
+    /** How long the movie would run */
+    lengthSeconds: number;
+    /** A movie needs at least this many periods */
+    minimumPeriods: number;
+    /** The photo picked for each period, oldest first */
+    periods: StudioMovieYearsPeriod[];
 };
 export type StudioMovieShot = {
     assetId: string;
@@ -22091,9 +22122,10 @@ export type StudioMovieResultDto = {
     downbeat: number;
     lengthSeconds: number;
     mood: (StudioMovieMood) | null;
-    music: StudioMovieMusicKind;
-    /** The music, kept with the project */
-    musicImportId: string;
+    /** Null for a movie without music */
+    music: (StudioMovieMusicKind) | null;
+    /** The music, kept with the project; null for a movie without music */
+    musicImportId: string | null;
     /** The song name, or empty for music made for the movie */
     musicName: string;
     musicSeconds: number;
@@ -44835,6 +44867,21 @@ export function getStudioMovieSongs({ query }: {
     }));
 }
 /**
+ * Preview a Through the years movie
+ */
+export function getStudioMovieYears({ personId }: {
+    personId: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: StudioMovieYearsDto;
+    }>(`/studio/movies/through-the-years${QS.query(QS.explode({
+        personId
+    }))}`, {
+        ...opts
+    }));
+}
+/**
  * Get a movie
  */
 export function getStudioMovie({ id }: {
@@ -53186,6 +53233,9 @@ export enum StudioMovieStep {
     Cuts = "cuts",
     Title = "title",
     Done = "done"
+}
+export enum StudioMovieTemplate {
+    ThroughTheYears = "through-the-years"
 }
 export enum StudioPreviewQuality {
     Draft = "draft",

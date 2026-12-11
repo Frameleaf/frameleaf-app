@@ -71209,7 +71209,7 @@
     },
     "/studio/movies": {
       "post": {
-        "description": "Queues a movie made from one album, memory or set of photos and videos you can read: the best moments, cut on the bars of music made for it (a mood) or of a song from your library (an audio file, or a video whose soundtrack is used), with a title at the start. It is saved as a Studio project; nothing reaches the library until it is exported. With `previousId` the new cut is saved as the next revision of the earlier version’s project, so the earlier cut stays in its history. Follow the job here or in Activity (`/media-operations/{id}`).",
+        "description": "Queues a movie made from one album, memory or set of photos and videos you can read: the best moments, cut on the bars of music made for it (a mood) or of a song from your library (an audio file, or a video whose soundtrack is used), with a title at the start. It is saved as a Studio project; nothing reaches the library until it is exported. With `previousId` the new cut is saved as the next revision of the earlier version’s project, so the earlier cut stays in its history. Follow the job here or in Activity (`/media-operations/{id}`). With `personId` and `template: through-the-years` it is instead one photo of that person for each year of their life (each month while under three), every face lined up, with the year on each and music only if asked for; fewer than 8 periods is refused with a message that says so.",
         "operationId": "createStudioMovie",
         "parameters": [],
         "requestBody": {
@@ -71305,6 +71305,63 @@
           }
         ],
         "summary": "List songs for a movie",
+        "tags": [
+          "Studio projects"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.3.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.3.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/studio/movies/through-the-years": {
+      "get": {
+        "description": "The photo that would be picked for each year of one of your people (each month while they are under three, when their date of birth is known), oldest first, with where the face is in it. Only photos this session shows of your own library are used, which includes what partners share with you; Locked photos and photos your Locked rules hide are never picked. Make the movie with `POST /studio/movies` (`personId` and `template`); it needs at least `minimumPeriods` periods.",
+        "operationId": "getStudioMovieYears",
+        "parameters": [
+          {
+            "name": "personId",
+            "required": true,
+            "in": "query",
+            "description": "One of your people",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioMovieYearsDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Preview a Through the years movie",
         "tags": [
           "Studio projects"
         ],
@@ -188283,7 +188340,7 @@
                 ]
               }
             ],
-            "description": "30, 60 or 180 seconds; a song shorter than this sets the length"
+            "description": "30, 60 or 180 seconds; a song shorter than this sets the length. Needed unless `template` is set"
           },
           "memoryId": {
             "description": "Make the movie from this memory",
@@ -188296,7 +188353,14 @@
             "description": "For `generated` music"
           },
           "music": {
-            "$ref": "#/components/schemas/StudioMovieMusicKind"
+            "$ref": "#/components/schemas/StudioMovieMusicKind",
+            "description": "Needed unless `template` is set"
+          },
+          "personId": {
+            "description": "Make the movie from photos of this person, one of your people; needs `template`",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
           },
           "previousId": {
             "description": "Try another version: the earlier job. Its project gets the new cut as a new revision, so the current one stays in its history.",
@@ -188315,16 +188379,20 @@
             "maxLength": 120,
             "type": "string"
           },
+          "template": {
+            "$ref": "#/components/schemas/StudioMovieTemplate",
+            "description": "With `personId`. The number of photos sets the length, so `lengthSeconds` is not used, and `music` may be left out for a movie without music"
+          },
           "title": {
             "description": "The title at the start; defaults to the source name",
             "maxLength": 80,
             "type": "string"
+          },
+          "yearLabels": {
+            "description": "For `through-the-years`: show the year on each photo. On when left out",
+            "type": "boolean"
           }
         },
-        "required": [
-          "lengthSeconds",
-          "music"
-        ],
         "type": "object"
       },
       "StudioMovieDto": {
@@ -188449,11 +188517,18 @@
             "nullable": true
           },
           "music": {
-            "$ref": "#/components/schemas/StudioMovieMusicKind"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StudioMovieMusicKind"
+              }
+            ],
+            "description": "Null for a movie without music",
+            "nullable": true
           },
           "musicImportId": {
-            "description": "The music, kept with the project",
+            "description": "The music, kept with the project; null for a movie without music",
             "format": "uuid",
+            "nullable": true,
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
             "type": "string"
           },
@@ -188587,6 +188662,106 @@
           "done"
         ],
         "type": "string"
+      },
+      "StudioMovieTemplate": {
+        "description": "`through-the-years`: one photo of a person for each year of their life, faces lined up",
+        "enum": [
+          "through-the-years"
+        ],
+        "type": "string"
+      },
+      "StudioMovieYearsDto": {
+        "properties": {
+          "lengthSeconds": {
+            "description": "How long the movie would run",
+            "format": "double",
+            "minimum": 0,
+            "type": "number"
+          },
+          "minimumPeriods": {
+            "description": "A movie needs at least this many periods",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "periods": {
+            "description": "The photo picked for each period, oldest first",
+            "items": {
+              "$ref": "#/components/schemas/StudioMovieYearsPeriod"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "lengthSeconds",
+          "minimumPeriods",
+          "periods"
+        ],
+        "type": "object"
+      },
+      "StudioMovieYearsFace": {
+        "properties": {
+          "height": {
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "width": {
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "x": {
+            "description": "Left edge, as a share of the photo’s width",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "y": {
+            "description": "Top edge, as a share of the photo’s height",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "height",
+          "width",
+          "x",
+          "y"
+        ],
+        "type": "object"
+      },
+      "StudioMovieYearsPeriod": {
+        "properties": {
+          "assetId": {
+            "description": "The photo picked for the period",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "face": {
+            "$ref": "#/components/schemas/StudioMovieYearsFace"
+          },
+          "key": {
+            "description": "`YYYY` for a year; `YYYY-MM` for a month, while the person is under three",
+            "type": "string"
+          },
+          "monthly": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "assetId",
+          "face",
+          "key",
+          "monthly"
+        ],
+        "type": "object"
       },
       "StudioPreviewDto": {
         "properties": {

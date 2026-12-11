@@ -17,6 +17,8 @@
   import ConfirmDialog from '$lib/components/frameleaf/ConfirmDialog.svelte';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import StudioEditorImportDialog from '$lib/components/frameleaf/StudioEditorImportDialog.svelte';
+  import StudioNewProjectDialog, { type StudioStart } from '$lib/components/frameleaf/StudioNewProjectDialog.svelte';
+  import ThroughTheYearsDialog from '$lib/components/frameleaf/ThroughTheYearsDialog.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import Menu from '$lib/components/frameleaf/Menu.svelte';
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
@@ -503,6 +505,16 @@
 
   /** FL-1544: one Import for a Frameleaf bundle or another editor's project; a bundle comes back here. */
   let editorImportOpen = $state(false);
+  // FL-1026: "New project" asks how to start; Through the years has its own dialog.
+  let newProjectOpen = $state(false);
+  let yearsOpen = $state(false);
+  const startProject = (start: StudioStart) => {
+    if (start === 'years') {
+      yearsOpen = true;
+    } else {
+      void goto(start === 'movie' ? Route.photos() : Route.studio());
+    }
+  };
   const chooseBundle = () => {
     editorImportOpen = true;
   };
@@ -644,7 +656,7 @@
       </Button>
       <!-- #18: "New project" once, here while there are projects and in the empty state when there are none. -->
       {#if showHeaderNew}
-        <Button variant={shelf === 'active' ? 'primary' : 'default'} onclick={() => void goto(Route.studio())}>
+        <Button variant={shelf === 'active' ? 'primary' : 'default'} onclick={() => (newProjectOpen = true)}>
           <Icon icon={mdiPlus} size={ICON_SIZE.md} />
           {$t('frameleaf_studio_library_new')}
         </Button>
@@ -741,7 +753,7 @@
         icon={mdiFilmstrip}
         title={$t('frameleaf_studio_library_empty_title')}
         message={$t('frameleaf_studio_library_empty_active')}
-        action={{ label: $t('frameleaf_studio_library_new'), href: Route.studio(), icon: mdiPlus }}
+        action={{ label: $t('frameleaf_studio_library_new'), onClick: () => (newProjectOpen = true), icon: mdiPlus }}
         secondaryAction={{ label: $t('frameleaf_studio_library_pick_photos'), href: Route.photos() }}
       />
     {:else}
@@ -928,6 +940,9 @@
     {/if}
   </div>
 </Dialog>
+
+<StudioNewProjectDialog bind:open={newProjectOpen} onChoose={startProject} />
+<ThroughTheYearsDialog bind:open={yearsOpen} onOpenProject={(projectId) => void goto(Route.studio({ projectId }))} />
 
 <StudioEditorImportDialog
   bind:open={editorImportOpen}

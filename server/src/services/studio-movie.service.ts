@@ -11,6 +11,7 @@ import {
   StudioMovieResult,
   StudioMovieResultSchema,
   StudioMovieSongDto,
+  StudioMovieYearsDto,
 } from 'src/dtos/studio-movie.dto.js';
 import {
   AssetType,
@@ -39,9 +40,22 @@ import {
 } from 'src/services/studio-project-import.service.js';
 import { StudioProjectService } from 'src/services/studio-project.service.js';
 import { requireAccess } from 'src/utils/access.js';
-import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
+import { getHiddenContentQueryOptions, isSuppressedWhileLocked } from 'src/utils/hidden-content.js';
 import { selectMlDestination } from 'src/utils/ml-destination.js';
+import { localeOf } from 'src/utils/preferences.js';
 import { STUDIO_ENGINE_REVISION } from 'src/utils/studio-commands.generated.js';
+import {
+  STUDIO_YEARS_MIN_PERIODS,
+  STUDIO_YEARS_TEMPLATE,
+  StudioYearsFace,
+  StudioYearsGraphShot,
+  buildStudioYearsGraph,
+  pickStudioYearsPeriods,
+  studioYearsLabel,
+  studioYearsLength,
+  studioYearsTooFewMessage,
+  uprightSize,
+} from 'src/utils/studio-movie-years.js';
 import {
   STUDIO_MOVIE_BEAT_SAMPLE_RATE,
   STUDIO_MOVIE_FADE_SECONDS,
@@ -76,13 +90,21 @@ type MusicChoice =
 /** Music an earlier version made, reused when the next version asks for the same music. */
 type KeptMusic = { key: string; importId: string; seconds: number; beats: StudioMovieBeats; name: string };
 
+/** Through the years (FL-1026): the photo picked for each period, oldest first, and where its face is. */
+type YearsSnapshot = {
+  labels: boolean;
+  shots: Array<{ assetId: string; key: string; monthly: boolean; face: StudioYearsFace; aspect: number }>;
+};
+
 type MovieSnapshot = {
   kind: 'studio-movie';
   assetIds: string[];
   sourceName: string;
   title: string;
   lengthSeconds: number;
-  music: MusicChoice;
+  /** Null only for a Through the years movie made without music. */
+  music: MusicChoice | null;
+  years?: YearsSnapshot;
   version: number;
   /** The project the earlier version is saved in; null for a first version. */
   projectId: string | null;
@@ -108,8 +130,14 @@ export const studioMovieStep = (status: MediaOperationStatus, progress: number):
 /** The client id, and the creation request key, of the Studio project a movie job makes. */
 export const studioMovieClientId = (operationId: string) => `studio-movie:${operationId}`;
 
-const musicKey = (music: MusicChoice, lengthSeconds: number) =>
-  music.kind === 'generated' ? `generated:${music.mood}:${lengthSeconds}` : `song:${music.assetId}`;
+const round3 = (value: number) => Math.round(value * 1000) / 1000;
+
+const musicKey = (music: MusicChoice | null, lengthSeconds: number) => {
+  if (!music) {
+    return 'none';
+  }
+  return music.kind === 'generated' ? `generated:${music.mood}:${lengthSeconds}` : `song:${music.assetId}`;
+};
 
 /**
  * Make a movie (FL-561, approved mock 2026-10-26).
@@ -157,6 +185,9 @@ export class StudioMovieService {
     if (auth.sharedLink) {
       throw new NotFoundException('Not found');
     }
+    if (dto.template === STUDIO_YEARS_TEMPLATE) {
+      return this.createYears(auth, dto);
+    }
     const assetIds = await this.sourceIds(auth, dto);
     // Only what this session shows: a session that is not unlocked never puts the owner's own items hidden by
     // their Locked rules, or sensitive items, in a movie. The job renders exactly these (`snapshot.assetIds`).
@@ -165,21 +196,10 @@ export class StudioMovieService {
       throw new BadRequestException('There are no photos or videos here to make a movie from');
     }
 
-    let music: MusicChoice;
-    if (dto.music === 'song') {
-      const song = await this.movies.getSong(auth.user.id, dto.songAssetId!);
-      if (!song || song.durationSeconds <= 0) {
-        throw new BadRequestException('That song is not in your library');
-      }
-      music = {
-        kind: 'song',
-        assetId: song.id,
-        name: song.name,
-        seconds: song.durationSeconds,
-        video: song.type === AssetType.Video,
-      };
-    } else {
-      music = { kind: 'generated', mood: dto.mood! };
+    const music = await this.musicChoice(auth, dto);
+    const lengthSeconds = dto.lengthSeconds;
+    if (!music || lengthSeconds === undefined) {
+      throw new BadRequestException('A movie needs a length and music');
     }
 
     let version = 1;
@@ -200,11 +220,17 @@ export class StudioMovieService {
         'Only the movie’s owner can make another version',
       );
       const snapshot = this.snapshot(previous!);
+      if (snapshot.years) {
+        throw new BadRequestException('Through the years has no other version; make it again instead');
+      }
       version = result.data.version + 1;
       projectId = result.data.projectId;
-      if (musicKey(snapshot.music, snapshot.lengthSeconds) === musicKey(music, dto.lengthSeconds)) {
+      if (
+        result.data.musicImportId &&
+        musicKey(snapshot.music, snapshot.lengthSeconds) === musicKey(music, lengthSeconds)
+      ) {
         kept = {
-          key: musicKey(music, dto.lengthSeconds),
+          key: musicKey(music, lengthSeconds),
           importId: result.data.musicImportId,
           seconds: result.data.musicSeconds,
           beats: { bpm: result.data.bpm, beats: result.data.beats, downbeat: result.data.downbeat },
@@ -219,7 +245,7 @@ export class StudioMovieService {
       assetIds: usable.map(({ id }) => id),
       sourceName,
       title: (dto.title ?? '').trim(),
-      lengthSeconds: dto.lengthSeconds,
+      lengthSeconds,
       music,
       version,
       projectId,
@@ -238,12 +264,121 @@ export class StudioMovieService {
       projectId,
       revisionId: null,
       snapshot,
-      settings: { lengthSeconds: dto.lengthSeconds, music: dto.music, mood: dto.mood ?? null },
+      settings: { lengthSeconds, music: dto.music, mood: dto.mood ?? null },
       estimate: null,
       totalUnits: 100,
       maxAttempts: 2,
     });
     return { id: operation.id, status: operation.status };
+  }
+
+  /**
+   * Through the years (FL-1026): the photo that would be picked for each period of one of the person's
+   * people, for the dialog to show before the movie is made.
+   */
+  async getYears(auth: AuthDto, personId: string): Promise<StudioMovieYearsDto> {
+    if (auth.sharedLink) {
+      throw new NotFoundException('Not found');
+    }
+    const { periods } = await this.yearsOf(auth, personId);
+    return {
+      periods: periods.map(({ key, monthly, photo }) => ({ key, monthly, assetId: photo.assetId, face: photo.face })),
+      minimumPeriods: STUDIO_YEARS_MIN_PERIODS,
+      lengthSeconds: studioYearsLength(periods.length),
+    };
+  }
+
+  /**
+   * One of the person's own people and the photo picked for each period: one read of at most 500
+   * candidates, all from what this session shows of their own library (which holds what partners share
+   * with them); Locked and rule-hidden photos are never among them.
+   */
+  private async yearsOf(auth: AuthDto, personId: string) {
+    await requireAccess(this.access, { auth, permission: Permission.PersonRead, ids: [personId] });
+    // A person hidden while the session is not unlocked answers like one that does not exist.
+    const person = isSuppressedWhileLocked(auth, 'person', personId)
+      ? undefined
+      : await this.movies.getYearsPerson(auth.user.id, personId);
+    if (!person) {
+      throw new BadRequestException('That person is not one of your people');
+    }
+    const candidates = await this.movies.getYearsCandidates(personId, auth.user.id, getHiddenContentQueryOptions(auth));
+    // ponytail: a date of birth known only to the year or "about" (FL-1814) is used as stored, so the
+    // monthly photos of such a person may start or stop some months early. Read the precision if it matters.
+    return { person, periods: pickStudioYearsPeriods(candidates, person.birthDate) };
+  }
+
+  private async createYears(auth: AuthDto, dto: StudioMovieCreateDto): Promise<StudioMovieQueuedDto> {
+    const { person, periods } = await this.yearsOf(auth, dto.personId!);
+    if (periods.length < STUDIO_YEARS_MIN_PERIODS) {
+      throw new BadRequestException(studioYearsTooFewMessage(person.name, periods.length));
+    }
+    const music = await this.musicChoice(auth, dto);
+    const named = person.name.trim();
+    const sourceName = named || 'Through the years';
+    const title = (dto.title ?? '').trim() || (named ? `${named} through the years` : sourceName);
+    const lengthSeconds = studioYearsLength(periods.length);
+    const snapshot: MovieSnapshot = {
+      kind: 'studio-movie',
+      assetIds: periods.map(({ photo }) => photo.assetId),
+      sourceName,
+      title,
+      lengthSeconds,
+      music,
+      years: {
+        labels: dto.yearLabels !== false,
+        shots: periods.map(({ key, monthly, photo }) => ({
+          assetId: photo.assetId,
+          key,
+          monthly,
+          face: photo.face,
+          aspect: photo.aspect,
+        })),
+      },
+      version: 1,
+      projectId: null,
+      kept: null,
+      seed: studioMovieSeed(`${dto.personId}:${randomUUID()}`),
+    };
+    const operation = await this.operations.create({
+      ownerId: auth.user.id,
+      kind: MediaOperationKind.StudioMovie,
+      destination: MediaOperationDestination.Local,
+      destinationDetail: null,
+      label: title,
+      assetId: null,
+      resultAssetId: null,
+      retryOfId: null,
+      projectId: null,
+      revisionId: null,
+      snapshot,
+      settings: { lengthSeconds, music: dto.music ?? null, mood: dto.mood ?? null, template: STUDIO_YEARS_TEMPLATE },
+      estimate: null,
+      totalUnits: 100,
+      maxAttempts: 2,
+    });
+    return { id: operation.id, status: operation.status };
+  }
+
+  /** The music asked for: new music in a mood, one of the person's own songs, or none. */
+  private async musicChoice(auth: AuthDto, dto: StudioMovieCreateDto): Promise<MusicChoice | null> {
+    if (!dto.music) {
+      return null;
+    }
+    if (dto.music === 'generated') {
+      return { kind: 'generated', mood: dto.mood! };
+    }
+    const song = await this.movies.getSong(auth.user.id, dto.songAssetId!);
+    if (!song || song.durationSeconds <= 0) {
+      throw new BadRequestException('That song is not in your library');
+    }
+    return {
+      kind: 'song',
+      assetId: song.id,
+      name: song.name,
+      seconds: song.durationSeconds,
+      video: song.type === AssetType.Video,
+    };
   }
 
   /** The job and, once it completed, the movie. Owner only; anyone else is told it does not exist. */
@@ -383,14 +518,16 @@ export class StudioMovieService {
     try {
       await step(MediaOperationStatus.Preparing, PROGRESS.moments);
       const snapshot = this.snapshot(operation);
-      auth = await this.owner(operation.ownerId);
+      const owner = await this.owner(operation.ownerId);
+      auth = owner.auth;
 
       // 1. The best moments.
       const assets = await this.movies.getMovieAssets(snapshot.assetIds, operation.ownerId);
       if (assets.length === 0) {
         throw new BadRequestException('The photos and videos of this movie are no longer available');
       }
-      const ranked = rankStudioMovieMoments(assets, snapshot.seed);
+      const years = snapshot.years;
+      const ranked = years ? [] : rankStudioMovieMoments(assets, snapshot.seed);
 
       // The project first: the music is kept with it.
       const name = snapshot.title || snapshot.sourceName;
@@ -412,37 +549,105 @@ export class StudioMovieService {
       // 2. The music and its beat.
       await step(MediaOperationStatus.Rendering, PROGRESS.music);
       this.storage.mkdirSync(folder);
-      const music = await this.music(operation, auth, projectId, snapshot, folder, controller.signal, (value) => {
+      const onMusicProgress = (value: number) => {
         progress = value;
-      });
+      };
+      const mood = snapshot.music?.kind === 'generated' ? snapshot.music.mood : null;
+      let graph: ReturnType<typeof buildStudioMovieGraph> | ReturnType<typeof buildStudioYearsGraph>;
+      let cut: Pick<StudioMovieResult, 'lengthSeconds' | 'bpm' | 'bars' | 'beats' | 'downbeat' | 'shots'>;
+      let music: { importId: string; fileName: string; seconds: number; beats: StudioMovieBeats } | null;
+      if (years) {
+        // Through the years: the photos first, so a movie that cannot be made fails before any music is.
+        const shots = await this.placeYears(auth, years, assets, owner.locale);
+        if (shots.length < 2) {
+          throw new BadRequestException('The photos of this movie are no longer available');
+        }
+        const length = studioYearsLength(shots.length);
+        music = snapshot.music
+          ? await this.music(
+              operation,
+              auth,
+              projectId,
+              { ...snapshot, music: snapshot.music, lengthSeconds: Math.max(8, Math.ceil(length)) },
+              folder,
+              controller.signal,
+              onMusicProgress,
+            )
+          : null;
 
-      // 3. The cuts.
-      await step(MediaOperationStatus.Rendering, PROGRESS.cuts);
-      const { length, fadeOutSeconds } =
-        snapshot.music.kind === 'generated'
-          ? { length: snapshot.lengthSeconds, fadeOutSeconds: STUDIO_MOVIE_FADE_SECONDS }
-          : studioMovieLength(snapshot.lengthSeconds, music.seconds);
-      const bars = studioMovieBars(music.beats, length);
-      const mood = snapshot.music.kind === 'generated' ? snapshot.music.mood : null;
-      const shots = await this.placeShots(auth, ranked, assets, { bars, length, mood, bpm: music.beats.bpm });
-      if (shots.length === 0) {
-        throw new BadRequestException('None of these photos or videos can be placed in a movie');
+        // 3 and 4. Every face on the same frame, the year on each, and the project.
+        await step(MediaOperationStatus.Rendering, PROGRESS.title);
+        graph = buildStudioYearsGraph({
+          name,
+          shots,
+          labels: years.labels,
+          music: music && { importId: music.importId, fileName: music.fileName, durationSeconds: music.seconds },
+          seed: `${operation.id}:${snapshot.version}`,
+          now: Date.now(),
+        });
+        const clip = length / shots.length;
+        cut = {
+          lengthSeconds: length,
+          bpm: music?.beats.bpm ?? 0,
+          bars: [],
+          beats: [],
+          downbeat: 0,
+          shots: shots.map((shot, index) => ({
+            assetId: shot.assetId,
+            start: round3(index * clip),
+            end: round3((index + 1) * clip),
+          })),
+        };
+      } else {
+        if (!snapshot.music) {
+          throw new BadRequestException('Invalid movie snapshot');
+        }
+        const made = await this.music(
+          operation,
+          auth,
+          projectId,
+          { ...snapshot, music: snapshot.music },
+          folder,
+          controller.signal,
+          onMusicProgress,
+        );
+        music = made;
+
+        // 3. The cuts.
+        await step(MediaOperationStatus.Rendering, PROGRESS.cuts);
+        const { length, fadeOutSeconds } =
+          snapshot.music.kind === 'generated'
+            ? { length: snapshot.lengthSeconds, fadeOutSeconds: STUDIO_MOVIE_FADE_SECONDS }
+            : studioMovieLength(snapshot.lengthSeconds, made.seconds);
+        const bars = studioMovieBars(made.beats, length);
+        const shots = await this.placeShots(auth, ranked, assets, { bars, length, mood, bpm: made.beats.bpm });
+        if (shots.length === 0) {
+          throw new BadRequestException('None of these photos or videos can be placed in a movie');
+        }
+
+        // 4. The title, and the project. Still rendering: validation begins only once the project is saved.
+        await step(MediaOperationStatus.Rendering, PROGRESS.title);
+        graph = buildStudioMovieGraph({
+          name,
+          title: snapshot.title || snapshot.sourceName,
+          shots,
+          music: { importId: made.importId, fileName: made.fileName, durationSeconds: made.seconds },
+          length,
+          fadeOutSeconds,
+          transition: mood ? STUDIO_MOVIE_MOOD_STYLES[mood].transition : 'Cross dissolve',
+          bars,
+          seed: `${operation.id}:${snapshot.version}`,
+          now: Date.now(),
+        });
+        cut = {
+          lengthSeconds: length,
+          bpm: made.beats.bpm,
+          bars: [...bars],
+          beats: made.beats.beats.filter((beat) => beat <= length),
+          downbeat: made.beats.downbeat,
+          shots: shots.map((shot) => ({ assetId: shot.moment.asset.id, start: shot.start, end: shot.end })),
+        };
       }
-
-      // 4. The title, and the project. Still rendering: validation begins only once the project is saved.
-      await step(MediaOperationStatus.Rendering, PROGRESS.title);
-      const graph = buildStudioMovieGraph({
-        name,
-        title: snapshot.title || snapshot.sourceName,
-        shots,
-        music: { importId: music.importId, fileName: music.fileName, durationSeconds: music.seconds },
-        length,
-        fadeOutSeconds,
-        transition: mood ? STUDIO_MOVIE_MOOD_STYLES[mood].transition : 'Cross dissolve',
-        bars,
-        seed: `${operation.id}:${snapshot.version}`,
-        now: Date.now(),
-      });
       const head = await this.studio.get(auth, projectId, clientId);
       const saved = await this.studio.save(auth, projectId, {
         envelope: {
@@ -465,17 +670,12 @@ export class StudioMovieService {
         version: snapshot.version,
         title: snapshot.title || snapshot.sourceName,
         sourceName: snapshot.sourceName,
-        lengthSeconds: length,
-        bpm: music.beats.bpm,
-        bars: [...bars],
-        beats: music.beats.beats.filter((beat) => beat <= length),
-        downbeat: music.beats.downbeat,
-        shots: shots.map((shot) => ({ assetId: shot.moment.asset.id, start: shot.start, end: shot.end })),
-        music: snapshot.music.kind,
+        ...cut,
+        music: snapshot.music?.kind ?? null,
         mood,
-        musicName: snapshot.music.kind === 'song' ? snapshot.music.name : '',
-        musicImportId: music.importId,
-        musicSeconds: music.seconds,
+        musicName: snapshot.music?.kind === 'song' ? snapshot.music.name : '',
+        musicImportId: music?.importId ?? null,
+        musicSeconds: music?.seconds ?? 0,
       });
       if (!(await this.operations.beginValidation(operation.id, claimToken, true))) {
         throw new Error('Claim lost');
@@ -531,7 +731,7 @@ export class StudioMovieService {
     operation: MediaOperation,
     auth: AuthDto,
     projectId: string,
-    snapshot: MovieSnapshot,
+    snapshot: MovieSnapshot & { music: MusicChoice },
     folder: string,
     signal: AbortSignal,
     onProgress: (progress: number) => void,
@@ -685,6 +885,34 @@ export class StudioMovieService {
     return [];
   }
 
+  /**
+   * Through the years: each picked photo with its label and its size as shown. A photo that is no longer
+   * usable (trashed, locked or unreadable since the movie was asked for) is left out.
+   */
+  private async placeYears(
+    auth: AuthDto,
+    years: YearsSnapshot,
+    assets: StudioMovieAsset[],
+    locale: string,
+  ): Promise<StudioYearsGraphShot[]> {
+    const byId = new Map(assets.map((asset) => [asset.id, asset]));
+    const shots: StudioYearsGraphShot[] = [];
+    for (const shot of years.shots) {
+      const asset = byId.get(shot.assetId);
+      const media = asset ? await this.mediaOf(auth, asset) : null;
+      if (!media) {
+        continue;
+      }
+      shots.push({
+        assetId: shot.assetId,
+        label: studioYearsLabel(shot, locale),
+        face: shot.face,
+        media: { fileName: media.fileName, ...uprightSize(media, shot.aspect) },
+      });
+    }
+    return shots;
+  }
+
   private async mediaOf(auth: AuthDto, asset: StudioMovieAsset): Promise<StudioMovieGraphShot['media'] | null> {
     try {
       const facts = await this.catalog.getMediaFacts(auth, asset.id);
@@ -733,7 +961,8 @@ export class StudioMovieService {
       typeof snapshot.sourceName !== 'string' ||
       typeof snapshot.title !== 'string' ||
       typeof snapshot.lengthSeconds !== 'number' ||
-      !snapshot.music ||
+      (!snapshot.music && !snapshot.years) ||
+      (snapshot.years !== undefined && !Array.isArray(snapshot.years.shots)) ||
       !Number.isSafeInteger(snapshot.version) ||
       !Number.isSafeInteger(snapshot.seed)
     ) {
@@ -742,22 +971,26 @@ export class StudioMovieService {
     return snapshot as MovieSnapshot;
   }
 
-  private async owner(ownerId: string): Promise<AuthDto> {
+  private async owner(ownerId: string): Promise<{ auth: AuthDto; locale: string }> {
     const user = await this.users.get(ownerId, { withDeleted: false });
     if (!user) {
       throw new BadRequestException('The movie’s owner is unavailable');
     }
     // The owner's submitted background job, like a Studio export, not a viewer grant.
     return {
-      user: {
-        id: user.id,
-        isAdmin: user.isAdmin,
-        name: user.name,
-        email: user.email,
-        quotaUsageInBytes: user.quotaUsageInBytes,
-        quotaSizeInBytes: user.quotaSizeInBytes,
+      auth: {
+        user: {
+          id: user.id,
+          isAdmin: user.isAdmin,
+          name: user.name,
+          email: user.email,
+          quotaUsageInBytes: user.quotaUsageInBytes,
+          quotaSizeInBytes: user.quotaSizeInBytes,
+        },
+        session: { id: this.workerId, hasElevatedPermission: false },
       },
-      session: { id: this.workerId, hasElevatedPermission: false },
+      // The account's saved language, for the month names on the year labels.
+      locale: localeOf(user.metadata),
     };
   }
 }

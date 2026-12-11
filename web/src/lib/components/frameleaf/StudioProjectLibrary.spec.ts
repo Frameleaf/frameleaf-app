@@ -2,6 +2,7 @@ import { StudioProjectAccess, StudioProjectShelf, StudioProjectSort, type Studio
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { init, register, waitLocale } from 'svelte-i18n';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { goto } from '$app/navigation';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import StudioProjectLibrary from './StudioProjectLibrary.svelte';
@@ -110,10 +111,10 @@ describe('StudioProjectLibrary states and cards', () => {
     render(StudioProjectLibrary);
 
     expect(await screen.findByRole('heading', { name: 'Make your first film' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'New project' })).toHaveAttribute('href', '/studio');
-    expect(screen.getByRole('link', { name: 'Pick from your library' })).toBeInTheDocument();
     // UI review 2026-10-30 #18: "New project" once, in the empty state, and the page is just "Studio".
-    expect(screen.queryByRole('button', { name: 'New project' })).not.toBeInTheDocument();
+    // FL-1026: it asks how to start, so it is a button, not a link to a blank project.
+    expect(screen.getAllByRole('button', { name: 'New project' })).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'Pick from your library' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Studio' })).toBeInTheDocument();
   });
 
@@ -123,7 +124,7 @@ describe('StudioProjectLibrary states and cards', () => {
     render(StudioProjectLibrary);
 
     expect(await screen.findByRole('heading', { name: 'Studio is not available on this server' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'New project' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New project' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Make your first film' })).not.toBeInTheDocument();
   });
 
@@ -156,6 +157,26 @@ describe('StudioProjectLibrary states and cards', () => {
     expect(await screen.findByRole('link', { name: 'Lake trip' })).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'New project' })).toHaveLength(1);
     expect(screen.queryByRole('link', { name: 'New project' })).not.toBeInTheDocument();
+  });
+
+  it('asks how to start a new project: blank, Make a movie or Through the years (FL-1026)', async () => {
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+      this.open = false;
+    };
+    sdkMock.searchStudioProjects.mockResolvedValue({ items: [project(null)], total: 1 });
+    render(StudioProjectLibrary);
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'New project' }));
+    const starts = within(await screen.findByTestId('studio-new-project'));
+    expect(starts.getByRole('button', { name: /Blank project/ })).toBeInTheDocument();
+    expect(starts.getByRole('button', { name: /Make a movie/ })).toBeInTheDocument();
+    expect(starts.getByRole('button', { name: /Through the years/ })).toHaveTextContent('New');
+
+    await fireEvent.click(starts.getByRole('button', { name: /Blank project/ }));
+    expect(goto).toHaveBeenCalledWith('/studio');
   });
 
   it('opens a project from its card and keeps every other action in one menu, trash last', async () => {
