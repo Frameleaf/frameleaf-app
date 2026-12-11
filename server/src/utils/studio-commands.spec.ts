@@ -382,6 +382,15 @@ describe('validateStudioCommandEnvelope', () => {
       }),
     ).toEqual({ valid: true });
     expect(valid({ clipId: 'c', style: { fontWeightValue: null } })).toEqual({ valid: true });
+    // FL-1629: strikethrough and text case, on the title and on a span.
+    expect(
+      valid({
+        clipId: 'c',
+        style: { strikethrough: true, textCase: 'upper' },
+        spans: [{ text: 'Small', strikethrough: false, textCase: 'smallCaps' }],
+      }),
+    ).toEqual({ valid: true });
+    expect(valid({ clipId: 'c', style: { strikethrough: null, textCase: null } })).toEqual({ valid: true });
     for (const payload of [
       { clipId: 'c' },
       { clipId: '', style: {} },
@@ -394,6 +403,9 @@ describe('validateStudioCommandEnvelope', () => {
       { clipId: 'c', style: { fontFamily: 'https://fonts.example/inter.woff2' } },
       { clipId: 'c', style: { fontFamily: '../inter.woff2' } },
       { clipId: 'c', style: { fontWeight: 700 } },
+      { clipId: 'c', style: { strikethrough: 'yes' } },
+      { clipId: 'c', style: { textCase: 'lower' } },
+      { clipId: 'c', style: {}, spans: [{ text: 'A', textCase: 'caps' }] },
       { clipId: 'c', style: { fontWeightValue: 99 } },
       { clipId: 'c', style: { fontWeightValue: 901 } },
       { clipId: 'c', style: { fontWeightValue: 350.5 } },

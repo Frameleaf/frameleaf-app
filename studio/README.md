@@ -192,6 +192,14 @@ mount/teardown callbacks. They qualify these ownership controls only; real
 Chromium/Firefox/Safari permission, hotplug and measured recording latency remain
 open. The adapted source digest still requires the artifact owner's binding.
 
+Patch 0230 (FL-1629, first slice) adds strikethrough and text case to titles and to runs of characters.
+`strikethrough` draws the underline's rule 0.3 of the font size above the baseline, in the canvas, GPU and
+preview painters. `textCase` is `upper` (the typed text is drawn in capitals, and is wrapped and measured as
+capitals) or `smallCaps` (the `small-caps` font variant, carried in the face string so every painter and the
+measurer agree). The stored text stays as typed. The inspector gains a Strikethrough button and a Case list.
+Still to come for FL-1629: several strokes and shadows, gradient fill, text on a path, vertical text,
+keyframed tracking and the larger preset library.
+
 Patch 0229 (FL-1644) lets a title, or a run of characters in it, take any font weight from 100 to 900
 in steps of 100. The number is saved as `fontWeightValue` beside the named `fontWeight` and is drawn only
 while the name is its nearest name, so an older client or a preset that changes the name drops a stale

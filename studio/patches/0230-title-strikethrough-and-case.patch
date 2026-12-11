@@ -1,0 +1,728 @@
+diff --git a/src/features/editor/components/properties-sidebar/clip-panel/text-section.tsx b/src/features/editor/components/properties-sidebar/clip-panel/text-section.tsx
+--- a/src/features/editor/components/properties-sidebar/clip-panel/text-section.tsx
++++ b/src/features/editor/components/properties-sidebar/clip-panel/text-section.tsx
+@@ -5,6 +5,7 @@ import {
+   Bold,
+   Italic,
+   Underline,
++  Strikethrough,
+   AlignLeft,
+   AlignCenter,
+   AlignRight,
+@@ -380,6 +381,14 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+       underline: textItems.every((i) => (i.underline ?? false) === (first.underline ?? false))
+         ? (first.underline ?? false)
+         : undefined,
++      strikethrough: textItems.every(
++        (i) => (i.strikethrough ?? false) === (first.strikethrough ?? false),
++      )
++        ? (first.strikethrough ?? false)
++        : undefined,
++      textCase: textItems.every((i) => (i.textCase ?? 'none') === (first.textCase ?? 'none'))
++        ? (first.textCase ?? 'none')
++        : undefined,
+       color: textItems.every((i) => i.color === first.color) ? first.color : undefined,
+       textStylePresetId: textItems.every(
+         (i) => (i.textStylePresetId ?? '') === (first.textStylePresetId ?? ''),
+@@ -811,6 +820,18 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+     updateTextItems({ underline: !(sharedValues?.underline ?? false) })
+   }, [sharedValues?.underline, updateTextItems])
+ 
++  // Frameleaf (FL-1629): a line through the text, and all caps or small caps.
++  const handleStrikethroughToggle = useCallback(() => {
++    updateTextItems({ strikethrough: !(sharedValues?.strikethrough ?? false) })
++  }, [sharedValues?.strikethrough, updateTextItems])
++
++  const handleTextCaseChange = useCallback(
++    (value: string) => {
++      updateTextItems({ textCase: value === 'upper' || value === 'smallCaps' ? value : undefined })
++    },
++    [updateTextItems],
++  )
++
+   useEffect(() => {
+     const currentFontFamily = sharedValues?.fontFamily
+     if (previousFontFamilyRef.current === currentFontFamily) {
+@@ -1488,11 +1509,41 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+                 >
+                   <Underline className="w-3.5 h-3.5" />
+                 </Button>
++                <Button
++                  variant={sharedValues.strikethrough === true ? 'secondary' : 'ghost'}
++                  size="icon"
++                  className="h-7 w-7"
++                  onClick={handleStrikethroughToggle}
++                  title={t('engineControls.text.strikethrough')}
++                  aria-label={t('engineControls.text.strikethrough')}
++                  aria-pressed={sharedValues.strikethrough === true}
++                >
++                  <Strikethrough className="w-3.5 h-3.5" />
++                </Button>
+               </div>
+             </PropertyRow>
+           )}
+ 
+           {/* Text Align */}
++          <PropertyRow label={t('engineControls.text.case')}>
++            <Select value={sharedValues.textCase} onValueChange={handleTextCaseChange}>
++              <SelectTrigger className="h-[34px] text-[13px] flex-1 min-w-0">
++                <SelectValue placeholder={t('editor.textSection.mixed')} />
++              </SelectTrigger>
++              <SelectContent>
++                <SelectItem value="none" className="text-xs">
++                  {t('engineControls.text.caseAsTyped')}
++                </SelectItem>
++                <SelectItem value="upper" className="text-xs">
++                  {t('engineControls.text.caseAllCaps')}
++                </SelectItem>
++                <SelectItem value="smallCaps" className="text-xs">
++                  {t('engineControls.text.caseSmallCaps')}
++                </SelectItem>
++              </SelectContent>
++            </Select>
++          </PropertyRow>
++
+           <PropertyRow label={t('editor.textSection.align')}>
+             <div className="flex gap-1">
+               <Button
+diff --git a/src/features/export/utils/canvas-item-renderer/text.ts b/src/features/export/utils/canvas-item-renderer/text.ts
+--- a/src/features/export/utils/canvas-item-renderer/text.ts
++++ b/src/features/export/utils/canvas-item-renderer/text.ts
+@@ -14,6 +14,7 @@ import { isWordStyle, resolveWordCaption } from '@/shared/typography/word-captio
+ import {
+   layoutTextBlock,
+   lineInkWidth,
++  strikethroughY,
+   type LaidOutLine,
+ } from '@/shared/typography/text-block-layout'
+ import {
+@@ -68,6 +69,8 @@ export function getTextRasterCacheKey(item: TextItem, boxWidth: number, boxHeigh
+     fontWeightValue: item.fontWeightValue,
+     fontStyle: item.fontStyle,
+     underline: item.underline,
++    strikethrough: item.strikethrough,
++    textCase: item.textCase,
+     color: item.color,
+     backgroundColor: item.backgroundColor,
+     backgroundRadius: item.backgroundRadius,
+@@ -166,6 +169,7 @@ function paintLaidOutLine(
+     ctx.fillStyle = line.color
+     ctx.fillText(line.text, x, y)
+     if (line.underline) drawUnderline(ctx, line, x, y)
++    if (line.strikethrough) drawStrikethrough(ctx, line, x, y)
+     return
+   }
+ 
+@@ -177,6 +181,9 @@ function paintLaidOutLine(
+     if (run.underline) {
+       drawUnderline(ctx, { ...line, width: run.width, color: run.color }, x + run.offsetX, y)
+     }
++    if (run.strikethrough) {
++      drawStrikethrough(ctx, { ...line, width: run.width, color: run.color }, x + run.offsetX, y)
++    }
+   }
+ }
+ 
+@@ -338,7 +345,10 @@ function paintTextBlockWithMotion(
+       charIndex++
+     }
+ 
+-    if (line.underline) {
++    for (const drawRule of [
++      ...(line.underline ? [drawUnderline] : []),
++      ...(line.strikethrough ? [drawStrikethrough] : []),
++    ]) {
+       // Underline takes the line's representative unit (first non-null); solids
+       // can't rotate in the GPU path, so drop rotation here too for parity.
+       const representative = lineUnits?.find((unit) => unit !== null) ?? null
+@@ -357,7 +367,7 @@ function paintTextBlockWithMotion(
+           if (underlineMotion.alpha !== 1) ctx.globalAlpha *= underlineMotion.alpha
+         }
+         ctx.fillStyle = line.color
+-        drawUnderline(ctx, line, originX + line.startX, baselineY)
++        drawRule(ctx, line, originX + line.startX, baselineY)
+         ctx.restore()
+       }
+     }
+@@ -521,6 +531,8 @@ export function renderSubtitleSegmentItem(
+     fontWeightValue: item.fontWeightValue,
+     fontStyle: item.fontStyle,
+     underline: item.underline,
++    strikethrough: item.strikethrough,
++    textCase: item.textCase,
+     color: item.color,
+     backgroundColor: item.backgroundColor,
+     backgroundRadius: item.backgroundRadius,
+@@ -554,11 +566,29 @@ function drawUnderline(
+   line: LaidOutLine,
+   x: number,
+   baselineY: number,
++): void {
++  drawTextRule(ctx, line, x, baselineY + Math.max(1, line.fontSize * 0.08))
++}
++
++/** Strike a rendered line through: the underline's rule, moved up into the letters. */
++function drawStrikethrough(
++  ctx: OffscreenCanvasRenderingContext2D,
++  line: LaidOutLine,
++  x: number,
++  baselineY: number,
++): void {
++  drawTextRule(ctx, line, x, strikethroughY(baselineY, line.fontSize))
++}
++
++function drawTextRule(
++  ctx: OffscreenCanvasRenderingContext2D,
++  line: LaidOutLine,
++  x: number,
++  underlineY: number,
+ ): void {
+   const width = lineInkWidth(line)
+   if (width <= 0) return
+ 
+-  const underlineY = baselineY + Math.max(1, line.fontSize * 0.08)
+   const previousLineWidth = ctx.lineWidth
+   const previousStrokeStyle = ctx.strokeStyle
+ 
+diff --git a/src/features/preview/hooks/use-preview-composition-model.ts b/src/features/preview/hooks/use-preview-composition-model.ts
+--- a/src/features/preview/hooks/use-preview-composition-model.ts
++++ b/src/features/preview/hooks/use-preview-composition-model.ts
+@@ -156,6 +156,8 @@ export function mergeLiveItemPresentation(
+     fontWeightValue: liveItem.fontWeightValue,
+     fontStyle: liveItem.fontStyle,
+     underline: liveItem.underline,
++    strikethrough: liveItem.strikethrough,
++    textCase: liveItem.textCase,
+     letterSpacing: liveItem.letterSpacing,
+     backgroundColor: liveItem.backgroundColor,
+     backgroundRadius: liveItem.backgroundRadius,
+diff --git a/src/features/project-bundle/schemas/project-schema.ts b/src/features/project-bundle/schemas/project-schema.ts
+--- a/src/features/project-bundle/schemas/project-schema.ts
++++ b/src/features/project-bundle/schemas/project-schema.ts
+@@ -171,6 +171,8 @@ const textStylePresetIdSchema = z.enum(TEXT_STYLE_PRESET_IDS)
+ const textAlignSchema = z.enum(['left', 'center', 'right'])
+ const verticalAlignSchema = z.enum(['top', 'middle', 'bottom'])
+ 
++const textCaseSchema = z.enum(['none', 'upper', 'smallCaps'])
++
+ const textShadowSchema = z.object({
+   offsetX: z.number(),
+   offsetY: z.number(),
+@@ -191,6 +193,8 @@ const textSpanSchema = z.object({
+   fontWeightValue: fontWeightValueSchema.optional(),
+   fontStyle: fontStyleSchema.optional(),
+   underline: z.boolean().optional(),
++  strikethrough: z.boolean().optional(),
++  textCase: textCaseSchema.optional(),
+   color: z.string().optional(),
+   letterSpacing: z.number().optional(),
+ })
+@@ -203,6 +207,8 @@ const textSingleLayoutDraftSchema = z.object({
+   fontWeightValue: fontWeightValueSchema.optional(),
+   fontStyle: fontStyleSchema.optional(),
+   underline: z.boolean().optional(),
++  strikethrough: z.boolean().optional(),
++  textCase: textCaseSchema.optional(),
+   color: z.string().optional(),
+   letterSpacing: z.number().optional(),
+ })
+@@ -487,6 +493,8 @@ const timelineItemSchema = z
+   fontWeightValue: fontWeightValueSchema.optional(),
+     fontStyle: fontStyleSchema.optional(),
+     underline: z.boolean().optional(),
++    strikethrough: z.boolean().optional(),
++    textCase: textCaseSchema.optional(),
+     color: z.string().optional(),
+     textStylePresetId: textStylePresetIdSchema.optional(),
+     textStyleScale: z.number().positive().optional(),
+diff --git a/src/i18n/locales/partials/de/engine-controls.json b/src/i18n/locales/partials/de/engine-controls.json
+--- a/src/i18n/locales/partials/de/engine-controls.json
++++ b/src/i18n/locales/partials/de/engine-controls.json
+@@ -116,6 +116,13 @@
+       "playheadReads": "The playhead reads {{timecode}}.",
+       "saveFailed": "The timecode could not be saved. Try again.",
+       "sourceTimecode": "Source timecode"
++    },
++    "text": {
++      "strikethrough": "Strikethrough",
++      "case": "Case",
++      "caseAsTyped": "As typed",
++      "caseAllCaps": "All caps",
++      "caseSmallCaps": "Small caps"
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/en/engine-controls.json b/src/i18n/locales/partials/en/engine-controls.json
+--- a/src/i18n/locales/partials/en/engine-controls.json
++++ b/src/i18n/locales/partials/en/engine-controls.json
+@@ -116,6 +116,13 @@
+       "playheadReads": "The playhead reads {{timecode}}.",
+       "saveFailed": "The timecode could not be saved. Try again.",
+       "sourceTimecode": "Source timecode"
++    },
++    "text": {
++      "strikethrough": "Strikethrough",
++      "case": "Case",
++      "caseAsTyped": "As typed",
++      "caseAllCaps": "All caps",
++      "caseSmallCaps": "Small caps"
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/es/engine-controls.json b/src/i18n/locales/partials/es/engine-controls.json
+--- a/src/i18n/locales/partials/es/engine-controls.json
++++ b/src/i18n/locales/partials/es/engine-controls.json
+@@ -116,6 +116,13 @@
+       "playheadReads": "The playhead reads {{timecode}}.",
+       "saveFailed": "The timecode could not be saved. Try again.",
+       "sourceTimecode": "Source timecode"
++    },
++    "text": {
++      "strikethrough": "Strikethrough",
++      "case": "Case",
++      "caseAsTyped": "As typed",
++      "caseAllCaps": "All caps",
++      "caseSmallCaps": "Small caps"
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/fr/engine-controls.json b/src/i18n/locales/partials/fr/engine-controls.json
+--- a/src/i18n/locales/partials/fr/engine-controls.json
++++ b/src/i18n/locales/partials/fr/engine-controls.json
+@@ -116,6 +116,13 @@
+       "playheadReads": "The playhead reads {{timecode}}.",
+       "saveFailed": "The timecode could not be saved. Try again.",
+       "sourceTimecode": "Source timecode"
++    },
++    "text": {
++      "strikethrough": "Strikethrough",
++      "case": "Case",
++      "caseAsTyped": "As typed",
++      "caseAllCaps": "All caps",
++      "caseSmallCaps": "Small caps"
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/ja/engine-controls.json b/src/i18n/locales/partials/ja/engine-controls.json
+--- a/src/i18n/locales/partials/ja/engine-controls.json
++++ b/src/i18n/locales/partials/ja/engine-controls.json
+@@ -116,6 +116,13 @@
+       "playheadReads": "The playhead reads {{timecode}}.",
+       "saveFailed": "The timecode could not be saved. Try again.",
+       "sourceTimecode": "Source timecode"
++    },
++    "text": {
++      "strikethrough": "Strikethrough",
++      "case": "Case",
++      "caseAsTyped": "As typed",
++      "caseAllCaps": "All caps",
++      "caseSmallCaps": "Small caps"
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/ko/engine-controls.json b/src/i18n/locales/partials/ko/engine-controls.json
+--- a/src/i18n/locales/partials/ko/engine-controls.json
++++ b/src/i18n/locales/partials/ko/engine-controls.json
+@@ -116,6 +116,13 @@
+       "playheadReads": "The playhead reads {{timecode}}.",
+       "saveFailed": "The timecode could not be saved. Try again.",
+       "sourceTimecode": "Source timecode"
++    },
++    "text": {
++      "strikethrough": "Strikethrough",
++      "case": "Case",
++      "caseAsTyped": "As typed",
++      "caseAllCaps": "All caps",
++      "caseSmallCaps": "Small caps"
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/pt-BR/engine-controls.json b/src/i18n/locales/partials/pt-BR/engine-controls.json
+--- a/src/i18n/locales/partials/pt-BR/engine-controls.json
++++ b/src/i18n/locales/partials/pt-BR/engine-controls.json
+@@ -116,6 +116,13 @@
+       "playheadReads": "The playhead reads {{timecode}}.",
+       "saveFailed": "The timecode could not be saved. Try again.",
+       "sourceTimecode": "Source timecode"
++    },
++    "text": {
++      "strikethrough": "Strikethrough",
++      "case": "Case",
++      "caseAsTyped": "As typed",
++      "caseAllCaps": "All caps",
++      "caseSmallCaps": "Small caps"
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/tr/engine-controls.json b/src/i18n/locales/partials/tr/engine-controls.json
+--- a/src/i18n/locales/partials/tr/engine-controls.json
++++ b/src/i18n/locales/partials/tr/engine-controls.json
+@@ -116,6 +116,13 @@
+       "playheadReads": "The playhead reads {{timecode}}.",
+       "saveFailed": "The timecode could not be saved. Try again.",
+       "sourceTimecode": "Source timecode"
++    },
++    "text": {
++      "strikethrough": "Strikethrough",
++      "case": "Case",
++      "caseAsTyped": "As typed",
++      "caseAllCaps": "All caps",
++      "caseSmallCaps": "Small caps"
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/zh/engine-controls.json b/src/i18n/locales/partials/zh/engine-controls.json
+--- a/src/i18n/locales/partials/zh/engine-controls.json
++++ b/src/i18n/locales/partials/zh/engine-controls.json
+@@ -116,6 +116,13 @@
+       "playheadReads": "The playhead reads {{timecode}}.",
+       "saveFailed": "The timecode could not be saved. Try again.",
+       "sourceTimecode": "Source timecode"
++    },
++    "text": {
++      "strikethrough": "Strikethrough",
++      "case": "Case",
++      "caseAsTyped": "As typed",
++      "caseAllCaps": "All caps",
++      "caseSmallCaps": "Small caps"
+     }
+   }
+ }
+diff --git a/src/infrastructure/gpu-text/glyph-atlas-text-pipeline.ts b/src/infrastructure/gpu-text/glyph-atlas-text-pipeline.ts
+--- a/src/infrastructure/gpu-text/glyph-atlas-text-pipeline.ts
++++ b/src/infrastructure/gpu-text/glyph-atlas-text-pipeline.ts
+@@ -1,6 +1,6 @@
+ import type { TextItem } from '@/types/timeline'
+ import type { TextMotionSpec } from '@/types/text-motion'
+-import { layoutTextBlock, lineInkWidth } from '@/shared/typography/text-block-layout'
++import { layoutTextBlock, lineInkWidth, strikethroughY } from '@/shared/typography/text-block-layout'
+ import { parseFontSizePx, type TextMeasurer } from '@/shared/typography/text-measurer'
+ import {
+   evaluateGlyphMotion,
+@@ -455,7 +455,14 @@ export class GlyphAtlasTextPipeline {
+         charIndex++
+       }
+       const underlineWidth = lineInkWidth(line)
+-      if (line.underline && underlineWidth > 0) {
++      const ruleHeight = Math.max(1, line.fontSize * 0.05)
++      // Frameleaf (FL-1629): a strikethrough is the underline's rule moved up into the letters. The
++      // canvas painter centres it on strikethroughY, so the quad's top is half a rule above.
++      const lineRules = [
++        ...(line.underline ? [baselineY + Math.max(1, line.fontSize * 0.08)] : []),
++        ...(line.strikethrough ? [strikethroughY(baselineY, line.fontSize) - ruleHeight / 2] : []),
++      ]
++      for (const underlineY of underlineWidth > 0 ? lineRules : []) {
+         const underlineGlyph = this.ensureSolidGlyph()
+         if (!underlineGlyph) return null
+         // Underline segments take their line's unit. Under the active
+@@ -474,8 +481,7 @@ export class GlyphAtlasTextPipeline {
+           if (state) underlineMotion = state.rotation === 0 ? state : { ...state, rotation: 0 }
+         }
+         if (!underlineMotion || underlineMotion.alpha > 0) {
+-          const underlineY = baselineY + Math.max(1, line.fontSize * 0.08)
+-          const underlineHeight = Math.max(1, line.fontSize * 0.05)
++          const underlineHeight = ruleHeight
+           if (shadow && shadowColor) {
+             glyphs.push({
+               metrics: underlineGlyph,
+@@ -502,22 +508,27 @@ export class GlyphAtlasTextPipeline {
+       }
+       // Inline span flow: per-run underlines (line.underline is false there).
+       for (const run of line.runs ?? []) {
+-        if (!run.underline) continue
++        const runRules = [
++          ...(run.underline ? [baselineY + Math.max(1, line.fontSize * 0.08)] : []),
++          ...(run.strikethrough ? [strikethroughY(baselineY, line.fontSize) - ruleHeight / 2] : []),
++        ]
+         const runInkWidth = Math.max(0, run.width - line.letterSpacing)
+-        if (runInkWidth <= 0) continue
++        if (runRules.length === 0 || runInkWidth <= 0) continue
+         const underlineGlyph = this.ensureSolidGlyph()
+         if (!underlineGlyph) return null
+         const runColor = parseGpuTextColor(run.color) ?? color
+-        glyphs.push({
+-          metrics: underlineGlyph,
+-          x: line.startX + run.offsetX,
+-          y: baselineY + Math.max(1, line.fontSize * 0.08),
+-          width: runInkWidth,
+-          height: Math.max(1, line.fontSize * 0.05),
+-          color: runColor,
+-          solidRadius: 0,
+-          motion: undefined,
+-        })
++        for (const ruleY of runRules) {
++          glyphs.push({
++            metrics: underlineGlyph,
++            x: line.startX + run.offsetX,
++            y: ruleY,
++            width: runInkWidth,
++            height: ruleHeight,
++            color: runColor,
++            solidRadius: 0,
++            motion: undefined,
++          })
++        }
+       }
+     }
+     return { glyphs }
+diff --git a/src/runtime/composition-runtime/components/subtitle-segment-content.tsx b/src/runtime/composition-runtime/components/subtitle-segment-content.tsx
+--- a/src/runtime/composition-runtime/components/subtitle-segment-content.tsx
++++ b/src/runtime/composition-runtime/components/subtitle-segment-content.tsx
+@@ -74,6 +74,8 @@ export const SubtitleSegmentContent: React.FC<{
+       fontWeightValue: item.fontWeightValue,
+       fontStyle: item.fontStyle,
+       underline: item.underline,
++      strikethrough: item.strikethrough,
++      textCase: item.textCase,
+       color: item.color,
+       backgroundColor: item.backgroundColor,
+       backgroundRadius: item.backgroundRadius,
+diff --git a/src/runtime/composition-runtime/components/text-content.tsx b/src/runtime/composition-runtime/components/text-content.tsx
+--- a/src/runtime/composition-runtime/components/text-content.tsx
++++ b/src/runtime/composition-runtime/components/text-content.tsx
+@@ -153,6 +153,12 @@ interface SpanBlockProps {
+   scaleX: number
+ }
+ 
++/** The CSS decoration of a span: underline, a line through it (Frameleaf FL-1629), both or none. */
++function textDecorationOf(span: { underline: boolean; strikethrough: boolean }): string {
++  const lines = [span.underline ? 'underline' : '', span.strikethrough ? 'line-through' : '']
++  return lines.filter(Boolean).join(' ') || 'none'
++}
++
+ /** Picks the span flow: 'inline' (one wrapped stream) vs default stacked lines. */
+ function SpanBlocks({
+   spanLayout,
+@@ -176,6 +182,7 @@ function InlineSpanFlow({ spanStyles, lineHeight, scale, scaleX }: SpanBlockProp
+         fontFamily: loadFont(base.fontFamily),
+         fontWeight: base.fontWeight,
+         fontStyle: base.fontStyle,
++        fontVariantCaps: base.smallCaps ? 'small-caps' : undefined,
+         lineHeight,
+         letterSpacing: base.letterSpacing * scaleX,
+         display: 'block',
+@@ -189,7 +196,7 @@ function InlineSpanFlow({ spanStyles, lineHeight, scale, scaleX }: SpanBlockProp
+           key={`${index}:${span.text}`}
+           style={{
+             color: span.color,
+-            textDecoration: span.underline ? 'underline' : 'none',
++            textDecoration: textDecorationOf(span),
+           }}
+         >
+           {span.text}
+@@ -211,7 +218,8 @@ function StackedSpans({ spanStyles, lineHeight, scale, scaleX }: SpanBlockProps)
+             fontFamily: loadFont(span.fontFamily),
+             fontWeight: span.fontWeight,
+             fontStyle: span.fontStyle,
+-            textDecoration: span.underline ? 'underline' : 'none',
++            textDecoration: textDecorationOf(span),
++            fontVariantCaps: span.smallCaps ? 'small-caps' : undefined,
+             color: span.color,
+             lineHeight,
+             letterSpacing: span.letterSpacing * scaleX,
+diff --git a/src/shared/typography/text-block-layout.ts b/src/shared/typography/text-block-layout.ts
+--- a/src/shared/typography/text-block-layout.ts
++++ b/src/shared/typography/text-block-layout.ts
+@@ -28,6 +28,7 @@ export interface LaidOutRun {
+   text: string
+   color: string
+   underline: boolean
++  strikethrough: boolean
+   /** Advance offset from the line's startX. */
+   offsetX: number
+   width: number
+@@ -40,6 +41,7 @@ export interface LaidOutLine {
+   color: string
+   letterSpacing: number
+   underline: boolean
++  strikethrough: boolean
+   /** Occupied advance width incl. trailing letter-spacing. */
+   width: number
+   /** Box-local y of the line-box top. */
+@@ -207,6 +209,7 @@ function buildLineRuns(
+       text: text.slice(runStart, i),
+       color: span.color,
+       underline: span.underline,
++      strikethrough: span.strikethrough,
+       offsetX: prefixWidth,
+       width: measure(text.slice(0, i)) - prefixWidth,
+     })
+@@ -267,6 +270,7 @@ function layoutInlineSpanLines(
+       color: base.color,
+       letterSpacing: base.letterSpacing,
+       underline: false,
++      strikethrough: false,
+       width: measure(text),
+       top: 0,
+       baselineY: baselineOffset, // refined by the caller once block top is known
+@@ -346,6 +350,7 @@ export function layoutTextBlock(
+           color: span.color,
+           letterSpacing: span.letterSpacing,
+           underline: span.underline,
++          strikethrough: span.strikethrough,
+           width: measurer.measure(text, span.cssFont, span.letterSpacing),
+           top: 0,
+           baselineY: baselineOffset, // refined below once block top is known
+@@ -404,6 +409,14 @@ export function layoutTextBlock(
+   return { lines, totalHeight, background }
+ }
+ 
++/**
++ * Frameleaf (FL-1629): the y of the middle of a strikethrough, shared by the canvas and GPU
++ * painters. It sits 0.3 of the font size above the baseline, about the middle of a lowercase letter.
++ */
++export function strikethroughY(baselineY: number, fontSize: number): number {
++  return baselineY - fontSize * 0.3
++}
++
+ /** Width of the visible ink (excludes the trailing letter-spacing). */
+ export function lineInkWidth(line: LaidOutLine): number {
+   return Math.max(0, line.width - line.letterSpacing)
+diff --git a/src/shared/typography/text-style.test.ts b/src/shared/typography/text-style.test.ts
+--- a/src/shared/typography/text-style.test.ts
++++ b/src/shared/typography/text-style.test.ts
+@@ -142,3 +142,35 @@ describe('title weights (FL-1644)', () => {
+     expect(resolveFontWeight('bold', 300)).toBe(700)
+   })
+ })
++
++describe('text case and strikethrough (FL-1629)', () => {
++  it('draws all caps from the typed text and leaves the text as typed otherwise', () => {
++    expect(resolveSpanStyles(item({ text: 'Hello world', textCase: 'upper' }))[0]!.text).toBe(
++      'HELLO WORLD',
++    )
++    expect(resolveSpanStyles(item({ text: 'Hello world' }))[0]!.text).toBe('Hello world')
++    expect(resolveSpanStyles(item({ text: 'Hello', textCase: 'none' }))[0]!.text).toBe('Hello')
++  })
++
++  it('puts small caps in the font string and keeps the typed letters', () => {
++    const [span] = resolveSpanStyles(item({ text: 'Hello', fontSize: 40, textCase: 'smallCaps' }))
++    expect(span!.text).toBe('Hello')
++    expect(span!.smallCaps).toBe(true)
++    expect(span!.cssFont).toBe('normal small-caps 400 40px "Inter", sans-serif')
++    expect(resolveSpanStyles(item({ text: 'Hello', fontSize: 40 }))[0]!.cssFont).toBe(
++      'normal 400 40px "Inter", sans-serif',
++    )
++  })
++
++  it('cascades case and strikethrough from the title to a span that sets neither', () => {
++    const spans = resolveSpanStyles(
++      item({
++        textCase: 'upper',
++        strikethrough: true,
++        textSpans: [{ text: 'one' }, { text: 'two', textCase: 'none', strikethrough: false }],
++      }),
++    )
++    expect(spans[0]).toMatchObject({ text: 'ONE', strikethrough: true, smallCaps: false })
++    expect(spans[1]).toMatchObject({ text: 'two', strikethrough: false, smallCaps: false })
++  })
++})
+diff --git a/src/shared/typography/text-style.ts b/src/shared/typography/text-style.ts
+--- a/src/shared/typography/text-style.ts
++++ b/src/shared/typography/text-style.ts
+@@ -25,6 +25,8 @@ export const TEXT_DEFAULTS = {
+   textPadding: 16,
+   color: '#ffffff',
+   underline: false,
++  strikethrough: false,
++  textCase: 'none',
+ } as const
+ 
+ export type TextWeightName = NonNullable<TextItem['fontWeight']>
+@@ -57,6 +59,9 @@ export interface ResolvedSpanStyle {
+   letterSpacing: number
+   color: string
+   underline: boolean
++  strikethrough: boolean
++  /** Frameleaf (FL-1629): drawn in small capitals; `cssFont` carries it for canvas and measuring. */
++  smallCaps: boolean
+   /** Canvas/CSS `font` shorthand — identical string across all renderers. */
+   cssFont: string
+ }
+@@ -72,6 +77,8 @@ export type TextStyleInput = Pick<
+   | 'fontWeightValue'
+   | 'fontStyle'
+   | 'underline'
++  | 'strikethrough'
++  | 'textCase'
+   | 'color'
+   | 'backgroundColor'
+   | 'backgroundRadius'
+@@ -94,8 +101,21 @@ function buildCssFont(
+   fontWeight: number,
+   fontSize: number,
+   fontFamily: string,
++  smallCaps = false,
+ ): string {
+-  return `${fontStyle} ${fontWeight} ${fontSize}px "${fontFamily}", sans-serif`
++  // `small-caps` is the one font-variant the shorthand takes, so every renderer and the measurer
++  // get small capitals from the same string.
++  const variant = smallCaps ? 'small-caps ' : ''
++  return `${fontStyle} ${variant}${fontWeight} ${fontSize}px "${fontFamily}", sans-serif`
++}
++
++/**
++ * Frameleaf (FL-1629): the letters drawn for a text case. All caps uppercases the typed text, so
++ * wrapping, measuring and per-letter motion all see the capitals; small caps keeps the text and is
++ * drawn by the font variant.
++ */
++export function applyTextCase(text: string, textCase: unknown): string {
++  return textCase === 'upper' ? text.toUpperCase() : text
+ }
+ 
+ export function resolveTextStyle(item: TextStyleInput): ResolvedTextStyle {
+@@ -164,6 +184,8 @@ export function resolveSpanStyles(item: TextStyleInput): ResolvedSpanStyle[] {
+   const itemLetterSpacing = item.letterSpacing ?? TEXT_DEFAULTS.letterSpacing
+   const itemColor = item.color ?? TEXT_DEFAULTS.color
+   const itemUnderline = item.underline ?? TEXT_DEFAULTS.underline
++  const itemStrikethrough = item.strikethrough ?? TEXT_DEFAULTS.strikethrough
++  const itemTextCase = item.textCase ?? TEXT_DEFAULTS.textCase
+ 
+   return getTextItemSpans(item).map((span) => {
+     const fontSize = span.fontSize ?? itemFontSize
+@@ -174,8 +196,10 @@ export function resolveSpanStyles(item: TextStyleInput): ResolvedSpanStyle[] {
+       fontWeightName,
+       span.fontWeightValue ?? item.fontWeightValue,
+     )
++    const textCase = span.textCase ?? itemTextCase
++    const smallCaps = textCase === 'smallCaps'
+     return {
+-      text: span.text ?? '',
++      text: applyTextCase(span.text ?? '', textCase),
+       fontSize,
+       fontFamily,
+       fontStyle,
+@@ -184,7 +208,9 @@ export function resolveSpanStyles(item: TextStyleInput): ResolvedSpanStyle[] {
+       letterSpacing: span.letterSpacing ?? itemLetterSpacing,
+       color: span.color ?? itemColor,
+       underline: span.underline ?? itemUnderline,
+-      cssFont: buildCssFont(fontStyle, fontWeight, fontSize, fontFamily),
++      strikethrough: span.strikethrough ?? itemStrikethrough,
++      smallCaps,
++      cssFont: buildCssFont(fontStyle, fontWeight, fontSize, fontFamily, smallCaps),
+     }
+   })
+ }
+diff --git a/src/types/text.ts b/src/types/text.ts
+--- a/src/types/text.ts
++++ b/src/types/text.ts
+@@ -2,6 +2,8 @@ export type TextFontWeight = 'normal' | 'medium' | 'semibold' | 'bold'
+ export type TextFontStyle = 'normal' | 'italic'
+ export type TextHorizontalAlign = 'left' | 'center' | 'right'
+ export type TextVerticalAlign = 'top' | 'middle' | 'bottom'
++/** Frameleaf (FL-1629): how letters are cased when drawn. The typed text is kept as typed. */
++export type TextCase = 'none' | 'upper' | 'smallCaps'
+ 
+ export type TextInlineStyleFields = {
+   fontSize?: number
+@@ -15,6 +17,10 @@ export type TextInlineStyleFields = {
+   fontWeightValue?: number
+   fontStyle?: TextFontStyle
+   underline?: boolean
++  /** Frameleaf (FL-1629): a line through the middle of the text. */
++  strikethrough?: boolean
++  /** Frameleaf (FL-1629): all caps or small caps; absent or 'none' draws the text as typed. */
++  textCase?: TextCase
+   color?: string
+   letterSpacing?: number
+ }

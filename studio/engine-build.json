@@ -1044,7 +1044,12 @@
       "path": "patches/0229-title-font-weight-value.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "f4657a293147d4b28533bc979bf8fa3b5ff1a9084bf0f894e8a0437597db4048"
+    },
+    {
+      "path": "patches/0230-title-strikethrough-and-case.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "762cfb41787bb7f7a597dba973d5b39dc1f72b3a926dc5d599821279090f9729"
     }
   ],
-  "sourceSha256": "eb0f9dcc014bcfec56cbbd9d9f89d26429feb473af1e6844ae606a1c244bc9ea"
+  "sourceSha256": "ee05f7f33d434c349b4c88b53fe838600ae56de38431350d1451f736e02bec97"
 }

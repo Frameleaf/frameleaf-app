@@ -363,7 +363,10 @@ export function validateBaseRaster(capture, envelope, binding) {
             'a6974ad6b356f58bf78b51f9768fd234f0206d68c1a96f6c059dcaeb7486c1c0' ||
           // FL-1644 any title font weight from 100 to 900; raster producer bytes unchanged.
           binding.sourceSha256 ===
-            'eb0f9dcc014bcfec56cbbd9d9f89d26429feb473af1e6844ae606a1c244bc9ea')),
+            'eb0f9dcc014bcfec56cbbd9d9f89d26429feb473af1e6844ae606a1c244bc9ea' ||
+          // FL-1629 title strikethrough, all caps and small caps; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            'ee05f7f33d434c349b4c88b53fe838600ae56de38431350d1451f736e02bec97')),
     'SOURCE_BROWSER',
   )
   check(
