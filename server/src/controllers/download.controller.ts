@@ -2,10 +2,11 @@ import { Body, Controller, HttpCode, HttpStatus, Post, Req, Res, StreamableFile 
 import { ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import type { LoginDetails } from 'src/services/auth.service.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import { DownloadArchiveDto, DownloadInfoDto, DownloadResponseDto } from 'src/dtos/download.dto.js';
 import { ApiTag, Permission } from 'src/enum.js';
-import { Auth, Authenticated, FileResponse, OriginalTransfer } from 'src/middleware/auth.guard.js';
+import { Auth, Authenticated, FileResponse, GetLoginDetails, OriginalTransfer } from 'src/middleware/auth.guard.js';
 import { DownloadService } from 'src/services/download.service.js';
 import { asStreamableFile } from 'src/utils/file.js';
 import { sessionTokenOf } from 'src/utils/shared-link-activity.js';
@@ -43,8 +44,12 @@ export class DownloadController {
     @Body() dto: DownloadArchiveDto,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
+    @GetLoginDetails() details: LoginDetails,
   ): Promise<StreamableFile> {
-    const archive = await this.service.downloadArchive(auth, dto, { sessionToken: sessionTokenOf(req) });
+    const archive = await this.service.downloadArchive(auth, dto, {
+      address: details.securityClientIp || details.clientIp || undefined,
+      sessionToken: sessionTokenOf(req),
+    });
     // FL-54: a client that goes away must not leave the archive, and any copy it is writing, waiting forever
     const abandon = () => {
       if (!archive.stream.readableEnded) {

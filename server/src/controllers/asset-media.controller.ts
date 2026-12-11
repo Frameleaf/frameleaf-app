@@ -20,6 +20,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes, ApiHeader, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { type NextFunction, type Request, type Response } from 'express';
+import type { LoginDetails } from 'src/services/auth.service.js';
 import type { UploadFiles } from 'src/types.js';
 import type { FrameleafVia } from 'src/utils/frameleaf-sign-in.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
@@ -40,7 +41,7 @@ import { type AuthDto } from 'src/dtos/auth.dto.js';
 import { VideoEditVersionParamsDto } from 'src/dtos/editing.dto.js';
 import { ApiTag, CacheControl, Permission, RequestHeader, RouteKey } from 'src/enum.js';
 import { AssetUploadInterceptor } from 'src/middleware/asset-upload.interceptor.js';
-import { Auth, Authenticated, FileResponse, OriginalTransfer } from 'src/middleware/auth.guard.js';
+import { Auth, Authenticated, FileResponse, GetLoginDetails, OriginalTransfer } from 'src/middleware/auth.guard.js';
 import { DuplicateUploadRequest, FileUploadInterceptor, getFiles } from 'src/middleware/file-upload.interceptor.js';
 import { requestVia } from 'src/middleware/frameleaf-via.middleware.js';
 import { RemoteMediaCeiling } from 'src/middleware/rate-limit.guard.js';
@@ -197,6 +198,7 @@ export class AssetMediaController {
     @Req() req: Request,
     @Res() res: Response,
     @Next() next: NextFunction,
+    @GetLoginDetails() details: LoginDetails,
   ) {
     const controller = new AbortController();
     const abandon = () => controller.abort();
@@ -206,7 +208,14 @@ export class AssetMediaController {
       await sendFile(
         res,
         next,
-        () => this.service.downloadOriginal(auth, id, dto, controller.signal, downloadVisitorOf(req)),
+        () =>
+          this.service.downloadOriginal(
+            auth,
+            id,
+            dto,
+            controller.signal,
+            downloadVisitorOf(req, details.securityClientIp || details.clientIp),
+          ),
         this.logger,
       );
     } finally {

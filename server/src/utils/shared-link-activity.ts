@@ -82,9 +82,9 @@ export const sessionTokenOf = (request: Pick<VisitorRequest, 'cookies'>): string
  * FL-915: who is saving a file, for the download count; undefined when the request is not a download to
  * count. A shared page also reads an original to show it (a photo zoomed in, a video played): the browser
  * says so (`Sec-Fetch-Dest`), and that is a view of the page, not a download. Neither is the rest of a file
- * asked for in parts.
+ * asked for in parts. The address only tells one visitor's downloads apart and is not kept.
  */
-export const downloadVisitorOf = (request: VisitorRequest): SharedLinkVisitor | undefined => {
+export const downloadVisitorOf = (request: VisitorRequest, address?: string): SharedLinkVisitor | undefined => {
   const destination = request.headers['sec-fetch-dest'];
   if (destination === 'image' || destination === 'video' || destination === 'audio') {
     return;
@@ -93,5 +93,5 @@ export const downloadVisitorOf = (request: VisitorRequest): SharedLinkVisitor | 
   if (range && !/^bytes=0-/.test(range.trim())) {
     return;
   }
-  return { sessionToken: sessionTokenOf(request) };
+  return { address: address || undefined, sessionToken: sessionTokenOf(request) };
 };

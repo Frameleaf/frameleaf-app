@@ -1190,7 +1190,8 @@ export class BaseService {
   /**
    * FL-915: counts a view of, or a download through, the shared link a request came by. A view counts
    * once per visitor for as long as they keep coming back within 30 minutes (`SharedLinkVisitTracker`);
-   * every download counts. The link's owner, recognised by the session cookie their browser sends along,
+   * a download counts the same way, so one save that the browser retries, a download split into several
+   * archives, or a Live Photo's two files count once. A download with no known address always counts. The link's owner, recognised by the session cookie their browser sends along,
    * is never counted. The visitor's address is used only in memory, to tell a repeat visit: it is not
    * stored and not logged. This never throws, and callers do not wait for it, so counting can neither
    * fail nor hold up the request.
@@ -1212,7 +1213,9 @@ export class BaseService {
         }
       }
       if (kind === 'download') {
-        await this.sharedLinkRepository.recordDownload(link.id);
+        if (!visitor.address || sharedLinkVisits.isNewVisit(`download:${link.id}`, visitor.address)) {
+          await this.sharedLinkRepository.recordDownload(link.id);
+        }
       } else if (sharedLinkVisits.isNewVisit(link.id, visitor.address ?? '')) {
         await this.sharedLinkRepository.recordView(link.id);
       }

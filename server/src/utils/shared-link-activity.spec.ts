@@ -79,6 +79,14 @@ describe('downloadVisitorOf (FL-915)', () => {
     expect(downloadVisitorOf({ headers: {} })).toEqual({ sessionToken: undefined });
   });
 
+  it('carries the address, only to tell one visitor apart', () => {
+    expect(downloadVisitorOf({ headers: {} }, '203.0.113.7')).toEqual({
+      address: '203.0.113.7',
+      sessionToken: undefined,
+    });
+    expect(downloadVisitorOf({ headers: {} }, '')).toEqual({ sessionToken: undefined });
+  });
+
   it.each(['image', 'video', 'audio'])('leaves out an original read to show it (%s)', (destination) => {
     expect(downloadVisitorOf({ headers: { 'sec-fetch-dest': destination } })).toBeUndefined();
   });
