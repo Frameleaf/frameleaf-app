@@ -68,6 +68,12 @@ const user = (id: string, name: string) =>
     profileChangedAt: '',
   }) as never;
 
+/** FL-784: the add dialog's Next, then the scope sheet's main button with Everything left chosen. */
+const shareEverything = async (name: string) => {
+  await fireEvent.click(screen.getByRole('button', { name: en.partner_scope_next }));
+  await fireEvent.click(await screen.findByRole('button', { name: `Share with ${name}` }));
+};
+
 describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
   beforeAll(() => {
     addMessages('dev', en);
@@ -158,14 +164,109 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
 
     expect(screen.getByRole('heading', { name: 'Share your library with a partner' })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Choose someone on this server' })).toHaveValue('sam');
-    expect(
-      screen.getByText(/including Locked items, which stay behind their own PIN/, { selector: 'dialog p' }),
-    ).toBeInTheDocument();
-    await fireEvent.click(screen.getByRole('button', { name: 'Share my library with Sam' }));
+    expect(screen.getByText('Sam gets their own copy')).toBeInTheDocument();
+    expect(screen.getByText(en.partner_scope_add_notice_body)).toBeInTheDocument();
+    // FL-784: nothing is shared until what they receive is chosen
+    await shareEverything('Sam');
 
     await waitFor(() =>
-      expect(sdkMock.createPartner).toHaveBeenCalledWith({ partnerCreateDto: { sharedWithId: 'sam' } }),
+      expect(sdkMock.createPartner).toHaveBeenCalledWith({
+        partnerCreateDto: { sharedWithId: 'sam', scope: { mode: 'everything' } },
+      }),
     );
+    expect(await screen.findByText('Sam now gets their own copy of your library.')).toBeInTheDocument();
+  });
+
+  it('FL-784: says what each partner receives on a chip that opens the scope sheet, and saves a change', async () => {
+    const chosen = {
+      mode: 'chosen',
+      sinceDate: '2020-01-01',
+      albums: [
+        { id: 'a1', name: 'Family' },
+        { id: 'a2', name: 'Winter' },
+        { id: 'a3', name: 'Everyday' },
+      ],
+      people: [
+        { id: 'p1', name: 'Emma' },
+        { id: 'p2', name: 'Jamie' },
+      ],
+      folders: [],
+    };
+    sdkMock.getPartners.mockImplementation(({ direction }) =>
+      Promise.resolve(
+        direction === 'shared-by'
+          ? [{ ...(user('sam', 'Sam') as object), scope: chosen } as never, user('pat', 'Pat')]
+          : [],
+      ),
+    );
+    sdkMock.getPartnerScope.mockResolvedValue({ ...chosen, count: 3461 } as never);
+    sdkMock.getAllAlbums.mockResolvedValue([]);
+    sdkMock.getPeoplePicker.mockResolvedValue({ people: [], hasNextPage: false } as never);
+    sdkMock.getUniqueOriginalPaths.mockResolvedValue([]);
+    sdkMock.updatePartnerScope.mockResolvedValue({} as never);
+    render(SharingSettings);
+
+    const chip = await screen.findByRole('button', {
+      name: 'Change what Sam receives: 3 albums, 2 people, since 2020',
+    });
+    expect(chip).toHaveTextContent('3 albums, 2 people, since 2020');
+    // a partner with no scope receives everything
+    expect(screen.getByRole('button', { name: 'Change what Pat receives: Everything' })).toBeInTheDocument();
+    expect(screen.getByText(/You choose everything, or only some folders, albums, people or dates\.$/)).toBeVisible();
+
+    await fireEvent.click(chip);
+    expect(screen.getByRole('heading', { name: 'What Sam receives' })).toBeInTheDocument();
+    const sheet = screen.getByRole('dialog');
+    await waitFor(() => expect(within(sheet).getByRole('status')).toHaveTextContent('3,461 photos and videos'));
+    await fireEvent.click(screen.getByRole('radio', { name: 'Everything' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(sdkMock.updatePartnerScope).toHaveBeenCalledWith({
+        id: 'sam',
+        partnerScopeUpdateDto: { mode: 'everything' },
+      }),
+    );
+    expect(sdkMock.createPartner).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText('Saved. Sam keeps what they already have; from now on they get everything.'),
+    ).toBeInTheDocument();
+  });
+
+  it('FL-784: someone who shares with you has a read-only view of what they share, with no chip to change', async () => {
+    sdkMock.getPartners.mockImplementation(({ direction }) =>
+      Promise.resolve(
+        direction === 'shared-with'
+          ? [
+              {
+                ...(user('sam', 'Sam') as object),
+                scope: {
+                  mode: 'chosen',
+                  sinceDate: null,
+                  albums: [{ id: 'a1', name: 'Family' }],
+                  people: [],
+                  folders: [],
+                },
+              } as never,
+            ]
+          : [],
+      ),
+    );
+    render(SharingSettings);
+
+    expect(await screen.findByText('Sam shares part of their library with you')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Change what Sam receives/ })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'See what Sam shares with you' }));
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('heading', { name: 'What Sam shares with you' })).toBeInTheDocument();
+    expect(within(dialog).getByText('1 album')).toBeInTheDocument();
+    expect(within(dialog).getByText('Family')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('checkbox')).toBeNull();
+    expect(within(dialog).queryByRole('radio')).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(sdkMock.getPartnerScope).not.toHaveBeenCalled();
+    expect(sdkMock.updatePartnerScope).not.toHaveBeenCalled();
   });
 
   it('puts an invitation to share face recognition first, with a way to see who sent it', async () => {
@@ -231,10 +332,12 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
       target: { value: 'Pat@example.test' },
     });
 
-    const confirm = await screen.findByRole('button', { name: 'Share my library with Pat' });
-    await fireEvent.click(confirm);
+    await waitFor(() => expect(screen.getByRole('button', { name: en.partner_scope_next })).toBeEnabled());
+    await shareEverything('Pat');
     await waitFor(() =>
-      expect(sdkMock.createPartner).toHaveBeenCalledWith({ partnerCreateDto: { sharedWithId: 'pat' } }),
+      expect(sdkMock.createPartner).toHaveBeenCalledWith({
+        partnerCreateDto: { sharedWithId: 'pat', scope: { mode: 'everything' } },
+      }),
     );
   });
 
@@ -253,7 +356,7 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
 
     expect(await screen.findByText(en.frameleaf_sharing_exact_email_none)).toBeInTheDocument();
     // nobody stays chosen from the list, so the dialog cannot share with the wrong person
-    expect(screen.getByRole('button', { name: /^Share my library with/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: en.partner_scope_next })).toBeDisabled();
   });
 
   it('does not offer someone already a partner when their email is typed (FL-865)', async () => {
@@ -274,7 +377,7 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
     });
 
     expect(await screen.findByText(en.frameleaf_sharing_exact_email_taken)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Share my library with/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: en.partner_scope_next })).toBeDisabled();
   });
 
   it('still offers Add a partner when the recognition group cannot be loaded', async () => {
@@ -393,7 +496,7 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
     await waitFor(() => expect(add).toBeEnabled());
     await fireEvent.click(add);
     sdkMock.getPartners.mockClear();
-    await fireEvent.click(screen.getByRole('button', { name: 'Share my library with Sam' }));
+    await shareEverything('Sam');
     server.session++;
     pending.resolve({} as Awaited<ReturnType<typeof sdkMock.createPartner>>);
     await pending.promise;
@@ -409,7 +512,7 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
     const add = await screen.findByRole('button', { name: 'Add a partner' });
     await waitFor(() => expect(add).toBeEnabled());
     await fireEvent.click(add);
-    await fireEvent.click(screen.getByRole('button', { name: 'Share my library with Sam' }));
+    await shareEverything('Sam');
     await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await fireEvent.click(screen.getByRole('button', { name: 'Invite someone' }));
     const replacement = screen.getByRole('dialog');
@@ -448,7 +551,7 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
     const add = await screen.findByRole('button', { name: 'Add a partner' });
     await waitFor(() => expect(add).toBeEnabled());
     await fireEvent.click(add);
-    await fireEvent.click(screen.getByRole('button', { name: 'Share my library with Sam' }));
+    await shareEverything('Sam');
     await screen.findByRole('button', { name: 'Stop sharing your library with Sam' });
     old.resolve([]);
     await old.promise;
@@ -463,7 +566,7 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
     const add = await screen.findByRole('button', { name: 'Add a partner' });
     await waitFor(() => expect(add).toBeEnabled());
     await fireEvent.click(add);
-    await fireEvent.click(screen.getByRole('button', { name: 'Share my library with Sam' }));
+    await shareEverything('Sam');
     server.session++;
     pending.reject(new Error('Offline'));
     await pending.promise.catch(() => {});
