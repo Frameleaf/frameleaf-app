@@ -627,8 +627,13 @@ describe(MemoryService.name, () => {
         Promise.resolve(
           id === userId
             ? [
-                { id: 'best', localDateTime: new Date('2023-12-10T12:00:00.000Z') },
-                { id: 'next', localDateTime: new Date('2020-12-10T12:00:00.000Z') },
+                {
+                  id: 'best',
+                  localDateTime: new Date('2023-12-10T12:00:00.000Z'),
+                  city: 'Moraine Lake',
+                  yearCount: 14,
+                },
+                { id: 'next', localDateTime: new Date('2020-12-10T12:00:00.000Z'), city: null, yearCount: 1 },
               ]
             : [],
         ),
@@ -654,9 +659,13 @@ describe(MemoryService.name, () => {
       expect(mocks.event.emit).toHaveBeenCalledWith('PushNotify', {
         type: PushEventType.Memories,
         userIds: [userId],
-        title: 'On this day',
-        body: '3 years ago today',
-        systemTemplate: { version: 1, key: 'memories-on-this-day', args: { years: 3 } },
+        title: 'On this day, 3 years ago',
+        body: 'Moraine Lake · 14 photos',
+        systemTemplate: {
+          version: 1,
+          key: 'memories-on-this-day',
+          args: { years: 3, place: 'Moraine Lake', count: 14 },
+        },
         data: { kind: 'on-this-day', years: 3 },
         assetIds: ['best', 'next'],
         dedupeKey: `memories/${userId}/2026-12-10`,
@@ -673,7 +682,9 @@ describe(MemoryService.name, () => {
       mocks.memory.getOnThisDayItems.mockImplementation((id) =>
         id === failingId
           ? Promise.reject(new Error('boom'))
-          : Promise.resolve([{ id: 'best', localDateTime: new Date('2025-12-10T12:00:00.000Z') }]),
+          : Promise.resolve([
+              { id: 'best', localDateTime: new Date('2025-12-10T12:00:00.000Z'), city: null, yearCount: 1 },
+            ]),
       );
 
       await sut.announceOnThisDay(new Date(NOW.getTime() + 40_000));
@@ -683,7 +694,12 @@ describe(MemoryService.name, () => {
       expect(mocks.event.emit).toHaveBeenCalledTimes(1);
       expect(mocks.event.emit).toHaveBeenCalledWith(
         'PushNotify',
-        expect.objectContaining({ userIds: [userId], body: 'One year ago today' }),
+        expect.objectContaining({
+          userIds: [userId],
+          title: 'On this day, 1 year ago',
+          body: '1 photo',
+          systemTemplate: { version: 1, key: 'memories-on-this-day-one-unnamed-photo', args: {} },
+        }),
       );
     });
 
@@ -699,7 +715,10 @@ describe(MemoryService.name, () => {
       mocks.memory.getOnThisDayItems.mockImplementation(
         () =>
           new Promise((resolve) => {
-            release = () => resolve([{ id: 'best', localDateTime: new Date('2025-12-10T12:00:00.000Z') }]);
+            release = () =>
+              resolve([
+                { id: 'best', localDateTime: new Date('2025-12-10T12:00:00.000Z'), city: 'Banff', yearCount: 3 },
+              ]);
           }),
       );
 

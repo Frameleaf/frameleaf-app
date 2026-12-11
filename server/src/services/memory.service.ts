@@ -79,7 +79,7 @@ import {
 } from 'src/utils/memory-story.js';
 import { findOrFail } from 'src/utils/misc.js';
 import { dominantNamedPlace } from 'src/utils/named-place.js';
-import { notificationLocaleOf } from 'src/utils/notification-locale.js';
+import { type SystemNotificationTemplate, notificationLocaleOf } from 'src/utils/notification-locale.js';
 import { type OccasionKind, occasionOn, resolveOccasionRegion } from 'src/utils/occasions.js';
 import { groupRelationships } from 'src/utils/person-relationship.js';
 import { getPreferences } from 'src/utils/preferences.js';
@@ -378,15 +378,23 @@ export class MemoryService extends BaseService {
         if (years < 1) {
           continue;
         }
+        const [best] = items;
+        const place = best.city?.trim() || undefined;
+        const count = best.yearCount;
+        const key = `memories-on-this-day${years === 1 ? '-one' : ''}${place ? '' : '-unnamed'}${count === 1 ? '-photo' : ''}`;
+        const args = {
+          ...(years === 1 ? {} : { years }),
+          ...(place ? { place } : {}),
+          ...(count === 1 ? {} : { count }),
+        };
+        const ago = years === 1 ? '1 year ago' : `${years} years ago`;
+        const photos = count === 1 ? '1 photo' : `${count} photos`;
         await this.eventRepository.emit('PushNotify', {
           type: PushEventType.Memories,
           userIds: [ownerId],
-          title: 'On this day',
-          body: years === 1 ? 'One year ago today' : `${years} years ago today`,
-          systemTemplate:
-            years === 1
-              ? { version: 1, key: 'memories-on-this-day-one', args: {} }
-              : { version: 1, key: 'memories-on-this-day', args: { years } },
+          title: `On this day, ${ago}`,
+          body: place ? `${place} · ${photos}` : photos,
+          systemTemplate: { version: 1, key, args } as SystemNotificationTemplate,
           data: { kind: 'on-this-day', years },
           assetIds: items.map(({ id }) => id),
           dedupeKey: `memories/${ownerId}/${day}`,

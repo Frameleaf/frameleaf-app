@@ -440,29 +440,36 @@ export class MemoryRepository implements IBulkAsset {
       // an On this day memory shows from the start of its day, which is kept as that day in UTC
       .where('memory.showAt', '=', new Date(`${day}T00:00:00.000Z`))
       .select('memory.id');
-    return this.db
-      .selectFrom('memory_asset')
-      .innerJoin('asset', 'asset.id', 'memory_asset.assetId')
-      .leftJoin('asset_best_photo_score', 'asset_best_photo_score.assetId', 'asset.id')
-      .select(['asset.id', 'asset.localDateTime'])
-      .where('memory_asset.memoriesId', 'in', memories)
-      .where('asset.deletedAt', 'is', null)
-      .where('asset.visibility', '=', AssetVisibility.Timeline)
-      .where(isNotLocked('asset'))
-      .where('asset.id', 'in', (eb) =>
-        withMemoryAssetFilters(
-          eb
-            .selectFrom('memory_asset')
-            .innerJoin('asset', 'asset.id', 'memory_asset.assetId')
-            .select('asset.id')
-            .where('memory_asset.memoriesId', 'in', memories),
-          options,
-        ),
-      )
-      .orderBy(sql`coalesce(asset_best_photo_score.score, 0)`, 'desc')
-      .orderBy('asset.id')
-      .limit(limit)
-      .execute();
+    return (
+      this.db
+        .selectFrom('memory_asset')
+        .innerJoin('asset', 'asset.id', 'memory_asset.assetId')
+        .leftJoin('asset_best_photo_score', 'asset_best_photo_score.assetId', 'asset.id')
+        .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+        .select(['asset.id', 'asset.localDateTime', 'asset_exif.city'])
+        // the photos of each year's day, for "Moraine Lake · 14 photos"
+        .select(
+          sql<number>`(count(*) over (partition by date_part('year', asset."localDateTime")))::int`.as('yearCount'),
+        )
+        .where('memory_asset.memoriesId', 'in', memories)
+        .where('asset.deletedAt', 'is', null)
+        .where('asset.visibility', '=', AssetVisibility.Timeline)
+        .where(isNotLocked('asset'))
+        .where('asset.id', 'in', (eb) =>
+          withMemoryAssetFilters(
+            eb
+              .selectFrom('memory_asset')
+              .innerJoin('asset', 'asset.id', 'memory_asset.assetId')
+              .select('asset.id')
+              .where('memory_asset.memoriesId', 'in', memories),
+            options,
+          ),
+        )
+        .orderBy(sql`coalesce(asset_best_photo_score.score, 0)`, 'desc')
+        .orderBy('asset.id')
+        .limit(limit)
+        .execute()
+    );
   }
   /**
    * The `memoryAt` instants of the owner's existing memories of one type in a window, used
