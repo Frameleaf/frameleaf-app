@@ -63,6 +63,7 @@ export const RESERVED_BASE_PATHS: ReadonlySet<string> = new Set([
   'suppressed',
   'tags',
   'takeout',
+  'tidy',
   'trash',
   'user-settings',
   'utilities',

@@ -3,6 +3,7 @@ import {
   mdiAccountOutline,
   mdiCameraIris,
   mdiArchiveOutline,
+  mdiBroom,
   mdiClockOutline,
   mdiCogOutline,
   mdiCreationOutline,
@@ -195,7 +196,7 @@ export const currentPrimaryDestination = (pathname: string, proContext = false):
  * requirements ("Navigation rail") and from `design/frameleaf/template/src/LibraryRail.jsx`:
  *
  *   Library, Favorites, Recently added, Best Photos, Archive, Locked
- *   Explore: Explore, People & pets, Places & map, Memories, Documents, Tags, Folders
+ *   Explore: Explore, People & pets, Places & map, Memories, Tidy, Documents, Tags, Folders
  *   Albums (+ New album): All albums, each collection with its albums, All shared, Shared links
  *   Shared spaces (+ New shared space)
  *   Library care, Automations, Trash, Settings, Support
@@ -237,6 +238,7 @@ export type RailDestinationId =
   | 'explore'
   | 'people'
   | 'memories'
+  | 'tidy'
   | 'create'
   | 'places'
   | 'tags'
@@ -392,6 +394,8 @@ export const buildRailSections = (
           Route.places(),
         ),
         ...keep(capabilities.memories, destination('memories', 'memories', mdiHistory, Route.memories())),
+        // FL-971: Tidy (Rewind, cleanup queues, clutter lanes) right after Memories, as the approved mock places it.
+        destination('tidy', 'tidy_title', mdiBroom, Route.tidy()),
         // FL-1082: Create (Animate and Restyle), after Memories.
         destination('create', 'frameleaf_create_title', mdiCreationOutline, Route.create()),
         destination('documents', 'frameleaf_documents_title', mdiTextBoxSearchOutline, Route.documents()),

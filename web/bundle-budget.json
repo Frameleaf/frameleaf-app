@@ -50,6 +50,9 @@
     "/(user)/suppressed/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 934610,
     "/(user)/tags/[[photos=photos]]/[[assetId=id]]": 700012,
     "/(user)/takeout": 669262,
+    "/(user)/tidy": 653603,
+    "/(user)/tidy/lanes/[lane]": 653753,
+    "/(user)/tidy/rewind": 657412,
     "/(user)/trash/[[photos=photos]]/[[assetId=id]]": 669265,
     "/(user)/user-settings": 763925,
     "/(user)/utilities": 669371,
@@ -789,6 +792,15 @@
       "routes": {
         "messages/clients": 589
       }
+    },
+    {
+      "added": 3,
+      "bytes": 0,
+      "date": "2026-12-11",
+      "raised": 0,
+      "reason": "FL-971: Tidy pages and strings",
+      "removed": 0,
+      "routes": {}
     }
   ]
 }
