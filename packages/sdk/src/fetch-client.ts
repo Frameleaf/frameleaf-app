@@ -23545,6 +23545,94 @@ export type TidyUpPageDto = {
     nextPage: number | null;
     total: number;
 };
+export type TidyLaneItemDto = {
+    bytes: number;
+    durationMs: number | null;
+    id: string;
+    localDateTime: string;
+    originalFileName: string;
+    /** Why it is here, for example screenshot, chat, download, out-of-focus or soft */
+    reason: string;
+    /** The run a burst frame belongs to */
+    stackId: string | null;
+};
+export type TidyLanePageDto = {
+    available: boolean;
+    bytes: number;
+    items: TidyLaneItemDto[];
+    lane: string;
+    nextPage: number | null;
+    total: number;
+};
+export type TidyAssetIdsDto = {
+    assetIds: string[];
+};
+export type TidyCountDto = {
+    count: number;
+};
+export type TidyRewindItemDto = {
+    bytes: number;
+    city: string | null;
+    /** keep, favourite or trash; null when not decided today */
+    decision: string | null;
+    id: string;
+    isFavorite: boolean;
+    localDateTime: string;
+    /** Already a favourite before Rewind */
+    wasFavorite: boolean;
+    year: number;
+};
+export type TidyRewindYearDto = {
+    count: number;
+    year: number;
+};
+export type TidyRewindTotalsDto = {
+    /** The date this Rewind is for, YYYY-MM-DD */
+    date: string;
+    decided: number;
+    favourited: number;
+    kept: number;
+    /** Photos taken on this day and month in earlier years */
+    total: number;
+    trashed: number;
+    /** Space the photos moved to trash today will free once the trash empties */
+    trashedBytes: number;
+    /** How many photos each year holds, newest year first */
+    years: TidyRewindYearDto[];
+};
+export type TidyRewindDto = {
+    items: TidyRewindItemDto[];
+    totals: TidyRewindTotalsDto;
+};
+export type TidyRewindDecideDto = {
+    assetIds: string[];
+    /** The person's own date today, YYYY-MM-DD */
+    date: string;
+    decision: TidyRewindDecision;
+};
+export type TidyFreedDto = {
+    /** Space Tidy gave back: photos it moved to trash after the trash emptied */
+    bytes: number;
+    /** Space still waiting in the trash */
+    inTrashBytes: number;
+    /** When Tidy first moved something to trash */
+    since: string | null;
+};
+export type TidyQueueDto = {
+    /** False when this pile needs Visual search and it is off */
+    available: boolean;
+    /** Space moving all of them to trash could free; a file another photo shares counts as nothing */
+    bytes: number;
+    count: number;
+    /** videos, blurry, screenshots, documents, memes or bursts */
+    key: string;
+};
+export type TidySummaryDto = {
+    freed: TidyFreedDto;
+    /** Duplicates are not here: read the duplicate review summary */
+    queues: TidyQueueDto[];
+    rewind: TidyRewindTotalsDto;
+};
 export type TimeBucketAssetResponseDto = {
     /** Array of city names extracted from EXIF GPS data */
     city?: (string | null)[];
@@ -26804,6 +26892,17 @@ export type TagSearchDto = {
     search?: string;
     /** At most this many tags */
     take?: number;
+};
+export type TidyDateQueryDto = {
+    /** The person's own date today, YYYY-MM-DD */
+    date: string;
+};
+export type TidyLaneParamDto = {
+    lane: TidyLane;
+};
+export type TidyLaneQueryDto = {
+    page?: number;
+    size?: number;
 };
 export type TidyUpKindParamDto = {
     kind: TidyUpKind;
@@ -46630,6 +46729,99 @@ export function getTidiedAway({ kind, page, size }: {
     }));
 }
 /**
+ * List a Tidy pile
+ */
+export function getTidyLane({ lane, page, size }: {
+    lane: TidyLane;
+    page?: number;
+    size?: number;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: TidyLanePageDto;
+    }>(`/tidy/lanes/${encodeURIComponent(lane)}${QS.query(QS.explode({
+        page,
+        size
+    }))}`, {
+        ...opts
+    }));
+}
+/**
+ * Put back Tidy photos
+ */
+export function restoreTidyAssets({ tidyAssetIdsDto }: {
+    tidyAssetIdsDto: TidyAssetIdsDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: TidyCountDto;
+    }>("/tidy/restore", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: tidyAssetIdsDto
+    })));
+}
+/**
+ * Get Rewind
+ */
+export function getTidyRewind({ date }: {
+    date: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: TidyRewindDto;
+    }>(`/tidy/rewind${QS.query(QS.explode({
+        date
+    }))}`, {
+        ...opts
+    }));
+}
+/**
+ * Decide in Rewind
+ */
+export function decideTidyRewind({ tidyRewindDecideDto }: {
+    tidyRewindDecideDto: TidyRewindDecideDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: TidyCountDto;
+    }>("/tidy/rewind/decisions", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: tidyRewindDecideDto
+    })));
+}
+/**
+ * Get Tidy
+ */
+export function getTidySummary({ date }: {
+    date: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: TidySummaryDto;
+    }>(`/tidy/summary${QS.query(QS.explode({
+        date
+    }))}`, {
+        ...opts
+    }));
+}
+/**
+ * Move Tidy photos to trash
+ */
+export function trashTidyAssets({ tidyAssetIdsDto }: {
+    tidyAssetIdsDto: TidyAssetIdsDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: TidyCountDto;
+    }>("/tidy/trash", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: tidyAssetIdsDto
+    })));
+}
+/**
  * Get time bucket
  */
 export function getTimeBucket({ after, albumFolder, albumId, albumSections, assetType, bbox, before, bestPhotos, dateType, datesToCheck, filter, firstAssetId, imageEnrichment, isFavorite, isTrashed, key, lastAssetId, libraryScope, lockReason, membershipAlbumId, order, orderBy, personId, petId, slug, suppressedOnly, tagId, take, timeBucket, userId, visibility, withChildTags, withCoordinates, withPartners, withSharedFavorites, withStacked }: {
@@ -53636,6 +53828,20 @@ export enum TidyUpStrictness {
     Surer = "surer",
     Balanced = "balanced",
     More = "more"
+}
+export enum TidyLane {
+    Screenshots = "screenshots",
+    Documents = "documents",
+    Memes = "memes",
+    Blurry = "blurry",
+    Videos = "videos",
+    Bursts = "bursts"
+}
+export enum TidyRewindDecision {
+    Keep = "keep",
+    Favourite = "favourite",
+    Trash = "trash",
+    Undo = "undo"
 }
 export enum TimeBucketDateType {
     Added = "added",
