@@ -18,6 +18,7 @@ import type { PhysicalFileRepository } from 'src/repositories/physical-file.repo
 import type { DB } from 'src/schema/index.js';
 import type { UploadFile, UploadRequest } from 'src/types.js';
 import type { FrameleafVia } from 'src/utils/frameleaf-sign-in.js';
+import type { SharedLinkVisitor } from 'src/utils/shared-link-activity.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { Asset, AuthSharedLink, type LockableProperty, lockableProperties } from 'src/database.js';
 import {
@@ -92,7 +93,6 @@ import {
 } from 'src/utils/partner-location.js';
 import { getPreferences, isTrashReuploadOpen, uploadSkipSince } from 'src/utils/preferences.js';
 import { fromChecksum } from 'src/utils/request.js';
-import type { SharedLinkVisitor } from 'src/utils/shared-link-activity.js';
 import { isFileRootReachable, pathState } from 'src/utils/storage-reach.js';
 import { MAX_XMP_BYTES, validateXmp } from 'src/utils/xmp-sidecar.js';
 

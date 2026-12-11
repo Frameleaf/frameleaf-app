@@ -11,6 +11,7 @@ import { PostgresError } from 'postgres';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { LoginDetails } from 'src/services/auth.service.js';
 import type { FrameleafVia } from 'src/utils/frameleaf-sign-in.js';
+import type { SharedLinkVisitor } from 'src/utils/shared-link-activity.js';
 import { SALT_ROUNDS } from 'src/constants.js';
 import { SharedLink } from 'src/database.js';
 import { AssetIdErrorReason, AssetIdsResponseDto } from 'src/dtos/asset-ids.response.dto.js';
@@ -46,7 +47,6 @@ import {
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { OpenGraphTags, findOrFail, getExternalDomain } from 'src/utils/misc.js';
 import { getPreferences } from 'src/utils/preferences.js';
-import type { SharedLinkVisitor } from 'src/utils/shared-link-activity.js';
 import { getSharedLinkToken, requireSharedLinkUnlocked, sharedLinkSecretEqual } from 'src/utils/shared-link.js';
 
 /** FL-788: how a direct image address names its link (`/direct/s/<slug>.jpg` or `/direct/key/<key>.jpg`). */

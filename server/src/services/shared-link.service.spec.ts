@@ -18,13 +18,13 @@ import { SharedLinkService } from 'src/services/shared-link.service.js';
 import { checkAccess } from 'src/utils/access.js';
 import { AlbumFactory } from 'test/factories/album.factory.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
+import { SessionFactory } from 'test/factories/session.factory.js';
 import { SharedLinkFactory } from 'test/factories/shared-link.factory.js';
+import { UserFactory } from 'test/factories/user.factory.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import { sharedLinkStub } from 'test/fixtures/shared-link.stub.js';
 import { getForSharedLink } from 'test/mappers.js';
 import { factory, newUuid } from 'test/small.factory.js';
-import { SessionFactory } from 'test/factories/session.factory.js';
-import { UserFactory } from 'test/factories/user.factory.js';
 import { ServiceMocks, expectNoSecretsInAccountEvents, newTestService } from 'test/utils.js';
 
 const withExif = (builder: AssetFactory) => builder.exif();

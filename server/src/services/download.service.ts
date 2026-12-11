@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/com
 import { parse } from 'node:path';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { DownloadRepository } from 'src/repositories/download.repository.js';
+import type { SharedLinkVisitor } from 'src/utils/shared-link-activity.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { mapAsset } from 'src/dtos/asset-response.dto.js';
 import {
@@ -31,7 +32,6 @@ import { lockedArchiveInput } from 'src/utils/locked-read.js';
 import { getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
 import { OriginalLocationPolicy, getOriginalLocationPolicies } from 'src/utils/partner-location.js';
 import { getPreferences } from 'src/utils/preferences.js';
-import type { SharedLinkVisitor } from 'src/utils/shared-link-activity.js';
 
 /** Whether the archive holds the edited file rather than the original. */
 const usesEditedFile = (asset: { editedPath?: string | null }, dto: DownloadArchiveDto) =>
