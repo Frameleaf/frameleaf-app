@@ -24,6 +24,7 @@
     "/(user)/partners/[userId]/[[photos=photos]]/[[assetId=id]]": 669183,
     "/(user)/people": 713828,
     "/(user)/people/[personId]/[[photos=photos]]/[[assetId=id]]": 970193,
+    "/(user)/people/family-tree": 662434,
     "/(user)/people/manage": 689849,
     "/(user)/pets": 694221,
     "/(user)/pets/[petId=id]/[[photos=photos]]/[[assetId=id]]": 937334,
@@ -768,6 +769,15 @@
         "/(user)/suppressed/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 48553,
         "messages/core": 8437
       }
+    },
+    {
+      "added": 1,
+      "bytes": 0,
+      "date": "2026-12-11",
+      "raised": 0,
+      "reason": "FL-981: family tree route",
+      "removed": 0,
+      "routes": {}
     }
   ]
 }
