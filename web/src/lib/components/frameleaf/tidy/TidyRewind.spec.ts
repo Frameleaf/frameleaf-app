@@ -57,21 +57,21 @@ describe('Tidy Rewind (FL-971)', () => {
     expect(await screen.findByText('1 of 3')).toBeInTheDocument();
     expect(screen.getByText('0 done')).toBeInTheDocument();
 
-    await fireEvent.keyDown(window, { key: 'k' });
+    await fireEvent.keyDown(globalThis, { key: 'k' });
     await waitFor(() => expect(sdkMock.decideTidyRewind).toHaveBeenCalledWith(decided('keep', ['p1'])));
     expect(screen.getByText('2 of 3')).toBeInTheDocument();
     expect(screen.getByText('Already a favourite')).toBeInTheDocument();
 
-    await fireEvent.keyDown(window, { key: 'f' });
+    await fireEvent.keyDown(globalThis, { key: 'f' });
     await waitFor(() => expect(sdkMock.decideTidyRewind).toHaveBeenCalledWith(decided('favourite', ['p2'])));
 
-    await fireEvent.keyDown(window, { key: 'z', metaKey: true });
+    await fireEvent.keyDown(globalThis, { key: 'z', metaKey: true });
     await waitFor(() => expect(sdkMock.decideTidyRewind).toHaveBeenCalledWith(decided('undo', ['p2'])));
     expect(screen.getByText('2 of 3')).toBeInTheDocument();
 
-    await fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await fireEvent.keyDown(globalThis, { key: 'ArrowRight' });
     expect(screen.getByText('3 of 3')).toBeInTheDocument();
-    await fireEvent.keyDown(window, { key: 'Backspace' });
+    await fireEvent.keyDown(globalThis, { key: 'Backspace' });
     await waitFor(() => expect(sdkMock.decideTidyRewind).toHaveBeenCalledWith(decided('trash', ['p3'])));
     // The skipped photo comes round again before the done screen.
     expect(screen.getByText('2 of 3')).toBeInTheDocument();
