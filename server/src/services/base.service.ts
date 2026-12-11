@@ -5,7 +5,7 @@ import { cloneDeep } from 'lodash-es';
 import sanitize from 'sanitize-filename';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { DB } from 'src/schema/index.js';
-import type { ClassConstructor } from 'src/types.js';
+import type { ClassConstructor, JobItem } from 'src/types.js';
 import type { SetupGateDeps } from 'src/utils/frameleaf-setup-gate.js';
 import type { MailConnectionDeps } from 'src/utils/mail-connection.js';
 import type { EnglishPlaceNames, PlaceNameLanguage, PlaceNamesLocalized } from 'src/utils/place-names.js';
@@ -1010,6 +1010,7 @@ export class BaseService {
    */
   protected async afterAssetsUnlocked(assetIds: string[]): Promise<void> {
     await this.eventRepository.emit('HouseholdFeedAssets', { assetIds });
+    await this.queueGuardianCopies(assetIds);
     const owners = new Set(
       (await this.assetRepository.getLockedEncryptionItems(assetIds))
         .filter(({ pending }) => pending)
@@ -1017,6 +1018,39 @@ export class BaseService {
     );
     for (const userId of owners) {
       await this.jobRepository.queue({ name: JobName.LockedSweep, data: { userId } });
+    }
+  }
+
+  /**
+   * FL-2023: a child's guardians get no copy of a Locked item, so once the child unlocks it, send it to them now
+   * (the copy's own guards still skip one they already have or deleted).
+   * ponytail: an item unhidden by a change to the child's Locked rules is not re-sent; add it if that matters.
+   */
+  private async queueGuardianCopies(assetIds: string[]): Promise<void> {
+    if (assetIds.length === 0) {
+      return;
+    }
+    const owners = new Map<string, string[]>();
+    for (const { id, ownerId } of (await this.assetRepository.getByIds(assetIds)) ?? []) {
+      owners.set(ownerId, [...(owners.get(ownerId) ?? []), id]);
+    }
+    if (owners.size === 0) {
+      return;
+    }
+    const guardians = await this.userRepository.getGuardianIdsByChild(owners.keys().toArray());
+    const jobs: JobItem[] = [];
+    for (const [ownerId, ids] of owners) {
+      for (const targetOwnerId of guardians?.get(ownerId) ?? []) {
+        for (const sourceAssetId of ids) {
+          jobs.push({
+            name: JobName.PartnerCopyAsset,
+            data: { sourceAssetId, targetOwnerId, partnerSharedById: ownerId },
+          });
+        }
+      }
+    }
+    if (jobs.length > 0) {
+      await this.jobRepository.queueAll(jobs);
     }
   }
 

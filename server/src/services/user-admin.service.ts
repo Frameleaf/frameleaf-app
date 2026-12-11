@@ -424,7 +424,9 @@ export class UserAdminService extends BaseService {
         child.id,
         sharedWithId,
       );
-      await this.lockedEncryption.onPartnershipStarted(child.id, sharedWithId);
+      // FL-2023: a guardian never reads the child's Locked items, so a Locked grant they held as a partner ends,
+      // and the re-wrap (which leaves guardians out) drops their key entries from the child's encrypted files
+      await this.lockedEncryption.onPartnershipEnded(child.id, sharedWithId);
     }
     for (const sharedWithId of removed) {
       const partnerId = { sharedById: child.id, sharedWithId };

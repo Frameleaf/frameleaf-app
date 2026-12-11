@@ -292,6 +292,10 @@ export class PartnerCopyService extends BaseService {
 
     // spec §4.9: decided before the copy exists, so a Locked item's copy is never visible unlocked
     const lockReason = await locks.getCopyLockReason(lockInput);
+    // the child may have locked it since the check above: a guardian still gets no Locked copy (FL-2023)
+    if (fromChild && lockReason) {
+      return;
+    }
     const copyId = await this.partnerOriginRepository.insertAssetCopy({
       sourceAssetId: source.id,
       ownerId: targetOwnerId,
