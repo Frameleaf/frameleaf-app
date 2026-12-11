@@ -73,6 +73,11 @@ describe(readAssistantRequest.name, () => {
     ],
     ['Can you favorite these please?', { tool: 'favourite', arguments: {}, about: null }],
     ['lock these, please', { tool: 'move_to_locked', arguments: {}, about: null }],
+    ["tag these with 'Tom and Jerry'", { tool: 'tag', arguments: { tags: ['Tom and Jerry'] }, about: null }],
+    [
+      "tag these as Mom's birthday and cake",
+      { tool: 'tag', arguments: { tags: ["Mom's birthday", 'cake'] }, about: null },
+    ],
   ])('reads a request: %s', (question, expected) => {
     expect(readAssistantRequest(question)).toEqual(expected);
   });

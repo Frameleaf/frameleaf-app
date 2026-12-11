@@ -116,10 +116,16 @@ const RULES: {
     tool: 'tag',
     pattern: new RegExp(String.raw`^(?:tag|label)\s+(?<about>${POINTED}.*?)\s+(?:as|with)\s+(?<tags>.+)$`, 'i'),
     arguments: ({ tags }) => {
-      // a quoted name is one tag, whatever it holds ("Tom and Jerry")
+      // a quoted name is one tag, whatever it holds ("Tom and Jerry", 'Tom and Jerry'); an apostrophe
+      // inside a word (Mom's) is not a quote
       const names = (tags ?? '')
-        .matchAll(/["“]([^"“”]*)["”]|[^,"“”]+/g)
-        .flatMap(([part, inner]) => (inner === undefined ? part.split(/\s+and\s+/i) : [inner]))
+        .matchAll(
+          /["“]([^"“”]*)["”]|(?<![\p{L}\p{N}])['‘]([^'‘’]*)['’](?![\p{L}\p{N}])|[^,"“”'‘’]+(?:['’][\p{L}\p{N}][^,"“”'‘’]*)*/gu,
+        )
+        .flatMap(([part, double, single]) => {
+          const quoted = double ?? single;
+          return quoted === undefined ? part.split(/\s+and\s+/i) : [quoted];
+        })
         .map((tag) => clean(tag))
         .filter((tag): tag is string => !!tag)
         .take(5)

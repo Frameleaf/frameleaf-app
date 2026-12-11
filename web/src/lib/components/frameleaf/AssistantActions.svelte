@@ -311,7 +311,6 @@
     undoing = action.id;
     try {
       const undone = await undoAssistantAction({ id: action.id });
-      history = history?.map((row) => (row.id === undone.id ? undone : row));
       // putting items back can be a background job too; "Undone" only once it has finished
       const jobIds = undone.undo?.mediaOperationIds ?? [];
       const outcome: JobsOutcome = jobIds.length > 0 ? await waitForJobs(jobIds) : { status: 'succeeded' };
@@ -326,6 +325,7 @@
         toastManager.primary($t('frameleaf_assistant_action_working'));
         return;
       }
+      history = history?.map((row) => (row.id === undone.id ? undone : row));
       const shown = turn;
       if (shown?.action?.id === action.id) {
         turn = { ...shown, phase: 'undone', action: undone };
@@ -350,20 +350,31 @@
     }
   };
 
+  /** Each load is numbered; a page that a newer load (reopening history) overtook is dropped, not appended. */
+  let historyLoad = 0;
   const loadHistory = async (before?: string) => {
     if (before && loadingMore) {
       return;
     }
+    const load = ++historyLoad;
     historyFailed = false;
-    loadingMore = !!before;
+    if (before) {
+      loadingMore = true;
+    }
     try {
       const page = await getAssistantActions({ take: PAGE, before });
-      history = [...(before ? (history ?? []) : []), ...page.actions];
-      historyMore = page.hasMore;
+      if (load === historyLoad) {
+        history = [...(before ? (history ?? []) : []), ...page.actions];
+        historyMore = page.hasMore;
+      }
     } catch {
-      historyFailed = true;
+      if (load === historyLoad) {
+        historyFailed = true;
+      }
     } finally {
-      loadingMore = false;
+      if (before) {
+        loadingMore = false;
+      }
     }
   };
 
@@ -417,12 +428,14 @@
       </p>
     {:else if turn.action && (turn.phase === 'done' || turn.phase === 'working')}
       {@const action = turn.action}
-      <div class="la-proposal is-done" role="status" aria-busy={turn.phase === 'working'}>
+      <!-- working: the change, or its Undo, is still running in the background -->
+      {@const busy = turn.phase === 'working' || undoing === action.id}
+      <div class="la-proposal is-done" role="status" aria-busy={busy}>
         <span class="la-done-icon"><Icon icon={mdiCheckCircle} size="24" aria-hidden="true" /></span>
         <div>
-          <strong>{turn.phase === 'working' ? words(action, 'title') : words(action, 'done')}</strong>
+          <strong>{busy ? words(action, 'title') : words(action, 'done')}</strong>
           <p>
-            {turn.phase === 'working'
+            {busy
               ? $t('frameleaf_assistant_action_working')
               : $t('frameleaf_assistant_action_done_hint', { values: { days: ASSISTANT_UNDO_DAYS } })}
           </p>
