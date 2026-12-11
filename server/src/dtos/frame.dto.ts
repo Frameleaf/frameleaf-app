@@ -71,7 +71,7 @@ const FrameItemSchema = z
     width: z.int().min(0).describe('Width in pixels as displayed, 0 when unknown'),
     height: z.int().min(0).describe('Height in pixels as displayed, 0 when unknown'),
     takenAt: z.string().meta({ format: 'date-time' }).describe('When it was taken, in the local time of the photo'),
-    caption: z.string().nullable().describe('Place and year, or the year alone; null when neither is known'),
+    caption: z.string().nullable().describe('Place and year, or the year alone'),
     isPortrait: z.boolean().describe('Taller than wide'),
   })
   .meta({ id: 'FrameItemDto' });

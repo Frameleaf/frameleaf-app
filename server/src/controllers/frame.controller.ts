@@ -17,7 +17,7 @@ export class FrameController {
   @Endpoint({
     summary: 'Read the frame feed',
     description:
-      'A page of up to 50 photos picked for a photo frame, best first: Best Photos score, named people, recent photos, memories and anniversaries. No two photos of one ten-minute burst and at most three from one day share a page. Videos, screenshots, documents, archived, trashed, sensitive and Locked items never show, nor items your Locked rules hide. The feed starts over when it runs out.',
+      'A page of up to 50 photos picked for a photo frame, best first: Best Photos score, named people, recent photos, memories and anniversaries. Of a ten-minute burst a page keeps the best photo, and photos of one day are spread out. Of a stack only the top photo shows. Videos, screenshots, documents, archived, trashed, sensitive and Locked items never show, nor items your Locked rules hide. The feed starts over when it runs out.',
     history: new HistoryBuilder().added('v3'),
   })
   getFrameFeed(@Auth() auth: AuthDto, @Query() dto: FrameFeedQueryDto): Promise<FrameFeedResponseDto> {

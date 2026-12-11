@@ -19,15 +19,7 @@ import { getPreferences } from 'src/utils/preferences.js';
 
 type FrameCandidate = Awaited<ReturnType<FrameRepository['getCandidates']>>[number];
 
-/**
- * FL-815: each page is picked from the next `FRAME_FEED_WINDOW` photos by Best Photos score, so a page costs
- * the same in a library of 200,000 as in one of 2,000 and no photo comes back before the feed starts over.
- * ponytail: the window bounds how far the other signals can lift a photo; rank the whole library in SQL if a
- * frame should ever reach deep for an anniversary.
- */
-export const FRAME_FEED_WINDOW = 150;
 const BURST_MS = 10 * 60 * 1000;
-const MAX_PER_CAPTURE_DAY = 3;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const YEAR_MS = 365.25 * DAY_MS;
 /** A photo taken on this day in another year, give or take this many days, is an anniversary. */
@@ -35,25 +27,30 @@ const ANNIVERSARY_DAYS = 3;
 /** Recency halves about every two years. */
 const RECENCY_YEARS = 3;
 
-type FrameCursor = { day: string; after?: { score: number; id: string } };
+/**
+ * Where a feed is: photos with a Best Photos score come first, best first, then the ones without. A page
+ * is the next `FRAME_FEED_PAGE_SIZE` of them, so it costs the same in a library of 200,000 as in one of
+ * 2,000 and every photo has its turn before the feed starts over.
+ */
+type FrameCursor = { phase: 'scored' | 'unscored'; after?: { score: number; id: string } };
 
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 export const encodeFrameCursor = (cursor: FrameCursor): string =>
-  Buffer.from(JSON.stringify([cursor.day, cursor.after?.score ?? null, cursor.after?.id ?? null])).toString(
-    'base64url',
-  );
+  Buffer.from(
+    JSON.stringify([cursor.phase === 'scored' ? 's' : 'u', cursor.after?.score ?? null, cursor.after?.id ?? null]),
+  ).toString('base64url');
 
 export const decodeFrameCursor = (value: string): FrameCursor => {
   try {
-    const [day, score, id] = JSON.parse(Buffer.from(value, 'base64url').toString()) as unknown[];
-    if (typeof day === 'string' && DAY.test(day) && !Number.isNaN(Date.parse(day))) {
+    const [kind, score, id] = JSON.parse(Buffer.from(value, 'base64url').toString()) as unknown[];
+    if (kind === 's' || kind === 'u') {
+      const phase = kind === 's' ? 'scored' : 'unscored';
       if (score === null && id === null) {
-        return { day };
+        return { phase };
       }
       if (typeof score === 'number' && Number.isFinite(score) && typeof id === 'string' && UUID.test(id)) {
-        return { day, after: { score, id } };
+        return { phase, after: { score, id } };
       }
     }
   } catch {
@@ -85,30 +82,31 @@ export const frameScore = (candidate: FrameCandidate, day: Date) => {
   );
 };
 
-/** Best first, without two photos of one ten-minute burst and with at most three from one day of capture. */
-export const pickFramePage = (candidates: FrameCandidate[], day: Date, size = FRAME_FEED_PAGE_SIZE) => {
+const captureDay = (candidate: FrameCandidate) => new Date(candidate.localDateTime).toISOString().slice(0, 10);
+
+/**
+ * A page from the next photos of the feed: best first, one photo of each ten-minute burst (the best
+ * one), and photos of one day spread out rather than side by side.
+ * ponytail: a burst is only seen within one page; two shots of it that land on different pages both show.
+ */
+export const pickFramePage = (candidates: FrameCandidate[], day: Date) => {
   const ranked = candidates
     .map((candidate) => ({ candidate, rank: frameScore(candidate, day) }))
     .sort((a, b) => b.rank - a.rank || (a.candidate.id < b.candidate.id ? 1 : -1));
-  const picked: FrameCandidate[] = [];
-  const perDay = new Map<string, number>();
+  const kept: FrameCandidate[] = [];
   for (const { candidate } of ranked) {
-    if (picked.length === size) {
-      break;
+    const taken = new Date(candidate.localDateTime).getTime();
+    if (kept.every((other) => !(Math.abs(new Date(other.localDateTime).getTime() - taken) < BURST_MS))) {
+      kept.push(candidate);
     }
-    const taken = new Date(candidate.localDateTime);
-    const captureDay = taken.toISOString().slice(0, 10);
-    const count = perDay.get(captureDay) ?? 0;
-    if (
-      count >= MAX_PER_CAPTURE_DAY ||
-      picked.some((other) => Math.abs(new Date(other.localDateTime).getTime() - taken.getTime()) < BURST_MS)
-    ) {
-      continue;
-    }
-    perDay.set(captureDay, count + 1);
-    picked.push(candidate);
   }
-  return picked;
+  const page: FrameCandidate[] = [];
+  while (kept.length > 0) {
+    const previous = page.at(-1);
+    const next = previous ? kept.findIndex((candidate) => captureDay(candidate) !== captureDay(previous)) : 0;
+    page.push(...kept.splice(Math.max(next, 0), 1));
+  }
+  return page;
 };
 
 const mapFrameItem = (candidate: FrameCandidate): FrameItemDto => {
@@ -164,27 +162,36 @@ export class FrameService {
   ): Promise<FrameFeedResponseDto> {
     const { suppression } = getPreferences(await this.userRepository.getMetadata(userId)).privacy;
     const hiddenContent = { userId, ...suppression, includeNsfw: true };
-    const today = now.toISOString().slice(0, 10);
-    let { day, after } = cursor ? decodeFrameCursor(cursor) : { day: today, after: undefined };
+    let state: FrameCursor = cursor ? decodeFrameCursor(cursor) : { phase: 'scored' };
+    const other = (phase: FrameCursor['phase']): FrameCursor => ({ phase: phase === 'scored' ? 'unscored' : 'scored' });
 
-    const read = () =>
-      this.frameRepository.getCandidates({ userId, hiddenContent, sources, after, limit: FRAME_FEED_WINDOW });
-    let candidates = await read();
-    if (candidates.length === 0 && after) {
-      // the end of a pass: start over, ranked for today
-      day = today;
-      after = undefined;
-      candidates = await read();
+    let candidates: FrameCandidate[] = [];
+    // where the cursor is, then the other kind from its start, then this kind from its start (the feed over again)
+    for (let tries = 0; tries < 3; tries++) {
+      candidates = await this.frameRepository.getCandidates({
+        userId,
+        hiddenContent,
+        sources,
+        ...state,
+        limit: FRAME_FEED_PAGE_SIZE,
+      });
+      if (candidates.length > 0) {
+        break;
+      }
+      state = other(state.phase);
     }
     if (candidates.length === 0) {
       return { items: [], nextCursor: null };
     }
 
     const last = candidates.at(-1)!;
-    const more = candidates.length === FRAME_FEED_WINDOW;
+    const more = candidates.length === FRAME_FEED_PAGE_SIZE;
     return {
-      items: pickFramePage(candidates, new Date(day)).map((candidate) => mapFrameItem(candidate)),
-      nextCursor: encodeFrameCursor(more ? { day, after: { score: last.score, id: last.id } } : { day: today }),
+      // ranked for today on every page: an anniversary counts on its day however long a pass takes
+      items: pickFramePage(candidates, now).map((candidate) => mapFrameItem(candidate)),
+      nextCursor: encodeFrameCursor(
+        more ? { phase: state.phase, after: { score: last.score, id: last.id } } : other(state.phase),
+      ),
     };
   }
 }

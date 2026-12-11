@@ -11785,7 +11785,7 @@ export type FeedUnseenCountResponseDto = {
 export type FrameItemDto = {
     /** The photo */
     assetId: string;
-    /** Place and year, or the year alone; null when neither is known */
+    /** Place and year, or the year alone */
     caption: string | null;
     /** Height in pixels as displayed, 0 when unknown */
     height: number;

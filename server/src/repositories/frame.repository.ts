@@ -15,7 +15,12 @@ export type FrameCandidateOptions = {
   /** The viewer's Locked rules with sensitive items added: a frame hangs on a wall, so it applies them always. */
   hiddenContent: HiddenContentFilter;
   sources: FrameSources;
-  /** Keyset: only photos ranked below this one. */
+  /**
+   * `scored`: photos with a Best Photos score, best first. `unscored`: the ones without, newest id first.
+   * The two are read apart so that each follows an index instead of sorting the library.
+   */
+  phase: 'scored' | 'unscored';
+  /** Keyset: only photos after this one in the phase's order (`score` counts in `scored` only). */
   after?: { score: number; id: string };
   limit: number;
 };
@@ -35,7 +40,8 @@ export class FrameRepository {
   /**
    * FL-815: the next photos a frame may show, best first by Best Photos score. Never a video, a
    * screenshot, a document, an archived or trashed item, a Locked item, an item the viewer's Locked
-   * rules hide, a sensitive item, or someone else's item that its owner's Locked rules hide.
+   * rules hide, a sensitive item, someone else's item that its owner's Locked rules hide, or a photo
+   * that sits under another in a stack.
    */
   @GenerateSql({
     params: [
@@ -50,12 +56,15 @@ export class FrameRepository {
           scope: 'owned',
         },
         sources: { highlights: true, memories: false, albumIds: [], personIds: [] },
-        limit: 150,
+        phase: 'scored',
+        after: { score: 0.5, id: DummyValue.UUID },
+        limit: 50,
       },
     ],
   })
   getCandidates(options: FrameCandidateOptions) {
-    const { userId, sources, after } = options;
+    const { userId, sources, after, phase } = options;
+    const scored = phase === 'scored';
     const score = sql<number>`coalesce(asset_best_photo_score.score, 0)::float8`;
     const inMemory = sql<boolean>`exists (
       select 1 from memory_asset
@@ -88,26 +97,27 @@ export class FrameRepository {
       )`);
     }
 
-    return this.db
-      .selectFrom('asset')
-      .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
-      .leftJoin('asset_best_photo_score', 'asset_best_photo_score.assetId', 'asset.id')
-      .select([
-        'asset.id',
-        'asset.localDateTime',
-        'asset.width',
-        'asset.height',
-        'asset_exif.exifImageWidth',
-        'asset_exif.exifImageHeight',
-        'asset_exif.orientation',
-        'asset_exif.city',
-        'asset_exif.state',
-        'asset_exif.country',
-      ])
-      .select(score.as('score'))
-      .select(inMemory.as('inMemory'))
-      .select(
-        sql<boolean>`exists (
+    return (
+      this.db
+        .selectFrom('asset')
+        .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+        .leftJoin('asset_best_photo_score', 'asset_best_photo_score.assetId', 'asset.id')
+        .select([
+          'asset.id',
+          'asset.localDateTime',
+          'asset.width',
+          'asset.height',
+          'asset_exif.exifImageWidth',
+          'asset_exif.exifImageHeight',
+          'asset_exif.orientation',
+          'asset_exif.city',
+          'asset_exif.state',
+          'asset_exif.country',
+        ])
+        .select(score.as('score'))
+        .select(inMemory.as('inMemory'))
+        .select(
+          sql<boolean>`exists (
           select 1 from asset_face
           inner join person on person."personGroupId" = asset_face."personGroupId" and person."ownerId" = asset."ownerId"
           where asset_face."assetId" = asset.id
@@ -116,29 +126,48 @@ export class FrameRepository {
             and person.name <> ''
             and person."isHidden" is false
         )`.as('hasNamedFace'),
-      )
-      .where(chosen.length > 0 ? sql<SqlBool>`(${sql.join(chosen, sql` or `)})` : sql<SqlBool>`false`)
-      .where('asset.type', '=', sql.lit(AssetType.Image))
-      .where('asset.deletedAt', 'is', null)
-      .where('asset.status', '=', sql.lit(AssetStatus.Active))
-      .where('asset.visibility', '=', sql.lit(AssetVisibility.Timeline))
-      .where(libraryScopePredicate(LibraryScope.Personal))
-      .where(isNotLocked('asset'))
-      .$call((qb) => withHiddenContentFilter(qb, { hiddenContent: options.hiddenContent, othersRulesViewerId: userId }))
-      .where(sql<SqlBool>`not coalesce(${isScreenshotAsset}, false)`)
-      .where(sql<SqlBool>`asset."originalFileName" !~* ${DOCUMENT_FILE_NAME}`)
-      .where(
-        sql<SqlBool>`not exists (
+        )
+        .where(chosen.length > 0 ? sql<SqlBool>`(${sql.join(chosen, sql` or `)})` : sql<SqlBool>`false`)
+        .where('asset.type', '=', sql.lit(AssetType.Image))
+        .where('asset.deletedAt', 'is', null)
+        .where('asset.status', '=', sql.lit(AssetStatus.Active))
+        .where('asset.visibility', '=', sql.lit(AssetVisibility.Timeline))
+        .where(libraryScopePredicate(LibraryScope.Personal))
+        .where(isNotLocked('asset'))
+        .$call((qb) =>
+          withHiddenContentFilter(qb, { hiddenContent: options.hiddenContent, othersRulesViewerId: userId }),
+        )
+        .where(sql<SqlBool>`not coalesce(${isScreenshotAsset}, false)`)
+        .where(sql<SqlBool>`asset."originalFileName" !~* ${DOCUMENT_FILE_NAME}`)
+        .where(
+          sql<SqlBool>`not exists (
           select 1 from ocr_search
           where ocr_search."assetId" = asset.id and length(ocr_search.text) >= ${sql.lit(DOCUMENT_TEXT_LENGTH)}
         )`,
-      )
-      .$if(!!after, (qb) =>
-        qb.where(sql<SqlBool>`(${score}, asset.id) < (${after!.score}::float8, ${asUuid(after!.id)})`),
-      )
-      .orderBy(score, 'desc')
-      .orderBy('asset.id', 'desc')
-      .limit(options.limit)
-      .execute();
+        )
+        .where(
+          sql<SqlBool>`(asset."stackId" is null or exists (
+          select 1 from stack where stack.id = asset."stackId" and stack."primaryAssetId" = asset.id
+        ))`,
+        )
+        // the left join with this turns into a plain join, or into "has no score"
+        .where('asset_best_photo_score.score', scored ? 'is not' : 'is', null)
+        // only the viewer's own photos unless an album brings in someone else's: lets (ownerId, score) lead
+        .$if(scored && sources.albumIds.length === 0, (qb) =>
+          qb.where('asset_best_photo_score.ownerId', '=', asUuid(userId)),
+        )
+        .$if(scored && !!after, (qb) =>
+          qb
+            .where('asset_best_photo_score.score', '<=', after!.score)
+            .where(
+              sql<SqlBool>`(asset_best_photo_score.score, asset.id) < (${after!.score}::float8, ${asUuid(after!.id)})`,
+            ),
+        )
+        .$if(!scored && !!after, (qb) => qb.where('asset.id', '<', asUuid(after!.id)))
+        .$if(scored, (qb) => qb.orderBy('asset_best_photo_score.score', 'desc'))
+        .orderBy('asset.id', 'desc')
+        .limit(options.limit)
+        .execute()
+    );
   }
 }

@@ -77,6 +77,11 @@ describe('FrameService (medium)', () => {
     await photo({ deletedAt: new Date() });
     const { user: stranger } = await ctx.newUser();
     await ctx.newAsset({ ownerId: stranger.id });
+    // under another photo in a stack
+    const top = await photo();
+    const under = await photo();
+    await ctx.newStack({ ownerId: user.id }, [top.id, under.id]);
+    await sql`update asset set "deletedAt" = now() where id = ${top.id}::uuid`.execute(database);
 
     // an elevated session changes nothing: a frame hangs on a wall
     for (const auth of [factory.auth({ user }), factory.auth({ user, session: { hasElevatedPermission: true } })]) {
@@ -108,26 +113,45 @@ describe('FrameService (medium)', () => {
     await expect(ids(undefined, `album:${theirs.id}`)).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('pages without repeats and starts over at the end', async () => {
+  it('shows every photo once, scored ones first, then starts over', async () => {
     const { sut, user, photo } = await setup();
-    const all = new Set<string>();
+    const all: string[] = [];
     for (let index = 0; index < 320; index++) {
-      all.add((await photo()).id);
+      all.push((await photo()).id);
     }
+    const scored = all.slice(0, 70);
+    await sql`
+      insert into asset_best_photo_score ("assetId", "ownerId", score, "scoreVersion", "computedAt")
+      select id, "ownerId", random(), 1, now() from asset where id = any(${scored}::uuid[])
+    `.execute(database);
     const auth = factory.auth({ user });
-    const seen: string[] = [];
+    const pages: string[][] = [];
     let cursor: string | undefined;
-    for (let page = 0; page < 3; page++) {
+    // 50 + 20 with a score, then 5 x 50 without
+    for (let page = 0; page < 7; page++) {
       const { items, nextCursor } = await sut.getFeed(auth, { cursor });
-      seen.push(...items.map(({ assetId }) => assetId));
+      pages.push(items.map(({ assetId }) => assetId));
       expect(nextCursor).not.toBeNull();
       cursor = nextCursor!;
     }
-    // 150 ranked photos feed each page: 50 + 50, then 20 from the last 20
-    expect(seen).toHaveLength(120);
-    expect(new Set(seen).size).toBe(120);
-    expect(seen.every((id) => all.has(id))).toBe(true);
+    expect(pages.map((page) => page.length)).toEqual([50, 20, 50, 50, 50, 50, 50]);
+    expect(new Set([...pages[0], ...pages[1]])).toEqual(new Set(scored));
+    expect(new Set(pages.flat())).toEqual(new Set(all));
     const again = await sut.getFeed(auth, { cursor });
-    expect(seen.slice(0, 50)).toEqual(again.items.map(({ assetId }) => assetId));
+    expect(new Set(again.items.map(({ assetId }) => assetId))).toEqual(new Set(pages[0]));
+  });
+
+  it('shows all of a one-day album, however many photos the day has', async () => {
+    const { ctx, user, photo, ids } = await setup();
+    const { album } = await ctx.newAlbum({ ownerId: user.id });
+    const day = Date.UTC(2023, 5, 17, 8);
+    const wedding: string[] = [];
+    for (let index = 0; index < 30; index++) {
+      const taken = new Date(day + index * 15 * 60 * 1000);
+      const asset = await photo({ fileCreatedAt: taken, localDateTime: taken });
+      await ctx.newAlbumAsset({ albumId: album.id, assetId: asset.id });
+      wedding.push(asset.id);
+    }
+    expect(new Set(await ids(undefined, `album:${album.id}`))).toEqual(new Set(wedding));
   });
 });
