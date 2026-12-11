@@ -14109,6 +14109,8 @@ export type MediaImportItemResponse = {
     description: string;
     duration: number | null;
     error: string | null;
+    /** Why it stopped, as a stable code to translate (authentication_required, restricted, rate_limited, unsupported, too_large, incomplete, no_media, timeout, unavailable, failed and others); null when only the sentence in error is known */
+    errorCode?: string | null;
     id: string;
     kind: MediaItemKind;
     pageUrl: string;
@@ -14139,6 +14141,8 @@ export type MediaImportResponseDto = {
     creatorId: string | null;
     discovered: number;
     error: string | null;
+    /** Why it stopped, as a stable code to translate (authentication_required, restricted, rate_limited, unsupported, too_large, incomplete, no_media, timeout, unavailable, failed and others); null when only the sentence in error is known */
+    errorCode?: string | null;
     failed: number;
     id: string;
     items: MediaImportItemResponse[];
@@ -14178,9 +14182,32 @@ export type MediaCapabilitiesDto = {
     version: MediaProtocolVersion;
     ytDlpVersion: string | null;
 };
+export type MediaDownloadCounts = {
+    all: number;
+    needs: number;
+    running: number;
+    saved: number;
+    waiting: number;
+};
+export type MediaDownloadListDto = {
+    /** Files in each list over every download, not only this page; sent only when counts is true */
+    counts: (MediaDownloadCounts) | null;
+    /** Downloads, newest first; previews are left out */
+    imports: MediaImportResponseDto[];
+    /** Pass it as cursor for the next page; null on the last page */
+    nextCursor: string | null;
+    /** Whether this account paused all its downloads */
+    paused: boolean;
+};
 export type MediaInspectDto = {
     connectionId?: string;
     urls: string[];
+};
+export type MediaDownloadsPauseDto = {
+    paused: boolean;
+};
+export type MediaDownloadsPausedDto = {
+    paused: boolean;
 };
 export type MediaRetryDto = {
     idempotencyKey: string;
@@ -38262,6 +38289,27 @@ export function getMediaCapabilities(opts?: Oazapfts.RequestOpts) {
     }));
 }
 /**
+ * List this account’s downloads, one page at a time
+ */
+export function getMediaDownloads({ counts, cursor, limit, show }: {
+    counts?: boolean;
+    cursor?: string;
+    limit?: number;
+    show?: MediaDownloadShow;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: MediaDownloadListDto;
+    }>(`/media-imports/downloads${QS.query(QS.explode({
+        counts,
+        cursor,
+        limit,
+        show
+    }))}`, {
+        ...opts
+    }));
+}
+/**
  * Inspect URLs without downloading a whole account
  */
 export function inspectMedia({ mediaInspectDto }: {
@@ -38275,6 +38323,32 @@ export function inspectMedia({ mediaInspectDto }: {
         method: "POST",
         body: mediaInspectDto
     })));
+}
+/**
+ * Pause every download of this account, or carry on
+ */
+export function pauseMediaDownloads({ mediaDownloadsPauseDto }: {
+    mediaDownloadsPauseDto: MediaDownloadsPauseDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: MediaDownloadsPausedDto;
+    }>("/media-imports/pause", oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: mediaDownloadsPauseDto
+    })));
+}
+/**
+ * Take a download that is not running off the downloads list
+ */
+export function removeMediaImport({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/media-imports/${encodeURIComponent(id)}`, {
+        ...opts,
+        method: "DELETE"
+    }));
 }
 /**
  * Get media import progress and saved items
@@ -51692,6 +51766,12 @@ export enum MediaIndividualSupport {
 }
 export enum MediaProtocolVersion {
     $1 = 1
+}
+export enum MediaDownloadShow {
+    Running = "running",
+    Waiting = "waiting",
+    Needs = "needs",
+    Saved = "saved"
 }
 export enum DateMode {
     Set = "set",

@@ -876,6 +876,8 @@ export const mapPreferences = (
       },
     },
     cast: { gCastEnabled: gCastEnabled && !adminDisabled, adminDisabled },
+    // FL-1745: the Downloads page reads "Pause all" from the media imports API; it is not a setting
+    boards: { showInPhotos: preferences.boards.showInPhotos },
     privacy:
       audience === 'self'
         ? preferences.privacy

@@ -15,7 +15,7 @@ import { BaseService } from 'src/services/base.service.js';
 import { PinnedCollectionService } from 'src/services/pinned-collection.service.js';
 import { getHiddenContentQueryOptions, getOthersRulesQueryOptions } from 'src/utils/hidden-content.js';
 
-import { withoutStoredLockedRuleIds } from 'src/utils/preferences.js';
+import { withoutDownloadsPaused, withoutStoredLockedRuleIds } from 'src/utils/preferences.js';
 import { ClientDisconnectedError, waitForDrain } from 'src/utils/response.js';
 import {
   SerializeOptions,
@@ -1114,10 +1114,12 @@ export class SyncService extends BaseService {
       if (data.key === UserMetadataKey.PinnedCollections || data.key === UserMetadataKey.PhotographyWorkspace) {
         continue;
       }
+      // FL-1745: "Pause all" on the Downloads page is not a setting; no app reads it from here
+      const preferences = data.key === UserMetadataKey.Preferences ? withoutDownloadsPaused(data.value) : data.value;
       const visible =
         data.key === UserMetadataKey.Preferences && !revealLockedRules
-          ? { ...data, value: withoutStoredLockedRuleIds(data.value) }
-          : data;
+          ? { ...data, value: withoutStoredLockedRuleIds(preferences) }
+          : { ...data, value: preferences };
       await send(response, { type: upsertType, ids: [updateId], data: visible });
     }
   }
