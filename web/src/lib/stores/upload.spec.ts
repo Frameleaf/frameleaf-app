@@ -89,10 +89,10 @@ describe('upload store contracts', () => {
     uploads.track('success');
     uploads.dismissErrors();
     expect(get(uploads).map(({ id }) => id)).toEqual(['waiting', 'duplicate', 'done']);
-    expect(get(uploads.stats)).toEqual({ errors: 0, duplicates: 1, success: 1, total: 3 });
+    expect(get(uploads.stats)).toEqual({ errors: 0, duplicates: 1, success: 1, total: 3, skipped: 0 });
     uploads.clearFinished();
     expect(get(uploads).map(({ id }) => id)).toEqual(['waiting']);
-    expect(get(uploads.stats)).toEqual({ errors: 0, duplicates: 0, success: 1, total: 3 });
+    expect(get(uploads.stats)).toEqual({ errors: 0, duplicates: 0, success: 1, total: 3, skipped: 0 });
     expect(get(uploads.remainingUploads)).toBe(1);
   });
 
