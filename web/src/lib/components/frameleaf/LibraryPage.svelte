@@ -8,7 +8,8 @@
    *   checked yet, or being removed) with Check now and Check every file again, and the scan's own
    *   words under it; what it holds; the folder; whose library and its name; what it skips; recent
    *   changes; and removing it from Frameleaf. "Change…" opens the edit form (folders, name, skips).
-   *   FL-838: "Albums", where the folder can keep an album for each of its folders.
+   *   FL-838: "Albums", where the folder can keep an album for each of its folders. FL-980: "Previews",
+   *   above removing it, with "Make previews when first viewed".
    * - Someone's uploads: how many photos and videos, and when the last one was added; what they hold;
    *   recent changes. Uploads belong to their account, so there is nothing to remove here.
    *
@@ -16,6 +17,7 @@
    */
   import Button from '$lib/components/frameleaf/Button.svelte';
   import FolderAlbumsSection from '$lib/components/frameleaf/FolderAlbumsSection.svelte';
+  import LibraryPreviewsAdvanced from '$lib/components/frameleaf/LibraryPreviewsAdvanced.svelte';
   import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
   import Advanced from '$lib/components/frameleaf/settings/kit/Advanced.svelte';
   import Facts from '$lib/components/frameleaf/settings/kit/Facts.svelte';
@@ -26,7 +28,6 @@
   import Meter from '$lib/components/frameleaf/settings/kit/Meter.svelte';
   import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
-  import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
   import { describeAdminEvent, formatHistoryDate, isLibraryEvent } from '$lib/frameleaf/account-history';
   import {
     DEFAULT_EXCLUSION_PATTERNS,
@@ -260,18 +261,6 @@
         {:else}
           <p class="hint">{$t('frameleaf_libraries_folders_none')}</p>
         {/each}
-        {#if active && onThumbnailMode}
-          <Advanced>
-            <Row label={$t('frameleaf_library_on_demand_label')} help={$t('frameleaf_library_on_demand_help')}>
-              <Switch
-                label={$t('frameleaf_library_on_demand_label')}
-                checked={row.thumbnailMode === LibraryThumbnailMode.OnDemand}
-                held={busy}
-                onChange={(on) => onThumbnailMode(on ? LibraryThumbnailMode.OnDemand : LibraryThumbnailMode.Ahead)}
-              />
-            </Row>
-          </Advanced>
-        {/if}
       </Section>
 
       <Section title={$t('frameleaf_library_page_whose')}>
@@ -342,6 +331,19 @@
         <p class="hint">{$t('frameleaf_libraries_activity_empty')}</p>
       {/if}
     </Section>
+
+    {#if external && active && onThumbnailMode}
+      <Section
+        title={$t('frameleaf_library_page_previews')}
+        description={$t('frameleaf_library_page_previews_description')}
+      >
+        <LibraryPreviewsAdvanced
+          checked={row.thumbnailMode === LibraryThumbnailMode.OnDemand}
+          held={busy}
+          onChange={(on) => onThumbnailMode(on ? LibraryThumbnailMode.OnDemand : LibraryThumbnailMode.Ahead)}
+        />
+      </Section>
+    {/if}
 
     {#if external}
       <Section

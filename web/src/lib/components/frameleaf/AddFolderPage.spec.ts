@@ -5,6 +5,9 @@ import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import AddFolderPage from '$lib/components/frameleaf/AddFolderPage.svelte';
 import en from '../../../../../i18n/en.json';
 
+const flags = vi.hoisted(() => ({ smartSearch: false, facialRecognition: false }));
+vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({ featureFlagsManager: { value: flags } }));
+
 const owners = [{ id: 'owner-1', name: 'Taylor', status: UserStatus.Active, deletedAt: null }] as never[];
 const props = { owners, onAdded: vi.fn(), onCancel: vi.fn(), onOpenChecks: vi.fn() };
 const listing = (folders: { name: string; path: string }[], nothingConnected = folders.length === 0) => ({
@@ -115,7 +118,12 @@ describe('AddFolderPage folder albums (FL-838)', () => {
 });
 
 describe('AddFolderPage previews when first viewed (FL-980)', () => {
-  it('makes previews ahead by default, and when first viewed once switched on under Advanced', async () => {
+  beforeEach(() => {
+    flags.smartSearch = false;
+    flags.facialRecognition = false;
+  });
+
+  it('makes previews ahead by default, and when first viewed once switched on in step 5', async () => {
     sdkMock.getManagerAccess.mockResolvedValue({ url: null } as never);
     sdkMock.estimateLibraryFolder.mockResolvedValue({
       readable: true,
@@ -133,15 +141,41 @@ describe('AddFolderPage previews when first viewed (FL-980)', () => {
       target: { value: '/mnt/archive' },
     });
     await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_addfolder_use_path }));
-    await fireEvent.click(screen.getByText(en.frameleaf_libraries_skip_advanced));
+    // Under "Advanced: previews" in step 5, after the folder checks, not with what to skip.
+    const advanced = screen.getByText(en.frameleaf_library_on_demand_advanced).closest('details')!;
+    expect(advanced.closest('section')).toHaveTextContent(en.frameleaf_addfolder_step5);
+    expect(advanced.closest('section')).not.toHaveTextContent(en.frameleaf_addfolder_step3);
+    await fireEvent.click(screen.getByText(en.frameleaf_library_on_demand_advanced));
     const onDemand = screen.getByRole('switch', { name: en.frameleaf_library_on_demand_label });
     expect(onDemand).toHaveAttribute('aria-checked', 'false');
     expect(screen.getByText(en.frameleaf_library_on_demand_help)).toBeInTheDocument();
+    expect(screen.queryByText(en.frameleaf_library_on_demand_tiles)).not.toBeInTheDocument();
     await fireEvent.click(onDemand);
+    // Four plain sample squares and what they mean; no note while smart search and faces are off.
+    expect(screen.getByText(en.frameleaf_library_on_demand_tiles)).toBeInTheDocument();
+    expect(advanced.querySelectorAll('.tile')).toHaveLength(4);
+    expect(screen.queryByText(en.frameleaf_library_on_demand_ml_title)).not.toBeInTheDocument();
 
     await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_addfolder_add }));
     expect(sdkMock.createLibrary).toHaveBeenCalledWith({
       createLibraryDto: expect.objectContaining({ importPaths: ['/mnt/archive'], thumbnailMode: 'on-demand' }),
     });
+  });
+
+  it('says previews are still made during import while smart search or face recognition is on', async () => {
+    flags.facialRecognition = true;
+    render(AddFolderPage, props);
+
+    await fireEvent.click(screen.getByText(en.frameleaf_library_on_demand_advanced));
+    expect(screen.queryByText(en.frameleaf_library_on_demand_ml_title)).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('switch', { name: en.frameleaf_library_on_demand_label }));
+
+    expect(screen.getByText(en.frameleaf_library_on_demand_ml_title)).toBeInTheDocument();
+    expect(screen.getByText(en.frameleaf_library_on_demand_ml_body)).toBeInTheDocument();
+    // The switch keeps its value.
+    expect(screen.getByRole('switch', { name: en.frameleaf_library_on_demand_label })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
   });
 });
