@@ -1,6 +1,8 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
+  GoneException,
   Injectable,
   NotFoundException,
   ServiceUnavailableException,
@@ -18,9 +20,15 @@ import {
   FrameFeedResponseDto,
   FrameItemDto,
   FramePairClaimDto,
+  FramePairOfferResponseDto,
+  FramePairOfferStatusDto,
   FramePairPollResponseDto,
+  FramePairRedeemDto,
+  FramePairRedeemResponseDto,
+  FramePairStartDto,
   FramePairStartResponseDto,
   FrameSources,
+  MAX_FRAMES,
   defaultFrameSources,
   parseFrameSources,
 } from 'src/dtos/frame.dto.js';
@@ -31,6 +39,7 @@ import { FrameRepository } from 'src/repositories/frame.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { checkAccess, requireAccess } from 'src/utils/access.js';
+import { AccountKind } from 'src/utils/account-kind.js';
 import { getDimensions } from 'src/utils/asset.util.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
 import { RELAY_NEEDS_PLAN, remoteEntitlement } from 'src/utils/frameleaf-remote-access.js';
@@ -131,7 +140,24 @@ export const pickFramePage = (candidates: FrameCandidate[], day: Date) => {
   return page;
 };
 
-const mapFrameItem = (candidate: FrameCandidate): FrameItemDto => {
+/**
+ * FL-858: why a photo is on the frame, for the line shown with the controls.
+ * ponytail: albums and people are not told apart yet (the query does not say which source matched); a feed
+ * without Highlights gets no reason for them.
+ */
+export const frameReason = (candidate: FrameCandidate, day: Date, sources: FrameSources) => {
+  const taken = new Date(candidate.localDateTime);
+  if (isAnniversary(taken, day)) {
+    const years = Math.max(1, Math.round((day.getTime() - taken.getTime()) / YEAR_MS));
+    return `On this day, ${years} ${years === 1 ? 'year' : 'years'} ago`;
+  }
+  if (candidate.inMemory && (sources.memories || sources.highlights)) {
+    return 'From Memories';
+  }
+  return sources.highlights ? 'From Highlights' : undefined;
+};
+
+const mapFrameItem = (candidate: FrameCandidate, day: Date, sources: FrameSources): FrameItemDto => {
   const taken = new Date(candidate.localDateTime);
   const { width, height } =
     candidate.width && candidate.height
@@ -146,25 +172,53 @@ const mapFrameItem = (candidate: FrameCandidate): FrameItemDto => {
     takenAt: taken.toISOString(),
     caption: place ? `${place}, ${year}` : year,
     isPortrait: height > width,
+    reason: frameReason(candidate, day, sources),
   };
 };
 
 type FrameDevice = NonNullable<Awaited<ReturnType<FrameRepository['getDeviceByToken']>>>;
+type FrameDeviceRow = Awaited<ReturnType<FrameRepository['getDevices']>>[number];
 
-/** FL-858: letters and digits that are not mistaken for one another on a small screen. */
+/** FL-858: letters and digits that are not mistaken for one another: no O, 0, I, 1 or L. */
 const PAIR_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-const PAIR_CODE_LENGTH = 8;
+const PAIR_CODE_LENGTH = 6;
 /** `pair/start` is public: past this many unfinished pairings, new ones wait for old ones to run out. */
 const MAX_PENDING_PAIRINGS = 500;
+/**
+ * FL-812 guess 5: the household mix's defaults, Highlights and Memories on. A frame with empty `sources`
+ * shows the household mix.
+ * ponytail: the household's own mix and its "Also left out" and "How frames look" settings are FL-2021's
+ * (`frames/settings`); it plugs in at `FrameService.frameSources`.
+ */
+const HOUSEHOLD_FRAME_SOURCES: FrameSources = { highlights: true, memories: true, albumIds: [], personIds: [] };
+
+const FRAME_REMOVED = { message: 'This frame was removed.', code: 'frame_removed' };
+const FRAME_LIMIT = {
+  message: `A household can pair up to ${MAX_FRAMES} frames. Remove one to add another.`,
+  code: 'frame_limit',
+};
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest();
 export const normalizePairCode = (code: string) => code.toUpperCase().replaceAll(/[^A-Z0-9]/g, '');
+const newPairCode = () =>
+  Array.from({ length: PAIR_CODE_LENGTH }, () => PAIR_CODE_ALPHABET[randomInt(PAIR_CODE_ALPHABET.length)]).join('');
+const pairExpiry = () => new Date(Date.now() + FRAME_PAIR_MINUTES * 60 * 1000);
 
-const mapFrameDevice = (device: Omit<FrameDevice, 'ownerId'>): FrameDeviceDto => ({
+/** Administrators and adults pair, rename and remove frames; child and guest accounts can't. */
+const requireAdult = (auth: AuthDto) => {
+  const kind = auth.user.accountKind ?? AccountKind.Standard;
+  if (!auth.user.isAdmin && kind !== AccountKind.Standard) {
+    throw new ForbiddenException("Child and guest accounts can't pair, rename or remove a frame.");
+  }
+};
+
+const mapFrameDevice = (device: FrameDeviceRow): FrameDeviceDto => ({
   id: device.id,
   name: device.name,
-  sources: { ...defaultFrameSources(), ...device.sources },
-  createdAt: new Date(device.createdAt).toISOString(),
+  kind: device.kind,
+  sources: Object.keys(device.sources).length > 0 ? { ...HOUSEHOLD_FRAME_SOURCES, ...device.sources } : null,
+  pairedAt: device.pairedAt ? new Date(device.pairedAt).toISOString() : null,
+  pairedBy: { id: device.pairedById, name: device.pairedByName },
   lastSeenAt: device.lastSeenAt ? new Date(device.lastSeenAt).toISOString() : null,
 });
 
@@ -226,7 +280,7 @@ export class FrameService {
     const more = candidates.length === FRAME_FEED_PAGE_SIZE;
     return {
       // ranked for today on every page: an anniversary counts on its day however long a pass takes
-      items: pickFramePage(candidates, now).map((candidate) => mapFrameItem(candidate)),
+      items: pickFramePage(candidates, now).map((candidate) => mapFrameItem(candidate, now, sources)),
       nextCursor: encodeFrameCursor(
         more ? { phase: state.phase, after: { score: last.score, id: last.id } } : other(state.phase),
       ),
@@ -244,18 +298,58 @@ export class FrameService {
   }
 
   /** FL-858: a frame asks to be paired and gets a code to show and a poll id to keep. */
-  async startPairing(): Promise<FramePairStartResponseDto> {
+  async startPairing(dto: FramePairStartDto = {}): Promise<FramePairStartResponseDto> {
     if ((await this.frameRepository.countPendingPairings()) >= MAX_PENDING_PAIRINGS) {
       throw new ServiceUnavailableException('Too many frames are waiting to be paired. Try again in a few minutes.');
     }
-    const code = Array.from(
-      { length: PAIR_CODE_LENGTH },
-      () => PAIR_CODE_ALPHABET[randomInt(PAIR_CODE_ALPHABET.length)],
-    ).join('');
+    const code = newPairCode();
     const pollId = randomBytes(32).toString('base64url');
-    const expiresAt = new Date(Date.now() + FRAME_PAIR_MINUTES * 60 * 1000);
-    await this.frameRepository.startPairing(sha256(code), sha256(pollId), expiresAt);
+    const expiresAt = pairExpiry();
+    await this.frameRepository.startPairing(sha256(code), sha256(pollId), expiresAt, dto.kind ?? '');
     return { code, pollId, expiresAt: expiresAt.toISOString() };
+  }
+
+  private async requireRoom() {
+    if ((await this.frameRepository.countDevices()) >= MAX_FRAMES) {
+      throw new ConflictException(FRAME_LIMIT);
+    }
+  }
+
+  /** FL-858: Settings makes a code for the frame to type or scan. It works once and for ten minutes. */
+  async createOffer(auth: AuthDto): Promise<FramePairOfferResponseDto> {
+    requireAdult(auth);
+    await this.requireRoom();
+    const code = newPairCode();
+    const expiresAt = pairExpiry();
+    const offerId = await this.frameRepository.createOffer(auth.user.id, sha256(code), expiresAt);
+    return { offerId, code, expiresAt: expiresAt.toISOString() };
+  }
+
+  /** FL-858: Settings polls its code: `pending`, then `paired` with the frame, or `expired`. */
+  async getOffer(auth: AuthDto, id: string): Promise<FramePairOfferStatusDto> {
+    const offer = await this.frameRepository.getOffer(id, auth.user.id);
+    if (offer?.tokenHash && !offer.revokedAt) {
+      return { status: 'paired', device: await this.getDevice(id) };
+    }
+    const pending = offer?.pairCodeHash && offer.pairExpiresAt && new Date(offer.pairExpiresAt) > new Date();
+    // a code that ran out may already be cleared away
+    return { status: pending ? 'pending' : 'expired', device: null };
+  }
+
+  /** FL-858: the frame enters the code Settings shows and gets its token. */
+  async redeemCode(dto: FramePairRedeemDto): Promise<FramePairRedeemResponseDto> {
+    await this.requireRoom();
+    const token = randomBytes(32).toString('base64url');
+    const device = await this.frameRepository.redeemCode(sha256(normalizePairCode(dto.code)), sha256(token), {
+      kind: dto.kind ?? '',
+      ...(dto.name ? { name: dto.name } : {}),
+    });
+    if (!device) {
+      throw new BadRequestException(
+        "That code didn't match. Check it and type it again, or make a new code in Settings.",
+      );
+    }
+    return { token };
   }
 
   /** FL-858: the frame's poll. Once its owner entered the code it gets its token, one time only. */
@@ -268,72 +362,96 @@ export class FrameService {
     return state === 'paired' ? { paired: true, token } : { paired: false, token: null };
   }
 
-  /** FL-858: the owner enters the code a frame shows. A code works once and for ten minutes. */
+  /** FL-858: an adult enters the code a frame shows. A code works once and for ten minutes. */
   async claimPairing(auth: AuthDto, dto: FramePairClaimDto): Promise<FrameDeviceDto> {
-    const sources = { ...defaultFrameSources(), ...dto.sources };
-    await this.requireSources(auth, sources);
+    requireAdult(auth);
+    if (dto.sources) {
+      await this.requireSources(auth, dto.sources);
+    }
+    await this.requireRoom();
     const device = await this.frameRepository.claimPairing(sha256(normalizePairCode(dto.code)), {
       ownerId: auth.user.id,
-      name: dto.name,
-      sources,
+      name: dto.name ?? 'Frame',
+      sources: dto.sources ?? {},
       // the frame has this long to collect its token
-      pairExpiresAt: new Date(Date.now() + FRAME_PAIR_MINUTES * 60 * 1000),
+      pairExpiresAt: pairExpiry(),
     });
     if (!device) {
-      throw new BadRequestException('That code is not right or has run out. Check the code on the frame.');
+      throw new BadRequestException("That code didn't match a frame. Check the code on the frame's screen.");
     }
-    return mapFrameDevice(device);
+    return this.getDevice(device.id);
   }
 
-  async getDevices(auth: AuthDto): Promise<FrameDeviceDto[]> {
-    const devices = await this.frameRepository.getDevices(auth.user.id);
+  /** The household's frames: everyone sees them; adults change them. */
+  async getDevices(): Promise<FrameDeviceDto[]> {
+    const devices = await this.frameRepository.getDevices();
     return devices.map((device) => mapFrameDevice(device));
   }
 
-  async updateDevice(auth: AuthDto, id: string, dto: FrameDeviceUpdateDto): Promise<FrameDeviceDto> {
-    const sources = dto.sources && { ...defaultFrameSources(), ...dto.sources };
-    if (sources) {
-      await this.requireSources(auth, sources);
-    }
-    const device = await this.frameRepository.updateDevice(auth.user.id, id, {
-      ...(dto.name === undefined ? {} : { name: dto.name }),
-      ...(sources ? { sources } : {}),
-    });
+  private async getDevice(id: string): Promise<FrameDeviceDto> {
+    const [device] = await this.frameRepository.getDevices(id);
     if (!device) {
       throw new NotFoundException('Frame not found');
     }
     return mapFrameDevice(device);
   }
 
-  /** The frame's token stops working with the next request it makes. */
+  /** Any adult renames any frame of the household, or changes what it shows (null: the household mix). */
+  async updateDevice(auth: AuthDto, id: string, dto: FrameDeviceUpdateDto): Promise<FrameDeviceDto> {
+    requireAdult(auth);
+    if (dto.sources) {
+      await this.requireSources(auth, dto.sources);
+    }
+    const values = {
+      ...(dto.name === undefined ? {} : { name: dto.name }),
+      ...(dto.sources === undefined ? {} : { sources: dto.sources ?? {} }),
+    };
+    if (!(await this.frameRepository.updateDevice(id, values))) {
+      throw new NotFoundException('Frame not found');
+    }
+    return this.getDevice(id);
+  }
+
+  /** Any adult removes any frame. Its token stops working with the next request it makes. */
   async revokeDevice(auth: AuthDto, id: string): Promise<void> {
-    const device = await this.frameRepository.updateDevice(auth.user.id, id, { revokedAt: new Date() });
-    if (!device) {
+    requireAdult(auth);
+    if (!(await this.frameRepository.updateDevice(id, { revokedAt: new Date() }))) {
       throw new NotFoundException('Frame not found');
     }
   }
 
   /**
-   * FL-858: the frame behind a token. Through the relay a frame is let in only when this server's plan
-   * includes it; on the home network and on the server's own address it always is.
+   * FL-858: the frame behind a token. A removed frame gets 410 `frame_removed`, so it can say so. Through the
+   * relay a frame is let in only when this server's plan includes it; on the home network and on the server's
+   * own address it always is.
    */
   private async frameFor(token: string | undefined, via: FrameleafVia | null): Promise<FrameDevice> {
+    const device = token ? await this.frameRepository.getDeviceByToken(sha256(token)) : undefined;
+    if (!device) {
+      throw new UnauthorizedException('This frame is not paired.');
+    }
+    if (device.revokedAt) {
+      throw new GoneException(FRAME_REMOVED);
+    }
     if (via === 'relay') {
       const license = await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafLicense);
       if (!remoteEntitlement(license).relay) {
         throw new ForbiddenException(RELAY_NEEDS_PLAN);
       }
     }
-    const device = token ? await this.frameRepository.getDeviceByToken(sha256(token)) : undefined;
-    if (!device) {
-      throw new UnauthorizedException('This frame is not paired, or its access was removed.');
-    }
     return device;
   }
 
-  /** What the frame shows now: an album or a person its owner can no longer open drops out. */
+  /**
+   * FL-858: what a frame shows. The one place a device's sources are resolved: empty sources mean the
+   * household mix. An album or a person whoever paired it can no longer open drops out.
+   * ponytail: FL-2021 replaces HOUSEHOLD_FRAME_SOURCES here with the household settings (`frames/settings`).
+   */
   private async frameSources(device: FrameDevice): Promise<FrameSources> {
-    const sources = { ...defaultFrameSources(), ...device.sources };
+    if (Object.keys(device.sources).length === 0) {
+      return HOUSEHOLD_FRAME_SOURCES;
+    }
+    const sources = { ...HOUSEHOLD_FRAME_SOURCES, ...device.sources };
     const auth = { user: { id: device.ownerId! } } as AuthDto;
     const allowed = async (permission: Permission, ids: string[]) =>
       ids.length === 0 ? [] : [...(await checkAccess(this.accessRepository, { auth, permission, ids }))];
@@ -344,7 +462,7 @@ export class FrameService {
     };
   }
 
-  /** FL-858: a page of a paired frame's feed. */
+  /** FL-858: a page of a paired frame's feed, from the library of whoever paired it. */
   async getDeviceFeed(token: string | undefined, via: FrameleafVia | null, cursor?: string) {
     const device = await this.frameFor(token, via);
     return this.feedFor(device.ownerId!, await this.frameSources(device), cursor);

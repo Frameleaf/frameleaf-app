@@ -73,6 +73,10 @@ const FrameItemSchema = z
     takenAt: z.string().meta({ format: 'date-time' }).describe('When it was taken, in the local time of the photo'),
     caption: z.string().nullable().describe('Place and year, or the year alone'),
     isPortrait: z.boolean().describe('Taller than wide'),
+    reason: z
+      .string()
+      .optional()
+      .describe('FL-858: why the photo was chosen, to show with the controls ("On this day, 3 years ago")'),
   })
   .meta({ id: 'FrameItemDto' });
 
@@ -91,18 +95,30 @@ const FrameFeedResponseSchema = z
 /** FL-858: how long a frame's pairing code works. */
 export const FRAME_PAIR_MINUTES = 10;
 
+/** FL-858: a household pairs at most this many frames. */
+export const MAX_FRAMES = 10;
+
+const frameKind = z
+  .string()
+  .trim()
+  .max(40)
+  .optional()
+  .describe('What the frame is, as Settings lists it: free text such as `tablet`, `androidtv` or `browser`');
+
 const FrameSourcesSchema = z
   .object({
     highlights: z.boolean().default(true).describe('The whole library, best first'),
-    memories: z.boolean().default(false).describe('Photos in memories'),
+    memories: z.boolean().default(true).describe('Photos in memories'),
     albumIds: z.array(uuid).max(MAX_SOURCES).default([]).describe('Albums'),
     personIds: z.array(uuid).max(MAX_SOURCES).default([]).describe('People'),
   })
   .meta({ id: 'FrameSourcesDto' });
 
+const FramePairStartSchema = z.object({ kind: frameKind }).meta({ id: 'FramePairStartDto' });
+
 const FramePairStartResponseSchema = z
   .object({
-    code: z.string().describe('Eight characters the frame shows; its owner types them into Frameleaf'),
+    code: z.string().describe('Six characters the frame shows; an adult types them into Settings'),
     pollId: z.string().describe('What the frame sends to `pair/poll`; keep it on the frame'),
     expiresAt: z.string().meta({ format: 'date-time' }).describe('When the code stops working'),
   })
@@ -120,29 +136,62 @@ const FramePairPollResponseSchema = z
   })
   .meta({ id: 'FramePairPollResponseDto' });
 
-const frameName = z.string().trim().min(1).max(100).describe('What the owner calls this frame');
+const frameName = z.string().trim().min(1).max(40).describe('What the household calls this frame');
+const pairCode = z.string().min(1).max(32);
 
 const FramePairClaimSchema = z
   .object({
-    code: z.string().min(1).max(32).describe('The code the frame shows'),
-    name: frameName,
-    sources: FrameSourcesSchema.optional().describe('What the frame shows; highlights when left out'),
+    code: pairCode.describe('The code the frame shows'),
+    name: frameName.optional().describe('Left out, the frame is called "Frame" until it is renamed'),
+    sources: FrameSourcesSchema.optional().describe('What this frame shows; left out, the household mix'),
   })
   .meta({ id: 'FramePairClaimDto' });
 
+const FramePairOfferResponseSchema = z
+  .object({
+    offerId: z.uuidv4().describe('Poll `frames/pair/offer/{offerId}` to learn when the frame entered the code'),
+    code: z.string().describe('Six characters to type, or scan, on the frame'),
+    expiresAt: z.string().meta({ format: 'date-time' }).describe('When the code stops working'),
+  })
+  .meta({ id: 'FramePairOfferResponseDto' });
+
+const FramePairRedeemSchema = z
+  .object({
+    code: pairCode.describe('The code Settings shows'),
+    name: frameName.optional().describe('Left out, the frame is called "Frame" until it is renamed'),
+    kind: frameKind,
+  })
+  .meta({ id: 'FramePairRedeemDto' });
+
+const FramePairRedeemResponseSchema = z
+  .object({ token: z.string().describe('The frame token: send it as `x-frameleaf-frame-token`') })
+  .meta({ id: 'FramePairRedeemResponseDto' });
+
 const FrameDeviceUpdateSchema = z
-  .object({ name: frameName.optional(), sources: FrameSourcesSchema.optional() })
+  .object({
+    name: frameName.optional(),
+    sources: FrameSourcesSchema.nullable().optional().describe('What this frame shows; null for the household mix'),
+  })
   .meta({ id: 'FrameDeviceUpdateDto' });
 
 const FrameDeviceSchema = z
   .object({
     id: z.uuidv4(),
     name: z.string(),
-    sources: FrameSourcesSchema,
-    createdAt: z.string().meta({ format: 'date-time' }),
+    kind: z.string().describe('What the frame said it is, empty when it did not say'),
+    sources: FrameSourcesSchema.nullable().describe('What this frame shows; null when it shows the household mix'),
+    pairedAt: z.string().meta({ format: 'date-time' }).nullable().describe('When it was paired'),
+    pairedBy: z.object({ id: z.uuidv4(), name: z.string() }).describe('Who paired it: the frame shows their library'),
     lastSeenAt: z.string().meta({ format: 'date-time' }).nullable().describe('When the frame last asked for photos'),
   })
   .meta({ id: 'FrameDeviceDto' });
+
+const FramePairOfferStatusSchema = z
+  .object({
+    status: z.string().describe('`pending` until the frame entered the code, then `paired`; `expired` once it ran out'),
+    device: FrameDeviceSchema.nullable().describe('The paired frame, once `status` is `paired`'),
+  })
+  .meta({ id: 'FramePairOfferStatusDto' });
 
 const FrameImageQuerySchema = z
   .object({
@@ -154,6 +203,11 @@ const FrameImageQuerySchema = z
   .meta({ id: 'FrameImageQueryDto' });
 
 export class FrameSourcesDto extends createZodDto(FrameSourcesSchema) {}
+export class FramePairStartDto extends createZodDto(FramePairStartSchema) {}
+export class FramePairOfferResponseDto extends createZodDto(FramePairOfferResponseSchema) {}
+export class FramePairOfferStatusDto extends createZodDto(FramePairOfferStatusSchema) {}
+export class FramePairRedeemDto extends createZodDto(FramePairRedeemSchema) {}
+export class FramePairRedeemResponseDto extends createZodDto(FramePairRedeemResponseSchema) {}
 export class FramePairStartResponseDto extends createZodDto(FramePairStartResponseSchema) {}
 export class FramePairPollDto extends createZodDto(FramePairPollSchema) {}
 export class FramePairPollResponseDto extends createZodDto(FramePairPollResponseSchema) {}

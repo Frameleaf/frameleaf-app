@@ -1,4 +1,11 @@
-import { BadRequestException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  GoneException,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Kysely, sql } from 'kysely';
 import { AssetLockReason, AssetType, AssetVisibility, UserMetadataKey } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
@@ -170,40 +177,53 @@ describe('FrameService (medium)', () => {
     expect(new Set(await ids(undefined, `album:${album.id}`))).toEqual(new Set(wedding));
   });
 
-  it('pairs a frame with a single-use code and scopes its token to its own feed (FL-858)', async () => {
-    const { ctx, sut, user, photo } = await setup();
+  /** An adult's or a child's session; `factory.auth` leaves the account kind out. */
+  const authAs = (user: { id: string; name?: string }, accountKind = 'standard') => {
     const auth = factory.auth({ user });
+    auth.user.accountKind = accountKind;
+    return auth;
+  };
+
+  it('pairs a frame the frame shows a code for, and scopes its token to its own feed (FL-858)', async () => {
+    await sql`delete from frame_device`.execute(database);
+    const { ctx, sut, user, photo } = await setup();
+    const auth = authAs(user);
     const shown = await photo();
     const locked = await photo();
     await ctx.get(AssetRepository).lock([locked.id], AssetLockReason.Marked, user.id);
+    const ruleHidden = await photo();
+    const { person } = await ctx.newPerson({ ownerId: user.id, name: 'Secret' });
+    await ctx.newAssetFace({ assetId: ruleHidden.id, personGroupId: person.personGroupId });
+    await ctx.get(UserRepository).upsertMetadata(user.id, {
+      key: UserMetadataKey.Preferences,
+      value: { privacy: { suppression: { personIds: [person.personGroupId], tagIds: [], petIds: [] } } },
+    });
     const { user: other } = await ctx.newUser();
     const { asset: theirs } = await ctx.newAsset({ ownerId: other.id });
 
     // a code that ran out
-    const stale = await sut.startPairing();
+    const stale = await sut.startPairing({ kind: 'androidtv' });
+    expect(stale.code).toMatch(/^[A-HJKMNP-Z2-9]{6}$/);
     await sql`update frame_device set "pairExpiresAt" = now() - interval '1 minute'`.execute(database);
-    await expect(sut.claimPairing(auth, { code: stale.code, name: 'Hall' })).rejects.toBeInstanceOf(
-      BadRequestException,
-    );
+    await expect(sut.claimPairing(auth, { code: stale.code })).rejects.toBeInstanceOf(BadRequestException);
     await expect(sut.pollPairing(stale.pollId)).rejects.toBeInstanceOf(NotFoundException);
 
-    const { code, pollId } = await sut.startPairing();
+    const { code, pollId } = await sut.startPairing({ kind: 'androidtv' });
     await expect(sut.pollPairing(pollId)).resolves.toEqual({ paired: false, token: null });
-    await expect(sut.claimPairing(auth, { code: 'ZZZZZZZZ', name: 'Hall' })).rejects.toBeInstanceOf(
-      BadRequestException,
-    );
-    // someone else's album is not theirs to put on a frame
-    const { album } = await ctx.newAlbum({ ownerId: other.id });
-    await expect(
-      sut.claimPairing(auth, {
-        code,
-        name: 'Hall',
-        sources: { highlights: false, memories: false, albumIds: [album.id], personIds: [] },
-      }),
-    ).rejects.toBeInstanceOf(BadRequestException);
-    const device = await sut.claimPairing(auth, { code: code.toLowerCase(), name: 'Hall' });
-    expect(device).toMatchObject({ name: 'Hall', lastSeenAt: null, sources: { highlights: true } });
-    await expect(sut.claimPairing(auth, { code, name: 'Again' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(sut.claimPairing(auth, { code: 'ZZZZZZ' })).rejects.toBeInstanceOf(BadRequestException);
+    // a child or a guest can't pair
+    for (const kind of ['child', 'guest']) {
+      await expect(sut.claimPairing(authAs(other, kind), { code })).rejects.toBeInstanceOf(ForbiddenException);
+    }
+    const device = await sut.claimPairing(auth, { code: code.toLowerCase() });
+    expect(device).toMatchObject({
+      name: 'Frame',
+      kind: 'androidtv',
+      lastSeenAt: null,
+      pairedBy: { id: user.id, name: user.name },
+      pairedAt: expect.any(String),
+    });
+    await expect(sut.claimPairing(auth, { code })).rejects.toBeInstanceOf(BadRequestException);
 
     const { token } = await sut.pollPairing(pollId);
     expect(token).toEqual(expect.any(String));
@@ -212,29 +232,105 @@ describe('FrameService (medium)', () => {
 
     const feed = await sut.getDeviceFeed(token!, 'lan');
     expect(feed.items.map(({ assetId }) => assetId)).toEqual([shown.id]);
+    expect(feed.items[0].reason).toEqual(expect.any(String));
     // in the feed, but this test library has no preview file
     await expect(sut.getDeviceImage(token!, 'lan', shown.id, 'preview')).rejects.toThrow('Photo not ready yet');
-    await expect(sut.getDeviceImage(token!, 'lan', locked.id, 'preview')).rejects.toThrow('Photo not found');
-    await expect(sut.getDeviceImage(token!, 'lan', theirs.id, 'thumbnail')).rejects.toThrow('Photo not found');
+    for (const hidden of [locked, ruleHidden, theirs]) {
+      await expect(sut.getDeviceImage(token!, 'lan', hidden.id, 'preview')).rejects.toThrow('Photo not found');
+    }
     await expect(sut.getDeviceFeed('not-a-token', 'lan')).rejects.toBeInstanceOf(UnauthorizedException);
     await expect(sut.getDeviceFeed(undefined, null)).rejects.toBeInstanceOf(UnauthorizedException);
     // through the relay, and this server has no plan
     await expect(sut.getDeviceFeed(token!, 'relay')).rejects.toBeInstanceOf(ForbiddenException);
 
-    const [listed] = await sut.getDevices(auth);
-    expect(listed).toMatchObject({ id: device.id, name: 'Hall' });
+    // the whole household sees the frame
+    const [listed] = await sut.getDevices();
+    expect(listed).toMatchObject({ id: device.id, kind: 'androidtv', pairedBy: { id: user.id } });
     expect(listed.lastSeenAt).not.toBeNull();
-    await expect(sut.getDevices(factory.auth({ user: other }))).resolves.toEqual([]);
-    await expect(sut.revokeDevice(factory.auth({ user: other }), device.id)).rejects.toBeInstanceOf(NotFoundException);
 
-    await expect(sut.updateDevice(auth, device.id, { name: 'Kitchen' })).resolves.toMatchObject({ name: 'Kitchen' });
-    await sut.updateDevice(auth, device.id, {
-      sources: { highlights: false, memories: true, albumIds: [], personIds: [] },
+    // a child can't rename or remove it; any other adult can
+    await expect(sut.updateDevice(authAs(other, 'child'), device.id, { name: 'Den' })).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    await expect(sut.revokeDevice(authAs(other, 'guest'), device.id)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(sut.updateDevice(authAs(other), device.id, { name: 'Kitchen' })).resolves.toMatchObject({
+      name: 'Kitchen',
     });
-    await expect(sut.getDeviceFeed(token!, 'lan')).resolves.toEqual({ items: [], nextCursor: null });
 
-    await sut.revokeDevice(auth, device.id);
-    await expect(sut.getDeviceFeed(token!, 'lan')).rejects.toBeInstanceOf(UnauthorizedException);
-    await expect(sut.getDevices(auth)).resolves.toEqual([]);
+    await sut.revokeDevice(authAs(other), device.id);
+    // the frame is told it was removed
+    await expect(sut.getDeviceFeed(token!, 'lan')).rejects.toMatchObject({
+      status: 410,
+      response: { code: 'frame_removed' },
+    });
+    await expect(sut.getDeviceImage(token!, 'lan', shown.id, 'preview')).rejects.toBeInstanceOf(GoneException);
+    await expect(sut.getDevices()).resolves.toEqual([]);
+    await expect(sut.revokeDevice(auth, device.id)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('pairs a frame that enters a code Settings shows, up to 10 frames (FL-858)', async () => {
+    await sql`delete from frame_device`.execute(database);
+    const { ctx, sut, user, photo } = await setup();
+    const auth = authAs(user);
+    const shown = await photo();
+    const { user: child } = await ctx.newUser();
+    await expect(sut.createOffer(authAs(child, 'child'))).rejects.toBeInstanceOf(ForbiddenException);
+
+    const { offerId: id, code, expiresAt } = await sut.createOffer(auth);
+    expect(code).toMatch(/^[A-HJKMNP-Z2-9]{6}$/);
+    expect(new Date(expiresAt).getTime()).toBeGreaterThan(Date.now() + 9 * 60 * 1000);
+    // not a frame until the frame entered the code
+    await expect(sut.getDevices()).resolves.toEqual([]);
+    await expect(sut.getOffer(auth, id)).resolves.toEqual({ status: 'pending', device: null });
+    // only the one who made it polls it
+    await expect(sut.getOffer(authAs(child), id)).resolves.toEqual({ status: 'expired', device: null });
+    // a code made in Settings is not one an adult enters
+    await expect(sut.claimPairing(auth, { code })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(sut.redeemCode({ code: 'ZZZZZZ' })).rejects.toBeInstanceOf(BadRequestException);
+
+    const { token } = await sut.redeemCode({ code: code.toLowerCase(), kind: 'tablet', name: 'Kitchen' });
+    // it works once
+    await expect(sut.redeemCode({ code })).rejects.toBeInstanceOf(BadRequestException);
+    const paired = expect.objectContaining({
+      id,
+      name: 'Kitchen',
+      kind: 'tablet',
+      // empty sources: the household mix
+      sources: null,
+      pairedBy: { id: user.id, name: user.name },
+    });
+    await expect(sut.getDevices()).resolves.toEqual([paired]);
+    await expect(sut.getOffer(auth, id)).resolves.toEqual({ status: 'paired', device: paired });
+    const feed = await sut.getDeviceFeed(token, 'lan');
+    expect(feed.items.map(({ assetId }) => assetId)).toEqual([shown.id]);
+
+    // a frame's own sources, then back to the household mix
+    await expect(
+      sut.updateDevice(auth, id, { sources: { highlights: false, memories: true, albumIds: [], personIds: [] } }),
+    ).resolves.toMatchObject({ sources: { highlights: false, memories: true } });
+    await expect(sut.getDeviceFeed(token, 'lan')).resolves.toEqual({ items: [], nextCursor: null });
+    await expect(sut.updateDevice(auth, id, { sources: null })).resolves.toMatchObject({ sources: null });
+    await expect(sut.getDeviceFeed(token, 'lan')).resolves.toMatchObject({ items: [{ assetId: shown.id }] });
+
+    // an expired code
+    const late = await sut.createOffer(auth);
+    await sql`update frame_device set "pairExpiresAt" = now() - interval '1 minute' where id = ${late.offerId}::uuid`.execute(
+      database,
+    );
+    await expect(sut.getOffer(auth, late.offerId)).resolves.toEqual({ status: 'expired', device: null });
+    await expect(sut.redeemCode({ code: late.code })).rejects.toBeInstanceOf(BadRequestException);
+
+    // ten frames, then the eleventh is refused
+    for (let i = 1; i < 10; i++) {
+      await sut.redeemCode({ code: (await sut.createOffer(auth)).code });
+    }
+    await expect(sut.getDevices()).resolves.toHaveLength(10);
+    await expect(sut.createOffer(auth)).rejects.toMatchObject({ status: 409, response: { code: 'frame_limit' } });
+    const { code: frameCode } = await sut.startPairing({});
+    await expect(sut.claimPairing(auth, { code: frameCode })).rejects.toBeInstanceOf(ConflictException);
+
+    // removing one makes room
+    await sut.revokeDevice(auth, id);
+    await expect(sut.claimPairing(auth, { code: frameCode, name: 'Hall' })).resolves.toMatchObject({ name: 'Hall' });
   });
 });

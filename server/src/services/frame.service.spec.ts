@@ -1,7 +1,14 @@
 import { BadRequestException } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 import { parseFrameSources } from 'src/dtos/frame.dto.js';
-import { decodeFrameCursor, encodeFrameCursor, frameScore, pickFramePage } from 'src/services/frame.service.js';
+import {
+  decodeFrameCursor,
+  encodeFrameCursor,
+  frameReason,
+  frameScore,
+  normalizePairCode,
+  pickFramePage,
+} from 'src/services/frame.service.js';
 
 const DAY = new Date('2026-12-10');
 let next = 0;
@@ -97,5 +104,26 @@ describe('frame feed (FL-815)', () => {
     for (const bad of ['videos', 'album:1', `album:${id}:x`, 'highlights:1']) {
       expect(parseFrameSources(bad)).toBeUndefined();
     }
+  });
+});
+
+describe('frame pairing and reasons (FL-858)', () => {
+  const all = { highlights: true, memories: true, albumIds: [], personIds: [] };
+  const albumsOnly = { highlights: false, memories: false, albumIds: [], personIds: [] };
+
+  it('says why a photo was chosen', () => {
+    expect(frameReason(candidate({ localDateTime: new Date('2023-12-11T12:00:00.000Z') }), DAY, all)).toBe(
+      'On this day, 3 years ago',
+    );
+    expect(frameReason(candidate({ localDateTime: new Date('2025-12-09T12:00:00.000Z') }), DAY, all)).toBe(
+      'On this day, 1 year ago',
+    );
+    expect(frameReason(candidate({ inMemory: true }), DAY, all)).toBe('From Memories');
+    expect(frameReason(candidate(), DAY, all)).toBe('From Highlights');
+    expect(frameReason(candidate(), DAY, albumsOnly)).toBeUndefined();
+  });
+
+  it('reads a code however it was typed', () => {
+    expect(normalizePairCode(' k7m-2qx ')).toBe('K7M2QX');
   });
 });

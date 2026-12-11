@@ -1,9 +1,9 @@
 import { Kysely, sql } from 'kysely';
 
 /**
- * FL-858: paired photo frames. A row is first a pairing a frame asked for (no owner, the hashes of its
- * code and poll id); the owner entering the code makes it theirs, and the frame's next poll gives it a
- * token whose hash is kept here.
+ * FL-858: the household's paired photo frames. A row is first a pairing: a frame asked for it (no owner,
+ * the hashes of its code and poll id) or an adult made a code in Settings (an owner and the code's hash).
+ * The code entered on the other side pairs it, and the frame gets a token whose hash is kept here.
  */
 export async function up(db: Kysely<any>): Promise<void> {
   await sql`CREATE TABLE frame_device (
@@ -11,8 +11,10 @@ export async function up(db: Kysely<any>): Promise<void> {
     "ownerId" uuid,
     name text NOT NULL DEFAULT '',
     "tokenHash" bytea,
+    kind text NOT NULL DEFAULT '',
     sources jsonb NOT NULL DEFAULT '{}',
     "createdAt" timestamp with time zone NOT NULL DEFAULT now(),
+    "pairedAt" timestamp with time zone,
     "lastSeenAt" timestamp with time zone,
     "revokedAt" timestamp with time zone,
     "pairCodeHash" bytea,

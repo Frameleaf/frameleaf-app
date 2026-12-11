@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Kysely, SqlBool, Updateable, sql } from 'kysely';
+import { ExpressionBuilder, Kysely, SqlBool, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import type { FrameSources } from 'src/dtos/frame.dto.js';
 import type { FrameDeviceTable } from 'src/schema/tables/frame-device.table.js';
@@ -30,9 +30,19 @@ export type FrameCandidateOptions = {
 };
 
 /** FL-858: `frame_device` is typed outside `DB`: one more table there tips the server over TS2590. */
-type FrameDeviceDB = { frame_device: FrameDeviceTable };
+type FrameDeviceDB = { frame_device: FrameDeviceTable; user: DB['user'] };
 
-const DEVICE_COLUMNS = ['id', 'ownerId', 'name', 'sources', 'createdAt', 'lastSeenAt'] as const;
+/**
+ * FL-858: paired and not removed. A code made in Settings that no frame entered yet is not a frame, nor is
+ * a frame whose code an adult entered but that never came back for its token.
+ */
+const isPaired = (eb: ExpressionBuilder<FrameDeviceDB, 'frame_device'>) =>
+  eb.and([
+    eb('frame_device.ownerId', 'is not', null),
+    eb('frame_device.pairCodeHash', 'is', null),
+    eb('frame_device.revokedAt', 'is', null),
+    eb.or([eb('frame_device.tokenHash', 'is not', null), eb('frame_device.pairExpiresAt', '>', new Date())]),
+  ]);
 
 /**
  * FL-815: a photo that reads as a page of text is a document or a receipt, not a picture for a frame.
@@ -185,14 +195,54 @@ export class FrameRepository {
     return this.db as unknown as Kysely<FrameDeviceDB>;
   }
 
-  /** FL-858: a pairing a frame asked for; pairings nobody finished in time are cleared on the way. */
-  async startPairing(pairCodeHash: Buffer, pairPollHash: Buffer, pairExpiresAt: Date) {
+  /** Pairings nobody finished in time. */
+  private async clearExpiredPairings() {
     await this.devices
       .deleteFrom('frame_device')
       .where('tokenHash', 'is', null)
       .where('pairExpiresAt', '<', new Date())
       .execute();
-    await this.devices.insertInto('frame_device').values({ pairCodeHash, pairPollHash, pairExpiresAt }).execute();
+  }
+
+  /** FL-858: a pairing a frame asked for; pairings nobody finished in time are cleared on the way. */
+  async startPairing(pairCodeHash: Buffer, pairPollHash: Buffer, pairExpiresAt: Date, kind: string) {
+    await this.clearExpiredPairings();
+    await this.devices.insertInto('frame_device').values({ pairCodeHash, pairPollHash, pairExpiresAt, kind }).execute();
+  }
+
+  /** FL-858: a code an adult made in Settings for a frame to enter. Returns the frame's id (the offer id). */
+  async createOffer(ownerId: string, pairCodeHash: Buffer, pairExpiresAt: Date) {
+    await this.clearExpiredPairings();
+    const { id } = await this.devices
+      .insertInto('frame_device')
+      .values({ ownerId, pairCodeHash, pairExpiresAt, name: 'Frame' })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    return id;
+  }
+
+  /** The frame entered a code made in Settings: it is paired and gets its token at once. */
+  redeemCode(pairCodeHash: Buffer, tokenHash: Buffer, values: { kind: string; name?: string }) {
+    return this.devices
+      .updateTable('frame_device')
+      .set({ ...values, tokenHash, pairCodeHash: null, pairExpiresAt: null, pairedAt: new Date() })
+      .where('pairCodeHash', '=', pairCodeHash)
+      .where('ownerId', 'is not', null)
+      .where('pairPollHash', 'is', null)
+      .where('tokenHash', 'is', null)
+      .where('pairExpiresAt', '>', new Date())
+      .returning('id')
+      .executeTakeFirst();
+  }
+
+  /** How many frames the household has paired, for the limit. */
+  async countDevices() {
+    const row = await this.devices
+      .selectFrom('frame_device')
+      .where(isPaired)
+      .select((eb) => eb.fn.countAll<string>().as('count'))
+      .executeTakeFirstOrThrow();
+    return Number(row.count);
   }
 
   /** How many pairings are waiting: `pair/start` is public, so the service caps them. */
@@ -205,18 +255,18 @@ export class FrameRepository {
     return Number(row.count);
   }
 
-  /** The owner entered the code: the pairing becomes theirs and the code is used up. */
+  /** An adult entered the code a frame shows: the frame is theirs and the code is used up. */
   claimPairing(
     pairCodeHash: Buffer,
-    values: { ownerId: string; name: string; sources: FrameSources; pairExpiresAt: Date },
+    values: { ownerId: string; name: string; sources: Partial<FrameSources>; pairExpiresAt: Date },
   ) {
     return this.devices
       .updateTable('frame_device')
-      .set({ ...values, pairCodeHash: null })
+      .set({ ...values, pairCodeHash: null, pairedAt: new Date() })
       .where('pairCodeHash', '=', pairCodeHash)
       .where('ownerId', 'is', null)
       .where('pairExpiresAt', '>', new Date())
-      .returning(DEVICE_COLUMNS)
+      .returning('id')
       .executeTakeFirst();
   }
 
@@ -243,16 +293,22 @@ export class FrameRepository {
     return pending ? 'pending' : 'unknown';
   }
 
-  /** The frame a token belongs to, unless it was revoked. Notes that it was seen, at most every five minutes. */
+  /**
+   * The frame a token belongs to, revoked or not (a removed frame is told so). Notes that a frame still
+   * paired was seen, at most every five minutes.
+   */
   async getDeviceByToken(tokenHash: Buffer) {
     const device = await this.devices
       .selectFrom('frame_device')
-      .select(DEVICE_COLUMNS)
+      .select(['id', 'ownerId', 'sources', 'lastSeenAt', 'revokedAt'])
       .where('tokenHash', '=', tokenHash)
-      .where('revokedAt', 'is', null)
       .where('ownerId', 'is not', null)
       .executeTakeFirst();
-    if (device && (!device.lastSeenAt || Date.now() - new Date(device.lastSeenAt).getTime() > 5 * 60 * 1000)) {
+    if (
+      device &&
+      !device.revokedAt &&
+      (!device.lastSeenAt || Date.now() - new Date(device.lastSeenAt).getTime() > 5 * 60 * 1000)
+    ) {
       await this.devices
         .updateTable('frame_device')
         .set({ lastSeenAt: new Date() })
@@ -262,25 +318,46 @@ export class FrameRepository {
     return device;
   }
 
-  getDevices(ownerId: string) {
+  /** The household's frames, oldest first, with who paired each. */
+  getDevices(id?: string) {
     return this.devices
       .selectFrom('frame_device')
-      .select(DEVICE_COLUMNS)
-      .where('ownerId', '=', ownerId)
-      .where('revokedAt', 'is', null)
-      .orderBy('createdAt', 'asc')
+      .where(isPaired)
+      .innerJoin('user', 'user.id', 'frame_device.ownerId')
+      .select([
+        'frame_device.id',
+        'frame_device.name',
+        'frame_device.kind',
+        'frame_device.sources',
+        'frame_device.pairedAt',
+        'frame_device.lastSeenAt',
+        'user.id as pairedById',
+        'user.name as pairedByName',
+      ])
+      .$if(!!id, (qb) => qb.where('frame_device.id', '=', id!))
+      .orderBy('frame_device.pairedAt', 'asc')
       .execute();
   }
 
-  /** Rename, change sources or revoke one of the owner's frames. */
-  updateDevice(ownerId: string, id: string, values: Updateable<FrameDeviceTable>) {
+  /** A code made in Settings, for the adult who made it to poll. */
+  getOffer(id: string, ownerId: string) {
+    return this.devices
+      .selectFrom('frame_device')
+      .select(['tokenHash', 'pairCodeHash', 'pairExpiresAt', 'revokedAt'])
+      .where('id', '=', id)
+      .where('ownerId', '=', ownerId)
+      .where('pairPollHash', 'is', null)
+      .executeTakeFirst();
+  }
+
+  /** Rename, change sources or revoke one of the household's frames. Returns its id, or nothing when there is none. */
+  updateDevice(id: string, values: { name?: string; sources?: Partial<FrameSources> } | { revokedAt: Date }) {
     return this.devices
       .updateTable('frame_device')
       .set(values)
+      .where(isPaired)
       .where('id', '=', id)
-      .where('ownerId', '=', ownerId)
-      .where('revokedAt', 'is', null)
-      .returning(DEVICE_COLUMNS)
+      .returning('id')
       .executeTakeFirst();
   }
 }
