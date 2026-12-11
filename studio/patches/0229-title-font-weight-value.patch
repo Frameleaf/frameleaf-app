@@ -701,16 +701,15 @@ diff --git a/src/shared/utils/text-layout-drafts.ts b/src/shared/utils/text-layo
    | 'fontStyle'
    | 'underline'
    | 'color'
-@@ -62,6 +63,8 @@ export function buildEditableBaseSpans(item: SingleDraftSource): TextSpan[] {
+@@ -62,6 +63,7 @@ export function buildEditableBaseSpans(item: SingleDraftSource): TextSpan[] {
        fontSize: item.fontSize,
        fontFamily: item.fontFamily,
        fontWeight: item.fontWeight,
-+    fontWeightValue: item.fontWeightValue,
 +      fontWeightValue: item.fontWeightValue,
        fontStyle: item.fontStyle,
        underline: item.underline,
        color: item.color,
-@@ -78,6 +81,7 @@ export function buildTextSingleLayoutDraft(item: SingleDraftSource): TextSingleL
+@@ -78,6 +80,7 @@ export function buildTextSingleLayoutDraft(item: SingleDraftSource): TextSingleL
        fontSize: primarySpan.fontSize ?? item.fontSize,
        fontFamily: primarySpan.fontFamily ?? item.fontFamily,
        fontWeight: primarySpan.fontWeight ?? item.fontWeight,
@@ -718,7 +717,7 @@ diff --git a/src/shared/utils/text-layout-drafts.ts b/src/shared/utils/text-layo
        fontStyle: primarySpan.fontStyle ?? item.fontStyle,
        underline: primarySpan.underline ?? item.underline,
        color: primarySpan.color ?? item.color,
-@@ -90,6 +94,7 @@ export function buildTextSingleLayoutDraft(item: SingleDraftSource): TextSingleL
+@@ -90,6 +93,7 @@ export function buildTextSingleLayoutDraft(item: SingleDraftSource): TextSingleL
      fontSize: item.fontSize,
      fontFamily: item.fontFamily,
      fontWeight: item.fontWeight,
