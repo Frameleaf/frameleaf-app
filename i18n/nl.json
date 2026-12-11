@@ -23297,7 +23297,6 @@
   "frameleaf_video_appears_at": "Te zien op",
   "frameleaf_video_appears_times_at": "{count, plural, one {Eén keer te zien, op} other {# keer te zien, op}}",
   "frameleaf_video_appears_times_here": "{count, plural, one {Eén keer te zien in deze video} other {# keer te zien in deze video}}",
-  "frameleaf_video_bar_reading": "Wordt nog gelezen · {percent}%",
   "frameleaf_video_chapter_now": "Hoofdstuk: {title}",
   "frameleaf_video_chapter_show": "Hoofdstuk: {title}. Hoofdstukken tonen",
   "frameleaf_video_chapter_title": "Titel van hoofdstuk",

@@ -2,17 +2,15 @@
   /** Beside the time: the chapter that is playing, on a pill that opens Info at the chapter list. */
   import type { VideoChapterDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
-  import { mdiFormatListBulleted, mdiProgressClock } from '@mdi/js';
+  import { mdiFormatListBulleted } from '@mdi/js';
   import { t } from 'svelte-i18n';
 
   type Props = {
     chapter: VideoChapterDto | null;
-    /** While the video is still being read and no chapter is found here yet: how far it has got, 0 to 1. */
-    readingProgress?: number | null;
     onopen: () => void;
   };
 
-  let { chapter, readingProgress = null, onopen }: Props = $props();
+  let { chapter, onopen }: Props = $props();
 </script>
 
 {#if chapter}
@@ -26,11 +24,6 @@
     <Icon icon={mdiFormatListBulleted} size="16" aria-hidden />
     <span>{chapter.title}</span>
   </button>
-{:else if readingProgress !== null}
-  <span class="note">
-    <Icon icon={mdiProgressClock} size="16" aria-hidden />
-    {$t('frameleaf_video_bar_reading', { values: { percent: Math.round(readingProgress * 100) } })}
-  </span>
 {/if}
 
 <style>
@@ -64,15 +57,6 @@
   .label > span {
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .note {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--fl-space-2);
-    color: var(--fl-viewer-text);
-    font-size: var(--fl-font-small);
-    opacity: 0.85;
     white-space: nowrap;
   }
   @media (max-width: 700px) {

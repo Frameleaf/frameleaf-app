@@ -160,6 +160,8 @@
     {/if}
   </section>
 
+  <!-- A read video with no chapters has no Chapters section; reading shows that more are coming. -->
+  {#if shown === VideoUnderstandingState.Short || reading || data.chapters.length > 0}
   <section aria-label={$t('frameleaf_video_chapters')} bind:this={chaptersSection}>
     <div class="fl-info-heading-row">
       <h3 class="fl-info-heading">
@@ -174,6 +176,7 @@
         })}
       </p>
     {:else}
+      {#if data.chapters.length > 0}
       <ol class="chapters">
         {#each data.chapters as chapter (chapter.id)}
           <VideoChapterRow
@@ -185,11 +188,13 @@
           />
         {/each}
       </ol>
+      {/if}
       <p class="quiet footer">
         {$t(reading ? 'frameleaf_video_chapters_more_coming' : 'frameleaf_video_chapters_footer')}
       </p>
     {/if}
   </section>
+  {/if}
 {/if}
 
 <style>

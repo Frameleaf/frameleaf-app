@@ -23291,7 +23291,6 @@
   "frameleaf_video_appears_at": "Ses ved",
   "frameleaf_video_appears_times_at": "{count, plural, one {Ses én gang, ved} other {Ses # gange, ved}}",
   "frameleaf_video_appears_times_here": "{count, plural, one {Ses én gang i denne video} other {Ses # gange i denne video}}",
-  "frameleaf_video_bar_reading": "Læses stadig · {percent} %",
   "frameleaf_video_chapter_now": "Kapitel: {title}",
   "frameleaf_video_chapter_show": "Kapitel: {title}. Vis kapitler",
   "frameleaf_video_chapter_title": "Kapiteltitel",

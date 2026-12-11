@@ -25,11 +25,18 @@
      * `handleRefreshPeople`.
      */
     onFacesChanged: () => void | Promise<void>;
+    /**
+     * FL-1054: a video Frameleaf has read lists its people under "People in this video". Here only
+     * Add person and the people tagged by hand that reading didn't find stay, without a heading.
+     */
+    foundPersonIds?: string[];
   };
 
-  const { asset, isOwner, previousRoute, onFacesChanged }: Props = $props();
+  const { asset, isOwner, previousRoute, onFacesChanged, foundPersonIds }: Props = $props();
 
-  let people = $derived(Array.from(faceManager.people));
+  let people = $derived(
+    Array.from(faceManager.people).filter((person) => !foundPersonIds?.includes(person.id)),
+  );
   /**
    * FL-38 (V-22): with the legacy "Edit people" side panel gone, a detected face nobody is
    * assigned to gets its own "Unnamed person" chip and chip menu, as the prototype's
@@ -150,7 +157,11 @@
   <section class="text-sm">
     {#if isOwner || visiblePeople.length > 0 || unassignedFaces.length > 0}
       <div class="fl-info-heading-row">
-        <h3 class="fl-info-heading">{$t('people')}</h3>
+        {#if foundPersonIds}
+          <span></span>
+        {:else}
+          <h3 class="fl-info-heading">{$t('people')}</h3>
+        {/if}
         <div class="flex items-center gap-2">
           {#if isOwner}
             {#if hiddenCount > 0}
@@ -180,7 +191,7 @@
           {/if}
         </div>
       </div>
-      {#if visiblePeople.length === 0 && unassignedFaces.length === 0 && shownHiddenFaces.length === 0}
+      {#if !foundPersonIds && visiblePeople.length === 0 && unassignedFaces.length === 0 && shownHiddenFaces.length === 0}
         <Text size="small" color="muted">{$t('frameleaf_viewer_no_people')}</Text>
       {/if}
     {/if}

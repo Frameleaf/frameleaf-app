@@ -39,8 +39,8 @@
     | { kind: 'scenes'; scenes: VideoSceneHitDto[] };
 
   let found = $state<Found | null>(null);
-  /** A person was asked for and their videos are on the way. */
-  let loadingPerson = $state<{ id: string; name: string } | null>(null);
+  /** What is on the way: a person's videos, or scenes. */
+  let loading = $state<{ kind: 'person'; name: string } | { kind: 'scenes' } | null>(null);
   let failed = $state(false);
   let remaining = $state(0);
   let latest = 0;
@@ -62,13 +62,14 @@
         return;
       }
       if (person) {
-        loadingPerson = { id: person.id, name: person.name };
+        loading = { kind: 'person', name: person.name };
         const result = await getPersonVideoAppearances({ id: person.id, page: 1, size: 24 });
         if (current()) {
           found = { kind: 'person', person, videos: result.items };
           remaining = result.remaining;
         }
       } else {
+        loading = { kind: 'scenes' };
         const result = await searchVideoScenes({ query: text, limit: 24 });
         if (current()) {
           found = { kind: 'scenes', scenes: result.items };
@@ -82,7 +83,7 @@
       }
     } finally {
       if (current()) {
-        loadingPerson = null;
+        loading = null;
       }
     }
   };
@@ -93,7 +94,7 @@
     found = null;
     failed = false;
     remaining = 0;
-    loadingPerson = null;
+    loading = null;
     if (text || personId) {
       void run(text, personId, request);
     }
@@ -117,13 +118,13 @@
   });
 
   const heading = $derived(
-    found?.kind === 'person' || loadingPerson
+    found?.kind === 'person' || loading?.kind === 'person'
       ? $t('frameleaf_video_search_person_title', {
-          values: { name: found?.kind === 'person' ? found.person.name : (loadingPerson?.name ?? '') },
+          values: { name: found?.kind === 'person' ? found.person.name : loading?.kind === 'person' ? loading.name : '' },
         })
       : $t('frameleaf_video_search_scenes_title'),
   );
-  const show = $derived(failed || !!loadingPerson || hits > 0);
+  const show = $derived(failed || !!loading || hits > 0);
 
   /** "Lake morning · Aug 16 · Lake Louise": the video and where it was taken. */
   const whereOf = (assetId: string, video?: PersonVideoDto) => {
@@ -152,7 +153,7 @@
         <span>{$t('frameleaf_video_search_failed')}</span>
         <Button onclick={start}>{$t('frameleaf_video_try_again')}</Button>
       </p>
-    {:else if loadingPerson}
+    {:else if loading}
       <ul aria-busy="true" aria-label={$t('frameleaf_video_search_looking')}>
         {#each [0, 1, 2] as index (index)}
           <li class="is-loading">

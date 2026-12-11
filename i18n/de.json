@@ -23297,7 +23297,6 @@
   "frameleaf_video_appears_at": "Zu sehen bei",
   "frameleaf_video_appears_times_at": "{count, plural, one {Einmal zu sehen, bei} other {# Mal zu sehen, bei}}",
   "frameleaf_video_appears_times_here": "{count, plural, one {Einmal in diesem Video zu sehen} other {# Mal in diesem Video zu sehen}}",
-  "frameleaf_video_bar_reading": "Wird noch gelesen · {percent} %",
   "frameleaf_video_chapter_now": "Kapitel: {title}",
   "frameleaf_video_chapter_show": "Kapitel: {title}. Kapitel anzeigen",
   "frameleaf_video_chapter_title": "Kapiteltitel",

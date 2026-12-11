@@ -23298,7 +23298,6 @@
   "frameleaf_video_appears_at": "Pojawia się w",
   "frameleaf_video_appears_times_at": "{count, plural, one {Pojawia się raz, w} few {Pojawia się # razy, w} many {Pojawia się # razy, w} other {Pojawia się # razy, w}}",
   "frameleaf_video_appears_times_here": "{count, plural, one {Pojawia się raz w tym filmie} few {Pojawia się # razy w tym filmie} many {Pojawia się # razy w tym filmie} other {Pojawia się # razy w tym filmie}}",
-  "frameleaf_video_bar_reading": "Nadal czytany · {percent}%",
   "frameleaf_video_chapter_now": "Rozdział: {title}",
   "frameleaf_video_chapter_show": "Rozdział: {title}. Pokaż rozdziały",
   "frameleaf_video_chapter_title": "Tytuł rozdziału",

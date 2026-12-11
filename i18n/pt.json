@@ -23298,7 +23298,6 @@
   "frameleaf_video_appears_at": "Aparece em",
   "frameleaf_video_appears_times_at": "{count, plural, one {Aparece uma vez, em} other {Aparece # vezes, em}}",
   "frameleaf_video_appears_times_here": "{count, plural, one {Aparece uma vez neste vídeo} other {Aparece # vezes neste vídeo}}",
-  "frameleaf_video_bar_reading": "Ainda a ser lido · {percent}%",
   "frameleaf_video_chapter_now": "Capítulo: {title}",
   "frameleaf_video_chapter_show": "Capítulo: {title}. Mostrar capítulos",
   "frameleaf_video_chapter_title": "Título do capítulo",

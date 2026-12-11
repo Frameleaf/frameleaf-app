@@ -23297,7 +23297,6 @@
   "frameleaf_video_appears_at": "Compare a",
   "frameleaf_video_appears_times_at": "{count, plural, one {Compare una volta, a} other {Compare # volte, a}}",
   "frameleaf_video_appears_times_here": "{count, plural, one {Compare una volta in questo video} other {Compare # volte in questo video}}",
-  "frameleaf_video_bar_reading": "Lettura in corso · {percent}%",
   "frameleaf_video_chapter_now": "Capitolo: {title}",
   "frameleaf_video_chapter_show": "Capitolo: {title}. Mostra i capitoli",
   "frameleaf_video_chapter_title": "Titolo del capitolo",

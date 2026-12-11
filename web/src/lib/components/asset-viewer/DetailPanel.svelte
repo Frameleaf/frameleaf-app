@@ -248,11 +248,19 @@
 
   {#if understood && isRead(understood)}
     <!-- FL-1054: for a video Frameleaf has read, its people (with times) and chapters take the People section's place. -->
-    <VideoUnderstandingInfo assetId={asset.id} data={understood} canEdit={canEditDetails} />
+    <!-- Adding someone by hand stays as it is today, with anyone tagged that reading didn't find. -->
+    <DetailPanelPeople
+      {asset}
+      {isOwner}
+      {previousRoute}
+      onFacesChanged={handleRefreshPeople}
+      foundPersonIds={understood.people.flatMap((person) => (person.personId ? [person.personId] : []))}
+    />
+    <VideoUnderstandingInfo assetId={asset.id} data={understood} canEdit={isOwner} />
   {:else}
     <DetailPanelPeople {asset} {isOwner} {previousRoute} onFacesChanged={handleRefreshPeople} />
     {#if understood}
-      <VideoUnderstandingInfo assetId={asset.id} data={understood} canEdit={canEditDetails} />
+      <VideoUnderstandingInfo assetId={asset.id} data={understood} canEdit={isOwner} />
     {/if}
   {/if}
   <!-- FL-58: the owner's pets in this photo, with add, draw and undo. -->

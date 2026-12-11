@@ -15,6 +15,12 @@
   let { times, max = Infinity, opens = false, onpick }: Props = $props();
 
   let all = $state(false);
+  // a different list of times starts folded again
+  const timesKey = $derived(times.join(','));
+  $effect.pre(() => {
+    void timesKey;
+    all = false;
+  });
   const chips = $derived(timeChips(times, all ? Infinity : max));
 </script>
 

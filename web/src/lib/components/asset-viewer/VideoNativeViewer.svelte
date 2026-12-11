@@ -16,13 +16,13 @@
   import VideoChapterSkip from '$lib/components/frameleaf/video-understanding/VideoChapterSkip.svelte';
   import VideoPeopleRow from '$lib/components/frameleaf/video-understanding/VideoPeopleRow.svelte';
   import VideoSeekMarks from '$lib/components/frameleaf/video-understanding/VideoSeekMarks.svelte';
-  import { canEditAssetDetails } from '$lib/frameleaf/space-details.svelte';
   import {
     chapterAt,
     chaptersToVtt,
     isRead,
     nextChapterStart,
     personKey,
+    pollEvery,
     previousChapterStart,
     shownState,
     videoUnderstanding,
@@ -843,13 +843,14 @@
     videoUnderstanding.timeMs = ms;
   };
   $effect(() => (readsVideo ? videoUnderstanding.bindPlayer(assetId, seekTo) : undefined));
-  // While the video is still being read, what has been found so far keeps arriving.
+  // While the video waits to be read or is being read, what is found keeps arriving.
+  const pollMs = $derived(understood ? pollEvery(understood) : null);
   $effect(() => {
-    if (!readsVideo || !stillReading) {
+    if (!readsVideo || !pollMs) {
       return;
     }
     const id = assetId;
-    const timer = setInterval(() => void videoUnderstanding.load(id, true), 15_000);
+    const timer = setInterval(() => void videoUnderstanding.load(id, true), pollMs);
     return () => clearInterval(timer);
   });
   // Opened from a result: the address carries the time and the chosen person (`?t=100&person=<id>`).
@@ -1131,13 +1132,9 @@
               </span>
             {/if}
             <media-time-display showduration class="rounded-lg p-2 outline-none"></media-time-display>
-            {#if understood && understoodRead}
+            {#if chapters.length > 0}
               <span class="chapter-inline">
-                <VideoChapterLabel
-                  chapter={playingChapter}
-                  readingProgress={stillReading ? understood.progress : null}
-                  onopen={openChapters}
-                />
+                <VideoChapterLabel chapter={playingChapter} onopen={openChapters} />
               </span>
             {/if}
 
@@ -1148,7 +1145,7 @@
                 {assetId}
                 people={videoPeople}
                 {timeMs}
-                canEdit={canEditAssetDetails(asset)}
+                canEdit={authManager.authenticated && asset.ownerId === authManager.user.id}
                 onseek={seekTo}
               />
             {/if}

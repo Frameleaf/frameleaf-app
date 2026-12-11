@@ -9,7 +9,7 @@
   import TimeChips from '$lib/components/frameleaf/video-understanding/TimeChips.svelte';
   import VideoFrame from '$lib/components/frameleaf/video-understanding/VideoFrame.svelte';
   import { formatMomentTime } from '$lib/frameleaf/enrichment';
-  import { lookUpVideos, videoDetails, videoWhere } from '$lib/frameleaf/video-hit-details.svelte';
+  import { lookUpVideos, videoDetails, videoTitle, videoWhere } from '$lib/frameleaf/video-hit-details.svelte';
   import { CARD_TIME_CHIPS, openVideoAt } from '$lib/frameleaf/video-understanding.svelte';
   import { locale } from '$lib/stores/preferences.store';
   import { getPersonVideoAppearances, type PersonResponseDto, type PersonVideoDto } from '@frameleaf/sdk';
@@ -136,7 +136,7 @@
             type="button"
             class="open"
             aria-label={$t('frameleaf_video_opens_at_label', {
-              values: { name: asset?.originalFileName ?? '', time: formatMomentTime(first) },
+              values: { name: videoTitle(asset), time: formatMomentTime(first) },
             })}
             onclick={() => open(item.assetId, first)}
           >
@@ -146,7 +146,7 @@
               <span class="badge length">{formatMomentTime(item.durationMs)}</span>
             </span>
             <span class="text">
-              {#if asset}<strong>{asset.originalFileName}</strong>{/if}
+              {#if asset}<strong>{videoTitle(asset)}</strong>{/if}
               <small>{videoWhere(asset, $locale, { date: item.fileCreatedAt, city: item.city })}</small>
             </span>
           </button>

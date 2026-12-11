@@ -83,6 +83,21 @@ export const isRead = (data: VideoUnderstandingResponseDto) =>
     shownState(data),
   );
 
+/** Reading is done with: nothing more will arrive unless asked to read it again. */
+const isSettled = (data: VideoUnderstandingResponseDto) =>
+  data.enabled && [VideoUnderstandingState.Ready, VideoUnderstandingState.Short].includes(data.state);
+
+/** How often to look again while a video waits to be read or is being read, or null when it won't change. */
+export const pollEvery = (data: VideoUnderstandingResponseDto): number | null => {
+  if (!data.enabled) {
+    return null;
+  }
+  if (data.state === VideoUnderstandingState.Reading) {
+    return 15_000;
+  }
+  return data.state === VideoUnderstandingState.Waiting ? 60_000 : null;
+};
+
 const vttTime = (ms: number) => {
   const total = Math.max(0, Math.round(ms));
   const pad = (value: number, size = 2) => String(value).padStart(size, '0');
@@ -119,10 +134,13 @@ class VideoUnderstandingStore {
     return this.#entries.get(assetId);
   }
 
-  /** Loads once per video (again only when forced); safe to call from an effect. */
+  /**
+   * Loads a video's reading, again whenever it may have moved on (not settled as ready or short) or when
+   * forced; safe to call from an effect.
+   */
   async load(assetId: string, force = false) {
     const known = untrack(() => this.#entries.get(assetId));
-    if (known && !force) {
+    if (known && !force && (known.loading || (known.data && isSettled(known.data)))) {
       return;
     }
     this.#entries.set(assetId, { loading: true, failed: false, data: known?.data });
@@ -177,6 +195,12 @@ class VideoUnderstandingStore {
       }
       return { ...data, people };
     });
+    // the person is now looked for in the owner's other videos, so what is kept for those is out of date
+    for (const id of [...this.#entries.keys()]) {
+      if (id !== assetId) {
+        this.#entries.delete(id);
+      }
+    }
     this.chosen = { assetId, key: named.personId };
     this.named = { assetId, key: named.personId, name: named.name };
     return named;
@@ -198,6 +222,13 @@ class VideoUnderstandingStore {
     return () => {
       if (this.#player === player) {
         this.#player = null;
+      }
+      // a choice made in this video does not follow to the next one
+      if (this.chosen?.assetId === assetId) {
+        this.chosen = null;
+      }
+      if (this.named?.assetId === assetId) {
+        this.named = null;
       }
     };
   }

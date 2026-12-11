@@ -23293,7 +23293,6 @@
   "frameleaf_video_appears_at": "Syns vid",
   "frameleaf_video_appears_times_at": "{count, plural, one {Syns en gång, vid} other {Syns # gånger, vid}}",
   "frameleaf_video_appears_times_here": "{count, plural, one {Syns en gång i den här videon} other {Syns # gånger i den här videon}}",
-  "frameleaf_video_bar_reading": "Läses fortfarande · {percent} %",
   "frameleaf_video_chapter_now": "Kapitel: {title}",
   "frameleaf_video_chapter_show": "Kapitel: {title}. Visa kapitel",
   "frameleaf_video_chapter_title": "Kapitelrubrik",
