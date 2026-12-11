@@ -2,6 +2,12 @@ import { HttpException, HttpStatus } from '@nestjs/common';
 import { isIP } from 'node:net';
 import z from 'zod';
 import { MlAdmissionRefusal, MlWorkload } from 'src/enum.js';
+import {
+  CLOUD_CREATE_MAX_PHOTOS,
+  CLOUD_CREATE_MAX_PIXELS,
+  CLOUD_CREATE_MOVEMENTS,
+  CLOUD_CREATE_STYLES,
+} from 'src/utils/cloud-create.js';
 import { type CloudIdentityWorkload, cloudModelIdentitySchema } from 'src/utils/cloud-model-identity.js';
 
 /**
@@ -807,6 +813,9 @@ const jobInputsSchema = z
 
 const scale = z.union([z.literal(2), z.literal(4)]);
 
+/** FL-1080: an input of an Animate or Restyle job, named as in its result document. */
+const createInputId = z.string().regex(/^[\w-]{1,64}$/);
+
 /** FL-455: a model as this server names it in its settings (`machineLearning.clip.modelName`). */
 const identityModelName = z.string().regex(/^[\w.-]{1,128}$/);
 
@@ -992,6 +1001,53 @@ export const CLOUD_WORKLOAD_REQUESTS = {
       },
       { path: ['items'], message: 'each input belongs to one edit in one role' },
     ),
+  // FL-1078/FL-1080 `AnimateRequest`: one photo at a time, its size declared, the movement and length chosen, and an
+  // optional hint kept as a text input; the model's prompt stays in the cloud
+  animate: z
+    .strictObject({
+      items: z
+        .array(
+          z
+            .strictObject({
+              photo: createInputId,
+              width: z.int().min(16).max(65_535),
+              height: z.int().min(16).max(65_535),
+              movement: z.enum(CLOUD_CREATE_MOVEMENTS),
+              lengthSeconds: z.union([z.literal(5), z.literal(10)]),
+              hint: createInputId.optional(),
+            })
+            .refine((item) => item.width * item.height <= CLOUD_CREATE_MAX_PIXELS, {
+              message: 'the photo is at most 64 MP',
+            }),
+        )
+        .length(1),
+    })
+    .refine((request) => request.items.every((item) => item.photo !== item.hint), {
+      path: ['items'],
+      message: 'the hint is its own input',
+    }),
+  // FL-1078/FL-1080 `RestyleRequest`: 1 to 20 photos, one style and strength; no words from the person
+  restyle: z.strictObject({
+    items: z
+      .array(
+        z
+          .strictObject({
+            photo: createInputId,
+            width: z.int().min(16).max(65_535),
+            height: z.int().min(16).max(65_535),
+            style: z.enum(CLOUD_CREATE_STYLES),
+            strength: z.number().min(0.1).max(1),
+          })
+          .refine((item) => item.width * item.height <= CLOUD_CREATE_MAX_PIXELS, {
+            message: 'the photo is at most 64 MP',
+          }),
+      )
+      .min(1)
+      .max(CLOUD_CREATE_MAX_PHOTOS)
+      .refine((items) => new Set(items.map((item) => item.photo)).size === items.length, {
+        message: 'each photo once',
+      }),
+  }),
 } as const;
 
 /**
@@ -1020,6 +1076,8 @@ export const estimateRequestSchema = z.discriminatedUnion('workload', [
   estimateRequestFor('clip'),
   estimateRequestFor('face'),
   estimateRequestFor('generative-edit'),
+  estimateRequestFor('animate'),
+  estimateRequestFor('restyle'),
 ]);
 export type CloudEstimateRequest = z.infer<typeof estimateRequestSchema>;
 
@@ -1139,6 +1197,18 @@ export const estimateResponseSchema = z
     basis: z.enum(['measured', 'modelled']),
     /** FC-46, upscale only: the scale each declared input gets (`EstimateUpscale`). */
     upscale: estimateUpscaleSchema.optional(),
+    /**
+     * FL-1078/FL-1080, Animate and Restyle only: a fixed price per delivered result instead of metered time.
+     * Nothing is held; only results made are charged. `sample` until the owner sets the prices (FL-1077).
+     */
+    perResult: z
+      .strictObject({
+        unitUsd: gatewayUsd(),
+        items: z.int().min(1).max(CLOUD_CREATE_MAX_PHOTOS),
+        totalUsd: gatewayUsd(),
+        sample: z.boolean(),
+      })
+      .optional(),
     promotion: z
       .strictObject({
         campaignId: z.uuid(),
@@ -1234,6 +1304,8 @@ export const jobCreateRequestSchema = z.discriminatedUnion('workload', [
   jobRequestFor('clip'),
   jobRequestFor('face'),
   jobRequestFor('generative-edit'),
+  jobRequestFor('animate'),
+  jobRequestFor('restyle'),
 ]);
 export type CloudJobCreateRequest = z.infer<typeof jobCreateRequestSchema>;
 
@@ -2057,6 +2129,30 @@ export const generativeEditResultSchema = z.object({
     )
     .min(1),
 });
+
+/**
+ * FL-1078/FL-1080 `frameleaf.animate/v1` and `frameleaf.restyle/v1`, the job's result document (output `result`):
+ * one entry per photo. A done photo names its output (its own input id); a refused one says why, typed.
+ */
+export const createResultSchema = z.object({
+  schema: z.enum(['frameleaf.animate/v1', 'frameleaf.restyle/v1']),
+  model: z.object({ sku: modelSkuSchema, rev: modelRevSchema }),
+  items: z
+    .array(
+      z.object({
+        photo: createInputId,
+        status: z.enum(['done', 'refused', 'failed']),
+        output: createInputId.optional(),
+        refusal: z.object({ reason: z.string().max(64), message: z.string().max(500) }).optional(),
+        width: z.int().min(1).optional(),
+        height: z.int().min(1).optional(),
+        durationSec: z.number().min(0).optional(),
+      }),
+    )
+    .min(1)
+    .max(CLOUD_CREATE_MAX_PHOTOS),
+});
+export type CloudCreateResult = z.infer<typeof createResultSchema>;
 
 /** The largest generative-edit result document this server reads. */
 export const CLOUD_GENERATIVE_RESULT_MAX_BYTES = 1_048_576;

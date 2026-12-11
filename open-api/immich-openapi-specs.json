@@ -20836,6 +20836,113 @@
         "x-immich-permission": "asset.view"
       }
     },
+    "/assets/{id}/creation/discard": {
+      "post": {
+        "description": "Moves a result you made with Create to the trash for 30 days, where it can be put back. Nothing is deleted for good, and what was paid stays paid.",
+        "operationId": "discardAssetCreation",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Discard a Create result",
+        "tags": [
+          "Frameleaf Cloud jobs"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.delete",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/assets/{id}/creations": {
+      "get": {
+        "description": "The Animate and Restyle results made from this photo that you can see, and, when this item is itself a result, the photo it was made from.",
+        "operationId": "getAssetCreations",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetCreationsDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get what was made from an asset",
+        "tags": [
+          "Frameleaf Cloud jobs"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
     "/assets/{id}/develop": {
       "get": {
         "description": "Every saved still-image edit recipe for the asset, newest first, with its render state and which one is current.",
@@ -29608,6 +29715,109 @@
           }
         ],
         "x-immich-permission": "album.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/cloud/ml/creations": {
+      "get": {
+        "description": "Whether Create can go to Frameleaf Cloud now (from the last check), the AI Wallet balance, the fixed prices Frameleaf Cloud quotes, your Create jobs still running and the results you made, newest first.",
+        "operationId": "getCloudCreations",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudCreationsDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get the Create hub",
+        "tags": [
+          "Frameleaf Cloud jobs"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "cloudMlJob.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/cloud/ml/creations/{id}": {
+      "get": {
+        "description": "Where one of your Animate or Restyle jobs is, what became of each photo (made, declined with the reason, failed) and what was charged.",
+        "operationId": "getCloudCreation",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudCreationJobDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get a Create job",
+        "tags": [
+          "Frameleaf Cloud jobs"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "cloudMlJob.read",
         "x-immich-state": "Alpha"
       }
     },
@@ -98036,6 +98246,84 @@
         ],
         "type": "object"
       },
+      "AssetCreationDto": {
+        "properties": {
+          "assetId": {
+            "description": "The result: a new photo (Restyle) or video (Animate)",
+            "type": "string"
+          },
+          "chargedUsd": {
+            "description": "What the AI Wallet was charged for this result, USD; null when not known yet, or for anyone but the requester",
+            "format": "double",
+            "nullable": true,
+            "type": "number"
+          },
+          "createdAt": {
+            "description": "When the job was confirmed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CloudCreateKind"
+          },
+          "label": {
+            "description": "What the result is called, for example \"Natural clip\" or \"Watercolour\"",
+            "type": "string"
+          },
+          "modelSku": {
+            "description": "The Frameleaf Cloud model that made it",
+            "type": "string"
+          },
+          "operationId": {
+            "description": "The job that made it",
+            "type": "string"
+          },
+          "sourceAssetId": {
+            "description": "The original it was made from; null when the caller cannot see the original",
+            "nullable": true,
+            "type": "string"
+          },
+          "sourceFileName": {
+            "description": "The original’s file name, only when the caller can see the original",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetId",
+          "createdAt",
+          "kind",
+          "label",
+          "modelSku",
+          "operationId",
+          "sourceAssetId"
+        ],
+        "type": "object"
+      },
+      "AssetCreationsDto": {
+        "properties": {
+          "madeFrom": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AssetCreationDto"
+              }
+            ],
+            "description": "When this item is a result: what it was made from",
+            "nullable": true
+          },
+          "results": {
+            "description": "Results made from this item that the caller can see, newest first",
+            "items": {
+              "$ref": "#/components/schemas/AssetCreationDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "madeFrom",
+          "results"
+        ],
+        "type": "object"
+      },
       "AssetDevelopArtifactKind": {
         "description": "What a develop artifact is used for",
         "enum": [
@@ -112159,6 +112447,370 @@
         ],
         "type": "string"
       },
+      "CloudCreateItemStatus": {
+        "enum": [
+          "waiting",
+          "done",
+          "refused",
+          "failed"
+        ],
+        "type": "string"
+      },
+      "CloudCreateKind": {
+        "description": "animate: a 5 or 10 second clip from a photo; restyle: the photo in a new look",
+        "enum": [
+          "animate",
+          "restyle"
+        ],
+        "type": "string"
+      },
+      "CloudCreateMovement": {
+        "enum": [
+          "gentle",
+          "zoom",
+          "natural",
+          "cinemagraph"
+        ],
+        "type": "string"
+      },
+      "CloudCreatePricesDto": {
+        "properties": {
+          "animate10Usd": {
+            "description": "A 10 second clip, USD",
+            "format": "double",
+            "type": "number"
+          },
+          "animate5Usd": {
+            "description": "A 5 second clip, USD",
+            "format": "double",
+            "type": "number"
+          },
+          "restyleUsd": {
+            "description": "One restyled photo, USD",
+            "format": "double",
+            "type": "number"
+          },
+          "sample": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "animate10Usd",
+          "animate5Usd",
+          "restyleUsd",
+          "sample"
+        ],
+        "type": "object"
+      },
+      "CloudCreateRequestDto": {
+        "properties": {
+          "assetIds": {
+            "description": "Restyle several photos: every photo, at most 20, assetId among them",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "type": "array"
+          },
+          "hint": {
+            "description": "Animate: optional words that guide the movement only, at most 80 characters",
+            "maxLength": 80,
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CloudCreateKind"
+          },
+          "lengthSeconds": {
+            "anyOf": [
+              {
+                "type": "number",
+                "format": "double",
+                "enum": [
+                  5
+                ]
+              },
+              {
+                "type": "number",
+                "format": "double",
+                "enum": [
+                  10
+                ]
+              }
+            ],
+            "description": "Animate: the clip length, 5 or 10 seconds"
+          },
+          "movement": {
+            "$ref": "#/components/schemas/CloudCreateMovement",
+            "description": "Animate: how the photo moves"
+          },
+          "strength": {
+            "description": "Restyle: from closer to the photo (0.1) to more of the style (1); 0.7 when omitted",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0.1,
+            "type": "number"
+          },
+          "style": {
+            "$ref": "#/components/schemas/CloudCreateStyle",
+            "description": "Restyle: the new look"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "CloudCreateStyle": {
+        "enum": [
+          "watercolour",
+          "film",
+          "sketch",
+          "oil",
+          "comic",
+          "vintage"
+        ],
+        "type": "string"
+      },
+      "CloudCreationErrorDto": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "CloudCreationItemDto": {
+        "properties": {
+          "refusal": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CloudCreationRefusalDto"
+              }
+            ],
+            "description": "Why Frameleaf Cloud declined this photo; never charged",
+            "nullable": true
+          },
+          "resultAssetId": {
+            "description": "The new item, once made, when the caller can see it now",
+            "nullable": true,
+            "type": "string"
+          },
+          "sourceAssetId": {
+            "description": "null when the caller cannot see the original now",
+            "nullable": true,
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CloudCreateItemStatus"
+          }
+        },
+        "required": [
+          "refusal",
+          "resultAssetId",
+          "sourceAssetId",
+          "status"
+        ],
+        "type": "object"
+      },
+      "CloudCreationJobDto": {
+        "properties": {
+          "activityStage": {
+            "$ref": "#/components/schemas/CloudMlJobActivityStage"
+          },
+          "chargedUsd": {
+            "description": "What the AI Wallet was charged once settled, USD; null until then",
+            "format": "double",
+            "nullable": true,
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "error": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CloudCreationErrorDto"
+              }
+            ],
+            "description": "Why nothing was made: cloud_create_refused (every photo declined), cloud_ml_insufficient_credits, cloud_ml_daily_cap, or another failure",
+            "nullable": true
+          },
+          "etaSeconds": {
+            "description": "Time left, when Frameleaf Cloud says",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CloudCreationItemDto"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CloudCreateKind"
+          },
+          "operationId": {
+            "description": "The job; cancel it with cancelMediaOperation",
+            "type": "string"
+          },
+          "progress": {
+            "description": "0 to 100",
+            "format": "double",
+            "type": "number"
+          },
+          "quotedTotalUsd": {
+            "description": "The price if every result is made, USD",
+            "format": "double",
+            "type": "number"
+          },
+          "sample": {
+            "description": "The prices are samples until they are set",
+            "type": "boolean"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/CloudCreationSettingsDto"
+          },
+          "sourceAssetIds": {
+            "description": "The originals the caller can see now",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sourceFileName": {
+            "description": "The first original’s file name",
+            "type": "string"
+          },
+          "unitUsd": {
+            "description": "The fixed price of one result, USD",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "activityStage",
+          "chargedUsd",
+          "createdAt",
+          "error",
+          "etaSeconds",
+          "items",
+          "kind",
+          "operationId",
+          "progress",
+          "quotedTotalUsd",
+          "sample",
+          "settings",
+          "sourceAssetIds",
+          "unitUsd"
+        ],
+        "type": "object"
+      },
+      "CloudCreationRefusalDto": {
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "CloudCreationSettingsDto": {
+        "properties": {
+          "hint": {
+            "type": "string"
+          },
+          "lengthSeconds": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "movement": {
+            "$ref": "#/components/schemas/CloudCreateMovement"
+          },
+          "strength": {
+            "format": "double",
+            "type": "number"
+          },
+          "style": {
+            "$ref": "#/components/schemas/CloudCreateStyle"
+          }
+        },
+        "type": "object"
+      },
+      "CloudCreationsDto": {
+        "properties": {
+          "available": {
+            "description": "Whether Create can go to Frameleaf Cloud now, from the last check",
+            "type": "boolean"
+          },
+          "availableUsd": {
+            "description": "AI Wallet balance minus holds, USD, from the last check",
+            "format": "double",
+            "nullable": true,
+            "type": "number"
+          },
+          "destinationId": {
+            "description": "The Frameleaf Cloud destination to estimate with",
+            "nullable": true,
+            "type": "string"
+          },
+          "inProgress": {
+            "items": {
+              "$ref": "#/components/schemas/CloudCreationJobDto"
+            },
+            "type": "array"
+          },
+          "prices": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CloudCreatePricesDto"
+              }
+            ],
+            "description": "The fixed prices Frameleaf Cloud quotes now; null when not linked or not known",
+            "nullable": true
+          },
+          "reason": {
+            "description": "not-set-up, turned-off, kept-on-this-server or an admission refusal, when not available",
+            "nullable": true,
+            "type": "string"
+          },
+          "recent": {
+            "description": "Results made, newest first",
+            "items": {
+              "$ref": "#/components/schemas/AssetCreationDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "available",
+          "availableUsd",
+          "destinationId",
+          "inProgress",
+          "reason",
+          "recent"
+        ],
+        "type": "object"
+      },
       "CloudHeartbeatField": {
         "enum": [
           "version",
@@ -112841,6 +113493,10 @@
             "minLength": 1,
             "type": "string"
           },
+          "create": {
+            "$ref": "#/components/schemas/CloudCreateRequestDto",
+            "description": "FL-1080: the Animate or Restyle settings shown; refused when they are not what was estimated"
+          },
           "estimateId": {
             "description": "The estimate the owner saw and confirmed",
             "maxLength": 64,
@@ -112855,6 +113511,24 @@
         ],
         "type": "object"
       },
+      "CloudMlJobCreateResponseDto": {
+        "properties": {
+          "items": {
+            "description": "How many results are being made",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CloudCreateKind"
+          }
+        },
+        "required": [
+          "items",
+          "kind"
+        ],
+        "type": "object"
+      },
       "CloudMlJobEstimateRequestDto": {
         "properties": {
           "allowHandTinted": {
@@ -112866,6 +113540,10 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
+          },
+          "create": {
+            "$ref": "#/components/schemas/CloudCreateRequestDto",
+            "description": "FL-1080: Animate or Restyle this photo on Frameleaf Cloud at a fixed price per result. With it, purpose and stage are not read (send restoration and full)"
           },
           "destinationId": {
             "description": "The Frameleaf Cloud processing destination; never inferred",
@@ -113029,6 +113707,10 @@
             "format": "double",
             "type": "number"
           },
+          "perResult": {
+            "$ref": "#/components/schemas/CloudMlJobPerResultDto",
+            "description": "FL-1080, Animate and Restyle only: a fixed price per delivered result. Nothing is held; the AI Wallet is charged when results are ready, only for those made"
+          },
           "perSecondUsd": {
             "description": "The GPU rate per metered second, USD",
             "format": "double",
@@ -113167,6 +113849,37 @@
         ],
         "type": "object"
       },
+      "CloudMlJobPerResultDto": {
+        "properties": {
+          "items": {
+            "description": "How many results are asked for",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "sample": {
+            "description": "The prices are samples until they are set; show \"Sample price\"",
+            "type": "boolean"
+          },
+          "totalUsd": {
+            "description": "The price if every result is made, USD; only results made are taken",
+            "format": "double",
+            "type": "number"
+          },
+          "unitUsd": {
+            "description": "The fixed price of one result, USD",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "sample",
+          "totalUsd",
+          "unitUsd"
+        ],
+        "type": "object"
+      },
       "CloudMlJobPerUnitDto": {
         "properties": {
           "p50Usd": {
@@ -113265,6 +113978,10 @@
       },
       "CloudMlJobResponseDto": {
         "properties": {
+          "create": {
+            "$ref": "#/components/schemas/CloudMlJobCreateResponseDto",
+            "description": "FL-1080: set on an Animate or Restyle job; follow it with getCloudCreation"
+          },
           "operationId": {
             "description": "The job in Activity; cancel it there",
             "format": "uuid",
