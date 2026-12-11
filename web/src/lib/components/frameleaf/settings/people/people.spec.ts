@@ -274,7 +274,7 @@ describe('Users as People (FL-516)', () => {
     await fireEvent.input(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Pat' } });
     await fireEvent.input(screen.getByRole('textbox', { name: 'Email' }), { target: { value: 'pat@example.test' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Guest' }));
-    await fireEvent.input(screen.getByLabelText('Access ends on'), { target: { value: '2027-01-15' } });
+    await fireEvent.input(screen.getByLabelText('Ends on'), { target: { value: '2027-01-15' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Add person' }));
 
     expect(sdkMock.createUserAdmin).toHaveBeenCalledWith({
@@ -284,6 +284,40 @@ describe('Users as People (FL-516)', () => {
         accessEndsAt: expect.stringMatching(/^2027-01-1[56]T/),
       }),
     });
+  });
+
+  it('rejects a guest end date that has passed, and a child without a guardian (FL-827)', async () => {
+    sdkMock.getConfig.mockResolvedValue({ user: { newUserStorageQuota: null } } as never);
+    render(AddPerson, { users: [], onDone: vi.fn() });
+
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Pat' } });
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Email' }), { target: { value: 'pat@example.test' } });
+    // with an email address there is no username to choose
+    expect(screen.queryByRole('textbox', { name: 'Username' })).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Guest' }));
+    // a guest has no role to choose
+    expect(screen.queryByRole('group', { name: 'Role' })).not.toBeInTheDocument();
+    await fireEvent.input(screen.getByLabelText('Ends on'), { target: { value: '2020-01-15' } });
+    expect(screen.getByText('Choose today or a later day.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add person' })).toBeDisabled();
+    await fireEvent.input(screen.getByLabelText('Ends on'), { target: { value: '2999-01-15' } });
+    expect(screen.getByRole('button', { name: 'Add person' })).not.toBeDisabled();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Child' }));
+    expect(screen.getByText('No adult accounts are available yet.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add person' })).toBeDisabled();
+  });
+
+  it('says at the top of the form when nothing was added (FL-827)', async () => {
+    sdkMock.getConfig.mockResolvedValue({ user: { newUserStorageQuota: null } } as never);
+    sdkMock.createUserAdmin.mockRejectedValue(new Error('offline'));
+    render(AddPerson, { users: [], onDone: vi.fn() });
+
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Ruth' } });
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Email' }), { target: { value: 'ruth@example.test' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Add person' }));
+
+    expect(await screen.findByText('That didn’t save. Nothing was added. Try again in a moment.')).toBeInTheDocument();
   });
 
   it('lets a guardian set a child account password on PersonPage (FL-814)', async () => {

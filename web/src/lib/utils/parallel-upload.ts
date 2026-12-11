@@ -60,6 +60,25 @@ export type ParallelUploadInput = {
   metadata: Record<string, unknown>;
   signal: AbortSignal;
   onProgress?: (loaded: number, total: number) => void;
+  /** FL-835: an upload this browser started earlier for the same file; only what the server lacks is sent. */
+  resumeUrl?: string;
+  /** Told the upload's address once the server has it, and again with the bytes it holds as each part lands. */
+  onSession?: (url: string, committed: number) => void;
+  /** Told when the upload stops for a lost connection, and when it carries on. */
+  onPaused?: (paused: boolean) => void;
+};
+
+/**
+ * FL-835: whether a failed upload is worth carrying on from later. Cancelling, or a refusal from the server,
+ * ends it; a lost connection or a server that is restarting does not.
+ */
+export const canResumeLater = (error: unknown) => {
+  const status = error instanceof ApiError ? error.statusCode : 0;
+  return (
+    !(error instanceof AbortError) &&
+    (error as Error | undefined)?.name !== 'AbortError' &&
+    !(status >= 400 && status < 500)
+  );
 };
 
 /** Wi-Fi/wired: 256 MiB parts, 4 at once. Cellular or data saver: 16 MiB, 2 at once. */
@@ -96,7 +115,17 @@ export const splitRange = ({ offset, size }: Range, partSize: number): Range[] =
  * Uploads `file` in parallel parts. Returns undefined when the server cannot take parts
  * (an older server), so the caller falls back to the single-request upload.
  */
-export async function uploadInParts({ file, sidecarFile, sha256, metadata, signal, onProgress }: ParallelUploadInput) {
+export async function uploadInParts({
+  file,
+  sidecarFile,
+  sha256,
+  metadata,
+  signal,
+  onProgress,
+  resumeUrl,
+  onSession,
+  onPaused,
+}: ParallelUploadInput) {
   const base = getBaseUrl() + '/assets/uploads';
   const options = await fetch(base, { method: 'OPTIONS', signal });
   const maxParallel = headerNumber(options.headers.get('Upload-Parts'), 'max-parallel');
@@ -109,6 +138,27 @@ export async function uploadInParts({ file, sidecarFile, sha256, metadata, signa
   const policy = partPolicy((navigator as Navigator & { connection?: Connection }).connection);
   const partSize = Math.max(MIN_PART, Math.min(policy.partSize, maxAppend));
   const parallel = Math.min(policy.parallel, maxParallel);
+
+  const whole = { offset: 0, size: file.size };
+  const hooks = { onProgress, onSession, onPaused };
+  if (resumeUrl) {
+    try {
+      const missing = await missingRanges(resumeUrl, whole, signal);
+      try {
+        return await sendParts(resumeUrl, file, signal, partSize, parallel, hooks, missing);
+      } catch (error) {
+        if (!canResumeLater(error)) {
+          void fetch(resumeUrl, { method: 'DELETE' }).catch(() => {});
+        }
+        throw error;
+      }
+    } catch (error) {
+      // The server no longer has that upload (it expired, or was finished elsewhere): start a new one below.
+      if (!(error instanceof ApiError && [404, 410].includes(error.statusCode))) {
+        throw error;
+      }
+    }
+  }
 
   const created = await fetch(base, {
     method: 'POST',
@@ -144,10 +194,14 @@ export async function uploadInParts({ file, sidecarFile, sha256, metadata, signa
         throw new ApiError(response.statusText, response.status, await response.text());
       }
     }
-    return await sendParts(url, file, signal, partSize, parallel, onProgress);
+    onSession?.(url, 0);
+    return await sendParts(url, file, signal, partSize, parallel, hooks, [whole]);
   } catch (error) {
-    // The web app cannot resume after a reload, so free the slot (the server allows a few incomplete uploads).
-    void fetch(url, { method: 'DELETE' }).catch(() => {});
+    // Cancelled or refused: free the slot (the server allows a few incomplete uploads). A lost connection
+    // keeps it, so the same file carries on from what the server has (FL-835).
+    if (!canResumeLater(error)) {
+      void fetch(url, { method: 'DELETE' }).catch(() => {});
+    }
     throw error;
   }
 }
@@ -158,21 +212,61 @@ async function sendParts(
   signal: AbortSignal,
   initialPartSize: number,
   parallel: number,
-  onProgress: ParallelUploadInput['onProgress'],
+  { onProgress, onSession, onPaused }: Pick<ParallelUploadInput, 'onProgress' | 'onSession' | 'onPaused'>,
+  /** What the server does not have yet: the whole file for a new upload. */
+  missing: Range[] | 'complete',
 ) {
   let partSize = initialPartSize;
-  const pending = splitRange({ offset: 0, size: file.size }, partSize);
+  const pending = missing === 'complete' ? [] : missing.flatMap((range) => splitRange(range, partSize));
+  // Bytes the server holds: what it had when this began, plus each part it has taken since.
+  let committed = file.size - pending.reduce((sum, range) => sum + range.size, 0);
   const loaded = new Map<number, number>();
   const report = () => {
-    let sum = 0;
+    let sum = committed;
     for (const value of loaded.values()) {
       sum += value;
     }
-    onProgress?.(sum, file.size);
+    onProgress?.(Math.min(sum, file.size), file.size);
   };
+  report();
   let result: PartsResult | undefined;
   // Set when the server already has the whole file (a part whose response was lost completed it).
-  let closed = false;
+  let closed = missing === 'complete';
+
+  // FL-835: with no connection, wait for it rather than spend the attempts; nothing already sent is sent again.
+  let waiting = 0;
+  const backOnline = async () => {
+    if (waiting++ === 0) {
+      onPaused?.(true);
+    }
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const done = () => {
+          cleanup();
+          resolve();
+        };
+        const stop = () => {
+          cleanup();
+          reject(signal.reason ?? new AbortError());
+        };
+        const cleanup = () => {
+          removeEventListener('online', done);
+          signal.removeEventListener('abort', stop);
+        };
+        addEventListener('online', done);
+        signal.addEventListener('abort', stop);
+        if (signal.aborted) {
+          stop();
+        } else if (navigator.onLine) {
+          done();
+        }
+      });
+    } finally {
+      if (--waiting === 0) {
+        onPaused?.(false);
+      }
+    }
+  };
 
   const sendPart = async (range: Range) => {
     for (let attempt = 1, busy = 0; ; attempt++) {
@@ -188,8 +282,12 @@ async function sendParts(
             report();
           },
         });
-        loaded.set(range.offset, range.size);
+        loaded.delete(range.offset);
+        committed += range.size;
         report();
+        if (!failed) {
+          onSession?.(url, Math.min(committed, file.size));
+        }
         if (response.status === 200 && response.data) {
           result = response.data;
         }
@@ -198,6 +296,11 @@ async function sendParts(
         loaded.delete(range.offset);
         report();
         const status = error instanceof ApiError ? error.statusCode : 0;
+        if (status === 0 && !(error instanceof AbortError) && !signal.aborted && !navigator.onLine) {
+          attempt--;
+          await backOnline();
+          continue;
+        }
         if (status === 409 && isTransientConflict(error)) {
           // An earlier attempt still holds this part on the server; its lease lasts up to 15 minutes.
           if (++busy > MAX_BUSY_RETRIES) {
@@ -228,6 +331,9 @@ async function sendParts(
           if (gaps.length === 1 && gaps[0].offset === range.offset && gaps[0].size === range.size) {
             throw error;
           }
+          // What arrived of this range counts; only the gaps go again.
+          committed += range.size - gaps.reduce((sum, gap) => sum + gap.size, 0);
+          report();
           pending.unshift(...gaps);
           return;
         }
@@ -245,14 +351,21 @@ async function sendParts(
     }
   };
 
+  // One part failing for good stops the others from starting more: the upload may be kept to carry on later.
+  let failed = false;
   const worker = async () => {
-    for (let range = pending.shift(); range && !closed; range = pending.shift()) {
+    for (let range = pending.shift(); range && !closed && !failed; range = pending.shift()) {
       if (range.size > partSize) {
         const [first, ...rest] = splitRange(range, partSize);
         pending.unshift(...rest);
         range = first;
       }
-      await sendPart(range);
+      try {
+        await sendPart(range);
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
     }
   };
   await Promise.all(Array.from({ length: parallel }, worker));

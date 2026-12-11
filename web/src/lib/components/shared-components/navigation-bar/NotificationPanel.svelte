@@ -21,7 +21,7 @@
   import { onDestroy, onMount, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
   import { motionFlip } from '$lib/frameleaf/motion';
-  import { backupPageUrl } from '$lib/frameleaf/settings-areas';
+  import { backupPageUrl, commandCenterUrl } from '$lib/frameleaf/settings-areas';
 
   /**
    * The notifications panel, in the prototype's design (`SystemPanels.jsx` NotificationsPanel).
@@ -137,10 +137,14 @@
       }
 
       // The Immich import's report of originals that came across without a file opens Missing media.
+      // FL-2027: every legacy contact notice sent to the owner or the contact (invited, claim, reminder,
+      // refused, released, ...) opens Legacy contact, where both act on it. The admin notice has no kind.
       case NotificationType.SystemMessage: {
         const data = typeof notification.data === 'string' ? JSON.parse(notification.data) : notification.data;
         if (data?.kind === 'immich-import-lost-originals') {
           await goto(Route.missingMediaUtility());
+        } else if (typeof data?.kind === 'string' && data.kind.startsWith('legacy-')) {
+          await goto(commandCenterUrl('privacy', 'legacy-contact'));
         }
         break;
       }

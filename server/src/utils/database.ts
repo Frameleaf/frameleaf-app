@@ -153,6 +153,18 @@ export const getKyselyConfig = (
 const uniqueIds = (ids: string[]) => [...new Set(ids)];
 export const asUuid = (id: string | Expression<string>) => sql<string>`${id}::uuid`;
 export const anyUuid = (ids: string[]) => sql<string>`any(${`{${ids}}`}::uuid[])`;
+/**
+ * FL-2046: one lock order for an asset and its exif row. Metadata extraction holds the asset row and then writes
+ * `asset_exif`; a transaction that wrote `asset_exif` first and the asset row after deadlocked with it. A writer
+ * inside a transaction takes its asset rows here, in id order (so two bulk edits never cross), before any exif row.
+ * One statement however many ids; outside a transaction each statement commits alone, so there is nothing to order.
+ */
+export const lockAssetRowsForExif = async (db: Kysely<DB>, ids: string[]): Promise<void> => {
+  if (!db.isTransaction || ids.length === 0) {
+    return;
+  }
+  await sql`SELECT id FROM asset WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR NO KEY UPDATE`.execute(db);
+};
 export const unnest = (array: string[]) => sql<Record<string, string>>`unnest(array[${sql.join(array)}]::text[])`;
 export const removeUndefinedKeys = <T extends object>(update: T, template: unknown) => {
   for (const key in update) {
@@ -1956,7 +1968,7 @@ const ownerRuleIds = (key: 'tagIds' | 'personIds' | 'petIds') =>
  * `hiddenContentAssetExists` makes for the owner's own session — read from the owner's stored
  * preferences.
  */
-const matchesOwnerRules = (assetId: Expression<unknown>, ownerId: Expression<unknown>) => sql<boolean>`exists (
+export const matchesOwnerRules = (assetId: Expression<unknown>, ownerId: Expression<unknown>) => sql<boolean>`exists (
     select 1
     from user_metadata as owner_rules
     where owner_rules."userId" = ${ownerId}

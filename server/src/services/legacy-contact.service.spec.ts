@@ -581,6 +581,34 @@ describe(LegacyContactService.name, () => {
     });
   });
 
+  describe('onLegacyClaimReleased (FL-1994)', () => {
+    const notice = { claimId: CLAIM, ownerId: OWNER, contactId: CONTACT };
+
+    it('opens the Locked handover for a recorded release', async () => {
+      legacy.getClaim.mockResolvedValue(claimRow({ outcome: LegacyClaimOutcome.Released }));
+
+      await sut.onLegacyClaimReleased(notice);
+
+      expect(legacy.getClaim).toHaveBeenCalledWith(CLAIM);
+      expect(lockedEncryption.onLegacyClaimReleased).toHaveBeenCalledWith(CONTACT);
+    });
+
+    it.each([
+      ['a claim that is gone', undefined],
+      ['a claim still waiting', claimRow()],
+      ['a refused claim', claimRow({ outcome: LegacyClaimOutcome.Refused })],
+      ['a revoked release', claimRow({ outcome: LegacyClaimOutcome.Released, revokedAt: new Date() as never })],
+      ['a release to someone else', claimRow({ outcome: LegacyClaimOutcome.Released, contactId: OTHER })],
+      ['a release of someone else', claimRow({ outcome: LegacyClaimOutcome.Released, ownerId: OTHER })],
+    ])('opens nothing for %s', async (_, claim) => {
+      legacy.getClaim.mockResolvedValue(claim);
+
+      await sut.onLegacyClaimReleased(notice);
+
+      expect(lockedEncryption.onLegacyClaimReleased).not.toHaveBeenCalled();
+    });
+  });
+
   describe('handleLegacyClaimRelease', () => {
     it('a release the owner revoked before it was recorded is neither recorded nor announced', async () => {
       legacy.getDueReleases.mockResolvedValue([claimRow()]);
@@ -613,6 +641,12 @@ describe(LegacyContactService.name, () => {
       expect(lockedEncryption.onPartnershipStarted).toHaveBeenCalledWith(OWNER, CONTACT);
       expect(lockedEncryption.onLegacyClaimReleased).toHaveBeenCalledWith(CONTACT);
       expect(legacy.markPartnerStarted).toHaveBeenCalledWith(CLAIM);
+      // FL-1994: the API process is told, with identifiers only, to open the handover itself
+      expect(mocks.websocket.serverSend).toHaveBeenCalledWith('LegacyClaimReleased', {
+        claimId: CLAIM,
+        ownerId: OWNER,
+        contactId: CONTACT,
+      });
       expect(mocks.event.emit).toHaveBeenCalledWith(
         'PushNotify',
         expect.objectContaining({ type: PushEventType.AccessChanged, userIds: [CONTACT] }),

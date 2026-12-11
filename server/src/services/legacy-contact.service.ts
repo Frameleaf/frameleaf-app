@@ -2,7 +2,8 @@ import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundEx
 import { render, toPlainText } from '@react-email/render';
 import { createElement } from 'react';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
-import { OnJob } from 'src/decorators.js';
+import type { ArgOf } from 'src/repositories/event.repository.js';
+import { OnEvent, OnJob } from 'src/decorators.js';
 import {
   LegacyClaimResponseDto,
   LegacyContactForMeResponseDto,
@@ -15,6 +16,7 @@ import LegacyContactEmail from 'src/emails/legacy-contact.email.js';
 import {
   AccountEventAction,
   AssetVisibility,
+  FrameleafWorker,
   JobName,
   JobStatus,
   NotificationLevel,
@@ -117,6 +119,28 @@ export class LegacyContactService extends BaseService {
   /** FL-721: a release hands the contact Locked access like any new partnership. */
   @Inject(LockedEncryptionService)
   private lockedEncryption!: LockedEncryptionService;
+
+  /**
+   * FL-1994: the job worker recorded a release. Nothing in the message is trusted beyond naming the claim: it is
+   * read again here, and one that is not a recorded, unrevoked release between these two people opens nothing.
+   * `onLegacyClaimReleased` then checks the sealed key and the partnership once more under the owner's lock, and
+   * publishes the opened key to the job workers the way every unlock does.
+   */
+  @OnEvent({ name: 'LegacyClaimReleased', server: true, workers: [FrameleafWorker.Api] })
+  async onLegacyClaimReleased({ claimId, ownerId, contactId }: ArgOf<'LegacyClaimReleased'>): Promise<void> {
+    const claim = await this.legacyContactRepository.getClaim(claimId);
+    if (
+      !claim ||
+      claim.outcome !== LegacyClaimOutcome.Released ||
+      claim.revokedAt ||
+      !sameId(claim.ownerId, ownerId) ||
+      !sameId(claim.contactId, contactId)
+    ) {
+      this.logger.warn(`Ignored a legacy release notice for claim ${claimId}: it is not an active release`);
+      return;
+    }
+    await this.lockedEncryption.onLegacyClaimReleased(claim.contactId);
+  }
 
   async get(auth: AuthDto): Promise<LegacyContactResponseDto> {
     const contact = await this.legacyContactRepository.getContact(auth.user.id);
@@ -488,6 +512,13 @@ export class LegacyContactService extends BaseService {
     if (!completed) {
       return false;
     }
+    // FL-1994: this runs in the job worker, whose open keys never travel back. The API process is told, with
+    // identifiers only, to open the handover itself, so a contact who is unlocked now needs no second unlock
+    this.websocketRepository.serverSend('LegacyClaimReleased', {
+      claimId: claim.id,
+      ownerId: claim.ownerId,
+      contactId: claim.contactId,
+    });
 
     const contact = await this.legacyContactRepository.getContact(claim.ownerId);
     // the claim's own contact, who may no longer be the current one when an interrupted release finishes

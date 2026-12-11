@@ -313,6 +313,7 @@ import {
 } from 'src/schema/tables/safety-proof.table.js';
 import { SessionSignInTable } from 'src/schema/tables/session-sign-in.table.js';
 import { SessionTable } from 'src/schema/tables/session.table.js';
+import { SharedLinkActivityTable } from 'src/schema/tables/shared-link-activity.table.js';
 import { SharedLinkAssetTable } from 'src/schema/tables/shared-link-asset.table.js';
 import { SharedLinkOptionTable } from 'src/schema/tables/shared-link-option.table.js';
 import { SharedLinkUploadTable } from 'src/schema/tables/shared-link-upload.table.js';
@@ -413,6 +414,7 @@ import { WorkflowDefinitionTable } from 'src/schema/tables/workflow-definition.t
 import { WorkflowLogDetailTable } from 'src/schema/tables/workflow-log-detail.table.js';
 import { WorkflowLogTable } from 'src/schema/tables/workflow-log.table.js';
 import { WorkflowRunStepTable } from 'src/schema/tables/workflow-run-step.table.js';
+import { WorkflowRunWaitTable } from 'src/schema/tables/workflow-run-wait.table.js';
 import { WorkflowStepTable } from 'src/schema/tables/workflow-step.table.js';
 import { WorkflowTable } from 'src/schema/tables/workflow.table.js';
 
@@ -661,6 +663,7 @@ export class ImmichDatabase {
     SharedLinkTable,
     SharedLinkOptionTable,
     SharedLinkUploadTable,
+    SharedLinkActivityTable,
     SharedSpaceAlbumTable,
     SharedSpaceChangeTable,
     SharedSpaceCommentThreadTable,
@@ -754,6 +757,8 @@ export class ImmichDatabase {
     WorkflowBatchItemTable,
     WorkflowScheduleTable,
     WorkflowCausationTable,
+    // FL-1976: kept out of `DB` below, which sits at TypeScript's union limit
+    WorkflowRunWaitTable,
   ];
 
   functions = [

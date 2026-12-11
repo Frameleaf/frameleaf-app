@@ -100,6 +100,12 @@
           .includes(query.trim().toLowerCase()),
     ),
   );
+  /** FL-1906: an account or a name is chosen, so an empty list may only be what they hide. */
+  const filtered = $derived(account !== 'all' || query.trim() !== '');
+  const clearFilters = () => {
+    account = 'all';
+    query = '';
+  };
   const pairKey = (candidate: LivePhotoCandidateDto) => `${candidate.photo.id}:${candidate.video.id}`;
   const canReview = (candidate: LivePhotoCandidateDto) =>
     candidate.photo.ownerId === authManager.user.id &&
@@ -312,6 +318,11 @@
   {#if !data.candidates.suggestionsEnabled}
     <!-- Library care → "Suggest Live Photo relinking" is off (FL-69): nothing was looked for. -->
     <EmptyRow title={$t('library_care_live_photos_off')} />
+  {:else if rows.length === 0 && filtered && candidates.length > 0}
+    <EmptyRow
+      title={$t('frameleaf_live_photos_no_matches')}
+      action={{ label: $t('frameleaf_live_photos_clear_filters'), onClick: clearFilters }}
+    />
   {:else if rows.length === 0}<EmptyRow title={$t('frameleaf_live_photos_no_candidates')} />{/if}
 </div>
 

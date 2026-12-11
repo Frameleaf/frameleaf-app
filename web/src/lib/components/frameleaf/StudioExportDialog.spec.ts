@@ -1174,4 +1174,15 @@ describe('Studio export dialog: vertical and square', () => {
     expect(screen.getByTestId('studio-export-result-original')).not.toHaveClass('failed');
     expect(screen.getByRole('button', { name: /frameleaf_studio_export_retry/ })).toBeInTheDocument();
   });
+
+  it('offers Send to another editor only when the route can open it, and closes for it (FL-1566)', async () => {
+    const onSendBack = vi.fn();
+    const { unmount } = render(StudioExportDialog, { open: true, sequenceName: 'Lake trip', onExport: vi.fn() });
+    expect(screen.queryByRole('button', { name: 'frameleaf_studio_send_back_action' })).toBeNull();
+    unmount();
+
+    render(StudioExportDialog, { open: true, sequenceName: 'Lake trip', onExport: vi.fn(), onSendBack });
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_studio_send_back_action' }));
+    expect(onSendBack).toHaveBeenCalledOnce();
+  });
 });

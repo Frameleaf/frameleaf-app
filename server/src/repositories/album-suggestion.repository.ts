@@ -9,6 +9,7 @@ import { LOOKS_LIKE_DISTANCE, sample } from 'src/utils/album-suggestions.js';
 import {
   hiddenByOwnerRules,
   hiddenFromOthers,
+  lockAssetRowsForExif,
   validLandmarkMatch,
   withHiddenContentFilter,
 } from 'src/utils/database.js';
@@ -191,6 +192,8 @@ export class AlbumSuggestionRepository {
     before: HealedDateBefore,
     after: HealedDateAfter,
   ): Promise<{ outcome: 'restored' | 'changed'; fileName: string; isLocked: boolean } | undefined> {
+    // FL-2046: the asset row before its exif row, as metadata extraction takes them
+    await lockAssetRowsForExif(this.db, [assetId]);
     const row = await this.db
       .selectFrom('asset')
       .innerJoin('asset_exif', 'asset_exif.assetId', 'asset.id')

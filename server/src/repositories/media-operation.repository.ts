@@ -123,6 +123,13 @@ const sweepReplay = () =>
   sql<boolean>`(${safeAutomaticReplay()} or "kind" = any(${[MediaOperationKind.LibraryScan, MediaOperationKind.Bulk]}::text[])
   or ("kind" = ${MediaOperationKind.ICloudSync} and not jsonb_exists_any("snapshot", ${ICLOUD_NON_SYNC_SNAPSHOT_KEYS}::text[])))`;
 
+/**
+ * FL-1080: a Create job Frameleaf Cloud has completed: its results are made and paid for, so it is never cancelled,
+ * and a lapsed claim sends it back to collect them instead of failing it.
+ */
+const completedCreate = () =>
+  sql<boolean>`("kind" = ${MediaOperationKind.CloudMlJob} and "snapshot" ? 'create' and coalesce("result" -> 'job' ->> 'status', '') = 'completed')`;
+
 /** Queue-owned operations cannot recover before their execution owner has been fenced. */
 const executionOwnerSettled = () => sql<boolean>`("claimedBy" is distinct from 'job-queue' or not exists (
   select 1 from public.job j where j.state = 'active' and j.data->>'operationId' = media_operation.id::text
@@ -221,6 +228,7 @@ export type CloudMlJobSpendRow = {
   result: unknown;
   holdUsd: number | null;
   approvedMaximumUsd?: number | null;
+  createTotalUsd?: number | null;
   settledUsd: number | null;
 };
 /**
@@ -1210,6 +1218,11 @@ export class MediaOperationRepository {
        * against the job: a run that lasts days gets its automatic retry back each time it moves forward.
        */
       resetAutoRetries?: boolean;
+      /**
+       * FL-1080: this write records work that can no longer be cancelled (a Create job Frameleaf Cloud completed and
+       * charged): a cancel asked for meanwhile is dropped and the job carries on.
+       */
+      dropCancel?: boolean;
     },
     executor?: Kysely<DB>,
     requireActiveClaim = false,
@@ -1226,6 +1239,10 @@ export class MediaOperationRepository {
           // FL-1590: a batch's closing write runs late in its transaction; now() would date the lease from its start.
           claimExpiresAt: sql<Date>`clock_timestamp() + ${sql.lit(patch.leaseMs)} * interval '1 millisecond'`,
           ...(patch.resetAutoRetries ? { autoRetries: 0 } : {}),
+          ...(patch.dropCancel && {
+            status: sql<MediaOperationStatus>`case when status = ${MediaOperationStatus.Cancelling} then ${MediaOperationStatus.Rendering} else status end`,
+            cancelRequestedAt: null,
+          }),
         })
         .where('id', '=', id)
         .where('claimToken', '=', claimToken)
@@ -1762,6 +1779,8 @@ export class MediaOperationRepository {
         // Unsafe edit executors may start between the owner's read and this write.
         .$if(queuedOnly, (qb) => qb.where('status', '=', MediaOperationStatus.Queued).where('claimToken', 'is', null))
         .where('status', 'not in', [...TERMINAL_MEDIA_OPERATION_STATUSES])
+        // FL-1080: a Create job Frameleaf Cloud has completed is made and charged; it can no longer be cancelled
+        .where(sql<boolean>`not ${completedCreate()}`)
         .returningAll()
         .executeTakeFirst()) as unknown as MediaOperation | undefined
     );
@@ -2080,6 +2099,9 @@ export class MediaOperationRepository {
         sql<number | null>`("media_operation"."snapshot" -> 'approved' ->> 'approvedMaximumUsd')::double precision`.as(
           'approvedMaximumUsd',
         ),
+        sql<number | null>`("media_operation"."snapshot" -> 'create' ->> 'totalUsd')::double precision`.as(
+          'createTotalUsd',
+        ),
         'ml_workload_accounting.costUsd as settledUsd',
       ])
       .where('media_operation.kind', '=', MediaOperationKind.CloudMlJob)
@@ -2314,6 +2336,28 @@ export class MediaOperationRepository {
         .returning(['id', 'ownerId'])
         .execute(),
     );
+    // FL-1080: a completed Create job whose worker vanished (a restart mid-download, say) goes back to collect and
+    // publish its paid results, however often that happens; it is never failed here
+    const collected = await this.write((db) =>
+      db
+        .updateTable('media_operation')
+        .set({
+          status: MediaOperationStatus.Queued,
+          retryAt: nowPlus(MEDIA_OPERATION_AUTO_RETRY_DELAY_MS),
+          claimToken: null,
+          claimedBy: null,
+          claimExpiresAt: null,
+          cancelRequestedAt: null,
+          pauseRequestedAt: null,
+        })
+        .where('status', 'in', [...CLAIMED_MEDIA_OPERATION_STATUSES])
+        .where('claimExpiresAt', 'is not', null)
+        .where('claimExpiresAt', '<', sql<Date>`now()`)
+        .where(executionOwnerSettled())
+        .where(completedCreate())
+        .returning(['id', 'ownerId'])
+        .execute(),
+    );
     // The steps below also land on `paused` if a pause arrived after the step above ran: the steps
     // are separate statements, and a pause request between them must not leave a queued job with a
     // pause pending that nothing would ever settle.
@@ -2381,10 +2425,10 @@ export class MediaOperationRepository {
         .returning(['id', 'ownerId'])
         .execute(),
     );
-    this.changed([...paused, ...retried, ...failed, ...abandonedCancels]);
+    this.changed([...paused, ...collected, ...retried, ...failed, ...abandonedCancels]);
     return {
       requeued: 0,
-      retried: retried.length,
+      retried: retried.length + collected.length,
       failed: failed.length,
       abandonedCancels: abandonedCancels.length,
       paused: paused.length,

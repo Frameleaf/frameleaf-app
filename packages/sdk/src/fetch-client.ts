@@ -4696,8 +4696,14 @@ export type MemoriesResponse = {
     occasionRegion: string;
     /** Whether to make Mother's Day and Father's Day memories */
     occasions: boolean;
+    /** When the On this day notification arrives, as HH:mm on your clock */
+    pushTime: string;
+    /** Your time zone for pushTime; empty follows the server */
+    pushTimeZone: string;
     /** Whether memories appear in web sidebar */
     sidebarWeb: boolean;
+    /** Whether to send a notification when the weekly recap is ready; off by default */
+    weeklyRecapPush: boolean;
 };
 export type PeopleResponse = {
     /** Whether people are enabled */
@@ -4979,8 +4985,14 @@ export type MemoriesUpdate = {
     occasionRegion?: OccasionRegion;
     /** Whether to make Mother's Day and Father's Day memories */
     occasions?: boolean;
+    /** When the On this day notification arrives, as HH:mm on your clock */
+    pushTime?: string;
+    /** Your time zone for pushTime, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too */
+    pushTimeZone?: string;
     /** Whether memories appear in web sidebar */
     sidebarWeb?: boolean;
+    /** Whether to send a notification when the weekly recap is ready; off by default */
+    weeklyRecapPush?: boolean;
 };
 export type PeopleUpdate = {
     /** Whether people are enabled */
@@ -7665,6 +7677,31 @@ export type CastMediaUrlResponseDto = {
     /** The signed URL path (`/api/cast/{token}`), relative to the server origin. Prefix the server address the Cast receiver can reach. Works without a session token or cookies until `expiresAt`; never contains a session token. */
     path: string;
 };
+export type AssetCreationDto = {
+    /** The result: a new photo (Restyle) or video (Animate) */
+    assetId: string;
+    /** What the AI Wallet was charged for this result, USD; null when not known yet, or for anyone but the requester */
+    chargedUsd?: number | null;
+    /** When the job was confirmed */
+    createdAt: string;
+    kind: CloudCreateKind;
+    /** What the result is called, for example "Natural clip" or "Watercolour" */
+    label: string;
+    /** The Frameleaf Cloud model that made it */
+    modelSku: string;
+    /** The job that made it */
+    operationId: string;
+    /** The original it was made from; null when the caller cannot see the original */
+    sourceAssetId: string | null;
+    /** The original’s file name, only when the caller can see the original */
+    sourceFileName?: string;
+};
+export type AssetCreationsDto = {
+    /** When this item is a result: what it was made from */
+    madeFrom: (AssetCreationDto) | null;
+    /** Results made from this item that the caller can see, newest first */
+    results: AssetCreationDto[];
+};
 export type AssetDevelopCrop = {
     /** Crop height as a fraction of the frame */
     h: number;
@@ -8002,6 +8039,16 @@ export type CloudMlJobModelDto = {
     /** One start fee, USD */
     startFeeUsd: number;
 };
+export type CloudMlJobPerResultDto = {
+    /** How many results are asked for */
+    items: number;
+    /** The prices are samples until they are set; show "Sample price" */
+    sample: boolean;
+    /** The price if every result is made, USD; only results made are taken */
+    totalUsd: number;
+    /** The fixed price of one result, USD */
+    unitUsd: number;
+};
 export type CloudMlJobPerUnitDto = {
     /** Likely cost per unit, start fees included, USD; an estimate, never a price */
     p50Usd: number;
@@ -8068,6 +8115,8 @@ export type CloudMlJobEstimateResponseDto = {
     p50Usd: number;
     /** High end, in nine cases out of ten, USD */
     p90Usd: number;
+    /** FL-1080, Animate and Restyle only: a fixed price per delivered result. Nothing is held; the AI Wallet is charged when results are ready, only for those made */
+    perResult?: CloudMlJobPerResultDto;
     /** The GPU rate per metered second, USD */
     perSecondUsd: number;
     perUnit: CloudMlJobPerUnitDto;
@@ -8992,6 +9041,27 @@ export type AssistantReasonDto = {
     /** Why this item matched, most specific first */
     items: AssistantReasonItemDto[];
 };
+export type AssistantRequestArgumentsDto = {
+    /** `add_to_album`: the album, by name */
+    album?: string;
+    /** `create_album`: the name of the new album */
+    name?: string;
+    /** `share_with`: the partner, by name */
+    person?: string;
+    /** `make_movie`: a song from the library, by name */
+    song?: string;
+    /** `tag`: the tags, by name */
+    tags?: string[];
+    /** `make_movie`: the title at the start of the movie */
+    title?: string;
+};
+export type AssistantRequestDto = {
+    /** What was searched for the change; null when the question means the items already on screen */
+    about: string | null;
+    arguments: AssistantRequestArgumentsDto;
+    /** The change asked for, as `POST /assistant/actions` names it. Plain string */
+    tool: string;
+};
 export type SearchFacetCountResponseDto = {
     /** Number of assets with this facet value */
     count: number;
@@ -9036,12 +9106,16 @@ export type SearchResponseDto = {
 export type AssistantAskResponseDto = {
     /** What planned the search: `planner` (a planner model) or `rules`. Plain string; new values may appear */
     answeredBy: string;
+    /** The computer on the home network that planned the search, when it was not this server */
+    answeredOn?: string;
     /** The search that was run */
     plan: AssistantPlanFiltersDto;
     /** The question as asked */
     query: string;
     /** Why each result matched, one entry per result */
     reasons: AssistantReasonDto[];
+    /** Present when the question asks for a change rather than a search. Nothing was changed: propose it with `POST /assistant/actions` for the results of this answer, or for the items already on screen when `about` is null */
+    request?: AssistantRequestDto;
     results: SearchResponseDto;
     /** One line describing what was searched */
     summary: string;
@@ -10031,15 +10105,114 @@ export type ClassificationSettingsDto = {
     /** Whether visual phrases can be compared right now */
     visualSearchAvailable: boolean;
 };
+export type CloudCreationErrorDto = {
+    code: string;
+    message: string;
+};
+export type CloudCreationRefusalDto = {
+    message: string;
+    reason: string;
+};
+export type CloudCreationItemDto = {
+    /** Why Frameleaf Cloud declined this photo; never charged */
+    refusal: (CloudCreationRefusalDto) | null;
+    /** The new item, once made, when the caller can see it now */
+    resultAssetId: string | null;
+    /** null when the caller cannot see the original now */
+    sourceAssetId: string | null;
+    status: CloudCreateItemStatus;
+};
+export type CloudCreationSettingsDto = {
+    hint?: string;
+    lengthSeconds?: number;
+    movement?: CloudCreateMovement;
+    strength?: number;
+    style?: CloudCreateStyle;
+};
+export type CloudCreationJobDto = {
+    activityStage: CloudMlJobActivityStage;
+    /** What the AI Wallet was charged once settled, USD; null until then */
+    chargedUsd: number | null;
+    createdAt: string;
+    /** Why nothing was made: cloud_create_refused (every photo declined), cloud_ml_insufficient_credits, cloud_ml_daily_cap, or another failure */
+    error: (CloudCreationErrorDto) | null;
+    /** Time left, when Frameleaf Cloud says */
+    etaSeconds: number | null;
+    items: CloudCreationItemDto[];
+    kind: CloudCreateKind;
+    /** The job; cancel it with cancelMediaOperation */
+    operationId: string;
+    /** 0 to 100 */
+    progress: number;
+    /** The price if every result is made, USD */
+    quotedTotalUsd: number;
+    /** The prices are samples until they are set */
+    sample: boolean;
+    settings: CloudCreationSettingsDto;
+    /** The originals the caller can see now */
+    sourceAssetIds: string[];
+    /** The first original’s file name */
+    sourceFileName?: string;
+    /** The fixed price of one result, USD */
+    unitUsd: number;
+};
+export type CloudCreatePricesDto = {
+    /** A 10 second clip, USD */
+    animate10Usd: number;
+    /** A 5 second clip, USD */
+    animate5Usd: number;
+    /** One restyled photo, USD */
+    restyleUsd: number;
+    sample: boolean;
+};
+export type CloudCreationsDto = {
+    /** Whether Create can go to Frameleaf Cloud now, from the last check */
+    available: boolean;
+    /** AI Wallet balance minus holds, USD, from the last check */
+    availableUsd: number | null;
+    /** The Frameleaf Cloud destination to estimate with */
+    destinationId: string | null;
+    inProgress: CloudCreationJobDto[];
+    /** The fixed prices Frameleaf Cloud quotes now; null when not linked or not known */
+    prices?: (CloudCreatePricesDto) | null;
+    /** not-set-up, turned-off, kept-on-this-server or an admission refusal, when not available */
+    reason: string | null;
+    /** Results made, newest first */
+    recent: AssetCreationDto[];
+};
+export type CloudCreateRequestDto = {
+    /** Restyle several photos: every photo, at most 20, assetId among them */
+    assetIds?: string[];
+    /** Animate: optional words that guide the movement only, at most 80 characters */
+    hint?: string;
+    kind: CloudCreateKind;
+    /** Animate: the clip length, 5 or 10 seconds */
+    lengthSeconds?: 5 | 10;
+    /** Animate: how the photo moves */
+    movement?: CloudCreateMovement;
+    /** Restyle: from closer to the photo (0.1) to more of the style (1); 0.7 when omitted */
+    strength?: number;
+    /** Restyle: the new look */
+    style?: CloudCreateStyle;
+};
 export type CloudMlJobCreateDto = {
     /** The owner confirmed that the preview or file leaves this server for Frameleaf Cloud */
     acknowledgeDataLeaves: true;
     /** The consent version shown with the estimate */
     consentVersion: string;
+    /** FL-1080: the Animate or Restyle settings shown; refused when they are not what was estimated */
+    create?: CloudCreateRequestDto;
     /** The estimate the owner saw and confirmed */
     estimateId: string;
 };
+export type CloudMlJobCreateResponseDto = {
+    /** How many results are being made */
+    items: number;
+    kind: CloudCreateKind;
+};
 export type CloudMlJobResponseDto = {
+    /** FL-1080: set on an Animate or Restyle job; follow it with getCloudCreation */
+    create?: CloudMlJobCreateResponseDto;
     /** The job in Activity; cancel it there */
     operationId: string;
     /** The restoration or Smooth motion version it renders */
@@ -10051,6 +10224,8 @@ export type CloudMlJobEstimateRequestDto = {
     allowHandTinted?: boolean;
     /** The photo or video */
     assetId: string;
+    /** FL-1080: Animate or Restyle this photo on Frameleaf Cloud at a fixed price per result. With it, purpose and stage are not read (send restoration and full) */
+    create?: CloudCreateRequestDto;
     /** The Frameleaf Cloud processing destination; never inferred */
     destinationId: string;
     /** Smooth motion preview: how many frames each frame becomes (2×, 4× or 8×) */
@@ -11773,6 +11948,8 @@ export type FeedPageResponseDto = {
     items: FeedItemDto[];
     /** Pass as `before` to read the next page; null on the last page */
     nextCursor: string | null;
+    /** Up to when the feed was marked seen before this read; newer items are new to the reader */
+    seenAt: string | null;
 };
 export type FeedSeenDto = {
     /** Mark everything up to this moment as seen (usually the newest item shown); now by default */
@@ -11781,6 +11958,25 @@ export type FeedSeenDto = {
 export type FeedUnseenCountResponseDto = {
     /** Feed items newer than the last seen mark, at most 100 */
     count: number;
+};
+export type FrameItemDto = {
+    /** The photo */
+    assetId: string;
+    /** Place and year, or the year alone */
+    caption: string | null;
+    /** Height in pixels as displayed, 0 when unknown */
+    height: number;
+    /** Taller than wide */
+    isPortrait: boolean;
+    /** When it was taken, in the local time of the photo */
+    takenAt: string;
+    /** Width in pixels as displayed, 0 when unknown */
+    width: number;
+};
+export type FrameFeedResponseDto = {
+    items: FrameItemDto[];
+    /** Pass as `cursor` for the next page. The feed starts over when it runs out; null only when it is empty */
+    nextCursor: string | null;
 };
 export type HelpArticleResponseDto = {
     id: string;
@@ -12481,11 +12677,19 @@ export type TakeoutOptionsResponseDto = {
     dates: boolean;
     descriptions: boolean;
     favorites: boolean;
+    /** The kind of export the import reads, when it is not a Google Photos Takeout: `flickr` */
+    format?: string;
     includeTrashed: boolean;
     locations: boolean;
+    /** Photos the source marked as not public go into Locked */
+    lockPrivate?: boolean;
     selectedAlbums?: string[];
     sidecarReview: boolean;
     updateMatchedMetadata: boolean;
+};
+export type TakeoutReportDto = {
+    /** Photos and videos imported without the details the source kept for them */
+    missingMetadata: number;
 };
 export type TakeoutSourceResponseDto = {
     id: string;
@@ -12517,6 +12721,8 @@ export type TakeoutResponseDto = {
     phase: TakeoutPhase;
     /** Units the latest job has finished */
     processed: number;
+    /** What could not be brought over as the source had it; only for an import that is not a Google Photos Takeout, and only when one import is read */
+    report?: TakeoutReportDto;
     sources: TakeoutSourceResponseDto[];
     state: TakeoutState;
     /** Units the latest job knows of so far; grows while a scan reads its sources */
@@ -12541,6 +12747,8 @@ export type TakeoutOptionsDto = {
     includeTrashed?: boolean;
     /** Bring over locations */
     locations?: boolean;
+    /** Put photos the source marked as not public into Locked; omitted or false imports them as normal photos */
+    lockPrivate?: boolean;
     /** Album folders to recreate; omitted means every folder that is not a year folder */
     selectedAlbums?: string[];
     /** Let the owner choose for items whose metadata sidecars disagree; they wait while everything else imports. Off imports them with the most likely sidecar */
@@ -12563,6 +12771,10 @@ export type TakeoutMetadataDto = {
     locked?: boolean;
     /** Longitude */
     longitude?: number;
+    /** The source said the photo was not public; it goes into Locked only when `lockPrivate` is chosen */
+    "private"?: boolean;
+    /** Tags the source recorded */
+    tags?: string[];
     /** When the photo was taken (ISO 8601) */
     takenAt?: string;
     /** File name Google Photos recorded */
@@ -14090,6 +14302,8 @@ export type MediaImportItemResponse = {
     description: string;
     duration: number | null;
     error: string | null;
+    /** Why it stopped, as a stable code to translate (authentication_required, restricted, rate_limited, unsupported, too_large, incomplete, no_media, timeout, unavailable, failed and others); null when only the sentence in error is known */
+    errorCode?: string | null;
     id: string;
     kind: MediaItemKind;
     pageUrl: string;
@@ -14120,6 +14334,8 @@ export type MediaImportResponseDto = {
     creatorId: string | null;
     discovered: number;
     error: string | null;
+    /** Why it stopped, as a stable code to translate (authentication_required, restricted, rate_limited, unsupported, too_large, incomplete, no_media, timeout, unavailable, failed and others); null when only the sentence in error is known */
+    errorCode?: string | null;
     failed: number;
     id: string;
     items: MediaImportItemResponse[];
@@ -14159,9 +14375,32 @@ export type MediaCapabilitiesDto = {
     version: MediaProtocolVersion;
     ytDlpVersion: string | null;
 };
+export type MediaDownloadCounts = {
+    all: number;
+    needs: number;
+    running: number;
+    saved: number;
+    waiting: number;
+};
+export type MediaDownloadListDto = {
+    /** Files in each list over every download, not only this page; sent only when counts is true */
+    counts: (MediaDownloadCounts) | null;
+    /** Downloads, newest first; previews are left out */
+    imports: MediaImportResponseDto[];
+    /** Pass it as cursor for the next page; null on the last page */
+    nextCursor: string | null;
+    /** Whether this account paused all its downloads */
+    paused: boolean;
+};
 export type MediaInspectDto = {
     connectionId?: string;
     urls: string[];
+};
+export type MediaDownloadsPauseDto = {
+    paused: boolean;
+};
+export type MediaDownloadsPausedDto = {
+    paused: boolean;
 };
 export type MediaRetryDto = {
     idempotencyKey: string;
@@ -14534,6 +14773,12 @@ export type MemoryOccasionDto = {
     /** The person the memory is about */
     personId: string;
 };
+export type MemoryRecapDto = {
+    /** What wrote the recap's words; 'template' for the built-in wording */
+    generatedBy: string;
+    /** The Monday the recapped week starts on, 'yyyy-MM-dd' */
+    week: string;
+};
 export type MemorySlimAssetDto = {
     /** When the file was captured (UTC) */
     fileCreatedAt: string;
@@ -14572,6 +14817,8 @@ export type MemoryResponseDto = {
     occasion?: MemoryOccasionDto;
     /** Owner user ID */
     ownerId: string;
+    /** Set when this memory is a weekly recap */
+    recap?: MemoryRecapDto;
     /** Date when memory was seen */
     seenAt?: string;
     /** Date when memory should be shown */
@@ -21085,6 +21332,16 @@ export type SharedLinkOwnerResponseDto = {
     /** Display name of the user who created the link */
     name: string;
 };
+export type SharedLinkStatsResponseDto = {
+    /** How many downloads were made through the link, not counting its owner */
+    downloadCount: number;
+    /** When something was last downloaded through the link; null when nothing was */
+    lastDownloadedAt: string | null;
+    /** When the link was last opened; null when it never was */
+    lastViewedAt: string | null;
+    /** How many times the link was opened, not counting its owner */
+    viewCount: number;
+};
 export type SharedLinkResponseDto = {
     album?: AlbumResponseDto;
     /** FL-887: the album's name, sent in place of the album to visitors of an upload-only link */
@@ -21120,6 +21377,8 @@ export type SharedLinkResponseDto = {
     showMetadata: boolean;
     /** Custom URL slug */
     slug: string | null;
+    /** FL-915: how many times the link was opened and downloaded from, and when it last was, not counting its owner's own visits. Sent only to the link's owner; left out of what the link's visitors receive. */
+    stats?: (SharedLinkStatsResponseDto) | null;
     "type": SharedLinkType;
     /** FL-887: how many items have come in through the link */
     uploadCount?: number;
@@ -21920,6 +22179,8 @@ export type StudioEditorImportStartDto = {
         assetId: string | null;
         key: string;
     }[];
+    /** A movie exported from the other editor (an upload of .mov, .mp4, .m4v or .mxf), to compare the import with. Kept with the import and removed when its last timeline is done */
+    movieUploadId?: string;
     /** The timelines to bring; each becomes a project */
     timelines: number[];
 };
@@ -22876,6 +23137,33 @@ export type StudioProjectDiffDto = {
     /** More paths changed than are listed */
     truncated: boolean;
 };
+export type StudioSendBackDto = {
+    /** The media an archive with the media would hold */
+    media: {
+        /** Files of yours the project uses */
+        files: number;
+        /** Their size together */
+        sizeBytes: number;
+        /** Files the project uses that are not yours to send or are no longer in your library; their clips are written as missing media */
+        unnamed: number;
+    };
+    /** The project name, which names the file */
+    name: string;
+    targets: {
+        /** The name of the file this target downloads */
+        fileName: string;
+        /** What this file cannot carry, naming the clips */
+        staysBehind: {
+            /** The clips it applies to, by name */
+            clips: string[];
+            code: StudioSendBackNoteCode;
+        }[];
+        target: StudioSendBackTarget;
+    }[];
+};
+export type StudioSendBackFileDto = {
+    target: StudioSendBackTarget;
+};
 export type StudioSourceParentDto = {
     checksum: string;
     id: string;
@@ -23405,6 +23693,8 @@ export type TagMergeDto = {
 export type TakeoutCreateDto = {
     /** Administrators only: the directory inside the root, relative to it; empty for the root itself */
     directory?: string;
+    /** The kind of export to import; omitted means a Google Photos Takeout. It cannot be changed afterwards */
+    format?: TakeoutFormat;
     /** A name for this import */
     name: string;
     /** Administrators only: the permitted import root to read a server directory from */
@@ -24556,12 +24846,25 @@ export type WorkflowCreateDto = {
     schedule?: (WorkflowScheduleDto) | null;
     source?: (WorkflowSourceDto) | null;
     steps?: WorkflowStepDto[];
-    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: "split" | "switch", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps */
+    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). "split" and "switch": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: "setVar" (config { name, value }) remembers a value later steps use as {{name}}; "run" (config { workflowId }) hands the photo to another of your automations; "onError" (config { retries }, one path) guards the action before it. FL-1976: a run stops at "wait" (config { minutes } or { until: "HH:mm" }), "ask" (config { by: notification | email | both, days: 1 | 3 | 7, onTimeout: skip | continue }) and "limit" (config { count, per: hour | day }) and carries on later; a "split" with config { on: "answer" } takes its first path when Ask me first was answered yes. Given, it replaces steps */
     tree?: {
         [key: string]: any;
     }[] | null;
     /** Workflow trigger type. An unavailable trigger is kept, but the workflow cannot be enabled */
     trigger: string;
+};
+export type WorkflowApprovalResponseDto = {
+    /** When the request gives up waiting for an answer */
+    answerBy: string;
+    askedAt: string;
+    /** The photo the automation asks about */
+    assetId: string;
+    id: string;
+    workflowId: string;
+    workflowName: string;
+};
+export type WorkflowApprovalAnswerDto = {
+    answer: WorkflowApprovalAnswer;
 };
 export type WorkflowCapabilitiesDto = {
     assetChanged: boolean;
@@ -24673,7 +24976,7 @@ export type WorkflowPreviewDto = {
     schedule?: (WorkflowScheduleDto) | null;
     source?: (WorkflowSourceDto) | null;
     steps?: WorkflowStepDto[];
-    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: "split" | "switch", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps */
+    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). "split" and "switch": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: "setVar" (config { name, value }) remembers a value later steps use as {{name}}; "run" (config { workflowId }) hands the photo to another of your automations; "onError" (config { retries }, one path) guards the action before it. FL-1976: a run stops at "wait" (config { minutes } or { until: "HH:mm" }), "ask" (config { by: notification | email | both, days: 1 | 3 | 7, onTimeout: skip | continue }) and "limit" (config { count, per: hour | day }) and carries on later; a "split" with config { on: "answer" } takes its first path when Ask me first was answered yes. Given, it replaces steps */
     tree?: {
         [key: string]: any;
     }[] | null;
@@ -24695,6 +24998,31 @@ export type WorkflowPreviewResponseDto = {
         result: WorkflowPreviewStepResult;
     }[];
     suggestedMaxDistance?: number;
+};
+export type WorkflowTestRunPathDto = {
+    /** Photos that take this path */
+    count: number;
+    id: string;
+};
+export type WorkflowTestRunNodeDto = {
+    /** The action or block */
+    id: string;
+    /** For a block with paths, the photos on each */
+    paths: WorkflowTestRunPathDto[];
+    /** Photos that reach it */
+    reached: number;
+    /** An earlier step can stop a photo (a filter, a failure), so `reached` is the most it can be */
+    upTo: boolean;
+    /** A run pauses here (Wait, Ask me first, At most); the test passes straight through */
+    wouldWait: boolean;
+};
+export type WorkflowTestRunResponseDto = {
+    /** Photos that match Which photos today */
+    count: number;
+    evaluatedAt: string;
+    issues: WorkflowIssueDto[];
+    /** Every action and block, in definition order */
+    nodes: WorkflowTestRunNodeDto[];
 };
 export type LegacyWorkflowTriggerResponseDto = {
     trigger: Trigger;
@@ -24719,7 +25047,7 @@ export type WorkflowUpdateDto = {
     schedule?: (WorkflowScheduleDto) | null;
     source?: (WorkflowSourceDto) | null;
     steps?: WorkflowStepDto[];
-    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: "split" | "switch", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps */
+    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). "split" and "switch": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: "setVar" (config { name, value }) remembers a value later steps use as {{name}}; "run" (config { workflowId }) hands the photo to another of your automations; "onError" (config { retries }, one path) guards the action before it. FL-1976: a run stops at "wait" (config { minutes } or { until: "HH:mm" }), "ask" (config { by: notification | email | both, days: 1 | 3 | 7, onTimeout: skip | continue }) and "limit" (config { count, per: hour | day }) and carries on later; a "split" with config { on: "answer" } takes its first path when Ask me first was answered yes. Given, it replaces steps */
     tree?: {
         [key: string]: any;
     }[] | null;
@@ -24807,6 +25135,10 @@ export type WorkflowShareResponseDto = {
     }[];
     /** Workflow trigger type */
     trigger: string;
+};
+export type WorkflowWaitingResponseDto = {
+    /** Photos stopped at a Wait, Ask me first or At most block */
+    count: number;
 };
 export type AlbumMapMarkerDto = {
     /** Filter assets created after this date */
@@ -25140,6 +25472,12 @@ export type FoundFilesArchiveDto = {
     folder?: string;
     /** Only the files in this account’s folders */
     ownerId?: string;
+};
+export type FrameFeedQueryDto = {
+    /** `nextCursor` of the page before; leave out to start the feed */
+    cursor?: string;
+    /** What to show, comma separated: `highlights` (the default), `memories`, `album:<album id>`, `person:<person id>`. A photo in any of them can show. */
+    sources?: string;
 };
 export type GetAlbumInfoDto = {
     /** Return album metadata for suppressed content only */
@@ -32272,6 +32610,30 @@ export function createCastMediaUrl({ id, castMediaUrlCreateDto }: {
     })));
 }
 /**
+ * Discard a Create result
+ */
+export function discardAssetCreation({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/assets/${encodeURIComponent(id)}/creation/discard`, {
+        ...opts,
+        method: "POST"
+    }));
+}
+/**
+ * Get what was made from an asset
+ */
+export function getAssetCreations({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: AssetCreationsDto;
+    }>(`/assets/${encodeURIComponent(id)}/creations`, {
+        ...opts
+    }));
+}
+/**
  * List develop versions of an asset
  */
 export function getAssetDevelop({ id }: {
@@ -34405,6 +34767,30 @@ export function getClassificationSettings(opts?: Oazapfts.RequestOpts) {
     }));
 }
 /**
+ * Get the Create hub
+ */
+export function getCloudCreations(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: CloudCreationsDto;
+    }>("/cloud/ml/creations", {
+        ...opts
+    }));
+}
+/**
+ * Get a Create job
+ */
+export function getCloudCreation({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: CloudCreationJobDto;
+    }>(`/cloud/ml/creations/${encodeURIComponent(id)}`, {
+        ...opts
+    }));
+}
+/**
  * Confirm a Frameleaf Cloud job
  */
 export function createCloudMlJob({ cloudMlJobCreateDto }: {
@@ -36310,6 +36696,23 @@ export function getFeedUnseenCount(opts?: Oazapfts.RequestOpts) {
         status: 200;
         data: FeedUnseenCountResponseDto;
     }>("/feed/unseen-count", {
+        ...opts
+    }));
+}
+/**
+ * Read the frame feed
+ */
+export function getFrameFeed({ cursor, sources }: {
+    cursor?: string;
+    sources?: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FrameFeedResponseDto;
+    }>(`/frames/feed${QS.query(QS.explode({
+        cursor,
+        sources
+    }))}`, {
         ...opts
     }));
 }
@@ -38242,6 +38645,27 @@ export function getMediaCapabilities(opts?: Oazapfts.RequestOpts) {
     }));
 }
 /**
+ * List this account’s downloads, one page at a time
+ */
+export function getMediaDownloads({ counts, cursor, limit, show }: {
+    counts?: boolean;
+    cursor?: string;
+    limit?: number;
+    show?: MediaDownloadShow;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: MediaDownloadListDto;
+    }>(`/media-imports/downloads${QS.query(QS.explode({
+        counts,
+        cursor,
+        limit,
+        show
+    }))}`, {
+        ...opts
+    }));
+}
+/**
  * Inspect URLs without downloading a whole account
  */
 export function inspectMedia({ mediaInspectDto }: {
@@ -38255,6 +38679,32 @@ export function inspectMedia({ mediaInspectDto }: {
         method: "POST",
         body: mediaInspectDto
     })));
+}
+/**
+ * Pause every download of this account, or carry on
+ */
+export function pauseMediaDownloads({ mediaDownloadsPauseDto }: {
+    mediaDownloadsPauseDto: MediaDownloadsPauseDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: MediaDownloadsPausedDto;
+    }>("/media-imports/pause", oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: mediaDownloadsPauseDto
+    })));
+}
+/**
+ * Take a download that is not running off the downloads list
+ */
+export function removeMediaImport({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/media-imports/${encodeURIComponent(id)}`, {
+        ...opts,
+        method: "DELETE"
+    }));
 }
 /**
  * Get media import progress and saved items
@@ -45612,6 +46062,49 @@ export function diffStudioProjectRevision({ against, id, revision }: {
     }));
 }
 /**
+ * See what another editor would get
+ */
+export function getStudioSendBack({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: StudioSendBackDto;
+    }>(`/studio/projects/${encodeURIComponent(id)}/send-back`, {
+        ...opts
+    }));
+}
+/**
+ * Download a Studio project for another editor
+ */
+export function downloadStudioSendBack({ id, studioSendBackFileDto }: {
+    id: string;
+    studioSendBackFileDto: StudioSendBackFileDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchBlob<{
+        status: 200;
+        data: Blob;
+    }>(`/studio/projects/${encodeURIComponent(id)}/send-back`, oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: studioSendBackFileDto
+    })));
+}
+/**
+ * Download a Studio project with its media for another editor
+ */
+export function downloadStudioSendBackArchive({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchBlob<{
+        status: 200;
+        data: Blob;
+    }>(`/studio/projects/${encodeURIComponent(id)}/send-back/archive`, {
+        ...opts,
+        method: "POST"
+    }));
+}
+/**
  * Resolve an exact saved Studio source
  */
 export function resolveStudioProjectSource({ id, studioSourceResolutionRequestDto }: {
@@ -48331,6 +48824,30 @@ export function createWorkflow({ workflowCreateDto }: {
         body: workflowCreateDto
     })));
 }
+/**
+ * List approvals
+ */
+export function getWorkflowApprovals(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: WorkflowApprovalResponseDto[];
+    }>("/workflows/approvals", {
+        ...opts
+    }));
+}
+/**
+ * Answer an approval
+ */
+export function answerWorkflowApproval({ id, workflowApprovalAnswerDto }: {
+    id: string;
+    workflowApprovalAnswerDto: WorkflowApprovalAnswerDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/workflows/approvals/${encodeURIComponent(id)}`, oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: workflowApprovalAnswerDto
+    })));
+}
 export function getWorkflowCapabilities(opts?: Oazapfts.RequestOpts) {
     return oazapfts.ok(oazapfts.fetchJson<{
         status: 200;
@@ -48357,6 +48874,21 @@ export function previewWorkflow({ workflowPreviewDto }: {
         status: 201;
         data: WorkflowPreviewResponseDto;
     }>("/workflows/preview", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: workflowPreviewDto
+    })));
+}
+/**
+ * Test run a workflow
+ */
+export function testRunWorkflow({ workflowPreviewDto }: {
+    workflowPreviewDto: WorkflowPreviewDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: WorkflowTestRunResponseDto;
+    }>("/workflows/test-run", oazapfts.json({
         ...opts,
         method: "POST",
         body: workflowPreviewDto
@@ -48499,6 +49031,30 @@ export function getWorkflowForShare({ id }: {
         status: 200;
         data: WorkflowShareResponseDto;
     }>(`/workflows/${encodeURIComponent(id)}/share`, {
+        ...opts
+    }));
+}
+/**
+ * Cancel waiting photos
+ */
+export function cancelWorkflowWaiting({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/workflows/${encodeURIComponent(id)}/waiting`, {
+        ...opts,
+        method: "DELETE"
+    }));
+}
+/**
+ * Count waiting photos
+ */
+export function getWorkflowWaiting({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: WorkflowWaitingResponseDto;
+    }>(`/workflows/${encodeURIComponent(id)}/waiting`, {
         ...opts
     }));
 }
@@ -50557,6 +51113,10 @@ export enum CastMediaKind {
     Preview = "preview",
     Video = "video"
 }
+export enum CloudCreateKind {
+    Animate = "animate",
+    Restyle = "restyle"
+}
 export enum HdrRenderStatus {
     NotRequested = "not-requested",
     Pending = "pending",
@@ -50876,6 +51436,26 @@ export enum ClassificationMediaType {
 export enum ClassificationReviewDecision {
     Accepted = "accepted",
     Rejected = "rejected"
+}
+export enum CloudCreateItemStatus {
+    Waiting = "waiting",
+    Done = "done",
+    Refused = "refused",
+    Failed = "failed"
+}
+export enum CloudCreateMovement {
+    Gentle = "gentle",
+    Zoom = "zoom",
+    Natural = "natural",
+    Cinemagraph = "cinemagraph"
+}
+export enum CloudCreateStyle {
+    Watercolour = "watercolour",
+    Film = "film",
+    Sketch = "sketch",
+    Oil = "oil",
+    Comic = "comic",
+    Vintage = "vintage"
 }
 export enum ConnectAlbumWorkspace {
     Photo = "photo",
@@ -51672,6 +52252,12 @@ export enum MediaIndividualSupport {
 }
 export enum MediaProtocolVersion {
     $1 = 1
+}
+export enum MediaDownloadShow {
+    Running = "running",
+    Waiting = "waiting",
+    Needs = "needs",
+    Saved = "saved"
 }
 export enum DateMode {
     Set = "set",
@@ -53317,6 +53903,20 @@ export enum Id {
 export enum DestinationId {
     Local = "local"
 }
+export enum StudioSendBackNoteCode {
+    Effects = "effects",
+    Titles = "titles",
+    UpperTracks = "upper-tracks",
+    PictureMoves = "picture-moves",
+    Nests = "nests",
+    Grades = "grades"
+}
+export enum StudioSendBackTarget {
+    Premiere = "premiere",
+    Resolve = "resolve",
+    Finalcut = "finalcut",
+    Edl = "edl"
+}
 export enum StudioSourceParentKind {
     ProjectImport = "project-import",
     VectorGraphic = "vector-graphic"
@@ -53632,6 +54232,10 @@ export enum FrameleafSetupTheme {
     Dark = "dark",
     Light = "light"
 }
+export enum TakeoutFormat {
+    Google = "google",
+    Flickr = "flickr"
+}
 export enum TakeoutPairState {
     Suggested = "suggested",
     Approved = "approved",
@@ -53810,6 +54414,10 @@ export enum WorkflowIssueCode {
     MethodUnavailable = "method_unavailable",
     MethodIncompatible = "method_incompatible",
     ConfigInvalid = "config_invalid"
+}
+export enum WorkflowApprovalAnswer {
+    Yes = "yes",
+    No = "no"
 }
 export enum WorkflowPreviewStepResult {
     Filtered = "filtered",

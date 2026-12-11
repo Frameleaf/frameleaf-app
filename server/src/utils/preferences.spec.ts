@@ -15,6 +15,7 @@ import {
   relockMinutesOf,
   restrictPreferencesUpdate,
   uploadSkipSince,
+  withoutDownloadsPaused,
   withoutStoredLockedRuleIds,
 } from 'src/utils/preferences.js';
 
@@ -189,6 +190,30 @@ describe('preferences (FL-77 admin casting permission)', () => {
       const first = getPreferences(stored({ memories: { enabled: false, duration: 9 }, ratings: { enabled: false } }));
       const second = getPreferences(stored({ ratings: { enabled: false }, memories: { duration: 9, enabled: false } }));
       expect(getPreferencesRevision(first)).toBe(getPreferencesRevision(second));
+    });
+
+    it('leaves "Pause all" on the Downloads page out, and loads preferences stored before it (FL-1745)', () => {
+      const older = getPreferences(stored({ boards: { showInPhotos: true } }));
+      expect(older.boards).toEqual({ showInPhotos: true, downloadsPaused: false });
+      const paused = getPreferences(stored({ boards: { showInPhotos: true, downloadsPaused: true } }));
+      expect(paused.boards.downloadsPaused).toBe(true);
+      expect(getPreferencesRevision(paused)).toBe(getPreferencesRevision(older));
+      expect(getPreferencesRevision(getPreferences(stored({ boards: { downloadsPaused: true } })))).toBe(
+        getPreferencesRevision(getPreferences([])),
+      );
+      // a settings save keeps it, and the settings response does not show it
+      expect(getPreferencesPartial(paused)).toEqual({ boards: { showInPhotos: true, downloadsPaused: true } });
+      expect(mapPreferences(paused).boards).toEqual({ showInPhotos: true });
+    });
+
+    it('leaves "Pause all" out of the stored value the sync stream sends (FL-1745)', () => {
+      const value = { boards: { showInPhotos: true, downloadsPaused: true }, memories: { enabled: false } };
+      expect(withoutDownloadsPaused(value)).toEqual({ boards: { showInPhotos: true }, memories: { enabled: false } });
+      expect(withoutDownloadsPaused({ boards: { downloadsPaused: false }, cast: {} })).toEqual({ cast: {} });
+      // nothing to leave out: the same value, untouched
+      const plain = { boards: { showInPhotos: true } };
+      expect(withoutDownloadsPaused(plain)).toBe(plain);
+      expect(value.boards.downloadsPaused).toBe(true);
     });
 
     it('treats values equal to the defaults as not stored', () => {
