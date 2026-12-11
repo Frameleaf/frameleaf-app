@@ -152,12 +152,7 @@ export const driveIdentity = (connection: Pick<ImportConnectionResponseDto, 'dis
 
 /** What a root is called: the last part of its path. Google Drive's roots are ids, named by `names`. */
 export const rootName = (root: string, names?: Map<string, string>) =>
-  names?.get(root) ??
-  root
-    .split('/')
-    .filter((part) => part !== '')
-    .at(-1) ??
-  root;
+  names?.get(root) ?? root.split('/').findLast((part) => part !== '') ?? root;
 
 export type RunScreen = 'checking' | 'review' | 'importing' | 'done' | 'stopped';
 

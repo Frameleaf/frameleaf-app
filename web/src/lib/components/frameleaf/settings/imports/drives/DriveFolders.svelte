@@ -45,7 +45,7 @@
   } = $props();
 
   const TOP = '';
-  type Listing = { folders: ImportConnectionFolderDto[] } | { error: string } | 'loading';
+  type Listing = 'loading' | { folders: ImportConnectionFolderDto[] } | { error: string };
 
   const listings = new SvelteMap<string, Listing>();
   const open = new SvelteSet<string>();
