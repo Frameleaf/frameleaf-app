@@ -13,6 +13,7 @@
   import AutomationPreview from './AutomationPreview.svelte';
   import AutomationViewSwitch from './AutomationViewSwitch.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import Menu from '$lib/components/frameleaf/Menu.svelte';
@@ -46,20 +47,23 @@
   import { downloadJson } from '$lib/utils';
   import { getServerErrorMessage } from '$lib/utils/handle-error';
   import {
+    cancelWorkflowWaiting,
     createWorkflow,
     deleteWorkflow,
     getWorkflowCapabilities,
+    getWorkflowWaiting,
     runWorkflow,
     updateWorkflow,
     type WorkflowCapabilitiesDto,
     type WorkflowResponseDto,
   } from '@frameleaf/sdk';
-  import { Icon } from '@frameleaf/ui';
+  import { Icon, toastManager } from '@frameleaf/ui';
   import {
     mdiArrowLeft,
     mdiCheckCircleOutline,
     mdiDotsHorizontal,
     mdiInformationOutline,
+    mdiPauseCircleOutline,
     mdiPlayCircleOutline,
   } from '@mdi/js';
   import { onMount } from 'svelte';
@@ -134,8 +138,25 @@
       capabilitiesLoading = false;
     }
   };
+  /** FL-2017: photos stopped in the stored automation (at a Wait, Ask me first or At most block). */
+  let waiting = $state(0);
+  /** "N photos are waiting in this automation", asked before a save. */
+  let askWaiting = $state(false);
+  const loadWaiting = async (id: string) => {
+    try {
+      const count = (await getWorkflowWaiting({ id })).count;
+      if (mounted) {
+        waiting = count;
+      }
+    } catch {
+      // ponytail: unknown counts as none; the ceiling is a save that does not ask when the count failed to load
+    }
+  };
   onMount(() => {
     void loadCapabilities();
+    if (workflow) {
+      void loadWaiting(workflow.id);
+    }
     return () => (mounted = false);
   });
 
@@ -223,7 +244,12 @@
     }
   });
 
-  const save = async () => {
+  /**
+   * `waitingAnswer`: what happens to the photos waiting in the automation, once asked (FL-2017). Waiting
+   * photos carry on with the changes, or are cancelled after the save; closing the question saves nothing.
+   */
+  const save = async (waitingAnswer?: 'keep' | 'cancel') => {
+    askWaiting = false;
     if (blocking.length > 0 || saving) {
       return;
     }
@@ -231,6 +257,10 @@
     if (draft.enabled && problems.some((problem) => unavailable(problem))) {
       error = $t('automation_attention_turn_off');
       justSaved = false;
+      return;
+    }
+    if (stored && waiting > 0 && !waitingAnswer) {
+      askWaiting = true;
       return;
     }
     // held from the click, so a second click cannot open a second confirmation
@@ -265,6 +295,9 @@
       error = '';
       justSaved = true;
       onSaved(response);
+      if (waitingAnswer) {
+        await settleWaiting(response.id, waitingAnswer);
+      }
       if (run) {
         await runOnLibrary(response.id);
       }
@@ -273,6 +306,21 @@
       error = getServerErrorMessage(error_) ?? $t('automation_save_failed');
     } finally {
       saving = false;
+    }
+  };
+
+  const settleWaiting = async (id: string, answer: 'keep' | 'cancel') => {
+    const count = waiting;
+    if (answer === 'keep') {
+      toastManager.primary($t('automation_waiting_kept_toast', { values: { count } }));
+      return;
+    }
+    try {
+      await cancelWorkflowWaiting({ id });
+      waiting = 0;
+      toastManager.primary($t('automation_waiting_cancelled_toast', { values: { count } }));
+    } catch {
+      error = $t('automation_waiting_cancel_failed');
     }
   };
 
@@ -363,7 +411,28 @@
     <Button variant="primary" disabled={blocking.length > 0 || saving} onclick={() => void save()}>
       {$t('automation_save')}
     </Button>
+    {#if !draft.enabled && waiting > 0}
+      <p class="held" role="note">
+        <Icon icon={mdiPauseCircleOutline} size="16" aria-hidden />
+        {$t('automation_waiting_held', { values: { count: waiting } })}
+      </p>
+    {/if}
   </header>
+
+  <Dialog
+    bind:open={askWaiting}
+    title={$t('automation_waiting_save_title', { values: { count: waiting } })}
+    closeLabel={$t('close')}
+  >
+    <div class="waiting-body">
+      <p>{$t('automation_waiting_save_body')}</p>
+      <p class="au-muted">{$t('automation_waiting_save_cancel_help')}</p>
+    </div>
+    {#snippet actions()}
+      <Button onclick={() => void save('cancel')}>{$t('automation_waiting_cancel')}</Button>
+      <Button variant="primary" initialFocus onclick={() => void save('keep')}>{$t('automation_waiting_keep')}</Button>
+    {/snippet}
+  </Dialog>
 
   {#if stored}
     <div class="tabs" role="group" aria-label={$t('automation_tabs')}>
@@ -535,6 +604,29 @@
   .grow {
     flex: 1;
   }
+  /* prototype automations.css `.au-held`: under the switch, on a line of its own */
+  .held {
+    display: flex;
+    flex-basis: 100%;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--fl-space-2);
+    margin: 0;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+  }
+  .held :global(svg) {
+    flex: none;
+  }
+  .waiting-body {
+    display: grid;
+    gap: var(--fl-space-3);
+    max-width: 28rem;
+  }
+  .waiting-body p {
+    margin: 0;
+    line-height: 1.5;
+  }
   .titles {
     display: grid;
     flex: 0 1 480px;
@@ -660,6 +752,10 @@
     /* the phone gutter is 16px; cards and sections stay 24px apart */
     .automation-editor {
       padding: var(--fl-space-4);
+    }
+    .held {
+      align-items: flex-start;
+      justify-content: flex-start;
     }
   }
 </style>

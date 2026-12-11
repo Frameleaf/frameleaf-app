@@ -2,6 +2,7 @@ import {
   type PluginMethodResponseDto,
   type PluginTemplateBlankDto,
   type PluginTemplateResponseDto,
+  type WorkflowApprovalResponseDto,
   type WorkflowEventTriggerResponseDto,
   type WorkflowTriggerResponseDto,
 } from '@frameleaf/sdk';
@@ -435,4 +436,61 @@ export function draftFromTemplate(
     writeBlank(draft, blank.path, ID_KINDS.has(blank.kind) ? [...(value as string[])] : (value as string).trim());
   }
   return draft;
+}
+
+/** FL-2017: one automation's photos waiting at an Ask me first block. */
+export type ApprovalGroup = {
+  id: string;
+  name: string;
+  requests: WorkflowApprovalResponseDto[];
+  /** The oldest request's deadline: the first photo the automation gives up on. */
+  answerBy: string;
+};
+
+/**
+ * FL-2017 (prototype `approvalGroups`): requests grouped by automation, in the order "Your automations"
+ * lists them and under the name it shows; one the list does not have comes last, under the server's name.
+ */
+export function approvalGroups(
+  requests: WorkflowApprovalResponseDto[],
+  order: ReadonlyArray<{ id: string; name: string | null }>,
+): ApprovalGroup[] {
+  const groups = new Map<string, ApprovalGroup & { askedAt: string }>();
+  for (const request of requests) {
+    const group = groups.get(request.workflowId);
+    if (!group) {
+      const listed = order.find((item) => item.id === request.workflowId);
+      groups.set(request.workflowId, {
+        id: request.workflowId,
+        name: listed ? (listed.name ?? '') : request.workflowName,
+        requests: [request],
+        answerBy: request.answerBy,
+        askedAt: request.askedAt,
+      });
+      continue;
+    }
+    group.requests.push(request);
+    // the deadline is the oldest request's (askedAt is an ISO time, so it sorts as text)
+    if (request.askedAt < group.askedAt) {
+      group.askedAt = request.askedAt;
+      group.answerBy = request.answerBy;
+    }
+  }
+  const rank = (id: string) => {
+    const index = order.findIndex((item) => item.id === id);
+    return index === -1 ? order.length : index;
+  };
+  return [...groups.values()].sort((a, b) => rank(a.id) - rank(b.id));
+}
+
+/** FL-2017 (prototype `givesUpIn`): "gives up in 3 days"; under a day counts hours, otherwise the nearest day. */
+export function givesUpIn(answerBy: string, $t: Translator, now = Date.now()): string {
+  const hours = (Date.parse(answerBy) - now) / 3_600_000;
+  if (!(hours >= 1)) {
+    return plain($t)('automation_approvals_gives_up_soon');
+  }
+  if (hours < 24) {
+    return plain($t)('automation_approvals_gives_up_hours', { values: { count: Math.floor(hours) } });
+  }
+  return plain($t)('automation_approvals_gives_up_days', { values: { count: Math.round(hours / 24) } });
 }

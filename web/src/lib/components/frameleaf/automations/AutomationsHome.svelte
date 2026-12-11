@@ -8,6 +8,7 @@
    * A template (FL-1970) opens as an unsaved new automation that is off, like an import: nothing is
    * made until the person saves. One with blanks asks for them first; Cancel makes nothing.
    */
+  import AutomationApprovals from './AutomationApprovals.svelte';
   import AutomationBlanks from './AutomationBlanks.svelte';
   import AutomationEditor from './AutomationEditor.svelte';
   import AutomationTemplates from './AutomationTemplates.svelte';
@@ -22,6 +23,7 @@
   import Toggle from '$lib/components/frameleaf/Toggle.svelte';
   import { emptyDiscoveryQuery, parseDiscoveryQueryText } from '$lib/components/discovery/query';
   import {
+    approvalGroups,
     automationSummary,
     availableTemplates,
     libraryRunConfirmation,
@@ -47,11 +49,14 @@
   import { downloadJson } from '$lib/utils';
   import { getServerErrorMessage } from '$lib/utils/handle-error';
   import {
+    getWorkflowApprovals,
     getWorkflowForShare,
+    getWorkflowWaiting,
     runWorkflow,
     searchWorkflows,
     updateWorkflow,
     type PluginTemplateResponseDto,
+    type WorkflowApprovalResponseDto,
     type WorkflowResponseDto,
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
@@ -100,12 +105,37 @@
   /** Whether the open automation has unsaved changes (the editor reports it). */
   let dirty = $state(false);
 
+  /** FL-2017: photos waiting at an Ask me first block, and how many photos wait in each automation. */
+  let approvals = $state<WorkflowApprovalResponseDto[]>([]);
+  let waiting = $state<Record<string, number>>({});
+  const groups = $derived(approvalGroups(approvals, workflows));
+
+  /** What waits is extra: what cannot be read is left out, and the page shows the automations without it. */
+  const orNone = async <T,>(read: () => Promise<T>, none: T): Promise<T> => {
+    try {
+      return (await read()) ?? none;
+    } catch {
+      return none;
+    }
+  };
+  /** Read again each time the list shows, so a save that cancelled waiting photos is counted. */
+  const loadWaiting = async (list: WorkflowResponseDto[]) => {
+    const [requests, counts] = await Promise.all([
+      orNone(() => getWorkflowApprovals(), []),
+      // ponytail: one request per automation; the ceiling is a person with a few hundred automations
+      Promise.all(list.map((item) => orNone(async () => (await getWorkflowWaiting({ id: item.id })).count, 0))),
+    ]);
+    approvals = requests;
+    waiting = Object.fromEntries(list.map((item, i) => [item.id, counts[i]]));
+  };
+
   const load = async () => {
     loadFailed = false;
     loaded = false;
     try {
       const [list] = await Promise.all([searchWorkflows({}), pluginManager.ready()]);
       workflows = list;
+      void loadWaiting(list);
     } catch {
       loadFailed = true;
     } finally {
@@ -113,6 +143,16 @@
     }
   };
   onMount(() => void load());
+
+  /** Answered photos carry on (or stop), so they no longer wait in their automation. */
+  const onAnswered = (ids: string[]) => {
+    for (const request of approvals) {
+      if (ids.includes(request.id)) {
+        waiting[request.workflowId] = Math.max(0, (waiting[request.workflowId] ?? 1) - 1);
+      }
+    }
+    approvals = approvals.filter((item) => !ids.includes(item.id));
+  };
 
   /** Kit 3 refuses `noScroll`/`keepFocus` (and deprecates `replaceState`); `reset: false` keeps scroll and focus. */
   const navigate = (params?: Parameters<typeof Route.automations>[0], replace = false) =>
@@ -162,6 +202,9 @@
     error = '';
     asking = null;
     if (!wanted) {
+      if (editing) {
+        void loadWaiting(workflows);
+      }
       editing = null;
       return;
     }
@@ -271,6 +314,7 @@
     editing = null;
     shown = undefined;
     navigate();
+    void loadWaiting(workflows);
   };
 
   const onSaved = (response: WorkflowResponseDto) => {
@@ -475,6 +519,10 @@
     {#if error}<p role="alert" class="au-problem">{error}</p>{/if}
     {#if notice}<p role="status" class="au-muted">{notice}</p>{/if}
 
+    {#if groups.length > 0}
+      <AutomationApprovals {groups} {onAnswered} />
+    {/if}
+
     <section aria-labelledby="automations-yours">
       <h2 id="automations-yours">{$t('automation_yours')}</h2>
       {#if !loaded}
@@ -492,17 +540,24 @@
         <ul class="yours">
           {#each workflows as workflow (workflow.id)}
             {@const name = workflow.name || $t('automation_new')}
+            {@const count = waiting[workflow.id] ?? 0}
             <li>
               <span class="icon" aria-hidden="true"><Icon icon={mdiRobotOutline} size="20" /></span>
               <button type="button" class="open" onclick={() => open(workflow)}>
                 <strong>
                   {name}
                   {#if workflow.needsAdvanced}<span class="pill">{$t('automation_mode_advanced')}</span>{/if}
+                  {#if count > 0}
+                    <span class="pill quiet">{$t('automation_waiting_pill', { values: { count } })}</span>
+                  {/if}
                 </strong>
                 <span class="au-muted">
                   {automationSummary(draftFromWorkflow(workflow), pluginManager.methods, $t, $locale ?? undefined)}
                 </span>
-                <!-- On or off is the switch's to say; the line only appears when something needs fixing -->
+                <!-- On or off is the switch's to say; a line only appears for photos held while off, or something to fix -->
+                {#if !workflow.enabled && count > 0}
+                  <span class="au-muted">{$t('automation_waiting_held', { values: { count } })}</span>
+                {/if}
                 {#if workflow.issues.length > 0}
                   <span class="au-warning">{$t('automation_attention')} · {issueReason(workflow)}</span>
                 {/if}
@@ -650,6 +705,11 @@
     font-size: var(--fl-font-micro);
     font-weight: 600;
     vertical-align: middle;
+  }
+  /* prototype `.au-pill.quiet`: photos waiting in the automation */
+  .pill.quiet {
+    background: var(--fl-raised);
+    color: var(--fl-muted);
   }
   @media (max-width: 640px) {
     .automations {

@@ -3,8 +3,10 @@ import {
   WorkflowTrigger,
   WorkflowType,
   type PluginMethodResponseDto,
+  type WorkflowApprovalResponseDto,
   type WorkflowResponseDto,
 } from '@frameleaf/sdk';
+import { toastManager } from '@frameleaf/ui';
 import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { beforeNavigate, goto } from '$app/navigation';
@@ -519,6 +521,130 @@ describe('AutomationsHome', () => {
 
       expect(leave('/photos')).not.toHaveBeenCalled();
       expect(confirmFrameleaf).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('photos waiting (FL-2017)', () => {
+    const day = 24 * 3_600_000;
+    const request = (workflowId: string, n: number, askedAgo = 0, daysLeft = 3): WorkflowApprovalResponseDto => ({
+      id: `${workflowId}-${n}`,
+      workflowId,
+      workflowName: 'stale name',
+      assetId: `asset-${workflowId}-${n}`,
+      askedAt: new Date(Date.now() - askedAgo * day).toISOString(),
+      answerBy: new Date(Date.now() + daysLeft * day + 60_000).toISOString(),
+    });
+    const section = () => screen.queryByRole('region', { name: /^Waiting for your answer/ });
+    const group = (name: string) => within(section()!).getByRole('article', { name });
+
+    let toast: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => {
+      toast = vi.spyOn(toastManager, 'primary').mockImplementation(() => '' as never);
+    });
+
+    it('groups the requests by automation in list order, the oldest saying when it gives up, eight photos at first', async () => {
+      sdkMock.searchWorkflows.mockResolvedValue([workflow(), paused]);
+      sdkMock.getWorkflowApprovals.mockResolvedValue([
+        request(paused.id, 1),
+        ...Array.from({ length: 11 }, (_, i) => request(workflow().id, i + 1, 0, 6)),
+        // asked first, so its deadline is the group's
+        request(workflow().id, 12, 2, 2),
+      ]);
+      renderWithTooltips(AutomationsHome, {});
+
+      await waitFor(() => expect(section()).toBeInTheDocument());
+      expect(within(section()!).getByRole('heading', { level: 2 })).toHaveTextContent('Waiting for your answer 13');
+      expect(
+        within(section()!)
+          .getAllByRole('article')
+          .map((item) => item.getAttribute('aria-label')),
+      ).toEqual(['Receipts', 'Old screenshots']);
+      expect(group('Receipts')).toHaveTextContent('12 photos · gives up in 2 days');
+      expect(group('Old screenshots')).toHaveTextContent('1 photo · gives up in 3 days');
+      expect(within(group('Receipts')).getAllByRole('button', { name: /^Yes, photo/ })).toHaveLength(8);
+      expect(within(group('Receipts')).getByRole('link', { name: 'Open photo 1 of 12' })).toHaveAttribute(
+        'href',
+        `/photos/asset-${workflow().id}-1`,
+      );
+
+      await fireEvent.click(within(group('Receipts')).getByRole('button', { name: 'Show all 12' }));
+      expect(within(group('Receipts')).getAllByRole('button', { name: /^No, photo/ })).toHaveLength(12);
+      expect(within(group('Receipts')).queryByRole('button', { name: /^Show all/ })).not.toBeInTheDocument();
+    });
+
+    it('answers one photo, which leaves the list and its count; an emptied group and section go', async () => {
+      sdkMock.searchWorkflows.mockResolvedValue([workflow(), paused]);
+      sdkMock.getWorkflowApprovals.mockResolvedValue([request(workflow().id, 1), request(paused.id, 1)]);
+      sdkMock.getWorkflowWaiting.mockImplementation(({ id }) => Promise.resolve({ count: id === paused.id ? 3 : 1 }));
+      sdkMock.answerWorkflowApproval.mockResolvedValueOnce(undefined as never).mockRejectedValueOnce({ status: 400 });
+      renderWithTooltips(AutomationsHome, {});
+
+      await waitFor(() => expect(section()).toBeInTheDocument());
+      expect(within(row('Receipts')).getByText('1 waiting')).toBeInTheDocument();
+      await fireEvent.click(within(group('Receipts')).getByRole('button', { name: 'No, photo 1' }));
+
+      expect(sdkMock.answerWorkflowApproval).toHaveBeenCalledWith({
+        id: `${workflow().id}-1`,
+        workflowApprovalAnswerDto: { answer: 'no' },
+      });
+      await waitFor(() => expect(within(section()!).queryByRole('article', { name: 'Receipts' })).toBeNull());
+      expect(toast).toHaveBeenCalledWith(en.automation_approvals_answered);
+      expect(within(row('Receipts')).queryByText(/waiting/)).toBeNull();
+      expect(within(row('Old screenshots')).getByText('3 waiting')).toBeInTheDocument();
+
+      // answered already somewhere else (400): it goes as an answered one does, and so does the section
+      await fireEvent.click(within(group('Old screenshots')).getByRole('button', { name: 'Yes, photo 1' }));
+      await waitFor(() => expect(section()).toBeNull());
+      expect(within(row('Old screenshots')).getByText('2 waiting')).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('answers a whole group with Yes to all, and keeps what failed with a message', async () => {
+      sdkMock.searchWorkflows.mockResolvedValue([workflow()]);
+      sdkMock.getWorkflowApprovals.mockResolvedValue([1, 2, 3].map((n) => request(workflow().id, n)));
+      sdkMock.answerWorkflowApproval.mockImplementation(({ id }) =>
+        id.endsWith('-2') ? Promise.reject(new Error('down')) : Promise.resolve(undefined as never),
+      );
+      renderWithTooltips(AutomationsHome, {});
+
+      await waitFor(() => expect(section()).toBeInTheDocument());
+      await fireEvent.click(within(group('Receipts')).getByRole('button', { name: 'Yes to all' }));
+
+      expect(sdkMock.answerWorkflowApproval).toHaveBeenCalledTimes(3);
+      expect(sdkMock.answerWorkflowApproval).toHaveBeenCalledWith({
+        id: `${workflow().id}-3`,
+        workflowApprovalAnswerDto: { answer: 'yes' },
+      });
+      expect(await within(section()!).findByRole('alert')).toHaveTextContent(en.automation_approvals_failed);
+      expect(group('Receipts')).toHaveTextContent('1 photo ·');
+      expect(toast).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows nothing to answer, no count and no held note when nothing waits', async () => {
+      sdkMock.searchWorkflows.mockResolvedValue([workflow(), paused]);
+      sdkMock.getWorkflowApprovals.mockRejectedValue(new Error('down'));
+      sdkMock.getWorkflowWaiting.mockResolvedValue({ count: 0 });
+      renderWithTooltips(AutomationsHome, {});
+
+      await screen.findByRole('button', { name: /^Receipts/ });
+      await waitFor(() => expect(sdkMock.getWorkflowWaiting).toHaveBeenCalledTimes(2));
+      expect(section()).toBeNull();
+      expect(screen.queryByText(/waiting|held/)).toBeNull();
+    });
+
+    it('says how many photos wait in a row, and that an automation that is off holds them', async () => {
+      sdkMock.searchWorkflows.mockResolvedValue([workflow(), paused]);
+      sdkMock.getWorkflowWaiting.mockResolvedValue({ count: 1200 });
+      renderWithTooltips(AutomationsHome, {});
+
+      await screen.findByRole('button', { name: /^Receipts/ });
+      expect(await within(row('Receipts')).findByText('1,200 waiting')).toBeInTheDocument();
+      // on: the photos are only waiting, nothing is held
+      expect(within(row('Receipts')).queryByText(/held/)).toBeNull();
+      expect(within(row('Old screenshots')).getByText('1,200 waiting')).toBeInTheDocument();
+      expect(
+        within(row('Old screenshots')).getByText('Off: 1,200 photos are held until you turn it back on.'),
+      ).toBeInTheDocument();
     });
   });
 });

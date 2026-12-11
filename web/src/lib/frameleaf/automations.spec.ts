@@ -5,12 +5,14 @@ import {
   type PluginTemplateResponseDto,
 } from '@frameleaf/sdk';
 import {
+  approvalGroups,
   automationParts,
   availableTemplates,
   blanksAnswered,
   changesLibraryPhotos,
   draftFromTemplate,
   filterTemplates,
+  givesUpIn,
   templateBlankLabel,
   templateKeyName,
   templateText,
@@ -460,5 +462,48 @@ describe('changesLibraryPhotos (FL-1971)', () => {
     const off = draftWith(['core#assetTrash']);
     off.steps[0].enabled = false;
     expect(changesLibraryPhotos(off, withTrash)).toBe(false);
+  });
+});
+
+describe('photos waiting to be answered (FL-2017)', () => {
+  const request = (workflowId: string, n: number, askedAt: string, answerBy: string) => ({
+    id: `${workflowId}-${n}`,
+    workflowId,
+    workflowName: `server ${workflowId}`,
+    assetId: `asset-${n}`,
+    askedAt,
+    answerBy,
+  });
+
+  it('groups by automation in list order, under the listed name, the oldest request setting the deadline', () => {
+    const groups = approvalGroups(
+      [
+        request('gone', 1, '2026-12-01T00:00:00.000Z', '2026-12-08T00:00:00.000Z'),
+        request('b', 1, '2026-12-03T00:00:00.000Z', '2026-12-10T00:00:00.000Z'),
+        request('a', 1, '2026-12-04T00:00:00.000Z', '2026-12-11T00:00:00.000Z'),
+        request('b', 2, '2026-12-02T00:00:00.000Z', '2026-12-09T00:00:00.000Z'),
+      ],
+      [
+        { id: 'a', name: 'Ask before sharing' },
+        { id: 'b', name: null },
+      ],
+    );
+    expect(groups.map(({ id, name, requests, answerBy }) => [id, name, requests.length, answerBy])).toEqual([
+      ['a', 'Ask before sharing', 1, '2026-12-11T00:00:00.000Z'],
+      ['b', '', 2, '2026-12-09T00:00:00.000Z'],
+      ['gone', 'server gone', 1, '2026-12-08T00:00:00.000Z'],
+    ]);
+    expect(approvalGroups([], [{ id: 'a', name: 'A' }])).toEqual([]);
+  });
+
+  it('gives up in hours under a day, and in days after that', () => {
+    const now = Date.parse('2026-12-10T00:00:00.000Z');
+    const at = (hours: number) => new Date(now + hours * 3_600_000).toISOString();
+    expect(givesUpIn(at(0.5), format, now)).toBe('automation_approvals_gives_up_soon');
+    expect(givesUpIn(at(-2), format, now)).toBe('automation_approvals_gives_up_soon');
+    expect(givesUpIn(at(1), format, now)).toBe('automation_approvals_gives_up_hours({"count":1})');
+    expect(givesUpIn(at(23.5), format, now)).toBe('automation_approvals_gives_up_hours({"count":23})');
+    expect(givesUpIn(at(30), format, now)).toBe('automation_approvals_gives_up_days({"count":1})');
+    expect(givesUpIn(at(72), format, now)).toBe('automation_approvals_gives_up_days({"count":3})');
   });
 });
