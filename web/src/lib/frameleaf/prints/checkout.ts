@@ -24,3 +24,30 @@ export function writeSavedAddress(address: PrintAddress, storage: Storage | unde
     // Storage full or blocked: the address is simply not kept.
   }
 }
+
+/** What a client gallery order may hold (the server refuses more). */
+export const GALLERY_MAX_LINES = 50;
+export const GALLERY_MAX_COPIES = 20;
+
+/**
+ * One checkout attempt's idempotency key. A retry or a second click with the same basket, address,
+ * delivery and card sends the same key, so the server returns the order it already placed instead of a
+ * second one; any change to those makes a new key. `renew` drops the key the server refused.
+ */
+export class CheckoutAttempt {
+  #key = '';
+  #what: string | undefined;
+
+  key(what: unknown): string {
+    const next = JSON.stringify(what);
+    if (next !== this.#what) {
+      this.#what = next;
+      this.#key = crypto.randomUUID();
+    }
+    return this.#key;
+  }
+
+  renew() {
+    this.#what = undefined;
+  }
+}

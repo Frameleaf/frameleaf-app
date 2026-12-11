@@ -13,7 +13,7 @@
     type PrintOrder,
   } from '$lib/frameleaf/prints/api';
   import { printBasket, toPrintLine } from '$lib/frameleaf/prints/basket.svelte';
-  import { readSavedAddress, writeSavedAddress } from '$lib/frameleaf/prints/checkout';
+  import { CheckoutAttempt, readSavedAddress, writeSavedAddress } from '$lib/frameleaf/prints/checkout';
   import {
     addressComplete,
     addressLines,
@@ -41,7 +41,10 @@
   let { catalogue, route, go }: { catalogue: PrintCatalogue; route: PrintsRoute; go: (route: PrintsRoute) => void } =
     $props();
 
-  type Failure = 'declined' | 'unreachable' | 'undeliverable' | 'cloud_unlinked' | 'unavailable' | 'request_failed';
+  type Failure =
+    'declined' | 'unreachable' | 'undeliverable' | 'cloud_unlinked' | 'unavailable' | 'idempotency' | 'request_failed';
+  /** One key per checkout attempt: a retry of the same order never places a second one. */
+  const attempt = new CheckoutAttempt();
 
   const basket = printBasket();
   const saved = readSavedAddress();
@@ -101,11 +104,14 @@
     paying = true;
     failure = null;
     try {
+      const items = basket.lines.map((line) => toPrintLine(line));
+      const to = { ...blankAddress(), ...deliverTo };
       const order = await printsApi.createOrder({
-        items: basket.lines.map((line) => toPrintLine(line)),
+        items,
         speedId,
-        address: { ...blankAddress(), ...deliverTo },
+        address: to,
         paymentToken: sandboxPaymentToken(card.number),
+        idempotencyKey: attempt.key([items, to, speedId, card]),
       });
       placed = order;
       basket.clear();
@@ -114,13 +120,16 @@
     } catch (error) {
       const code = printErrorCode(error);
       failure = (
-        ['declined', 'unreachable', 'undeliverable', 'cloud_unlinked'].includes(code)
+        ['declined', 'unreachable', 'undeliverable', 'cloud_unlinked', 'idempotency'].includes(code)
           ? code
           : code === 'unavailable' || code === 'unprintable'
             ? 'unavailable'
             : 'request_failed'
       ) as Failure;
-      if (failure === 'undeliverable') {
+      if (failure === 'idempotency') {
+        // The key belongs to another order: the next Pay is a new attempt.
+        attempt.renew();
+      } else if (failure === 'undeliverable') {
         useSaved = false;
         address = { ...blankAddress(), ...deliverTo };
         go({ view: 'checkout', step: 'address' });
@@ -337,6 +346,10 @@
           {:else if failure === 'unavailable'}
             <PrintsNotice tone="danger" title={$t('frameleaf_prints_order_unavailable_title')}>
               {$t('frameleaf_prints_order_unavailable_text')}
+            </PrintsNotice>
+          {:else if failure === 'idempotency'}
+            <PrintsNotice tone="danger" title={$t('frameleaf_prints_idempotency_title')}>
+              {$t('frameleaf_prints_idempotency_text')}
             </PrintsNotice>
           {:else if failure === 'request_failed'}
             <PrintsNotice tone="danger" title={$t('frameleaf_prints_order_failed_title')}>

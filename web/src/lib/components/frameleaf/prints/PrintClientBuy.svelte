@@ -22,6 +22,7 @@
     formatWindow,
     sandboxPaymentToken,
   } from '$lib/frameleaf/prints/prints';
+  import { CheckoutAttempt, GALLERY_MAX_COPIES, GALLERY_MAX_LINES } from '$lib/frameleaf/prints/checkout';
   import {
     clientTotals,
     clientUnit,
@@ -91,6 +92,9 @@
   let paying = $state(false);
   let failure = $state('');
   let placed = $state<GalleryPrintOrder | null>(null);
+  /** One key per checkout attempt: a retry or a second click never places a second order. */
+  const attempt = new CheckoutAttempt();
+  const full = $derived(lines.length >= GALLERY_MAX_LINES);
   /** Each photograph's shape, read from its image; 3:2 until it is known. */
   let shapes = $state<Record<string, { width: number; height: number }>>({});
 
@@ -207,7 +211,7 @@
   }
 
   function addToBasket() {
-    if (draft) {
+    if (draft && !full) {
       lines = [...lines, $state.snapshot(draft)];
       draft = null;
       step = 'basket';
@@ -221,25 +225,33 @@
     paying = true;
     failure = '';
     try {
+      const items = lines.map((line) => ({
+        captureId: line.captureId,
+        productId: line.productId,
+        sizeId: line.sizeId,
+        optionId: line.optionId,
+        quantity: Math.min(line.quantity, GALLERY_MAX_COPIES),
+        crop: line.crop,
+      }));
+      const to = $state.snapshot(address);
+      const speed = speedId === 'express' ? 'express' : 'standard';
       placed = await galleryPrintsApi.createOrder(galleryId, session, {
-        items: lines.map((line) => ({
-          captureId: line.captureId,
-          productId: line.productId,
-          sizeId: line.sizeId,
-          optionId: line.optionId,
-          quantity: line.quantity,
-          crop: line.crop,
-        })),
-        speedId: speedId === 'express' ? 'express' : 'standard',
-        address: $state.snapshot(address),
+        items,
+        speedId: speed,
+        address: to,
         email: email.trim(),
         paymentToken: sandboxPaymentToken(card.number),
+        idempotencyKey: attempt.key([items, to, speed, email.trim(), $state.snapshot(card)]),
       });
       lines = [];
       card = blankCard();
       step = 'confirmed';
     } catch (error) {
       failure = printErrorCode(error);
+      if (failure === 'idempotency') {
+        // The key belongs to another order: the next Pay is a new attempt.
+        attempt.renew();
+      }
     } finally {
       paying = false;
     }
@@ -315,6 +327,7 @@
           <div class="pb-field is-row">
             <span>{$t('frameleaf_clients_print_copies')}</span>
             <PrintsQty
+              max={GALLERY_MAX_COPIES}
               value={draft.quantity}
               onChange={(quantity) => draft && (draft.quantity = quantity)}
               label={$t('frameleaf_clients_print_copies')}
@@ -365,7 +378,10 @@
       {#if count > 0}<Button onclick={() => (step = 'basket')}
           >{$t('frameleaf_clients_print_view_basket', { values: { count } })}</Button
         >{/if}
-      <Button variant="primary" disabled={draftUnit === null} onclick={addToBasket}
+      {#if full}<p class="pb-muted" role="status">
+          {$t('frameleaf_clients_print_line_limit', { values: { count: GALLERY_MAX_LINES } })}
+        </p>{/if}
+      <Button variant="primary" disabled={draftUnit === null || full} onclick={addToBasket}
         ><Icon icon={mdiCartOutline} size="18" aria-hidden={true} />{$t('frameleaf_clients_print_add_to_basket', {
           values: { amount: money((draftUnit ?? 0) * draft.quantity) },
         })}</Button

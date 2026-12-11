@@ -42,6 +42,8 @@
     undeliverable: ['frameleaf_clients_print_undeliverable_title', 'frameleaf_clients_print_undeliverable_text'],
     unavailable: ['frameleaf_clients_print_unavailable_title', 'frameleaf_clients_print_unavailable_text'],
     unprintable: ['frameleaf_clients_print_unprintable_title', 'frameleaf_clients_print_unprintable_text'],
+    rate_limited: ['frameleaf_clients_print_rate_limited_title', 'frameleaf_clients_print_rate_limited_text'],
+    idempotency: ['frameleaf_clients_print_idempotency_title', 'frameleaf_clients_print_idempotency_text'],
   };
   const notice = $derived(
     failure

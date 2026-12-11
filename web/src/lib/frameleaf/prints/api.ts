@@ -120,7 +120,13 @@ export type GalleryPrintOrderCreate = Omit<GalleryPrintOrderCreateDto, 'items' |
   items: (Omit<GalleryPrintOrderCreateDto['items'][number], 'crop'> & { crop?: PrintCrop })[];
   speedId: 'standard' | 'express';
 };
-type OrderCreate = { items: PrintLine[]; speedId: string; address: PrintAddress; paymentToken: string | null };
+type OrderCreate = {
+  items: PrintLine[];
+  speedId: string;
+  address: PrintAddress;
+  paymentToken: string;
+  idempotencyKey: string;
+};
 type QuoteRequest = { items: PrintLine[]; speedId?: string; country?: string };
 
 /* ---------- What the pages read (the SDK's responses) ---------- */

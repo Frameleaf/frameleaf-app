@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { GALLERY_MAX_COPIES } from '$lib/frameleaf/prints/checkout';
   import PrintThumb from '$lib/components/frameleaf/prints/PrintThumb.svelte';
   import PrintsEmpty from '$lib/components/frameleaf/prints/PrintsEmpty.svelte';
   import PrintsQty from '$lib/components/frameleaf/prints/PrintsQty.svelte';
@@ -74,6 +75,7 @@
           </div>
         </div>
         <PrintsQty
+          max={GALLERY_MAX_COPIES}
           value={line.quantity}
           onChange={(quantity) =>
             (lines = lines.map((entry) => (entry.id === line.id ? { ...entry, quantity } : entry)))}

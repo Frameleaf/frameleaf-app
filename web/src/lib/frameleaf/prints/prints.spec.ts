@@ -1,6 +1,6 @@
 import { printErrorCode, toPrintError } from '$lib/frameleaf/prints/api';
 import { PrintBasket, BASKET_KEY } from '$lib/frameleaf/prints/basket.svelte';
-import { readSavedAddress, writeSavedAddress } from '$lib/frameleaf/prints/checkout';
+import { CheckoutAttempt, readSavedAddress, writeSavedAddress } from '$lib/frameleaf/prints/checkout';
 import {
   addressComplete,
   blankAddress,
@@ -101,5 +101,17 @@ describe('print errors (FL-1066)', () => {
     expect(printErrorCode(toPrintError(http(402, {})))).toBe('declined');
     expect(printErrorCode(toPrintError(http(503, {})))).toBe('unreachable');
     expect(printErrorCode(toPrintError(new Error('offline')))).toBe('request_failed');
+  });
+});
+
+describe('checkout attempts (FL-1066)', () => {
+  it('keeps one key across retries and makes a new one on any change or after a refusal', () => {
+    const attempt = new CheckoutAttempt();
+    const first = attempt.key([['a'], 'standard']);
+    expect(attempt.key([['a'], 'standard'])).toBe(first);
+    const changed = attempt.key([['a'], 'express']);
+    expect(changed).not.toBe(first);
+    attempt.renew();
+    expect(attempt.key([['a'], 'express'])).not.toBe(changed);
   });
 });
