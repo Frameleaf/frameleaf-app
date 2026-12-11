@@ -57,6 +57,11 @@ const FeedPageSchema = z
   .object({
     items: z.array(FeedItemSchema),
     nextCursor: z.string().nullable().describe('Pass as `before` to read the next page; null on the last page'),
+    seenAt: z
+      .string()
+      .meta({ format: 'date-time' })
+      .nullable()
+      .describe('Up to when the feed was marked seen before this read; newer items are new to the reader'),
   })
   .meta({ id: 'FeedPageResponseDto' });
 
