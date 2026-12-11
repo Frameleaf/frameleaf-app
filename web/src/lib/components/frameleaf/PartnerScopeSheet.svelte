@@ -23,7 +23,6 @@
     scopeUpdateDto,
     sinceDateOfYear,
     sinceLabel,
-    sinceYearOf,
     sinceYears,
     type PartnerScopeDraft,
   } from '$lib/frameleaf/partner-scope';
@@ -324,20 +323,22 @@
     }
     const run = ++countRun;
     countStatus = 'counting';
-    const timer = setTimeout(async () => {
-      try {
-        const result = await estimatePartnerScope({ partnerScopeUpdateDto: JSON.parse(wanted) });
-        if (alive && run === countRun) {
-          shown = result.count;
-          lockedShown = result.lockedCount ?? null;
-          countedKey = wanted;
-          countStatus = 'ready';
+    const timer = setTimeout(() => {
+      void (async () => {
+        try {
+          const result = await estimatePartnerScope({ partnerScopeUpdateDto: JSON.parse(wanted) });
+          if (alive && run === countRun) {
+            shown = result.count;
+            lockedShown = result.lockedCount ?? null;
+            countedKey = wanted;
+            countStatus = 'ready';
+          }
+        } catch {
+          if (alive && run === countRun) {
+            countStatus = 'error';
+          }
         }
-      } catch {
-        if (alive && run === countRun) {
-          countStatus = 'error';
-        }
-      }
+      })();
     }, COUNT_DELAY_MS);
     return () => clearTimeout(timer);
   });
