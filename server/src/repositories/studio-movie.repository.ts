@@ -9,7 +9,11 @@ import { superviseMediaProcess } from 'src/queue/process-lifetime.js';
 import { DB } from 'src/schema/index.js';
 import { hiddenByOwnerRules, withHiddenContentFilter } from 'src/utils/database.js';
 import { isNotLocked } from 'src/utils/locked.js';
-import { STUDIO_YEARS_MAX_CANDIDATES, StudioYearsCandidate } from 'src/utils/studio-movie-years.js';
+import {
+  STUDIO_YEARS_MAX_CANDIDATES,
+  STUDIO_YEARS_MIN_FACE,
+  StudioYearsCandidate,
+} from 'src/utils/studio-movie-years.js';
 import { STUDIO_MOVIE_BEAT_SAMPLE_RATE, StudioMovieAsset } from 'src/utils/studio-movie.js';
 
 /** A movie is made from at most this many photos and videos; the best of a larger set are used. */
@@ -180,11 +184,13 @@ export class StudioMovieRepository {
    * Through the years (FL-1026): the photos of one of the viewer's people to pick from, in one read. Only
    * photos in the viewer's own library, which is where partner sharing puts what a partner shares (their
    * copies, FL-326); nobody else's library is read. Locked photos and photos the viewer's own Locked rules
-   * hide are left out whatever the session, as are the trash, the archive's hidden items and, through
-   * `options` (`getHiddenContentQueryOptions`), what the session does not show.
+   * hide are left out whatever the session, as are the trash, photos whose original file is offline and,
+   * through `options` (`getHiddenContentQueryOptions`), what the session does not show. A face shorter
+   * than `STUDIO_YEARS_MIN_FACE` of its photo's shorter side is not a candidate.
    *
    * At most `STUDIO_YEARS_MAX_CANDIDATES` come back: the largest well-rated face of each month first, then
-   * each month's second, and so on, so every period keeps a candidate however many photos there are.
+   * each month's second, and so on; within a round the best of each year comes first. So the cap thins
+   * every year evenly and never drops a whole year (short of 500 years), the newest included.
    */
   async getYearsCandidates(
     personGroupId: string,
@@ -213,13 +219,21 @@ export class StudioMovieRepository {
           partition by date_trunc('month', asset."localDateTime" at time zone 'UTC')
           order by ${faceHeight} * coalesce(asset_best_photo_score.score, 0.5) desc, asset.id
         )`.as('monthRank'),
+        sql<number>`row_number() over (
+          partition by date_trunc('year', asset."localDateTime" at time zone 'UTC')
+          order by ${faceHeight} * coalesce(asset_best_photo_score.score, 0.5) desc, asset.id
+        )`.as('yearRank'),
       ])
       .where('asset_face.personGroupId', '=', personGroupId)
       .where('asset_face.deletedAt', 'is', null)
       .where('asset_face.isVisible', 'is', true)
       .where('asset_face.imageWidth', '>', 0)
       .where('asset_face.imageHeight', '>', 0)
+      .where(
+        sql<boolean>`(asset_face."boundingBoxY2" - asset_face."boundingBoxY1") >= ${STUDIO_YEARS_MIN_FACE}::double precision * least(asset_face."imageWidth", asset_face."imageHeight")`,
+      )
       .where('asset.ownerId', '=', viewerId)
+      .where('asset.isOffline', '=', false)
       .where('asset.deletedAt', 'is', null)
       .where('asset.status', '=', AssetStatus.Active)
       .where('asset.type', '=', AssetType.Image)
@@ -230,6 +244,7 @@ export class StudioMovieRepository {
       .selectFrom(withHiddenContentFilter(ranked, options).as('candidate'))
       .selectAll()
       .orderBy('candidate.monthRank', 'asc')
+      .orderBy('candidate.yearRank', 'asc')
       .orderBy('candidate.day', 'asc')
       .limit(STUDIO_YEARS_MAX_CANDIDATES)
       .execute();

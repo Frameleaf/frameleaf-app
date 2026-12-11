@@ -23964,6 +23964,8 @@
   "frameleaf_yc_way_yearly_tag": "To måneder gratis",
   "frameleaf_years_count": "{count} bilder · {from} til {to} · omtrent {seconds} sekunder",
   "frameleaf_years_few_lead": "{count, plural, =0 {Ingen år har bilder av {name} ennå.} one {Bare # år har bilder av {name}.} other {Bare # år har bilder av {name}.}}",
+  "frameleaf_years_few_lead_mixed": "Bare {count} måneder og år har bilder av {name}.",
+  "frameleaf_years_few_lead_months": "{count, plural, one {Bare # måned har bilder av {name}.} other {Bare # måneder har bilder av {name}.}}",
   "frameleaf_years_few_note": "Gjennom årene trenger minst {minimum}. Gi {name} navn på flere bilder, eller legg til eldre bilder, og prøv igjen.",
   "frameleaf_years_hint": "Ett bilde for hvert år i livet til en person, plassert slik at ansiktet blir på samme sted. Frameleaf velger et bilde for hver måned mens personen er under 3 år.",
   "frameleaf_years_labels": "Vis året på hvert bilde",

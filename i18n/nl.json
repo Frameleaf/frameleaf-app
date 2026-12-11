@@ -23964,6 +23964,8 @@
   "frameleaf_yc_way_yearly_tag": "Twee maanden gratis",
   "frameleaf_years_count": "{count} foto’s · {from} tot {to} · ongeveer {seconds} seconden",
   "frameleaf_years_few_lead": "{count, plural, =0 {Er zijn nog geen jaren met foto’s van {name}.} one {Slechts # jaar heeft foto’s van {name}.} other {Slechts # jaren hebben foto’s van {name}.}}",
+  "frameleaf_years_few_lead_mixed": "Slechts {count} maanden en jaren hebben foto’s van {name}.",
+  "frameleaf_years_few_lead_months": "{count, plural, one {Slechts # maand heeft foto’s van {name}.} other {Slechts # maanden hebben foto’s van {name}.}}",
   "frameleaf_years_few_note": "Door de jaren heen heeft er minstens {minimum} nodig. Geef {name} een naam op meer foto’s, of voeg oudere foto’s toe, en probeer het opnieuw.",
   "frameleaf_years_hint": "Eén foto voor elk levensjaar van iemand, uitgelijnd zodat het gezicht op dezelfde plek blijft. Frameleaf kiest een foto per maand zolang diegene jonger is dan 3.",
   "frameleaf_years_labels": "Het jaar op elke foto tonen",

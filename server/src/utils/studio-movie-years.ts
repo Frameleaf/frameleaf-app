@@ -23,7 +23,14 @@ export const STUDIO_YEARS_MIN_PERIODS = 8;
 /** At most this many of a person's best photos are read to pick from. */
 export const STUDIO_YEARS_MAX_CANDIDATES = 500;
 /** A photo is picked for each month until the person is this many months old. */
-export const STUDIO_YEARS_MONTHLY_MONTHS = 36;
+export const STUDIO_YEARS_MONTHLY_YEARS = 3;
+// ponytail: two tunable numbers. A face shorter than 8% of its photo's shorter side (someone far off in a
+// group shot) is never picked, and no photo is enlarged past 3 times its own pixels; raise or lower them
+// if movies come out soft or too many periods are skipped.
+/** The smallest face that is picked: its height as a share of the photo's shorter side. */
+export const STUDIO_YEARS_MIN_FACE = 0.08;
+/** A photo is never enlarged past this many times its own pixels; a face that would need more stays smaller. */
+export const STUDIO_YEARS_MAX_SCALE = 3;
 
 const FPS = STUDIO_MOVIE_FPS;
 /** Each photo holds for 0.4 to 0.8 seconds: longer when there are few, so a short story is not over in a blink. */
@@ -82,13 +89,19 @@ export const studioYearsFaceScore = ({ face, bestScore, eyesOpen, eyeSharpness }
   return (large * 0.35 + frontal * 0.2 + sharp * 0.2 + clamp(bestScore ?? 0.5, 0, 1) * 0.25) * (whole ? 1 : 2 / 3);
 };
 
-/** The period a day falls in: its month while the person is under three, otherwise its year. */
+/** Whether a face is large enough to line up: its height against the photo's shorter side. */
+export const isStudioYearsFaceLargeEnough = (face: StudioYearsFace, aspect: number) =>
+  face.height >= STUDIO_YEARS_MIN_FACE * Math.min(1, aspect > 0 ? aspect : 1);
+
+/**
+ * The period a day falls in: its month while the person is under three, otherwise its year. Whole dates
+ * are compared (`YYYY-MM-DD` sorts as text), so the day before a third birthday is still monthly.
+ */
 export const studioYearsPeriodOf = (day: string, birthDate: string | null): { key: string; monthly: boolean } => {
-  const months = birthDate
-    ? (Number(day.slice(0, 4)) - Number(birthDate.slice(0, 4))) * 12 +
-      (Number(day.slice(5, 7)) - Number(birthDate.slice(5, 7)))
+  const third = birthDate
+    ? `${String(Number(birthDate.slice(0, 4)) + STUDIO_YEARS_MONTHLY_YEARS).padStart(4, '0')}${birthDate.slice(4)}`
     : null;
-  const monthly = months !== null && months >= 0 && months < STUDIO_YEARS_MONTHLY_MONTHS;
+  const monthly = !!birthDate && !!third && day >= birthDate && day < third;
   return { key: monthly ? day.slice(0, 7) : day.slice(0, 4), monthly };
 };
 
@@ -103,7 +116,8 @@ export const pickStudioYearsPeriods = (
   const born = birthDate && DAY.test(birthDate) ? birthDate : null;
   const best = new Map<string, StudioYearsPeriod & { score: number }>();
   for (const photo of candidates) {
-    if (!DAY.test(photo.day) || !(photo.face.width > 0) || !(photo.face.height > 0)) {
+    if (!DAY.test(photo.day) || !(photo.face.width > 0) || !isStudioYearsFaceLargeEnough(photo.face, photo.aspect)) {
+      // A period whose only photos have a face too small to line up is left out.
       continue;
     }
     const period = studioYearsPeriodOf(photo.day, born);
@@ -118,11 +132,27 @@ export const pickStudioYearsPeriods = (
     .map(({ key, monthly, photo }) => ({ key, monthly, photo }));
 };
 
-/** What the person is told when there are too few periods (approved mock). */
-export const studioYearsTooFewMessage = (name: string, count: number) => {
+/**
+ * What the person is told when there are too few periods (approved mock). The mock's sentence counts
+ * years; while some periods are months it says months, or months and years, so the count stays true.
+ */
+export const studioYearsTooFewMessage = (name: string, periods: readonly { monthly: boolean }[]) => {
   const who = name.trim() || 'this person';
+  const count = periods.length;
+  const months = periods.filter((period) => period.monthly).length;
+  const one = count === 1;
+  const what =
+    months === 0
+      ? one
+        ? 'year has'
+        : 'years have'
+      : months === count
+        ? one
+          ? 'month has'
+          : 'months have'
+        : 'months and years have';
   return (
-    `Only ${count} ${count === 1 ? 'year has' : 'years have'} photos of ${who}. ` +
+    `Only ${count} ${what} photos of ${who}. ` +
     `Through the years needs at least ${STUDIO_YEARS_MIN_PERIODS}. ` +
     `Name ${who} in more photos, or add older photos, and try again.`
   );
@@ -167,7 +197,10 @@ export const alignedFaceTransform = (
 ) => {
   // ponytail: eye landmarks are not stored (`asset_face` keeps the box and two eye scores), so faces are
   // lined up on the centre and the height of the face box, not on the eyes. Store the landmarks to do better.
-  const scale = (STUDIO_YEARS_FACE_FRAME.height * canvas.height) / (face.height * media.height);
+  const scale = Math.min(
+    STUDIO_YEARS_MAX_SCALE,
+    (STUDIO_YEARS_FACE_FRAME.height * canvas.height) / (face.height * media.height),
+  );
   const width = media.width * scale;
   const height = media.height * scale;
   return {

@@ -13,7 +13,12 @@ import { MediaOperation, MediaOperationRepository } from 'src/repositories/media
 import { StudioMovieService, studioMovieStep } from 'src/services/studio-movie.service.js';
 import { requireAccess } from 'src/utils/access.js';
 import { selectMlDestination } from 'src/utils/ml-destination.js';
-import { StudioYearsCandidate, alignedFaceTransform } from 'src/utils/studio-movie-years.js';
+import {
+  StudioYearsCandidate,
+  alignedFaceTransform,
+  studioYearsPeriodOf,
+  studioYearsTooFewMessage,
+} from 'src/utils/studio-movie-years.js';
 import { StudioMovieAsset } from 'src/utils/studio-movie.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 
@@ -563,6 +568,10 @@ describe(StudioMovieService.name, () => {
         candidate('later-small', '2019-02-01', { face: { x: 0.45, y: 0.4, width: 0.08, height: 0.1 } }),
         candidate('later-large', '2019-09-01', { bestScore: 0.9 }),
         candidate('no-day', 'unknown'),
+        // 2009 has only a face too small to line up (under 8% of the photo's shorter side): the year is skipped.
+        candidate('tiny-only', '2009-05-05', { face: { x: 0.48, y: 0.4, width: 0.03, height: 0.03 } }),
+        // ...measured against the shorter side: 7% of the height of an upright photo is over 8% of its width.
+        candidate('upright', '2020-05-05', { aspect: 3 / 4, face: { x: 0.45, y: 0.4, width: 0.09, height: 0.07 } }),
       ]);
 
       await expect(sut.create(owner, request)).resolves.toEqual({ id: operationId, status: 'queued' });
@@ -580,14 +589,15 @@ describe(StudioMovieService.name, () => {
         snapshot: { sourceName: 'Emma', title: 'Emma through the years', music: null, version: 1, projectId: null },
       });
       const shots: Array<{ assetId: string; key: string; monthly: boolean }> = created.snapshot.years.shots;
-      expect(shots.map((shot) => shot.key)).toEqual(Array.from({ length: 10 }, (_, index) => String(2010 + index)));
+      expect(shots.map((shot) => shot.key)).toEqual(Array.from({ length: 11 }, (_, index) => String(2010 + index)));
       expect(shots.every((shot) => !shot.monthly)).toBe(true);
       expect(shots[2].assetId).toBe(photoIds[2]);
       expect(shots[9].assetId).toBe('later-large');
       expect(created.snapshot.assetIds).toEqual(shots.map((shot) => shot.assetId));
       expect(created.snapshot.years.labels).toBe(true);
-      // ten photos of 0.8 seconds
-      expect(created.snapshot.lengthSeconds).toBe(8);
+      expect(shots[10].assetId).toBe('upright');
+      // eleven photos of 0.8 seconds
+      expect(created.snapshot.lengthSeconds).toBe(8.8);
     });
 
     it('picks a photo for each month while the person is under three, then one a year', async () => {
@@ -646,6 +656,51 @@ describe(StudioMovieService.name, () => {
         'g',
         'h',
       ]);
+    });
+
+    it('goes by the whole date of birth: the day before a third birthday is still a month', () => {
+      // 2 years 11 months old, though the calendar months are 36 apart.
+      expect(studioYearsPeriodOf('2023-06-01', '2020-06-30')).toEqual({ key: '2023-06', monthly: true });
+      expect(studioYearsPeriodOf('2023-06-29', '2020-06-30')).toEqual({ key: '2023-06', monthly: true });
+      expect(studioYearsPeriodOf('2023-06-30', '2020-06-30')).toEqual({ key: '2023', monthly: false });
+      expect(studioYearsPeriodOf('2020-06-30', '2020-06-30')).toEqual({ key: '2020-06', monthly: true });
+      // the same month as the birth, but before it
+      expect(studioYearsPeriodOf('2020-06-29', '2020-06-30')).toEqual({ key: '2020', monthly: false });
+      expect(studioYearsPeriodOf('2023-06-01', null)).toEqual({ key: '2023', monthly: false });
+    });
+
+    it('counts months as months when too few periods have photos', async () => {
+      const { sut, movies, operations } = setup();
+      movies.getYearsPerson.mockResolvedValue({ name: 'Emma', birthDate: '2026-01-10' });
+      movies.getYearsCandidates.mockResolvedValue(
+        photoIds.slice(0, 6).map((id, index) => candidate(id, `2026-0${index + 2}-15`)),
+      );
+
+      await expect(sut.create(owner, request)).rejects.toThrow(
+        'Only 6 months have photos of Emma. Through the years needs at least 8.',
+      );
+      expect(operations.create).not.toHaveBeenCalled();
+
+      const month = { monthly: true };
+      const year = { monthly: false };
+      expect(studioYearsTooFewMessage('Emma', [month])).toContain('Only 1 month has photos of Emma.');
+      expect(studioYearsTooFewMessage('Emma', [month, month, year])).toContain(
+        'Only 3 months and years have photos of Emma.',
+      );
+      expect(studioYearsTooFewMessage('Emma', [year])).toContain('Only 1 year has photos of Emma.');
+      expect(studioYearsTooFewMessage('Emma', [])).toContain('Only 0 years have photos of Emma.');
+    });
+
+    it('never enlarges a photo past three times its own pixels', () => {
+      // A small old scan: filling the frame would take 8.64 times; the face stays centred, only smaller.
+      const small = { x: 0.45, y: 0.45, width: 0.1, height: 0.1 };
+      expect(alignedFaceTransform({ width: 1920, height: 1080 }, { width: 800, height: 600 }, small)).toEqual({
+        x: 0,
+        y: -43.2,
+        width: 2400,
+        height: 1800,
+        rotation: 0,
+      });
     });
 
     it('says so in plain words when fewer than 8 periods have photos', async () => {

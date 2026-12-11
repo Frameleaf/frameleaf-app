@@ -311,7 +311,7 @@ export class StudioMovieService {
   private async createYears(auth: AuthDto, dto: StudioMovieCreateDto): Promise<StudioMovieQueuedDto> {
     const { person, periods } = await this.yearsOf(auth, dto.personId!);
     if (periods.length < STUDIO_YEARS_MIN_PERIODS) {
-      throw new BadRequestException(studioYearsTooFewMessage(person.name, periods.length));
+      throw new BadRequestException(studioYearsTooFewMessage(person.name, periods));
     }
     const music = await this.musicChoice(auth, dto);
     const named = person.name.trim();

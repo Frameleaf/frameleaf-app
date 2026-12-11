@@ -23964,6 +23964,8 @@
   "frameleaf_yc_way_yearly_tag": "Zwei Monate gratis",
   "frameleaf_years_count": "{count} Fotos · {from} bis {to} · etwa {seconds} Sekunden",
   "frameleaf_years_few_lead": "{count, plural, =0 {Noch kein Jahr hat Fotos von {name}.} one {Nur # Jahr hat Fotos von {name}.} other {Nur # Jahre haben Fotos von {name}.}}",
+  "frameleaf_years_few_lead_mixed": "Nur {count} Monate und Jahre haben Fotos von {name}.",
+  "frameleaf_years_few_lead_months": "{count, plural, one {Nur # Monat hat Fotos von {name}.} other {Nur # Monate haben Fotos von {name}.}}",
   "frameleaf_years_few_note": "Im Lauf der Jahre braucht mindestens {minimum}. Benenne {name} auf mehr Fotos oder füge ältere Fotos hinzu und versuche es erneut.",
   "frameleaf_years_hint": "Ein Foto für jedes Lebensjahr einer Person, so ausgerichtet, dass das Gesicht an derselben Stelle bleibt. Solange die Person jünger als 3 ist, wählt Frameleaf ein Foto pro Monat.",
   "frameleaf_years_labels": "Das Jahr auf jedem Foto anzeigen",

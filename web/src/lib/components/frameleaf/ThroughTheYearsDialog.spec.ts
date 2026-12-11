@@ -14,15 +14,19 @@ const people = [
   { id: 'unnamed', name: '', updatedAt: '2026-01-01T00:00:00.000Z', assetCount: 50 },
 ];
 const face = { x: 0.4, y: 0.2, width: 0.2, height: 0.3 };
-/** The first two periods are months (under 3), the rest years. */
-const periodsOf = (count: number) =>
+/** The first periods are months (under 3), the rest years. */
+const periodsOf = (count: number, months: number) =>
   Array.from({ length: count }, (_, index) => ({
-    key: index < 2 ? `2014-0${index + 6}` : String(2013 + index),
-    monthly: index < 2,
+    key: index < months ? `2014-${String(index + 6).padStart(2, '0')}` : String(2013 + index),
+    monthly: index < months,
     assetId: `asset-${index}`,
     face,
   }));
-const years = (count: number) => ({ periods: periodsOf(count), minimumPeriods: 8, lengthSeconds: count * 0.8 });
+const years = (count: number, months = 2) => ({
+  periods: periodsOf(count, months),
+  minimumPeriods: 8,
+  lengthSeconds: count * 0.8,
+});
 const projectId = '0195e2a0-0000-7000-8000-000000000010';
 const job = (status: MediaOperationStatus, error: string | null = null) => ({
   id: 'job-1',
@@ -81,7 +85,7 @@ describe('ThroughTheYearsDialog', () => {
 
   it('says in plain words when too few years have photos, and does not make a movie', async () => {
     sdkMock.getStudioMovieYears.mockImplementation(({ personId }) =>
-      Promise.resolve(years(personId === 'jamie' ? 5 : 12) as never),
+      Promise.resolve((personId === 'jamie' ? years(5, 0) : years(12)) as never),
     );
     render(ThroughTheYearsDialog, { open: true, onOpenProject: vi.fn() });
 
@@ -96,6 +100,27 @@ describe('ThroughTheYearsDialog', () => {
     expect(screen.getByRole('button', { name: 'Make movie' })).toBeDisabled();
     await fireEvent.click(screen.getByRole('button', { name: 'Make movie' }));
     expect(sdkMock.createStudioMovie).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [5, 'Only 5 months have photos of Emma.'],
+    [1, 'Only 5 months and years have photos of Emma.'],
+  ])('counts months as months when %i of 5 periods are months', async (months, lead) => {
+    sdkMock.getStudioMovieYears.mockResolvedValue(years(5, months) as never);
+    render(ThroughTheYearsDialog, { open: true, onOpenProject: vi.fn() });
+
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(lead));
+    expect(screen.getByRole('status')).toHaveTextContent('Through the years needs at least 8.');
+    expect(screen.getByRole('button', { name: 'Make movie' })).toBeDisabled();
+  });
+
+  it('shows each picked face on the unedited photo its box was measured on', async () => {
+    render(ThroughTheYearsDialog, { open: true, onOpenProject: vi.fn() });
+
+    const picked = await screen.findByRole('list', { name: 'Photos picked' });
+    const sources = [...picked.querySelectorAll('img')].map((image) => image.getAttribute('src') ?? '');
+    expect(sources).toHaveLength(12);
+    expect(sources.every((source) => source.includes('edited=false'))).toBe(true);
   });
 
   it('makes the movie, shows it being made and opens the project when it is ready', async () => {

@@ -27,7 +27,7 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiAlertCircleOutline, mdiInformationOutline, mdiMovieOpenPlayOutline } from '@mdi/js';
   import { onDestroy, untrack } from 'svelte';
-  import { locale, t } from 'svelte-i18n';
+  import { locale, t, type Translations } from 'svelte-i18n';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import FaceCrop from '$lib/components/frameleaf/people/FaceCrop.svelte';
@@ -73,6 +73,14 @@
   const person = $derived(people?.find((item) => item.id === personId) ?? null);
   const periods = $derived(preview?.periods ?? []);
   const few = $derived(!!preview && periods.length < preview.minimumPeriods);
+  // The mock's sentence counts years; with months among the periods it says so, to stay true.
+  const fewLead = $derived.by((): Translations => {
+    const months = periods.filter((period) => period.monthly).length;
+    if (months === 0) {
+      return 'frameleaf_years_few_lead';
+    }
+    return months === periods.length ? 'frameleaf_years_few_lead_months' : 'frameleaf_years_few_lead_mixed';
+  });
   const canStart = $derived(!starting && !!person && !!preview && !few);
 
   const periodLabel = (period: { key: string; monthly: boolean }) =>
@@ -265,7 +273,7 @@
             <div class="few" role="status">
               <Icon icon={mdiInformationOutline} size="20" aria-hidden={true} />
               <span>
-                <b>{$t('frameleaf_years_few_lead', { values: { count: periods.length, name: person.name } })}</b>
+                <b>{$t(fewLead, { values: { count: periods.length, name: person.name } })}</b>
                 {$t('frameleaf_years_few_note', { values: { minimum: preview.minimumPeriods, name: person.name } })}
               </span>
             </div>
@@ -286,7 +294,7 @@
               <li class:is-few={few}>
                 <span class="frame">
                   <FaceCrop
-                    src={getAssetMediaUrl({ id: period.assetId, size: AssetMediaSize.Thumbnail })}
+                    src={getAssetMediaUrl({ id: period.assetId, size: AssetMediaSize.Thumbnail, edited: false })}
                     box={period.face}
                     size={112}
                   />
