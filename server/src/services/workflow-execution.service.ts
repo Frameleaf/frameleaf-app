@@ -1624,10 +1624,14 @@ export class WorkflowExecutionService extends BaseService {
           if (block.kind === 'setVar' && typeof block.config?.name === 'string') {
             values = { ...values, [block.config.name]: fillValues(String(block.config.value ?? ''), values) };
             job.values = { ...job.values, [block.config.name]: values[block.config.name]! };
-          } else if (block.kind === 'run' && !completedSteps.has(block.id)) {
-            await this.runAnother(workflow, block.config?.workflowId, job);
-            if (executionId) {
-              await this.workflowRepository.completeStep({ executionId, workflowId, stepId: block.id, halted: false });
+          } else if (block.kind === 'run') {
+            // a block's id is any text its owner's file gave it; completed steps are kept by uuid
+            const stepId = uuidFromText(`block:${block.id}`);
+            if (!completedSteps.has(stepId)) {
+              await this.runAnother(workflow, block.config?.workflowId, job);
+              if (executionId) {
+                await this.workflowRepository.completeStep({ executionId, workflowId, stepId, halted: false });
+              }
             }
           }
         } catch (error) {
