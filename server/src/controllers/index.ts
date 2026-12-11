@@ -185,6 +185,7 @@ import { SystemMetadataController } from 'src/controllers/system-metadata.contro
 import { TagController } from 'src/controllers/tag.controller.js';
 import { TakeoutController } from 'src/controllers/takeout.controller.js';
 import { TidyUpController } from 'src/controllers/tidy-up.controller.js';
+import { TidyController } from 'src/controllers/tidy.controller.js';
 import { TimelineController } from 'src/controllers/timeline.controller.js';
 import { TrashAdminController, TrashController } from 'src/controllers/trash.controller.js';
 import { UpgradeCheckController } from 'src/controllers/upgrade-check.controller.js';
@@ -391,6 +392,7 @@ export const controllers = [
   ImportSignInController,
   ImportPickController,
   TidyUpController,
+  TidyController,
   TimelineController,
   TrashController,
   TrashAdminController,
