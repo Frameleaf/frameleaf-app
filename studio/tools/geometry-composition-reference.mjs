@@ -124,7 +124,7 @@ export function compositionSourcesFor(sourceSha256) {
   if (
     sourceSha256 === 'a6974ad6b356f58bf78b51f9768fd234f0206d68c1a96f6c059dcaeb7486c1c0' ||
     // FL-1644 any title font weight from 100 to 900 changes text style only, no composition or raster producer.
-    sourceSha256 === 'baa8918bc3d18bb2f22ed7b206e40a63663563469815f2cc6a3329c535b7148a'
+    sourceSha256 === '1d8d56e09992504d931c17778041d104f3eed3e370374ca69fa8fc25b7e1433b'
   )
     return {
       ...COMPOSITION_SOURCES,

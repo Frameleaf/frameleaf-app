@@ -778,6 +778,8 @@ const titleStyleFieldsOf = (item: TextItem, value: unknown): Record<string, unkn
     if (!rule.ok(given)) invalid(`${command}: style.${name} must be ${rule.expects}`)
     updates[name] = given
   }
+  // FL-1644: a weight name written without a number replaces the number (14.3.4)
+  if (style.fontWeight !== undefined && style.fontWeightValue === undefined) updates.fontWeightValue = undefined
   for (const [name, rules] of Object.entries(TITLE_STYLE_OBJECT_RULES)) {
     const given = style[name]
     if (given === undefined) continue
@@ -1322,8 +1324,9 @@ const titleMotionOf = (animation: string): TextItem['textMotion'] => {
 
 const applyTitleStyle = (item: TextItem, style: string): Partial<TextItem> => {
   const mapped = titleStyleOf(style)
-  if (mapped === 'plain') return { fontWeight: 'medium' }
-  if (mapped === 'bold') return { fontWeight: 'bold' }
+  // FL-1644: a style writes a weight name, which replaces a numeric weight (14.3.4)
+  if (mapped === 'plain') return { fontWeight: 'medium', fontWeightValue: undefined }
+  if (mapped === 'bold') return { fontWeight: 'bold', fontWeightValue: undefined }
   const {
     text: _text,
     textSpans: _spans,

@@ -3135,13 +3135,14 @@ const STYLE_FIELDS_A_PRESET_MAY_OMIT = ['backgroundColor', 'textShadow', 'stroke
 /** 14.3.2: the fields a title style writes on this canvas, and those it removes. */
 function titleStyle(state, style) {
   const named = catalogue.titleStyles.aliases[style] ?? style;
-  if (named === 'plain') return { set: { fontWeight: 'medium' }, remove: [] };
-  if (named === 'bold') return { set: { fontWeight: 'bold' }, remove: [] };
+  // FL-1644: a style writes a weight name, which replaces a numeric weight (14.3.4)
+  if (named === 'plain') return { set: { fontWeight: 'medium' }, remove: ['fontWeightValue'] };
+  if (named === 'bold') return { set: { fontWeight: 'bold' }, remove: ['fontWeightValue'] };
   const preset = catalogue.titleStyles.presets.find((entry) => entry.id === named) ?? invalid(`style: unknown title style "${style}"`);
   const step = catalogue.titleStyles.sizes[preset.fontSize.size];
   const size = Math.min(step.max, Math.max(step.min, Math.round(state.canvas.height * step.heightFactor)));
   const set = { ...preset.fields, fontSize: Math.round(size * preset.fontSize.multiplier) };
-  return { set, remove: STYLE_FIELDS_A_PRESET_MAY_OMIT.filter((field) => !(field in set)) };
+  return { set, remove: [...STYLE_FIELDS_A_PRESET_MAY_OMIT.filter((field) => !(field in set)), 'fontWeightValue'] };
 }
 const withStyle = (state, clip, style) => {
   const { set, remove } = titleStyle(state, style);
@@ -3638,6 +3639,8 @@ Object.assign(commands, {
         next[name] = given;
       }
     }
+    // FL-1644: a weight name written without a number replaces the number (14.3.4)
+    if (style.fontWeight !== undefined && style.fontWeightValue === undefined) next = without(next, 'fontWeightValue');
     for (const [name, fields] of TITLE_OBJECTS) {
       const given = style[name];
       if (given === undefined) continue;

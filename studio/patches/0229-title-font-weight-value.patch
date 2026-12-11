@@ -1,19 +1,20 @@
 diff --git a/src/features/editor/components/properties-sidebar/clip-panel/text-section.tsx b/src/features/editor/components/properties-sidebar/clip-panel/text-section.tsx
 --- a/src/features/editor/components/properties-sidebar/clip-panel/text-section.tsx
 +++ b/src/features/editor/components/properties-sidebar/clip-panel/text-section.tsx
-@@ -40,6 +40,11 @@ import {
+@@ -40,6 +40,12 @@ import {
  import { FontPicker } from './font-picker'
  import { FONT_CATALOG, FONT_WEIGHT_MAP } from '@/shared/typography/fonts'
  import { getProjectFonts, subscribeProjectFonts } from '@/shared/typography/project-fonts'
 +import {
 +  nearestFontWeightName,
 +  resolveFontWeight,
++  TITLE_WEIGHTS,
 +  titleWeightChoices,
 +} from '@/shared/typography/text-style'
  import {
    applyTextStylePresetToItem,
    TEXT_STYLE_PRESETS,
-@@ -67,7 +72,6 @@ const FONT_WEIGHT_OPTIONS = [
+@@ -67,7 +73,6 @@ const FONT_WEIGHT_OPTIONS = [
    { value: 'bold', labelKey: 'bold' },
  ] as const
  
@@ -21,7 +22,7 @@ diff --git a/src/features/editor/components/properties-sidebar/clip-panel/text-s
  const EMPTY_TEXT_SHADOW: NonNullable<TextItem['textShadow']> = {
    offsetX: 0,
    offsetY: 0,
-@@ -361,6 +365,14 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+@@ -361,6 +366,14 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
        )
          ? (first.fontWeight ?? 'normal')
          : undefined,
@@ -36,7 +37,7 @@ diff --git a/src/features/editor/components/properties-sidebar/clip-panel/text-s
        fontStyle: textItems.every((i) => (i.fontStyle ?? 'normal') === (first.fontStyle ?? 'normal'))
          ? (first.fontStyle ?? 'normal')
          : undefined,
-@@ -436,33 +448,20 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+@@ -436,33 +449,21 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
  
    // Frameleaf (FL-1562): the project's fonts can arrive after the inspector opens.
    const projectFonts = useSyncExternalStore(subscribeProjectFonts, getProjectFonts)
@@ -49,7 +50,14 @@ diff --git a/src/features/editor/components/properties-sidebar/clip-panel/text-s
 -    // Frameleaf (FL-1562): a family kept with the project draws its nearest face for any of the
 -    // four weights, so all four are offered whatever a catalogue font of the same name has.
 -    const selectedFont = projectFonts.some((face) => face.family === selectedFontFamily)
--      ? undefined
++  // Frameleaf (FL-1644): the Weight list offers 100 to 900, limited to the weights a catalogue font
++  // has. A family kept with the project, or one the catalogue does not know, draws its nearest face
++  // for any weight (FL-1562), so every weight is offered and a font change never rewrites it.
++  const supportedWeights = useMemo(() => {
++    const family = sharedValues?.fontFamily
++    if (!family) return titleWeightChoices(undefined)
++    const catalogued = projectFonts.some((face) => face.family === family)
+       ? undefined
 -      : FONT_CATALOG.find(
 -          (font) => font.family === selectedFontFamily || font.value === selectedFontFamily,
 -        )
@@ -59,17 +67,11 @@ diff --git a/src/features/editor/components/properties-sidebar/clip-panel/text-s
 -
 -    const options = FONT_WEIGHT_OPTIONS.filter((weight) =>
 -      selectedFont.weights.includes(FONT_WEIGHT_VALUES[weight.value]),
-+  // Frameleaf (FL-1644): the Weight list offers 100 to 900, limited to the weights the font has.
-+  const supportedWeights = useMemo(() => {
-+    const family = sharedValues?.fontFamily
-+    if (!family) return titleWeightChoices(undefined)
-+    const faces = projectFonts.filter((face) => face.family === family)
-+    if (faces.length > 0) return titleWeightChoices(faces.map((face) => face.weight))
-+    return titleWeightChoices(
-+      FONT_CATALOG.find((font) => font.family === family || font.value === family)?.weights,
-     )
+-    )
 -
 -    return options.length > 0 ? options : FONT_WEIGHT_OPTIONS
++      : FONT_CATALOG.find((font) => font.family === family || font.value === family)
++    return catalogued ? titleWeightChoices(catalogued.weights) : [...TITLE_WEIGHTS]
    }, [sharedValues?.fontFamily, projectFonts])
  
    const previousFontFamilyRef = useRef<string | undefined>(sharedValues?.fontFamily)
@@ -80,7 +82,7 @@ diff --git a/src/features/editor/components/properties-sidebar/clip-panel/text-s
  
    // Update all selected text items
    const updateTextItems = useCallback(
-@@ -761,24 +760,36 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+@@ -761,24 +762,36 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
      [updateTextItems],
    )
  
@@ -125,7 +127,7 @@ diff --git a/src/features/editor/components/properties-sidebar/clip-panel/text-s
  
    const handleItalicToggle = useCallback(() => {
      const nextStyle: TextItem['fontStyle'] =
-@@ -799,21 +810,16 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+@@ -799,21 +812,16 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
      previousFontFamilyRef.current = currentFontFamily
  
      const currentWeight = sharedFontWeightRef.current
@@ -134,15 +136,15 @@ diff --git a/src/features/editor/components/properties-sidebar/clip-panel/text-s
 -    }
 -
 -    if (supportedFontWeightOptions.some((weight) => weight.value === currentWeight)) {
+-      return
+-    }
+-
+-    const fallbackWeight = supportedFontWeightOptions[0]?.value
+-    if (!fallbackWeight) {
 +    if (currentWeight === undefined || supportedWeights.includes(currentWeight)) {
        return
      }
  
--    const fallbackWeight = supportedFontWeightOptions[0]?.value
--    if (!fallbackWeight) {
--      return
--    }
--
 -    updateTextItems({ fontWeight: fallbackWeight })
 -  }, [sharedValues?.fontFamily, supportedFontWeightOptions, updateTextItems])
 +    // The new font lacks this weight: take its nearest one (the lighter of two equally near).
@@ -154,7 +156,7 @@ diff --git a/src/features/editor/components/properties-sidebar/clip-panel/text-s
  
    // Live preview for color (during picker drag)
    const handleColorLiveChange = useCallback(
-@@ -1124,8 +1130,8 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+@@ -1124,8 +1132,8 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
  
    const fontPreviewText =
      sharedValues.text ?? (firstTextItem ? getTextItemPlainText(firstTextItem) : '')
@@ -165,7 +167,7 @@ diff --git a/src/features/editor/components/properties-sidebar/clip-panel/text-s
    const isItalicActive = sharedValues.fontStyle === 'italic'
    const isUnderlineActive = sharedValues.underline === true
    const shadowOffsetX = sharedValues.shadowOffsetX
-@@ -1401,20 +1407,29 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+@@ -1401,20 +1409,29 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
  
            {!hasStructuredSpanEditor && (
              <PropertyRow label={t('editor.textSection.weight')}>
@@ -200,6 +202,25 @@ diff --git a/src/features/editor/components/properties-sidebar/clip-panel/text-s
                      </SelectItem>
                    ))}
                  </SelectContent>
+diff --git a/src/features/editor/utils/caption-languages.ts b/src/features/editor/utils/caption-languages.ts
+--- a/src/features/editor/utils/caption-languages.ts
++++ b/src/features/editor/utils/caption-languages.ts
+@@ -153,6 +153,7 @@ export type CaptionStyle = Partial<
+     | 'fontSize'
+     | 'fontFamily'
+     | 'fontWeight'
++    | 'fontWeightValue'
+     | 'fontStyle'
+     | 'underline'
+     | 'color'
+@@ -182,6 +183,7 @@ export function originalCaptionStyle(items: readonly TimelineItem[]): CaptionSty
+     fontSize: source.fontSize,
+     fontFamily: source.fontFamily,
+     fontWeight: source.fontWeight,
++    fontWeightValue: source.fontWeightValue,
+     fontStyle: source.fontStyle,
+     underline: source.underline,
+     backgroundColor: source.backgroundColor,
 diff --git a/src/features/export/utils/canvas-item-renderer/text.ts b/src/features/export/utils/canvas-item-renderer/text.ts
 --- a/src/features/export/utils/canvas-item-renderer/text.ts
 +++ b/src/features/export/utils/canvas-item-renderer/text.ts
@@ -219,6 +240,33 @@ diff --git a/src/features/export/utils/canvas-item-renderer/text.ts b/src/featur
      fontStyle: item.fontStyle,
      underline: item.underline,
      color: item.color,
+diff --git a/src/features/media-library/utils/caption-items.ts b/src/features/media-library/utils/caption-items.ts
+--- a/src/features/media-library/utils/caption-items.ts
++++ b/src/features/media-library/utils/caption-items.ts
+@@ -79,6 +79,7 @@ export type CaptionTextItemTemplate = Pick<
+   | 'fontSize'
+   | 'fontFamily'
+   | 'fontWeight'
++  | 'fontWeightValue'
+   | 'fontStyle'
+   | 'underline'
+   | 'color'
+@@ -531,6 +532,7 @@ export function getCaptionTextItemTemplate(
+     fontSize: item.fontSize,
+     fontFamily: item.fontFamily,
+     fontWeight: item.fontWeight,
++    fontWeightValue: item.fontWeightValue,
+     fontStyle: item.fontStyle,
+     underline: item.underline,
+     color: item.color,
+@@ -1218,6 +1220,7 @@ export function consolidateCaptionTextItemsToSegments(
+       fontSize: first.fontSize,
+       fontFamily: first.fontFamily,
+       fontWeight: first.fontWeight,
++      fontWeightValue: first.fontWeightValue,
+       fontStyle: first.fontStyle,
+       underline: first.underline,
+       color: first.color,
 diff --git a/src/features/preview/hooks/use-preview-composition-model.ts b/src/features/preview/hooks/use-preview-composition-model.ts
 --- a/src/features/preview/hooks/use-preview-composition-model.ts
 +++ b/src/features/preview/hooks/use-preview-composition-model.ts
