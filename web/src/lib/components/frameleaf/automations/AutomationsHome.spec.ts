@@ -14,12 +14,17 @@ import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { emptyDiscoveryQuery } from '$lib/components/discovery/query';
 import { confirmFrameleaf } from '$lib/frameleaf/confirm';
 import { workflowFromSearch } from '$lib/frameleaf/workflow-source';
+import { getWorkflowSuggestions } from '$lib/frameleaf/workflow-suggestions';
 import { renderWithTooltips } from '$tests/helpers';
 import en from '../../../../../../i18n/en.json';
 import AutomationsHome from './AutomationsHome.svelte';
 
 vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn(), goto: vi.fn() }));
 vi.mock('$lib/frameleaf/confirm', () => ({ confirmFrameleaf: vi.fn() }));
+vi.mock('$lib/frameleaf/workflow-suggestions', () => ({
+  getWorkflowSuggestions: vi.fn(),
+  dismissWorkflowSuggestion: vi.fn(),
+}));
 vi.mock('$lib/frameleaf/workflow-source', async (original) => {
   const actual = await original<typeof import('$lib/frameleaf/workflow-source')>();
   return { ...actual, workflowFromSearch: vi.fn(actual.workflowFromSearch) };
@@ -87,6 +92,7 @@ beforeEach(() => {
   plugins.pluginManager.templates = [];
   sdkMock.getWorkflowCapabilities.mockResolvedValue({ timezone: 'UTC', sourceFilters: true } as never);
   sdkMock.previewWorkflow.mockReturnValue(new Promise(() => {}) as never);
+  vi.mocked(getWorkflowSuggestions).mockResolvedValue([]);
   Element.prototype.scrollIntoView ??= () => {};
 });
 
@@ -206,6 +212,31 @@ describe('AutomationsHome', () => {
     // the heading's button; the empty list offers the same one
     await fireEvent.click((await screen.findAllByRole('button', { name: en.automation_new }))[0]);
     expect(await screen.findByLabelText(en.automation_name)).toHaveValue('');
+  });
+
+  it('opens a suggested template as the gallery does (FL-1979)', async () => {
+    sdkMock.searchWorkflows.mockResolvedValue([]);
+    vi.mocked(getWorkflowSuggestions).mockResolvedValue([{ templateKey: 'core#archive-screenshots', count: 1240 }]);
+    plugins.pluginManager.templates = [
+      {
+        key: 'core#archive-screenshots',
+        title: 'Archive screenshots',
+        description: 'Moves screenshots out of the way.',
+        trigger: 'AssetCreate',
+        uiHints: [],
+        steps: [{ method: 'core#assetArchive', config: {}, enabled: true }],
+      },
+    ];
+    renderWithTooltips(AutomationsHome, {});
+
+    const suggested = await screen.findByRole('region', { name: en.automation_suggested });
+    await fireEvent.click(within(suggested).getByRole('button', { name: 'Set up Archive screenshots' }));
+
+    expect(await screen.findByLabelText(en.automation_name)).toHaveValue('Archive screenshots');
+    expect(goto).toHaveBeenLastCalledWith(
+      '/automations?automation=new&template=core%23archive-screenshots',
+      expect.objectContaining({ reset: false }),
+    );
   });
 
   it('imports a file as a paused, unsaved new automation in the address', async () => {

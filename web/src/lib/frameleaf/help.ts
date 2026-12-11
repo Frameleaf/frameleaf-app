@@ -33,6 +33,8 @@ const SAME_HELP: Record<string, string> = {
   memory: 'memories',
   partners: 'sharing',
   share: 'sharing',
+  // the website's guides for Automations (docs/admin/workflows) are under its `workflows` screen
+  automations: 'workflows',
 };
 
 /** The help screen key for a page, such as `photos` or `settings:processing`; `editor` while the editor is open (FL-966). */
@@ -80,7 +82,7 @@ const SCREEN_NAMES: Record<string, string> = {
   locked: 'frameleaf_locked',
   trash: 'trash',
   utilities: 'utilities',
-  workflows: 'workflows',
+  workflows: 'automation_title',
   editor: 'editor',
 };
 export const screenNameKey = (screen: string): Translations => {

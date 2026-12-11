@@ -46,6 +46,7 @@ describe('helpScreenFor', () => {
     ['/admin/jobs-status', 'settings:processing'],
     ['/admin/somewhere-new', 'settings:overview'],
     ['/studio/projects', 'studio'],
+    ['/automations?automation=new', 'workflows'],
   ])('%s is %s', (path, key) => {
     expect(helpScreenFor(new URL(path, 'https://frameleaf.local'), true)).toBe(key);
   });
@@ -63,6 +64,7 @@ describe('screenNameKey', () => {
   it('names pages and Settings areas', () => {
     expect(screenNameKey('photos')).toBe('library');
     expect(screenNameKey('editor')).toBe('editor');
+    expect(screenNameKey('workflows')).toBe('automation_title');
     expect(screenNameKey('settings:processing')).toBe('frameleaf_settings_area_processing');
     expect(screenNameKey('somewhere')).toBe('frameleaf_help_panel_general');
   });

@@ -6,11 +6,13 @@
    * (`?automation=<id>`, or `new`), so a link or the browser's Back opens and closes it.
    *
    * A template (FL-1970) opens as an unsaved new automation that is off, like an import: nothing is
-   * made until the person saves. One with blanks asks for them first; Cancel makes nothing.
+   * made until the person saves. One with blanks asks for them first; Cancel makes nothing. A suggested
+   * template (FL-1979) opens the same way.
    */
   import AutomationApprovals from './AutomationApprovals.svelte';
   import AutomationBlanks from './AutomationBlanks.svelte';
   import AutomationEditor from './AutomationEditor.svelte';
+  import AutomationSuggestions from './AutomationSuggestions.svelte';
   import AutomationTemplates from './AutomationTemplates.svelte';
   import AutomationViewSwitch from './AutomationViewSwitch.svelte';
   import { beforeNavigate, goto } from '$app/navigation';
@@ -518,6 +520,10 @@
 
     {#if error}<p role="alert" class="au-problem">{error}</p>{/if}
     {#if notice}<p role="status" class="au-muted">{notice}</p>{/if}
+
+    {#if loaded && templates.length > 0}
+      <AutomationSuggestions {templates} onChoose={chooseTemplate} />
+    {/if}
 
     {#if groups.length > 0}
       <AutomationApprovals {groups} {onAnswered} />

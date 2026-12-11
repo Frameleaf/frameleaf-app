@@ -1,4 +1,4 @@
-<script lang="ts">
+<script lang="ts" module>
   /**
    * The template library (FL-1970, prototype Automations.jsx `Home`, "Templates"): how many match, a
    * search, the category tabs, and a card per template with its icon, title and description. The first
@@ -121,20 +121,6 @@
     mdiWeatherSunset,
     mdiWebhook,
   } from '@mdi/js';
-  import { t } from 'svelte-i18n';
-
-  let {
-    templates,
-    onChoose,
-  }: {
-    /** The templates this server can run. */
-    templates: PluginTemplateResponseDto[];
-    onChoose: (template: PluginTemplateResponseDto) => void;
-  } = $props();
-
-  /** Cards shown before "Show all", as in the prototype. */
-  const PAGE = 24;
-
   /** The icons the shipped templates name (their `icon` is an @mdi/js export name); any other gets the automation icon. */
   const ICONS: Record<string, string> = {
     mdiAccountBoxOutline,
@@ -241,7 +227,25 @@
     mdiWeatherSunset,
     mdiWebhook,
   };
-  const iconFor = (name: string | undefined) => (name && Object.hasOwn(ICONS, name) ? ICONS[name] : mdiRobotOutline);
+  export const templateIcon = (name: string | undefined) =>
+    name && Object.hasOwn(ICONS, name) ? ICONS[name] : mdiRobotOutline;
+</script>
+
+<script lang="ts">
+  import { t } from 'svelte-i18n';
+
+  let {
+    templates,
+    onChoose,
+  }: {
+    /** The templates this server can run. */
+    templates: PluginTemplateResponseDto[];
+    onChoose: (template: PluginTemplateResponseDto) => void;
+  } = $props();
+
+  /** Cards shown before "Show all", as in the prototype. */
+  const PAGE = 24;
+
   /**
    * FL-1978: a template with blocks only Advanced can show carries them as a `tree`.
    * ponytail: read untyped until the SDK is regenerated with the templates that carry one.
@@ -329,7 +333,7 @@
           <li>
             <button type="button" class="card" onclick={() => onChoose(template)}>
               <span class="top">
-                <span class="icon" aria-hidden="true"><Icon icon={iconFor(template.icon)} size="22" /></span>
+                <span class="icon" aria-hidden="true"><Icon icon={templateIcon(template.icon)} size="22" /></span>
                 {#if isAdvanced(template)}<span class="pill">{$t('automation_mode_advanced')}</span>{/if}
               </span>
               <strong>{text.title}</strong>
