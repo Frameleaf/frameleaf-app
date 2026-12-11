@@ -85,6 +85,7 @@
     mdiMinusCircleOutline,
     mdiPawOutline,
     mdiMovieOpenPlayOutline,
+    mdiBookOpenPageVariantOutline,
     mdiPlay,
     mdiRestore,
     mdiStarOutline,
@@ -369,6 +370,14 @@
         <MenuItem disabled={memory.slimAssets.length === 0} onSelect={() => makeMovie(memory, headline.title)}>
           <Icon icon={mdiMovieOpenPlayOutline} size="16" aria-hidden="true" />
           {$t('frameleaf_movie_make')}
+        </MenuItem>
+        <!-- FL-1068 (approved mock FL-857): a photo book from this memory. -->
+        <MenuItem
+          disabled={memory.slimAssets.length === 0}
+          onSelect={() => void goto(Route.prints({ view: 'book', source: `memory:${memory.id}` }))}
+        >
+          <Icon icon={mdiBookOpenPageVariantOutline} size="16" aria-hidden="true" />
+          {$t('frameleaf_prints_make_book')}
         </MenuItem>
         <MenuItem onSelect={() => void toggleFavorite(memory)}>
           <Icon icon={memory.isSaved ? mdiHeart : mdiHeartOutline} size="16" aria-hidden="true" />

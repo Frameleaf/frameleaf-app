@@ -1,0 +1,113 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { addMessages } from 'svelte-i18n';
+import PrintsBookEditor from '$lib/components/frameleaf/prints/PrintsBookEditor.svelte';
+import { PrintError, printsApi, type PrintCatalogue, type PrintProject } from '$lib/frameleaf/prints/api';
+import en from '../../../../../../i18n/en.json';
+
+vi.mock('$lib/frameleaf/prints/api', async (original) => ({
+  ...(await original<typeof import('$lib/frameleaf/prints/api')>()),
+  printsApi: { project: vi.fn(), saveProject: vi.fn() },
+}));
+// The library helpers are not needed here (and pull in the whole asset layer).
+vi.mock('$lib/utils', () => ({ getAssetMediaUrl: () => '' }));
+vi.mock('$lib/frameleaf/prints/pool', () => ({
+  loadSourcePhotos: vi.fn(async () => []),
+  loadPhotosById: vi.fn(async () => []),
+}));
+
+const catalogue = {
+  sample: false,
+  currency: 'CAD',
+  layouts: [
+    { id: 'hero', name: 'One photo across both pages', slots: [[0, 0, 100, 100]], text: false },
+    {
+      id: 'one-one',
+      name: 'One photo on each page',
+      slots: [
+        [3, 6, 44, 88],
+        [53, 6, 44, 88],
+      ],
+      text: false,
+    },
+  ],
+  bookSizes: [
+    { id: '28x21', label: '28 × 21 cm', softPrice: 3499, hardPrice: 4699, extraPagePrice: 75, fullPagePixels: 1650 },
+  ],
+  bookPages: { min: 24, max: 120, step: 2, included: 24 },
+} as unknown as PrintCatalogue;
+
+const project = (revision = 1): PrintProject =>
+  ({
+    id: 'b1',
+    kind: 'book',
+    title: 'Summer',
+    source: { kind: 'album', id: 'a1', name: 'Summer in the Rockies' },
+    revision,
+    price: 4699,
+    currency: 'CAD',
+    left: 0,
+    warnings: [],
+    book: {
+      sizeId: '28x21',
+      cover: 'hard',
+      pages: 24,
+      coverId: 'p1',
+      title: 'Summer',
+      spreads: [{ id: 's1', layout: 'one-one', photoIds: ['p1', 'p2'], caption: '' }],
+    },
+  }) as unknown as PrintProject;
+
+const props = () => ({
+  catalogue,
+  projectId: 'b1',
+  route: { view: 'book' as const, project: 'b1' },
+  go: vi.fn(),
+  say: vi.fn(),
+  onAddToBasket: vi.fn(),
+  onChangeSource: vi.fn(),
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  addMessages('dev', en);
+  vi.mocked(printsApi.project).mockResolvedValue(project());
+});
+
+describe('PrintsBookEditor', () => {
+  it('shows the laid-out book with its blank pages and the price', async () => {
+    render(PrintsBookEditor, props());
+    expect(await screen.findByText('Here’s your book')).toBeInTheDocument();
+    expect(screen.getByText(/2 photos from “Summer in the Rockies” on 2 pages/)).toBeInTheDocument();
+    expect(screen.getByText('2 photos fill 2 of 24 pages')).toBeInTheDocument();
+    expect(screen.getByText('Pages 23–24 · blank')).toBeInTheDocument();
+    expect(screen.getByText('Price').nextElementSibling).toHaveTextContent('CA$46.99');
+  });
+
+  it('prices a change from the catalogue and saves it after a pause', async () => {
+    vi.mocked(printsApi.saveProject).mockImplementation(async (_id, body) => ({
+      ...project(body.revision + 1),
+      book: body.book!,
+      price: 3499,
+    }));
+    render(PrintsBookEditor, props());
+    await fireEvent.click(await screen.findByRole('radio', { name: /Soft cover/ }));
+    expect(screen.getByText('Price').nextElementSibling).toHaveTextContent('CA$34.99');
+    await waitFor(() => expect(printsApi.saveProject).toHaveBeenCalled(), { timeout: 2000 });
+    expect(vi.mocked(printsApi.saveProject).mock.calls[0][1]).toMatchObject({
+      revision: 1,
+      title: 'Summer',
+      book: { cover: 'soft' },
+    });
+  });
+
+  it('stops and asks when the book was changed somewhere else', async () => {
+    vi.mocked(printsApi.saveProject).mockRejectedValue(new PrintError('revision', 409));
+    render(PrintsBookEditor, props());
+    await fireEvent.click(await screen.findByRole('radio', { name: /Soft cover/ }));
+    expect(
+      await screen.findByText('This book was changed somewhere else', undefined, { timeout: 2000 }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Load the newer version' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Keep my changes' })).toBeInTheDocument();
+  });
+});
