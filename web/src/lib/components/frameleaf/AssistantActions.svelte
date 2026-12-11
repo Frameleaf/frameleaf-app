@@ -312,11 +312,12 @@
       return;
     }
     undoing = action.id;
+    // marked before the request: a history reload meanwhile already reads it as undone
+    unsettled.add(action.id);
     try {
       const undone = await undoAssistantAction({ id: action.id });
       // putting items back can be a background job too; "Undone" only once it has finished
       const jobIds = undone.undo?.mediaOperationIds ?? [];
-      unsettled.add(action.id);
       const outcome: JobsOutcome = jobIds.length > 0 ? await waitForJobs(jobIds) : { status: 'succeeded' };
       if (destroyed) {
         return;
@@ -345,6 +346,8 @@
           : $t('frameleaf_assistant_action_undone'),
       );
     } catch (error) {
+      // the request itself failed: nothing was undone
+      unsettled.delete(action.id);
       if (needsPin(error, action, retried)) {
         // taking items out of Locked needs the PIN, as Unlock always does
         undoing = undefined;
