@@ -135,11 +135,13 @@ export const readConfig = async (repos: RepoDeps): Promise<SystemConfig> => {
 const configDigest = (value: SystemConfig) => createHash('sha256').update(canonicalJson(value)).digest('hex');
 
 /** Newest first, so an approved file can still match the defaults from its own version. */
+// newest first: the fallback removes them one by one, so a file approved just before the newest setting
+// matches after removing only that one
 const ADDED_CONFIG_PATHS = [
+  'machineLearning.clip.wildlife',
   'server.userVisibility',
   'connectedApps.allowMcp',
   'localFeatures.assistant',
-  'machineLearning.clip.wildlife',
 ] as const;
 const epochFor = (value: SystemConfig, sourceKind: Epoch['sourceKind'], epoch: number): Epoch => ({
   format: 1,
