@@ -262,7 +262,14 @@
       const wide = isWide();
       let moved = forward ? queue.next(wide, options.twoUp) : queue.previous();
       if (!moved && forward) {
+        // saved photos were playing and the feed answers for the first time: start at its first photo
+        const fresh = !queue.started;
         await queue.fill(PRELOAD_SLIDES * 2);
+        if (fresh) {
+          online();
+          await begin();
+          return;
+        }
         moved = queue.next(wide, options.twoUp);
       }
       if (moved) {

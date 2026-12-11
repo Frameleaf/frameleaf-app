@@ -151,7 +151,15 @@ export class FrameQueue {
 
   /** Reads pages until `count` photos wait from the current one; a failure is thrown. */
   fill(count: number): Promise<void> {
-    this.#loading ??= this.#fill(count).finally(() => (this.#loading = undefined));
+    if (!this.#loading) {
+      const loading: Promise<void> = this.#fill(count).finally(() => {
+        // a restart may have handed the slot to a newer load already
+        if (this.#loading === loading) {
+          this.#loading = undefined;
+        }
+      });
+      this.#loading = loading;
+    }
     return this.#loading;
   }
 
@@ -194,6 +202,8 @@ export class FrameQueue {
   /** Starts the feed over with no cursor, as after the server refused one. */
   restart() {
     this.#restarts++;
+    // a load from before the restart no longer counts as this feed's load
+    this.#loading = undefined;
     this.items = [];
     this.position = 0;
     this.cursor = undefined;
