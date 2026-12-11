@@ -264,6 +264,7 @@ describe('canonical system configuration storage', () => {
   it.each([false, true])('keeps a file approved before MCP, with Assistant present: %s', async (withAssistant) => {
     const approved = cloneDeep(defaults) as Partial<typeof defaults> & typeof defaults;
     delete approved.connectedApps.allowMcp;
+    delete (approved.machineLearning.clip as Partial<typeof defaults.machineLearning.clip>).wildlife;
     // approved before MCP, so before FL-865's share-list setting too
     delete (approved.server as Partial<typeof defaults.server>).userVisibility;
     if (!withAssistant) {

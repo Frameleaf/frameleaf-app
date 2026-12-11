@@ -362,7 +362,12 @@ export const prepareFileConfig = async (repos: RepoDeps): Promise<SystemConfig> 
   if (!repos.configRepo.getEnv().configFile) throw new ConflictException('effective_config_file_required');
   try {
     const candidate = await buildConfig(repos, true);
-    const result = AdminConfigDto.schema.safeParse(candidate);
+    // a setting the approved file predates is checked as its default, then left out again below
+    const checked = cloneDeep(candidate);
+    for (const path of ADDED_CONFIG_PATHS) {
+      if (get(checked, path) === undefined) set(checked, path, cloneDeep(get(defaults, path)));
+    }
+    const result = AdminConfigDto.schema.safeParse(checked);
     if (!result.success) throw new Error('invalid');
     const parsed = cloneDeep(result.data) as SystemConfig;
     // validation fills defaults back in; a section the approved file predates stays absent (see buildConfig)
