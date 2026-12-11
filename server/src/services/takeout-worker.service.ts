@@ -37,6 +37,7 @@ import { AssetMediaService } from 'src/services/asset-media.service.js';
 import { AssetService } from 'src/services/asset.service.js';
 import { ImportConnectorWorkerService } from 'src/services/import-connector-worker.service.js';
 import { LivePhotoService } from 'src/services/live-photo.service.js';
+import { TagService } from 'src/services/tag.service.js';
 import { UPLOADS_PAUSED_MESSAGE } from 'src/utils/access.js';
 import { MEDIA_OPERATION_AUTO_RETRY_DELAY_MS, mediaOperationProgress } from 'src/utils/media-operation.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
@@ -181,6 +182,7 @@ export class TakeoutWorkerService {
     private livePhoto: LivePhotoService,
     private config: ConfigRepository,
     private connectors: ImportConnectorWorkerService,
+    private tags: TagService,
   ) {
     this.logger.setContext(TakeoutWorkerService.name);
   }
@@ -949,6 +951,15 @@ export class TakeoutWorkerService {
       } else if (!(await this.assets.fillMissingMetadata(auth, asset.id, update))) {
         skipAlbums = true;
       }
+    }
+
+    // FL-1047: a source's keywords become tags, on a photo this import created, or on one the library
+    // had when the owner asked for missing details to be filled in. Tags are only ever added. Never on a
+    // Locked photo: tag names show outside Locked, as album names would.
+    const tags = item.locked || asset.locked ? [] : (item.metadata.tags ?? []);
+    if (tags.length > 0 && (resultKind === 'created' || options.updateMatchedMetadata)) {
+      const tagIds = (await this.tags.upsert(auth, { tags })).map(({ id }) => id);
+      await this.tags.bulkTagAssets(auth, { assetIds: [asset.id], tagIds });
     }
 
     for (const folder of skipAlbums ? [] : item.albums) {
