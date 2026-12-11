@@ -1,5 +1,5 @@
 import { AssetMediaStatus } from '@frameleaf/sdk';
-import { ApiError, uploadRequest } from '$lib/utils';
+import { AbortError, ApiError, uploadRequest } from '$lib/utils';
 import { partPolicy, splitRange, uploadInParts } from '$lib/utils/parallel-upload';
 
 vi.mock('$lib/utils', async (importOriginal) => ({
@@ -229,5 +229,109 @@ describe('parallel upload', () => {
     });
     expect(outcome).toBeUndefined();
     expect(upload).not.toHaveBeenCalled();
+  });
+
+  describe('carrying on (FL-835)', () => {
+    const headers = { 'Upload-Limit': 'max-append-size=16777216', 'Upload-Parts': 'max-parallel=1' };
+
+    it('sends only what the server lacks of an upload started before the page reloaded', async () => {
+      const fetchMock = stubServer(headers);
+      listing = { offset: 0, size: null, parts: [{ offset: 0, size: 16 * MiB }] };
+      upload.mockResolvedValue({ status: 200, data: result as never });
+      const progress: number[] = [];
+      const saved: number[] = [];
+      const outcome = await uploadInParts({
+        file: bigFile(48 * MiB),
+        sha256,
+        metadata: {},
+        signal: new AbortController().signal,
+        resumeUrl: '/api/assets/uploads/abc',
+        onProgress: (loaded) => progress.push(loaded),
+        onSession: (_url, committed) => saved.push(committed),
+      });
+      expect(outcome).toEqual(result);
+      expect(upload.mock.calls.map(([options]) => options.headers?.['Upload-Offset'])).toEqual([
+        String(16 * MiB),
+        String(32 * MiB),
+      ]);
+      // It starts from what the server already had, and no new upload was made for the file.
+      expect(progress[0]).toBe(16 * MiB);
+      expect(saved).toEqual([32 * MiB, 48 * MiB]);
+      expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+    });
+
+    it('starts a new upload when the server no longer has the old one', async () => {
+      const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+        if (url === '/api/assets/uploads/old/parts') {
+          return Promise.resolve(respond(404));
+        }
+        if (init?.method === 'OPTIONS') {
+          return Promise.resolve(respond(204, headers));
+        }
+        if (init?.method === 'POST') {
+          return Promise.resolve(respond(201, { Location: '/api/assets/uploads/new' }));
+        }
+        return Promise.resolve(respond(200, {}, result));
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      upload.mockResolvedValue({ status: 200, data: result as never });
+      const sessions: string[] = [];
+      await uploadInParts({
+        file: bigFile(16 * MiB),
+        sha256,
+        metadata: {},
+        signal: new AbortController().signal,
+        resumeUrl: '/api/assets/uploads/old',
+        onSession: (url) => sessions.push(url),
+      });
+      expect(sessions[0]).toContain('/api/assets/uploads/new');
+      expect(upload.mock.calls[0][0].headers?.['Upload-Offset']).toBe('0');
+    });
+
+    it('waits for the connection instead of failing, and says when it paused and carried on', async () => {
+      stubServer(headers);
+      listing = { offset: 0, size: null, parts: [] };
+      let online = false;
+      vi.stubGlobal('navigator', {
+        get onLine() {
+          return online;
+        },
+      });
+      const paused: boolean[] = [];
+      upload
+        .mockRejectedValueOnce(new ProgressEvent('error'))
+        .mockResolvedValue({ status: 200, data: result as never });
+      const done = uploadInParts({
+        file: bigFile(16 * MiB),
+        sha256,
+        metadata: {},
+        signal: new AbortController().signal,
+        onPaused: (value) => paused.push(value),
+      });
+      await vi.waitFor(() => expect(paused).toEqual([true]));
+      online = true;
+      globalThis.dispatchEvent(new Event('online'));
+      await expect(done).resolves.toEqual(result);
+      expect(paused).toEqual([true, false]);
+      // The same part, whole: waiting did not use up an attempt or shrink it.
+      expect(upload.mock.calls.map(([options]) => (options.data as Blob).size)).toHaveLength(2);
+    });
+
+    it('keeps the upload on the server after a lost connection and frees it when cancelled', async () => {
+      const fetchMock = stubServer(headers);
+      listing = { offset: 0, size: null, parts: [] };
+      upload.mockRejectedValue(new ProgressEvent('error'));
+      const file = bigFile(8 * MiB);
+      await expect(
+        uploadInParts({ file, sha256, metadata: {}, signal: new AbortController().signal }),
+      ).rejects.toBeInstanceOf(ProgressEvent);
+      expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
+
+      upload.mockRejectedValue(new AbortError());
+      await expect(
+        uploadInParts({ file, sha256, metadata: {}, signal: new AbortController().signal }),
+      ).rejects.toBeInstanceOf(AbortError);
+      expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(true);
+    });
   });
 });

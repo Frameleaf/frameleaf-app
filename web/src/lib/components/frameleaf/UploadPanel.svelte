@@ -1,6 +1,19 @@
 <script lang="ts">
   import '$lib/frameleaf/tokens.css';
-  import { cancelRemainingUploads, retryFailedUploads, uploadExecutionQueue } from '$lib/utils/file-uploader';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
+  import {
+    cancelRemainingUploads,
+    fileUploadHandler,
+    openFilePicker,
+    retryFailedUploads,
+    uploadExecutionQueue,
+  } from '$lib/utils/file-uploader';
+  import {
+    forgetAllUnfinished,
+    loadUnfinished,
+    unfinishedUploads,
+    type UnfinishedUpload,
+  } from '$lib/utils/upload-resume';
   import { locale } from '$lib/stores/preferences.store';
   import { scanOffers } from '$lib/stores/scan-offers.svelte';
   import { uploadAssetsStore } from '$lib/stores/upload';
@@ -15,12 +28,16 @@
     mdiClose,
     mdiCloudCheckOutline,
     mdiContentDuplicate,
+    mdiFileFindOutline,
     mdiImageMultipleOutline,
     mdiImageOutline,
+    mdiPauseCircleOutline,
     mdiProgressUpload,
     mdiRefresh,
+    mdiSkipNextCircleOutline,
     mdiTrashCan,
     mdiVideoOutline,
+    mdiWifiOff,
   } from '@mdi/js';
   import { onDestroy } from 'svelte';
   import { t } from 'svelte-i18n';
@@ -49,6 +66,34 @@
   const appTheme = $derived(themeManager.value === AppTheme.Dark ? 'dark' : 'light');
 
   const active = $derived($remainingUploads > 0);
+
+  /**
+   * FL-835 (approved FL-800 mock, prototype `?uploads=offline|resuming|reload`): uploads this browser did not
+   * finish before the page closed wait here for their file to be picked again. Closing the panel puts them
+   * away for this visit; they are offered again on the next one, for 24 hours.
+   */
+  let showUnfinished = $state(true);
+  $effect(() => {
+    if (authManager.authenticated) {
+      void loadUnfinished(authManager.user.id);
+    }
+  });
+  const needsFile = $derived(showUnfinished ? $unfinishedUploads : []);
+  const inFlight = $derived($uploadAssetsStore.filter((item) => item.state === UploadState.STARTED));
+  const pausedCount = $derived(inFlight.filter((item) => item.paused).length);
+  const resumingCount = $derived(inFlight.filter((item) => !item.paused && item.resumed).length);
+  /** Every upload in flight is waiting for the connection. */
+  const stalled = $derived(pausedCount > 0 && pausedCount === inFlight.length);
+  const sent = (size: number, progress: number | undefined) =>
+    getByteUnitString(Math.round((size * (progress ?? 0)) / 100), $locale);
+
+  const pickFile = async (entry: UnfinishedUpload) => {
+    const [file] = await openFilePicker({ multiple: false });
+    if (file) {
+      // The uploader checks the file against the library; the same file carries on from what the server has.
+      void fileUploadHandler({ files: [file], albumId: entry.albumId, libraryScope: entry.libraryScope });
+    }
+  };
   /** Finished rows ("Clear finished" is offered while uploads continue, UploadPanel.jsx). */
   const finishedCount = $derived(
     $uploadAssetsStore.filter((item) => item.state === UploadState.DONE || item.state === UploadState.DUPLICATED)
@@ -75,6 +120,7 @@
       return;
     }
     leaving = false;
+    showUnfinished = false;
     if ($remainingUploads === 0) {
       uploadAssetsStore.reset();
       scanOffers.reset();
@@ -122,9 +168,12 @@
     }
   });
 
-  const totalBytes = $derived($uploadAssetsStore.reduce((sum, item) => sum + item.file.size, 0));
+  const totalBytes = $derived(
+    $uploadAssetsStore.reduce((sum, item) => sum + item.file.size, 0) +
+      needsFile.reduce((sum, entry) => sum + entry.size, 0),
+  );
   const weightedBytes = $derived.by(() => {
-    let sum = 0;
+    let sum = needsFile.reduce((bytes, entry) => bytes + Math.min(entry.offset, entry.size), 0);
     for (const item of $uploadAssetsStore) {
       if (item.state === UploadState.STARTED) {
         sum += (item.file.size * (item.progress ?? 0)) / 100;
@@ -154,11 +203,26 @@
   /** `uploadSummary` (system-data.mjs:422-423): "Uploading 3 of 10" counts the file in flight. */
   const processed = $derived(Math.min($stats.total, $stats.total - $remainingUploads + 1));
   const label = $derived(
-    active
-      ? $t('frameleaf_transfer_uploading_count', { values: { processed, total: $stats.total } })
-      : $stats.errors > 0
-        ? $t('frameleaf_transfer_upload_needs_attention', { values: { count: $stats.errors } })
-        : $t('frameleaf_transfer_upload_complete'),
+    stalled
+      ? $t('frameleaf_transfer_uploads_paused')
+      : resumingCount > 0 && resumingCount === $remainingUploads
+        ? $t('frameleaf_transfer_continuing_count', { values: { count: resumingCount } })
+        : active
+          ? $t('frameleaf_transfer_uploading_count', { values: { processed, total: $stats.total } })
+          : needsFile.length > 0
+            ? $t('frameleaf_transfer_uploads_to_finish', { values: { count: needsFile.length } })
+            : $stats.errors > 0
+              ? $t('frameleaf_transfer_upload_needs_attention', { values: { count: $stats.errors } })
+              : $t('frameleaf_transfer_upload_complete'),
+  );
+  const headIcon = $derived(
+    stalled
+      ? mdiWifiOff
+      : active
+        ? mdiProgressUpload
+        : needsFile.length > 0
+          ? mdiFileFindOutline
+          : mdiCloudCheckOutline,
   );
 
   /** The header's second line, also read out by the minimised pill (`UploadPanel.jsx:296-302`). */
@@ -167,6 +231,7 @@
       $t('frameleaf_transfer_count_uploaded', { values: { count: $stats.success } }),
       $stats.duplicates ? $t('frameleaf_transfer_count_duplicates', { values: { count: $stats.duplicates } }) : null,
       $stats.errors ? $t('frameleaf_transfer_count_failed', { values: { count: $stats.errors } }) : null,
+      $stats.skipped ? $t('frameleaf_transfer_count_skipped', { values: { count: $stats.skipped } }) : null,
     ]
       .filter(Boolean)
       .join(' · '),
@@ -182,7 +247,14 @@
     [UploadState.DONE]: 'done',
     [UploadState.DUPLICATED]: 'duplicate',
     [UploadState.ERROR]: 'error',
+    [UploadState.SKIPPED]: 'skipped',
   };
+  const statusAttribute = (item: UploadAsset) =>
+    item.state === UploadState.STARTED && item.paused
+      ? 'paused'
+      : item.state === UploadState.STARTED && item.resumed
+        ? 'resuming'
+        : STATUS_ATTRIBUTE[item.state ?? UploadState.PENDING];
 
   /** `STATUS_TEXT` in `UploadPanel.jsx:262-268`. */
   const statusText = (item: UploadAsset) => {
@@ -218,7 +290,7 @@
   };
 </script>
 
-{#if $isUploading && !leaving}
+{#if ($isUploading || needsFile.length > 0) && !leaving}
   <div class="frameleaf fl-panel-wrap" data-theme={appTheme}>
     {#if minimized}
       <!-- UploadPanel.jsx:315-326: ring, label and overall percent. -->
@@ -244,8 +316,8 @@
         onoutroend={afterLeave}
       >
         <header class="fl-panel-head">
-          {#if active || $stats.errors > 0}
-            <Icon icon={active ? mdiProgressUpload : mdiCloudCheckOutline} size="20" aria-hidden="true" />
+          {#if active || $stats.errors > 0 || needsFile.length > 0}
+            <Icon icon={headIcon} size="20" aria-hidden="true" />
           {:else}
             <span class="fl-done-mark fl-pop" aria-hidden="true">
               <Icon icon={mdiCloudCheckOutline} size="20" />
@@ -290,9 +362,55 @@
           {/if}
         </div>
 
+        {#if stalled}
+          <p class="fl-banner" role="status">
+            <Icon icon={mdiWifiOff} size="18" aria-hidden="true" />
+            <span>{$t('frameleaf_transfer_offline_banner')}</span>
+          </p>
+        {/if}
+        {#if needsFile.length > 0}
+          <p class="fl-banner" role="status">
+            <Icon icon={mdiFileFindOutline} size="18" aria-hidden="true" />
+            <span>{$t('frameleaf_transfer_needs_file_banner', { values: { count: needsFile.length } })}</span>
+          </p>
+        {/if}
+
         <ul class="fl-list">
+          {#each needsFile as entry (entry.key)}
+            <li class="fl-row" data-status="needs-file">
+              <span class="fl-thumb">
+                <Icon
+                  icon={entry.type.startsWith('video/') ? mdiVideoOutline : mdiImageOutline}
+                  size="18"
+                  aria-hidden="true"
+                />
+              </span>
+              <span class="fl-name" title={entry.name}>{entry.name}</span>
+              <span class="fl-state">
+                <Icon icon={mdiFileFindOutline} size="18" class="fl-muted-icon" aria-hidden="true" />
+                <span class="fl-sr-only">{$t('frameleaf_transfer_status_needs_file')}</span>
+              </span>
+              <span class="fl-meta">
+                {$t('frameleaf_transfer_meta_needs_file', {
+                  values: {
+                    sent: getByteUnitString(Math.min(entry.offset, entry.size), $locale),
+                    total: getByteUnitString(entry.size, $locale),
+                  },
+                })}
+              </span>
+              <span class="fl-mini" aria-hidden="true">
+                <span style={`width: ${entry.size > 0 ? Math.min(100, (entry.offset / entry.size) * 100) : 0}%`}></span>
+              </span>
+              <span class="fl-pick">
+                <button type="button" class="fl-button" onclick={() => void pickFile(entry)}>
+                  <Icon icon={mdiFileFindOutline} size="16" aria-hidden="true" />
+                  {$t('frameleaf_transfer_choose_file')}
+                </button>
+              </span>
+            </li>
+          {/each}
           {#each $uploadAssetsStore as item (item.id)}
-            <li class="fl-row" data-status={STATUS_ATTRIBUTE[item.state ?? UploadState.PENDING]}>
+            <li class="fl-row" data-status={statusAttribute(item)}>
               <span class="fl-thumb">
                 {#if item.file.type.startsWith('image/')}
                   <img use:thumbnail={item.file} alt="" />
@@ -306,7 +424,13 @@
               </span>
               <span class="fl-name" title={item.file.name}>{item.file.name}</span>
               <span class="fl-state">
-                {#if item.state === UploadState.PENDING || item.state === UploadState.STARTED}
+                {#if item.state === UploadState.STARTED && item.paused}
+                  <Icon icon={mdiPauseCircleOutline} size="18" class="fl-muted-icon" aria-hidden="true" />
+                  <span class="fl-sr-only">{$t('frameleaf_transfer_status_paused')}</span>
+                {:else if item.state === UploadState.SKIPPED}
+                  <Icon icon={mdiSkipNextCircleOutline} size="18" class="fl-muted-icon" aria-hidden="true" />
+                  <span class="fl-sr-only">{$t('frameleaf_transfer_status_skipped')}</span>
+                {:else if item.state === UploadState.PENDING || item.state === UploadState.STARTED}
                   <span
                     class="fl-ring"
                     style={`--pct: ${item.progress ?? 0}`}
@@ -334,6 +458,15 @@
               <span class="fl-meta">
                 {#if item.state === UploadState.ERROR}
                   {typeof item.error === 'string' ? item.error : $t('frameleaf_transfer_status_failed')}
+                {:else if item.state === UploadState.SKIPPED}
+                  {$t('frameleaf_transfer_meta_skipped')}
+                {:else if item.state === UploadState.STARTED && (item.paused || item.resumed)}
+                  {$t(item.paused ? 'frameleaf_transfer_meta_paused' : 'frameleaf_transfer_meta_resuming', {
+                    values: {
+                      sent: sent(item.file.size, item.progress),
+                      total: getByteUnitString(item.file.size, $locale),
+                    },
+                  })}
                 {:else}
                   {getByteUnitString(item.file.size, $locale)} · {statusText(item)}
                 {/if}
@@ -422,6 +555,10 @@
             {#if active}
               <button type="button" class="fl-button" onclick={() => cancelRemainingUploads()}>
                 {$t('frameleaf_transfer_cancel_remaining')}
+              </button>
+            {:else if needsFile.length > 0}
+              <button type="button" class="fl-button" onclick={() => void forgetAllUnfinished(needsFile)}>
+                {$t('frameleaf_transfer_forget_unfinished')}
               </button>
             {:else if $stats.success > 0}
               <!-- The photos that just arrived are one press away; Done only puts the panel away. -->
@@ -607,6 +744,31 @@
     block-size: 100%;
     background: var(--fl-teal);
     transition: width var(--fl-motion) linear;
+  }
+  /* FL-835 (upload.css `.upload-pick`, `.upload-banner`): the file to pick again, and why uploads wait. */
+  .fl-row[data-status='needs-file'] {
+    grid-template-areas: 'thumb name state' 'thumb meta state' 'thumb mini state' 'thumb pick pick';
+  }
+  .fl-pick {
+    grid-area: pick;
+    margin-top: var(--fl-space-2);
+  }
+  .fl-banner {
+    display: flex;
+    flex-shrink: 0;
+    gap: var(--fl-space-3);
+    align-items: flex-start;
+    margin: var(--fl-space-3) var(--fl-space-4) var(--fl-space-1);
+    padding: var(--fl-space-3) var(--fl-space-4);
+    border-radius: var(--fl-radius-control);
+    background: var(--fl-raised);
+    color: var(--fl-text);
+    font-size: 0.8125rem;
+    line-height: 1.45;
+  }
+  .fl-banner > :global(svg) {
+    flex: none;
+    color: var(--fl-muted);
   }
   /* The row's status icons only: `.fl-danger` is also the foundation's filled danger button. */
   .fl-state :global(.fl-success) {
