@@ -85,6 +85,7 @@ import { FaceFolderExclusionService } from 'src/services/face-folder-exclusion.s
 import { FeedService } from 'src/services/feed.service.js';
 import { FolderAlbumService } from 'src/services/folder-album.service.js';
 import { FoundFilesService } from 'src/services/found-files.service.js';
+import { FrameService } from 'src/services/frame.service.js';
 import { FrameleafAuthService } from 'src/services/frameleaf-auth.service.js';
 import { FrameleafCloudTourService } from 'src/services/frameleaf-cloud-tour.service.js';
 import { FrameleafCloudService } from 'src/services/frameleaf-cloud.service.js';
@@ -288,6 +289,7 @@ export const services = [
   AssetSourceService,
   BookmarkService,
   FeedService,
+  FrameService,
   DevelopBatchService,
   DevelopStyleService,
   DevelopImportService,
