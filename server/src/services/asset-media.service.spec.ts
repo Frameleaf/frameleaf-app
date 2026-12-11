@@ -2235,6 +2235,24 @@ describe(AssetMediaService.name, () => {
       expect(mocks.asset.getForOriginal).toHaveBeenCalledWith(editedAsset.id, true);
     });
 
+    it('counts a file saved through a shared link, and not one read to show it (FL-915)', async () => {
+      const fullsizeEdited = AssetFileFactory.create({ type: AssetFileType.FullSize, isEdited: true });
+      const editedAsset = AssetFactory.from().edit({ action: AssetEditAction.Crop }).file(fullsizeEdited).build();
+      const auth = AuthFactory.from().sharedLink().build();
+      mocks.access.asset.checkSharedLinkAccess.mockResolvedValue(new Set([editedAsset.id]));
+      mocks.asset.getForOriginal.mockResolvedValue({ ...editedAsset, editedPath: fullsizeEdited.path });
+      mocks.sharedLink.recordDownload.mockResolvedValue();
+
+      // no visitor: the shared page showing the photo
+      await sut.downloadOriginal(auth, editedAsset.id, {});
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(mocks.sharedLink.recordDownload).not.toHaveBeenCalled();
+
+      await sut.downloadOriginal(auth, editedAsset.id, {}, undefined, {});
+      await vi.waitFor(() => expect(mocks.sharedLink.recordDownload).toHaveBeenCalledWith(auth.sharedLink!.id));
+      expect(mocks.sharedLink.recordDownload).toHaveBeenCalledTimes(1);
+    });
+
     it('should not return the unedited version if requested using a shared link', async () => {
       const fullsizeEdited = AssetFileFactory.create({ type: AssetFileType.FullSize, isEdited: true });
       const editedAsset = AssetFactory.from().edit({ action: AssetEditAction.Crop }).file(fullsizeEdited).build();
