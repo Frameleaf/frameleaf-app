@@ -31,7 +31,7 @@ import {
 import { BaseService } from 'src/services/base.service.js';
 import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
 import { startPartnerBackfill } from 'src/services/partner-copy.service.js';
-import { CHILD_PARTNER_MESSAGE, isChildAccount } from 'src/utils/account-kind.js';
+import { AccountKind, CHILD_PARTNER_MESSAGE, isChildAccount } from 'src/utils/account-kind.js';
 import { asDateTimeString } from 'src/utils/date.js';
 import { type SystemNotificationTemplate, renderSystemNotification } from 'src/utils/notification-locale.js';
 import { localeOf } from 'src/utils/preferences.js';
