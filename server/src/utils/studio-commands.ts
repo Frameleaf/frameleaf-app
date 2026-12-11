@@ -329,6 +329,9 @@ const TITLE_STYLE_FIELDS: Record<string, { check: FieldCheck; kept?: boolean }> 
   fontWeightValue: { check: (value) => Number.isSafeInteger(value) && within(100, 900)(value) },
   fontStyle: { check: oneOf('normal', 'italic') },
   underline: { check: isBoolean },
+  // FL-1629: a line through the text, and all caps or small caps.
+  strikethrough: { check: isBoolean },
+  textCase: { check: oneOf('none', 'upper', 'smallCaps') },
   lineHeight: { check: within(0.5, 3) },
   letterSpacing: { check: within(-20, 100) },
   textPadding: { check: within(0, 160) },
@@ -347,6 +350,8 @@ const TITLE_SPAN_FIELDS = new Set([
   'fontWeightValue',
   'fontStyle',
   'underline',
+  'strikethrough',
+  'textCase',
   'color',
   'letterSpacing',
 ]);

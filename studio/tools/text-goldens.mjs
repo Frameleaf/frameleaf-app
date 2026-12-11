@@ -22,7 +22,7 @@ export const PROJECT_FONT_CASE = {
 };
 export const SINE_PRESETS = ['wave-in', 'pulse', 'wave', 'shimmer', 'swing'];
 export const STYLE_FIELDS = [
-  'text', 'color', 'fontSize', 'fontFamily', 'fontWeight', 'fontWeightValue', 'fontStyle', 'underline', 'lineHeight', 'letterSpacing',
+  'text', 'color', 'fontSize', 'fontFamily', 'fontWeight', 'fontWeightValue', 'fontStyle', 'underline', 'strikethrough', 'textCase', 'lineHeight', 'letterSpacing',
   'textAlign', 'verticalAlign', 'textPadding', 'backgroundColor', 'backgroundRadius', 'textShadow', 'stroke',
   'textSpans', 'spanLayout', 'textStylePresetId', 'textStyleScale', 'textMotion',
 ];
@@ -257,13 +257,16 @@ export function referenceSpans(item) {
     const named = pick(span.fontWeight, item.fontWeight, 'normal');
     const value = pick(span.fontWeightValue, item.fontWeightValue);
     const weight = Number.isInteger(value) && value >= 100 && value <= 900 && nearestWeightName(value) === named ? value : (WEIGHTS[named] ?? 400);
+    // X4: all caps draws the typed text in capitals; small caps is part of the face.
+    const textCase = pick(span.textCase, item.textCase, 'none');
     return {
-      text: span.text,
+      text: textCase === 'upper' ? span.text.toUpperCase() : span.text,
       fontSize,
       letterSpacing: pick(span.letterSpacing, item.letterSpacing, 0),
       color: pick(span.color, item.color, '#ffffff'),
       underline: pick(span.underline, item.underline, false),
-      font: `${style} ${weight} ${fontSize}px "${family}", sans-serif`,
+      strikethrough: pick(span.strikethrough, item.strikethrough, false),
+      font: `${style} ${textCase === 'smallCaps' ? 'small-caps ' : ''}${weight} ${fontSize}px "${family}", sans-serif`,
     };
   });
 }
@@ -359,7 +362,7 @@ function inlineLines(spans, available, measurer) {
       if (end !== text.length && owners[end] === owners[start]) continue;
       const span = spans[owners[start] ?? 0] ?? base;
       const offset = start === 0 ? 0 : width(text.slice(0, start));
-      runs.push({ text: text.slice(start, end), color: span.color, underline: span.underline, offset, width: width(text.slice(0, end)) - offset });
+      runs.push({ text: text.slice(start, end), color: span.color, underline: span.underline, ...(span.strikethrough ? { strikethrough: true } : {}), offset, width: width(text.slice(0, end)) - offset });
       start = end;
     }
     lines.push({ text, runs });
@@ -406,12 +409,12 @@ export function referenceLayout(item, boxWidth, boxHeight, measurer) {
     const height = span.fontSize * lineHeight;
     lines.push({
       text, font: span.font, fontSize: span.fontSize, color: span.color, letterSpacing: span.letterSpacing,
-      underline: span.underline, width: measurer.measure(text, span.font, span.letterSpacing),
+      underline: span.underline, ...(span.strikethrough ? { strikethrough: true } : {}), width: measurer.measure(text, span.font, span.letterSpacing),
       lineHeight: height, baselineOffset: (height - (ascent + descent)) / 2 + ascent, ...extra,
     });
   };
   if (item.spanLayout === 'inline') {
-    for (const line of inlineLines(spans, available, measurer)) place({ ...spans[0], underline: false }, line.text, { runs: line.runs });
+    for (const line of inlineLines(spans, available, measurer)) place({ ...spans[0], underline: false, strikethrough: false }, line.text, { runs: line.runs });
   } else {
     for (const span of spans) for (const text of wrapStack(span.text, span.font, span.letterSpacing, available, measurer)) place(span, text, {});
   }
@@ -453,6 +456,12 @@ export function referenceRequiredHeight(item, boxWidth, measurer) {
 export function referenceAutoHeight(item, boxWidth, boxHeight, measurer) {
   const required = referenceRequiredHeight(item, boxWidth, measurer);
   return required > boxHeight + 0.5 ? required : boxHeight;
+}
+
+/** X11: the strikethrough of a line or run: the underline's rule, centred 0.3 of the font size above the baseline. */
+function strikethrough(x, baseline, width, line) {
+  const rule = underline(x, baseline, width, line);
+  return rule && { ...rule, y: baseline - line.fontSize * 0.3 };
 }
 
 /** X11: the underline of a line or run that starts at x with the given advance width. */
@@ -717,10 +726,13 @@ export function referencePaint(item, canvas, transform, measurer, frame = 0) {
       const text = { x, y, font: line.font, letterSpacing: line.letterSpacing };
       if (stroked) ops.push({ op: 'stroke', text: line.text, ...text, color: item.stroke.color, lineWidth: strokeWidth * 2, join: 'round', ...still });
       const runs = line.runs?.length ? line.runs : null;
-      for (const run of runs ?? [{ text: line.text, color: line.color, underline: line.underline, offset: 0, width: line.width }]) {
+      for (const run of runs ?? [{ text: line.text, color: line.color, underline: line.underline, strikethrough: line.strikethrough, offset: 0, width: line.width }]) {
         ops.push({ op: 'fill', text: run.text, ...text, x: runs ? x + run.offset : x, color: run.color, ...still });
         const rule = run.underline ? underline(runs ? x + run.offset : x, y, run.width, line) : null;
         if (rule) ops.push({ op: 'underline', ...rule, color: run.color, ...still });
+        // A strikethrough is recorded as the same kind of rule, at its own height (X11).
+        const strike = run.strikethrough ? strikethrough(runs ? x + run.offset : x, y, run.width, line) : null;
+        if (strike) ops.push({ op: 'underline', ...strike, color: run.color, ...still });
       }
     }
     return ops;
@@ -751,10 +763,10 @@ export function referencePaint(item, canvas, transform, measurer, frame = 0) {
       }
       pen += advance + line.letterSpacing;
     });
-    if (line.underline) {
+    for (const ruleOf of [...(line.underline ? [underline] : []), ...(line.strikethrough ? [strikethrough] : [])]) {
       const first = units.indices[lineIndex].find((unit) => unit !== null);
       const state = stateOf(first, line.fontSize);
-      const rule = underline(left + line.start, y, line.width, line);
+      const rule = ruleOf(left + line.start, y, line.width, line);
       if (rule && (!state || state.alpha > 0)) {
         ops.push({
           op: 'underline', ...rule, color: line.color, shadow, alpha: state ? state.alpha : 1, blur: 0,
@@ -914,6 +926,16 @@ export function layoutCases() {
   add('fontWeightValue/fraction-is-the-name', { text: 'Weight', fontSize: 32, fontWeight: 'bold', fontWeightValue: 750.5 });
   add('fontWeightValue/spans-pair-name-and-number', { fontSize: 32, fontWeight: 'bold', fontWeightValue: 900, textSpans: [
     { text: 'both' }, { text: 'named', fontWeight: 'medium' }, { text: 'numbered', fontWeightValue: 800 }, { text: 'pair', fontWeight: 'normal', fontWeightValue: 200 }] });
+  // FL-1629: text case and strikethrough (X4, X11).
+  add('textCase/upper-draws-capitals', { text: 'Hello world', fontSize: 32, textCase: 'upper' });
+  add('textCase/upper-wraps-as-capitals', { text: 'Hello wide world', fontSize: 40, textCase: 'upper' }, { width: 260, height: 200 });
+  add('textCase/none-is-as-typed', { text: 'Hello world', fontSize: 32, textCase: 'none' });
+  add('textCase/small-caps-is-in-the-face', { text: 'Hello world', fontSize: 32, textCase: 'smallCaps', fontWeight: 'bold', fontStyle: 'italic' });
+  add('textCase/span-overrides-the-title', { fontSize: 32, textCase: 'upper', textSpans: [{ text: 'shout' }, { text: 'whisper', textCase: 'none' }, { text: 'Small', textCase: 'smallCaps' }] });
+  add('textCase/inline-runs-keep-their-own-case', { textSpans: [{ text: 'Hello ' }, { text: 'bright', textCase: 'upper', color: '#ffcc00' }, { text: ' world' }], spanLayout: 'inline', fontSize: 32 });
+  add('strikethrough/line', { text: 'Struck out', fontSize: 50, strikethrough: true, letterSpacing: 3 });
+  add('strikethrough/span-overrides-the-title', { fontSize: 32, strikethrough: true, textSpans: [{ text: 'gone' }, { text: 'kept', strikethrough: false }] });
+  add('strikethrough/inline-run', { textSpans: [{ text: 'Was ' }, { text: 'ten', strikethrough: true, underline: true }, { text: ' now five' }], spanLayout: 'inline', fontSize: 32 });
   add('fontStyle/italic', { text: 'Slant', fontSize: 32, fontStyle: 'italic' });
   add('fontFamily/named', { text: 'Poster', fontSize: 32, fontFamily: 'Anton' });
   add('underline', { text: 'Under line', fontSize: 50, underline: true, letterSpacing: 3 });
@@ -1081,6 +1103,10 @@ export function paintCases(catalogue) {
   add('static/shadow', { text: 'Hello world', fontSize: 40, textShadow: SHADOW });
   add('static/underline', { text: 'Hello world', fontSize: 40, underline: true, letterSpacing: 6 });
   add('static/thin-underline-has-a-floor', { text: 'small', fontSize: 9, underline: true });
+  add('static/strikethrough', { text: 'Hello world', fontSize: 40, strikethrough: true, letterSpacing: 6 });
+  add('static/underline-then-strikethrough', { text: 'Hello world', fontSize: 40, underline: true, strikethrough: true, textShadow: SHADOW });
+  add('static/all-caps', { text: 'Hello world', fontSize: 40, textCase: 'upper' });
+  add('static/small-caps', { text: 'Hello world', fontSize: 40, textCase: 'smallCaps' });
   add('static/background-square', { text: 'Hello', fontSize: 40, backgroundColor: 'rgba(0, 0, 0, 0.55)' });
   add('static/everything', full);
   add('static/8-digit-colours', { ...full, color: '#f8fafccc', backgroundColor: '#0f172a80', textShadow: { ...SHADOW, color: '#10203099' }, stroke: { width: 3, color: '#ff880080' } });
@@ -1102,6 +1128,8 @@ export function paintCases(catalogue) {
   add('motion/everything', { ...full, textMotion: { in: slotOf(catalogue, 'pop') } }, 6);
   add('motion/underline-follows-the-first-unit-without-rotation', { text: 'Hello world', fontSize: 40, underline: true, textMotion: { loop: slotOf(catalogue, 'swing') } }, 10);
   add('motion/hidden-underline-is-skipped', { text: 'Hello world', fontSize: 40, underline: true, textMotion: { in: slotOf(catalogue, 'typewriter') } }, 0);
+  add('motion/strikethrough-follows-the-first-unit-without-rotation', { text: 'Hello world', fontSize: 40, underline: true, strikethrough: true, textMotion: { loop: slotOf(catalogue, 'swing') } }, 10);
+  add('static/inline-run-strikethrough', { textSpans: [{ text: 'Was ' }, { text: 'ten', strikethrough: true }, { text: ' now five' }], spanLayout: 'inline', fontSize: 32 });
   add('motion/inline-run-colours-and-no-run-underline', { textSpans: inline, spanLayout: 'inline', fontSize: 32, textMotion: { in: slotOf(catalogue, 'cascade') } }, 5);
   add('motion/unit-override-whole-clip', { ...moving, textMotion: { in: slotOf(catalogue, 'fade-up', { unit: 'whole-clip' }) } }, 5);
   add('motion/unit-override-line', { ...moving, textMotion: { in: slotOf(catalogue, 'typewriter', { unit: 'line' }) } }, 2);
