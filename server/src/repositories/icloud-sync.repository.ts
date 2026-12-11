@@ -1257,6 +1257,9 @@ export class ICloudSyncRepository {
     },
   ): Promise<ICloudRunQueueResult> {
     return this.active(async (db): Promise<ICloudRunQueueResult> => {
+      // FL-1872: the operation row below takes a key-share lock on the owner (its foreign key); take it before the
+      // connection, in the same owner-then-connection order as `block()`, recovery and the weekly check.
+      await db.selectFrom('user').select('id').where('id', '=', ownerId).forKeyShare().execute();
       const connection =
         await sql<ICloudConnection>`SELECT * FROM public.icloud_connection WHERE id = ${connectionId}::uuid
         AND "ownerId" = ${ownerId}::uuid AND "lastError" IS DISTINCT FROM 'owner_removed' FOR UPDATE`
