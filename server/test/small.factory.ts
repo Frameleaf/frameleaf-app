@@ -3,7 +3,7 @@ import { expect } from 'vitest';
 import { AuthApiKey, AuthSharedLink, AuthUser, Library, UserAdmin } from 'src/database.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import { QueueStatisticsDto } from 'src/dtos/queue.dto.js';
-import { Permission, UserStatus } from 'src/enum.js';
+import { LibraryThumbnailMode, Permission, UserStatus } from 'src/enum.js';
 
 export const newUuid = () => v4();
 export const newUuids = () => Array.from({ length: 100 }, () => 0).map(() => newUuid());
@@ -176,6 +176,7 @@ const libraryFactory = (library: Partial<Library> = {}) => ({
   folderAlbums: false,
   folderAlbumOptions: null,
   folderAlbumDisplay: null,
+  thumbnailMode: LibraryThumbnailMode.Ahead,
   assets: [],
   ownerId: newUuid(),
   importPaths: [],

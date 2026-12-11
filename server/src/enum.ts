@@ -3331,6 +3331,21 @@ export const LibraryImportPathReasonSchema = z
   .describe('Why an import folder was accepted or refused')
   .meta({ id: 'LibraryImportPathReason' });
 
+/** FL-980: when an external library's thumbnails and previews are made. */
+export enum LibraryThumbnailMode {
+  /** while the library is scanned, as always */
+  Ahead = 'ahead',
+  /** when someone first scrolls to a photo */
+  OnDemand = 'on-demand',
+}
+
+export const LibraryThumbnailModeSchema = z
+  .enum(LibraryThumbnailMode)
+  .describe(
+    'When thumbnails and previews are made: while the library is scanned (ahead), or when a photo is first shown (on-demand)',
+  )
+  .meta({ id: 'LibraryThumbnailMode' });
+
 export enum OAuthTokenEndpointAuthMethod {
   ClientSecretPost = 'client_secret_post',
   ClientSecretBasic = 'client_secret_basic',

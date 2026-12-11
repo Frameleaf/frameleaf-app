@@ -83,6 +83,13 @@ export class LegacyClaimTable {
   @Column({ type: 'timestamp with time zone', nullable: true })
   notifiedAt!: Timestamp | null;
 
+  /** FL-1995: when the in-app notice and the email last reached the owner; a round ends once both have, or email is off. */
+  @Column({ type: 'timestamp with time zone', nullable: true })
+  appNotifiedAt!: Timestamp | null;
+
+  @Column({ type: 'timestamp with time zone', nullable: true })
+  emailNotifiedAt!: Timestamp | null;
+
   @Column({ type: 'timestamp with time zone', nullable: true })
   decidedAt!: Timestamp | null;
 

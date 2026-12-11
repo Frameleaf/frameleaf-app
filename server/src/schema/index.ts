@@ -42,6 +42,7 @@ import {
   user_metadata_audit,
 } from 'src/schema/functions.js';
 import { AccountEventTable } from 'src/schema/tables/account-event.table.js';
+import { AccountRequestTable } from 'src/schema/tables/account-request.table.js';
 import { ActivityTable } from 'src/schema/tables/activity.table.js';
 import { AdminAuditEventTable } from 'src/schema/tables/admin-audit-event.table.js';
 import { AlbumAssetAuditTable } from 'src/schema/tables/album-asset-audit.table.js';
@@ -71,6 +72,7 @@ import { AssetAuditTable } from 'src/schema/tables/asset-audit.table.js';
 import { AssetAudioTable, AssetKeyframeTable, AssetVideoTable } from 'src/schema/tables/asset-av.table.js';
 import { AssetBackupDeletionTable } from 'src/schema/tables/asset-backup-deletion.table.js';
 import { AssetBestPhotoScoreTable } from 'src/schema/tables/asset-best-photo-score.table.js';
+import { AssetCompanionFileTable } from 'src/schema/tables/asset-companion-file.table.js';
 import { AssetDateFindingTable } from 'src/schema/tables/asset-date-finding.table.js';
 import { AssetDocumentEditTable } from 'src/schema/tables/asset-document-edit.table.js';
 import { AssetEditAuditTable } from 'src/schema/tables/asset-edit-audit.table.js';
@@ -172,6 +174,7 @@ import { EagleImportItemTable, EagleImportTable } from 'src/schema/tables/eagle-
 import { FaceFolderExclusionTable } from 'src/schema/tables/face-folder-exclusion.table.js';
 import { FaceSearchTable } from 'src/schema/tables/face-search.table.js';
 import { FoundFileTable } from 'src/schema/tables/found-file.table.js';
+import { FrameDeviceTable } from 'src/schema/tables/frame-device.table.js';
 import { GeodataPlaceNameTable } from 'src/schema/tables/geodata-place-name.table.js';
 import { GeodataPlacesTable } from 'src/schema/tables/geodata-places.table.js';
 import { HouseholdCommentTable, HouseholdRemoteAuthorTable } from 'src/schema/tables/household-comment.table.js';
@@ -300,6 +303,7 @@ import {
   PreservationRestoreItemTable,
   PreservationRestoreTable,
 } from 'src/schema/tables/preservation.table.js';
+import { PhotographyPriceListTable, PrintOrderTable, PrintProjectTable } from 'src/schema/tables/print.table.js';
 import { PushDeviceActivityTable, PushDeviceTable } from 'src/schema/tables/push-device.table.js';
 import {
   RenderWorkerAuditTable,
@@ -404,6 +408,11 @@ import {
   VideoStreamSessionTable,
   VideoStreamVariantTable,
 } from 'src/schema/tables/video-stream.table.js';
+import {
+  VideoChapterTable,
+  VideoFaceTable,
+  VideoUnderstandingTable,
+} from 'src/schema/tables/video-understanding.table.js';
 import {
   WorkflowBatchItemTable,
   WorkflowBatchTable,
@@ -575,9 +584,21 @@ export class ImmichDatabase {
     FaceFolderExclusionTable,
     LegacyContactTable,
     LegacyClaimTable,
+    // FL-858: typed outside DB (TS2590)
+    FrameDeviceTable,
+    // FL-1065, FL-1067, FL-1069: typed outside `DB` (TS2590), see `PrintTables`
+    PrintOrderTable,
+    PrintProjectTable,
+    PhotographyPriceListTable,
+    // FL-876: typed outside DB (TS2590), see `AccountRequestTables`
+    AccountRequestTable,
     UserGuardianTable,
     AssetReactionTable,
     FeedSeenTable,
+    // FL-1022 / FL-1044: typed outside DB (TS2590), see `VideoUnderstandingTables`
+    VideoUnderstandingTable,
+    VideoChapterTable,
+    VideoFaceTable,
     GeodataPlacesTable,
     GeodataPlaceNameTable,
     AssetGeonameTable,
@@ -750,6 +771,8 @@ export class ImmichDatabase {
     SpeechCheckpointTable,
     CaptionWindowTable,
     AssetSourceListTable,
+    // FL-1036: typed outside DB (TS2590), read and written with raw SQL
+    AssetCompanionFileTable,
     DevelopBatchItemTable,
     DevelopBatchReturnTable,
     WorkflowBatchTable,
