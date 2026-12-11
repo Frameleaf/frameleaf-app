@@ -131,7 +131,8 @@ describe('AssistantActions (FL-986)', () => {
     expect(screen.getByText('Undo it here, or for 30 days from Assistant history.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Open the album' })).toBeInTheDocument();
 
-    await fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    // the card's Undo comes first; the toast, rendered after it, offers one too
+    await fireEvent.click(screen.getAllByRole('button', { name: 'Undo' })[0]);
 
     await waitFor(() => expect(screen.getByText('Undone.')).toBeInTheDocument());
     expect(sdkMock.undoAssistantAction).toHaveBeenCalledWith({ id: '0195e2a0-0000-7000-8000-000000000001' });
