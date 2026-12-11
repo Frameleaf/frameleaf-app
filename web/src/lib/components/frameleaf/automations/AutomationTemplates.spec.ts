@@ -10,6 +10,7 @@ import { addMessages } from 'svelte-i18n';
 import { goto } from '$app/navigation';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { confirmFrameleaf } from '$lib/frameleaf/confirm';
+import { getWorkflowSuggestions } from '$lib/frameleaf/workflow-suggestions';
 import { renderWithTooltips } from '$tests/helpers';
 import en from '../../../../../../i18n/en.json';
 import AutomationTemplates from './AutomationTemplates.svelte';
@@ -17,6 +18,10 @@ import AutomationsHome from './AutomationsHome.svelte';
 
 vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn(), goto: vi.fn() }));
 vi.mock('$lib/frameleaf/confirm', () => ({ confirmFrameleaf: vi.fn() }));
+vi.mock('$lib/frameleaf/workflow-suggestions', () => ({
+  getWorkflowSuggestions: vi.fn(),
+  dismissWorkflowSuggestion: vi.fn(),
+}));
 
 const method = (name: string, title: string): PluginMethodResponseDto => ({
   key: `core#${name}`,
@@ -98,6 +103,7 @@ beforeEach(() => {
   plugins.pluginManager.templates = [];
   sdkMock.getWorkflowCapabilities.mockResolvedValue({ timezone: 'UTC', sourceFilters: true } as never);
   sdkMock.previewWorkflow.mockReturnValue(new Promise(() => {}) as never);
+  vi.mocked(getWorkflowSuggestions).mockResolvedValue([]);
   Element.prototype.scrollIntoView ??= () => {};
 });
 
