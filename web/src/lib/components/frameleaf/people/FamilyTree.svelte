@@ -401,7 +401,13 @@
     }
     activeId = next;
     await tick();
-    viewport?.querySelector<HTMLElement>(`[data-node="${CSS.escape(next)}"]`)?.focus({ preventScroll: true });
+    const cards = viewport?.querySelectorAll<HTMLElement>('[data-node]') ?? [];
+    for (const element of cards) {
+      if (element.dataset.node === next) {
+        element.focus({ preventScroll: true });
+        break;
+      }
+    }
   };
   const onCardFocus = (id: string) => {
     activeId = id;
