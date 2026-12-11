@@ -110,6 +110,7 @@ describe(LockedSealService.name, () => {
     mocks.lockedFile.sealedReaders.mockResolvedValue([]);
     mocks.lockedFile.plainReaders.mockResolvedValue([]);
     mocks.lockedFile.finishPendingUnlock.mockResolvedValue(true);
+    mocks.lockedFile.getGuardianIds.mockResolvedValue([]);
     // the path lock, as Postgres gives it: taken without waiting, busy while another job holds it
     held = new Set();
     mocks.lockedFile.withFileLock.mockImplementation(async (path, _ownerId, work) => {
@@ -473,8 +474,19 @@ describe(LockedSealService.name, () => {
       expect(await temporaries()).toEqual([]);
 
       spy.mockRestore();
+      // FL-2023: the child's guardian gets the item once it is plain, not before
+      expect(mocks.job.queueAll).not.toHaveBeenCalledWith([
+        expect.objectContaining({ name: JobName.PartnerCopyAsset }),
+      ]);
+      mocks.lockedFile.getGuardianIds.mockResolvedValue(['guardian-1']);
       await expect(sut.handleUnseal({ id: ASSET })).resolves.toBe(JobStatus.Success);
       expect(mocks.lockedFile.finishPendingUnlock).toHaveBeenCalledExactlyOnceWith(ASSET);
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        expect.objectContaining({
+          name: JobName.PartnerCopyAsset,
+          data: expect.objectContaining({ sourceAssetId: ASSET, targetOwnerId: 'guardian-1' }),
+        }),
+      ]);
       for (const { path } of files) {
         expect((await fs.readFile(path)).equals(plain.get(path)!)).toBe(true);
       }

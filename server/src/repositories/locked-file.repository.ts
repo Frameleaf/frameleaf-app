@@ -470,6 +470,14 @@ export class LockedFileRepository {
     return rows.map(({ sharedWithId }) => sharedWithId);
   }
 
+  /** FL-2023: the child's guardians, who get an item once it is no longer Locked. */
+  async getGuardianIds(childId: string): Promise<string[]> {
+    const { rows } = await sql<{
+      guardianId: string;
+    }>`select "guardianId" from "user_guardian" where "childId" = ${childId}`.execute(this.db);
+    return rows.map(({ guardianId }) => guardianId);
+  }
+
   @GenerateSql({ params: [DummyValue.UUID] })
   async isReadOnlySource(assetId: string): Promise<boolean> {
     const row = await this.db
