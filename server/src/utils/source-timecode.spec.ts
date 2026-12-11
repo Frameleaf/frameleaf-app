@@ -1,5 +1,5 @@
-import { parseSourceTimecode, sourceTimecodeOf, sourceTimecodeSeconds } from 'src/utils/source-timecode.js';
 import { describe, expect, it } from 'vitest';
+import { parseSourceTimecode, sourceTimecodeOf, sourceTimecodeSeconds } from 'src/utils/source-timecode.js';
 
 describe('source timecode (FL-1930)', () => {
   it('keeps a non-drop-frame and a drop-frame label', () => {

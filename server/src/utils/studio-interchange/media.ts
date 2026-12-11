@@ -165,7 +165,7 @@ export const scoreCandidate = (file: InterchangeMediaFile, candidate: Interchang
     if (file.startSeconds) {
       score += Math.abs(file.startSeconds - candidate.startSeconds) <= TIMECODE_SLACK ? 0.2 : -0.2;
     } else if (file.usedRange) {
-      const end = candidate.startSeconds + (candidate.durationSeconds ?? Number.POSITIVE_INFINITY);
+      const end = candidate.startSeconds + (candidate.durationSeconds ?? Infinity);
       const covered =
         file.usedRange.from >= candidate.startSeconds - TIMECODE_SLACK && file.usedRange.to <= end + TIMECODE_SLACK;
       score += covered ? 0.2 : -0.2;

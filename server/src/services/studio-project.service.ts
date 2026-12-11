@@ -1173,7 +1173,7 @@ export class StudioProjectService {
       hdrSources,
       pqSources,
       hlgSources,
-      sourceTimecodes: sourceTimecodes,
+      sourceTimecodes,
       hdrProxySources: await this.resources.studioHdrProxies(hdrSources, { ownerId: project.ownerId, sharedSpace }),
     };
   }
