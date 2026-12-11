@@ -133,6 +133,7 @@ import { getPreferences } from 'src/utils/preferences.js';
 import { replaceLockedProfileImages } from 'src/utils/profile-image.js';
 import { resolvePublicUrl } from 'src/utils/public-url.js';
 import { isServerOwner, requireServerOwner } from 'src/utils/server-owner.js';
+import { type SharedLinkVisitor, sharedLinkVisits } from 'src/utils/shared-link-activity.js';
 import { usernameProblem } from 'src/validation.js';
 
 /**
@@ -1183,6 +1184,40 @@ export class BaseService {
       await this.accountEventRepository.create(event);
     } catch (error) {
       this.logger.error(`Unable to record account activity (${event.action}): ${error}`);
+    }
+  }
+
+  /**
+   * FL-915: counts a view of, or a download through, the shared link a request came by. A view counts
+   * once per visitor for as long as they keep coming back within 30 minutes (`SharedLinkVisitTracker`);
+   * every download counts. The link's owner, recognised by the session cookie their browser sends along,
+   * is never counted. The visitor's address is used only in memory, to tell a repeat visit: it is not
+   * stored and not logged. This never throws, and callers do not wait for it, so counting can neither
+   * fail nor hold up the request.
+   */
+  protected async recordSharedLinkActivity(
+    auth: AuthDto,
+    kind: 'view' | 'download',
+    visitor: SharedLinkVisitor = {},
+  ): Promise<void> {
+    const link = auth.sharedLink;
+    if (!link) {
+      return;
+    }
+    try {
+      if (visitor.sessionToken) {
+        const session = await this.sessionRepository.getByToken(this.cryptoRepository.hashSha256(visitor.sessionToken));
+        if (session?.user?.id === link.userId) {
+          return;
+        }
+      }
+      if (kind === 'download') {
+        await this.sharedLinkRepository.recordDownload(link.id);
+      } else if (sharedLinkVisits.isNewVisit(link.id, visitor.address ?? '')) {
+        await this.sharedLinkRepository.recordView(link.id);
+      }
+    } catch (error) {
+      this.logger.warn(`Unable to count a shared link ${kind}: ${error}`);
     }
   }
 

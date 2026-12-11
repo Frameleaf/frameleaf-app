@@ -181730,6 +181730,21 @@
             "nullable": true,
             "type": "string"
           },
+          "stats": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SharedLinkStatsResponseDto"
+              }
+            ],
+            "description": "FL-915: how many times the link was opened and downloaded from, and when it last was, not counting its owner's own visits. Sent only to the link's owner; left out of what the link's visitors receive.",
+            "nullable": true,
+            "x-immich-history": [
+              {
+                "version": "v3.5.0",
+                "state": "Added"
+              }
+            ]
+          },
           "type": {
             "$ref": "#/components/schemas/SharedLinkType"
           },
@@ -181832,6 +181847,46 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "SharedLinkStatsResponseDto": {
+        "description": "Shared link view and download totals",
+        "properties": {
+          "downloadCount": {
+            "description": "How many downloads were made through the link, not counting its owner",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "lastDownloadedAt": {
+            "description": "When something was last downloaded through the link; null when nothing was",
+            "example": "2024-01-01T00:00:00.000Z",
+            "format": "date-time",
+            "nullable": true,
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": "string"
+          },
+          "lastViewedAt": {
+            "description": "When the link was last opened; null when it never was",
+            "example": "2024-01-01T00:00:00.000Z",
+            "format": "date-time",
+            "nullable": true,
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": "string"
+          },
+          "viewCount": {
+            "description": "How many times the link was opened, not counting its owner",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "downloadCount",
+          "lastDownloadedAt",
+          "lastViewedAt",
+          "viewCount"
+        ],
         "type": "object"
       },
       "SharedLinkType": {

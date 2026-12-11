@@ -185,6 +185,8 @@ describe(AssetMediaController.name, () => {
           expect.any(String),
           { edited: false },
           expect.any(AbortSignal),
+          // FL-915: who is saving the file, for a shared link's download count
+          { sessionToken: undefined },
         );
       });
     });

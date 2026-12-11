@@ -48,6 +48,7 @@ import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { type AssetMediaRedirectResponse, AssetMediaService } from 'src/services/asset-media.service.js';
 import { AssetRestorationService } from 'src/services/asset-restoration.service.js';
 import { FileDownloadResponse, sendFile } from 'src/utils/file.js';
+import { downloadVisitorOf } from 'src/utils/shared-link-activity.js';
 import { MAX_XMP_BYTES } from 'src/utils/xmp-sidecar.js';
 import { FileNotEmptyValidator, UUIDParamDto } from 'src/validation.js';
 
@@ -193,6 +194,7 @@ export class AssetMediaController {
     @Auth() auth: AuthDto,
     @Param() { id }: UUIDParamDto,
     @Query() dto: AssetDownloadOriginalDto,
+    @Req() req: Request,
     @Res() res: Response,
     @Next() next: NextFunction,
   ) {
@@ -201,7 +203,12 @@ export class AssetMediaController {
     res.once('close', abandon);
     if (res.destroyed) abandon();
     try {
-      await sendFile(res, next, () => this.service.downloadOriginal(auth, id, dto, controller.signal), this.logger);
+      await sendFile(
+        res,
+        next,
+        () => this.service.downloadOriginal(auth, id, dto, controller.signal, downloadVisitorOf(req)),
+        this.logger,
+      );
     } finally {
       res.removeListener('close', abandon);
     }

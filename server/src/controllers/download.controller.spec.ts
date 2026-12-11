@@ -32,7 +32,7 @@ describe(DownloadController.name, () => {
         .type('form')
         .send({ assetIds: ids.join(',') });
       expect(status).toBe(200);
-      expect(downloadArchiveSpy).toHaveBeenCalledWith(undefined, { assetIds: ids });
+      expect(downloadArchiveSpy).toHaveBeenCalledWith(undefined, { assetIds: ids }, { sessionToken: undefined });
     });
 
     it('destroys the archive stream when the client goes away (FL-54 review B2)', async () => {
@@ -103,7 +103,7 @@ describe(DownloadController.name, () => {
         assetIds: ids,
       });
       expect(status).toBe(200);
-      expect(downloadArchiveSpy).toHaveBeenCalledWith(undefined, { assetIds: ids });
+      expect(downloadArchiveSpy).toHaveBeenCalledWith(undefined, { assetIds: ids }, { sessionToken: undefined });
     });
   });
 });

@@ -21085,6 +21085,16 @@ export type SharedLinkOwnerResponseDto = {
     /** Display name of the user who created the link */
     name: string;
 };
+export type SharedLinkStatsResponseDto = {
+    /** How many downloads were made through the link, not counting its owner */
+    downloadCount: number;
+    /** When something was last downloaded through the link; null when nothing was */
+    lastDownloadedAt: string | null;
+    /** When the link was last opened; null when it never was */
+    lastViewedAt: string | null;
+    /** How many times the link was opened, not counting its owner */
+    viewCount: number;
+};
 export type SharedLinkResponseDto = {
     album?: AlbumResponseDto;
     /** FL-887: the album's name, sent in place of the album to visitors of an upload-only link */
@@ -21120,6 +21130,8 @@ export type SharedLinkResponseDto = {
     showMetadata: boolean;
     /** Custom URL slug */
     slug: string | null;
+    /** FL-915: how many times the link was opened and downloaded from, and when it last was, not counting its owner's own visits. Sent only to the link's owner; left out of what the link's visitors receive. */
+    stats?: (SharedLinkStatsResponseDto) | null;
     "type": SharedLinkType;
     /** FL-887: how many items have come in through the link */
     uploadCount?: number;

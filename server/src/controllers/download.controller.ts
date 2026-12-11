@@ -1,6 +1,6 @@
-import { Body, Controller, HttpCode, HttpStatus, Post, Res, StreamableFile } from '@nestjs/common';
+import { Body, Controller, HttpCode, HttpStatus, Post, Req, Res, StreamableFile } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import { DownloadArchiveDto, DownloadInfoDto, DownloadResponseDto } from 'src/dtos/download.dto.js';
@@ -8,6 +8,7 @@ import { ApiTag, Permission } from 'src/enum.js';
 import { Auth, Authenticated, FileResponse, OriginalTransfer } from 'src/middleware/auth.guard.js';
 import { DownloadService } from 'src/services/download.service.js';
 import { asStreamableFile } from 'src/utils/file.js';
+import { sessionTokenOf } from 'src/utils/shared-link-activity.js';
 
 @ApiTags(ApiTag.Download)
 @Controller('download')
@@ -40,9 +41,10 @@ export class DownloadController {
   async downloadArchive(
     @Auth() auth: AuthDto,
     @Body() dto: DownloadArchiveDto,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<StreamableFile> {
-    const archive = await this.service.downloadArchive(auth, dto);
+    const archive = await this.service.downloadArchive(auth, dto, { sessionToken: sessionTokenOf(req) });
     // FL-54: a client that goes away must not leave the archive, and any copy it is writing, waiting forever
     const abandon = () => {
       if (!archive.stream.readableEnded) {

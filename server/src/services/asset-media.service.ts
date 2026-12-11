@@ -92,6 +92,7 @@ import {
 } from 'src/utils/partner-location.js';
 import { getPreferences, isTrashReuploadOpen, uploadSkipSince } from 'src/utils/preferences.js';
 import { fromChecksum } from 'src/utils/request.js';
+import type { SharedLinkVisitor } from 'src/utils/shared-link-activity.js';
 import { isFileRootReachable, pathState } from 'src/utils/storage-reach.js';
 import { MAX_XMP_BYTES, validateXmp } from 'src/utils/xmp-sidecar.js';
 
@@ -1180,7 +1181,26 @@ export class AssetMediaService extends BaseService {
     }
   }
 
+  /**
+   * FL-915: `visitor` is given when the file is being saved, not shown; through a shared link that is one
+   * download of the link.
+   */
   async downloadOriginal(
+    auth: AuthDto,
+    id: string,
+    dto: AssetDownloadOriginalDto,
+    signal?: AbortSignal,
+    visitor?: SharedLinkVisitor,
+  ): Promise<FileDownloadResponse> {
+    const file = await this.getOriginalDownload(auth, id, dto, signal);
+    if (visitor) {
+      // not waited for
+      void this.recordSharedLinkActivity(auth, 'download', visitor);
+    }
+    return file;
+  }
+
+  private async getOriginalDownload(
     auth: AuthDto,
     id: string,
     dto: AssetDownloadOriginalDto,
