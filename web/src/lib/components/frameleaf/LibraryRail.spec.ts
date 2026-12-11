@@ -1083,7 +1083,7 @@ describe('LibraryRail right-click menu (approved design, 2026-11-04)', () => {
   const me = userAdminFactory.build({ id: 'me' });
   const mine = (overrides: Parameters<typeof albumFactory.build>[0]) =>
     albumFactory.build({ albumUsers: [{ user: me, role: AlbumUserRole.Owner }], ...overrides });
-  const family = mine({ id: 'family', albumName: 'Family', kind: AlbumKind.Collection });
+  const family = mine({ id: 'family', albumName: 'Cousins', kind: AlbumKind.Collection });
   const rockies = mine({
     id: 'rockies',
     albumName: 'Rockies',
@@ -1106,7 +1106,7 @@ describe('LibraryRail right-click menu (approved design, 2026-11-04)', () => {
     serve({
       roots: [{ album: family, children: [{ album: rockies, children: [] }] }],
     });
-    // Rockies sits inside Family, which starts closed: its pinned row is the one on screen
+    // Rockies sits inside Cousins, which starts closed: its pinned row is the one on screen
     pin(['rockies']);
   });
 
@@ -1177,7 +1177,7 @@ describe('LibraryRail right-click menu (approved design, 2026-11-04)', () => {
       'Edit details…',
       'Move to…',
       'Merge with…',
-      'Take out of “Family”',
+      'Take out of “Cousins”',
       // FL-846
       'Transfer ownership…',
       'Lock album…',
@@ -1240,17 +1240,17 @@ describe('LibraryRail right-click menu (approved design, 2026-11-04)', () => {
     sdkMock.updateAlbumInfo.mockResolvedValue({ ...family, albumName: 'Our family' });
     render(LibraryRail);
     const open = async () => {
-      await fireEvent.contextMenu(await screen.findByRole('link', { name: 'Family' }), { clientX: 20, clientY: 20 });
+      await fireEvent.contextMenu(await screen.findByRole('link', { name: 'Cousins' }), { clientX: 20, clientY: 20 });
       await fireEvent.click(
-        within(await screen.findByRole('menu', { name: 'Actions for Family' })).getByRole('menuitem', {
+        within(await screen.findByRole('menu', { name: 'Actions for Cousins' })).getByRole('menuitem', {
           name: 'Rename',
         }),
       );
-      return screen.findByRole('textbox', { name: 'New name for Family' });
+      return screen.findByRole('textbox', { name: 'New name for Cousins' });
     };
 
     let field = await open();
-    expect(field).toHaveValue('Family');
+    expect(field).toHaveValue('Cousins');
     expect(document.activeElement).toBe(field);
     await fireEvent.input(field, { target: { value: 'Ignored' } });
     await fireEvent.keyDown(field, { key: 'Escape' });
@@ -1267,10 +1267,10 @@ describe('LibraryRail right-click menu (approved design, 2026-11-04)', () => {
       }),
     );
     // A collection can hold a smart album too.
-    await fireEvent.contextMenu(await screen.findByRole('link', { name: 'Family' }), { clientX: 20, clientY: 20 });
+    await fireEvent.contextMenu(await screen.findByRole('link', { name: 'Cousins' }), { clientX: 20, clientY: 20 });
     expect(
-      within(await screen.findByRole('menu', { name: 'Actions for Family' })).getByRole('menuitem', {
-        name: 'New smart album in Family',
+      within(await screen.findByRole('menu', { name: 'Actions for Cousins' })).getByRole('menuitem', {
+        name: 'New smart album in Cousins',
       }),
     ).toBeInTheDocument();
   });
