@@ -594,9 +594,25 @@ describe(MemoryService.name, () => {
       );
     });
 
+    /** The instant sent through, kept as the database would keep it. */
+    const rememberThrough = (through?: Date) => {
+      let state = through ? { through: through.toISOString() } : null;
+      mocks.systemMetadata.get.mockImplementation((key) =>
+        Promise.resolve((key === SystemMetadataKey.OnThisDayPush ? state : null) as never),
+      );
+      mocks.systemMetadata.set.mockImplementation((key, value) => {
+        if (key === SystemMetadataKey.OnThisDayPush) {
+          state = value as { through: string };
+        }
+        return Promise.resolve();
+      });
+    };
+
     it("sends the day's best photo at the chosen time and nothing on a day without a memory", async () => {
       const [userId, quietId, offId, laterId] = newUuids();
       mocks.database.tryLock.mockResolvedValue(true);
+      mocks.database.holdsLock.mockResolvedValue(true);
+      rememberThrough();
       mocks.user.getList.mockResolvedValue([{ id: userId }, { id: quietId }, { id: offId }, { id: laterId }] as never);
       mocks.user.getMetadata.mockImplementation((id) =>
         Promise.resolve(
@@ -623,6 +639,12 @@ describe(MemoryService.name, () => {
       await sut.announceOnThisDay(new Date(NOW.getTime() + 60_000));
 
       expect(mocks.memory.getOnThisDayItems.mock.calls.map(([id]) => id)).toEqual([userId, quietId]);
+      // the owner's own day, and their Locked rules with sensitive items added
+      expect(mocks.memory.getOnThisDayItems).toHaveBeenCalledWith(
+        userId,
+        '2026-12-10',
+        expect.objectContaining({ userId, includeNsfw: true }),
+      );
       expect(mocks.event.emit).toHaveBeenCalledTimes(1);
       expect(mocks.event.emit).toHaveBeenCalledWith('PushNotify', {
         type: PushEventType.Memories,
@@ -634,6 +656,30 @@ describe(MemoryService.name, () => {
         assetIds: ['best', 'next'],
         dedupeKey: `memories/${userId}/2026-12-10`,
       });
+    });
+
+    it('still sends after a restart at the chosen minute, and one failure costs nobody else theirs', async () => {
+      const [failingId, userId] = newUuids();
+      mocks.database.tryLock.mockResolvedValue(true);
+      // a server that stopped two minutes ago and has just started
+      rememberThrough(new Date(NOW.getTime() - 120_000));
+      mocks.user.getList.mockResolvedValue([{ id: failingId }, { id: userId }] as never);
+      mocks.user.getMetadata.mockResolvedValue(preferences({ pushTime: '08:30', pushTimeZone: 'America/Phoenix' }));
+      mocks.memory.getOnThisDayItems.mockImplementation((id) =>
+        id === failingId
+          ? Promise.reject(new Error('boom'))
+          : Promise.resolve([{ id: 'best', localDateTime: new Date('2025-12-10T12:00:00.000Z') }]),
+      );
+
+      await sut.announceOnThisDay(new Date(NOW.getTime() + 40_000));
+      // the same minute again, as a second worker would: nothing more
+      await sut.announceOnThisDay(new Date(NOW.getTime() + 40_000));
+
+      expect(mocks.event.emit).toHaveBeenCalledTimes(1);
+      expect(mocks.event.emit).toHaveBeenCalledWith(
+        'PushNotify',
+        expect.objectContaining({ userIds: [userId], body: 'One year ago today' }),
+      );
     });
 
     it('leaves the sending to the worker that holds the lock', async () => {

@@ -12,7 +12,7 @@ import { jsonArrayFrom } from 'kysely/helpers/postgres';
 import { DateTime } from 'luxon';
 import { InjectKysely } from 'nestjs-kysely';
 import type { IBulkAsset } from 'src/types.js';
-import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
+import type { HiddenContentFilter, HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { Chunked, ChunkedSet, DummyValue, GenerateSql } from 'src/decorators.js';
 import { MemorySearchDto } from 'src/dtos/memory.dto.js';
 import {
@@ -430,28 +430,33 @@ export class MemoryRepository implements IBulkAsset {
     await this.db.deleteFrom('memory_asset').where('memoriesId', '=', id).where('assetId', 'in', assetIds).execute();
   }
   /**
-   * FL-873: the items of the owner's On this day memories showing at `now`, best first by Best Photos
-   * score. Candidates for a push preview: Locked ones are left out here, and the push service drops the
-   * ones the owner's Locked rules hide.
+   * FL-873: the items of the owner's On this day memories of one calendar day (`yyyy-MM-dd`, the owner's
+   * own), best first by Best Photos score, for a notification. As an ordinary read does, a memory with
+   * even one Locked item, or one item `hiddenContent` (the owner's Locked rules) hides, is left out
+   * whole: its date must not be announced either.
    */
-  getOnThisDayItems(ownerId: string, now: Date, limit = 5) {
-    return this.db
-      .selectFrom('memory')
-      .innerJoin('memory_asset', 'memory_asset.memoriesId', 'memory.id')
-      .innerJoin('asset', 'asset.id', 'memory_asset.assetId')
-      .leftJoin('asset_best_photo_score', 'asset_best_photo_score.assetId', 'asset.id')
-      .select(['asset.id', 'asset.localDateTime'])
-      .where('memory.ownerId', '=', ownerId)
-      .where('memory.type', '=', MemoryType.OnThisDay)
-      .where('memory.deletedAt', 'is', null)
-      .where('memory.showAt', '<=', now)
-      .where((eb) => eb.or([eb('memory.hideAt', 'is', null), eb('memory.hideAt', '>', now)]))
-      .where('asset.deletedAt', 'is', null)
-      .where(isNotLocked('asset'))
-      .orderBy(sql`coalesce(asset_best_photo_score.score, 0)`, 'desc')
-      .orderBy('asset.id')
-      .limit(limit)
-      .execute();
+  getOnThisDayItems(ownerId: string, day: string, hiddenContent: HiddenContentFilter, limit = 5) {
+    return (
+      this.db
+        .selectFrom('memory')
+        .innerJoin('memory_asset', 'memory_asset.memoriesId', 'memory.id')
+        .innerJoin('asset', 'asset.id', 'memory_asset.assetId')
+        .leftJoin('asset_best_photo_score', 'asset_best_photo_score.assetId', 'asset.id')
+        .select(['asset.id', 'asset.localDateTime'])
+        .where('memory.ownerId', '=', ownerId)
+        .where('memory.type', '=', MemoryType.OnThisDay)
+        .where('memory.deletedAt', 'is', null)
+        // an On this day memory shows from the start of its day, which is kept as that day in UTC
+        .where('memory.showAt', '=', new Date(`${day}T00:00:00.000Z`))
+        .where(memoryHasNoHiddenItem(sql.ref('memory.id'), { hiddenContent }))
+        .where('asset.deletedAt', 'is', null)
+        .where('asset.visibility', '=', AssetVisibility.Timeline)
+        .where(isNotLocked('asset'))
+        .orderBy(sql`coalesce(asset_best_photo_score.score, 0)`, 'desc')
+        .orderBy('asset.id')
+        .limit(limit)
+        .execute()
+    );
   }
   /**
    * The `memoryAt` instants of the owner's existing memories of one type in a window, used

@@ -381,7 +381,7 @@ describe('push device registry (FL-228)', () => {
     expect(await sut.getStaleBackupWakeTargets(cutoff, wakeCutoff)).toEqual([]);
   });
 
-  it('lists the items of the On this day memories showing now, best first and never a Locked one (FL-873)', async () => {
+  it("lists the items of a day's On this day memories, best first, and no memory that holds a hidden item (FL-873)", async () => {
     const { ctx } = setup();
     const memories = new MemoryRepository(db);
     const { user } = await ctx.newUser();
@@ -389,31 +389,44 @@ describe('push device registry (FL-228)', () => {
     const { asset: good } = await ctx.newAsset({ ownerId: user.id });
     const { asset: best } = await ctx.newAsset({ ownerId: user.id });
     const { asset: locked } = await ctx.newAsset({ ownerId: user.id });
-    const { asset: hiddenDay } = await ctx.newAsset({ ownerId: user.id });
+    const { asset: besideLocked } = await ctx.newAsset({ ownerId: user.id });
+    const { asset: byRule } = await ctx.newAsset({ ownerId: user.id });
+    const { asset: otherDay } = await ctx.newAsset({ ownerId: user.id });
     const { asset: theirs } = await ctx.newAsset({ ownerId: other.id });
     await sql`insert into asset_best_photo_score ("assetId", "ownerId", score, "scoreVersion", "computedAt") values
-      (${best.id}::uuid, ${user.id}::uuid, 0.9, 2, now()), (${locked.id}::uuid, ${user.id}::uuid, 0.99, 2, now())`.execute(
+      (${best.id}::uuid, ${user.id}::uuid, 0.9, 2, now()), (${besideLocked.id}::uuid, ${user.id}::uuid, 0.99, 2, now())`.execute(
       db,
     );
     await sql`insert into asset_lock ("assetId", reason) values (${locked.id}::uuid, 'marked')`.execute(db);
-    const now = new Date();
-    const memory = (ownerId: string, overrides: Record<string, unknown> = {}) => ({
+    const { person } = await ctx.newPerson({ ownerId: user.id, name: 'Secret' });
+    await ctx.newAssetFace({ assetId: byRule.id, personGroupId: person.personGroupId });
+    const day = '2026-12-10';
+    const memory = (ownerId: string, year: number, overrides: Record<string, unknown> = {}) => ({
       ownerId,
       type: MemoryType.OnThisDay,
-      data: { year: 2020 },
-      memoryAt: now,
-      showAt: new Date(now.getTime() - 3_600_000),
-      hideAt: new Date(now.getTime() + 86_400_000),
+      data: { year },
+      memoryAt: new Date(`${year}-12-10T00:00:00.000Z`),
+      showAt: new Date(`${day}T00:00:00.000Z`),
+      hideAt: new Date(`${day}T23:59:59.999Z`),
       ...overrides,
     });
-    await memories.create(memory(user.id), new Set([good.id, locked.id]));
-    await memories.create(memory(user.id, { data: { year: 2019 } }), new Set([best.id]));
-    // tomorrow's memory and someone else's are not today's
-    await memories.create(memory(user.id, { showAt: new Date(now.getTime() + 86_400_000) }), new Set([hiddenDay.id]));
-    await memories.create(memory(other.id), new Set([theirs.id]));
+    await memories.create(memory(user.id, 2020), new Set([good.id]));
+    await memories.create(memory(user.id, 2019), new Set([best.id]));
+    // a memory with one Locked item, and one a Locked rule hides, are not announced at all
+    await memories.create(memory(user.id, 2018), new Set([besideLocked.id, locked.id]));
+    await memories.create(memory(user.id, 2017), new Set([byRule.id]));
+    // another day's memory and someone else's are not this day's
+    await memories.create(
+      memory(user.id, 2016, { showAt: new Date('2026-12-11T00:00:00.000Z'), hideAt: null }),
+      new Set([otherDay.id]),
+    );
+    await memories.create(memory(other.id, 2020), new Set([theirs.id]));
 
-    const items = await memories.getOnThisDayItems(user.id, now);
-
+    const rules = { userId: user.id, tagIds: [], petIds: [], includeNsfw: true };
+    const items = await memories.getOnThisDayItems(user.id, day, { ...rules, personIds: [person.personGroupId] });
     expect(items.map(({ id }) => id)).toEqual([best.id, good.id]);
+    // without the rule its memory counts again; the Locked one never does
+    const open = await memories.getOnThisDayItems(user.id, day, { ...rules, personIds: [] });
+    expect(new Set(open.map(({ id }) => id))).toEqual(new Set([best.id, good.id, byRule.id]));
   });
 });

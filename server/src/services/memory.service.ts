@@ -83,6 +83,7 @@ import { notificationLocaleOf } from 'src/utils/notification-locale.js';
 import { type OccasionKind, occasionOn, resolveOccasionRegion } from 'src/utils/occasions.js';
 import { groupRelationships } from 'src/utils/person-relationship.js';
 import { getPreferences } from 'src/utils/preferences.js';
+import { serverTimeZone } from 'src/utils/server-time-zone.js';
 
 const DAYS = 3;
 
@@ -236,7 +237,6 @@ export class MemoryService extends BaseService {
   private lockedEncryption!: LockedEncryptionService;
 
   private onThisDayTimer?: NodeJS.Timeout;
-  private onThisDayChecked = new Date();
   private onThisDayLock = false;
 
   @OnJob({ name: JobName.MemoryGenerate, queue: QueueName.BackgroundTask })
@@ -322,38 +322,62 @@ export class MemoryService extends BaseService {
    * Each call covers the time since the last one, so a chosen time is crossed once a day.
    */
   async announceOnThisDay(now = new Date()) {
-    this.onThisDayLock ||= await this.databaseRepository.tryLock(DatabaseLock.OnThisDayPush);
+    // the lock lives on a pooled connection, which can be closed: make sure it is still held, every time
+    if (!(this.onThisDayLock && (await this.databaseRepository.holdsLock(DatabaseLock.OnThisDayPush)))) {
+      this.onThisDayLock = await this.databaseRepository.tryLock(DatabaseLock.OnThisDayPush);
+    }
     if (!this.onThisDayLock) {
       return;
     }
-    // after a pause (the server slept) only the last few minutes count: a morning push never arrives at night
-    const since = new Date(Math.max(this.onThisDayChecked.getTime(), now.getTime() - ON_THIS_DAY_LATE_MS));
-    this.onThisDayChecked = now;
-    for (const { id: ownerId } of await this.userRepository.getList({ withDeleted: false })) {
-      const { memories } = getPreferences(await this.userRepository.getMetadata(ownerId));
-      const day = memories.enabled && onThisDayPushDay(memories.pushTime, memories.pushTimeZone, since, now);
-      if (!day) {
-        continue;
-      }
-      const items = await this.memoryRepository.getOnThisDayItems(ownerId, now);
-      const years = items.length > 0 ? Number(day.slice(0, 4)) - new Date(items[0].localDateTime).getUTCFullYear() : 0;
-      if (years < 1) {
-        continue;
-      }
-      await this.eventRepository.emit('PushNotify', {
-        type: PushEventType.Memories,
-        userIds: [ownerId],
-        title: 'On this day',
-        body: years === 1 ? 'One year ago today' : `${years} years ago today`,
-        systemTemplate:
-          years === 1
-            ? { version: 1, key: 'memories-on-this-day-one', args: {} }
-            : { version: 1, key: 'memories-on-this-day', args: { years } },
-        data: { kind: 'on-this-day', years },
-        assetIds: items.map(({ id }) => id),
-        dedupeKey: `memories/${ownerId}/${day}`,
-      });
+    // kept in the database, so a restart at the chosen minute still sends, and never twice. After a pause
+    // (the server was off or asleep) only the last few minutes count: a morning push never arrives at night.
+    const state = await this.systemMetadataRepository.get(SystemMetadataKey.OnThisDayPush);
+    const through = state ? Date.parse(state.through) : NaN;
+    const since = new Date(Math.max(Number.isNaN(through) ? 0 : through, now.getTime() - ON_THIS_DAY_LATE_MS));
+    if (since.getTime() >= now.getTime()) {
+      return;
     }
+    const serverZone = serverTimeZone((await this.getConfig({ withCache: true })).server);
+    // ponytail: every person's preferences are read each minute; fine for a household, one query for
+    // "whose time is due" if a server ever holds thousands of people
+    for (const { id: ownerId } of await this.userRepository.getList({ withDeleted: false })) {
+      try {
+        const { memories, privacy } = getPreferences(await this.userRepository.getMetadata(ownerId));
+        const day =
+          memories.enabled && onThisDayPushDay(memories.pushTime, memories.pushTimeZone || serverZone, since, now);
+        if (!day) {
+          continue;
+        }
+        // a notification shows on a lock screen: sensitive items count as hidden, whatever the session would show
+        const items = await this.memoryRepository.getOnThisDayItems(ownerId, day, {
+          userId: ownerId,
+          ...privacy.suppression,
+          includeNsfw: true,
+        });
+        const years =
+          items.length > 0 ? Number(day.slice(0, 4)) - new Date(items[0].localDateTime).getUTCFullYear() : 0;
+        if (years < 1) {
+          continue;
+        }
+        await this.eventRepository.emit('PushNotify', {
+          type: PushEventType.Memories,
+          userIds: [ownerId],
+          title: 'On this day',
+          body: years === 1 ? 'One year ago today' : `${years} years ago today`,
+          systemTemplate:
+            years === 1
+              ? { version: 1, key: 'memories-on-this-day-one', args: {} }
+              : { version: 1, key: 'memories-on-this-day', args: { years } },
+          data: { kind: 'on-this-day', years },
+          assetIds: items.map(({ id }) => id),
+          dedupeKey: `memories/${ownerId}/${day}`,
+        });
+      } catch (error) {
+        // one person's trouble never costs the others their notification
+        this.logger.warn(`Could not send an On this day notification to ${ownerId}: ${error}`);
+      }
+    }
+    await this.systemMetadataRepository.set(SystemMetadataKey.OnThisDayPush, { through: now.toISOString() });
   }
 
   /**

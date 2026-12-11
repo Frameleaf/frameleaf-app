@@ -556,6 +556,8 @@ export enum SystemMetadataKey {
   /** FL-1383, FL-1384: when the nightly people care last did its one-time and catch-up work. */
   PeopleCareState = 'people-care-state',
   MemoriesState = 'memories-state',
+  /** FL-873: the instant through which On this day notifications have been sent. */
+  OnThisDayPush = 'on-this-day-push',
   AdminOnboarding = 'admin-onboarding',
   MaintenanceMode = 'maintenance-mode',
   /** FL-360: a Frameleaf Manager library move has paused uploads, changes and job queues. */
