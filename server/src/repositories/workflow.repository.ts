@@ -217,7 +217,8 @@ export class WorkflowRepository {
     }
     for (const { source, embedding } of not) {
       query = query.where(
-        sql<boolean>`asset.id NOT IN (${this.sourceQuery(ownerId, source, embedding).select('asset.id')})`,
+        // not NOT IN: that is only fast while the other path's photos fit in memory
+        sql<boolean>`NOT EXISTS (SELECT 1 FROM (${this.sourceQuery(ownerId, source, embedding).select('asset.id')}) AS other WHERE other.id = asset.id)`,
       );
     }
     const { count } = await query.select(sql<number>`count(*)::integer`.as('count')).executeTakeFirstOrThrow();

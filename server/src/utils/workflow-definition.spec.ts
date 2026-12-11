@@ -161,6 +161,24 @@ describe('definition version 2 (FL-1975)', () => {
     expect(matches).not.toHaveBeenCalled();
   });
 
+  it('a retry decides again at a block that no longer has the path it was on (FL-1977)', async () => {
+    const definition = toDefinition({ trigger: WorkflowTrigger.AssetCreate, steps: [], tree });
+    const retry = await planWorkflowRun(definition.steps, () => Promise.resolve(false), [
+      { blockId: 'split', pathId: 'gone' },
+    ]);
+    expect(retry.path).toEqual([{ blockId: 'split', pathId: 'no' }]);
+  });
+
+  it('If a step fails after a block guards nothing inside that block (FL-1977)', async () => {
+    const definition = toDefinition({
+      trigger: WorkflowTrigger.AssetCreate,
+      steps: [],
+      tree: [...tree.slice(0, 1), { id: 'e', kind: 'onError', paths: [{ id: 'failed', steps: [] }] }],
+    });
+    const plan = await planWorkflowRun(definition.steps, () => Promise.resolve(true));
+    expect(plan.items.some((item) => item.type === 'action' && item.onError)).toBe(false);
+  });
+
   it('If a step fails guards the action before it; Remember and Run are kept in order (FL-1977)', async () => {
     const definition = toDefinition({
       trigger: WorkflowTrigger.AssetCreate,

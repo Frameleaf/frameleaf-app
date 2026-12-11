@@ -1280,7 +1280,7 @@ export class WorkflowExecutionService extends BaseService {
         workflow.trigger,
         workflow.steps.map((step) => ({ ...step, enabled: true })),
       );
-    const [issue] = workflowIssues(definition, methods);
+    const [issue] = workflowIssues(definition, methods, { values: false });
     if (issue) {
       return issue.message;
     }
@@ -1495,8 +1495,12 @@ export class WorkflowExecutionService extends BaseService {
     // a step that is turned off has no row, and is left out with what guards it
     const runnable = (items: WorkflowPlanItem[]) =>
       items.filter((item) => item.type === 'block' || rows.has(item.step.id));
-    const itemId = (item: WorkflowPlanItem) => (item.type === 'block' ? item.block.id : item.step.id);
+    // a block's id is any text its owner's file gave it; retries and completed steps are kept by uuid
+    const itemId = (item: WorkflowPlanItem) =>
+      item.type === 'block' ? uuidFromText(`block:${item.block.id}`) : item.step.id;
     let items = runnable(plan.items);
+    // what a retry leaves out; the values remembered there are remembered again
+    let skipped: WorkflowPlanItem[] = [];
     if (job.fromStepId) {
       if (!job.definitionSha256 || job.definitionSha256 !== definitionSha256(expectedDefinition)) {
         await log({
@@ -1508,13 +1512,16 @@ export class WorkflowExecutionService extends BaseService {
       }
       const index = items.findIndex((item) => itemId(item) === job.fromStepId);
       if (index === -1) {
+        // ponytail: a library run's retry decides the paths again (its item keeps no path); a photo an
+        // earlier step moved onto another path ends here. Keep the path on the batch item if this shows up.
         await log({
           result: WorkflowResult.Error,
           errorCode: WorkflowRunErrorCode.Unsupported,
-          error: 'The workflow changed before its retry, so the retry was not run.',
+          error: 'The photo no longer takes the path its failed step was on, so the retry was not run.',
         });
         return JobStatus.Skipped;
       }
+      skipped = items.slice(0, index);
       items = items.slice(index);
     }
 
@@ -1568,10 +1575,16 @@ export class WorkflowExecutionService extends BaseService {
       return true;
     };
     // FL-1977: the values this run knows, filled in wherever a later step's settings say {{name}}
-    const usedValues = new Set([
-      ...workflowActions(expectedDefinition.steps).flatMap((step) => valueNamesUsed(step.config)),
-      ...workflowBlocks(expectedDefinition.steps).flatMap((block) => valueNamesUsed(block.config?.value)),
-    ]);
+    // an automation without blocks is left alone: text it sends may use {{ }} for its own ends
+    const usesValues = workflowBlocks(expectedDefinition.steps).length > 0;
+    const usedValues = new Set(
+      usesValues
+        ? [
+            ...workflowActions(expectedDefinition.steps).flatMap((step) => valueNamesUsed(step.config)),
+            ...workflowBlocks(expectedDefinition.steps).flatMap((block) => valueNamesUsed(block.config?.value)),
+          ]
+        : [],
+    );
     let values: Record<string, string> = {};
     if (usedValues.size > 0) {
       const people =
@@ -1580,6 +1593,21 @@ export class WorkflowExecutionService extends BaseService {
           : [];
       const photo = (data as { asset?: Parameters<typeof builtInValues>[0] }).asset ?? {};
       values = { ...builtInValues(photo, people), ...job.values };
+      for (const item of skipped) {
+        const block = item.type === 'block' ? item.block : undefined;
+        if (block?.kind === 'setVar' && typeof block.config?.name === 'string' && !(block.config.name in values)) {
+          values[block.config.name] = fillValues(String(block.config.value ?? ''), values);
+        }
+      }
+      // a retry from run history, a library run or Run another automation has no album the photo was just added to
+      if (usedValues.has('album') && values.album === undefined) {
+        await log({
+          result: WorkflowResult.Error,
+          errorCode: WorkflowRunErrorCode.Unsupported,
+          error: 'This run did not start with a photo added to an album, so {{album}} has nothing to fill in.',
+        });
+        return JobStatus.Skipped;
+      }
     }
 
     // The automatic retry of a failed step: once, from `fromStepId`, down the same path.
@@ -1625,8 +1653,7 @@ export class WorkflowExecutionService extends BaseService {
             values = { ...values, [block.config.name]: fillValues(String(block.config.value ?? ''), values) };
             job.values = { ...job.values, [block.config.name]: values[block.config.name]! };
           } else if (block.kind === 'run') {
-            // a block's id is any text its owner's file gave it; completed steps are kept by uuid
-            const stepId = uuidFromText(`block:${block.id}`);
+            const stepId = itemId(item);
             if (!completedSteps.has(stepId)) {
               await this.runAnother(workflow, block.config?.workflowId, job);
               if (executionId) {

@@ -133,16 +133,18 @@ export async function planWorkflowRun(
   const taken = new Map((forced ?? []).map((entry) => [entry.blockId, entry.pathId]));
   const walk = async (steps: WorkflowDefinitionNode[]): Promise<WorkflowPlanItem[]> => {
     const items: WorkflowPlanItem[] = [];
-    for (const node of steps) {
+    for (const [index, node] of steps.entries()) {
       if (!isDefinitionBlock(node)) {
         items.push({ type: 'action', step: node });
         continue;
       }
       if (node.kind === 'onError') {
         // guards the action before it; one with no action before it has nothing to guard
+        // the action written just before it: after a split, the last item is an action inside a path
+        const before = steps[index - 1];
         const guarded = items.at(-1);
         const failed = node.paths[0];
-        if (guarded?.type === 'action' && !guarded.onError) {
+        if (guarded?.type === 'action' && guarded.step === before && !guarded.onError) {
           guarded.onError = {
             blockId: node.id,
             pathId: failed?.id ?? null,
@@ -157,8 +159,10 @@ export async function planWorkflowRun(
         continue;
       }
       let chosen: WorkflowDefinitionPath | undefined;
-      if (taken.has(node.id)) {
-        chosen = node.paths.find((candidate) => candidate.id === taken.get(node.id));
+      const forcedId = taken.get(node.id);
+      // a forced path the block no longer has (it was edited since) is decided again
+      if (taken.has(node.id) && (forcedId === null || node.paths.some((candidate) => candidate.id === forcedId))) {
+        chosen = node.paths.find((candidate) => candidate.id === forcedId);
       } else {
         for (const candidate of node.paths) {
           if (!candidate.source || (await matches(candidate.source))) {
@@ -500,6 +504,8 @@ export function validateStepConfig(schema: WorkflowParameterSchema, config: unkn
 export function workflowIssues(
   definition: Pick<WorkflowDefinitionDocument, 'trigger' | 'steps' | 'source' | 'schedule'>,
   methods: WorkflowMethodDefinition[],
+  // a run leaves a {{name}} nothing fills in as written, as it did before FL-1977; saving refuses it
+  { values = true } = {},
 ): WorkflowIssue[] {
   const issues: WorkflowIssue[] = [];
   const knownTrigger = isKnownTrigger(definition.trigger);
@@ -524,7 +530,7 @@ export function workflowIssues(
   ) {
     issues.push({ code: WorkflowIssueCode.ConfigInvalid, message: 'The workflow source or schedule is invalid.' });
   }
-  issues.push(...blockIssues(definition), ...valueIssues(definition));
+  issues.push(...blockIssues(definition), ...(values ? valueIssues(definition) : []));
   for (const [index, step] of workflowActions(definition.steps).entries()) {
     const label = `Step ${index + 1}`;
     const method = resolveDefinitionMethod(methods, step.method);
