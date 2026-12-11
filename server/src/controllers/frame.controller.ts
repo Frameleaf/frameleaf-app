@@ -25,8 +25,13 @@ import {
   FrameFeedResponseDto,
   FrameImageQueryDto,
   FramePairClaimDto,
+  FramePairOfferResponseDto,
+  FramePairOfferStatusDto,
   FramePairPollDto,
   FramePairPollResponseDto,
+  FramePairRedeemDto,
+  FramePairRedeemResponseDto,
+  FramePairStartDto,
   FramePairStartResponseDto,
 } from 'src/dtos/frame.dto.js';
 import { ApiTag, Permission } from 'src/enum.js';
@@ -69,29 +74,58 @@ export class FrameController {
   @Endpoint({
     summary: 'Pair a frame with its code',
     description:
-      'Signed in with a session (never a key). Enter the eight-character code a frame shows, name the frame and choose what it shows. A code works once and for ten minutes.',
+      'Signed in with a session (never a key), as an administrator or an adult: child and guest accounts get 403. Enter the six-character code a frame shows, and optionally a name and what it shows (left out: the household mix). A code works once and for ten minutes. A household pairs up to 10 frames; past that, 409 with the code `frame_limit`.',
     history: new HistoryBuilder().added('v3'),
   })
   claimFramePairing(@Auth() auth: AuthDto, @Body() dto: FramePairClaimDto): Promise<FrameDeviceDto> {
     return this.service.claimPairing(auth, dto);
   }
 
+  @Post('pair/offer')
+  @Authenticated({ permission: false })
+  @RateLimited(RATE_LIMITS.framePair)
+  @HttpCode(HttpStatus.OK)
+  @Endpoint({
+    summary: 'Make a code for a frame to enter',
+    description:
+      'Signed in with a session (never a key), as an administrator or an adult. A six-character code to type, or scan, on the frame; it works once and for ten minutes. Poll `frames/pair/offer/{offerId}` to learn when the frame entered it. 409 `frame_limit` when the household has 10 frames.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  createFramePairOffer(@Auth() auth: AuthDto): Promise<FramePairOfferResponseDto> {
+    return this.service.createOffer(auth);
+  }
+
+  @Get('pair/offer/:id')
+  @Authenticated({ permission: false })
+  @RateLimited(RATE_LIMITS.frameRead)
+  @Endpoint({
+    summary: 'Ask whether a frame entered the code',
+    description:
+      'Signed in with the session that made the code. `pending` until the frame entered it, then `paired` with the frame; `expired` once it ran out.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  getFramePairOffer(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<FramePairOfferStatusDto> {
+    return this.service.getOffer(auth, id);
+  }
+
   @Get('devices')
   @Authenticated({ permission: Permission.AssetRead })
   @Endpoint({
     summary: 'List paired frames',
-    description: 'Your paired frames, oldest first, with what each shows and when it last asked for photos.',
+    description:
+      'The household’s paired frames, oldest first: name, what kind of device, who paired it and when, and when it last asked for photos.',
     history: new HistoryBuilder().added('v3'),
   })
-  getFrameDevices(@Auth() auth: AuthDto): Promise<FrameDeviceDto[]> {
-    return this.service.getDevices(auth);
+  getFrameDevices(): Promise<FrameDeviceDto[]> {
+    return this.service.getDevices();
   }
 
   @Patch('devices/:id')
   @Authenticated({ permission: false })
   @Endpoint({
     summary: 'Rename a frame or change what it shows',
-    description: 'Signed in with a session (never a key).',
+    description:
+      'Signed in with a session (never a key), as an administrator or an adult; any of them can change any frame. A name has at most 40 characters; `sources: null` returns the frame to the household mix.',
     history: new HistoryBuilder().added('v3'),
   })
   updateFrameDevice(
@@ -108,7 +142,7 @@ export class FrameController {
   @Endpoint({
     summary: 'Remove a frame',
     description:
-      'Signed in with a session (never a key). The frame stops getting photos with its next request and has to be paired again.',
+      'Signed in with a session (never a key), as an administrator or an adult; any of them can remove any frame. The frame’s next request gets 410 with the code `frame_removed`, and it has to be paired again.',
     history: new HistoryBuilder().added('v3'),
   })
   revokeFrameDevice(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
@@ -122,11 +156,25 @@ export class FrameController {
   @Endpoint({
     summary: 'Start pairing a frame',
     description:
-      'Public, for the frame itself. Returns an eight-character code to show on the frame and a poll id to keep. The owner types the code into Frameleaf within ten minutes.',
+      'Public, for the frame itself, which may say what it is (`kind`). Returns a six-character code to show on the frame and a poll id to keep. An adult types the code into Settings within ten minutes.',
     history: new HistoryBuilder().added('v3'),
   })
-  startFramePairing(): Promise<FramePairStartResponseDto> {
-    return this.service.startPairing();
+  startFramePairing(@Body() dto: FramePairStartDto): Promise<FramePairStartResponseDto> {
+    return this.service.startPairing(dto);
+  }
+
+  @Post('v1/pair/redeem')
+  @Authenticated({ public: true })
+  @RateLimited(RATE_LIMITS.framePair)
+  @HttpCode(HttpStatus.OK)
+  @Endpoint({
+    summary: 'Pair a frame with a code from Settings',
+    description:
+      'Public, for the frame itself: the code Settings shows, typed or scanned, what the frame is (`kind`) and optionally a name. Returns the frame token; send it as `x-frameleaf-frame-token`. 400 when the code is wrong, used or out of time; 409 `frame_limit` when the household has 10 frames.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  redeemFramePairCode(@Body() dto: FramePairRedeemDto): Promise<FramePairRedeemResponseDto> {
+    return this.service.redeemCode(dto);
   }
 
   @Post('v1/pair/poll')
@@ -150,7 +198,7 @@ export class FrameController {
   @Endpoint({
     summary: 'Read a paired frame’s feed',
     description:
-      'For the frame itself, with its token in `x-frameleaf-frame-token`. A page of up to 50 photos from what the owner chose for this frame, picked as the frame feed is; `sources` is ignored. Fetch each photo from `frames/v1/assets/{id}/image`. 401 once the owner removed the frame. Through Frameleaf’s relay a frame is served only when the server’s plan includes the relay.',
+      'For the frame itself, with its token in `x-frameleaf-frame-token`. A page of up to 50 photos from the library of whoever paired it, from what this frame shows or else the household mix (Highlights and Memories), picked as the frame feed is; `sources` is ignored. Each item says why it was chosen (`reason`). Fetch each photo from `frames/v1/assets/{id}/image`. 410 with the code `frame_removed` once the frame was removed; 401 for a token that never paired. Through Frameleaf’s relay a frame is served only when the server’s plan includes the relay.',
     history: new HistoryBuilder().added('v3'),
   })
   getPairedFrameFeed(
