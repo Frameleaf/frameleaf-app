@@ -43,6 +43,7 @@ import { getHiddenContentQueryOptions, getOthersRulesQueryOptions } from 'src/ut
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { effectiveVisibility, getLockedOwnerId, isLocked, isNotLocked, notLockedOrOwnedBy } from 'src/utils/locked.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
+import { thumbnailsMadeAhead } from 'src/utils/thumbnail-mode.js';
 
 /**
  * FL-1287: a partner copy with a live source never renders its own thumbnails; it shares the source's, handed
@@ -529,6 +530,8 @@ export class AssetJobRepository {
           .where(rawSensorNotGivenUp)
           .where(pictureNotGivenUp)
           .where(sql<boolean>`NOT ${waitsForSourceThumbnails}`)
+          // FL-980: an on-demand library's photos get theirs when first viewed
+          .where(thumbnailsMadeAhead)
           .where(({ exists, selectFrom }) =>
             exists(selectFrom('asset_exif').select('assetId').whereRef('asset_exif.assetId', '=', 'asset.id')),
           )
@@ -627,6 +630,14 @@ export class AssetJobRepository {
           ).as('files'),
         )
         .select(withEdits)
+        // FL-980: whether its library makes thumbnails when first viewed (`thumbnailsWaitForView`)
+        .select((eb) =>
+          eb
+            .selectFrom('library')
+            .select('library.thumbnailMode')
+            .whereRef('library.id', '=', 'asset.libraryId')
+            .as('libraryThumbnailMode'),
+        )
         .$call(withExifInner)
         .leftJoin('asset_video', 'asset_video.assetId', 'asset.id')
         .select((eb) => withVideoStream(eb).as('videoStream'))

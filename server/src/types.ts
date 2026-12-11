@@ -444,6 +444,8 @@ export interface IGenerateThumbnailsJob extends IEntityJob {
    * preview then fails the job, to be retried, instead of going back to Library care (which would ask again).
    */
   afterCare?: boolean;
+  /** FL-980: someone is looking at a photo of an on-demand library, so its thumbnails are made now. */
+  onDemand?: boolean;
 }
 
 export interface IAssetDeleteJob extends IEntityJob {

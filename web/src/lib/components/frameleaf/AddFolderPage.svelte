@@ -40,6 +40,7 @@
     createLibrary,
     getManagerAccess,
     estimateLibraryFolder,
+    LibraryThumbnailMode,
     scanLibrary,
     type FolderAlbumOptionsDto,
     type LibraryFolderEstimateResponseDto,
@@ -74,6 +75,8 @@
   let folderAlbums = $state(false);
   let folderAlbumOptions = $state<FolderAlbumOptionsDto | undefined>();
   let readOnly = $state(true);
+  /** FL-980: previews made when someone first scrolls to a photo, for a very large folder. */
+  let onDemand = $state(false);
   let saving = $state(false);
   let error = $state('');
 
@@ -184,6 +187,7 @@
           exclusionPatterns: patterns,
           folderAlbums,
           folderAlbumOptions: folderAlbums ? folderAlbumOptions : undefined,
+          thumbnailMode: onDemand ? LibraryThumbnailMode.OnDemand : undefined,
         },
       });
       let scanning = false;
@@ -342,6 +346,13 @@
           label={$t('frameleaf_libraries_readonly_label')}
           checked={readOnly}
           onChange={(value) => (readOnly = value)}
+        />
+      </Row>
+      <Row label={$t('frameleaf_library_on_demand_label')} help={$t('frameleaf_library_on_demand_help')}>
+        <Switch
+          label={$t('frameleaf_library_on_demand_label')}
+          checked={onDemand}
+          onChange={(value) => (onDemand = value)}
         />
       </Row>
     </Advanced>

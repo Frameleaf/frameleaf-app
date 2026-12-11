@@ -50,6 +50,7 @@
     scanLibraryEveryFile,
     updateLibrary,
     FolderAlbumExisting,
+    LibraryThumbnailMode,
     type LibraryResponseDto,
     type UserAdminResponseDto,
   } from '@frameleaf/sdk';
@@ -420,6 +421,16 @@
               folderAlbumExisting === FolderAlbumExisting.Match
                 ? 'frameleaf_folder_albums_saved_match'
                 : 'frameleaf_folder_albums_saved_new',
+            ),
+            $t('frameleaf_libraries_error_save'),
+          )}
+        onThumbnailMode={(thumbnailMode) =>
+          run(
+            () => updateLibrary({ id: selected.id, updateLibraryDto: { thumbnailMode } }),
+            $t(
+              thumbnailMode === LibraryThumbnailMode.OnDemand
+                ? 'frameleaf_library_on_demand_done_on'
+                : 'frameleaf_library_on_demand_done_off',
             ),
             $t('frameleaf_libraries_error_save'),
           )}

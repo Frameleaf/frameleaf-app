@@ -8,6 +8,7 @@ import {
   AssetType,
   AssetVisibility,
   JobName,
+  LibraryThumbnailMode,
   MediaHealthCategory,
   MediaHealthSeverity,
   MediaHealthStatus,
@@ -20,6 +21,7 @@ import { QueueClaim } from 'src/queue/types.js';
 import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
+import { LibraryRepository } from 'src/repositories/library.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
@@ -559,6 +561,55 @@ describe(AssetJobRepository.name, () => {
       await db.destroy();
     }
   }, 60_000);
+
+  describe('on-demand libraries (FL-980)', () => {
+    const scanned = async (
+      ctx: ReturnType<typeof setup>['ctx'],
+      ownerId: string,
+      thumbnailMode: LibraryThumbnailMode,
+    ) => {
+      const library = await new LibraryRepository(ctx.database).create({
+        ownerId,
+        name: `Thumbnails ${thumbnailMode}`,
+        importPaths: [`/fl-980/${randomUUID()}`],
+        exclusionPatterns: [],
+        thumbnailMode,
+      });
+      const { asset } = await ctx.newAsset({ ownerId, libraryId: library.id, isExternal: true });
+      await ctx.newJobStatus({ assetId: asset.id, metadataExtractedAt: new Date() });
+      await ctx.newExif({ assetId: asset.id, exifImageWidth: 100 });
+      return asset;
+    };
+
+    it('leaves the scanned photos of an on-demand library to their first view, and only those', async () => {
+      const { ctx, sut } = setup(await isolatedDatabase());
+      const { user } = await ctx.newUser();
+      const onDemand = await scanned(ctx, user.id, LibraryThumbnailMode.OnDemand);
+      const ahead = await scanned(ctx, user.id, LibraryThumbnailMode.Ahead);
+      const { asset: uploaded } = await ctx.newAsset({ ownerId: user.id });
+      await ctx.newJobStatus({ assetId: uploaded.id, metadataExtractedAt: new Date() });
+      await ctx.newExif({ assetId: uploaded.id, exifImageWidth: 100 });
+
+      // the nightly catch-up and the unfinished-work check both read this selection
+      const caughtUp = await consume(sut.streamForThumbnailJob({ force: false, fullsizeEnabled: false }));
+      expect(caughtUp.map(({ id }) => id).toSorted()).toEqual([ahead.id, uploaded.id].toSorted());
+
+      // the scan's own thumbnail job reads the library's choice with the photo, in the same query
+      await expect(sut.getForGenerateThumbnailJob(onDemand.id)).resolves.toMatchObject({
+        libraryThumbnailMode: LibraryThumbnailMode.OnDemand,
+        files: [],
+      });
+      await expect(sut.getForGenerateThumbnailJob(uploaded.id)).resolves.toMatchObject({ libraryThumbnailMode: null });
+
+      // a first view finds what it needs to make the thumbnail, only for an on-demand library
+      const assets = ctx.get(AssetRepository);
+      await expect(assets.getForOnDemandThumbnail(onDemand.id)).resolves.toMatchObject({
+        id: onDemand.id,
+        isLocked: false,
+      });
+      await expect(assets.getForOnDemandThumbnail(ahead.id)).resolves.toBeUndefined();
+    });
+  });
 
   describe('streamForThumbnailJob', () => {
     it('should work', async () => {

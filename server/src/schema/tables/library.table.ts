@@ -11,6 +11,7 @@ import type { Generated, Timestamp } from '@frameleaf/sql-tools';
 import type { AlbumFolderChoices } from 'src/utils/album-folders.js';
 import type { FolderAlbumOptions } from 'src/utils/folder-albums.js';
 import { UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
+import { LibraryThumbnailMode } from 'src/enum.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
 
 @Table('library')
@@ -45,6 +46,10 @@ export class LibraryTable {
   // FL-1838: how the folders inside its albums show there, for every album without a choice of its own
   @Column({ type: 'jsonb', nullable: true })
   folderAlbumDisplay!: AlbumFolderChoices | null;
+
+  // FL-980: on-demand makes a photo's thumbnails when someone first scrolls to it instead of during the scan
+  @Column({ type: 'text', default: LibraryThumbnailMode.Ahead })
+  thumbnailMode!: Generated<LibraryThumbnailMode>;
 
   @CreateDateColumn()
   createdAt!: Generated<Timestamp>;

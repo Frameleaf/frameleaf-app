@@ -45,6 +45,7 @@ import {
   ChecksumAlgorithm,
   DOWNLOAD_FORMATS,
   type DownloadFormat,
+  ImageFormat,
   JobName,
   LibraryScope,
   Permission,
@@ -101,6 +102,17 @@ const DOCUMENT_REVIEW_HOLD = 5 * 60 * 1000;
 export interface AssetMediaRedirectResponse {
   targetSize: AssetMediaSize | 'original';
 }
+
+/** FL-980: the thumbnail is being made; the request gets a 202 and a placeholder, and asks again later. */
+export class ThumbnailPendingResponse {
+  readonly retryAfterSeconds = 2;
+}
+
+/** FL-980: a first view waits this long for a thumbnail of an on-demand library before its job takes over. */
+const ON_DEMAND_BUDGET_MS = 5000;
+/** FL-980: at most this many first-view thumbnails are made at once in this process; the rest go to the job. */
+const ON_DEMAND_CONCURRENCY = 4;
+let onDemandRenders = 0;
 
 /** Internal callers decide privacy and record their receipt in the asset's publication transaction. */
 export type AssetUploadPublication = (
@@ -1409,12 +1421,77 @@ export class AssetMediaService extends BaseService {
     return frameleafCloud.remoteAccess.allowOriginalsOverRelay;
   }
 
+  /**
+   * FL-980: the missing thumbnail or preview of a photo in an on-demand library, made now. A plain still is made
+   * through the image worker within `ON_DEMAND_BUDGET_MS`, at most `ON_DEMAND_CONCURRENCY` at once; anything else
+   * (a video, RAW, an edited or Locked photo, or one that took too long) is left to its thumbnail job, queued here.
+   * Nothing (undefined) for a photo of any other library.
+   */
+  private async makeThumbnailOnDemand(
+    id: string,
+    type: AssetFileType.Thumbnail | AssetFileType.Preview,
+  ): Promise<string | ThumbnailPendingResponse | undefined> {
+    const asset = await this.assetRepository.getForOnDemandThumbnail(id);
+    if (!asset) {
+      return;
+    }
+
+    const plainStill =
+      asset.type === AssetType.Image &&
+      !asset.isEdited &&
+      !asset.isLocked &&
+      mimeTypes.isWebSupportedImage(asset.originalPath);
+    const { image } = await this.getConfig({ withCache: true });
+    if (plainStill && onDemandRenders < ON_DEMAND_CONCURRENCY) {
+      onDemandRenders++;
+      const options = type === AssetFileType.Preview ? image.preview : image.thumbnail;
+      const isProgressive = !!options.progressive && options.format !== ImageFormat.Webp;
+      const path = StorageCore.getImagePath(asset, { fileType: type, format: options.format, isEdited: false });
+      // written beside and moved into place, so a render cut short never leaves half a file where one is looked for
+      const staged = `${path}.${randomUUID()}.part`;
+      try {
+        this.storageCore.ensureFolders(path);
+        await this.mediaRepository.generateThumbnail(
+          asset.originalPath,
+          {
+            colorspace: image.colorspace,
+            processInvalidImages: false,
+            size: options.size,
+            format: options.format,
+            quality: options.quality,
+            progressive: isProgressive,
+          },
+          staged,
+          AbortSignal.timeout(ON_DEMAND_BUDGET_MS),
+        );
+        await this.storageRepository.rename(staged, path);
+        await this.assetRepository.upsertFile({
+          assetId: id,
+          type,
+          path,
+          isEdited: false,
+          isProgressive,
+          isTransparent: false,
+        });
+        return path;
+      } catch (error) {
+        this.logger.debug(`On-demand ${type} for asset ${id} is left to its job: ${error}`);
+        await this.storageRepository.unlink(staged).catch(() => {});
+      } finally {
+        onDemandRenders--;
+      }
+    }
+
+    await this.jobRepository.queue({ name: JobName.AssetGenerateThumbnails, data: { id, onDemand: true } });
+    return new ThumbnailPendingResponse();
+  }
+
   async viewThumbnail(
     auth: AuthDto,
     id: string,
     dto: AssetMediaOptionsDto,
     via: FrameleafVia | null = null,
-  ): Promise<FileDownloadResponse | AssetMediaRedirectResponse> {
+  ): Promise<FileDownloadResponse | AssetMediaRedirectResponse | ThumbnailPendingResponse> {
     await this.requireAccess({ auth, permission: Permission.AssetView, ids: [id] });
 
     if (dto.size === AssetMediaSize.Original) {
@@ -1430,8 +1507,9 @@ export class AssetMediaService extends BaseService {
     }
 
     const size = (dto.size ?? AssetMediaSize.THUMBNAIL) as unknown as AssetFileType;
-    const { ownerId, originalPath, originalFileName, path, imageEncoding, isEdited, thumbhash } =
+    const { ownerId, originalPath, originalFileName, imageEncoding, isEdited, thumbhash, ...file } =
       await this.assetRepository.getForThumbnail(id, size, dto.edited ?? false);
+    let path = file.path;
 
     // Develop revisions keep their own files; legacy asset_file edits do not point at them.
     // Only the owner sees this working version. The face-source request remains on legacy pixels,
@@ -1530,6 +1608,15 @@ export class AssetMediaService extends BaseService {
       // downgrade to preview if fullsize is not available.
       // e.g. disabled or not yet (re)generated
       return { targetSize: AssetMediaSize.PREVIEW };
+    }
+
+    if (!path && (size === AssetFileType.Thumbnail || size === AssetFileType.Preview)) {
+      // FL-980: a photo of an on-demand library gets this size when someone first looks at it
+      const made = await this.makeThumbnailOnDemand(id, size);
+      if (made instanceof ThumbnailPendingResponse) {
+        return made;
+      }
+      path = made ?? null;
     }
 
     if (!path) {

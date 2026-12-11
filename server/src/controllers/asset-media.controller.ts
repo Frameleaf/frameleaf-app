@@ -45,11 +45,21 @@ import { DuplicateUploadRequest, FileUploadInterceptor, getFiles } from 'src/mid
 import { requestVia } from 'src/middleware/frameleaf-via.middleware.js';
 import { RemoteMediaCeiling } from 'src/middleware/rate-limit.guard.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
-import { type AssetMediaRedirectResponse, AssetMediaService } from 'src/services/asset-media.service.js';
+import {
+  type AssetMediaRedirectResponse,
+  AssetMediaService,
+  ThumbnailPendingResponse,
+} from 'src/services/asset-media.service.js';
 import { AssetRestorationService } from 'src/services/asset-restoration.service.js';
 import { FileDownloadResponse, sendFile } from 'src/utils/file.js';
 import { MAX_XMP_BYTES } from 'src/utils/xmp-sidecar.js';
 import { FileNotEmptyValidator, UUIDParamDto } from 'src/validation.js';
+
+/** FL-980: one grey pixel, shown where a thumbnail is still being made. */
+const THUMBNAIL_PLACEHOLDER = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR42mO4CwAA3wDehPEKOwAAAABJRU5ErkJggg==',
+  'base64',
+);
 
 @ApiTags(ApiTag.Assets)
 @Controller(RouteKey.Asset)
@@ -68,10 +78,10 @@ export class AssetMediaController {
     auth: AuthDto,
     id: string,
     view: 'video' | 'preview' | 'fullsize',
-    ordinary: () => Promise<FileDownloadResponse | AssetMediaRedirectResponse>,
+    ordinary: () => Promise<FileDownloadResponse | AssetMediaRedirectResponse | ThumbnailPendingResponse>,
     via: FrameleafVia | null = null,
     dynamicRange?: AssetMediaOptionsDto['dynamicRange'],
-  ): Promise<FileDownloadResponse | AssetMediaRedirectResponse> {
+  ): Promise<FileDownloadResponse | AssetMediaRedirectResponse | ThumbnailPendingResponse> {
     // FL-161: through the relay a full-size restored result is refused like an original
     const fullSizeAllowed = view === 'fullsize' ? await this.service.fullSizeAllowed(via) : true;
     const choice = await this.restorationService.getPlaybackChoice(auth, id, view, fullSizeAllowed);
@@ -261,6 +271,14 @@ export class AssetMediaController {
 
     if (viewThumbnailRes instanceof FileDownloadResponse) {
       await sendFile(res, next, () => Promise.resolve(viewThumbnailRes), this.logger);
+    } else if (viewThumbnailRes instanceof ThumbnailPendingResponse) {
+      // FL-980: being made for its first view; a placeholder that is never kept, so the next request asks again
+      res
+        .status(202)
+        .header('Cache-Control', 'no-store')
+        .header('Retry-After', String(viewThumbnailRes.retryAfterSeconds))
+        .type('image/png')
+        .send(THUMBNAIL_PLACEHOLDER);
     } else {
       // viewThumbnailRes is a AssetMediaRedirectResponse
       // which redirects to the original asset or a specific size to make better use of caching

@@ -179,6 +179,22 @@ describe('LibrariesManager (FL-78)', () => {
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 
+  it('turns on making previews when first viewed under the folder’s Advanced, and says so (FL-980)', async () => {
+    sdkMock.updateLibrary.mockResolvedValue({} as never);
+    setup(scanOf({ status: MediaOperationStatus.Completed, finishedAt: '2026-09-23T10:05:00.000Z' }));
+
+    await fireEvent.click(screen.getByText(en.frameleaf_kit_advanced));
+    const onDemand = screen.getByRole('switch', { name: en.frameleaf_library_on_demand_label });
+    expect(onDemand).toHaveAttribute('aria-checked', 'false');
+    await fireEvent.click(onDemand);
+
+    expect(sdkMock.updateLibrary).toHaveBeenCalledWith({
+      id: 'lib-1',
+      updateLibraryDto: { thumbnailMode: 'on-demand' },
+    });
+    expect(await screen.findByText(en.frameleaf_library_on_demand_done_on)).toBeInTheDocument();
+  });
+
   it("lists the folders and each person's uploads as the prototype does, with Manage ›", async () => {
     const { onSelect } = setup(
       scanOf({ status: MediaOperationStatus.Failed, finishedAt: '2026-09-23T10:05:00.000Z' }),

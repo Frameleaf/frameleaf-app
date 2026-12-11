@@ -113,3 +113,35 @@ describe('AddFolderPage folder albums (FL-838)', () => {
     });
   });
 });
+
+describe('AddFolderPage previews when first viewed (FL-980)', () => {
+  it('makes previews ahead by default, and when first viewed once switched on under Advanced', async () => {
+    sdkMock.getManagerAccess.mockResolvedValue({ url: null } as never);
+    sdkMock.estimateLibraryFolder.mockResolvedValue({
+      readable: true,
+      found: true,
+      count: 2,
+      bytes: 10,
+      complete: true,
+      folders: [{ path: '/mnt/archive/1998', count: 2, skipped: 0 }],
+    });
+    sdkMock.createLibrary.mockResolvedValue({ id: 'library-1' } as never);
+    sdkMock.scanLibrary.mockResolvedValue(undefined as never);
+    render(AddFolderPage, props);
+
+    await fireEvent.input(screen.getByRole('textbox', { name: en.frameleaf_addfolder_path }), {
+      target: { value: '/mnt/archive' },
+    });
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_addfolder_use_path }));
+    await fireEvent.click(screen.getByText(en.frameleaf_libraries_skip_advanced));
+    const onDemand = screen.getByRole('switch', { name: en.frameleaf_library_on_demand_label });
+    expect(onDemand).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByText(en.frameleaf_library_on_demand_help)).toBeInTheDocument();
+    await fireEvent.click(onDemand);
+
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_addfolder_add }));
+    expect(sdkMock.createLibrary).toHaveBeenCalledWith({
+      createLibraryDto: expect.objectContaining({ importPaths: ['/mnt/archive'], thumbnailMode: 'on-demand' }),
+    });
+  });
+});

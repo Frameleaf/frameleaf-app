@@ -31,6 +31,7 @@ import {
   ImageFormat,
   JobName,
   JobStatus,
+  LibraryThumbnailMode,
   RawExtractedFormat,
   SystemMetadataKey,
   ToneMapping,
@@ -769,6 +770,47 @@ describe(MediaService.name, () => {
 
         mocks.media.generateThumbnail.mockRejectedValueOnce(full());
         await expect(sut.handleGenerateThumbnails({ id: asset.id })).rejects.toThrow('ENOSPC');
+      });
+    });
+
+    describe('in an on-demand library (FL-980)', () => {
+      const onDemand = (asset: ReturnType<AssetFactory['build']>) => ({
+        ...getForGenerateThumbnail(asset),
+        libraryThumbnailMode: LibraryThumbnailMode.OnDemand,
+      });
+      const machineLearningOff = { machineLearning: { enabled: false } };
+
+      it('makes nothing for a scanned photo with no thumbnails yet: they wait for its first view', async () => {
+        const asset = AssetFactory.from().exif().build();
+        mocks.systemMetadata.get.mockResolvedValue(machineLearningOff);
+        mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(onDemand(asset));
+
+        expect(await sut.handleGenerateThumbnails({ id: asset.id, source: 'upload' })).toEqual(JobStatus.Skipped);
+
+        expect(mocks.media.generateImageThumbnails).not.toHaveBeenCalled();
+        expect(mocks.asset.update).not.toHaveBeenCalled();
+      });
+
+      it('makes them when a view asks, or when the photo has some already', async () => {
+        const asset = AssetFactory.from().exif().build();
+        mocks.systemMetadata.get.mockResolvedValue(machineLearningOff);
+        mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(onDemand(asset));
+        expect(await sut.handleGenerateThumbnails({ id: asset.id, onDemand: true })).toEqual(JobStatus.Success);
+
+        const made = AssetFactory.from().file({ type: AssetFileType.Thumbnail }).exif().build();
+        mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(onDemand(made));
+        expect(await sut.handleGenerateThumbnails({ id: made.id })).toEqual(JobStatus.Success);
+
+        expect(mocks.media.generateImageThumbnails).toHaveBeenCalledTimes(2);
+      });
+
+      it('makes them while smart search or faces read the preview, which neither makes itself', async () => {
+        // the default settings have both on
+        const asset = AssetFactory.from().exif().build();
+        mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(onDemand(asset));
+
+        expect(await sut.handleGenerateThumbnails({ id: asset.id, source: 'upload' })).toEqual(JobStatus.Success);
+        expect(mocks.media.generateImageThumbnails).toHaveBeenCalledOnce();
       });
     });
 

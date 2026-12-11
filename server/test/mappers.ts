@@ -2,6 +2,7 @@ import { Selectable, ShallowDehydrateObject } from 'kysely';
 import type { AudioStreamInfo, VideoFormat, VideoStreamInfo } from 'src/types.js';
 import { MapAsset } from 'src/dtos/asset-response.dto.js';
 import { AssetEditActionItem } from 'src/dtos/editing.dto.js';
+import { LibraryThumbnailMode } from 'src/enum.js';
 import { FaceSearchResult } from 'src/repositories/search.repository.js';
 import { ActivityTable } from 'src/schema/tables/activity.table.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
@@ -191,6 +192,7 @@ export const getForGenerateThumbnail = (asset: ReturnType<AssetFactory['build']>
   audioStream: null as AudioStreamInfo | null,
   format: null as VideoFormat | null,
   coverTimestampMs: null as number | null,
+  libraryThumbnailMode: null as LibraryThumbnailMode | null,
 });
 
 export const getForAssetFace = (face: ReturnType<AssetFaceFactory['build']>) => ({

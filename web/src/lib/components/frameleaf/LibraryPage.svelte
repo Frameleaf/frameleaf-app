@@ -26,6 +26,7 @@
   import Meter from '$lib/components/frameleaf/settings/kit/Meter.svelte';
   import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
+  import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
   import { describeAdminEvent, formatHistoryDate, isLibraryEvent } from '$lib/frameleaf/account-history';
   import {
     DEFAULT_EXCLUSION_PATTERNS,
@@ -40,6 +41,7 @@
   import { locale } from '$lib/stores/preferences.store';
   import {
     getUserHistoryAdmin,
+    LibraryThumbnailMode,
     type FolderAlbumExisting,
     type FolderAlbumOptionsDto,
     type UserAdminHistoryEventResponseDto,
@@ -72,6 +74,8 @@
     onFolderAlbums?: (on: boolean, removeAlbums: boolean) => void;
     /** FL-1837: new rules for which folders become albums, and what happens to the albums made so far. */
     onFolderAlbumOptions?: (options: FolderAlbumOptionsDto, existing: FolderAlbumExisting) => Promise<void>;
+    /** FL-980: "Make previews when first viewed" turned on or off. */
+    onThumbnailMode?: (mode: LibraryThumbnailMode) => void;
   };
 
   let {
@@ -85,6 +89,7 @@
     onCancelScan,
     onFolderAlbums,
     onFolderAlbumOptions,
+    onThumbnailMode,
   }: Props = $props();
 
   const external = $derived(row.kind === 'external');
@@ -255,6 +260,18 @@
         {:else}
           <p class="hint">{$t('frameleaf_libraries_folders_none')}</p>
         {/each}
+        {#if active && onThumbnailMode}
+          <Advanced>
+            <Row label={$t('frameleaf_library_on_demand_label')} help={$t('frameleaf_library_on_demand_help')}>
+              <Switch
+                label={$t('frameleaf_library_on_demand_label')}
+                checked={row.thumbnailMode === LibraryThumbnailMode.OnDemand}
+                held={busy}
+                onChange={(on) => onThumbnailMode(on ? LibraryThumbnailMode.OnDemand : LibraryThumbnailMode.Ahead)}
+              />
+            </Row>
+          </Advanced>
+        {/if}
       </Section>
 
       <Section title={$t('frameleaf_library_page_whose')}>

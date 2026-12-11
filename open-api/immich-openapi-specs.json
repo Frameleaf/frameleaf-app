@@ -115244,6 +115244,9 @@
           "readOnly": {
             "description": "Keep source originals and sidecars read-only. Fixed once created.",
             "type": "boolean"
+          },
+          "thumbnailMode": {
+            "$ref": "#/components/schemas/LibraryThumbnailMode"
           }
         },
         "required": [
@@ -134131,6 +134134,9 @@
             "description": "The latest scan, or null if the library was never scanned",
             "nullable": true
           },
+          "thumbnailMode": {
+            "$ref": "#/components/schemas/LibraryThumbnailMode"
+          },
           "updatedAt": {
             "description": "Last update date",
             "example": "2024-01-01T00:00:00.000Z",
@@ -134672,6 +134678,14 @@
           "contains"
         ],
         "type": "object"
+      },
+      "LibraryThumbnailMode": {
+        "description": "When thumbnails and previews are made: while the library is scanned (ahead), or when a photo is first shown (on-demand)",
+        "enum": [
+          "ahead",
+          "on-demand"
+        ],
+        "type": "string"
       },
       "LibraryViewResponse": {
         "description": "Library View menu choices",
@@ -199068,6 +199082,9 @@
           "removeFolderAlbums": {
             "description": "When folderAlbums is turned off: true deletes the folder albums (their photos stay in the library); left out or false keeps them as ordinary albums.",
             "type": "boolean"
+          },
+          "thumbnailMode": {
+            "$ref": "#/components/schemas/LibraryThumbnailMode"
           }
         },
         "type": "object"

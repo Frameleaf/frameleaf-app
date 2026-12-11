@@ -358,6 +358,7 @@ export class LibraryService extends BaseService {
       exclusionPatterns,
       folderAlbums: dto.folderAlbums ?? false,
       folderAlbumOptions: dto.folderAlbumOptions ?? null,
+      thumbnailMode: dto.thumbnailMode,
     });
     await this.recordAdminEvents([libraryEvent(auth, library, AdminAuditAction.LibraryCreated)]);
     if (importPaths.length > 0) {
@@ -586,6 +587,7 @@ export class LibraryService extends BaseService {
       exclusionPatterns: dto.exclusionPatterns,
       folderAlbums: dto.folderAlbums,
       folderAlbumOptions: dto.folderAlbumOptions,
+      thumbnailMode: dto.thumbnailMode,
     };
 
     if (update.exclusionPatterns) {

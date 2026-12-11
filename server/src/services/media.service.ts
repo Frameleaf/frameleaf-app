@@ -164,6 +164,7 @@ import { rational, toDisplaySeconds } from 'src/utils/rational-time.js';
 import { RawRenderError, type RawRenderFailure } from 'src/utils/raw-renderer.js';
 import { openRenderArtifact } from 'src/utils/render-artifact.js';
 import { getStudioHdrProxyCommand, planStudioHdrProxy } from 'src/utils/studio-hdr-proxy.js';
+import { thumbnailsWaitForView } from 'src/utils/thumbnail-mode.js';
 import { getOutputDimensions } from 'src/utils/transform.js';
 import {
   STITCHED_PLAYBACK_MAX_HEIGHT,
@@ -528,7 +529,11 @@ export class MediaService extends BaseService {
   }
 
   @OnJob({ name: JobName.AssetGenerateThumbnails, queue: QueueName.ThumbnailGeneration })
-  async handleGenerateThumbnails({ id, afterCare }: JobOf<JobName.AssetGenerateThumbnails>): Promise<JobStatus> {
+  async handleGenerateThumbnails({
+    id,
+    afterCare,
+    onDemand,
+  }: JobOf<JobName.AssetGenerateThumbnails>): Promise<JobStatus> {
     const asset = await this.assetJobRepository.getForGenerateThumbnailJob(id);
     const config = await this.getConfig({ withCache: true });
 
@@ -543,6 +548,13 @@ export class MediaService extends BaseService {
     // FL-967: the back of a print is hidden but is shown under its front and read for text
     if (asset.visibility === AssetVisibility.Hidden && !asset.isPrintBack) {
       this.logger.verbose(`Thumbnail generation skipped for asset ${id}: not visible`);
+      return JobStatus.Skipped;
+    }
+
+    // FL-980: an on-demand library's photo gets its thumbnails when someone first scrolls to it. Its follow-up work
+    // (search, faces) is still queued; while any of it reads the preview, the preview is made now as before.
+    if (thumbnailsWaitForView(asset, config.machineLearning, { onDemand })) {
+      this.logger.verbose(`Thumbnail generation skipped for asset ${id}: made when first viewed`);
       return JobStatus.Skipped;
     }
 

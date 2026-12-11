@@ -116,6 +116,7 @@ export const newAssetRepositoryMock = (): Mocked<RepositoryInterface<AssetReposi
     getForOriginal: vitest.fn(),
     getForOriginals: vitest.fn(),
     getForThumbnail: vitest.fn(),
+    getForOnDemandThumbnail: vitest.fn(),
     getCurrentDevelop: vitest.fn(),
     getCurrentDevelops: vitest.fn().mockResolvedValue([]),
     getForVideo: vitest.fn(),

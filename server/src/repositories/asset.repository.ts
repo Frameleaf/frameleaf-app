@@ -39,6 +39,7 @@ import {
   CalendarHeatmapType,
   ImageEnrichmentFilter,
   LibraryScope,
+  LibraryThumbnailMode,
   LibraryViewScope,
   MediaHealthCategory,
   MediaHealthStatus,
@@ -4718,6 +4719,20 @@ export class AssetRepository {
       ])
       .orderBy('asset_file.isEdited', isEdited ? 'desc' : 'asc')
       .executeTakeFirstOrThrow();
+  }
+  /**
+   * FL-980: what a first view needs to make a missing thumbnail of a photo in an on-demand library. Nothing for a
+   * photo of any other library, so it is read only once a thumbnail was found missing.
+   */
+  getForOnDemandThumbnail(id: string) {
+    return this.db
+      .selectFrom('asset')
+      .innerJoin('library', 'library.id', 'asset.libraryId')
+      .where('asset.id', '=', id)
+      .where('library.thumbnailMode', '=', LibraryThumbnailMode.OnDemand)
+      .select(['asset.id', 'asset.ownerId', 'asset.type', 'asset.isEdited', 'asset.originalPath'])
+      .select(isLocked('asset').as('isLocked'))
+      .executeTakeFirst();
   }
   /** The owner's current rendered develop version, separate from legacy asset_file edits. */
   async getCurrentDevelop(id: string) {

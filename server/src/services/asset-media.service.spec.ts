@@ -38,7 +38,7 @@ import {
 } from 'src/enum.js';
 import { AuthRequest } from 'src/middleware/auth.guard.js';
 import { SharpResourceLimitError } from 'src/queue/sharp-protocol.js';
-import { AssetMediaService } from 'src/services/asset-media.service.js';
+import { AssetMediaService, ThumbnailPendingResponse } from 'src/services/asset-media.service.js';
 import { UploadBody } from 'src/types.js';
 import { clearConfigCache } from 'src/utils/config.js';
 import { ASSET_CHECKSUM_CONSTRAINT } from 'src/utils/database.js';
@@ -2539,6 +2539,87 @@ describe(AssetMediaService.name, () => {
   });
 
   describe('viewThumbnail', () => {
+    describe('a photo of an on-demand library without the size asked for (FL-980)', () => {
+      const missing = (originalPath = '/library/photo.jpg') => {
+        const asset = AssetFactory.create({ originalPath });
+        mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
+        mocks.asset.getForThumbnail.mockResolvedValue({
+          imageEncoding: null,
+          renditionIdentity: null,
+          ...asset,
+          path: null,
+        });
+        mocks.asset.getForOnDemandThumbnail.mockResolvedValue({
+          id: asset.id,
+          ownerId: asset.ownerId,
+          type: AssetType.Image,
+          isEdited: false,
+          originalPath,
+          isLocked: false,
+        });
+        return asset;
+      };
+
+      it('makes it through the image worker within the time budget and serves it', async () => {
+        const asset = missing();
+        const response = await sut.viewThumbnail(authStub.admin, asset.id, { size: AssetMediaSize.THUMBNAIL });
+
+        const path = expect.stringContaining(`${asset.id}_thumbnail.webp`);
+        expect(mocks.media.generateThumbnail).toHaveBeenCalledWith(
+          '/library/photo.jpg',
+          expect.objectContaining({ size: 250, format: 'webp' }),
+          expect.stringMatching(/_thumbnail\.webp\..+\.part$/),
+          expect.any(AbortSignal),
+        );
+        expect(mocks.storage.rename).toHaveBeenCalledWith(expect.stringMatching(/\.part$/), path);
+        expect(mocks.asset.upsertFile).toHaveBeenCalledWith(
+          expect.objectContaining({ assetId: asset.id, type: AssetFileType.Thumbnail, path, isEdited: false }),
+        );
+        expect(response).toBeInstanceOf(FileDownloadResponse);
+        expect(response).toMatchObject({ path });
+        expect(mocks.job.queue).not.toHaveBeenCalled();
+      });
+
+      it('hands it to the thumbnail job and answers 202 when the render runs out of time', async () => {
+        const asset = missing();
+        mocks.media.generateThumbnail.mockRejectedValueOnce(new Error('The operation was aborted due to timeout'));
+
+        const response = await sut.viewThumbnail(authStub.admin, asset.id, { size: AssetMediaSize.PREVIEW });
+
+        expect(response).toBeInstanceOf(ThumbnailPendingResponse);
+        expect(mocks.asset.upsertFile).not.toHaveBeenCalled();
+        expect(mocks.storage.unlink).toHaveBeenCalledWith(expect.stringMatching(/\.part$/));
+        expect(mocks.job.queue).toHaveBeenCalledWith({
+          name: JobName.AssetGenerateThumbnails,
+          data: { id: asset.id, onDemand: true },
+        });
+      });
+
+      it('leaves a file the image worker cannot read directly (RAW) to the job', async () => {
+        const asset = missing('/library/photo.dng');
+
+        await expect(
+          sut.viewThumbnail(authStub.admin, asset.id, { size: AssetMediaSize.THUMBNAIL }),
+        ).resolves.toBeInstanceOf(ThumbnailPendingResponse);
+        expect(mocks.media.generateThumbnail).not.toHaveBeenCalled();
+        expect(mocks.job.queue).toHaveBeenCalledWith({
+          name: JobName.AssetGenerateThumbnails,
+          data: { id: asset.id, onDemand: true },
+        });
+      });
+
+      it('is still not found for a photo of a library that makes thumbnails ahead', async () => {
+        const asset = missing();
+        mocks.asset.getForOnDemandThumbnail.mockResolvedValue(void 0);
+
+        await expect(
+          sut.viewThumbnail(authStub.admin, asset.id, { size: AssetMediaSize.THUMBNAIL }),
+        ).rejects.toBeInstanceOf(NotFoundException);
+        expect(mocks.media.generateThumbnail).not.toHaveBeenCalled();
+        expect(mocks.job.queue).not.toHaveBeenCalled();
+      });
+    });
+
     it('FL-826: shows the preview where a web-size-only link asks for the full-size copy', async () => {
       const auth = {
         ...authStub.adminSharedLink,
