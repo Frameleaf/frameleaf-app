@@ -110,14 +110,14 @@ feed answers 404.
 
 ## Answers a frame should handle
 
-| Status | Meaning                                                                                           |
-| ------ | ------------------------------------------------------------------------------------------------- |
-| 401    | The token is wrong. Pair again.                                                                   |
-| 403    | The frame reached the server through Frameleaf's relay and the server's plan does not include it. |
-| 404    | The photo is not in this frame's feed, or the pairing ran out.                                    |
-| 409    | `code: "frame_limit"`: the household already has 10 frames.                                      |
+| Status | Meaning                                                                                                       |
+| ------ | ------------------------------------------------------------------------------------------------------------- |
+| 401    | The token is wrong. Pair again.                                                                               |
+| 403    | The frame reached the server through Frameleaf's relay and the server's plan does not include it.             |
+| 404    | The photo is not in this frame's feed, or the pairing ran out.                                                |
+| 409    | `code: "frame_limit"`: the household already has 10 frames.                                                   |
 | 410    | `code: "frame_removed"`: the frame was removed in Settings. Say so, forget saved photos, offer to pair again. |
-| 429    | Too many requests. Wait for the number of seconds in `Retry-After`.                               |
+| 429    | Too many requests. Wait for the number of seconds in `Retry-After`.                                           |
 
 ## Away from home
 

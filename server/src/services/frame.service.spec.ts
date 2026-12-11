@@ -154,7 +154,8 @@ describe('household frame settings (FL-2021)', () => {
     );
     return { sut, frameRepository, systemMetadataRepository };
   };
-  const auth = (over: Partial<AuthDto['user']> = {}) => ({ user: { id: userId, isAdmin: false, ...over } }) as AuthDto;
+  const auth = (over: Partial<AuthDto['user']> = {}) =>
+    ({ user: { id: userId, isAdmin: false, ...over }, session: { id: 'session' } }) as AuthDto;
   const withAlbums = (albumIds: string[]) => {
     const settings = defaultFrameSettings();
     return { ...settings, sources: { ...settings.sources, albumIds } };

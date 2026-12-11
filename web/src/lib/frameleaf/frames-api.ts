@@ -83,7 +83,7 @@ export const framesApi = {
   getDevices: () => request<FrameDevice[]>('/frames/devices'),
   /** Empty `sources`: the frame shows the household mix. */
   claim: (code: string, name?: string) =>
-    request<FrameDevice>('/frames/pair/claim', { method: 'POST', body: { code, ...(!!name && { name }) } }),
+    request<FrameDevice>('/frames/pair/claim', { method: 'POST', body: { code, ...(name && { name }) } }),
   createOffer: () => request<FramePairOffer>('/frames/pair/offer', { method: 'POST' }),
   getOffer: (id: string) => request<FramePairOfferStatus>(`/frames/pair/offer/${encodeURIComponent(id)}`),
   rename: (id: string, name: string) =>
