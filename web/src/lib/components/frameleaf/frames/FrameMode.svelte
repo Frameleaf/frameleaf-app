@@ -21,6 +21,7 @@
     timeToday,
   } from '$lib/frameleaf/frame-mode';
   import { DEFAULT_FRAME_OPTIONS, FRAME_SETTINGS_URL, loadFrameOptions } from '$lib/frameleaf/frame-options';
+  import { prefersReducedMotion } from '$lib/frameleaf/motion';
   import { clearPrivateBrowserState } from '$lib/frameleaf/private-browser-state';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { eventManager } from '$lib/managers/event-manager.svelte';
@@ -84,7 +85,7 @@
 
   const phase = $derived(nightPhase(now, options, wokenUntil));
   const current = $derived(layers.at(-1));
-  const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reducedMotion = prefersReducedMotion();
 
   // An upright phone shows one photo at a time.
   const isWide = () => innerWidth / innerHeight > 3 / 4;
@@ -727,8 +728,8 @@
     display: grid;
     justify-items: end;
     gap: 0.6cqh;
-    margin-left: auto;
-    text-align: right;
+    margin-inline-start: auto;
+    text-align: end;
     text-shadow: 0 1px 12px rgb(0 0 0 / 60%);
   }
   .fr-clock strong {
@@ -1052,7 +1053,7 @@
       order: -1;
       justify-items: start;
       margin: 0;
-      text-align: left;
+      text-align: start;
     }
     .fr-clock strong {
       font-size: 9cqh;
