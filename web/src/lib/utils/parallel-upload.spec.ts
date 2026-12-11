@@ -246,8 +246,12 @@ describe('parallel upload', () => {
         metadata: {},
         signal: new AbortController().signal,
         resumeUrl: '/api/assets/uploads/abc',
-        onProgress: (loaded) => progress.push(loaded),
-        onSession: (_url, committed) => saved.push(committed),
+        onProgress: (loaded) => {
+          progress.push(loaded);
+        },
+        onSession: (_url, committed) => {
+          saved.push(committed);
+        },
       });
       expect(outcome).toEqual(result);
       expect(upload.mock.calls.map(([options]) => options.headers?.['Upload-Offset'])).toEqual([
@@ -282,7 +286,9 @@ describe('parallel upload', () => {
         metadata: {},
         signal: new AbortController().signal,
         resumeUrl: '/api/assets/uploads/old',
-        onSession: (url) => sessions.push(url),
+        onSession: (url) => {
+          sessions.push(url);
+        },
       });
       expect(sessions[0]).toContain('/api/assets/uploads/new');
       expect(upload.mock.calls[0][0].headers?.['Upload-Offset']).toBe('0');
@@ -306,11 +312,13 @@ describe('parallel upload', () => {
         sha256,
         metadata: {},
         signal: new AbortController().signal,
-        onPaused: (value) => paused.push(value),
+        onPaused: (value) => {
+          paused.push(value);
+        },
       });
       await vi.waitFor(() => expect(paused).toEqual([true]));
       online = true;
-      globalThis.dispatchEvent(new Event('online'));
+      dispatchEvent(new Event('online'));
       await expect(done).resolves.toEqual(result);
       expect(paused).toEqual([true, false]);
       // The same part, whole: waiting did not use up an attempt or shrink it.

@@ -266,7 +266,7 @@ describe('UploadPanel', () => {
 
       const { container } = render(UploadPanel);
 
-      expect(container.querySelector('[data-status="paused"] .fl-meta')?.textContent).toContain(
+      expect(container.querySelector(':scope [data-status="paused"] .fl-meta')?.textContent).toContain(
         'continues when you’re back online',
       );
       expect(screen.getByText(en.frameleaf_transfer_uploads_paused)).toBeInTheDocument();
@@ -280,7 +280,9 @@ describe('UploadPanel', () => {
 
       const { container } = render(UploadPanel);
 
-      expect(container.querySelector('[data-status="resuming"] .fl-meta')?.textContent).toContain('Continuing from');
+      expect(container.querySelector(':scope [data-status="resuming"] .fl-meta')?.textContent).toContain(
+        'Continuing from',
+      );
       expect(screen.getByText('Continuing 1 upload')).toBeInTheDocument();
       expect(screen.queryByText(en.frameleaf_transfer_offline_banner)).toBeNull();
     });
@@ -298,7 +300,7 @@ describe('UploadPanel', () => {
       expect(
         screen.getAllByRole('button', { name: new RegExp(`^${en.frameleaf_transfer_choose_file} `) }),
       ).toHaveLength(2);
-      expect(container.querySelector('[data-status="needs-file"] .fl-meta')?.textContent).toContain(
+      expect(container.querySelector(':scope [data-status="needs-file"] .fl-meta')?.textContent).toContain(
         'already uploaded · pick the file to continue',
       );
 
@@ -317,10 +319,10 @@ describe('UploadPanel', () => {
 
       const { container } = render(UploadPanel);
 
-      expect(container.querySelector('[data-status="skipped"] .fl-meta')?.textContent).toBe(
+      expect(container.querySelector(':scope [data-status="skipped"] .fl-meta')?.textContent).toBe(
         en.frameleaf_transfer_meta_skipped,
       );
-      expect(container.querySelector('.fl-panel-head-text span')?.textContent).toContain('1 skipped');
+      expect(container.querySelector(':scope .fl-panel-head-text span')?.textContent).toContain('1 skipped');
     });
   });
 });
