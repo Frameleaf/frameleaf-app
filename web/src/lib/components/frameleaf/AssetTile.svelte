@@ -43,7 +43,7 @@
   import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
   import { Route } from '$lib/route';
   import { mediaQueryManager } from '$lib/stores/media-query-manager.svelte';
-  import { readTileBadges, tileBadges } from '$lib/stores/tile-badges.store';
+  import { defaultTileBadges, readTileBadges, tileBadges } from '$lib/stores/tile-badges.store';
   import { getAssetMediaUrl, getAssetPlaybackUrl } from '$lib/utils';
   import { getAltText } from '$lib/utils/thumbnail-util';
   import { fromTimelinePlainDateTime } from '$lib/utils/timeline-util';
@@ -199,13 +199,16 @@
   /**
    * FL-852: the badges this person chose to see (Look & playback). A badge that is off is only not
    * drawn; nothing else about the item reads it. Every badge sits over the photo, so none moves it.
+   * Work is where photos are rated and sorted through, so it always draws what it always drew
+   * (owner, 2026-11-10, `library-view.ts` `hiddenParts`): the choice is not read there.
    */
-  const badges = $derived(readTileBadges($tileBadges));
-  const isRaw = $derived(isRawFileName(asset.originalFileName));
+  const badges = $derived(layout === 'work' ? defaultTileBadges() : readTileBadges($tileBadges));
   const isLive = $derived(asset.isImage && !!asset.livePhotoVideoId);
   const isPanorama = $derived(!!asset.projectionType && asset.projectionType !== ProjectionType.NONE);
   const stackCount = $derived(asset.stack?.assetCount ?? 0);
   const isLocked = $derived(asset.visibility === AssetVisibility.Locked);
+  // A Locked item's file is never named, so its name's ending is never read out as a RAW label either.
+  const isRaw = $derived(!isLocked && isRawFileName(asset.originalFileName));
   // Decided once, as the tile is drawn: a Locked item that appears right after the PIN sharpens in.
   const revealing = untrack(() => asset.visibility === AssetVisibility.Locked && isRevealingLocks());
   // FL-34: `Locked` for an item from the old Locked folder, `Sensitive` for a mark or a detection
@@ -636,7 +639,8 @@
             <span class="fl-sr">{label}</span>
           </span>
         {/if}
-        {#if (isLocked || sensitive) && badges.locked}
+        <!-- "Why it is in Locked" is about items in Locked: a sensitive mark elsewhere keeps its shield. -->
+        {#if isLocked ? badges.locked : sensitive}
           {@const label = isLocked ? $t(lockLabelKey) : $t('frameleaf_library_badge_sensitive')}
           <span class="fl-badge fl-badge-icon" title={label}>
             <Icon icon={mdiShieldLockOutline} size="13" />

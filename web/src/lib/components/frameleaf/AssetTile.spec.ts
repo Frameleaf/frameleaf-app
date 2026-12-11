@@ -722,7 +722,7 @@ describe('AssetTile badges chosen in Look & playback (FL-852)', () => {
       asset: asset({ visibility: AssetVisibility.Locked, originalFileName: 'Passport.jpg' }),
       width: 200,
       height: 184,
-      layout: 'work',
+      layout: 'timeline',
       captionHeight: 24,
       showFileName: true,
     });
@@ -744,7 +744,11 @@ describe('AssetTile badges chosen in Look & playback (FL-852)', () => {
   });
 
   it('changes a tile already on screen without moving it: the badges sit over the photo', async () => {
-    const { container } = render(AssetTile, { asset: everything(), width: 200, height: 133 });
+    const { container } = render(AssetTile, {
+      asset: { ...everything(), visibility: AssetVisibility.Timeline },
+      width: 200,
+      height: 133,
+    });
     const tile = screen.getByTestId('frameleaf-asset-tile');
     const before = tile.getAttribute('style');
     const row = container.querySelector('.fl-tile-badges')!;
@@ -773,6 +777,72 @@ describe('AssetTile badges chosen in Look & playback (FL-852)', () => {
     expect(drawn(container)).toContain('frameleaf_prefs_look_tile_badges_raw');
     expect(container.querySelector('.fl-tile-rating')).not.toBeNull();
     expect(tile.getAttribute('style')).toBe(before);
+  });
+
+  it('draws in Work what Work always drew, whatever is switched off or on (owner, 2026-11-10)', () => {
+    tileBadges.set({
+      duration: false,
+      live: false,
+      panorama: false,
+      stack: false,
+      favorite: false,
+      rating: false,
+      raw: true,
+      offline: false,
+      locked: false,
+    });
+    const { container } = render(AssetTile, {
+      asset: { ...everything(), visibility: AssetVisibility.Timeline },
+      width: 200,
+      height: 184,
+      layout: 'work',
+      captionHeight: 24,
+    });
+
+    expect(drawn(container)).toEqual([
+      '0:18',
+      'frameleaf_library_badge_panorama',
+      'stacked_assets_count',
+      'asset_offline',
+      'favorite',
+    ]);
+    expect(container.querySelectorAll('.fl-tile-rating svg')).toHaveLength(4);
+
+    const locked = render(AssetTile, {
+      asset: asset({ id: 'asset-2', visibility: AssetVisibility.Locked }),
+      width: 200,
+      height: 184,
+      layout: 'work',
+      captionHeight: 24,
+    });
+    expect(drawn(locked.container)).toEqual(['frameleaf_library_badge_locked']);
+  });
+
+  it('keeps the shield on a sensitive item that is not in Locked, whatever "Why it is in Locked" says', () => {
+    choose({ locked: false });
+    const marked = render(AssetTile, { asset: asset(), width: 200, height: 133, sensitive: true });
+    expect(drawn(marked.container)).toEqual(['frameleaf_library_badge_sensitive']);
+
+    // In Locked the switch decides, sensitive or not.
+    const locked = render(AssetTile, {
+      asset: asset({ id: 'asset-2', visibility: AssetVisibility.Locked }),
+      width: 200,
+      height: 133,
+      sensitive: true,
+    });
+    expect(drawn(locked.container)).toEqual([]);
+  });
+
+  it('never labels a Locked item RAW: its file name stays unread', () => {
+    choose({ raw: true });
+    const { container } = render(AssetTile, {
+      asset: asset({ visibility: AssetVisibility.Locked, originalFileName: 'DSC_0042.NEF' }),
+      width: 200,
+      height: 133,
+    });
+
+    expect(drawn(container)).toEqual(['frameleaf_library_badge_locked']);
+    expect(container).not.toHaveTextContent('frameleaf_prefs_look_tile_badges_raw');
   });
 
   it('falls back to the usual badges when what was stored is not whole', () => {
