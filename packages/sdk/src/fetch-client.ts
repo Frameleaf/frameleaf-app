@@ -21674,7 +21674,7 @@ export type StudioMediaFactsDto = {
     mimeType: string;
     source: StudioMediaFactsSource;
     /** The file's own start timecode as the camera wrote it (HH:MM:SS:FF, `;` before the frames for drop-frame); null when it carries none */
-    sourceTimecode: string | null;
+    sourceTimecode?: string | null;
     "type": AssetTypeEnum;
     videoCodec: string | null;
     /** Display width in pixels, after rotation; null when unknown */

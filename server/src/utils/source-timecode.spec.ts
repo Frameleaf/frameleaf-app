@@ -46,6 +46,10 @@ describe('source timecode (FL-1930)', () => {
     expect(sourceTimecodeSeconds('01:00:00;00', 29.97)).toBeCloseTo(3599.9964, 4);
     expect(sourceTimecodeSeconds('00:01:00;02', 29.97)).toBeCloseTo((1800 * 1001) / 30_000, 6);
     expect(sourceTimecodeSeconds('01:00:00:00', null)).toBeNull();
+    // a variable-rate clip's average rate counts at the nearest standard rate
+    expect(sourceTimecodeSeconds('01:00:00:00', 29.92)).toBeCloseTo(3603.6, 6);
+    expect(sourceTimecodeSeconds('01:00:00:00', 50.02)).toBe(3600);
+    expect(sourceTimecodeSeconds('01:00:00:00', 10)).toBeNull();
     expect(sourceTimecodeSeconds(null, 25)).toBeNull();
   });
 });

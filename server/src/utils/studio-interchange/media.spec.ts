@@ -46,6 +46,8 @@ describe('interchangeMediaFiles', () => {
     // FL-1930: the asset's start is the file's own timecode
     expect(files[0].startSeconds).toBe(3600);
     expect(files[1].startSeconds).toBeUndefined();
+    // only an EDL's source times are timecode
+    expect(files.some((file) => file.usedRange)).toBe(false);
   });
 });
 
@@ -56,6 +58,8 @@ describe('source timecode (FL-1930)', () => {
     const file = { ...plain, startSeconds: 3600 };
     expect(scoreCandidate(file, candidate({ startSeconds: 3600.04 }))).toBe(0.8);
     expect(scoreCandidate(file, candidate({ startSeconds: 7200 }))).toBe(0.4);
+    // half a second off (a 30-based label on a 60p file) says nothing either way
+    expect(scoreCandidate(file, candidate({ startSeconds: 3600.5 }))).toBe(0.6);
     // a library item with no timecode (a re-encoded copy) is judged as before
     expect(scoreCandidate(file, candidate({ startSeconds: null }))).toBe(0.6);
     expect(scoreCandidate(plain, candidate({ startSeconds: 3600 }))).toBe(0.6);
@@ -64,8 +68,11 @@ describe('source timecode (FL-1930)', () => {
   it('an EDL clip matches the video whose timecode covers the source times it uses', () => {
     const file = { ...plain, usedRange: { from: 3610, to: 3620 } };
     expect(scoreCandidate(file, candidate({ startSeconds: 3600, durationSeconds: 60 }))).toBe(0.8);
-    expect(scoreCandidate(file, candidate({ startSeconds: 3600, durationSeconds: 15 }))).toBe(0.4);
+    expect(scoreCandidate(file, candidate({ startSeconds: 3600, durationSeconds: 5 }))).toBe(0.4);
     expect(scoreCandidate(file, candidate({ startSeconds: 0, durationSeconds: 60 }))).toBe(0.4);
+    // a non-drop EDL that names no rate counts a 23.976 label at 24: 45 s apart at 14:00, the same file
+    const late = { ...plain, usedRange: { from: 50_405, to: 50_409 } };
+    expect(scoreCandidate(late, candidate({ startSeconds: 50_450.4, durationSeconds: 600 }))).toBe(0.8);
   });
 });
 

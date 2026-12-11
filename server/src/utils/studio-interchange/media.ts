@@ -85,7 +85,8 @@ export const interchangeMediaFiles = (project: InterchangeProject): InterchangeM
           ...(reference.facts?.width && { width: reference.facts.width }),
           ...(reference.facts?.height && { height: reference.facts.height }),
           ...(start > 0 && { startSeconds: start }),
-          ...(!reference.availableRange && from > 0 && { usedRange: { from, to } }),
+          // only an EDL's source times are the file's own timecode; other formats count from its start
+          ...(project.source === 'edl' && from > 0 && { usedRange: { from, to } }),
           clips: 1,
         });
       }
@@ -128,8 +129,16 @@ export const STUDIO_EDITOR_APP_NAMES: Partial<Record<InterchangeProject['source'
 
 export const fileStem = (name: string) => name.replace(/\.[^./\\]+$/, '').toLowerCase();
 
-/** How far two timecode starts may differ and still be the same: a few frames of rounding. */
-const TIMECODE_SLACK = 0.1;
+/**
+ * FL-1930: how far apart two timecode times are, judged. Within a few frames they agree; more than a
+ * second apart they disagree; between (a 30-based label on a 60p file), nothing is said. `at` allows
+ * 0.11% of that time for an EDL, which may count a 23.976 label at 24 when it names no rate: that
+ * drifts 0.1% from the start of the day.
+ */
+const timecodeVerdict = (off: number, at: number) => {
+  const drift = Math.abs(at) * 0.0011;
+  return off <= 0.1 + drift ? 0.2 : off > 1 + drift ? -0.2 : 0;
+};
 
 /** How sure a candidate is the file, from 0 to 1. */
 export const scoreCandidate = (file: InterchangeMediaFile, candidate: InterchangeCandidate) => {
@@ -163,12 +172,13 @@ export const scoreCandidate = (file: InterchangeMediaFile, candidate: Interchang
   // FL-1930: the file's own timecode. A library item with none (a re-encoded copy) says nothing.
   if (typeof candidate.startSeconds === 'number') {
     if (file.startSeconds) {
-      score += Math.abs(file.startSeconds - candidate.startSeconds) <= TIMECODE_SLACK ? 0.2 : -0.2;
+      // both are real seconds (Final Cut reads the timecode track), so no rate drift is allowed
+      score += timecodeVerdict(Math.abs(file.startSeconds - candidate.startSeconds), 0);
     } else if (file.usedRange) {
+      // how far the source times the clips use fall outside the item's own timecode
       const end = candidate.startSeconds + (candidate.durationSeconds ?? Infinity);
-      const covered =
-        file.usedRange.from >= candidate.startSeconds - TIMECODE_SLACK && file.usedRange.to <= end + TIMECODE_SLACK;
-      score += covered ? 0.2 : -0.2;
+      const off = Math.max(0, candidate.startSeconds - file.usedRange.from, file.usedRange.to - end);
+      score += timecodeVerdict(off, file.usedRange.to);
     }
   }
   return Math.max(0, Math.min(1, Math.round(score * 100) / 100));

@@ -125,6 +125,7 @@ const StudioMediaFactsSchema = z
     sourceTimecode: z
       .string()
       .nullable()
+      .optional()
       .describe(
         "The file's own start timecode as the camera wrote it (HH:MM:SS:FF, `;` before the frames for drop-frame); null when it carries none",
       ),
