@@ -350,9 +350,9 @@ describe('PhotographyWorkspace', () => {
 
     it('filters by one eye chip at a time, with counts, and shows every photo when the chip is chosen again', async () => {
       await open();
-      expect(chip('Closed eyes')).toHaveTextContent('Closed eyes2');
-      expect(chip('Soft eyes')).toHaveTextContent('Soft eyes1');
-      expect(chip('All eyes open')).toHaveTextContent('All eyes open1');
+      expect(chip('Closed eyes')).toHaveTextContent('Closed eyes, 2');
+      expect(chip('Soft eyes')).toHaveTextContent('Soft eyes, 1');
+      expect(chip('All eyes open')).toHaveTextContent('All eyes open, 1');
 
       await fireEvent.click(chip('Closed eyes'));
       expect(grid()).toEqual(['Show one.CR3', 'Show four.CR3']);
@@ -383,7 +383,7 @@ describe('PhotographyWorkspace', () => {
       expect(toggle).toHaveAttribute('aria-pressed', 'false');
       expect(within(dialog).queryByRole('list', { name: 'What the box colours mean' })).toBeNull();
 
-      await fireEvent.keyDown(window, { key: 'e' });
+      await fireEvent.keyDown(globalThis as unknown as Window, { key: 'e' });
       expect(toggle).toHaveAttribute('aria-pressed', 'true');
       expect(within(dialog).getByRole('list', { name: 'What the box colours mean' })).toBeInTheDocument();
       const boxes = [...container.ownerDocument.querySelectorAll<HTMLElement>('dialog .phw-eye-box')];
@@ -391,8 +391,11 @@ describe('PhotographyWorkspace', () => {
       expect(boxes[0].style.left).toBe('10.00%');
       expect(within(dialog).getByText('Face 1: Closed eyes · Face 2: Open, sharp')).toBeInTheDocument();
       // Shift E does not open the reject confirmation over Compare
-      await fireEvent.keyDown(window, { key: 'E', shiftKey: true });
+      await fireEvent.keyDown(globalThis as unknown as Window, { key: 'E', shiftKey: true });
       expect(screen.queryByRole('dialog', { name: /with closed eyes/ })).toBeNull();
+      // holding E down does not flicker the boxes
+      await fireEvent.keyDown(globalThis as unknown as Window, { key: 'e', repeat: true });
+      expect(toggle).toHaveAttribute('aria-pressed', 'true');
 
       await fireEvent.click(toggle);
       expect(toggle).toHaveAttribute('aria-pressed', 'false');
@@ -402,7 +405,7 @@ describe('PhotographyWorkspace', () => {
     it('asks before rejecting closed eyes with Shift E, skips photos already rejected and deletes nothing', async () => {
       const { toastManager } = await import('@frameleaf/ui');
       await open();
-      await fireEvent.keyDown(window, { key: 'E', shiftKey: true });
+      await fireEvent.keyDown(globalThis as unknown as Window, { key: 'E', shiftKey: true });
       const dialog = await screen.findByRole('dialog', { name: 'Reject 1 photo with closed eyes?' });
       expect(
         within(dialog).getByText(

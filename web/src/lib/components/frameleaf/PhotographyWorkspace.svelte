@@ -1315,7 +1315,7 @@
                         }}
                         ><Icon icon={eyeFilterIcons[filter]} size="1rem" aria-hidden={true} />{eyeFilterLabel(
                           filter,
-                        )}<span class="sr-only">{', '}</span><small>{eyeCounts[filter]}</small></Button
+                        )}<span class="sr-only">,&nbsp;</span><small>{eyeCounts[filter]}</small></Button
                       >{/each}
                   </div>
                   <label class="phw-eye-sort"
