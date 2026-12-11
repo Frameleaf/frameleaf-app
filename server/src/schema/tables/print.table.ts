@@ -10,12 +10,17 @@ import { UserTable } from 'src/schema/tables/user.table.js';
  * `cloudOrderId`) or `failed`. A Clients print store order (FL-1069) belongs to the studio (`ownerId`) and has a
  * `shootId` and the `client` who bought it.
  *
+ * An order is recorded before it is paid: `payment` is `pending`, then `paid`, `declined` or `failed`; only a paid
+ * order is made or listed. `idempotencyKey` is the buyer's key for one attempt, so a repeated request finds the same
+ * order (and the same charge, whose reference is the order id) instead of making another.
+ *
  * Read and written with raw SQL only: it is not in the `DB` interface, whose table union TypeScript can no longer
  * widen (TS2590).
  */
 @Table('print_order')
 @Index({ name: 'print_order_ownerId_createdAt_idx', columns: ['ownerId', 'createdAt'] })
 @Index({ name: 'print_order_open_idx', columns: ['updatedAt'], where: `(status <> 'delivered'::text)` })
+@Index({ name: 'print_order_ownerId_idempotencyKey_key', columns: ['ownerId', 'idempotencyKey'], unique: true })
 export class PrintOrderTable {
   @PrimaryGeneratedColumn() id!: Generated<string>;
   @ForeignKeyColumn(() => UserTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', index: false }) ownerId!: string;
@@ -29,6 +34,8 @@ export class PrintOrderTable {
   @Column({ type: 'text' }) speedId!: string;
   @Column({ type: 'jsonb' }) address!: Record<string, string>;
   @Column({ type: 'text', nullable: true }) paymentId!: string | null;
+  @Column({ type: 'text', default: 'pending' }) payment!: Generated<string>;
+  @Column({ type: 'uuid' }) idempotencyKey!: string;
   @Column({ type: 'jsonb', default: '{}' }) events!: Generated<Record<string, string>>;
   @Column({ type: 'jsonb', nullable: true }) tracking!: Record<string, string> | null;
   @Column({ type: 'jsonb', nullable: true }) problem!: Record<string, string> | null;

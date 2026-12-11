@@ -78,7 +78,12 @@ const PrintOrderCreateSchema = z
       .nullable()
       .default(null)
       .describe(
-        'The payment Frameleaf Cloud’s card form made; no card details reach this server. Sandbox: `sandbox-declined` is declined, `sandbox-unreachable` cannot reach Frameleaf Cloud',
+        'The payment Frameleaf Cloud’s card form made; no card details reach this server. Sandbox: a `sandbox-…` token pays except `sandbox-declined` (declined) and `sandbox-unreachable` (cannot reach Frameleaf Cloud); no token is declined',
+      ),
+    idempotencyKey: z
+      .uuidv4()
+      .describe(
+        'A key the app makes for one checkout attempt; sending it again returns the same order, never a second one',
       ),
   })
   .meta({ id: 'PrintOrderCreateDto' });

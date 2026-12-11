@@ -9,8 +9,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
-import { access } from 'node:fs/promises';
+import { access, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { JobOf } from 'src/types.js';
@@ -47,6 +46,7 @@ import {
   SystemMetadataKey,
 } from 'src/enum.js';
 import {
+  type NewPrintOrder,
   type PrintAssetFacts,
   type PrintOrderItem,
   type PrintOrderRow,
@@ -108,7 +108,7 @@ import {
   unitPrice,
   unprintableReason,
 } from 'src/utils/print-pricing.js';
-import { renderBookPdf, renderCalendarPdf, renderPrintFile, writeAtomic } from 'src/utils/print-render.js';
+import { renderBookPdf, renderCalendarPdf, renderPrintFile } from 'src/utils/print-render.js';
 
 /** A line worked out: its price and, for a photo, how well it prints. */
 export type PricedLine = {
@@ -139,6 +139,9 @@ const STATUS_NOTICE: Record<string, PrintNoticeKey | undefined> = {
 
 const PREVIEW_PPI = 150;
 const DAY_MS = 86_400_000;
+const LIST_SYNC_MS = 5 * 60_000;
+/** Statuses after which the lab has the files: ours are removed. */
+const FILES_DONE = new Set(['shipped', 'delivered', 'problem', 'reprint']);
 const exists = (file: string) =>
   access(file)
     .then(() => true)
@@ -477,20 +480,67 @@ export class PrintService extends BaseService {
     );
     const subtotal = lines.reduce((sum, line) => sum + line.item.unitPrice * line.item.quantity, 0);
     const totals = printTotals(subtotal, dto.speedId);
-    const paymentId = await this.charge(totals.total, dto.paymentToken);
-    const order = await this.printRepository.createOrder({
-      ownerId: auth.user.id,
-      items: lines.map((line) => line.item),
-      totals,
-      currency: PRINT_CURRENCY,
-      speedId: dto.speedId,
-      address: dto.address,
-      paymentId,
-      shootId: null,
-      client: null,
-    });
-    await this.startOrder(order);
+    const order = await this.placeOrder(
+      {
+        ownerId: auth.user.id,
+        items: lines.map((line) => line.item),
+        totals,
+        currency: PRINT_CURRENCY,
+        speedId: dto.speedId,
+        address: dto.address,
+        idempotencyKey: dto.idempotencyKey,
+        shootId: null,
+        client: null,
+      },
+      dto.paymentToken,
+    );
     return mapPrintOrder(order);
+  }
+
+  /**
+   * Records the order unpaid, pays with the order id as the charge's reference, then marks it paid and starts it. A
+   * repeat of the same idempotency key returns the order it made; one not yet paid (declined, unreachable, or cut
+   * off mid-charge) tries the same charge again, so a retry never pays twice. A failed charge leaves the order unpaid,
+   * never listed and never made. ponytail: two repeats racing a pending charge both ask checkout, which must treat one
+   * reference as one charge (the sandbox does); add a row lock if the real checkout can't.
+   */
+  async placeOrder(input: NewPrintOrder, paymentToken: string | null): Promise<PrintOrderRow> {
+    const { order, created } = await this.printRepository.createOrder(input);
+    if (!created && (order.shootId !== input.shootId || order.client?.recipientId !== input.client?.recipientId)) {
+      throw new ConflictException({ message: 'This idempotency key belongs to another order', code: 'idempotency' });
+    }
+    if (order.payment === 'paid') return order;
+    let result: CheckoutResult;
+    try {
+      result = await this.cloudCheckout.charge({
+        reference: order.id,
+        amount: order.totals.total,
+        currency: order.currency,
+        paymentToken,
+      });
+    } catch {
+      result = { outcome: 'unreachable' };
+    }
+    if (result.outcome === 'declined') {
+      await this.printRepository.updateOrder(order.id, { payment: 'declined' });
+      throw new HttpException(
+        {
+          message: 'Your card was declined. Nothing was charged. Check the card details, or try another card.',
+          code: 'declined',
+        },
+        HttpStatus.PAYMENT_REQUIRED,
+      );
+    }
+    if (result.outcome === 'unreachable') {
+      await this.printRepository.updateOrder(order.id, { payment: 'failed' });
+      throw new ServiceUnavailableException({
+        message: "We couldn't reach Frameleaf Cloud. Nothing was charged and your basket is kept.",
+        code: 'unreachable',
+      });
+    }
+    const paid = (await this.printRepository.updateOrder(order.id, { payment: 'paid', paymentId: result.paymentId }))!;
+    await this.jobRepository.queue({ name: JobName.PrintOrderRender, data: { id: paid.id } });
+    return paid;
   }
 
   /** Refuses an order the lab can't deliver or make, or with lines that can't be printed. */
@@ -515,46 +565,10 @@ export class PrintService extends BaseService {
     }
   }
 
-  /** Pays through Frameleaf Cloud checkout (the sandbox: never real money). Throws for declined and unreachable. */
-  async charge(amount: number, paymentToken: string | null): Promise<string> {
-    let result: CheckoutResult;
-    try {
-      result = await this.cloudCheckout.charge({
-        reference: randomUUID(),
-        amount,
-        currency: PRINT_CURRENCY,
-        paymentToken,
-      });
-    } catch {
-      result = { outcome: 'unreachable' };
-    }
-    if (result.outcome === 'declined') {
-      throw new HttpException(
-        {
-          message: 'Your card was declined. Nothing was charged. Check the card details, or try another card.',
-          code: 'declined',
-        },
-        HttpStatus.PAYMENT_REQUIRED,
-      );
-    }
-    if (result.outcome === 'unreachable') {
-      throw new ServiceUnavailableException({
-        message: "We couldn't reach Frameleaf Cloud. Nothing was charged and your basket is kept.",
-        code: 'unreachable',
-      });
-    }
-    return result.paymentId;
-  }
-
-  /** Queues making the order's print-ready files; the job then hands the order to the lab. */
-  async startOrder(order: PrintOrderRow) {
-    await this.jobRepository.queue({ name: JobName.PrintOrderRender, data: { id: order.id } });
-  }
-
   async getOrders(auth: AuthDto): Promise<PrintOrderListResponseDto> {
     this.requireUser(auth);
     const orders = await this.printRepository.getOrders(auth.user.id);
-    const synced = await Promise.all(orders.map((order) => this.syncOrder(order)));
+    const synced = await Promise.all(orders.map((order) => this.syncOrderSometimes(order)));
     return { orders: synced.map((order) => mapPrintOrder(order)) };
   }
 
@@ -601,6 +615,18 @@ export class PrintService extends BaseService {
     return this.quoteResponse(await this.priceLines(auth, lines), order.speedId);
   }
 
+  private lastSynced = new Map<string, number>();
+  /**
+   * Lists sync an order at most every few minutes; the nightly job and opening one order sync it always.
+   * ponytail: per-process memory, so each worker asks once per window; a `syncedAt` column if that ever matters.
+   */
+  async syncOrderSometimes(order: PrintOrderRow): Promise<PrintOrderRow> {
+    const now = Date.now();
+    if (now - (this.lastSynced.get(order.id) ?? 0) < LIST_SYNC_MS) return order;
+    this.lastSynced.set(order.id, now);
+    return this.syncOrder(order);
+  }
+
   /** Asks the lab where a submitted order is, and records (and tells the owner about) any change. */
   async syncOrder(order: PrintOrderRow, now = new Date()): Promise<PrintOrderRow> {
     if (order.fulfilment !== 'submitted' || !order.cloudOrderId || !order.submittedAt) return order;
@@ -627,6 +653,7 @@ export class PrintService extends BaseService {
       tracking: lab.tracking,
       reprint: lab.reprint,
     });
+    if (FILES_DONE.has(lab.status) && !FILES_DONE.has(order.status)) await this.removeOrderFiles(order);
     const notice = STATUS_NOTICE[lab.status];
     if (lab.status !== order.status && notice && !order.shootId) await this.notify(order, notice);
     return updated ?? order;
@@ -663,10 +690,19 @@ export class PrintService extends BaseService {
   @OnJob({ name: JobName.PrintOrderRender, queue: QueueName.BackgroundTask })
   async handleOrderRender({ id }: JobOf<JobName.PrintOrderRender>): Promise<JobStatus> {
     const order = await this.printRepository.getOrder(id);
-    if (!order || order.fulfilment !== 'preparing') return JobStatus.Skipped;
+    if (!order || order.fulfilment !== 'preparing' || order.payment !== 'paid') return JobStatus.Skipped;
     const folder = this.orderFolder(order);
     const items = [...order.items];
+    let failure = 'The print files could not be made. Nothing was sent to the print lab.';
     try {
+      // Checked again now: a photo may have been Locked, hidden away or trashed since it was ordered.
+      const assetIds = [...new Set(items.flatMap((item) => (item.assetId ? [item.assetId] : [])))];
+      const allowed = await this.printablePhotos(order, assetIds);
+      if (assetIds.some((assetId) => !allowed.has(assetId))) {
+        failure =
+          'A photo in this order was locked or moved to the trash after it was ordered. Nothing was sent to the print lab.';
+        throw new Error('A photo is no longer printable');
+      }
       for (const [index, item] of items.entries()) {
         if (item.file && (await exists(item.file))) continue;
         const file = item.projectId
@@ -677,6 +713,7 @@ export class PrintService extends BaseService {
                 title: item.title,
                 pages: item.document ?? {},
               },
+              order,
               path.join(folder, `${index + 1}.pdf`),
               this.lab.filePpi(),
             )
@@ -705,14 +742,48 @@ export class PrintService extends BaseService {
       return JobStatus.Success;
     } catch (error) {
       this.logger.error(`Print order ${order.id} could not be prepared: ${error}`);
-      await this.printRepository.updateOrder(order.id, {
-        items,
-        fulfilment: 'failed',
-        failure: 'The print files could not be made. Nothing was sent to the print lab.',
-      });
+      await this.printRepository.updateOrder(order.id, { items, fulfilment: 'failed', failure });
+      await this.removeOrderFiles(order);
       await this.notify(order, 'print-order-failed');
       return JobStatus.Failed;
     }
+  }
+
+  /**
+   * Of these photos, the ones an order may still print: not trashed, and not Locked unless it is the owner's own
+   * (never a partner's locked copy, and never in a Clients print store order).
+   */
+  private async printablePhotos(order: Pick<PrintOrderRow, 'ownerId' | 'shootId'>, assetIds: string[]) {
+    const facts = await this.printRepository.getAssetFacts(assetIds);
+    return new Set(
+      facts
+        .filter(
+          (fact) =>
+            !fact.trashed && (!fact.locked || (fact.ownerId === order.ownerId && !fact.partnerCopy && !order.shootId)),
+        )
+        .map((fact) => fact.id),
+    );
+  }
+
+  private async removeOrderFiles(order: Pick<PrintOrderRow, 'id' | 'ownerId'>) {
+    await rm(this.orderFolder(order), { recursive: true, force: true }).catch((error) =>
+      this.logger.warn(`Print files for order ${order.id} not removed: ${error}`),
+    );
+  }
+
+  private projectFolder(ownerId: string) {
+    return path.join(StorageCore.getFolderLocation(StorageFolder.Exports, ownerId), 'prints', 'projects');
+  }
+
+  /** Removes a draft's preview PDFs, except `keep`. */
+  private async removeProjectPreviews(ownerId: string, projectId: string, keep?: string) {
+    const folder = this.projectFolder(ownerId);
+    const names = await readdir(folder).catch(() => [] as string[]);
+    await Promise.all(
+      names
+        .filter((name) => name.startsWith(`${projectId}-`) && path.join(folder, name) !== keep)
+        .map((name) => rm(path.join(folder, name), { force: true })),
+    );
   }
 
   private async renderPhotoFile(item: PrintOrderItem, out: string) {
@@ -728,34 +799,37 @@ export class PrintService extends BaseService {
   /** A book or calendar as one PDF at `ppi`, written to `out`. */
   private async renderProjectFile(
     project: Pick<PrintProjectRow, 'kind' | 'productId' | 'title' | 'pages'>,
+    owner: Pick<PrintOrderRow, 'ownerId' | 'shootId'>,
     out: string,
     ppi: number,
   ) {
     const { photoIds } = this.projectFacts(project);
     const facts = new Map((await this.printRepository.getAssetFacts(photoIds)).map((fact) => [fact.id, fact]));
+    // Photos Locked or trashed since they were placed leave their place blank.
+    const allowed = await this.printablePhotos(owner, photoIds);
     const photos = new Map<string, string>();
     for (const id of photoIds) {
       const fact = facts.get(id);
-      if (!fact || fact.isVideo) continue;
+      if (!fact || fact.isVideo || !allowed.has(id)) continue;
       const source = await this.printRepository.getPrintSource(id, fact.revisionId);
       if (source) photos.set(id, source.path);
     }
-    const bytes =
-      project.kind === 'book'
-        ? await renderBookPdf(
-            project.pages as BookDocument,
-            bookSizeById((project.pages as BookDocument).sizeId) ?? BOOK_SIZES[0],
-            photos,
-            ppi,
-          )
-        : await renderCalendarPdf(
-            project.pages as CalendarDocument,
-            calendarSizeById((project.pages as CalendarDocument).sizeId) ?? CALENDAR_SIZES[0],
-            project.title,
-            photos,
-            ppi,
-          );
-    await writeAtomic(out, bytes);
+    await (project.kind === 'book'
+      ? renderBookPdf(
+          project.pages as BookDocument,
+          bookSizeById((project.pages as BookDocument).sizeId) ?? BOOK_SIZES[0],
+          photos,
+          ppi,
+          out,
+        )
+      : renderCalendarPdf(
+          project.pages as CalendarDocument,
+          calendarSizeById((project.pages as CalendarDocument).sizeId) ?? CALENDAR_SIZES[0],
+          project.title,
+          photos,
+          ppi,
+          out,
+        ));
     return out;
   }
 
@@ -766,7 +840,10 @@ export class PrintService extends BaseService {
       const order = await this.printRepository.getOrder(id);
       if (order) await this.syncOrder(order);
     }
-    await this.printRepository.purgeTrashedProjects(new Date(Date.now() - PRINT_PROJECT_TRASH_DAYS * DAY_MS));
+    const purged = await this.printRepository.purgeTrashedProjects(
+      new Date(Date.now() - PRINT_PROJECT_TRASH_DAYS * DAY_MS),
+    );
+    for (const project of purged) await this.removeProjectPreviews(project.ownerId, project.id);
     return JobStatus.Success;
   }
 
@@ -913,13 +990,9 @@ export class PrintService extends BaseService {
     });
     const visible = new Set(photoIds.filter((photoId) => allowed.has(photoId) && !hidden.has(photoId)));
     const pages = this.withoutPhotos(project, visible);
-    const out = path.join(
-      StorageCore.getFolderLocation(StorageFolder.Exports, auth.user.id),
-      'prints',
-      'projects',
-      `${project.id}-${project.revision}.pdf`,
-    );
-    await this.renderProjectFile({ ...project, pages }, out, PREVIEW_PPI);
+    const out = path.join(this.projectFolder(auth.user.id), `${project.id}-${project.revision}.pdf`);
+    await this.renderProjectFile({ ...project, pages }, { ownerId: auth.user.id, shootId: null }, out, PREVIEW_PPI);
+    await this.removeProjectPreviews(auth.user.id, project.id, out);
     return new FileDownloadResponse({
       path: out,
       contentType: 'application/pdf',

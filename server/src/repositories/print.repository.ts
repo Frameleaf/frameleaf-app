@@ -26,13 +26,16 @@ export type PrintOrderRow = {
   speedId: string;
   address: Record<string, string>;
   paymentId: string | null;
+  /** `pending`, `paid`, `declined` or `failed`. */
+  payment: string;
+  idempotencyKey: string;
   events: Record<string, string>;
   tracking: { number: string; note: string } | null;
   problem: { at: string; text: string } | null;
   reprint: { at: string; text: string } | null;
   submittedAt: Date | null;
   shootId: string | null;
-  client: { email: string; name: string } | null;
+  client: { email: string; name: string; recipientId?: string } | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -71,12 +74,14 @@ export type PrintOrderTotals = {
 };
 export type NewPrintOrder = Pick<
   PrintOrderRow,
-  'ownerId' | 'items' | 'totals' | 'currency' | 'speedId' | 'address' | 'paymentId' | 'shootId' | 'client'
+  'ownerId' | 'items' | 'totals' | 'currency' | 'speedId' | 'address' | 'idempotencyKey' | 'shootId' | 'client'
 >;
 export type PrintOrderPatch = Partial<
   Pick<
     PrintOrderRow,
     | 'cloudOrderId'
+    | 'payment'
+    | 'paymentId'
     | 'status'
     | 'fulfilment'
     | 'failure'
@@ -161,13 +166,36 @@ export class PrintRepository {
 
   /* ---------- Orders ---------- */
 
-  async createOrder(order: NewPrintOrder): Promise<PrintOrderRow> {
+  /** Records an unpaid order; a repeat of the owner's idempotency key returns the order it made (`created` false). */
+  async createOrder(order: NewPrintOrder): Promise<{ order: PrintOrderRow; created: boolean }> {
     const { rows } = await sql<PrintOrderRow>`
-      INSERT INTO print_order ("ownerId", items, totals, currency, "speedId", address, "paymentId", "shootId", client)
+      INSERT INTO print_order ("ownerId", items, totals, currency, "speedId", address, "idempotencyKey", "shootId", client)
       VALUES (${order.ownerId}::uuid, ${json(order.items)}, ${json(order.totals)}, ${order.currency}, ${order.speedId},
-        ${json(order.address)}, ${order.paymentId}, ${order.shootId}::uuid, ${order.client ? json(order.client) : null})
+        ${json(order.address)}, ${order.idempotencyKey}::uuid, ${order.shootId}::uuid,
+        ${order.client ? json(order.client) : null})
+      ON CONFLICT ("ownerId", "idempotencyKey") DO NOTHING
       RETURNING *`.execute(this.db);
-    return rows[0];
+    if (rows[0]) return { order: rows[0], created: true };
+    const existing = await sql<PrintOrderRow>`
+      SELECT * FROM print_order WHERE "ownerId" = ${order.ownerId}::uuid AND "idempotencyKey" = ${order.idempotencyKey}::uuid`.execute(
+      this.db,
+    );
+    return { order: existing.rows[0], created: false };
+  }
+
+  /** A gallery recipient's store orders since `since`, paid or not (for the per-client limit). */
+  async countRecentStoreOrders(
+    ownerId: string,
+    shootId: string,
+    recipientId: string,
+    exceptKey: string,
+    since: Date,
+  ): Promise<number> {
+    const { rows } = await sql<{ count: number }>`
+      SELECT count(*)::int AS count FROM print_order
+      WHERE "ownerId" = ${ownerId}::uuid AND "shootId" = ${shootId}::uuid AND client->>'recipientId' = ${recipientId}
+        AND "idempotencyKey" <> ${exceptKey}::uuid AND "createdAt" >= ${since}`.execute(this.db);
+    return rows[0]?.count ?? 0;
   }
 
   async getOrder(id: string): Promise<PrintOrderRow | undefined> {
@@ -178,7 +206,7 @@ export class PrintRepository {
   /** A household's own orders, newest first (store orders are the studio's, listed apart). */
   async getOrders(ownerId: string): Promise<PrintOrderRow[]> {
     const { rows } = await sql<PrintOrderRow>`
-      SELECT * FROM print_order WHERE "ownerId" = ${ownerId}::uuid AND "shootId" IS NULL
+      SELECT * FROM print_order WHERE "ownerId" = ${ownerId}::uuid AND "shootId" IS NULL AND payment = 'paid'
       ORDER BY "createdAt" DESC LIMIT 500`.execute(this.db);
     return rows;
   }
@@ -186,7 +214,7 @@ export class PrintRepository {
   /** A studio's Clients print store orders, newest first. */
   async getStoreOrders(ownerId: string): Promise<PrintOrderRow[]> {
     const { rows } = await sql<PrintOrderRow>`
-      SELECT * FROM print_order WHERE "ownerId" = ${ownerId}::uuid AND "shootId" IS NOT NULL
+      SELECT * FROM print_order WHERE "ownerId" = ${ownerId}::uuid AND "shootId" IS NOT NULL AND payment = 'paid'
       ORDER BY "createdAt" DESC LIMIT 1000`.execute(this.db);
     return rows;
   }
@@ -210,7 +238,9 @@ export class PrintRepository {
   /** Orders still being made into files, for a restart to pick up. */
   async getPreparingOrderIds(): Promise<string[]> {
     const { rows } = await sql<{ id: string }>`
-      SELECT id FROM print_order WHERE fulfilment = 'preparing' ORDER BY "createdAt" LIMIT 1000`.execute(this.db);
+      SELECT id FROM print_order WHERE fulfilment = 'preparing' AND payment = 'paid' ORDER BY "createdAt" LIMIT 1000`.execute(
+      this.db,
+    );
     return rows.map(({ id }) => id);
   }
 
@@ -218,7 +248,7 @@ export class PrintRepository {
   async getOpenOrderIds(): Promise<string[]> {
     const { rows } = await sql<{ id: string }>`
       SELECT id FROM print_order
-      WHERE fulfilment = 'submitted' AND (status <> 'delivered' OR problem IS NOT NULL) AND status <> 'reprint'
+      WHERE fulfilment = 'submitted' AND payment = 'paid' AND (status <> 'delivered' OR problem IS NOT NULL) AND status <> 'reprint'
       ORDER BY "updatedAt" LIMIT 5000`.execute(this.db);
     return rows.map(({ id }) => id);
   }
@@ -270,13 +300,13 @@ export class PrintRepository {
     return rows[0];
   }
 
-  /** Removes drafts trashed before `before`; how many went. */
-  async purgeTrashedProjects(before: Date): Promise<number> {
-    const { rows } = await sql<{ id: string }>`
-      DELETE FROM print_project WHERE "trashedAt" IS NOT NULL AND "trashedAt" < ${before} RETURNING id`.execute(
+  /** Removes drafts trashed before `before`; the ones that went. */
+  async purgeTrashedProjects(before: Date): Promise<{ id: string; ownerId: string }[]> {
+    const { rows } = await sql<{ id: string; ownerId: string }>`
+      DELETE FROM print_project WHERE "trashedAt" IS NOT NULL AND "trashedAt" < ${before} RETURNING id, "ownerId"`.execute(
       this.db,
     );
-    return rows.length;
+    return rows;
   }
 
   /* ---------- Price lists ---------- */

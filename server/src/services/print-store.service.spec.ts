@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException } from '@nes
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthSession } from 'src/database.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import { GALLERY_MAX_COPIES, GALLERY_MAX_LINES, GalleryPrintOrderCreateDto } from 'src/dtos/print-store.dto.js';
 import { PhotographyWorkspaceRepository } from 'src/repositories/photography-workspace.repository.js';
 import { type PriceListRow, PrintRepository } from 'src/repositories/print.repository.js';
 import { PhotographyWorkflowService } from 'src/services/photography-workflow.service.js';
@@ -15,6 +16,7 @@ const LIST = '6c1d0e2f-0000-4000-8000-0000000000c1';
 const CAPTURE = '6c1d0e2f-0000-4000-8000-0000000000d1';
 const ASSET = '6c1d0e2f-0000-4000-8000-0000000000e1';
 const TOKEN = 'a'.repeat(64);
+const KEY = '6c1d0e2f-0000-4000-8000-0000000000b2';
 
 const auth: AuthDto = {
   user: {
@@ -72,7 +74,6 @@ describe(PrintStoreService.name, () => {
       workflow: workflow as unknown as PhotographyWorkflowService,
       prints: printService,
     });
-    vi.spyOn(printService, 'startOrder').mockResolvedValue();
     workflow.printableCaptures.mockResolvedValue({
       ownerId: STUDIO,
       shootId: SHOOT,
@@ -96,23 +97,30 @@ describe(PrintStoreService.name, () => {
         title: 'A',
       },
     ]);
-    prints.createOrder.mockImplementation((order) =>
-      Promise.resolve({
-        ...order,
-        id: '6c1d0e2f-0000-4000-8000-0000000000f1',
-        cloudOrderId: null,
-        status: 'ordered',
-        fulfilment: 'preparing',
-        failure: null,
-        events: {},
-        tracking: null,
-        problem: null,
-        reprint: null,
-        submittedAt: null,
-        createdAt: new Date('2026-12-10T15:00:00Z'),
-        updatedAt: new Date('2026-12-10T15:00:00Z'),
-      }),
-    );
+    const row = (order: object) => ({
+      ...order,
+      id: '6c1d0e2f-0000-4000-8000-0000000000f1',
+      cloudOrderId: null,
+      status: 'ordered',
+      fulfilment: 'preparing',
+      failure: null,
+      payment: 'pending',
+      paymentId: null,
+      events: {},
+      tracking: null,
+      problem: null,
+      reprint: null,
+      submittedAt: null,
+      createdAt: new Date('2026-12-10T15:00:00Z'),
+      updatedAt: new Date('2026-12-10T15:00:00Z'),
+    });
+    let stored: ReturnType<typeof row> | undefined;
+    prints.createOrder.mockImplementation((order) => {
+      stored = row(order);
+      return Promise.resolve({ order: stored as never, created: true });
+    });
+    prints.updateOrder.mockImplementation((_id, patch) => Promise.resolve({ ...stored, ...patch } as never));
+    prints.countRecentStoreOrders.mockResolvedValue(0);
     mocks.systemMetadata.get.mockResolvedValue({ cloudUserId: 'x' } as never);
   });
 
@@ -144,8 +152,29 @@ describe(PrintStoreService.name, () => {
       speedId: 'standard' as const,
       address,
       email: 'client@example.com',
-      paymentToken: null,
+      paymentToken: 'sandbox-paid',
+      idempotencyKey: KEY,
     };
+
+    it('caps lines and copies on the public route', () => {
+      const parse = (items: unknown[]) => GalleryPrintOrderCreateDto.schema.safeParse({ ...dto, items }).success;
+      expect(parse(Array.from({ length: GALLERY_MAX_LINES }, () => dto.items[0]))).toBe(true);
+      expect(parse(Array.from({ length: GALLERY_MAX_LINES + 1 }, () => dto.items[0]))).toBe(false);
+      expect(parse([{ ...dto.items[0], quantity: GALLERY_MAX_COPIES + 1 }])).toBe(false);
+    });
+
+    it('limits how many orders one client starts an hour', async () => {
+      prints.countRecentStoreOrders.mockResolvedValue(5);
+      await expect(sut.createOrder(SHOOT, TOKEN, dto)).rejects.toMatchObject({ status: 429 });
+      expect(prints.createOrder).not.toHaveBeenCalled();
+    });
+
+    it('declines an order with no payment token', async () => {
+      await expect(sut.createOrder(SHOOT, TOKEN, { ...dto, paymentToken: null })).rejects.toMatchObject({
+        status: 402,
+      });
+      expect(mocks.job.queue).not.toHaveBeenCalled();
+    });
 
     it('works the prices out on the server and keeps the split for the studio', async () => {
       const order = await sut.createOrder(SHOOT, TOKEN, dto);
@@ -155,7 +184,10 @@ describe(PrintStoreService.name, () => {
       const stored = prints.createOrder.mock.calls[0][0];
       expect(stored.totals).toMatchObject({ subtotal: 414, cost: 207, fee: 21, earnings: 186 });
       expect(stored.totals.cost! + stored.totals.fee! + stored.totals.earnings!).toBe(stored.totals.subtotal);
-      expect(stored).toMatchObject({ shootId: SHOOT, client: { name: 'Client', email: 'client@example.com' } });
+      expect(stored).toMatchObject({
+        shootId: SHOOT,
+        client: { name: 'Client', email: 'client@example.com', recipientId: 'r' },
+      });
       expect(JSON.stringify(order)).not.toMatch(/cost|fee|earnings/);
     });
 

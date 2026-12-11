@@ -11,6 +11,7 @@ const ME = '5b1c0d2e-0000-4000-8000-000000000001';
 const PARTNER = '5b1c0d2e-0000-4000-8000-000000000002';
 const PHOTO = '5b1c0d2e-0000-4000-8000-0000000000a1';
 const ORDER = '5b1c0d2e-0000-4000-8000-0000000000b1';
+const KEY = '5b1c0d2e-0000-4000-8000-0000000000c1';
 
 const auth: AuthDto = {
   user: { id: ME, name: 'Me', email: 'me@example.com', isAdmin: false, quotaSizeInBytes: null, quotaUsageInBytes: 0 },
@@ -52,6 +53,8 @@ const orderRow = (overrides: Partial<PrintOrderRow> = {}): PrintOrderRow => ({
   speedId: 'standard',
   address,
   paymentId: 'sandbox-1',
+  payment: 'paid',
+  idempotencyKey: KEY,
   events: {},
   tracking: null,
   problem: null,
@@ -77,7 +80,12 @@ describe(PrintService.name, () => {
     vi.spyOn(sut, 'requireAccess').mockResolvedValue();
     prints.getHiddenFromSession.mockResolvedValue(new Set());
     prints.getAssetFacts.mockResolvedValue([facts()]);
-    prints.createOrder.mockImplementation((order) => Promise.resolve(orderRow({ ...order })));
+    let stored = orderRow();
+    prints.createOrder.mockImplementation((order) => {
+      stored = orderRow({ ...order, payment: 'pending', paymentId: null });
+      return Promise.resolve({ order: stored, created: true });
+    });
+    prints.updateOrder.mockImplementation((_id, patch) => Promise.resolve({ ...stored, ...patch }));
     mocks.systemMetadata.get.mockResolvedValue({ cloudUserId: 'x' } as never);
   });
 
@@ -132,7 +140,13 @@ describe(PrintService.name, () => {
   });
 
   describe('createOrder', () => {
-    const dto = { items: [line], speedId: 'standard' as const, address, paymentToken: null };
+    const dto = {
+      items: [line],
+      speedId: 'standard' as const,
+      address,
+      paymentToken: 'sandbox-paid',
+      idempotencyKey: KEY,
+    };
 
     it('needs Frameleaf Cloud', async () => {
       mocks.systemMetadata.get.mockResolvedValue(null);
@@ -143,23 +157,52 @@ describe(PrintService.name, () => {
     it('pays, records the order and queues its files', async () => {
       const order = await sut.createOrder(auth, dto);
       expect(order).toMatchObject({ status: 'ordered', fulfilment: 'preparing', totals: { total: 1005 } });
-      expect(prints.createOrder).toHaveBeenCalledWith(
-        expect.objectContaining({ paymentId: expect.stringMatching(/^sandbox-/) }),
-      );
+      expect(prints.createOrder).toHaveBeenCalledWith(expect.objectContaining({ idempotencyKey: KEY }));
+      expect(prints.updateOrder).toHaveBeenCalledWith(ORDER, {
+        payment: 'paid',
+        paymentId: expect.stringMatching(/^sandbox-/),
+      });
       expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.PrintOrderRender, data: { id: ORDER } });
     });
 
-    it('charges nothing for a PO box, a declined card or no connection', async () => {
+    it('charges nothing for a PO box', async () => {
       await expect(
         sut.createOrder(auth, { ...dto, address: { ...address, line1: 'PO Box 12' } }),
       ).rejects.toBeInstanceOf(ConflictException);
+      expect(prints.createOrder).not.toHaveBeenCalled();
+    });
+
+    it('leaves the order unpaid and unmade for a declined card, no card, or no connection', async () => {
       await expect(sut.createOrder(auth, { ...dto, paymentToken: 'sandbox-declined' })).rejects.toMatchObject({
         status: 402,
       });
+      await expect(sut.createOrder(auth, { ...dto, paymentToken: null })).rejects.toMatchObject({ status: 402 });
+      expect(prints.updateOrder).toHaveBeenCalledWith(ORDER, { payment: 'declined' });
       await expect(sut.createOrder(auth, { ...dto, paymentToken: 'sandbox-unreachable' })).rejects.toBeInstanceOf(
         HttpException,
       );
-      expect(prints.createOrder).not.toHaveBeenCalled();
+      expect(prints.updateOrder).toHaveBeenLastCalledWith(ORDER, { payment: 'failed' });
+      expect(mocks.job.queue).not.toHaveBeenCalled();
+    });
+
+    it('returns the same order for a repeated idempotency key, without charging again', async () => {
+      prints.createOrder.mockResolvedValue({ order: orderRow(), created: false });
+      const charge = vi.spyOn(sut.cloudCheckout, 'charge');
+      const order = await sut.createOrder(auth, dto);
+      expect(order.id).toBe(ORDER);
+      expect(charge).not.toHaveBeenCalled();
+      expect(mocks.job.queue).not.toHaveBeenCalled();
+    });
+
+    it('retries the same charge for a repeat of an unpaid attempt', async () => {
+      prints.createOrder.mockResolvedValue({
+        order: orderRow({ payment: 'declined', paymentId: null }),
+        created: false,
+      });
+      const charge = vi.spyOn(sut.cloudCheckout, 'charge');
+      await sut.createOrder(auth, dto);
+      expect(charge).toHaveBeenCalledWith(expect.objectContaining({ reference: ORDER }));
+      expect(mocks.job.queue).toHaveBeenCalledOnce();
     });
 
     it('refuses a product the lab can’t make for the address', async () => {
@@ -202,6 +245,30 @@ describe(PrintService.name, () => {
     it('skips an order that is no longer being prepared', async () => {
       prints.getOrder.mockResolvedValue(orderRow({ fulfilment: 'submitted' }));
       await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Skipped);
+      prints.getOrder.mockResolvedValue(orderRow({ payment: 'pending' }));
+      await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Skipped);
+    });
+
+    it('fails an order whose photo became a partner’s Locked copy or was trashed after ordering', async () => {
+      const items = [
+        { ...line, revisionId: null, projectId: null, crop: null, title: 'Print', detail: '', unitPrice: 129 },
+      ];
+      prints.getOrder.mockResolvedValue(orderRow({ items }));
+      prints.updateOrder.mockResolvedValue(undefined);
+      mocks.user.get.mockResolvedValue({ id: ME, metadata: [] } as never);
+      mocks.notification.create.mockResolvedValue({ id: 'n' } as never);
+      for (const changed of [facts({ locked: true, partnerCopy: true }), facts({ trashed: true })]) {
+        prints.getAssetFacts.mockResolvedValue([changed]);
+        await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Failed);
+        expect(prints.updateOrder).toHaveBeenLastCalledWith(
+          ORDER,
+          expect.objectContaining({
+            fulfilment: 'failed',
+            failure: expect.stringMatching(/locked or moved to the trash/),
+          }),
+        );
+      }
+      expect(prints.getPrintSource).not.toHaveBeenCalled();
     });
 
     it('marks the order failed and tells its owner when a file can’t be made', async () => {

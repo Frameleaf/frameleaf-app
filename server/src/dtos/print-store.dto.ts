@@ -9,6 +9,11 @@ import { PRICE_ROUNDINGS } from 'src/utils/print-catalogue.js';
 const Id = z.uuidv4();
 const Cents = z.int().min(0);
 const DateTime = z.string().meta({ format: 'date-time' });
+/** A public gallery order is capped: lines, and copies of each. */
+export const GALLERY_MAX_LINES = 50;
+export const GALLERY_MAX_COPIES = 20;
+/** Orders one gallery client may start an hour, paid or not. */
+export const GALLERY_ORDERS_PER_HOUR = 5;
 
 const MarkupSchema = z
   .strictObject({
@@ -179,16 +184,21 @@ const GalleryPrintOrderCreateSchema = z
           productId: z.string().max(40),
           sizeId: z.string().max(40),
           optionId: z.string().max(40).optional(),
-          quantity: z.int().min(1).max(100),
+          quantity: z.int().min(1).max(GALLERY_MAX_COPIES),
           crop: PrintCropSchema.optional(),
         }),
       )
       .min(1)
-      .max(200),
+      .max(GALLERY_MAX_LINES),
     speedId: z.enum(['standard', 'express']),
     address: PrintAddressSchema,
     email: z.email().max(320),
-    paymentToken: z.string().max(500).nullable().default(null),
+    paymentToken: z.string().max(500).nullable().default(null).describe('As for a household order'),
+    idempotencyKey: z
+      .uuidv4()
+      .describe(
+        'A key the app makes for one checkout attempt; sending it again returns the same order, never a second one',
+      ),
   })
   .meta({ id: 'GalleryPrintOrderCreateDto' });
 

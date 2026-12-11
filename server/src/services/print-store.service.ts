@@ -2,12 +2,15 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import {
+  GALLERY_ORDERS_PER_HOUR,
   GalleryPrintOrderCreateDto,
   GalleryPrintOrderResponseDto,
   GalleryPrintProductsResponseDto,
@@ -213,7 +216,7 @@ export class PrintStoreService extends BaseService {
       this.workspace.get(ownerId),
     ]);
     const names = new Map((workspace?.value.shoots ?? []).map((shoot) => [shoot.id, shoot.name]));
-    const orders = await Promise.all(rows.map((row) => this.prints.syncOrder(row)));
+    const orders = await Promise.all(rows.map((row) => this.prints.syncOrderSometimes(row)));
     const mapped = orders.map((order) => ({
       id: order.id,
       number: orderNumber(order.id),
@@ -314,6 +317,20 @@ export class PrintStoreService extends BaseService {
         code: 'cloud_unlinked',
       });
     }
+    // Each client may start only a few orders an hour (paid or not): a public page can't fill the studio's disk.
+    const recent = await this.printRepository.countRecentStoreOrders(
+      gallery.ownerId,
+      gallery.shootId,
+      gallery.recipient.id,
+      dto.idempotencyKey,
+      new Date(Date.now() - 3_600_000),
+    );
+    if (recent >= GALLERY_ORDERS_PER_HOUR) {
+      throw new HttpException(
+        { message: 'Too many orders from this gallery just now. Try again later.', code: 'rate_limited' },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
     const photos = new Map(gallery.photos.map((photo) => [photo.captureId, photo]));
     const facts = new Map(
       (await this.printRepository.getAssetFacts([...new Set(gallery.photos.map((photo) => photo.assetId))])).map(
@@ -369,33 +386,43 @@ export class PrintStoreService extends BaseService {
     );
     const cost = sum((item) => item.unitCost ?? 0);
     const fee = sum((item) => item.unitFee ?? 0);
-    const paymentId = await this.prints.charge(totals.total, dto.paymentToken);
-    const order = await this.printRepository.createOrder({
-      ownerId: gallery.ownerId,
-      items,
-      totals: { ...totals, cost, fee, earnings: totals.subtotal - cost - fee },
-      currency: PRINT_CURRENCY,
-      speedId: dto.speedId,
-      address: dto.address,
-      paymentId,
-      shootId: gallery.shootId,
-      client: { name: dto.address.name || gallery.recipient.name, email: dto.email },
-    });
-    await this.prints.startOrder(order);
+    const order = await this.prints.placeOrder(
+      {
+        ownerId: gallery.ownerId,
+        items,
+        totals: { ...totals, cost, fee, earnings: totals.subtotal - cost - fee },
+        currency: PRINT_CURRENCY,
+        speedId: dto.speedId,
+        address: dto.address,
+        idempotencyKey: dto.idempotencyKey,
+        shootId: gallery.shootId,
+        client: {
+          name: dto.address.name || gallery.recipient.name,
+          email: dto.email,
+          recipientId: gallery.recipient.id,
+        },
+      },
+      dto.paymentToken,
+    );
     const window = deliveryWindow(order.speedId, order.createdAt);
     return {
       id: order.id,
       number: orderNumber(order.id),
       status: order.status,
       currency: order.currency,
-      items: items.map((item) => ({
+      items: order.items.map((item) => ({
         captureId: item.captureId!,
         title: item.title,
         detail: item.detail,
         quantity: item.quantity,
         unitPrice: item.unitPrice,
       })),
-      totals,
+      totals: {
+        subtotal: order.totals.subtotal,
+        shipping: order.totals.shipping,
+        tax: order.totals.tax,
+        total: order.totals.total,
+      },
       arrivesFrom: window.from,
       arrivesTo: window.to,
     };

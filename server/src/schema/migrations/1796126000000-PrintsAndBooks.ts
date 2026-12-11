@@ -19,6 +19,8 @@ export async function up(db: Kysely<any>): Promise<void> {
     "speedId" text NOT NULL,
     address jsonb NOT NULL,
     "paymentId" text,
+    payment text NOT NULL DEFAULT 'pending',
+    "idempotencyKey" uuid NOT NULL,
     events jsonb NOT NULL DEFAULT '{}',
     tracking jsonb,
     problem jsonb,
@@ -33,6 +35,9 @@ export async function up(db: Kysely<any>): Promise<void> {
   )`.execute(db);
   await sql`CREATE INDEX "print_order_ownerId_createdAt_idx" ON print_order ("ownerId", "createdAt")`.execute(db);
   await sql`CREATE INDEX print_order_open_idx ON print_order ("updatedAt") WHERE (status <> 'delivered'::text)`.execute(db);
+  await sql`CREATE UNIQUE INDEX "print_order_ownerId_idempotencyKey_key" ON print_order ("ownerId", "idempotencyKey")`.execute(
+    db,
+  );
 
   await sql`CREATE TABLE print_project (
     id uuid NOT NULL DEFAULT gen_random_uuid(),

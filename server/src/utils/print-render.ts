@@ -2,6 +2,7 @@
  * FL-1065 / FL-1067: print-ready files. A print is the photo cropped to the product's shape, in sRGB, as a JPEG at
  * quality 95, at the lab's pixels for the size. A book or calendar is one PDF. Originals are only ever read.
  */
+import { createWriteStream } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,6 +23,8 @@ const fontRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../resourc
 const sans = resolve(fontRoot, 'google-sans.ttf');
 const serif = resolve(fontRoot, 'noto-serif.ttf');
 const POINTS_PER_CM = 72 / 2.54;
+/** The largest source a print is made from (about 32k × 32k); anything bigger is refused rather than decoded. */
+const PRINT_MAX_INPUT_PIXELS = 1_000_000_000;
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 /** Writes `bytes` to `file` through a temporary file, so a half-written file is never seen. */
@@ -83,7 +86,7 @@ export async function renderPrintFile(input: {
   const photo = await orientedSize(input.source);
   if (!photo.width || !photo.height) throw new Error('The photo could not be read');
   const target = printPixels(photo, input.size, input.crop, input.ppi);
-  let image = sharp(input.source, { failOn: 'none', limitInputPixels: false }).rotate();
+  let image = sharp(input.source, { failOn: 'none', limitInputPixels: PRINT_MAX_INPUT_PIXELS }).rotate();
   image =
     input.crop.fit === 'fill'
       ? image.extract(fillRegion(photo, target, input.crop)).resize(target.width, target.height, { fit: 'fill' })
@@ -102,7 +105,7 @@ export async function renderPrintFile(input: {
 async function boxImage(source: string, widthPt: number, heightPt: number, ppi: number) {
   const width = Math.max(1, Math.round((widthPt / 72) * ppi));
   const height = Math.max(1, Math.round((heightPt / 72) * ppi));
-  return sharp(source, { failOn: 'none', limitInputPixels: false })
+  return sharp(source, { failOn: 'none', limitInputPixels: PRINT_MAX_INPUT_PIXELS })
     .rotate()
     .resize(width, height, { fit: 'cover', position: 'attention' })
     .flatten({ background: '#ffffff' })
@@ -112,18 +115,30 @@ async function boxImage(source: string, widthPt: number, heightPt: number, ppi: 
     .toBuffer();
 }
 
-function newPdf(title: string, widthPt: number, heightPt: number) {
+/** A PDF streamed to `out` through a temporary file, so a half-written file is never seen. */
+async function newPdf(out: string, title: string, widthPt: number, heightPt: number) {
+  await mkdir(dirname(out), { recursive: true, mode: 0o700 });
+  const temporary = `${out}.${process.pid}.${Date.now()}.tmp`;
   const doc = new PDFDocument({ size: [widthPt, heightPt], margin: 0, autoFirstPage: false, info: { Title: title } });
-  const chunks: Buffer[] = [];
-  doc.on('data', (chunk: Buffer) => {
-    chunks.push(chunk);
-  });
-  const done = new Promise<Buffer>((resolve, reject) => {
-    doc.on('end', () => resolve(Buffer.concat(chunks)));
+  const file = createWriteStream(temporary, { mode: 0o600 });
+  const written = new Promise<void>((resolve, reject) => {
+    file.on('finish', resolve);
+    file.on('error', reject);
     doc.on('error', reject);
   });
+  doc.pipe(file);
   doc.registerFont('sans', sans);
   doc.registerFont('serif', serif);
+  const done = async () => {
+    doc.end();
+    try {
+      await written;
+      await rename(temporary, out);
+    } catch (error) {
+      await rm(temporary, { force: true });
+      throw error;
+    }
+  };
   return { doc, done };
 }
 
@@ -132,10 +147,16 @@ function newPdf(title: string, widthPt: number, heightPt: number) {
  * photo id to the file to print; photos missing from it leave their place blank. `ppi` is 300 for the lab and lower
  * for a preview.
  */
-export async function renderBookPdf(book: BookDocument, size: BookSize, photos: Map<string, string>, ppi: number) {
+export async function renderBookPdf(
+  book: BookDocument,
+  size: BookSize,
+  photos: Map<string, string>,
+  ppi: number,
+  out: string,
+) {
   const pageW = size.page.width * POINTS_PER_CM;
   const pageH = size.page.height * POINTS_PER_CM;
-  const { doc, done } = newPdf(book.title || 'Photo book', pageW, pageH);
+  const { doc, done } = await newPdf(out, book.title || 'Photo book', pageW, pageH);
 
   doc.addPage({ size: [pageW, pageH], margin: 0 });
   const cover = book.coverId ? photos.get(book.coverId) : undefined;
@@ -176,8 +197,7 @@ export async function renderBookPdf(book: BookDocument, size: BookSize, photos: 
   // The pages the book has but no spread fills stay blank, so the page count is what was ordered.
   for (let page = 2 * book.spreads.length; page < book.pages; page += 2)
     doc.addPage({ size: [pageW * 2, pageH], margin: 0 });
-  doc.end();
-  return done;
+  await done();
 }
 
 /** A calendar as one PDF: a cover, then one page per month with its photo above the month's grid and holidays. */
@@ -187,10 +207,11 @@ export async function renderCalendarPdf(
   title: string,
   photos: Map<string, string>,
   ppi: number,
+  out: string,
 ) {
   const pageW = size.page.width * POINTS_PER_CM;
   const pageH = size.page.height * POINTS_PER_CM;
-  const { doc, done } = newPdf(title || 'Calendar', pageW, pageH);
+  const { doc, done } = await newPdf(out, title || 'Calendar', pageW, pageH);
   const holidays = holidaysFor(calendar.region);
   const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const days = calendar.weekStart === 1 ? [...weekdays.slice(1), weekdays[0]] : weekdays;
@@ -232,6 +253,5 @@ export async function renderCalendarPdf(
       }
     }
   }
-  doc.end();
-  return done;
+  await done();
 }

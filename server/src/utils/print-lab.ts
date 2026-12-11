@@ -146,12 +146,15 @@ export class SandboxPrintLab implements PrintLab {
   }
 }
 
-/** SANDBOX checkout: never charges anything. `sandbox-declined` and `sandbox-unreachable` fail as named. */
+/** SANDBOX checkout: never charges anything. A `sandbox-…` token pays, except `sandbox-declined` and `sandbox-unreachable`, which fail as named; no token is declined. */
 export class SandboxCloudCheckout implements CloudCheckout {
   readonly name = 'sandbox';
 
   charge(request: CheckoutRequest): Promise<CheckoutResult> {
-    if (request.paymentToken === 'sandbox-declined') return Promise.resolve({ outcome: 'declined' });
+    // Only an explicit sandbox payment pays: no token (or any other) is declined.
+    if (!request.paymentToken?.startsWith('sandbox-') || request.paymentToken === 'sandbox-declined') {
+      return Promise.resolve({ outcome: 'declined' });
+    }
     if (request.paymentToken === 'sandbox-unreachable') return Promise.resolve({ outcome: 'unreachable' });
     return Promise.resolve({ outcome: 'paid', paymentId: `sandbox-${digest(request.reference).slice(0, 16)}` });
   }
