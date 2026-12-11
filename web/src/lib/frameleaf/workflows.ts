@@ -51,8 +51,38 @@ export type WorkflowParameterSchema = {
   maxItems?: number;
 };
 
-export type WorkflowBlockKind = 'split' | 'switch';
-export const WORKFLOW_BLOCK_KINDS: readonly WorkflowBlockKind[] = ['split', 'switch'];
+/** FL-1978: the blocks only Advanced can show, in the order the mock lists them. */
+export type WorkflowBlockKind = 'split' | 'switch' | 'wait' | 'ask' | 'limit' | 'setVar' | 'run' | 'onError';
+export const WORKFLOW_BLOCK_KINDS: readonly WorkflowBlockKind[] = [
+  'split',
+  'switch',
+  'wait',
+  'ask',
+  'limit',
+  'setVar',
+  'run',
+  'onError',
+];
+
+/** FL-1977: the values every photo has; a Remember a value block cannot take one of these names. */
+export const WORKFLOW_BUILT_IN_VALUES: readonly string[] = [
+  'date',
+  'year',
+  'month',
+  'decade',
+  'place',
+  'city',
+  'country',
+  'people',
+  'person',
+  'camera',
+  'album',
+];
+/** A Remember a value name: letters and digits, starting with a letter. */
+export const WORKFLOW_VALUE_NAME = /^[A-Za-z][A-Za-z0-9]{0,39}$/;
+export const WORKFLOW_VALUE_MAX = 500;
+export const WORKFLOW_WAIT_MAX_MINUTES = 525_600;
+export const WORKFLOW_LIMIT_MAX = 100_000;
 
 export type WorkflowDraftStep = {
   /** The server's step id; keeps a stored credential that the draft leaves out. */
@@ -77,6 +107,8 @@ export type WorkflowDraftBlock = {
   id?: string;
   kind: string;
   name: string | null;
+  /** FL-1977: the block's own settings (a wait's length, a saved value's name); the server's contract. */
+  config?: Record<string, unknown>;
   paths: WorkflowDraftPath[];
   extra: Record<string, unknown>;
 };
@@ -198,7 +230,7 @@ const KNOWN_WORKFLOW_KEYS = new Set([
   'extra',
 ]);
 const KNOWN_STEP_KEYS = new Set(['id', 'method', 'config', 'enabled', 'extra', 'storedSecrets']);
-const KNOWN_BLOCK_KEYS = new Set(['id', 'kind', 'name', 'paths', 'extra']);
+const KNOWN_BLOCK_KEYS = new Set(['id', 'kind', 'name', 'config', 'paths', 'extra']);
 const KNOWN_PATH_KEYS = new Set(['id', 'name', 'source', 'steps', 'extra']);
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
@@ -389,6 +421,7 @@ export function draftFromDocument(raw: unknown, previous?: WorkflowDraft): Workf
           ...(blockId && { id: blockId }),
           kind: (node.kind as string).trim(),
           name: textOrNull(node.name),
+          ...(isPlainObject(node.config) && { config: cloneJson(node.config) }),
           paths: (node.paths as Record<string, unknown>[]).map((path) => {
             const pathId = typeof path.id === 'string' && path.id.trim() ? path.id : undefined;
             return {
@@ -462,6 +495,7 @@ const serializeTreeForDocument = (nodes: readonly WorkflowDraftNode[], portable 
         ...(node.id && { id: node.id }),
         kind: node.kind,
         ...(node.name !== null && { name: node.name }),
+        ...(node.config && { config: portable ? withoutCredentials(node.config) : cloneJson(node.config) }),
         paths: node.paths.map((path) => ({
           ...(portable ? (withoutCredentials(path.extra) as Record<string, unknown>) : path.extra),
           ...(path.id && { id: path.id }),
@@ -487,6 +521,7 @@ const serializeTreeForDto = (nodes: readonly WorkflowDraftNode[]): Record<string
         ...(node.id && { id: node.id }),
         kind: node.kind,
         name: node.name,
+        ...(node.config && { config: cloneJson(node.config) }),
         paths: node.paths.map((path) => ({
           ...(path.id && { id: path.id }),
           name: path.name,
@@ -572,6 +607,7 @@ const exportShareTreeNodes = (nodes: Record<string, unknown>[]): Record<string, 
         ...(typeof node.id === 'string' && { id: node.id }),
         kind: node.kind,
         ...(typeof node.name === 'string' && node.name.trim() && { name: node.name }),
+        ...(isPlainObject(node.config) && { config: withoutCredentials(cloneJson(node.config)) }),
         paths: paths.map((path) => ({
           ...(isPlainObject(path.extra) && (withoutCredentials(cloneJson(path.extra)) as Record<string, unknown>)),
           ...(typeof path.id === 'string' && { id: path.id }),
@@ -625,6 +661,7 @@ const parseResponseTree = (nodes: Record<string, unknown>[]): WorkflowDraftNode[
         ...(typeof node.id === 'string' && { id: node.id }),
         kind: String(node.kind),
         name: textOrNull(node.name),
+        ...(isPlainObject(node.config) && { config: cloneJson(node.config) }),
         paths: paths.map((path) => ({
           ...(typeof path.id === 'string' && { id: path.id }),
           name: textOrNull(path.name),
@@ -881,6 +918,66 @@ const collectBlocks = (nodes: readonly WorkflowDraftNode[]): WorkflowDraftBlock[
     isDraftBlock(node) ? [node, ...node.paths.flatMap((path) => collectBlocks(path.steps))] : [],
   );
 
+/** The blocks that come straight after an action in their own list (If a step fails guards that action). */
+const blocksAfterAnAction = (nodes: readonly WorkflowDraftNode[], found = new Set<WorkflowDraftBlock>()) => {
+  for (const [index, node] of nodes.entries()) {
+    if (!isDraftBlock(node)) {
+      continue;
+    }
+    const before = nodes[index - 1];
+    if (before && !isDraftBlock(before)) {
+      found.add(node);
+    }
+    for (const path of node.paths) {
+      blocksAfterAnAction(path.steps, found);
+    }
+  }
+  return found;
+};
+
+const isWholeNumber = (value: unknown, min: number, max: number): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max;
+
+/** FL-1978: what is wrong with the settings of a block that has them; mirrors the server's check. */
+function blockSettingsProblem(block: WorkflowDraftBlock, afterAction: boolean): string | undefined {
+  const config = block.config ?? {};
+  switch (block.kind) {
+    case 'wait': {
+      const ok =
+        isWholeNumber(config.minutes, 1, WORKFLOW_WAIT_MAX_MINUTES) ||
+        (typeof config.until === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(config.until));
+      return ok ? undefined : get(t)('automation_wait_problem');
+    }
+    case 'limit': {
+      const ok = isWholeNumber(config.count, 1, WORKFLOW_LIMIT_MAX) && ['hour', 'day'].includes(config.per as string);
+      return ok ? undefined : get(t)('automation_limit_problem');
+    }
+    case 'setVar': {
+      if (typeof config.name !== 'string' || !WORKFLOW_VALUE_NAME.test(config.name)) {
+        return get(t)('automation_problem_set_var_name');
+      }
+      if (WORKFLOW_BUILT_IN_VALUES.includes(config.name)) {
+        return get(t)('automation_problem_set_var_builtin', { values: { name: config.name } });
+      }
+      return typeof config.value === 'string' && config.value.length <= WORKFLOW_VALUE_MAX
+        ? undefined
+        : get(t)('automation_problem_set_var_value');
+    }
+    case 'run': {
+      return typeof config.workflowId === 'string' && config.workflowId ? undefined : get(t)('automation_problem_run');
+    }
+    case 'onError': {
+      if (block.paths.length !== 1 || block.paths[0].source) {
+        return get(t)('automation_problem_on_error_shape');
+      }
+      return afterAction ? undefined : get(t)('automation_problem_on_error_place');
+    }
+    default: {
+      return undefined;
+    }
+  }
+}
+
 /** What stops a draft from running with the installed methods and triggers; every step and block counts. */
 export function workflowProblems(
   draft: Pick<WorkflowDraft, 'trigger' | 'steps' | 'tree' | 'source' | 'schedule'> &
@@ -917,6 +1014,7 @@ export function workflowProblems(
     if (!supportsPhotos) {
       problems.push({ message: get(t)('automation_problem_blocks_need_photo_trigger') });
     }
+    const afterAction = blocksAfterAnAction(nodes);
     for (const block of blocks) {
       if (!WORKFLOW_BLOCK_KINDS.includes(block.kind as WorkflowBlockKind)) {
         problems.push({
@@ -929,6 +1027,14 @@ export function workflowProblems(
             unsupportedActions.add(action);
           }
         }
+        continue;
+      }
+      const settings = blockSettingsProblem(block, afterAction.has(block));
+      if (settings) {
+        problems.push({ blockId: block.id, message: settings });
+        continue;
+      }
+      if (!['split', 'switch'].includes(block.kind)) {
         continue;
       }
       if (block.kind === 'split') {

@@ -8,7 +8,6 @@ import {
   createSplitBlock,
   createSwitchBlock,
   hasOtherwisePath,
-  moveSwitchPath,
   reconcileSavedDraftIds,
   removeSwitchPath,
   toggleSwitchOtherwise,
@@ -84,12 +83,6 @@ describe('FL-1975 automation tree helpers & serialization', () => {
     sw = addSwitchPath(sw);
     expect(sw.paths).toHaveLength(4);
     expect(sw.paths.at(-1)?.source).toBeNull();
-
-    // reordering stays within conditional paths
-    const [firstId, secondId] = [sw.paths[0].id, sw.paths[1].id];
-    sw = moveSwitchPath(sw, 0, 1);
-    expect(sw.paths[0].id).toBe(secondId);
-    expect(sw.paths[1].id).toBe(firstId);
 
     // toggling Otherwise off and back on
     sw = toggleSwitchOtherwise(sw);

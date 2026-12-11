@@ -11,6 +11,7 @@
   import AutomationBlanks from './AutomationBlanks.svelte';
   import AutomationEditor from './AutomationEditor.svelte';
   import AutomationTemplates from './AutomationTemplates.svelte';
+  import AutomationViewSwitch from './AutomationViewSwitch.svelte';
   import { beforeNavigate, goto } from '$app/navigation';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import EmptyRow from '$lib/components/frameleaf/EmptyRow.svelte';
@@ -44,6 +45,7 @@
   } from '$lib/frameleaf/workflows';
   import { pluginManager } from '$lib/managers/plugin-manager.svelte';
   import { Route } from '$lib/route';
+  import { automationsView } from '$lib/stores/preferences.store';
   import { downloadJson } from '$lib/utils';
   import { getServerErrorMessage } from '$lib/utils/handle-error';
   import {
@@ -452,6 +454,9 @@
       workflow={editing.workflow}
       draft={editing.draft}
       unsaved={editing.imported}
+      others={workflows
+        .filter((item) => item.id !== editing?.workflow?.id)
+        .map((item) => ({ id: item.id, name: item.name }))}
       {onSaved}
       onBack={close}
       {onDeleted}
@@ -466,6 +471,11 @@
         <p>{$t('automation_intro')}</p>
       </div>
       <div class="head-actions">
+        <AutomationViewSwitch
+          view={$automationsView}
+          label={$t('automation_view_home')}
+          onChange={(view) => automationsView.set(view)}
+        />
         <Button variant="primary" onclick={() => open()}>
           <Icon icon={mdiPlus} size="16" aria-hidden />
           {$t('automation_new')}
@@ -500,7 +510,10 @@
             <li>
               <span class="icon" aria-hidden="true"><Icon icon={mdiRobotOutline} size="20" /></span>
               <button type="button" class="open" onclick={() => open(workflow)}>
-                <strong>{name}</strong>
+                <strong>
+                  {name}
+                  {#if workflow.needsAdvanced}<span class="pill">{$t('automation_mode_advanced')}</span>{/if}
+                </strong>
                 <span class="au-muted">
                   {automationSummary(
                     draftFromWorkflow(workflow),
@@ -582,8 +595,9 @@
   }
   .head-actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--fl-space-2);
+    gap: var(--fl-space-3);
   }
   h2 {
     margin: 0 0 var(--fl-space-3);
@@ -639,8 +653,24 @@
     outline-offset: var(--fl-focus-offset);
   }
   .open strong {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--fl-space-2);
     font-weight: 600;
     overflow-wrap: anywhere;
+  }
+  /* prototype automations.css `.au-pill.ai`: an automation only Advanced can show */
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    padding: var(--fl-space-half) var(--fl-space-2);
+    border-radius: var(--fl-radius-pill);
+    background: var(--fl-ai-soft);
+    color: var(--fl-ai);
+    font-size: var(--fl-font-micro);
+    font-weight: 600;
+    vertical-align: middle;
   }
   @media (max-width: 640px) {
     .automations {
@@ -650,6 +680,9 @@
     .head {
       flex-direction: column;
       align-items: stretch;
+    }
+    .head-actions {
+      justify-content: space-between;
     }
     .icon {
       display: none;
