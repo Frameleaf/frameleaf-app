@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable, Sequence
-from contextlib import nullcontext
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Lock
+from threading import Condition, Lock
 from typing import Any
 from uuid import uuid4
 
@@ -60,6 +60,89 @@ MigraphxInputSignature = tuple[tuple[str, str, tuple[int, ...]], ...]
 _migraphx_registry_lock = Lock()
 _migraphx_model_locks: dict[str, Lock] = {}
 _migraphx_compiled_inputs: set[tuple[str, MigraphxInputSignature]] = set()
+
+
+def _coreml_input_signature(input_feed: Mapping[str, NDArray[Any]]) -> tuple[tuple[str, tuple[int, ...]], ...]:
+    return tuple((name, tuple(value.shape)) for name, value in sorted(input_feed.items()))
+
+
+class _CoreMLSessionGate:
+    """Reader-writer gate for native CoreML sessions.
+
+    Production inference (`observer is None`) acquires shared reader access so concurrent requests
+    for the already-specialized input shape execute `session.run()` in parallel. Shape changes and
+    observed qualification runs acquire exclusive writer access so `self.session` and its compiled
+    cache directory are never replaced underneath an in-flight call.
+    """
+
+    def __init__(self) -> None:
+        self._cond = Condition()
+        self._readers = 0
+        self._writer = False
+        self._waiting_writers = 0
+
+    @contextmanager
+    def exclusive(self) -> Iterator[None]:
+        with self._cond:
+            self._waiting_writers += 1
+            try:
+                while self._writer or self._readers > 0:
+                    self._cond.wait()
+                self._writer = True
+            finally:
+                self._waiting_writers -= 1
+                if self._waiting_writers == 0:
+                    self._cond.notify_all()
+        try:
+            yield
+        finally:
+            with self._cond:
+                self._writer = False
+                self._cond.notify_all()
+
+    @contextmanager
+    def shared_for_shape(self, matches: Callable[[], bool], specialize: Callable[[], None]) -> Iterator[None]:
+        with self._cond:
+            while True:
+                if not self._writer and matches():
+                    if self._waiting_writers == 0:
+                        self._readers += 1
+                        break
+                    self._cond.wait()
+                    continue
+                if not self._writer and self._readers == 0:
+                    self._writer = True
+                    try:
+                        # Release the condition lock while compiling/specializing so waiters don't spin.
+                        self._cond.release()
+                        try:
+                            if not matches():
+                                specialize()
+                        finally:
+                            self._cond.acquire()
+                    except BaseException:
+                        self._writer = False
+                        self._cond.notify_all()
+                        raise
+                    self._writer = False
+                    self._readers += 1
+                    self._cond.notify_all()
+                    break
+                self._waiting_writers += 1
+                try:
+                    while self._writer or (self._readers > 0 and not matches()):
+                        self._cond.wait()
+                finally:
+                    self._waiting_writers -= 1
+                    if self._waiting_writers == 0:
+                        self._cond.notify_all()
+        try:
+            yield
+        finally:
+            with self._cond:
+                self._readers -= 1
+                if self._readers == 0:
+                    self._cond.notify_all()
 
 
 def _migraphx_get_model_lock(model_key: str) -> Lock:
@@ -140,8 +223,8 @@ class OrtSession:
         self.model_sha256: str | None = None
         self._source_model_path = self.model_path
         native = current_policy()
-        self._coreml_lock = (
-            Lock()
+        self._coreml_gate = (
+            _CoreMLSessionGate()
             if native is not None
             and native.provider == "CoreMLExecutionProvider"
             and sess_options is None
@@ -290,16 +373,22 @@ class OrtSession:
     ) -> list[NDArray[np.float32]]:
         native = current_policy()
         observer = native.observer if native is not None else None
-        if self._coreml_lock is not None:
-            with self._coreml_lock:
-                self._specialize_coreml(input_feed)
-                with (
-                    observer.observe(self.source_model_path, self.model_sha256)
-                    if observer is not None
-                    else nullcontext()
-                ):
-                    coreml_outputs: list[NDArray[np.float32]] = self.session.run(output_names, input_feed, run_options)
-                    return coreml_outputs
+        if self._coreml_gate is not None:
+            if observer is not None:
+                with self._coreml_gate.exclusive():
+                    self._specialize_coreml(input_feed)
+                    with observer.observe(self.source_model_path, self.model_sha256):
+                        coreml_outputs: list[NDArray[np.float32]] = self.session.run(
+                            output_names, input_feed, run_options
+                        )
+                        return coreml_outputs
+            signature = _coreml_input_signature(input_feed)
+            with self._coreml_gate.shared_for_shape(
+                lambda: self._coreml_shape == signature,
+                lambda: self._specialize_coreml(input_feed),
+            ):
+                coreml_outputs = self.session.run(output_names, input_feed, run_options)
+                return coreml_outputs
         with observer.observe(self.source_model_path, self.model_sha256) if observer is not None else nullcontext():
             if "MIGraphXExecutionProvider" in self.providers:
                 model_key = self.model_path.resolve().as_posix()
@@ -319,7 +408,7 @@ class OrtSession:
             return outputs
 
     def _specialize_coreml(self, input_feed: dict[str, NDArray[Any]]) -> None:
-        signature = tuple((name, tuple(value.shape)) for name, value in sorted(input_feed.items()))
+        signature = _coreml_input_signature(input_feed)
         if signature == self._coreml_shape:
             return
         native = current_policy()
@@ -408,7 +497,11 @@ class OrtSession:
 
     @property
     def _provider_options_default(self) -> list[dict[str, Any]]:
-        native = current_policy() is not None
+        policy = current_policy()
+        native = policy is not None
+        qualifying_coreml = policy is not None and (
+            getattr(policy, "observer", None) is not None or getattr(policy, "profile_dir", None) is not None
+        )
         provider_options = []
         for provider in self.providers:
             match provider:
@@ -438,12 +531,13 @@ class OrtSession:
                         "cache_dir": (runtime_cache_dir(self.model_path) / "openvino").as_posix(),
                     }
                 case "CoreMLExecutionProvider":
-                    # Native fixtures need float32 accuracy without the expensive prediction specialization.
+                    # Qualification fixtures need float32 accuracy without the expensive prediction specialization;
+                    # production desktop inference uses ALL compute units (including ANE) and fast FP16 execution.
                     options = {
                         "ModelFormat": "MLProgram",
-                        "MLComputeUnits": "CPUAndGPU" if native else "ALL",
-                        "SpecializationStrategy": "Default" if native else "FastPrediction",
-                        "AllowLowPrecisionAccumulationOnGPU": "0" if native else "1",
+                        "MLComputeUnits": "CPUAndGPU" if qualifying_coreml else "ALL",
+                        "SpecializationStrategy": "Default" if qualifying_coreml else "FastPrediction",
+                        "AllowLowPrecisionAccumulationOnGPU": "0" if qualifying_coreml else "1",
                         "ModelCacheDirectory": (runtime_cache_dir(self.model_path) / "coreml").as_posix(),
                     }
                 case _:
