@@ -4702,6 +4702,8 @@ export type MemoriesResponse = {
     pushTimeZone: string;
     /** Whether memories appear in web sidebar */
     sidebarWeb: boolean;
+    /** Whether to send a notification when the weekly recap is ready; off by default */
+    weeklyRecapPush: boolean;
 };
 export type PeopleResponse = {
     /** Whether people are enabled */
@@ -4989,6 +4991,8 @@ export type MemoriesUpdate = {
     pushTimeZone?: string;
     /** Whether memories appear in web sidebar */
     sidebarWeb?: boolean;
+    /** Whether to send a notification when the weekly recap is ready; off by default */
+    weeklyRecapPush?: boolean;
 };
 export type PeopleUpdate = {
     /** Whether people are enabled */
@@ -14769,6 +14773,12 @@ export type MemoryOccasionDto = {
     /** The person the memory is about */
     personId: string;
 };
+export type MemoryRecapDto = {
+    /** What wrote the recap's words; 'template' for the built-in wording */
+    generatedBy: string;
+    /** The Monday the recapped week starts on, 'yyyy-MM-dd' */
+    week: string;
+};
 export type MemorySlimAssetDto = {
     /** When the file was captured (UTC) */
     fileCreatedAt: string;
@@ -14807,6 +14817,8 @@ export type MemoryResponseDto = {
     occasion?: MemoryOccasionDto;
     /** Owner user ID */
     ownerId: string;
+    /** Set when this memory is a weekly recap */
+    recap?: MemoryRecapDto;
     /** Date when memory was seen */
     seenAt?: string;
     /** Date when memory should be shown */
@@ -24840,12 +24852,25 @@ export type WorkflowCreateDto = {
     schedule?: (WorkflowScheduleDto) | null;
     source?: (WorkflowSourceDto) | null;
     steps?: WorkflowStepDto[];
-    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). "split" and "switch": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: "setVar" (config { name, value }) remembers a value later steps use as {{name}}; "run" (config { workflowId }) hands the photo to another of your automations; "onError" (config { retries }, one path) guards the action before it. Given, it replaces steps */
+    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). "split" and "switch": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: "setVar" (config { name, value }) remembers a value later steps use as {{name}}; "run" (config { workflowId }) hands the photo to another of your automations; "onError" (config { retries }, one path) guards the action before it. FL-1976: a run stops at "wait" (config { minutes } or { until: "HH:mm" }), "ask" (config { by: notification | email | both, days: 1 | 3 | 7, onTimeout: skip | continue }) and "limit" (config { count, per: hour | day }) and carries on later; a "split" with config { on: "answer" } takes its first path when Ask me first was answered yes. Given, it replaces steps */
     tree?: {
         [key: string]: any;
     }[] | null;
     /** Workflow trigger type. An unavailable trigger is kept, but the workflow cannot be enabled */
     trigger: string;
+};
+export type WorkflowApprovalResponseDto = {
+    /** When the request gives up waiting for an answer */
+    answerBy: string;
+    askedAt: string;
+    /** The photo the automation asks about */
+    assetId: string;
+    id: string;
+    workflowId: string;
+    workflowName: string;
+};
+export type WorkflowApprovalAnswerDto = {
+    answer: WorkflowApprovalAnswer;
 };
 export type WorkflowCapabilitiesDto = {
     assetChanged: boolean;
@@ -24957,7 +24982,7 @@ export type WorkflowPreviewDto = {
     schedule?: (WorkflowScheduleDto) | null;
     source?: (WorkflowSourceDto) | null;
     steps?: WorkflowStepDto[];
-    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). "split" and "switch": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: "setVar" (config { name, value }) remembers a value later steps use as {{name}}; "run" (config { workflowId }) hands the photo to another of your automations; "onError" (config { retries }, one path) guards the action before it. Given, it replaces steps */
+    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). "split" and "switch": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: "setVar" (config { name, value }) remembers a value later steps use as {{name}}; "run" (config { workflowId }) hands the photo to another of your automations; "onError" (config { retries }, one path) guards the action before it. FL-1976: a run stops at "wait" (config { minutes } or { until: "HH:mm" }), "ask" (config { by: notification | email | both, days: 1 | 3 | 7, onTimeout: skip | continue }) and "limit" (config { count, per: hour | day }) and carries on later; a "split" with config { on: "answer" } takes its first path when Ask me first was answered yes. Given, it replaces steps */
     tree?: {
         [key: string]: any;
     }[] | null;
@@ -25028,7 +25053,7 @@ export type WorkflowUpdateDto = {
     schedule?: (WorkflowScheduleDto) | null;
     source?: (WorkflowSourceDto) | null;
     steps?: WorkflowStepDto[];
-    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). "split" and "switch": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: "setVar" (config { name, value }) remembers a value later steps use as {{name}}; "run" (config { workflowId }) hands the photo to another of your automations; "onError" (config { retries }, one path) guards the action before it. Given, it replaces steps */
+    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). "split" and "switch": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: "setVar" (config { name, value }) remembers a value later steps use as {{name}}; "run" (config { workflowId }) hands the photo to another of your automations; "onError" (config { retries }, one path) guards the action before it. FL-1976: a run stops at "wait" (config { minutes } or { until: "HH:mm" }), "ask" (config { by: notification | email | both, days: 1 | 3 | 7, onTimeout: skip | continue }) and "limit" (config { count, per: hour | day }) and carries on later; a "split" with config { on: "answer" } takes its first path when Ask me first was answered yes. Given, it replaces steps */
     tree?: {
         [key: string]: any;
     }[] | null;
@@ -25116,6 +25141,10 @@ export type WorkflowShareResponseDto = {
     }[];
     /** Workflow trigger type */
     trigger: string;
+};
+export type WorkflowWaitingResponseDto = {
+    /** Photos stopped at a Wait, Ask me first or At most block */
+    count: number;
 };
 export type AlbumMapMarkerDto = {
     /** Filter assets created after this date */
@@ -48783,6 +48812,30 @@ export function createWorkflow({ workflowCreateDto }: {
         body: workflowCreateDto
     })));
 }
+/**
+ * List approvals
+ */
+export function getWorkflowApprovals(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: WorkflowApprovalResponseDto[];
+    }>("/workflows/approvals", {
+        ...opts
+    }));
+}
+/**
+ * Answer an approval
+ */
+export function answerWorkflowApproval({ id, workflowApprovalAnswerDto }: {
+    id: string;
+    workflowApprovalAnswerDto: WorkflowApprovalAnswerDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/workflows/approvals/${encodeURIComponent(id)}`, oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: workflowApprovalAnswerDto
+    })));
+}
 export function getWorkflowCapabilities(opts?: Oazapfts.RequestOpts) {
     return oazapfts.ok(oazapfts.fetchJson<{
         status: 200;
@@ -48966,6 +49019,30 @@ export function getWorkflowForShare({ id }: {
         status: 200;
         data: WorkflowShareResponseDto;
     }>(`/workflows/${encodeURIComponent(id)}/share`, {
+        ...opts
+    }));
+}
+/**
+ * Cancel waiting photos
+ */
+export function cancelWorkflowWaiting({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/workflows/${encodeURIComponent(id)}/waiting`, {
+        ...opts,
+        method: "DELETE"
+    }));
+}
+/**
+ * Count waiting photos
+ */
+export function getWorkflowWaiting({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: WorkflowWaitingResponseDto;
+    }>(`/workflows/${encodeURIComponent(id)}/waiting`, {
         ...opts
     }));
 }
@@ -54325,6 +54402,10 @@ export enum WorkflowIssueCode {
     MethodUnavailable = "method_unavailable",
     MethodIncompatible = "method_incompatible",
     ConfigInvalid = "config_invalid"
+}
+export enum WorkflowApprovalAnswer {
+    Yes = "yes",
+    No = "no"
 }
 export enum WorkflowPreviewStepResult {
     Filtered = "filtered",
