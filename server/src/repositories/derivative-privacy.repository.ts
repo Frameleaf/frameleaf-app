@@ -140,12 +140,10 @@ export class DerivativePrivacyRepository {
     const { rows: items } = remaining.length === 0 ? { rows: [] } : await this.sharedItems(tx, userId, remaining);
     const owners = new Map(candidates.map((source) => [source.assetId, source.ownerId]));
     // Match preference writers' per-account lock, including when no preferences row exists yet.
-    for (const ownerId of [
-      ...new Set([...items.map((item) => item.ownerId), ...[...inAlbums].map((id) => owners.get(id)!)]),
-    ].toSorted()) {
+    for (const ownerId of [...new Set(items.map((item) => item.ownerId))].toSorted()) {
       await sql`SELECT pg_advisory_xact_lock_shared(-2, hashtext(${ownerId})::int)`.execute(tx);
     }
-    if (items.length > 0 || inAlbums.size > 0) {
+    if (items.length > 0) {
       // ponytail: library-wide membership locks during publication; use a shared per-owner writer protocol if contention grows.
       // Protect absent matches too: row locks cannot stop new tags/faces/observations or tag reparenting.
       // NOWAIT avoids deadlocking writers that acquired membership locks before our source/grant locks.
@@ -159,8 +157,10 @@ export class DerivativePrivacyRepository {
         throw error;
       }
     }
+    // An album shares nothing its owner's Locked rules hide, just as an item share does (FL-446). Its grant stays
+    // independent of the item-share locks above: the rules are read as they stand, not held still.
+    // ponytail: a rule changed while this publishes is seen by the next publication; hold it still if that matters
     const hidden = await getOwnerHiddenShareIds(tx, [
-      // an album shares nothing its owner's Locked rules hide, just as an item share does (FL-446)
       ...[...inAlbums].map((id) => ({ id, ownerId: owners.get(id)! })),
       ...items.flatMap(({ assetId, sharedAssetId, ownerId }) => [
         { id: assetId, ownerId },

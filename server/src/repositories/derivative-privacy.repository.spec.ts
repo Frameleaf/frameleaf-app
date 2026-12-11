@@ -40,8 +40,9 @@ describe(DerivativePrivacyRepository.name, () => {
       const { reached, queries } = reach(true);
 
       await expect(reached).resolves.toEqual(new Set());
-      // the rule matches are held still while the source is judged
-      expect(queries.some(({ sql }) => sql.includes('LOCK TABLE public.asset_face'))).toBe(true);
+      // the album grant never waits on, or conflicts with, the locks item shares take (the rules are only read)
+      expect(queries.some(({ sql }) => sql.includes('LOCK TABLE'))).toBe(false);
+      expect(queries.some(({ sql }) => sql.includes('pg_advisory_xact_lock'))).toBe(false);
     });
   });
 });
