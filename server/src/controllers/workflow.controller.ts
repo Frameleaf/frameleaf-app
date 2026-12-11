@@ -17,6 +17,7 @@ import {
   WorkflowRunParamsDto,
   WorkflowSearchDto,
   WorkflowShareResponseDto,
+  WorkflowTestRunResponseDto,
   WorkflowUpdateDto,
 } from 'src/dtos/workflow.dto.js';
 import { Permission } from 'src/enum.js';
@@ -84,6 +85,19 @@ export class WorkflowController {
   @Authenticated({ permission: Permission.WorkflowRead })
   previewWorkflow(@Auth() auth: AuthDto, @Body() dto: WorkflowPreviewDto): Promise<WorkflowPreviewResponseDto> {
     return this.service.preview(auth, dto);
+  }
+
+  @Post('test-run')
+  @HttpCode(HttpStatus.OK)
+  @Authenticated({ permission: Permission.WorkflowRead })
+  @Endpoint({
+    summary: 'Test run a workflow',
+    description:
+      'Count the photos that would reach each action and block, and take each path, without running anything or changing a photo.',
+    history: HistoryBuilder.v3(),
+  })
+  testRunWorkflow(@Auth() auth: AuthDto, @Body() dto: WorkflowPreviewDto): Promise<WorkflowTestRunResponseDto> {
+    return this.service.testRun(auth, dto);
   }
 
   @Post(':id/batches')

@@ -1307,3 +1307,67 @@ describe('the closeness suggested for typed words (FL-1970)', () => {
     expect(mocks.search.getNearestSearchDistance).not.toHaveBeenCalled();
   });
 });
+
+describe('test run (FL-1977)', () => {
+  const method = (name: string, pluginName = 'immich-plugin-core') => ({
+    id: newUuid(),
+    pluginName,
+    name,
+    types: [WorkflowType.AssetV1],
+    schema: null,
+  });
+  const action = (id: string, name: string) => ({ id, method: name, config: {} });
+  const type = (value: string) => ({ filter: { type: { eq: value } } });
+
+  it('counts the photos on each path of a three-way split, and changes nothing', async () => {
+    const { sut, mocks } = newTestService(WorkflowService);
+    mocks.plugin.getForValidation.mockResolvedValue([
+      method('assetAddTags'),
+      method('assetTypeFilter'),
+      method('faces', 'third-party'),
+    ]);
+    // 100 photos: 10 videos, 25 of the rest are favourites, 65 are neither
+    mocks.workflow.countSources.mockImplementation((_owner, _base, also, not) => {
+      const key = `${also.map(({ source }) => JSON.stringify(source.filter)).join('&')}!${not.length}`;
+      return Promise.resolve(
+        { '!0': 100, '{"type":{"eq":"VIDEO"}}!0': 10, '{"isFavorite":{"eq":true}}!1': 25, '!2': 65 }[key] ?? -1,
+      );
+    });
+
+    const result = await sut.testRun(factory.auth(), {
+      trigger: 'AssetCreate',
+      source: { filter: {} },
+      tree: [
+        action('first', 'immich-plugin-core#assetAddTags'),
+        {
+          id: 'switch',
+          kind: 'switch',
+          paths: [
+            { id: 'videos', source: type('VIDEO'), steps: [action('in-videos', 'third-party#faces')] },
+            { id: 'favourites', source: { filter: { isFavorite: { eq: true } } }, steps: [] },
+            { id: 'rest', steps: [{ id: 'wait', kind: 'wait', config: { minutes: 5 } }] },
+          ],
+        },
+        action('last', 'immich-plugin-core#assetAddTags'),
+      ],
+    } as never);
+
+    expect(result.count).toBe(100);
+    const byId = Object.fromEntries(result.nodes.map((node) => [node.id, node]));
+    expect(byId.switch).toMatchObject({
+      reached: 100,
+      upTo: false,
+      paths: [
+        { id: 'videos', count: 10 },
+        { id: 'favourites', count: 25 },
+        { id: 'rest', count: 65 },
+      ],
+    });
+    expect(byId['in-videos']).toMatchObject({ reached: 10, upTo: false });
+    expect(byId.wait).toMatchObject({ reached: 65, wouldWait: true });
+    // another plugin's step on one path may stop a photo, so what comes after the paths rejoin is "up to"
+    expect(byId.last).toMatchObject({ reached: 100, upTo: true });
+    expect(mocks.plugin.callMethod).not.toHaveBeenCalled();
+    expect(mocks.job.queue).not.toHaveBeenCalled();
+  });
+});

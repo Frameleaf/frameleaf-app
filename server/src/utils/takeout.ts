@@ -62,6 +62,8 @@ export type TakeoutMetadata = {
   locked?: boolean;
   /** The photo was in the Google Photos trash when it was exported. It is not imported. */
   trashed?: boolean;
+  /** Keywords an import connection's source held for the file (FL-1047). They become tags. */
+  tags?: string[];
 };
 
 export type TakeoutSidecar = { id: string; name: string; metadata: TakeoutMetadata };
