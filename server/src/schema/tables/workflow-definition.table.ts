@@ -29,11 +29,16 @@ export type WorkflowDefinitionPath = {
  * FL-1975: a block (`split` is If / otherwise, `switch` is Choose a path). A photo takes the first path
  * whose condition it matches, then carries on to the step after the block. A kind this server does not
  * know is kept as written, and the workflow refuses to run.
+ *
+ * FL-1977: `setVar` (Remember a value) and `run` (Run another automation) have settings and no paths;
+ * `onError` (If a step fails) guards the action before it and has one path, run when that action fails.
  */
 export type WorkflowDefinitionBlock = {
   id: string;
   kind: string;
   name: string | null;
+  /** FL-1977: the block's own settings, for the kinds that have them. */
+  config?: Record<string, unknown> | null;
   paths: WorkflowDefinitionPath[];
   extra: Record<string, unknown>;
 };

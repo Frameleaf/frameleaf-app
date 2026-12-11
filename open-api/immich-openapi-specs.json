@@ -86772,6 +86772,57 @@
         "x-immich-permission": "workflow.read"
       }
     },
+    "/workflows/test-run": {
+      "post": {
+        "description": "Count the photos that would reach each action and block, and take each path, without running anything or changing a photo.",
+        "operationId": "testRunWorkflow",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowPreviewDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowTestRunResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Test run a workflow",
+        "tags": [
+          "Workflows"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.0.0",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "workflow.read"
+      }
+    },
     "/workflows/triggers": {
       "get": {
         "description": "Retrieve a list of all available workflow triggers.",
@@ -204762,7 +204813,7 @@
             "type": "array"
           },
           "tree": {
-            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: \"split\" | \"switch\", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps",
+            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). \"split\" and \"switch\": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: \"setVar\" (config { name, value }) remembers a value later steps use as {{name}}; \"run\" (config { workflowId }) hands the photo to another of your automations; \"onError\" (config { retries }, one path) guards the action before it. Given, it replaces steps",
             "items": {
               "additionalProperties": {},
               "type": "object"
@@ -205039,7 +205090,7 @@
             "type": "array"
           },
           "tree": {
-            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: \"split\" | \"switch\", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps",
+            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). \"split\" and \"switch\": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: \"setVar\" (config { name, value }) remembers a value later steps use as {{name}}; \"run\" (config { workflowId }) hands the photo to another of your automations; \"onError\" (config { retries }, one path) guards the action before it. Given, it replaces steps",
             "items": {
               "additionalProperties": {},
               "type": "object"
@@ -205595,6 +205646,94 @@
         ],
         "type": "object"
       },
+      "WorkflowTestRunNodeDto": {
+        "properties": {
+          "id": {
+            "description": "The action or block",
+            "type": "string"
+          },
+          "paths": {
+            "description": "For a block with paths, the photos on each",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowTestRunPathDto"
+            },
+            "type": "array"
+          },
+          "reached": {
+            "description": "Photos that reach it",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "upTo": {
+            "description": "An earlier step can stop a photo (a filter, a failure), so `reached` is the most it can be",
+            "type": "boolean"
+          },
+          "wouldWait": {
+            "description": "A run pauses here (Wait, Ask me first, At most); the test passes straight through",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "paths",
+          "reached",
+          "upTo",
+          "wouldWait"
+        ],
+        "type": "object"
+      },
+      "WorkflowTestRunPathDto": {
+        "properties": {
+          "count": {
+            "description": "Photos that take this path",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "id"
+        ],
+        "type": "object"
+      },
+      "WorkflowTestRunResponseDto": {
+        "properties": {
+          "count": {
+            "description": "Photos that match Which photos today",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "evaluatedAt": {
+            "type": "string"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowIssueDto"
+            },
+            "type": "array"
+          },
+          "nodes": {
+            "description": "Every action and block, in definition order",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowTestRunNodeDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "evaluatedAt",
+          "issues",
+          "nodes"
+        ],
+        "type": "object"
+      },
       "WorkflowTrigger": {
         "description": "Plugin trigger type",
         "enum": [
@@ -205687,7 +205826,7 @@
             "type": "array"
           },
           "tree": {
-            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: \"split\" | \"switch\", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps",
+            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). \"split\" and \"switch\": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: \"setVar\" (config { name, value }) remembers a value later steps use as {{name}}; \"run\" (config { workflowId }) hands the photo to another of your automations; \"onError\" (config { retries }, one path) guards the action before it. Given, it replaces steps",
             "items": {
               "additionalProperties": {},
               "type": "object"
