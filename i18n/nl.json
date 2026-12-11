@@ -4636,6 +4636,7 @@
   "frameleaf_assistant_action_undone": "Ongedaan gemaakt.",
   "frameleaf_assistant_action_undone_partial": "Ongedaan gemaakt voor {restored} van {total}. De rest is intussen gewijzigd en is daarom ongemoeid gelaten.",
   "frameleaf_assistant_action_working": "Bezig…",
+  "frameleaf_assistant_answered_home": "Beantwoord door {name}, thuis. Niets heeft je thuisnetwerk verlaten.",
   "frameleaf_assistant_answered_server": "Beantwoord op deze server.",
   "frameleaf_assistant_answered_simple": "Beantwoord met eenvoudig zoeken: de assistent is nu niet beschikbaar, dus dit kwam overeen met de woorden, namen, plaatsen en datums in je vraag.",
   "frameleaf_assistant_beta": "Bèta",

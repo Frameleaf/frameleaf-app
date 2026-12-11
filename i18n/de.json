@@ -4636,6 +4636,7 @@
   "frameleaf_assistant_action_undone": "Rückgängig gemacht.",
   "frameleaf_assistant_action_undone_partial": "Für {restored} von {total} rückgängig gemacht. Der Rest hat sich seitdem geändert und blieb deshalb unverändert.",
   "frameleaf_assistant_action_working": "Wird bearbeitet…",
+  "frameleaf_assistant_answered_home": "Beantwortet von {name}, zu Hause. Nichts hat dein Heimnetzwerk verlassen.",
   "frameleaf_assistant_answered_server": "Auf diesem Server beantwortet.",
   "frameleaf_assistant_answered_simple": "Mit einfacher Suche beantwortet: Der Assistent ist gerade nicht verfügbar, daher wurden die Wörter, Namen, Orte und Daten in deiner Frage abgeglichen.",
   "frameleaf_assistant_beta": "Beta",

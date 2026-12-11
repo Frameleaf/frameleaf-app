@@ -12,7 +12,7 @@ import {
 } from 'src/dtos/assistant.dto.js';
 import { assistantSettings } from 'src/dtos/config.dto.js';
 import { SearchFilter, SearchResponseDto, SearchSuggestionType } from 'src/dtos/search.dto.js';
-import { AssetType, AssetVisibility, MlWorkload, Permission } from 'src/enum.js';
+import { AssetType, AssetVisibility, MlDestinationKind, MlWorkload, Permission } from 'src/enum.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { AssistantPlanRequest, MachineLearningRepository } from 'src/repositories/machine-learning.repository.js';
 import { MlDestinationRepository } from 'src/repositories/ml-destination.repository.js';
@@ -131,6 +131,7 @@ export class AssistantService {
     const smartSearch = isSmartSearchEnabled(machineLearning);
     const warnings: string[] = [];
     let answeredBy = 'rules';
+    let answeredOn: string | undefined;
     let plan: ResolvedPlan | undefined;
     if (settings.planner) {
       const planned = await this.planWithModel(query, dto.language || 'en', catalog);
@@ -139,6 +140,7 @@ export class AssistantService {
       } else if (planned && this.isRunnable(planned, smartSearch)) {
         plan = planned;
         answeredBy = 'planner';
+        answeredOn = planned.computer;
       }
     }
     plan ??= await this.planWithRules(auth, query, size, catalog, warnings);
@@ -161,6 +163,7 @@ export class AssistantService {
       query: dto.query,
       summary: this.describe(plan, assets.length),
       answeredBy,
+      ...(answeredOn && { answeredOn }),
       plan: plan.filters,
       results: {
         albums: { total: 0, count: 0, items: [], facets: [] },
@@ -219,7 +222,7 @@ export class AssistantService {
     question: string,
     language: string,
     catalog: Catalog,
-  ): Promise<ResolvedPlan | { clarify: string } | undefined> {
+  ): Promise<(ResolvedPlan & { computer?: string }) | { clarify: string } | undefined> {
     const request: AssistantPlanRequest = {
       question,
       language,
@@ -244,10 +247,17 @@ export class AssistantService {
         { mlDestinationRepository: this.mlDestinations, machineLearningRepository: this.machineLearning },
         { workload: MlWorkload.Clip, destinationId, homeOnly: true, jobName: 'library-assistant-plan' },
       );
-      return this.machineLearning.planAssistantSearch(selection, request, signal);
+      const answer = await this.machineLearning.planAssistantSearch(selection, request, signal);
+      // FL-929: another computer on the home network planned it; the answer names it
+      const computer =
+        selection.kind === MlDestinationKind.Lan
+          ? (await this.mlDestinations.getById(selection.destinationId))?.name
+          : undefined;
+      return { answer, computer };
     };
     try {
-      const answer = await Promise.race([attempt(), timeout]);
+      const attempted = await Promise.race([attempt(), timeout]);
+      const answer = attempted?.answer;
       if (!answer) {
         this.logger.debug('The Library Assistant planner took too long; the rules answered');
         return;
@@ -259,7 +269,8 @@ export class AssistantService {
         return;
       }
       const parsed = AssistantPlanFiltersSchema.safeParse(answer.arguments);
-      return parsed.success ? this.resolve(parsed.data, catalog) : undefined;
+      const resolved = parsed.success ? this.resolve(parsed.data, catalog) : undefined;
+      return resolved && { ...resolved, computer: attempted?.computer };
     } catch (error) {
       this.logger.debug(`The Library Assistant planner did not answer: ${error}`);
       return;

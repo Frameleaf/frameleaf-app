@@ -9057,6 +9057,8 @@ export type AssistantRequestDto = {
 export type AssistantAskResponseDto = {
     /** What planned the search: `planner` (a planner model) or `rules`. Plain string; new values may appear */
     answeredBy: string;
+    /** The computer on the home network that planned the search, when it was not this server */
+    answeredOn?: string;
     /** The search that was run */
     plan: AssistantPlanFiltersDto;
     /** The question as asked */

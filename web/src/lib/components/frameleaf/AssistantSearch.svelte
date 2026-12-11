@@ -209,7 +209,13 @@
   {:else if response}
     <p class="la-route" class:is-warn={simple}>
       <Icon icon={simple ? mdiMagnify : mdiServerOutline} size="18" aria-hidden="true" />
-      {simple ? $t('frameleaf_assistant_answered_simple') : $t('frameleaf_assistant_answered_server')}
+      {#if simple}
+        {$t('frameleaf_assistant_answered_simple')}
+      {:else if response.answeredOn}
+        {$t('frameleaf_assistant_answered_home', { values: { name: response.answeredOn } })}
+      {:else}
+        {$t('frameleaf_assistant_answered_server')}
+      {/if}
     </p>
     <p class="la-summary" role="status">
       <Icon icon={mdiCheckCircleOutline} size="18" aria-hidden="true" />

@@ -4637,6 +4637,7 @@
   "frameleaf_assistant_action_undone": "Cofnięto.",
   "frameleaf_assistant_action_undone_partial": "Cofnięto dla {restored} z {total}. Pozostałe zmieniły się od tego czasu, więc zostały bez zmian.",
   "frameleaf_assistant_action_working": "Pracuję nad tym…",
+  "frameleaf_assistant_answered_home": "Odpowiedział komputer {name}, w domu. Nic nie opuściło Twojej sieci domowej.",
   "frameleaf_assistant_answered_server": "Odpowiedź udzielona na tym serwerze.",
   "frameleaf_assistant_answered_simple": "Odpowiedź z prostego wyszukiwania: asystent jest teraz niedostępny, więc dopasowano słowa, nazwy, miejsca i daty z Twojego pytania.",
   "frameleaf_assistant_beta": "Beta",

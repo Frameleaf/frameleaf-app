@@ -4636,6 +4636,7 @@
   "frameleaf_assistant_action_undone": "Annullato.",
   "frameleaf_assistant_action_undone_partial": "Annullato per {restored} su {total}. Le altre sono cambiate nel frattempo, quindi sono rimaste come sono.",
   "frameleaf_assistant_action_working": "Ci sto lavorando…",
+  "frameleaf_assistant_answered_home": "Risposta di {name}, a casa. Niente ha lasciato la tua rete domestica.",
   "frameleaf_assistant_answered_server": "Risposta fornita su questo server.",
   "frameleaf_assistant_answered_simple": "Risposta fornita con la ricerca semplice: l’assistente non è disponibile in questo momento, quindi sono state cercate corrispondenze con parole, nomi, luoghi e date della tua domanda.",
   "frameleaf_assistant_beta": "Beta",

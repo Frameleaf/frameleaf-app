@@ -87,6 +87,10 @@ const AssistantAskResponseSchema = z
     answeredBy: z
       .string()
       .describe('What planned the search: `planner` (a planner model) or `rules`. Plain string; new values may appear'),
+    answeredOn: z
+      .string()
+      .optional()
+      .describe('The computer on the home network that planned the search, when it was not this server'),
     plan: AssistantPlanFiltersSchema.describe('The search that was run'),
     results: SearchResponseSchema,
     reasons: z.array(AssistantReasonSchema).describe('Why each result matched, one entry per result'),

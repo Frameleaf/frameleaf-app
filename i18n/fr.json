@@ -4634,6 +4634,7 @@
   "frameleaf_assistant_action_undone": "Annulé.",
   "frameleaf_assistant_action_undone_partial": "Annulé pour {restored} sur {total}. Les autres ont changé depuis, elles sont donc restées telles quelles.",
   "frameleaf_assistant_action_working": "En cours…",
+  "frameleaf_assistant_answered_home": "Réponse fournie par {name}, à la maison. Rien n’a quitté votre réseau domestique.",
   "frameleaf_assistant_answered_server": "Réponse générée sur ce serveur.",
   "frameleaf_assistant_answered_simple": "Réponse obtenue par recherche simple : l’assistant est indisponible pour le moment. La recherche s’est donc basée sur les mots, les noms, les lieux et les dates de votre question.",
   "frameleaf_assistant_beta": "Bêta",

@@ -103733,6 +103733,10 @@
             "description": "What planned the search: `planner` (a planner model) or `rules`. Plain string; new values may appear",
             "type": "string"
           },
+          "answeredOn": {
+            "description": "The computer on the home network that planned the search, when it was not this server",
+            "type": "string"
+          },
           "plan": {
             "$ref": "#/components/schemas/AssistantPlanFiltersDto",
             "description": "The search that was run"

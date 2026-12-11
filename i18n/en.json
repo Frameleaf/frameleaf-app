@@ -4539,6 +4539,7 @@
   "frameleaf_assistant_action_undone": "Undone.",
   "frameleaf_assistant_action_undone_partial": "Undone for {restored} of {total}. The rest changed since, so they were left as they are.",
   "frameleaf_assistant_action_working": "Working on it…",
+  "frameleaf_assistant_answered_home": "Answered by {name}, at home. Nothing left your home network.",
   "frameleaf_assistant_answered_server": "Answered on this server.",
   "frameleaf_assistant_answered_simple": "Answered with simple search: the assistant isn’t available right now, so this matched the words, names, places and dates in your question.",
   "frameleaf_assistant_beta": "Beta",

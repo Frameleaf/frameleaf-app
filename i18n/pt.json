@@ -4636,6 +4636,7 @@
   "frameleaf_assistant_action_undone": "Anulado.",
   "frameleaf_assistant_action_undone_partial": "Anulado em {restored} de {total}. As restantes foram alteradas entretanto, por isso ficaram como estão.",
   "frameleaf_assistant_action_working": "A trabalhar nisso…",
+  "frameleaf_assistant_answered_home": "Respondido por {name}, em casa. Nada saiu da sua rede doméstica.",
   "frameleaf_assistant_answered_server": "Respondido neste servidor.",
   "frameleaf_assistant_answered_simple": "Respondido com pesquisa simples: o assistente não está disponível neste momento, por isso foram correspondidas as palavras, nomes, lugares e datas da sua pergunta.",
   "frameleaf_assistant_beta": "Beta",

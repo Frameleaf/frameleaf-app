@@ -4632,6 +4632,7 @@
   "frameleaf_assistant_action_undone": "Ångrat.",
   "frameleaf_assistant_action_undone_partial": "Ångrat för {restored} av {total}. Resten har ändrats sedan dess och lämnades därför som de är.",
   "frameleaf_assistant_action_working": "Jobbar på det…",
+  "frameleaf_assistant_answered_home": "Besvarat av {name}, hemma. Inget lämnade ditt hemnätverk.",
   "frameleaf_assistant_answered_server": "Besvarat på den här servern.",
   "frameleaf_assistant_answered_simple": "Besvarat med enkel sökning: assistenten är inte tillgänglig just nu, så detta matchade orden, namnen, platserna och datumen i din fråga.",
   "frameleaf_assistant_beta": "Beta",

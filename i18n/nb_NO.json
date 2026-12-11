@@ -4636,6 +4636,7 @@
   "frameleaf_assistant_action_undone": "Angret.",
   "frameleaf_assistant_action_undone_partial": "Angret for {restored} av {total}. Resten er endret siden, så de ble latt stå som de er.",
   "frameleaf_assistant_action_working": "Jobber med saken…",
+  "frameleaf_assistant_answered_home": "Besvart av {name}, hjemme. Ingenting forlot hjemmenettverket ditt.",
   "frameleaf_assistant_answered_server": "Besvart på denne serveren.",
   "frameleaf_assistant_answered_simple": "Besvart med enkelt søk: assistenten er ikke tilgjengelig akkurat nå, så dette traff på ordene, navnene, stedene og datoene i spørsmålet ditt.",
   "frameleaf_assistant_beta": "Beta",

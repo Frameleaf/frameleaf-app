@@ -65,6 +65,7 @@ const setup = (assistant: Partial<typeof defaults.localFeatures.assistant> = {})
   const albums = { getAll: vi.fn().mockResolvedValue([trip]) };
   const tags = { getAll: vi.fn().mockResolvedValue([]) };
   const machineLearning = { planAssistantSearch: vi.fn() };
+  const mlDestinations = { getById: vi.fn() };
   const logger = { setContext: vi.fn(), debug: vi.fn(), log: vi.fn(), warn: vi.fn(), error: vi.fn() };
   vi.mocked(selectMlDestination).mockResolvedValue({ destinationId: 'local' } as never);
   const sut = new AssistantService(
@@ -76,9 +77,9 @@ const setup = (assistant: Partial<typeof defaults.localFeatures.assistant> = {})
     albums as never,
     tags as never,
     machineLearning as never,
-    {} as never,
+    mlDestinations as never,
   );
-  return { sut, search, speech, people, albums, machineLearning, logger };
+  return { sut, search, speech, people, albums, machineLearning, mlDestinations, logger };
 };
 
 const plannerAnswer = (args: Record<string, unknown>, confidence = 0.9) => ({
@@ -152,6 +153,20 @@ describe(AssistantService.name, () => {
     );
     expect(response.reasons[0].items.map(({ kind }) => kind)).toEqual(['person', 'visual']);
     expect(response.reasons[0].items[1].text).toContain('closest match 1');
+  });
+
+  it('names the home computer that planned the search, and nothing when this server did', async () => {
+    const { sut, machineLearning, mlDestinations } = setup({ planner: true });
+    machineLearning.planAssistantSearch.mockResolvedValue(plannerAnswer({ city: 'Lisbon' }));
+
+    expect((await sut.ask(auth, { query: 'photos from Lisbon' })).answeredOn).toBeUndefined();
+
+    vi.mocked(selectMlDestination).mockResolvedValue({ destinationId: 'mac', kind: 'lan' } as never);
+    mlDestinations.getById.mockResolvedValue({ name: 'Mac Studio' });
+    const response = await sut.ask(auth, { query: 'photos from Lisbon' });
+
+    expect(response).toMatchObject({ answeredBy: 'planner', answeredOn: 'Mac Studio' });
+    expect(mlDestinations.getById).toHaveBeenCalledWith('mac');
   });
 
   it('uses a valid planner answer and states only what the stored data holds', async () => {

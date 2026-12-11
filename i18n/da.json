@@ -4630,6 +4630,7 @@
   "frameleaf_assistant_action_undone": "Fortrudt.",
   "frameleaf_assistant_action_undone_partial": "Fortrudt for {restored} af {total}. Resten er ændret siden da, så de blev ladet være, som de er.",
   "frameleaf_assistant_action_working": "Arbejder på det…",
+  "frameleaf_assistant_answered_home": "Besvaret af {name}, derhjemme. Intet forlod dit hjemmenetværk.",
   "frameleaf_assistant_answered_server": "Besvaret på denne server.",
   "frameleaf_assistant_answered_simple": "Besvaret med enkel søgning: assistenten er ikke tilgængelig lige nu, så dette matchede ordene, navnene, stederne og datoerne i dit spørgsmål.",
   "frameleaf_assistant_beta": "Beta",

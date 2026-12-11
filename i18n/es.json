@@ -4636,6 +4636,7 @@
   "frameleaf_assistant_action_undone": "Deshecho.",
   "frameleaf_assistant_action_undone_partial": "Deshecho en {restored} de {total}. El resto ha cambiado desde entonces, así que se ha dejado como está.",
   "frameleaf_assistant_action_working": "Trabajando en ello…",
+  "frameleaf_assistant_answered_home": "Respondido por {name}, en casa. Nada salió de tu red doméstica.",
   "frameleaf_assistant_answered_server": "Respondido en este servidor.",
   "frameleaf_assistant_answered_simple": "Respondido con búsqueda simple: el asistente no está disponible ahora mismo, así que esto coincide con las palabras, nombres, lugares y fechas de tu pregunta.",
   "frameleaf_assistant_beta": "Beta",
