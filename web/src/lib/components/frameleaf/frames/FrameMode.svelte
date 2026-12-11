@@ -1,0 +1,901 @@
+<script lang="ts">
+  import { goto } from '$app/navigation';
+  import Logo from '$lib/components/frameleaf/Logo.svelte';
+  import {
+    CONTROLS_TIMEOUT_MS,
+    ControlsTimer,
+    FrameImageCache,
+    FrameQueue,
+    PRELOAD_SLIDES,
+    RELOAD_MS,
+    WAKE_MS,
+    backoffDelay,
+    isUnauthorized,
+    nightPhase,
+    timeToday,
+  } from '$lib/frameleaf/frame-mode';
+  import { DEFAULT_FRAME_OPTIONS, FRAME_SETTINGS_URL, loadFrameOptions } from '$lib/frameleaf/frame-options';
+  import { Route } from '$lib/route';
+  import { getAssetMediaUrl } from '$lib/utils';
+  import { acquireWakeLock, releaseWakeLock } from '$lib/utils/wakelock.svelte';
+  import { AssetMediaSize, getFrameFeed, updateAsset, type FrameItemDto } from '@frameleaf/sdk';
+  import { Icon } from '@frameleaf/ui';
+  import {
+    mdiAccountClockOutline,
+    mdiClose,
+    mdiCogOutline,
+    mdiHeart,
+    mdiHeartOutline,
+    mdiImageOffOutline,
+    mdiMapMarkerOutline,
+    mdiPause,
+    mdiPlay,
+    mdiSkipNext,
+    mdiSkipPrevious,
+    mdiWeatherNight,
+    mdiWifiOff,
+  } from '@mdi/js';
+  import { onMount } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
+  import { locale, t } from 'svelte-i18n';
+
+  /** FL-848: frame mode, the household’s frame photos full screen with no app chrome (FL-812 mock). */
+
+  type Layer = { key: number; items: FrameItemDto[]; srcs: string[] };
+
+  let options = $state(DEFAULT_FRAME_OPTIONS);
+  let status = $state<'loading' | 'empty' | 'playing' | 'signed-out'>('loading');
+  let offline = $state(false);
+  let layers = $state<Layer[]>([]);
+  let paused = $state(false);
+  let controls = $state(false);
+  let toast = $state<'favorited' | 'favorite-failed' | undefined>();
+  let now = $state(new Date());
+  let wokenUntil = $state(0);
+  const favorites = new SvelteSet<string>();
+
+  const queue = new FrameQueue((cursor) => getFrameFeed({ cursor }));
+  let cache: FrameImageCache | undefined;
+  const timer = new ControlsTimer((visible) => (controls = visible), CONTROLS_TIMEOUT_MS);
+  let layerKey = 0;
+  let busy = false;
+  let failures = 0;
+  let savedIndex = -1;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const phase = $derived(nightPhase(now, options, wokenUntil));
+  const current = $derived(layers.at(-1));
+  const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // An upright phone shows one photo at a time.
+  const isWide = () => innerWidth / innerHeight > 3 / 4;
+  // Pictures at the screen’s size: the preview up to about 1800 device pixels, the full size above.
+  const size = () =>
+    Math.max(screen.width, screen.height) * (devicePixelRatio || 1) > 1800
+      ? AssetMediaSize.Fullsize
+      : AssetMediaSize.Preview;
+  const urlOf = (item: FrameItemDto) => getAssetMediaUrl({ id: item.assetId, size: size() });
+
+  // The clock without am or pm, as the mock draws it: "9:41".
+  const formatTime = (date: Date) =>
+    new Intl.DateTimeFormat($locale ?? undefined, { hour: 'numeric', minute: '2-digit' })
+      .formatToParts(date)
+      .filter((part) => part.type !== 'dayPeriod')
+      .map((part) => part.value)
+      .join('')
+      .trim();
+  // "11 pm", or "7:30 am" when the minutes matter.
+  const plainTime = (time: string) => {
+    const date = timeToday(time);
+    return new Intl.DateTimeFormat($locale ?? undefined, {
+      hour: 'numeric',
+      minute: date.getMinutes() ? '2-digit' : undefined,
+    }).format(date);
+  };
+  const dateLine = $derived(
+    new Intl.DateTimeFormat($locale ?? undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(now),
+  );
+
+  const show = (items: FrameItemDto[], srcs: string[]) => {
+    layers = [...layers.slice(-1), { key: ++layerKey, items, srcs }];
+  };
+
+  const display = async (items: FrameItemDto[]) => {
+    if (items.length === 0 || !cache) {
+      return;
+    }
+    const srcs = await Promise.all(items.map((item) => cache!.load(item, urlOf(item))));
+    show(items, srcs);
+  };
+
+  // While the server can’t be reached the frame steps through the photos it saved.
+  const showSaved = async () => {
+    const saved = cache?.saved.filter((item) => item.assetId !== current?.items[0]?.assetId) ?? [];
+    if (saved.length === 0 || !cache) {
+      return;
+    }
+    savedIndex = (savedIndex + 1) % saved.length;
+    const item = saved[savedIndex];
+    try {
+      show([item], [await cache.loadSaved(item)]);
+    } catch {
+      // The saved copy is gone; the next step tries another.
+    }
+  };
+
+  const fail = (error: unknown) => {
+    if (isUnauthorized(error)) {
+      status = 'signed-out';
+      return;
+    }
+    // The server answered but refused one photo: it is skipped.
+    const answer = (error as { status?: number } | undefined)?.status;
+    if (answer !== undefined && answer < 500) {
+      return;
+    }
+    if (!offline) {
+      offline = true;
+      failures = 0;
+    }
+    scheduleRetry();
+  };
+
+  const scheduleRetry = () => {
+    clearTimeout(retryTimer);
+    failures++;
+    retryTimer = setTimeout(() => void reconnect(), backoffDelay(failures));
+  };
+
+  const reconnect = async () => {
+    try {
+      await (queue.started ? queue.read() : queue.fill(PRELOAD_SLIDES * 2));
+      offline = false;
+      failures = 0;
+      if (status === 'loading') {
+        await begin();
+      }
+    } catch (error) {
+      fail(error);
+    }
+  };
+
+  const preload = () => {
+    const wide = isWide();
+    for (const slide of queue.upcoming(PRELOAD_SLIDES, wide, options.twoUp)) {
+      for (const item of slide) {
+        void cache?.load(item, urlOf(item)).catch(() => {});
+      }
+    }
+    if (queue.ahead < PRELOAD_SLIDES * 2 + 2) {
+      void queue.fill(PRELOAD_SLIDES * 2 + 2).catch(fail);
+    }
+  };
+
+  const begin = async () => {
+    if (queue.empty) {
+      status = 'empty';
+      return;
+    }
+    status = 'playing';
+    try {
+      await display(queue.current(isWide(), options.twoUp));
+      preload();
+    } catch (error) {
+      fail(error);
+      await (offline ? showSaved() : step(true));
+    }
+  };
+
+  const step = async (forward = true) => {
+    if (busy || status !== 'playing') {
+      return;
+    }
+    busy = true;
+    try {
+      const wide = isWide();
+      let moved = forward ? queue.next(wide, options.twoUp) : queue.previous();
+      if (!moved && forward) {
+        await queue.fill(PRELOAD_SLIDES * 2);
+        moved = queue.next(wide, options.twoUp);
+      }
+      if (moved) {
+        await display(queue.current(wide, options.twoUp));
+        preload();
+      }
+    } catch (error) {
+      fail(error);
+      if (offline) {
+        await showSaved();
+      }
+    } finally {
+      busy = false;
+    }
+  };
+
+  const exit = () => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {});
+    }
+    void goto(Route.photos());
+  };
+
+  const say = (message: typeof toast) => {
+    toast = message;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (toast = undefined), CONTROLS_TIMEOUT_MS);
+  };
+
+  const toggleFavorite = async () => {
+    const items = current?.items ?? [];
+    if (items.length === 0) {
+      return;
+    }
+    const isFavorite = !items.every((item) => favorites.has(item.assetId));
+    try {
+      await Promise.all(items.map((item) => updateAsset({ id: item.assetId, updateAssetDto: { isFavorite } })));
+      for (const item of items) {
+        if (isFavorite) {
+          favorites.add(item.assetId);
+        } else {
+          favorites.delete(item.assetId);
+        }
+      }
+      say(isFavorite ? 'favorited' : undefined);
+    } catch (error) {
+      if (isUnauthorized(error)) {
+        status = 'signed-out';
+        return;
+      }
+      say('favorite-failed');
+    }
+  };
+
+  const wake = () => {
+    if (phase === 'asleep') {
+      wokenUntil = Date.now() + WAKE_MS;
+      now = new Date();
+      return;
+    }
+    timer.poke();
+  };
+
+  const onKeydown = (event: KeyboardEvent) => {
+    if (status !== 'playing' || phase === 'asleep') {
+      if (event.key === 'Escape') {
+        exit();
+      } else {
+        wake();
+      }
+      return;
+    }
+    switch (event.key) {
+      case 'Escape': {
+        exit();
+        return;
+      }
+      case 'ArrowRight': {
+        void step(true);
+        break;
+      }
+      case 'ArrowLeft': {
+        void step(false);
+        break;
+      }
+      case ' ': {
+        event.preventDefault();
+        paused = !paused;
+        break;
+      }
+    }
+    wake();
+  };
+
+  // Photos change at the chosen pace, unless paused or asleep.
+  $effect(() => {
+    if (status !== 'playing' || paused || phase === 'asleep') {
+      return;
+    }
+    const id = setInterval(() => void step(true), options.intervalSeconds * 1000);
+    return () => clearInterval(id);
+  });
+
+  onMount(() => {
+    cache = new FrameImageCache();
+    void acquireWakeLock('frame');
+    const clock = setInterval(() => (now = new Date()), 15_000);
+    // A fresh page once a day, while the server can be reached.
+    let reloadTimer: ReturnType<typeof setTimeout>;
+    const scheduleReload = (delay: number) => {
+      reloadTimer = setTimeout(() => (offline ? scheduleReload(60 * 60 * 1000) : location.reload()), delay);
+    };
+    scheduleReload(RELOAD_MS);
+
+    void (async () => {
+      options = await loadFrameOptions();
+      try {
+        await queue.fill(PRELOAD_SLIDES * 2);
+        await begin();
+      } catch (error) {
+        fail(error);
+        if (offline && cache && cache.saved.length > 0) {
+          status = 'playing';
+          await showSaved();
+        }
+      }
+    })();
+
+    return () => {
+      clearInterval(clock);
+      clearTimeout(reloadTimer);
+      clearTimeout(retryTimer);
+      clearTimeout(toastTimer);
+      timer.stop();
+      cache?.release();
+      void releaseWakeLock('frame');
+    };
+  });
+</script>
+
+<svelte:window onkeydown={onKeydown} />
+
+{#snippet caption(item: FrameItemDto)}
+  {#if options.captions && item.caption}
+    <p class="fr-caption">
+      <Icon icon={mdiMapMarkerOutline} size="1.15em" aria-hidden={true} />
+      {item.caption}
+    </p>
+  {/if}
+{/snippet}
+
+{#snippet clockFace(withDate: boolean)}
+  <div class="fr-clock" aria-label={$t('frameleaf_frame_clock')}>
+    <strong>{formatTime(now)}</strong>
+    {#if withDate}<span>{dateLine}</span>{/if}
+  </div>
+{/snippet}
+
+{#snippet control(icon: string, label: string, onclick: () => void, extra = '')}
+  <button
+    type="button"
+    class="fr-control {extra}"
+    aria-label={label}
+    title={label}
+    onclick={(event) => {
+      event.stopPropagation();
+      onclick();
+      timer.poke();
+    }}
+  >
+    <Icon {icon} size="22" aria-hidden={true} />
+  </button>
+{/snippet}
+
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div
+  class="fr-frame"
+  class:is-dim={phase === 'dim' && status === 'playing'}
+  class:is-reduced={reducedMotion}
+  data-frame-state={phase === 'asleep' && status === 'playing' ? 'asleep' : status}
+  onpointermove={(event) => event.pointerType === 'mouse' && wake()}
+  onclick={wake}
+>
+  {#if status === 'loading'}
+    <div class="fr-message" role="status">
+      <Logo variant="symbol" surface="dark" class="fr-brand" decorative />
+      <p class="fr-loading">
+        <span class="fr-spinner" aria-hidden="true"></span>
+        {$t('frameleaf_frame_loading')}
+      </p>
+    </div>
+  {:else if status === 'empty'}
+    <div class="fr-message" role="status">
+      <span class="fr-message-icon"><Icon icon={mdiImageOffOutline} size="28" aria-hidden={true} /></span>
+      <h1>{$t('frameleaf_frame_empty_title')}</h1>
+      <p>{$t('frameleaf_frame_empty_body')}</p>
+      <div class="fr-message-actions">
+        {#if FRAME_SETTINGS_URL}
+          <a class="fr-button is-primary" href={FRAME_SETTINGS_URL}>{$t('frameleaf_frame_empty_action')}</a>
+        {/if}
+        <button type="button" class="fr-button" onclick={exit}>{$t('frameleaf_frame_exit')}</button>
+      </div>
+    </div>
+  {:else if status === 'signed-out'}
+    <div class="fr-message" role="status">
+      <span class="fr-message-icon"><Icon icon={mdiAccountClockOutline} size="28" aria-hidden={true} /></span>
+      <h1>{$t('frameleaf_frame_signed_out_title')}</h1>
+      <p>{$t('frameleaf_frame_signed_out_body')}</p>
+      <div class="fr-message-actions">
+        <a class="fr-button is-primary" href={Route.login({ continue: Route.frame() })}>
+          {$t('frameleaf_frame_sign_in')}
+        </a>
+      </div>
+    </div>
+  {:else if phase === 'asleep'}
+    <button type="button" class="fr-asleep">
+      {@render clockFace(false)}
+      <strong>{$t('frameleaf_frame_asleep_title', { values: { time: plainTime(options.nightTo) } })}</strong>
+      <span>{$t('frameleaf_frame_asleep_body')}</span>
+    </button>
+  {:else}
+    {#each layers as layer (layer.key)}
+      {#if layer.items.length === 2}
+        <div class="fr-pair fr-layer">
+          {#each layer.items as item, index (item.assetId)}
+            <figure>
+              <img src={layer.srcs[index]} alt="" draggable="false" />
+              <figcaption>{@render caption(item)}</figcaption>
+            </figure>
+          {/each}
+        </div>
+      {:else}
+        <img class="fr-photo fr-layer" src={layer.srcs[0]} alt="" draggable="false" />
+      {/if}
+    {/each}
+    {#if current}
+      {#if current.items.length === 1}
+        <div class="fr-shade" aria-hidden="true"></div>
+      {/if}
+      <div class="fr-foot">
+        {#if current.items.length === 1}{@render caption(current.items[0])}{/if}
+        {#if options.clock !== 'off' || phase === 'dim'}
+          {@render clockFace(options.clock === 'date' || phase === 'dim')}
+        {/if}
+      </div>
+    {/if}
+    {#if offline}
+      <div class="fr-chip is-block" role="status">
+        <Icon icon={mdiWifiOff} size="18" aria-hidden={true} />
+        <div>
+          <strong>{$t('frameleaf_frame_offline_title')}</strong>
+          <span>{$t('frameleaf_frame_offline_body')}</span>
+        </div>
+      </div>
+    {:else if phase === 'dim'}
+      <p class="fr-chip">
+        <Icon icon={mdiWeatherNight} size="16" aria-hidden={true} />
+        {$t('frameleaf_frame_night', {
+          values: { from: plainTime(options.nightFrom), to: plainTime(options.nightTo) },
+        })}
+      </p>
+    {/if}
+    {#if controls}
+      <div class="fr-top">
+        <span class="fr-why">{paused ? $t('frameleaf_frame_paused') : ''}</span>
+        <div class="fr-top-actions">
+          {#if FRAME_SETTINGS_URL}
+            {@render control(mdiCogOutline, $t('frameleaf_frame_settings'), () => void goto(FRAME_SETTINGS_URL!))}
+          {/if}
+          {@render control(mdiClose, $t('frameleaf_frame_exit'), exit)}
+        </div>
+      </div>
+      <div class="fr-controls" role="toolbar" aria-label={$t('frameleaf_frame_controls')}>
+        {@render control(mdiSkipPrevious, $t('frameleaf_frame_previous'), () => void step(false))}
+        {@render control(
+          paused ? mdiPlay : mdiPause,
+          paused ? $t('frameleaf_frame_play') : $t('frameleaf_frame_pause'),
+          () => (paused = !paused),
+          'is-main',
+        )}
+        {@render control(mdiSkipNext, $t('frameleaf_frame_next'), () => void step(true))}
+        <span class="fr-controls-rule" aria-hidden="true"></span>
+        {#if current?.items.every((item) => favorites.has(item.assetId))}
+          {@render control(mdiHeart, $t('frameleaf_frame_unfavorite'), () => void toggleFavorite(), 'is-on')}
+        {:else}
+          {@render control(mdiHeartOutline, $t('frameleaf_frame_favorite'), () => void toggleFavorite())}
+        {/if}
+      </div>
+    {/if}
+    {#if toast}
+      <p class="fr-toast" role="status">
+        <Icon icon={mdiHeart} size="18" aria-hidden={true} />
+        <span>{toast === 'favorited' ? $t('frameleaf_frame_favorited') : $t('frameleaf_frame_favorite_failed')}</span>
+      </p>
+    {/if}
+  {/if}
+</div>
+
+<style>
+  /* A frame is always dark, whatever the app’s theme. Text sizes follow the screen’s height. */
+  .fr-frame {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    container-type: size;
+    overflow: hidden;
+    background: black;
+    color: white;
+    cursor: default;
+    user-select: none;
+    --fr-fade: 1.6s;
+  }
+  .fr-frame.is-reduced {
+    --fr-fade: 4s;
+  }
+  .fr-photo,
+  .fr-pair {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .fr-photo {
+    object-fit: cover;
+  }
+  .fr-layer {
+    animation: fr-fade var(--fr-fade) ease both;
+  }
+  @keyframes fr-fade {
+    from {
+      opacity: 0;
+    }
+  }
+  .fr-shade {
+    position: absolute;
+    inset: auto 0 0;
+    height: 38%;
+    background: linear-gradient(to top, rgb(0 0 0 / 70%), transparent);
+    pointer-events: none;
+  }
+  .fr-foot {
+    position: absolute;
+    inset: auto 4cqw 5cqh;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 4cqw;
+    pointer-events: none;
+  }
+  .fr-caption {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6em;
+    margin: 0;
+    font-size: clamp(11px, 2.3cqh, 22px);
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    opacity: 0.92;
+    text-shadow: 0 1px 8px rgb(0 0 0 / 60%);
+  }
+  .fr-caption :global(svg) {
+    flex: none;
+  }
+  .fr-clock {
+    display: grid;
+    justify-items: end;
+    gap: 0.6cqh;
+    margin-left: auto;
+    text-align: right;
+    text-shadow: 0 1px 12px rgb(0 0 0 / 60%);
+  }
+  .fr-clock strong {
+    font-size: clamp(26px, 11cqh, 120px);
+    font-weight: 300;
+    line-height: 1;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+  }
+  .fr-clock span {
+    font-size: clamp(11px, 2.3cqh, 22px);
+    opacity: 0.92;
+  }
+
+  /* Two upright photos side by side */
+  .fr-pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.6cqw;
+  }
+  .fr-pair figure {
+    position: relative;
+    margin: 0;
+    overflow: hidden;
+  }
+  .fr-pair img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .fr-pair figcaption {
+    position: absolute;
+    inset: auto 0 0;
+    padding: 12cqh 4cqw 5cqh;
+    background: linear-gradient(to top, rgb(0 0 0 / 70%), transparent);
+  }
+
+  /* Night */
+  .fr-frame.is-dim .fr-photo,
+  .fr-frame.is-dim .fr-pair img {
+    filter: brightness(0.3) saturate(0.75) sepia(0.15);
+  }
+  .fr-frame.is-dim .fr-foot {
+    opacity: 0.55;
+  }
+  .fr-asleep {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 2cqh;
+    border: 0;
+    background: black;
+    color: var(--fl-viewer-muted);
+    font: inherit;
+    cursor: pointer;
+  }
+  .fr-asleep .fr-clock {
+    justify-items: center;
+    margin: 0 0 2cqh;
+    text-align: center;
+    text-shadow: none;
+    opacity: 0.6;
+  }
+  .fr-asleep .fr-clock strong {
+    font-size: clamp(34px, 18cqh, 180px);
+  }
+  .fr-asleep > strong {
+    font-size: clamp(12px, 2.6cqh, 22px);
+    font-weight: 500;
+  }
+  .fr-asleep > span {
+    font-size: clamp(11px, 2.1cqh, 18px);
+  }
+
+  /* Small notes over the photo */
+  .fr-chip {
+    position: absolute;
+    top: 4cqh;
+    left: 4cqw;
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-3);
+    max-width: min(78cqw, 560px);
+    margin: 0;
+    padding: var(--fl-space-3) var(--fl-space-4);
+    border-radius: var(--fl-radius-pill);
+    background: rgb(0 0 0 / 60%);
+    backdrop-filter: blur(16px);
+    font-size: clamp(11px, 2.1cqh, 15px);
+  }
+  .fr-chip.is-block {
+    align-items: flex-start;
+    padding: var(--fl-space-4) var(--fl-space-5);
+    border-radius: var(--fl-radius-dialog);
+  }
+  .fr-chip.is-block div {
+    display: grid;
+    gap: var(--fl-space-1);
+  }
+  .fr-chip.is-block span {
+    opacity: 0.8;
+  }
+  .fr-chip :global(svg) {
+    flex: none;
+  }
+
+  /* Controls: shown by a tap, a click, a mouse move or a key; they fade after 4 seconds */
+  .fr-top {
+    position: absolute;
+    inset: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--fl-space-4);
+    padding: 3cqh 4cqw 8cqh;
+    background: linear-gradient(to bottom, rgb(0 0 0 / 60%), transparent);
+    animation: fr-fade 0.3s ease both;
+  }
+  .fr-why {
+    font-size: clamp(11px, 2.2cqh, 17px);
+    font-weight: 500;
+    text-shadow: 0 1px 8px rgb(0 0 0 / 60%);
+  }
+  .fr-top-actions {
+    display: flex;
+    gap: var(--fl-space-2);
+  }
+  .fr-controls {
+    position: absolute;
+    left: 50%;
+    bottom: 18cqh;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-2);
+    padding: var(--fl-space-2);
+    border: 1px solid rgb(0 0 0 / 20%);
+    border-radius: var(--fl-radius-pill);
+    background: rgb(0 0 0 / 60%);
+    backdrop-filter: blur(20px) saturate(160%);
+    animation: fr-fade 0.3s ease both;
+  }
+  .fr-control {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: white;
+    cursor: pointer;
+  }
+  .fr-control:hover,
+  .fr-control:focus-visible {
+    background: color-mix(in srgb, white 18%, transparent);
+    outline: none;
+  }
+  .fr-control:focus-visible {
+    box-shadow: 0 0 0 2px white;
+  }
+  .fr-control.is-main {
+    width: 56px;
+    height: 56px;
+    background: white;
+    color: black;
+  }
+  .fr-control.is-on {
+    color: var(--fl-danger);
+  }
+  .fr-top .fr-control {
+    background: rgb(0 0 0 / 50%);
+  }
+  .fr-controls-rule {
+    width: 1px;
+    height: 28px;
+    margin: 0 var(--fl-space-1);
+    background: color-mix(in srgb, white 25%, transparent);
+  }
+  .fr-toast {
+    position: absolute;
+    left: 50%;
+    bottom: 6cqh;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-3);
+    width: max-content;
+    max-width: 88cqw;
+    margin: 0;
+    padding: var(--fl-space-3) var(--fl-space-5);
+    border-radius: var(--fl-radius-pill);
+    background: rgb(0 0 0 / 80%);
+    backdrop-filter: blur(16px);
+    font-size: clamp(11px, 2.1cqh, 15px);
+  }
+  .fr-frame:has(.fr-toast) .fr-foot {
+    bottom: 16cqh;
+  }
+  .fr-frame:has(.fr-controls) .fr-foot {
+    bottom: 5cqh;
+  }
+  .fr-frame:has(.fr-controls):has(.fr-toast) .fr-toast {
+    bottom: 32cqh;
+  }
+
+  /* Messages in place of photos: loading, empty, signed out */
+  .fr-message {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: clamp(8px, 2.4cqh, 16px); /* fl-tokens-allow: follows the screen height */
+    padding: 6cqh 8cqw;
+    text-align: center;
+  }
+  .fr-message h1 {
+    margin: 0;
+    font-size: clamp(15px, 4.6cqh, 34px);
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .fr-message > p {
+    max-width: min(84cqw, 620px);
+    margin: 0;
+    color: var(--fl-viewer-muted);
+    font-size: clamp(11px, 2.7cqh, 19px);
+    line-height: 1.5;
+  }
+  .fr-message-icon {
+    display: grid;
+    place-items: center;
+    width: clamp(36px, 10cqh, 64px);
+    height: clamp(36px, 10cqh, 64px);
+    border-radius: var(--fl-radius-dialog);
+    background: color-mix(in srgb, white 12%, transparent);
+  }
+  .fr-message-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--fl-space-3);
+    margin-top: clamp(4px, 2cqh, 16px); /* fl-tokens-allow: follows the screen height */
+  }
+  .fr-button {
+    display: inline-flex;
+    align-items: center;
+    min-height: clamp(26px, 7cqh, 48px);
+    padding: 0 clamp(12px, 3cqh, 24px); /* fl-tokens-allow: follows the screen height */
+    border: 1px solid color-mix(in srgb, white 28%, transparent);
+    border-radius: var(--fl-radius-pill);
+    background: color-mix(in srgb, white 10%, transparent);
+    color: white;
+    font: inherit;
+    font-size: clamp(10px, 2.5cqh, 16px);
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .fr-button.is-primary {
+    border-color: white;
+    background: white;
+    color: black;
+  }
+  .fr-button:focus-visible {
+    outline: 2px solid var(--fl-viewer-focus);
+    outline-offset: 2px;
+  }
+  .fr-message :global(.fr-brand) {
+    width: clamp(28px, 9cqh, 56px);
+    height: clamp(28px, 9cqh, 56px);
+  }
+  .fr-loading {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-3);
+  }
+  .fr-spinner {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    border: 2px solid color-mix(in srgb, currentColor 30%, transparent);
+    border-top-color: currentColor;
+    border-radius: 50%;
+    animation: fr-spin 0.9s linear infinite;
+  }
+  @keyframes fr-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .fr-top,
+    .fr-controls {
+      animation: none;
+    }
+    .fr-spinner {
+      animation-duration: 2.4s;
+    }
+  }
+  @media (max-width: 760px) {
+    .fr-controls {
+      gap: var(--fl-space-1);
+    }
+    .fr-control {
+      width: 44px;
+      height: 44px;
+    }
+  }
+  /* A phone held upright: caption above the clock, controls a little higher */
+  @container (max-aspect-ratio: 3 / 4) {
+    .fr-foot {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2cqh;
+    }
+    .fr-clock {
+      order: -1;
+      justify-items: start;
+      margin: 0;
+      text-align: left;
+    }
+    .fr-clock strong {
+      font-size: 9cqh;
+    }
+    .fr-controls {
+      bottom: 22cqh;
+    }
+  }
+</style>
