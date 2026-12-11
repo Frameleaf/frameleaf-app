@@ -178,9 +178,10 @@
   );
   /** "Extend a month": a month after the end date, or after today when that has passed. */
   const extend = () => {
-    const from = new Date(`${accessEndsDate > today ? accessEndsDate : today}T12:00:00`);
-    from.setMonth(from.getMonth() + 1);
-    accessEndsDate = from.toLocaleDateString('sv');
+    const [year, month, day] = (accessEndsDate > today ? accessEndsDate : today).split('-').map(Number);
+    // `month` is 1-based, so as a 0-based index it is already next month; keep the day inside that month (31 Jan → 28 Feb)
+    const lastDay = new Date(year, month + 1, 0).getDate();
+    accessEndsDate = new Date(year, month, Math.min(day, lastDay)).toLocaleDateString('sv');
   };
 
   const toggleGuardian = (id: string) => {
@@ -394,6 +395,7 @@
             class="date-input"
             aria-label={$t('frameleaf_userpage_access_ends')}
             aria-invalid={endsInPast}
+            aria-describedby={endsInPast ? 'person-ends-past' : undefined}
             disabled={!live}
             bind:value={accessEndsDate}
           />
@@ -405,7 +407,7 @@
           {/if}
         </div>
         {#if endsInPast}
-          <p class="error" role="alert">{$t('frameleaf_userpage_access_ends_past')}</p>
+          <p id="person-ends-past" class="error" role="alert">{$t('frameleaf_userpage_access_ends_past')}</p>
         {/if}
       </Row>
     {/if}

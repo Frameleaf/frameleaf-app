@@ -103,7 +103,8 @@
   let copied = $state(false);
 
   /** Nothing was added, and not because the email or username is taken: said at the top until they try again. */
-  let failed = $state(false);
+  /** Set when saving failed: the server's reason, or '' when it gave none. */
+  let failed = $state<string | false>(false);
   /** Today in this browser's time zone, as a date field writes it; a guest can't end before it. */
   const today = new Date().toLocaleDateString('sv');
   const endsInPast = $derived(accountKind === AccountKind.Guest && !!accessEndsDate && accessEndsDate < today);
@@ -113,7 +114,6 @@
     name.trim().length > 0 &&
       (hasEmail || (trimmedUsername.length > 0 && !usernameInvalid)) &&
       (!trimmedEmail || hasEmail) &&
-      !usernameInvalid &&
       (accountKind !== AccountKind.Child || guardianIds.length > 0) &&
       !endsInPast,
   );
@@ -190,7 +190,7 @@
         {
           onEmailTaken: () => (emailTaken = true),
           onUsernameTaken: () => (usernameTaken = true),
-          onFailed: () => (failed = true),
+          onFailed: (reason) => (failed = reason ?? ''),
         },
       );
       if (user) {
@@ -232,8 +232,8 @@
   {:else}
     <!-- The page heading says "Add a person" and what it means (UsersSection), so the card is only "About". -->
     <Section title={$t('frameleaf_userpage_about')}>
-      {#if failed}
-        <Notice tone="warn" title={$t('frameleaf_userpage_add_failed')} />
+      {#if failed !== false}
+        <Notice tone="warn" title={$t('frameleaf_userpage_add_failed')}>{failed}</Notice>
       {/if}
       <Row
         label={$t('frameleaf_userpage_kind')}
