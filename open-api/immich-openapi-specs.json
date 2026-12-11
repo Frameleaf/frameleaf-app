@@ -146961,6 +146961,10 @@
         "properties": {
           "direction": {
             "$ref": "#/components/schemas/PartnerDirection"
+          },
+          "withReceivedCount": {
+            "description": "With direction shared-with: include how many items in your own library are copies from each partner",
+            "type": "boolean"
           }
         },
         "required": [

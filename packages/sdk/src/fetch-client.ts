@@ -25891,6 +25891,8 @@ export type OwnerBackupPageDto = {
 };
 export type PartnerSearchDto = {
     direction: PartnerDirection;
+    /** With direction shared-with: include how many items in your own library are copies from each partner */
+    withReceivedCount?: boolean;
 };
 export type PeoplePickerSearchDto = {
     /** Only people whose name contains this text, whatever the case; empty matches everyone */
