@@ -1625,6 +1625,15 @@ const AdminConfigSchemaWithVisibility = z
             'Let automations send Frameleaf events to devices on this network, such as Home Assistant. Off: they only reach public https addresses',
           )
           .meta({ visibility: Admin }),
+        // FL-876: off by default. When on, the sign-in page offers "Request an account"; nothing is made until
+        // an administrator approves. Defaulted, so a stored configuration or config file that does not name it
+        // keeps it off.
+        accountRequests: configBool
+          .default(false)
+          .describe(
+            'Let people ask for an account from the sign-in page. Nobody gets in until an administrator approves them',
+          )
+          .meta({ visibility: Admin }),
       })
       .meta({ id: 'AdminConfigServerDto' }),
     user: z
@@ -2194,6 +2203,7 @@ export const defaults = Object.freeze<SystemConfig>({
     userVisibility: UserVisibility.SharedWith,
     lanDiscovery: true,
     automationsLocalNetwork: false,
+    accountRequests: false,
   },
   notifications: {
     unifiedPush: { ...UNIFIED_PUSH_DEFAULTS },

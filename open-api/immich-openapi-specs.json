@@ -289,6 +289,153 @@
         "x-immich-state": "Stable"
       }
     },
+    "/admin/account-requests": {
+      "get": {
+        "description": "Account requests nobody has approved or declined yet, newest first.",
+        "operationId": "getAccountRequests",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AccountRequestResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List account requests",
+        "tags": [
+          "Users (admin)"
+        ],
+        "x-immich-admin-only": true,
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "adminUser.read"
+      }
+    },
+    "/admin/account-requests/{id}/approve": {
+      "post": {
+        "description": "Makes the account (never an administrator) with the chosen kind and storage, emails the person a link to choose their own password, and invites them to the chosen shared spaces. Needs email to be set up and a public address.",
+        "operationId": "approveAccountRequest",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountRequestApproveDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Approve an account request",
+        "tags": [
+          "Users (admin)"
+        ],
+        "x-immich-admin-only": true,
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "adminUser.create"
+      }
+    },
+    "/admin/account-requests/{id}/decline": {
+      "post": {
+        "description": "Removes the request from the list; nothing is sent to the person. They can ask again later.",
+        "operationId": "declineAccountRequest",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Decline an account request",
+        "tags": [
+          "Users (admin)"
+        ],
+        "x-immich-admin-only": true,
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "adminUser.create"
+      }
+    },
     "/admin/activity": {
       "get": {
         "description": "Every account’s activity log merged with what administrators did (`source: admin`), newest first. Filter by `userId`, `action`, `from` and `to`; page with `before` and `take`.",
@@ -26186,6 +26333,38 @@
         ],
         "x-immich-permission": "asset.read",
         "x-immich-state": "Beta"
+      }
+    },
+    "/auth/account-requests": {
+      "post": {
+        "description": "Ask for an account on this server with a name, email and optional message; no password is taken. The answer is the same whether the request is new, one is already waiting for that address, or the address already has an account. Not found when the server is not taking requests.",
+        "operationId": "createAccountRequest",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountRequestCreateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "summary": "Request an account",
+        "tags": [
+          "Authentication"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
       }
     },
     "/auth/admin-sign-up": {
@@ -87185,6 +87364,99 @@
         ],
         "type": "object"
       },
+      "AccountRequestApproveDto": {
+        "properties": {
+          "accountKind": {
+            "description": "standard (the default) or guest (starts with uploads paused). Never an administrator. A child account needs guardians, so it is refused here: make the account, then change it from Users",
+            "enum": [
+              "standard",
+              "child",
+              "guest"
+            ],
+            "type": "string"
+          },
+          "quotaSizeInBytes": {
+            "description": "Storage quota in bytes; null is no limit, left out is the space each new person gets",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "nullable": true,
+            "type": "integer"
+          },
+          "spaceIds": {
+            "description": "Shared spaces you own to invite them to, with edit rights",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "AccountRequestCreateDto": {
+        "properties": {
+          "email": {
+            "description": "Where you're written to if the request is approved",
+            "format": "email",
+            "pattern": "^[\\p{L}\\p{M}\\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?(?:\\.[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?)*$",
+            "type": "string"
+          },
+          "message": {
+            "description": "A short message for the administrators, so they know who is asking",
+            "maxLength": 300,
+            "type": "string"
+          },
+          "name": {
+            "description": "Your name",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "name"
+        ],
+        "type": "object"
+      },
+      "AccountRequestResponseDto": {
+        "properties": {
+          "createdAt": {
+            "description": "When they asked",
+            "format": "date-time",
+            "type": "string"
+          },
+          "email": {
+            "description": "The email address they gave",
+            "type": "string"
+          },
+          "id": {
+            "description": "Request ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "message": {
+            "description": "Their message, or null when they left none",
+            "nullable": true,
+            "type": "string"
+          },
+          "name": {
+            "description": "The name they gave",
+            "type": "string"
+          }
+        },
+        "required": [
+          "createdAt",
+          "email",
+          "id",
+          "message",
+          "name"
+        ],
+        "type": "object"
+      },
       "ActivityCreateDto": {
         "description": "Activity create",
         "properties": {
@@ -89985,6 +90257,10 @@
       },
       "AdminConfigServerDto": {
         "properties": {
+          "accountRequests": {
+            "description": "Let people ask for an account from the sign-in page. Nobody gets in until an administrator approves them",
+            "type": "boolean"
+          },
           "automationsLocalNetwork": {
             "description": "Let automations send Frameleaf events to devices on this network, such as Home Assistant. Off: they only reach public https addresses",
             "type": "boolean"
@@ -180286,6 +180562,10 @@
       },
       "ServerConfigDto": {
         "properties": {
+          "accountRequests": {
+            "description": "Whether people can ask for an account from the sign-in page (an administrator approves each one)",
+            "type": "boolean"
+          },
           "basePath": {
             "description": "The sub-path a reverse proxy serves Frameleaf under (FRAMELEAF_BASE_PATH), such as /frameleaf; empty at the root",
             "type": "string"

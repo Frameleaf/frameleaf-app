@@ -1,4 +1,5 @@
 import { AccountEventAdminController, AccountEventController } from 'src/controllers/account-event.controller.js';
+import { AccountRequestAdminController, AccountRequestController } from 'src/controllers/account-request.controller.js';
 import { ActivityController } from 'src/controllers/activity.controller.js';
 import { AlbumActionsController } from 'src/controllers/album-actions.controller.js';
 import { AlbumCleanupController } from 'src/controllers/album-cleanup.controller.js';
@@ -339,6 +340,8 @@ export const controllers = [
   OAuthController,
   PasskeyController,
   LegacyContactController,
+  AccountRequestController,
+  AccountRequestAdminController,
   PartnerController,
   PersonController,
   PetController,

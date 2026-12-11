@@ -452,6 +452,7 @@ export class ServerService extends BaseService {
       loginPageMessageFormat: config.server.loginPageMessageFormat,
       serverName: config.server.name,
       serverLogo: config.server.logo,
+      accountRequests: config.server.accountRequests,
       trashDays: config.trash.days,
       sharedLinkDefaultExpiryDays: config.sharedLinks.defaultExpiryDays,
       userDeleteDelay: config.user.deleteDelay,

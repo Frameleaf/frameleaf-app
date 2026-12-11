@@ -233,6 +233,8 @@ export const RATE_LIMITS = Object.freeze({
   helpAsk: { bucket: 'help-ask', limit: 30, windowSeconds: MINUTE, principal: 'credential', principalLimit: 10 },
   /** FL-702: a studio website's inquiry form and gallery-link request, `POST photography/studios/:site/inquiries`. */
   studioInquiry: { bucket: 'studio-inquiry', limit: 5, windowSeconds: HOUR },
+  /** FL-876: asking for an account from the sign-in page, `POST auth/account-requests`: five per address an hour. */
+  accountRequest: { bucket: 'account-request', limit: 5, windowSeconds: HOUR },
   /** Starting a link to Frameleaf Cloud: `POST admin/cloud/link`. */
   linkStart: { bucket: 'link-start', limit: 10, windowSeconds: HOUR, principal: 'credential', principalLimit: 10 },
   /** FL-708: linking with a Frameleaf email and password, or its code, during first-run setup. */

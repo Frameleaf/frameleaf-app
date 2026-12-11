@@ -281,6 +281,11 @@ const ServerConfigSchema = z
       .describe(
         "The server's own logo as an image data URL, shown in place of the Frameleaf logo; empty when none is set",
       ),
+    // FL-876: the sign-in page offers "Request an account" only when this is true; optional so older clients compile
+    accountRequests: z
+      .boolean()
+      .optional()
+      .describe('Whether people can ask for an account from the sign-in page (an administrator approves each one)'),
     trashDays: z.int().describe('Number of days before trashed assets are permanently deleted'),
     // FL-922: so the link form and each person's preferences can show what the administrator set
     sharedLinkDefaultExpiryDays: z

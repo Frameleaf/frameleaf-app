@@ -39,6 +39,7 @@ vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   getServerStatistics: vi.fn(),
   getAccountActivityAdmin: vi.fn(),
   getAllUserGroupsAdmin: vi.fn().mockResolvedValue([]),
+  getAccountRequests: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('./UserDetail.svelte', async () => ({
   default: (await import('../../../../test-data/components/MockText.svelte')).default,

@@ -670,5 +670,20 @@
         >
       </div>
     {/if}
+
+    <!-- FL-876: only while an administrator lets people ask (Settings › Users › Account requests). -->
+    {#if serverConfig.accountRequests && !forExtension}
+      <p class="auth-row auth-request">
+        <span class="auth-note">{$t('frameleaf_account_request_new_here')}</span>
+        <a class="auth-link" href={Route.requestAccount()}>{$t('frameleaf_account_request_link')}</a>
+      </p>
+    {/if}
   </AuthShell>
 {/if}
+
+<style>
+  p.auth-request {
+    justify-content: flex-start;
+    margin: 0;
+  }
+</style>

@@ -1,4 +1,5 @@
 import { AccountEventService } from 'src/services/account-event.service.js';
+import { AccountRequestService } from 'src/services/account-request.service.js';
 import { ActivityService } from 'src/services/activity.service.js';
 import { AlbumActionsService } from 'src/services/album-actions.service.js';
 import { AlbumChangeRunService } from 'src/services/album-change-run.service.js';
@@ -432,6 +433,7 @@ export const services = [
   PartnerLockedNoticeService,
   PartnerPeopleService,
   LegacyContactService,
+  AccountRequestService,
   PartnerService,
   PasskeyService,
   PartnerCopyService,

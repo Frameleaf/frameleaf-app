@@ -1581,6 +1581,13 @@ export const SETTINGS_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.fr
     evidence: 'server.name',
   },
   {
+    // FL-876: Users › Account requests.
+    pattern: 'server.accountRequests',
+    kind: 'control',
+    file: 'src/routes/(user)/user-settings/sections/UsersSection.svelte',
+    evidence: 'draft.server.accountRequests = ',
+  },
+  {
     // FL-865: kept in step with "Who people can see when sharing".
     pattern: 'server.publicUsers',
     kind: 'control',

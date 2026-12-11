@@ -76,6 +76,7 @@
   import { t } from 'svelte-i18n';
   import UserDetail from './UserDetail.svelte';
   import UserGroupDetail from './UserGroupDetail.svelte';
+  import AccountRequestsSection from './AccountRequestsSection.svelte';
   import UserGroupsSection from './UserGroupsSection.svelte';
 
   const selectedId = $derived(page.url.searchParams.get('user'));
@@ -557,6 +558,14 @@
             onChange={setVisibility}
           />
         </Section>
+
+        <AccountRequestsSection
+          on={settingsDraft.draft.server.accountRequests ?? false}
+          {held}
+          {newSpace}
+          onApproved={loadUsers}
+          onToggle={(on) => (settingsDraft.draft.server.accountRequests = on)}
+        />
 
         <Section title={$t('frameleaf_userpage_new_space_title')}>
           <Row

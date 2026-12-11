@@ -346,6 +346,7 @@ const updatedConfig = Object.freeze<SystemConfig>({
     userVisibility: UserVisibility.SharedWith,
     lanDiscovery: true,
     automationsLocalNetwork: false,
+    accountRequests: false,
   },
   storageTemplate: {
     enabled: false,

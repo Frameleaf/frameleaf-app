@@ -307,6 +307,8 @@ const RATE_LIMITED_ROUTES: Record<string, RateLimitRule> = {
   'POST server/identity/challenge': { bucket: 'server-identity-challenge', limit: 120, windowSeconds: 60 },
   // FL-702: a studio website's public inquiry form and gallery-link request
   'POST photography/studios/:site/inquiries': RATE_LIMITS.studioInquiry,
+  // FL-876: asking for an account from the sign-in page; the sixth from one address in an hour is refused
+  'POST auth/account-requests': RATE_LIMITS.accountRequest,
   // FL-1083: bearer-token opt-out links are public and bounded per address.
   'GET photography/unsubscribe/:token': { bucket: 'photography-unsubscribe', limit: 60, windowSeconds: 60 },
   'POST photography/unsubscribe/:token': { bucket: 'photography-unsubscribe', limit: 60, windowSeconds: 60 },

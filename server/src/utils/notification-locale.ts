@@ -111,6 +111,8 @@ const argumentsOf = {
   'legacy-claim-cancelled': z.object({ ownerName: name }).strict(),
   'legacy-claim-released': z.object({ ownerName: name }).strict(),
   'legacy-claim-admin': z.object({ contactName: name, ownerName: name }).strict(),
+  // FL-876: someone asked for an account from the sign-in page
+  'account-request-admin': z.object({ name }).strict(),
 } as const;
 
 type TemplateKey = keyof typeof argumentsOf;
@@ -450,6 +452,10 @@ export const NOTIFICATION_CATALOGS: NotificationCatalogs = {
       'legacy-claim-admin': {
         title: 'Legacy contact asked for access',
         body: "{contactName} asked for access to {ownerName}'s library as their legacy contact. It is shared when the waiting period ends unless {ownerName} refuses.",
+      },
+      'account-request-admin': {
+        title: '{name} asked for an account',
+        body: '{name} asked for an account on this server. Approve or decline it in Settings › Users.',
       },
     },
   },

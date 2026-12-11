@@ -22,6 +22,7 @@ import {
   setRememberMePreference,
 } from '$lib/frameleaf/auth-session-preference';
 import { eventManager } from '$lib/managers/event-manager.svelte';
+import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
 import { oauth } from '$lib/utils';
 import { deferredPromise } from '@test-data/deferred';
 import en from '../../../../../i18n/en.json';
@@ -818,6 +819,29 @@ describe('Two-step sign-in (FL-831)', () => {
       expect(login).toHaveBeenCalledWith({
         loginCredentialDto: expect.objectContaining({ email: 'sam', password: 'correct horse battery' }),
       }),
+    );
+  });
+});
+
+describe('Request an account (FL-876)', () => {
+  const config = serverConfigManager.value as { accountRequests?: boolean };
+  afterEach(() => {
+    delete config.accountRequests;
+  });
+
+  it('is not offered while the server is not taking requests', () => {
+    render(Page, { data: data(false) } as never);
+    expect(screen.queryByRole('link', { name: en.frameleaf_account_request_link })).not.toBeInTheDocument();
+    expect(screen.queryByText(en.frameleaf_account_request_new_here)).not.toBeInTheDocument();
+  });
+
+  it('links to the request form when an administrator allows it', () => {
+    config.accountRequests = true;
+    render(Page, { data: data(false) } as never);
+    expect(screen.getByText(en.frameleaf_account_request_new_here)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: en.frameleaf_account_request_link })).toHaveAttribute(
+      'href',
+      '/auth/request-account',
     );
   });
 });

@@ -42,6 +42,7 @@ import {
   user_metadata_audit,
 } from 'src/schema/functions.js';
 import { AccountEventTable } from 'src/schema/tables/account-event.table.js';
+import { AccountRequestTable } from 'src/schema/tables/account-request.table.js';
 import { ActivityTable } from 'src/schema/tables/activity.table.js';
 import { AdminAuditEventTable } from 'src/schema/tables/admin-audit-event.table.js';
 import { AlbumAssetAuditTable } from 'src/schema/tables/album-asset-audit.table.js';
@@ -574,6 +575,7 @@ export class ImmichDatabase {
     FaceFolderExclusionTable,
     LegacyContactTable,
     LegacyClaimTable,
+    AccountRequestTable,
     UserGuardianTable,
     AssetReactionTable,
     FeedSeenTable,

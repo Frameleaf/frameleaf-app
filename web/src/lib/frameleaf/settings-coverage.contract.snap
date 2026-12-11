@@ -1546,6 +1546,9 @@
   "reverseGeocoding.enabled": {
     "type": "boolean"
   },
+  "server.accountRequests": {
+    "type": "boolean"
+  },
   "server.automationsLocalNetwork": {
     "type": "boolean"
   },

@@ -64,6 +64,8 @@ export const SERVER_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   // FL-865: Users › Who people can see when sharing; publicUsers is kept in step with it.
   'server.publicUsers': { label: 'frameleaf_user_visibility_title' },
   'server.userVisibility': { label: 'frameleaf_user_visibility_title' },
+  // FL-876: Users › Account requests.
+  'server.accountRequests': { label: 'frameleaf_account_request_setting' },
   // FL-922: People & sharing › For everyone on this server.
   'sharedLinks.defaultExpiryDays': { label: 'frameleaf_link_expiry_label' },
   // Server & updates › Server name & welcome
@@ -328,7 +330,7 @@ export const settingPage = (kind: SettingKind, path: string): SettingPage | unde
   if (kind === 'preference') {
     return PREFERENCE_PAGES[path.split('.', 1)[0]];
   }
-  if (path === 'server.publicUsers' || path === 'server.userVisibility') {
+  if (path === 'server.publicUsers' || path === 'server.userVisibility' || path === 'server.accountRequests') {
     return { area: 'users', section: 'accounts' };
   }
   const section = sectionForConfigPath(path);

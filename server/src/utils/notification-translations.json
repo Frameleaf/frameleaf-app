@@ -409,6 +409,10 @@
       "legacy-claim-admin": {
         "title": "Un contact légataire demande l’accès",
         "body": "{contactName} a demandé l’accès à la bibliothèque de {ownerName} en tant que contact légataire. Elle sera partagée à la fin de la période d’attente, sauf si {ownerName} refuse."
+      },
+      "account-request-admin": {
+        "title": "{name} a demandé un compte",
+        "body": "{name} a demandé un compte sur ce serveur. Approuvez ou refusez la demande dans Paramètres › Utilisateurs."
       }
     }
   },
@@ -822,6 +826,10 @@
       "legacy-claim-admin": {
         "title": "Un contacto de legado ha solicitado acceso",
         "body": "{contactName} ha solicitado acceso a la biblioteca de {ownerName} como su contacto de legado. Se compartirá cuando termine el periodo de espera, salvo que {ownerName} lo rechace."
+      },
+      "account-request-admin": {
+        "title": "{name} ha pedido una cuenta",
+        "body": "{name} ha pedido una cuenta en este servidor. Apruébala o recházala en Ajustes › Usuarios."
       }
     }
   },
@@ -1235,6 +1243,10 @@
       "legacy-claim-admin": {
         "title": "Ein Nachlasskontakt fragt Zugriff an",
         "body": "{contactName} hat als Nachlasskontakt Zugriff auf die Bibliothek von {ownerName} angefragt. Sie wird nach Ablauf der Wartezeit geteilt, sofern {ownerName} nicht ablehnt."
+      },
+      "account-request-admin": {
+        "title": "{name} hat ein Konto angefragt",
+        "body": "{name} hat ein Konto auf diesem Server angefragt. Genehmige oder lehne die Anfrage unter Einstellungen › Benutzer ab."
       }
     }
   },
@@ -1648,6 +1660,10 @@
       "legacy-claim-admin": {
         "title": "Un contatto erede ha chiesto l’accesso",
         "body": "{contactName} ha chiesto l’accesso alla libreria di {ownerName} come suo contatto erede. Verrà condivisa al termine del periodo di attesa, a meno che {ownerName} non rifiuti."
+      },
+      "account-request-admin": {
+        "title": "{name} ha chiesto un account",
+        "body": "{name} ha chiesto un account su questo server. Approva o rifiuta la richiesta in Impostazioni › Utenti."
       }
     }
   },
@@ -2061,6 +2077,10 @@
       "legacy-claim-admin": {
         "title": "Um contacto de legado pediu acesso",
         "body": "{contactName} pediu acesso à biblioteca de {ownerName} como contacto de legado. Será partilhada quando terminar o período de espera, a menos que {ownerName} recuse."
+      },
+      "account-request-admin": {
+        "title": "{name} pediu uma conta",
+        "body": "{name} pediu uma conta neste servidor. Aprove ou recuse o pedido em Definições › Utilizadores."
       }
     }
   },
@@ -2474,6 +2494,10 @@
       "legacy-claim-admin": {
         "title": "Een nalatenschapscontact vraagt toegang",
         "body": "{contactName} heeft als nalatenschapscontact toegang gevraagd tot de bibliotheek van {ownerName}. Die wordt gedeeld als de wachttijd voorbij is, tenzij {ownerName} weigert."
+      },
+      "account-request-admin": {
+        "title": "{name} heeft een account aangevraagd",
+        "body": "{name} heeft een account op deze server aangevraagd. Keur het verzoek goed of wijs het af in Instellingen › Gebruikers."
       }
     }
   },
@@ -2887,6 +2911,10 @@
       "legacy-claim-admin": {
         "title": "Kontakt spadkowy prosi o dostęp",
         "body": "{contactName} jako kontakt spadkowy prosi o dostęp do biblioteki użytkownika {ownerName}. Zostanie ona udostępniona po zakończeniu okresu oczekiwania, chyba że {ownerName} odmówi."
+      },
+      "account-request-admin": {
+        "title": "{name} prosi o konto",
+        "body": "{name} prosi o konto na tym serwerze. Zatwierdź lub odrzuć prośbę w Ustawienia › Użytkownicy."
       }
     }
   },
@@ -3300,6 +3328,10 @@
       "legacy-claim-admin": {
         "title": "En arvskontakt ber om åtkomst",
         "body": "{contactName} har som arvskontakt bett om åtkomst till biblioteket som tillhör {ownerName}. Det delas när väntetiden är slut, om inte {ownerName} nekar."
+      },
+      "account-request-admin": {
+        "title": "{name} har bett om ett konto",
+        "body": "{name} har bett om ett konto på den här servern. Godkänn eller avböj förfrågan under Inställningar › Användare."
       }
     }
   },
@@ -3713,6 +3745,10 @@
       "legacy-claim-admin": {
         "title": "En arvekontakt beder om adgang",
         "body": "{contactName} har som arvekontakt bedt om adgang til biblioteket, der tilhører {ownerName}. Det deles, når ventetiden er slut, medmindre {ownerName} afviser."
+      },
+      "account-request-admin": {
+        "title": "{name} har bedt om en konto",
+        "body": "{name} har bedt om en konto på denne server. Godkend eller afvis anmodningen under Indstillinger › Brugere."
       }
     }
   },
@@ -4126,6 +4162,10 @@
       "legacy-claim-admin": {
         "title": "En arvekontakt ber om tilgang",
         "body": "{contactName} har som arvekontakt bedt om tilgang til biblioteket til {ownerName}. Det deles når ventetiden er over, med mindre {ownerName} avslår."
+      },
+      "account-request-admin": {
+        "title": "{name} har bedt om en konto",
+        "body": "{name} har bedt om en konto på denne serveren. Godkjenn eller avslå forespørselen under Innstillinger › Brukere."
       }
     }
   }

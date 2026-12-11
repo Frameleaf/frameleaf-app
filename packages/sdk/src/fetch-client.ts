@@ -54,6 +54,26 @@ export type ActivityStatisticsResponseDto = {
     /** Number of likes */
     likes: number;
 };
+export type AccountRequestResponseDto = {
+    /** When they asked */
+    createdAt: string;
+    /** The email address they gave */
+    email: string;
+    /** Request ID */
+    id: string;
+    /** Their message, or null when they left none */
+    message: string | null;
+    /** The name they gave */
+    name: string;
+};
+export type AccountRequestApproveDto = {
+    /** standard (the default) or guest (starts with uploads paused). Never an administrator. A child account needs guardians, so it is refused here: make the account, then change it from Users */
+    accountKind?: AccountKind;
+    /** Storage quota in bytes; null is no limit, left out is the space each new person gets */
+    quotaSizeInBytes?: number | null;
+    /** Shared spaces you own to invite them to, with edit rights */
+    spaceIds?: string[];
+};
 export type AccountEventResponseDto = {
     /** What happened, for example `signed-in`, `sign-in-failed`, `signed-out`, `session-revoked`, `password-changed`, `pin-changed`, `api-key-created`, `shared-link-created`, `partner-added` or `item-shared`; admin events use the administrator history actions. New values may appear. */
     action: string;
@@ -2329,6 +2349,8 @@ export type AdminConfigReverseGeocodingDto = {
     enabled: boolean;
 };
 export type AdminConfigServerDto = {
+    /** Let people ask for an account from the sign-in page. Nobody gets in until an administrator approves them */
+    accountRequests?: boolean;
     /** Let automations send Frameleaf events to devices on this network, such as Home Assistant. Off: they only reach public https addresses */
     automationsLocalNetwork?: boolean;
     /** External domain */
@@ -9053,6 +9075,14 @@ export type AssistantAskResponseDto = {
 export type AssistantSwitchBackDto = {
     /** The switch-back token from the Assistant answer */
     token: string;
+};
+export type AccountRequestCreateDto = {
+    /** Where you're written to if the request is approved */
+    email: string;
+    /** A short message for the administrators, so they know who is asking */
+    message?: string;
+    /** Your name */
+    name: string;
 };
 export type SignUpDto = {
     /** User email */
@@ -20638,6 +20668,8 @@ export type ServerFrameleafConfigDto = {
     via: (FrameleafVia) | null;
 };
 export type ServerConfigDto = {
+    /** Whether people can ask for an account from the sign-in page (an administrator approves each one) */
+    accountRequests?: boolean;
     /** The sub-path a reverse proxy serves Frameleaf under (FRAMELEAF_BASE_PATH), such as /frameleaf; empty at the root */
     basePath?: string;
     /** Canonical default for the image-description advanced raw prompt template */
@@ -27250,6 +27282,41 @@ export function deleteActivity({ id }: {
     }));
 }
 /**
+ * List account requests
+ */
+export function getAccountRequests(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: AccountRequestResponseDto[];
+    }>("/admin/account-requests", {
+        ...opts
+    }));
+}
+/**
+ * Approve an account request
+ */
+export function approveAccountRequest({ id, accountRequestApproveDto }: {
+    id: string;
+    accountRequestApproveDto: AccountRequestApproveDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/admin/account-requests/${encodeURIComponent(id)}/approve`, oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: accountRequestApproveDto
+    })));
+}
+/**
+ * Decline an account request
+ */
+export function declineAccountRequest({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/admin/account-requests/${encodeURIComponent(id)}/decline`, {
+        ...opts,
+        method: "POST"
+    }));
+}
+/**
  * Retrieve account activity
  */
 export function getAccountActivityAdmin({ action, before, $from, take, to, userId }: {
@@ -33502,6 +33569,18 @@ export function recordAssistantSwitchBack({ assistantSwitchBackDto }: {
         ...opts,
         method: "POST",
         body: assistantSwitchBackDto
+    })));
+}
+/**
+ * Request an account
+ */
+export function createAccountRequest({ accountRequestCreateDto }: {
+    accountRequestCreateDto: AccountRequestCreateDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText("/auth/account-requests", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: accountRequestCreateDto
     })));
 }
 /**
