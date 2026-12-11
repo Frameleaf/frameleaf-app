@@ -5,7 +5,7 @@ import { WorkflowTable } from 'src/schema/tables/workflow.table.js';
 
 /**
  * FL-1976: a run that stopped at a Wait, Ask me first or At most block. Mirrors migration
- * 1796126000000-WorkflowRunWait.
+ * 1796127000000-WorkflowRunWait.
  *
  * `id` comes from the job that paused and the block it paused at, so a replay of that job writes the
  * same row. `state` is the job the run carries on as. The once-a-minute pass sets `resumedAt` when it
