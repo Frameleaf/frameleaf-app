@@ -360,7 +360,10 @@ export function validateBaseRaster(capture, envelope, binding) {
             '64a30364b2e48e6ed24ae7ce1d93f1f7e39a3cea69a11bf7754d69b647334420' ||
           // FL-1556 every transition and grade in HDR; raster producer bytes unchanged.
           binding.sourceSha256 ===
-            'a6974ad6b356f58bf78b51f9768fd234f0206d68c1a96f6c059dcaeb7486c1c0')),
+            'a6974ad6b356f58bf78b51f9768fd234f0206d68c1a96f6c059dcaeb7486c1c0' ||
+          // FL-1644 any title font weight from 100 to 900; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            '0fcc2b01ef6484f2f712f83442fd2b27db944ffb4e413ad87333f3e43f0ec421')),
     'SOURCE_BROWSER',
   )
   check(

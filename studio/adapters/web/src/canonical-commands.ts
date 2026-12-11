@@ -706,6 +706,11 @@ const fontFamilyRule: StyleFieldRule = {
 }
 const fontWeightRule = choiceRule(['normal', 'medium', 'semibold', 'bold'])
 const fontStyleRule = choiceRule(['normal', 'italic'])
+/** FL-1644: the weight as a number, drawn while `fontWeight` is its nearest name (14.3.4). */
+const fontWeightValueRule: StyleFieldRule = {
+  ok: (value) => Number.isInteger(value) && within(100, 900)(value),
+  expects: 'an integer from 100 to 900',
+}
 
 /** The scalar title fields `title.setStyle` may write, in the order they are checked. */
 export const TITLE_STYLE_RULES: Readonly<Record<string, StyleFieldRule>> = {
@@ -713,6 +718,7 @@ export const TITLE_STYLE_RULES: Readonly<Record<string, StyleFieldRule>> = {
   fontSize: numberRule(8, 500),
   fontFamily: fontFamilyRule,
   fontWeight: fontWeightRule,
+  fontWeightValue: fontWeightValueRule,
   fontStyle: fontStyleRule,
   underline: booleanRule(),
   lineHeight: numberRule(0.5, 3),
@@ -731,6 +737,7 @@ export const TITLE_SPAN_RULES: Readonly<Record<string, StyleFieldRule>> = {
   fontSize: TITLE_STYLE_RULES.fontSize!,
   fontFamily: fontFamilyRule,
   fontWeight: fontWeightRule,
+  fontWeightValue: fontWeightValueRule,
   fontStyle: fontStyleRule,
   underline: booleanRule(),
   color: colourRule(),

@@ -2385,6 +2385,7 @@ Every `style` field is optional. A field left out is unchanged. `null` removes t
 | `fontSize`         | 8..500, in pixels of the canvas                               | 60                        |
 | `fontFamily`       | a family of `fonts.families` in the parameter catalogue       | `Inter` (`fonts.default`) |
 | `fontWeight`       | `normal`, `medium`, `semibold` or `bold` (400, 500, 600, 700) | `normal`                  |
+| `fontWeightValue`  | integer 100..900: the weight as a number (below)              | the weight of `fontWeight` |
 | `fontStyle`        | `normal` or `italic`                                          | `normal`                  |
 | `underline`        | boolean                                                       | `false`                   |
 | `lineHeight`       | 0.5..3, a multiple of the font size                           | 1.2                       |
@@ -2414,7 +2415,9 @@ textStyleScale   = s
 
 computed in doubles. So a scale change discards single fields set earlier, as it does in the editor, and the other `style` fields of the same payload are applied after it (`title.setStyle/scale`, `…/scale-then-field`).
 
-**`spans`** is `null` or an array of 1 to 64 spans `{ text, fontSize?, fontFamily?, fontWeight?, fontStyle?, underline?, color?, letterSpacing? }`, each field with the type and range of the table and no `null`. An array replaces `textSpans`, each span written with only the fields it was given. It also writes `text` (the spans' texts joined by a line feed) and `label` (the first line of that text with surrounding white space removed, or `Text` when that is empty), as the editor's span editor does. `null` removes `textSpans` and leaves `text` and `label` as they are. A span field that is absent takes the title's own field, and that in turn the default of the table. `style` fields never rewrite the spans.
+**`fontWeightValue`** carries a weight the four names cannot say (100, 300, 900). It is drawn only while `fontWeight` is its **nearest name**: the one of `normal` 400, `medium` 500, `semibold` 600, `bold` 700 closest to the number, the lighter of two equally close. Otherwise it is ignored and `fontWeight` decides. So send both in one `style` (`{ fontWeight: "bold", fontWeightValue: 900 }`, `{ fontWeight: "normal", fontWeightValue: 300 }`); a client that only writes `fontWeight` needs no change, because the name it writes takes over from a number that no longer fits it. `fontWeight` itself stays a closed set of four. A font draws the nearest weight it has (14.3.5). `null` removes the field. Render rule: `studio/spec/text.md` X4.
+
+**`spans`** is `null` or an array of 1 to 64 spans `{ text, fontSize?, fontFamily?, fontWeight?, fontWeightValue?, fontStyle?, underline?, color?, letterSpacing? }`, each field with the type and range of the table and no `null`. An array replaces `textSpans`, each span written with only the fields it was given. It also writes `text` (the spans' texts joined by a line feed) and `label` (the first line of that text with surrounding white space removed, or `Text` when that is empty), as the editor's span editor does. `null` removes `textSpans` and leaves `text` and `label` as they are. A span field that is absent takes the title's own field, and that in turn the default of the table. `style` fields never rewrite the spans.
 
 **`spanLayout`** is `stack` (each span is its own group of lines; the meaning of an absent field), `inline` (the spans flow as one wrapped text, with the first span's font, size and letter spacing for all), or `null`, which removes the title's `spanLayout` field (the title then stacks, as an absent field means).
 

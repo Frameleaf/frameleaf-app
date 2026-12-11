@@ -15,6 +15,7 @@ The treatment of fonts follows the ASCII effect (`effects/gpu-ascii.md`): what t
 | `fontSize` | number | 8 to 500 | 60 | as stored (an animated value is at least 1, X13) | Font size in px. |
 | `fontFamily` | string | a family of the font catalogue, or a family the project keeps (`metadata.fonts`) | `Inter` | as stored | Family name, never a URL (X4). |
 | `fontWeight` | `normal`, `medium`, `semibold`, `bold` | the four names | `normal` | 400, 500, 600, 700; any other value 400 | Font weight. |
+| `fontWeightValue` | integer | 100 to 900 | none | drawn only while `fontWeight` is its nearest name; otherwise ignored (X4) | The weight as a number, for weights the four names cannot say (100, 300, 900). |
 | `fontStyle` | `normal`, `italic` | the two names | `normal` | as stored | Upright or italic. |
 | `underline` | boolean | | `false` | as stored | Underlines every line (X11). |
 | `lineHeight` | number | 0.5 to 3 | 1.2 | as stored (animated: at least 0.1) | Line box height as a multiple of the line's font size (X9). |
@@ -33,7 +34,7 @@ The treatment of fonts follows the ASCII effect (`effects/gpu-ascii.md`): what t
 | `textMotion` | object `{ in?, out?, loop? }` | protocol 13.7.1 | none | X14 | Per-character, per-word or per-line animation. |
 | `textRole` | `caption` | | none | not read by the renderer | Marks a caption (X21). |
 
-A span is `{ text, fontSize?, fontFamily?, fontWeight?, fontStyle?, underline?, color?, letterSpacing? }`. These seven are the only style fields a span can override; every other field is per item. `textLayoutDrafts`, `captionSource` and `label` are editor state and are never drawn.
+A span is `{ text, fontSize?, fontFamily?, fontWeight?, fontWeightValue?, fontStyle?, underline?, color?, letterSpacing? }`. These eight are the only style fields a span can override; every other field is per item. `textLayoutDrafts`, `captionSource` and `label` are editor state and are never drawn.
 
 The animatable title properties of protocol 13.2.5 map onto these fields: `fontSize`, `lineHeight`, `textPadding`, `backgroundRadius`, `textShadowOffsetX`, `textShadowOffsetY`, `textShadowBlur`, `strokeWidth` and `textStyleScale` (X13).
 
@@ -50,7 +51,7 @@ The 2-D route is the **contract**: its primitives are standard and every native 
 
 **[X4] Style resolution.** The **spans** of a title are its `textSpans` after dropping entries whose `text` is not a string; if none remain, the title has one span, `{ text }`, with `text` read as `""` when absent. When spans exist, the item's `text` is not drawn, even if it differs.
 
-Each span resolves its seven fields as *span value, else item value, else default* (X1). A resolved span has a **face**: style, numeric weight, size and family. The engine names the face as the string
+Each span resolves its eight fields as *span value, else item value, else default* (X1; `fontWeightValue` has no default). The **numeric weight** of a span follows from two of them. Let *n* be the resolved `fontWeight` name and *v* the resolved `fontWeightValue`. The **nearest name** of a number is the one of `normal` 400, `medium` 500, `semibold` 600, `bold` 700 closest to it, the lighter of two equally close (450 is `normal`, 550 is `medium`, 100 is `normal`, 900 is `bold`). If *v* is an integer from 100 to 900 and its nearest name is *n*, the weight is *v*; otherwise it is the weight of *n* (400 for any value that is not one of the four names). So a writer that sets `fontWeightValue` also sets `fontWeight` to its nearest name, and a client that only knows the four names stays in charge: when it writes another name, the number left behind is no longer drawn (`fontWeightValue/left-behind-under-another-name`). The name and the number cascade to a span separately before they are paired (`fontWeightValue/spans-pair-name-and-number`). A resolved span has a **face**: style, numeric weight, size and family. The engine names the face as the string
 
     <style> <weight> <size>px "<family>", sans-serif
 

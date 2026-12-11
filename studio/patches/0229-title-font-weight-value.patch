@@ -1,0 +1,744 @@
+diff --git a/src/features/editor/components/properties-sidebar/clip-panel/text-section.tsx b/src/features/editor/components/properties-sidebar/clip-panel/text-section.tsx
+--- a/src/features/editor/components/properties-sidebar/clip-panel/text-section.tsx
++++ b/src/features/editor/components/properties-sidebar/clip-panel/text-section.tsx
+@@ -40,6 +40,11 @@ import {
+ import { FontPicker } from './font-picker'
+ import { FONT_CATALOG, FONT_WEIGHT_MAP } from '@/shared/typography/fonts'
+ import { getProjectFonts, subscribeProjectFonts } from '@/shared/typography/project-fonts'
++import {
++  nearestFontWeightName,
++  resolveFontWeight,
++  titleWeightChoices,
++} from '@/shared/typography/text-style'
+ import {
+   applyTextStylePresetToItem,
+   TEXT_STYLE_PRESETS,
+@@ -67,7 +72,6 @@ const FONT_WEIGHT_OPTIONS = [
+   { value: 'bold', labelKey: 'bold' },
+ ] as const
+ 
+-const FONT_WEIGHT_VALUES = FONT_WEIGHT_MAP as Record<NonNullable<TextItem['fontWeight']>, number>
+ const EMPTY_TEXT_SHADOW: NonNullable<TextItem['textShadow']> = {
+   offsetX: 0,
+   offsetY: 0,
+@@ -361,6 +365,14 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+       )
+         ? (first.fontWeight ?? 'normal')
+         : undefined,
++      // Frameleaf (FL-1644): the weight drawn, 100 to 900, whichever field names it.
++      weight: textItems.every(
++        (i) =>
++          resolveFontWeight(i.fontWeight, i.fontWeightValue) ===
++          resolveFontWeight(first.fontWeight, first.fontWeightValue),
++      )
++        ? resolveFontWeight(first.fontWeight, first.fontWeightValue)
++        : undefined,
+       fontStyle: textItems.every((i) => (i.fontStyle ?? 'normal') === (first.fontStyle ?? 'normal'))
+         ? (first.fontStyle ?? 'normal')
+         : undefined,
+@@ -436,33 +448,20 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+ 
+   // Frameleaf (FL-1562): the project's fonts can arrive after the inspector opens.
+   const projectFonts = useSyncExternalStore(subscribeProjectFonts, getProjectFonts)
+-  const supportedFontWeightOptions = useMemo(() => {
+-    const selectedFontFamily = sharedValues?.fontFamily
+-    if (!selectedFontFamily) {
+-      return FONT_WEIGHT_OPTIONS
+-    }
+-
+-    // Frameleaf (FL-1562): a family kept with the project draws its nearest face for any of the
+-    // four weights, so all four are offered whatever a catalogue font of the same name has.
+-    const selectedFont = projectFonts.some((face) => face.family === selectedFontFamily)
+-      ? undefined
+-      : FONT_CATALOG.find(
+-          (font) => font.family === selectedFontFamily || font.value === selectedFontFamily,
+-        )
+-    if (!selectedFont) {
+-      return FONT_WEIGHT_OPTIONS
+-    }
+-
+-    const options = FONT_WEIGHT_OPTIONS.filter((weight) =>
+-      selectedFont.weights.includes(FONT_WEIGHT_VALUES[weight.value]),
++  // Frameleaf (FL-1644): the Weight list offers 100 to 900, limited to the weights the font has.
++  const supportedWeights = useMemo(() => {
++    const family = sharedValues?.fontFamily
++    if (!family) return titleWeightChoices(undefined)
++    const faces = projectFonts.filter((face) => face.family === family)
++    if (faces.length > 0) return titleWeightChoices(faces.map((face) => face.weight))
++    return titleWeightChoices(
++      FONT_CATALOG.find((font) => font.family === family || font.value === family)?.weights,
+     )
+-
+-    return options.length > 0 ? options : FONT_WEIGHT_OPTIONS
+   }, [sharedValues?.fontFamily, projectFonts])
+ 
+   const previousFontFamilyRef = useRef<string | undefined>(sharedValues?.fontFamily)
+-  const sharedFontWeightRef = useRef<TextItem['fontWeight'] | undefined>(sharedValues?.fontWeight)
+-  sharedFontWeightRef.current = sharedValues?.fontWeight
++  const sharedFontWeightRef = useRef<number | undefined>(sharedValues?.weight)
++  sharedFontWeightRef.current = sharedValues?.weight
+ 
+   // Update all selected text items
+   const updateTextItems = useCallback(
+@@ -761,24 +760,36 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+     [updateTextItems],
+   )
+ 
++  // One of the four names is written as the name alone, as before; any other weight is written as
++  // the number, with the nearest name beside it for readers that predate the numeric field.
++  const setWeight = useCallback(
++    (weight: number) => {
++      const name = nearestFontWeightName(weight)
++      updateTextItems({
++        fontWeight: name,
++        fontWeightValue: FONT_WEIGHT_MAP[name] === weight ? undefined : weight,
++      })
++    },
++    [updateTextItems],
++  )
++
+   const handleFontWeightChange = useCallback(
+     (value: string) => {
+-      if (!supportedFontWeightOptions.some((weight) => weight.value === value)) {
++      const weight = Number(value)
++      if (!supportedWeights.includes(weight)) {
+         return
+       }
+-      updateTextItems({ fontWeight: value as TextItem['fontWeight'] })
++      setWeight(weight)
+     },
+-    [supportedFontWeightOptions, updateTextItems],
++    [supportedWeights, setWeight],
+   )
+ 
+   const handleBoldToggle = useCallback(() => {
+-    if (!supportedFontWeightOptions.some((weight) => weight.value === 'bold')) {
++    if (!supportedWeights.includes(700)) {
+       return
+     }
+-    const nextWeight: TextItem['fontWeight'] =
+-      sharedValues?.fontWeight === 'bold' ? 'normal' : 'bold'
+-    updateTextItems({ fontWeight: nextWeight })
+-  }, [sharedValues?.fontWeight, supportedFontWeightOptions, updateTextItems])
++    setWeight(sharedValues?.weight === 700 ? 400 : 700)
++  }, [sharedValues?.weight, supportedWeights, setWeight])
+ 
+   const handleItalicToggle = useCallback(() => {
+     const nextStyle: TextItem['fontStyle'] =
+@@ -799,21 +810,16 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+     previousFontFamilyRef.current = currentFontFamily
+ 
+     const currentWeight = sharedFontWeightRef.current
+-    if (!currentWeight) {
+-      return
+-    }
+-
+-    if (supportedFontWeightOptions.some((weight) => weight.value === currentWeight)) {
++    if (currentWeight === undefined || supportedWeights.includes(currentWeight)) {
+       return
+     }
+ 
+-    const fallbackWeight = supportedFontWeightOptions[0]?.value
+-    if (!fallbackWeight) {
+-      return
+-    }
+-
+-    updateTextItems({ fontWeight: fallbackWeight })
+-  }, [sharedValues?.fontFamily, supportedFontWeightOptions, updateTextItems])
++    // The new font lacks this weight: take its nearest one (the lighter of two equally near).
++    const fallbackWeight = supportedWeights.reduce((nearest, weight) =>
++      Math.abs(weight - currentWeight) < Math.abs(nearest - currentWeight) ? weight : nearest,
++    )
++    setWeight(fallbackWeight)
++  }, [sharedValues?.fontFamily, supportedWeights, setWeight])
+ 
+   // Live preview for color (during picker drag)
+   const handleColorLiveChange = useCallback(
+@@ -1124,8 +1130,8 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+ 
+   const fontPreviewText =
+     sharedValues.text ?? (firstTextItem ? getTextItemPlainText(firstTextItem) : '')
+-  const isBoldActive = sharedValues.fontWeight === 'bold'
+-  const canUseBold = supportedFontWeightOptions.some((weight) => weight.value === 'bold')
++  const isBoldActive = sharedValues.weight === 700
++  const canUseBold = supportedWeights.includes(700)
+   const isItalicActive = sharedValues.fontStyle === 'italic'
+   const isUnderlineActive = sharedValues.underline === true
+   const shadowOffsetX = sharedValues.shadowOffsetX
+@@ -1401,20 +1407,29 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+ 
+           {!hasStructuredSpanEditor && (
+             <PropertyRow label={t('editor.textSection.weight')}>
+-              <Select value={sharedValues.fontWeight} onValueChange={handleFontWeightChange}>
++              <Select
++                value={sharedValues.weight === undefined ? undefined : String(sharedValues.weight)}
++                onValueChange={handleFontWeightChange}
++              >
+                 <SelectTrigger className="h-[34px] text-[13px] flex-1 min-w-0">
+                   <SelectValue
+                     placeholder={
+-                      sharedValues.fontWeight === undefined
++                      sharedValues.weight === undefined
+                         ? t('editor.textSection.mixed')
+                         : t('editor.textSection.selectWeight')
+                     }
+                   />
+                 </SelectTrigger>
+                 <SelectContent>
+-                  {supportedFontWeightOptions.map((weight) => (
+-                    <SelectItem key={weight.value} value={weight.value} className="text-xs">
+-                      {t(`editor.textSection.fontWeights.${weight.labelKey}`)}
++                  {/* A weight the font lacks stays listed while a title still asks for it. */}
++                  {(sharedValues.weight === undefined || supportedWeights.includes(sharedValues.weight)
++                    ? supportedWeights
++                    : [...supportedWeights, sharedValues.weight].sort((a, b) => a - b)
++                  ).map((weight) => (
++                    <SelectItem key={weight} value={String(weight)} className="text-xs">
++                      {weight % 100 === 0
++                        ? `${weight} · ${t(`engineControls.fonts.weightNames.${weight}`)}`
++                        : String(weight)}
+                     </SelectItem>
+                   ))}
+                 </SelectContent>
+diff --git a/src/features/export/utils/canvas-item-renderer/text.ts b/src/features/export/utils/canvas-item-renderer/text.ts
+--- a/src/features/export/utils/canvas-item-renderer/text.ts
++++ b/src/features/export/utils/canvas-item-renderer/text.ts
+@@ -65,6 +65,7 @@ export function getTextRasterCacheKey(item: TextItem, boxWidth: number, boxHeigh
+     fontSize: item.fontSize,
+     fontFamily: item.fontFamily,
+     fontWeight: item.fontWeight,
++    fontWeightValue: item.fontWeightValue,
+     fontStyle: item.fontStyle,
+     underline: item.underline,
+     color: item.color,
+@@ -517,6 +518,7 @@ export function renderSubtitleSegmentItem(
+       words && item.fontSize !== undefined ? item.fontSize * words.fontScale : item.fontSize,
+     fontFamily: item.fontFamily,
+     fontWeight: item.fontWeight,
++    fontWeightValue: item.fontWeightValue,
+     fontStyle: item.fontStyle,
+     underline: item.underline,
+     color: item.color,
+diff --git a/src/features/preview/hooks/use-preview-composition-model.ts b/src/features/preview/hooks/use-preview-composition-model.ts
+--- a/src/features/preview/hooks/use-preview-composition-model.ts
++++ b/src/features/preview/hooks/use-preview-composition-model.ts
+@@ -153,6 +153,7 @@ export function mergeLiveItemPresentation(
+     fontSize: liveItem.fontSize,
+     fontFamily: liveItem.fontFamily,
+     fontWeight: liveItem.fontWeight,
++    fontWeightValue: liveItem.fontWeightValue,
+     fontStyle: liveItem.fontStyle,
+     underline: liveItem.underline,
+     letterSpacing: liveItem.letterSpacing,
+diff --git a/src/features/project-bundle/schemas/project-schema.ts b/src/features/project-bundle/schemas/project-schema.ts
+--- a/src/features/project-bundle/schemas/project-schema.ts
++++ b/src/features/project-bundle/schemas/project-schema.ts
+@@ -164,6 +164,8 @@ const directionSchema = z.enum(['up', 'down', 'left', 'right'])
+ 
+ // Text-specific schemas
+ const fontWeightSchema = z.enum(['normal', 'medium', 'semibold', 'bold'])
++// Frameleaf (FL-1644): a numeric weight beside the four names.
++const fontWeightValueSchema = z.number().int().min(100).max(900)
+ const fontStyleSchema = z.enum(['normal', 'italic'])
+ const textStylePresetIdSchema = z.enum(TEXT_STYLE_PRESET_IDS)
+ const textAlignSchema = z.enum(['left', 'center', 'right'])
+@@ -186,6 +188,7 @@ const textSpanSchema = z.object({
+   fontSize: z.number().optional(),
+   fontFamily: z.string().optional(),
+   fontWeight: fontWeightSchema.optional(),
++  fontWeightValue: fontWeightValueSchema.optional(),
+   fontStyle: fontStyleSchema.optional(),
+   underline: z.boolean().optional(),
+   color: z.string().optional(),
+@@ -197,6 +200,7 @@ const textSingleLayoutDraftSchema = z.object({
+   fontSize: z.number().optional(),
+   fontFamily: z.string().optional(),
+   fontWeight: fontWeightSchema.optional(),
++  fontWeightValue: fontWeightValueSchema.optional(),
+   fontStyle: fontStyleSchema.optional(),
+   underline: z.boolean().optional(),
+   color: z.string().optional(),
+@@ -480,6 +484,7 @@ const timelineItemSchema = z
+     fontSize: z.number().optional(),
+     fontFamily: z.string().optional(),
+     fontWeight: fontWeightSchema.optional(),
++  fontWeightValue: fontWeightValueSchema.optional(),
+     fontStyle: fontStyleSchema.optional(),
+     underline: z.boolean().optional(),
+     color: z.string().optional(),
+diff --git a/src/i18n/locales/partials/de/engine-controls.json b/src/i18n/locales/partials/de/engine-controls.json
+--- a/src/i18n/locales/partials/de/engine-controls.json
++++ b/src/i18n/locales/partials/de/engine-controls.json
+@@ -8,7 +8,18 @@
+       "keptNote": "Fonts you add are kept with the project, so it opens the same on any computer.",
+       "addFailed": "This font could not be added. Use a .ttf, .otf or .woff2 file.",
+       "full": "This project already keeps as many fonts as it can.",
+-      "tooLarge": "This font file is larger than 32 MB."
++      "tooLarge": "This font file is larger than 32 MB.",
++      "weightNames": {
++        "100": "Thin",
++        "200": "Extra light",
++        "300": "Light",
++        "400": "Regular",
++        "500": "Medium",
++        "600": "Semibold",
++        "700": "Bold",
++        "800": "Extra bold",
++        "900": "Black"
++      }
+     },
+     "transition": {
+       "alignment": "Alignment",
+diff --git a/src/i18n/locales/partials/en/engine-controls.json b/src/i18n/locales/partials/en/engine-controls.json
+--- a/src/i18n/locales/partials/en/engine-controls.json
++++ b/src/i18n/locales/partials/en/engine-controls.json
+@@ -8,7 +8,18 @@
+       "keptNote": "Fonts you add are kept with the project, so it opens the same on any computer.",
+       "addFailed": "This font could not be added. Use a .ttf, .otf or .woff2 file.",
+       "full": "This project already keeps as many fonts as it can.",
+-      "tooLarge": "This font file is larger than 32 MB."
++      "tooLarge": "This font file is larger than 32 MB.",
++      "weightNames": {
++        "100": "Thin",
++        "200": "Extra light",
++        "300": "Light",
++        "400": "Regular",
++        "500": "Medium",
++        "600": "Semibold",
++        "700": "Bold",
++        "800": "Extra bold",
++        "900": "Black"
++      }
+     },
+     "transition": {
+       "alignment": "Alignment",
+diff --git a/src/i18n/locales/partials/es/engine-controls.json b/src/i18n/locales/partials/es/engine-controls.json
+--- a/src/i18n/locales/partials/es/engine-controls.json
++++ b/src/i18n/locales/partials/es/engine-controls.json
+@@ -8,7 +8,18 @@
+       "keptNote": "Fonts you add are kept with the project, so it opens the same on any computer.",
+       "addFailed": "This font could not be added. Use a .ttf, .otf or .woff2 file.",
+       "full": "This project already keeps as many fonts as it can.",
+-      "tooLarge": "This font file is larger than 32 MB."
++      "tooLarge": "This font file is larger than 32 MB.",
++      "weightNames": {
++        "100": "Thin",
++        "200": "Extra light",
++        "300": "Light",
++        "400": "Regular",
++        "500": "Medium",
++        "600": "Semibold",
++        "700": "Bold",
++        "800": "Extra bold",
++        "900": "Black"
++      }
+     },
+     "transition": {
+       "alignment": "Alignment",
+diff --git a/src/i18n/locales/partials/fr/engine-controls.json b/src/i18n/locales/partials/fr/engine-controls.json
+--- a/src/i18n/locales/partials/fr/engine-controls.json
++++ b/src/i18n/locales/partials/fr/engine-controls.json
+@@ -8,7 +8,18 @@
+       "keptNote": "Fonts you add are kept with the project, so it opens the same on any computer.",
+       "addFailed": "This font could not be added. Use a .ttf, .otf or .woff2 file.",
+       "full": "This project already keeps as many fonts as it can.",
+-      "tooLarge": "This font file is larger than 32 MB."
++      "tooLarge": "This font file is larger than 32 MB.",
++      "weightNames": {
++        "100": "Thin",
++        "200": "Extra light",
++        "300": "Light",
++        "400": "Regular",
++        "500": "Medium",
++        "600": "Semibold",
++        "700": "Bold",
++        "800": "Extra bold",
++        "900": "Black"
++      }
+     },
+     "transition": {
+       "alignment": "Alignment",
+diff --git a/src/i18n/locales/partials/ja/engine-controls.json b/src/i18n/locales/partials/ja/engine-controls.json
+--- a/src/i18n/locales/partials/ja/engine-controls.json
++++ b/src/i18n/locales/partials/ja/engine-controls.json
+@@ -8,7 +8,18 @@
+       "keptNote": "Fonts you add are kept with the project, so it opens the same on any computer.",
+       "addFailed": "This font could not be added. Use a .ttf, .otf or .woff2 file.",
+       "full": "This project already keeps as many fonts as it can.",
+-      "tooLarge": "This font file is larger than 32 MB."
++      "tooLarge": "This font file is larger than 32 MB.",
++      "weightNames": {
++        "100": "Thin",
++        "200": "Extra light",
++        "300": "Light",
++        "400": "Regular",
++        "500": "Medium",
++        "600": "Semibold",
++        "700": "Bold",
++        "800": "Extra bold",
++        "900": "Black"
++      }
+     },
+     "transition": {
+       "alignment": "Alignment",
+diff --git a/src/i18n/locales/partials/ko/engine-controls.json b/src/i18n/locales/partials/ko/engine-controls.json
+--- a/src/i18n/locales/partials/ko/engine-controls.json
++++ b/src/i18n/locales/partials/ko/engine-controls.json
+@@ -8,7 +8,18 @@
+       "keptNote": "Fonts you add are kept with the project, so it opens the same on any computer.",
+       "addFailed": "This font could not be added. Use a .ttf, .otf or .woff2 file.",
+       "full": "This project already keeps as many fonts as it can.",
+-      "tooLarge": "This font file is larger than 32 MB."
++      "tooLarge": "This font file is larger than 32 MB.",
++      "weightNames": {
++        "100": "Thin",
++        "200": "Extra light",
++        "300": "Light",
++        "400": "Regular",
++        "500": "Medium",
++        "600": "Semibold",
++        "700": "Bold",
++        "800": "Extra bold",
++        "900": "Black"
++      }
+     },
+     "transition": {
+       "alignment": "Alignment",
+diff --git a/src/i18n/locales/partials/pt-BR/engine-controls.json b/src/i18n/locales/partials/pt-BR/engine-controls.json
+--- a/src/i18n/locales/partials/pt-BR/engine-controls.json
++++ b/src/i18n/locales/partials/pt-BR/engine-controls.json
+@@ -8,7 +8,18 @@
+       "keptNote": "Fonts you add are kept with the project, so it opens the same on any computer.",
+       "addFailed": "This font could not be added. Use a .ttf, .otf or .woff2 file.",
+       "full": "This project already keeps as many fonts as it can.",
+-      "tooLarge": "This font file is larger than 32 MB."
++      "tooLarge": "This font file is larger than 32 MB.",
++      "weightNames": {
++        "100": "Thin",
++        "200": "Extra light",
++        "300": "Light",
++        "400": "Regular",
++        "500": "Medium",
++        "600": "Semibold",
++        "700": "Bold",
++        "800": "Extra bold",
++        "900": "Black"
++      }
+     },
+     "transition": {
+       "alignment": "Alignment",
+diff --git a/src/i18n/locales/partials/tr/engine-controls.json b/src/i18n/locales/partials/tr/engine-controls.json
+--- a/src/i18n/locales/partials/tr/engine-controls.json
++++ b/src/i18n/locales/partials/tr/engine-controls.json
+@@ -8,7 +8,18 @@
+       "keptNote": "Fonts you add are kept with the project, so it opens the same on any computer.",
+       "addFailed": "This font could not be added. Use a .ttf, .otf or .woff2 file.",
+       "full": "This project already keeps as many fonts as it can.",
+-      "tooLarge": "This font file is larger than 32 MB."
++      "tooLarge": "This font file is larger than 32 MB.",
++      "weightNames": {
++        "100": "Thin",
++        "200": "Extra light",
++        "300": "Light",
++        "400": "Regular",
++        "500": "Medium",
++        "600": "Semibold",
++        "700": "Bold",
++        "800": "Extra bold",
++        "900": "Black"
++      }
+     },
+     "transition": {
+       "alignment": "Alignment",
+diff --git a/src/i18n/locales/partials/zh/engine-controls.json b/src/i18n/locales/partials/zh/engine-controls.json
+--- a/src/i18n/locales/partials/zh/engine-controls.json
++++ b/src/i18n/locales/partials/zh/engine-controls.json
+@@ -8,7 +8,18 @@
+       "keptNote": "Fonts you add are kept with the project, so it opens the same on any computer.",
+       "addFailed": "This font could not be added. Use a .ttf, .otf or .woff2 file.",
+       "full": "This project already keeps as many fonts as it can.",
+-      "tooLarge": "This font file is larger than 32 MB."
++      "tooLarge": "This font file is larger than 32 MB.",
++      "weightNames": {
++        "100": "Thin",
++        "200": "Extra light",
++        "300": "Light",
++        "400": "Regular",
++        "500": "Medium",
++        "600": "Semibold",
++        "700": "Bold",
++        "800": "Extra bold",
++        "900": "Black"
++      }
+     },
+     "transition": {
+       "alignment": "Alignment",
+diff --git a/src/runtime/composition-runtime/components/subtitle-segment-content.tsx b/src/runtime/composition-runtime/components/subtitle-segment-content.tsx
+--- a/src/runtime/composition-runtime/components/subtitle-segment-content.tsx
++++ b/src/runtime/composition-runtime/components/subtitle-segment-content.tsx
+@@ -71,6 +71,7 @@ export const SubtitleSegmentContent: React.FC<{
+         words && item.fontSize !== undefined ? item.fontSize * words.fontScale : item.fontSize,
+       fontFamily: item.fontFamily,
+       fontWeight: item.fontWeight,
++      fontWeightValue: item.fontWeightValue,
+       fontStyle: item.fontStyle,
+       underline: item.underline,
+       color: item.color,
+diff --git a/src/shared/typography/caption-style-presets.ts b/src/shared/typography/caption-style-presets.ts
+--- a/src/shared/typography/caption-style-presets.ts
++++ b/src/shared/typography/caption-style-presets.ts
+@@ -20,6 +20,7 @@ export type CaptionStylePatch = Pick<
+   | 'fontSize'
+   | 'fontFamily'
+   | 'fontWeight'
++  | 'fontWeightValue'
+   | 'fontStyle'
+   | 'underline'
+   | 'color'
+@@ -193,7 +194,8 @@ export function resolveCaptionStylePatch(
+   baseTransform?: TransformProperties,
+ ): CaptionStylePatch {
+   const layout = preset.layout
+-  const patch: CaptionStylePatch = { ...preset.patch }
++  // Frameleaf (FL-1644): a style sets its own weight, so a numeric weight set by hand goes.
++  const patch: CaptionStylePatch = { ...preset.patch, fontWeightValue: undefined }
+ 
+   if (layout?.fontSizeRatio !== undefined) {
+     patch.fontSize = Math.max(8, Math.round(canvasHeight * layout.fontSizeRatio))
+diff --git a/src/shared/typography/text-style-presets.ts b/src/shared/typography/text-style-presets.ts
+--- a/src/shared/typography/text-style-presets.ts
++++ b/src/shared/typography/text-style-presets.ts
+@@ -727,6 +727,8 @@ function buildResolvedPresetStyle(
+   return {
+     fontFamily: preset.style.fontFamily,
+     fontWeight: preset.style.fontWeight,
++    // Frameleaf (FL-1644): a style sets its own weight, so a numeric weight set by hand goes.
++    fontWeightValue: undefined,
+     fontStyle: preset.style.fontStyle,
+     underline: preset.style.underline,
+     fontSize: Math.round(resolveSize(scale, preset.style.size) * styleScale),
+diff --git a/src/shared/typography/text-style.test.ts b/src/shared/typography/text-style.test.ts
+--- a/src/shared/typography/text-style.test.ts
++++ b/src/shared/typography/text-style.test.ts
+@@ -2,7 +2,13 @@
+ 
+ import { describe, expect, it } from 'vite-plus/test'
+ import type { TextItem } from '@/types/timeline'
+-import { resolveSpanStyles, resolveTextStyle } from './text-style'
++import {
++  nearestFontWeightName,
++  resolveFontWeight,
++  resolveSpanStyles,
++  resolveTextStyle,
++  titleWeightChoices,
++} from './text-style'
+ 
+ function item(overrides: Partial<TextItem>): TextItem {
+   return {
+@@ -58,4 +64,81 @@ describe('resolveSpanStyles', () => {
+     expect(spans[0]!.fontWeight).toBeGreaterThanOrEqual(600)
+     expect(spans[0]!.cssFont).toContain(String(spans[0]!.fontWeight))
+   })
++
++  // Frameleaf (FL-1644)
++  it('draws a numeric weight whose nearest name is the named weight', () => {
++    const cases = [
++      [100, 'normal'],
++      [300, 'normal'],
++      [450, 'normal'],
++      [800, 'bold'],
++      [900, 'bold'],
++    ] as const
++    for (const [weight, name] of cases) {
++      const spans = resolveSpanStyles(item({ fontWeight: name, fontWeightValue: weight }))
++      expect(spans[0]!.fontWeight).toBe(weight)
++      expect(spans[0]!.cssFont).toContain(` ${weight} `)
++    }
++    // No name is `normal`.
++    expect(resolveSpanStyles(item({ fontWeightValue: 200 }))[0]!.fontWeight).toBe(200)
++  })
++
++  it('goes by the name when the number was left behind by a client that only wrote the name', () => {
++    expect(resolveSpanStyles(item({ fontWeight: 'bold', fontWeightValue: 300 }))[0]!.fontWeight).toBe(700)
++    expect(resolveSpanStyles(item({ fontWeight: 'normal', fontWeightValue: 900 }))[0]!.fontWeight).toBe(400)
++    expect(resolveSpanStyles(item({ fontWeightValue: 900 }))[0]!.fontWeight).toBe(400)
++  })
++
++  it('ignores a numeric weight outside 100 to 900 or not a whole number', () => {
++    for (const weight of [0, 99, 901, 1000, 750.5, Number.NaN]) {
++      expect(resolveSpanStyles(item({ fontWeight: 'bold', fontWeightValue: weight }))[0]!.fontWeight).toBe(700)
++    }
++  })
++
++  it('cascades the name and the number to each span separately, then pairs them', () => {
++    const spans = resolveSpanStyles(
++      item({
++        fontWeight: 'bold',
++        fontWeightValue: 900,
++        textSpans: [
++          { text: 'inherits both' },
++          { text: 'own name, the title’s number no longer fits', fontWeight: 'medium' },
++          { text: 'own number under the title’s name', fontWeightValue: 800 },
++          { text: 'own pair', fontWeight: 'normal', fontWeightValue: 200 },
++        ],
++      }),
++    )
++    expect(spans.map((span) => span.fontWeight)).toEqual([900, 500, 800, 200])
++  })
++})
++
++describe('title weights (FL-1644)', () => {
++  it('names the nearest of the four weights, the lighter of two equally near', () => {
++    expect([100, 400, 450, 451, 550, 600, 650, 651, 900].map(nearestFontWeightName)).toEqual([
++      'normal',
++      'normal',
++      'normal',
++      'medium',
++      'medium',
++      'semibold',
++      'semibold',
++      'bold',
++      'bold',
++    ])
++  })
++
++  it('offers the weights a font has between 100 and 900, or the four names’ weights', () => {
++    expect(titleWeightChoices([300, 400, 700, 900])).toEqual([300, 400, 700, 900])
++    expect(titleWeightChoices([200, 400, 1000])).toEqual([200, 400])
++    expect(titleWeightChoices(undefined)).toEqual([400, 500, 600, 700])
++    expect(titleWeightChoices([1000])).toEqual([400, 500, 600, 700])
++  })
++
++  it('resolves a weight from the name when there is no usable number', () => {
++    expect(resolveFontWeight('semibold', undefined)).toBe(600)
++    expect(resolveFontWeight(undefined, undefined)).toBe(400)
++    expect(resolveFontWeight('heavy', undefined)).toBe(400)
++    expect(resolveFontWeight('normal', 300)).toBe(300)
++    expect(resolveFontWeight('bold', 300)).toBe(700)
++  })
+ })
+diff --git a/src/shared/typography/text-style.ts b/src/shared/typography/text-style.ts
+--- a/src/shared/typography/text-style.ts
++++ b/src/shared/typography/text-style.ts
+@@ -69,6 +69,7 @@ export type TextStyleInput = Pick<
+   | 'fontSize'
+   | 'fontFamily'
+   | 'fontWeight'
++  | 'fontWeightValue'
+   | 'fontStyle'
+   | 'underline'
+   | 'color'
+@@ -112,6 +113,49 @@ export function resolveTextStyle(item: TextStyleInput): ResolvedTextStyle {
+   }
+ }
+ 
++/** The nearest of the four weight names to a numeric weight; a tie goes to the lighter. */
++export function nearestFontWeightName(value: number): TextWeightName {
++  let nearest: TextWeightName = 'normal'
++  for (const name of ['normal', 'medium', 'semibold', 'bold'] as const) {
++    if (Math.abs(FONT_WEIGHT_MAP[name]! - value) < Math.abs(FONT_WEIGHT_MAP[nearest]! - value)) {
++      nearest = name
++    }
++  }
++  return nearest
++}
++
++/**
++ * Frameleaf (FL-1644): the weight drawn for a named weight and an optional numeric one. The numeric
++ * weight is drawn when it is a whole number from 100 to 900 whose nearest name is the named weight;
++ * otherwise the name decides (an unknown name draws 400). The pairing keeps a client that only knows
++ * the four names in charge: when it writes another name, the number it left behind no longer applies.
++ */
++export function resolveFontWeight(name: string | undefined, value: unknown): number {
++  const named = name ?? TEXT_DEFAULTS.fontWeight
++  if (
++    typeof value === 'number' &&
++    Number.isInteger(value) &&
++    value >= 100 &&
++    value <= 900 &&
++    nearestFontWeightName(value) === named
++  ) {
++    return value
++  }
++  return FONT_WEIGHT_MAP[named] ?? 400
++}
++
++/** The weights the editor's Weight list can offer at all. */
++export const TITLE_WEIGHTS = [100, 200, 300, 400, 500, 600, 700, 800, 900] as const
++
++/**
++ * The weights the Weight list offers for a font: those of 100 to 900 the font has, lightest first.
++ * A font whose weights are unknown offers the four the names stand for.
++ */
++export function titleWeightChoices(fontWeights: readonly number[] | undefined): number[] {
++  const known = TITLE_WEIGHTS.filter((weight) => fontWeights?.includes(weight))
++  return known.length > 0 ? known : [400, 500, 600, 700]
++}
++
+ export function resolveSpanStyles(item: TextStyleInput): ResolvedSpanStyle[] {
+   const itemFontSize = item.fontSize ?? TEXT_DEFAULTS.fontSize
+   const itemFontFamily = item.fontFamily ?? TEXT_DEFAULTS.fontFamily
+@@ -126,7 +170,10 @@ export function resolveSpanStyles(item: TextStyleInput): ResolvedSpanStyle[] {
+     const fontFamily = span.fontFamily ?? itemFontFamily
+     const fontStyle = span.fontStyle ?? itemFontStyle
+     const fontWeightName = span.fontWeight ?? itemFontWeightName
+-    const fontWeight = FONT_WEIGHT_MAP[fontWeightName] ?? 400
++    const fontWeight = resolveFontWeight(
++      fontWeightName,
++      span.fontWeightValue ?? item.fontWeightValue,
++    )
+     return {
+       text: span.text ?? '',
+       fontSize,
+diff --git a/src/shared/utils/text-layout-drafts.ts b/src/shared/utils/text-layout-drafts.ts
+--- a/src/shared/utils/text-layout-drafts.ts
++++ b/src/shared/utils/text-layout-drafts.ts
+@@ -9,6 +9,7 @@ type SingleDraftSource = Pick<
+   | 'fontSize'
+   | 'fontFamily'
+   | 'fontWeight'
++  | 'fontWeightValue'
+   | 'fontStyle'
+   | 'underline'
+   | 'color'
+@@ -62,6 +63,8 @@ export function buildEditableBaseSpans(item: SingleDraftSource): TextSpan[] {
+       fontSize: item.fontSize,
+       fontFamily: item.fontFamily,
+       fontWeight: item.fontWeight,
++    fontWeightValue: item.fontWeightValue,
++      fontWeightValue: item.fontWeightValue,
+       fontStyle: item.fontStyle,
+       underline: item.underline,
+       color: item.color,
+@@ -78,6 +81,7 @@ export function buildTextSingleLayoutDraft(item: SingleDraftSource): TextSingleL
+       fontSize: primarySpan.fontSize ?? item.fontSize,
+       fontFamily: primarySpan.fontFamily ?? item.fontFamily,
+       fontWeight: primarySpan.fontWeight ?? item.fontWeight,
++      fontWeightValue: primarySpan.fontWeightValue ?? item.fontWeightValue,
+       fontStyle: primarySpan.fontStyle ?? item.fontStyle,
+       underline: primarySpan.underline ?? item.underline,
+       color: primarySpan.color ?? item.color,
+@@ -90,6 +94,7 @@ export function buildTextSingleLayoutDraft(item: SingleDraftSource): TextSingleL
+     fontSize: item.fontSize,
+     fontFamily: item.fontFamily,
+     fontWeight: item.fontWeight,
++    fontWeightValue: item.fontWeightValue,
+     fontStyle: item.fontStyle,
+     underline: item.underline,
+     color: item.color,
+diff --git a/src/types/text.ts b/src/types/text.ts
+--- a/src/types/text.ts
++++ b/src/types/text.ts
+@@ -7,6 +7,12 @@ export type TextInlineStyleFields = {
+   fontSize?: number
+   fontFamily?: string
+   fontWeight?: TextFontWeight
++  /**
++   * Frameleaf (FL-1644): the weight as a whole number, 100 to 900. It is drawn only while
++   * `fontWeight` is its nearest name (`resolveFontWeight`), so writers set both. `fontWeight` stays
++   * one of four names because other clients decode it as a closed set.
++   */
++  fontWeightValue?: number
+   fontStyle?: TextFontStyle
+   underline?: boolean
+   color?: string
