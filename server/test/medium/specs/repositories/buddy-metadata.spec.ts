@@ -384,7 +384,7 @@ describe('Buddy owner-specific people and metadata-only albums (FL-310)', () => 
       isHidden: true,
       isFavorite: false,
     });
-    // FL-1643: only the first owner kept notes; the second owner's record of the same person carries none
+    // FL-1643: only the first owner kept notes; they are filed under that owner, beside the person records
     await database
       .insertInto('person_profile')
       .values({ ownerId: first.id, personId: person.personGroupId, notes: 'First owner notes' })
@@ -399,8 +399,25 @@ describe('Buddy owner-specific people and metadata-only albums (FL-310)', () => 
       birthDate: null,
       isHidden: false,
       isFavorite: true,
-      profile: { deathDate: null, notes: 'First owner notes', birthDatePrecision: null, deathDatePrecision: null },
     });
+    await expect(
+      metadata.captureProfiles([
+        { ownerId: first.id, personId: person.personGroupId },
+        { ownerId: second.id, personId: person.personGroupId },
+      ]),
+    ).resolves.toEqual({
+      [first.id]: {
+        [person.personGroupId]: {
+          deathDate: null,
+          notes: 'First owner notes',
+          birthDatePrecision: null,
+          deathDatePrecision: null,
+        },
+      },
+    });
+    await expect(metadata.captureProfiles([{ ownerId: second.id, personId: person.personGroupId }])).resolves.toEqual(
+      {},
+    );
     expect(captured.peopleByOwner[second.id][person.personGroupId]).toEqual({
       ownerId: second.id,
       name: 'Second name',

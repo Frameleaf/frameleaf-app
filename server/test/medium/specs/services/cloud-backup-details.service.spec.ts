@@ -373,6 +373,63 @@ describe(CloudBackupDetailsService.name, () => {
     });
   });
 
+  // FL-1643: a restore that stopped after making a person and before their profile finds the person there next time
+  it.each([
+    { kept: false, notes: 'From the backup' },
+    { kept: true, notes: 'Kept in the library' },
+  ])('gives a person who is still there the profile they lack (has one already: $kept)', async ({ kept, notes }) => {
+    const { ctx, sut, index } = setup();
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: user.id });
+    const { person } = await ctx.newPerson({ ownerId: user.id, name: 'Jamie' });
+    const personId = person.personGroupId!;
+    await ctx.newAssetFace({
+      assetId: asset.id,
+      personGroupId: personId,
+      boundingBoxX1: 1,
+      boundingBoxY1: 2,
+      boundingBoxX2: 30,
+      boundingBoxY2: 40,
+      imageWidth: 100,
+      imageHeight: 80,
+    });
+    const saved = (await index.getAssetDetails([asset.id])).get(asset.id)!;
+    const record = (await index.getPersonRecords([{ ownerId: user.id, personId }])).get(personId)!;
+    const people = {
+      [personId]: {
+        ...record,
+        profile: {
+          deathDate: '2019-03-01',
+          notes: 'From the backup',
+          birthDatePrecision: null,
+          deathDatePrecision: null,
+        },
+      },
+    };
+    if (kept) {
+      await ctx.get(PersonRepository).upsertProfile({ ownerId: user.id, personGroupId: personId }, { notes });
+    }
+    await defaultDatabase.deleteFrom('asset').where('id', '=', asset.id).execute();
+
+    await expect(
+      sut.recreate({
+        assetId: asset.id,
+        ownerId: user.id,
+        record: saved.record,
+        details: saved.details,
+        sha256: sha('profile'),
+        size: 12,
+        originalPath: asset.originalPath,
+        sidecarPath: null,
+        people,
+      }),
+    ).resolves.toEqual({ status: 'created', assetId: asset.id });
+
+    const profile = await ctx.get(PersonRepository).getProfile({ ownerId: user.id, personGroupId: personId });
+    expect(profile).toMatchObject({ notes });
+    expect(profile!.deathDate === null).toBe(kept);
+  });
+
   it('gives a deleted item back as the item its owner already has with the same file', async () => {
     const { ctx, sut, index } = setup();
     const { user } = await ctx.newUser();

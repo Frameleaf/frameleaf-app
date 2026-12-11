@@ -1,9 +1,11 @@
 /**
  * FL-1643: what an owner keeps about one of their people beyond the person's own row (`person_profile`: the date
  * of passing, private notes, and how much of the dates of birth and passing is known), as Cloud Backup, Buddy
- * Backup and preservation packages carry it inside that owner's record of the person.
+ * Backup and preservation packages carry it: inside that owner's record of the person in Cloud Backup and in
+ * preservation packages, and in a section of its own beside the people in a Buddy snapshot, which older servers
+ * skip (they refuse a person record with a field they do not know, and the whole snapshot with it).
  *
- * The notes are the owner's alone: a profile only ever travels inside the record of the owner it belongs to, and
+ * The notes are the owner's alone: a profile only ever travels under the owner it belongs to, and
  * is only ever put back on that owner's person. Nothing here imports the application, so the offline Buddy reader
  * can check a profile too.
  */
@@ -69,6 +71,42 @@ export const backupPersonProfile = (row: Partial<ProfileRow> | null | undefined)
     deathDatePrecision: precision(row.deathDatePrecision) ? row.deathDatePrecision : null,
   };
   return Object.values(profile).some((value) => value !== null) ? profile : undefined;
+};
+
+/** A record of a person as formats that keep the profile elsewhere write it. */
+export const withoutBackupProfile = <T extends { profile?: unknown }>(person: T): Omit<T, 'profile'> => {
+  const copy = { ...person };
+  delete copy.profile;
+  return copy as Omit<T, 'profile'>;
+};
+
+/** Buddy snapshots: owner id, then person id, to that owner's profile of the person. Only people with one. */
+export type BackupPersonProfiles = Record<string, Record<string, BackupPersonProfile>>;
+
+const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+
+/** A present section must validate fully, like the rest of a snapshot; older snapshots have none. */
+export const readBackupPersonProfiles = (value: unknown): BackupPersonProfiles | undefined => {
+  if (value === undefined) {
+    return;
+  }
+  const section = (item: unknown) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw new Error('Invalid Buddy person profiles');
+    }
+    return Object.entries(item);
+  };
+  for (const [ownerId, people] of section(value)) {
+    if (!UUID.test(ownerId)) {
+      throw new Error('Invalid Buddy person profile owner');
+    }
+    for (const [personId, profile] of section(people)) {
+      if (!UUID.test(personId) || !isBackupPersonProfile(profile)) {
+        throw new Error('Invalid Buddy person profile');
+      }
+    }
+  }
+  return value as BackupPersonProfiles;
 };
 
 /** The `person_profile` values a backup's profile puts back; nothing for a backup that has none. */

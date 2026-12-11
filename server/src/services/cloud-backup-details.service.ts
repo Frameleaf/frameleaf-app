@@ -428,10 +428,19 @@ export class CloudBackupDetailsService extends BaseService {
         .execute();
       if (persons.some((person) => person.ownerId !== ownerId)) throw new Error('Owner restore person unavailable');
     }
+    const person = people[personId];
     if (await repositories.person.getByGroupId({ ownerId, personGroupId: personId })) {
+      // FL-1643: outside a transaction a restore can stop after making the person and before their profile; the
+      // next pass finds the person here, so a profile they still lack is put back now. One they have is kept.
+      if (
+        !context &&
+        person?.profile &&
+        !(await repositories.person.getProfile({ ownerId, personGroupId: personId }))
+      ) {
+        await this.restoreProfile(repositories.person, ownerId, personId, person);
+      }
       return personId;
     }
-    const person = people[personId];
     const owner = await repositories.user.get(ownerId, {});
     if (!person || person.ownerId !== ownerId || !owner) {
       if (context) throw new Error('Owner restore person unavailable');

@@ -1,7 +1,7 @@
 /* eslint-disable no-restricted-imports -- Offline recovery reads this format without application aliases. */
 import { BUDDY_UUID } from './buddy-backup-crypto.ts';
 import type { CloudBackupAlbum, CloudBackupManifest, CloudBackupPerson } from './cloud-backup.ts';
-import { isBackupPersonProfile } from './person-profile-backup.ts';
+import type { BackupPersonProfiles } from './person-profile-backup.ts';
 
 export type BuddyAlbum = CloudBackupAlbum & {
   parentId: string | null;
@@ -18,7 +18,11 @@ export type BuddyAlbumPlan = {
   version: 1;
   albums: Record<string, { before: BuddyAlbum | null; after: BuddyAlbum }>;
 };
-type MetadataManifest = { library: CloudBackupManifest; metadata?: BuddyMetadata };
+type MetadataManifest = {
+  library: CloudBackupManifest;
+  metadata?: BuddyMetadata;
+  personProfiles?: BackupPersonProfiles;
+};
 
 const record = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -60,11 +64,8 @@ export const readBuddyMetadata = (value: unknown): BuddyMetadata | undefined => 
     }
     for (const [groupId, value] of Object.entries(record(values))) {
       const person = record(value);
-      // FL-1643: the owner's profile of the person is only written when they kept one; older snapshots have none.
-      const profiled = Object.hasOwn(person, 'profile');
-      fields(person, ['ownerId', 'name', 'birthDate', 'isHidden', 'isFavorite', ...(profiled ? ['profile'] : [])]);
+      fields(person, ['ownerId', 'name', 'birthDate', 'isHidden', 'isFavorite']);
       if (
-        (profiled && !isBackupPersonProfile(person.profile)) ||
         !uuid(groupId) ||
         person.ownerId !== ownerId ||
         !text(person.name) ||
@@ -118,15 +119,56 @@ export const readBuddyMetadata = (value: unknown): BuddyMetadata | undefined => 
   return value as BuddyMetadata;
 };
 
+/** One owner's people with their profiles, made once per snapshot: this is asked for again for every item. */
+const profiledPeople = new WeakMap<BackupPersonProfiles, Map<string, Record<string, CloudBackupPerson>>>();
+
+/**
+ * FL-1643: the owner's people, each with what that owner kept about them (date of passing, private notes). The
+ * profiles are in a section of their own in the snapshot; only this owner's are read, and only onto this owner's
+ * records, so no one is given another's notes.
+ */
+const withOwnProfiles = (
+  people: () => Record<string, CloudBackupPerson>,
+  profiles: BackupPersonProfiles | undefined,
+  ownerId: string,
+): Record<string, CloudBackupPerson> => {
+  const own = profiles && Object.hasOwn(profiles, ownerId) ? profiles[ownerId] : undefined;
+  if (!profiles || !own) {
+    return people();
+  }
+  let byOwner = profiledPeople.get(profiles);
+  if (!byOwner) {
+    byOwner = new Map();
+    profiledPeople.set(profiles, byOwner);
+  }
+  let merged = byOwner.get(ownerId);
+  if (!merged) {
+    merged = { ...people() };
+    for (const [personId, profile] of Object.entries(own)) {
+      const person = Object.hasOwn(merged, personId) ? merged[personId] : undefined;
+      if (person?.ownerId === ownerId) {
+        merged[personId] = { ...person, profile };
+      }
+    }
+    byOwner.set(ownerId, merged);
+  }
+  return merged;
+};
+
 /** The same owner view feeds preview hashes, item checks and details publication. Never use another owner's name. */
 export const buddyLibraryForOwner = (
-  { library, metadata }: MetadataManifest,
+  { library, metadata, personProfiles }: MetadataManifest,
   ownerId: string,
 ): CloudBackupManifest => ({
   ...library,
-  people: metadata
-    ? (metadata.peopleByOwner[ownerId] ?? {})
-    : Object.fromEntries(Object.entries(library.people).filter(([, person]) => person.ownerId === ownerId)),
+  people: withOwnProfiles(
+    () =>
+      metadata
+        ? (metadata.peopleByOwner[ownerId] ?? {})
+        : Object.fromEntries(Object.entries(library.people).filter(([, person]) => person.ownerId === ownerId)),
+    personProfiles,
+    ownerId,
+  ),
   // New metadata carries an explicitly empty sharing list; using the map directly avoids scanning every album per item.
   albums: metadata ? metadata.albums : library.albums,
 });
