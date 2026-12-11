@@ -14,6 +14,7 @@
   import { page } from '$app/state';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
+  import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';
   import Advanced from '$lib/components/frameleaf/settings/kit/Advanced.svelte';
   import Facts from '$lib/components/frameleaf/settings/kit/Facts.svelte';
@@ -537,21 +538,19 @@
       </div>
 
       {#if status === 'ready' && shown.length === 0}
-        <div class="empty">
-          <Icon icon={mdiTextSearch} size="28" aria-hidden />
-          <strong>
-            {q ? $t('frameleaf_logs_empty_search', { values: { q } }) : $t('frameleaf_logs_empty')}
-          </strong>
-          <p>{$t('frameleaf_logs_empty_body')}</p>
-          <div class="empty-actions">
-            {#if cursor}
-              <Button disabled={olderBusy} onclick={() => void older()}>{$t('frameleaf_logs_older')}</Button>
-            {/if}
-            {#if filtering}
-              <Button onclick={clear}>{$t('frameleaf_logs_clear')}</Button>
-            {/if}
-          </div>
-        </div>
+        <!-- FL-1906: clearing the filters leads when there are any; Show older lines waits while it reads. -->
+        {@const olderAction = cursor
+          ? { label: $t('frameleaf_logs_older'), onClick: () => void older(), disabled: olderBusy }
+          : undefined}
+        {@const clearAction = filtering ? { label: $t('frameleaf_logs_clear'), onClick: clear } : undefined}
+        <EmptyState
+          compact
+          icon={mdiTextSearch}
+          title={q ? $t('frameleaf_logs_empty_search', { values: { q } }) : $t('frameleaf_logs_empty')}
+          message={$t('frameleaf_logs_empty_body')}
+          action={clearAction ?? olderAction}
+          secondaryAction={clearAction ? olderAction : undefined}
+        />
       {:else if status === 'ready'}
         <div class="frame">
           {#if cursor}
@@ -784,28 +783,6 @@
   .full-message {
     line-height: 1.5;
     overflow-wrap: anywhere;
-  }
-  .empty {
-    display: grid;
-    justify-items: center;
-    gap: var(--fl-space-2);
-    padding: var(--fl-space-10) var(--fl-space-6);
-    color: var(--fl-muted);
-    text-align: center;
-    border: 1px dashed var(--fl-border);
-    border-radius: var(--fl-radius-card);
-  }
-  .empty strong {
-    color: var(--fl-text);
-  }
-  .empty p {
-    margin: 0 0 var(--fl-space-2);
-  }
-  .empty-actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: var(--fl-space-2);
   }
   .details {
     display: grid;

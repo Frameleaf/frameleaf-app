@@ -4,6 +4,7 @@
   import { t } from 'svelte-i18n';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
+  import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import { newRequestKey } from '$lib/frameleaf/request-key';
   import { parseBulkClients } from '$lib/frameleaf/photography/bulk';
   import { photographyBulkRequest } from '$lib/frameleaf/photography/workflow-api';
@@ -187,10 +188,8 @@
       </div>
     {:else if stage === 'review'}
       <p>{$t('frameleaf_photography_bulk_choose_folder')}</p>
-      {#if loadingFolders}
-        <p role="status">{$t('loading')}</p>
-      {:else if foldersFailed}
-        <Button onclick={loadFolders}>{$t('retry')}</Button>
+      {#if foldersFailed}
+        <InlineError compact message={$t('frameleaf_photography_bulk_folders_failed')} onRetry={loadFolders} />
       {/if}
       <ul>
         {#each rows as row (row.index)}
@@ -198,7 +197,13 @@
             <div><strong>{row.clientName}</strong><small>{row.clientEmail}</small></div>
             <label>
               {$t('folder')}
-              <select bind:value={choices[row.index]} onchange={() => (submitted = undefined)}>
+              <!-- FL-1906: the folder choices are on their way: the dropdown waits, nothing else moves. -->
+              <select
+                bind:value={choices[row.index]}
+                aria-busy={loadingFolders}
+                disabled={loadingFolders}
+                onchange={() => (submitted = undefined)}
+              >
                 <option value="">{$t('frameleaf_photography_bulk_no_folder')}</option>
                 {#each folders as folder (folder.path)}
                   <option value={folder.path}>{folder.path}</option>

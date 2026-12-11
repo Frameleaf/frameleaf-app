@@ -15,7 +15,9 @@ import { flushSync, tick } from 'svelte';
 import { addMessages } from 'svelte-i18n';
 import en from '$i18n/en.json';
 import { discoveryUrl, emptyDiscoveryQuery } from '$lib/components/discovery/query';
+import { showLibraryLayout } from '$lib/components/frameleaf/LibraryLayoutSwitch.svelte';
 import { resetFilterEntityNameCache } from '$lib/frameleaf/filter-entity-names';
+import { librarySession } from '$lib/frameleaf/library-session.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { Route } from '$lib/route';
 import { handleError } from '$lib/utils/handle-error';
@@ -120,6 +122,40 @@ it('discards old metadata results/cursors after browser-history query replacemen
   current.resolve(result(['new']));
   await screen.findByText('new', { selector: '[data-testid="search-result"]' });
   expect(screen.getAllByTestId('search-result')).toHaveLength(1);
+});
+
+// FL-1906: the next page waits as one more row of the grid (rows in List view), never a spinner.
+it('shows the next page on its way in the shape of the results above it', async () => {
+  const pending = deferred<SearchResponseDto>();
+  vi.mocked(searchAssets)
+    .mockResolvedValueOnce(result(['first'], 'page-two'))
+    .mockReturnValueOnce(pending.promise);
+  setQuery({ city: 'Banff' });
+  render(SearchPage);
+  await screen.findByText('first', { selector: '[data-testid="search-result"]' });
+  expect(screen.queryByTestId('frameleaf-grid-skeleton')).toBeNull();
+  await fireEvent.click(screen.getByRole('button', { name: 'Load more results' }));
+  expect(await screen.findByTestId('frameleaf-grid-skeleton')).toHaveAttribute('aria-busy', 'true');
+  expect(screen.queryByTestId('frameleaf-list-skeleton')).toBeNull();
+  const { layout } = librarySession;
+  const { view } = librarySession.state;
+  try {
+    flushSync(() => {
+      showLibraryLayout(librarySession, 'browse');
+      librarySession.patchView({ view: 'list' });
+    });
+    expect(screen.getByTestId('frameleaf-list-skeleton')).toBeInTheDocument();
+    expect(screen.queryByTestId('frameleaf-grid-skeleton')).toBeNull();
+  } finally {
+    flushSync(() => {
+      librarySession.patchView({ view });
+      showLibraryLayout(librarySession, layout);
+    });
+  }
+  pending.resolve(result(['second']));
+  await screen.findByText('second', { selector: '[data-testid="search-result"]' });
+  expect(screen.queryByTestId('frameleaf-list-skeleton')).toBeNull();
+  expect(screen.queryByTestId('frameleaf-grid-skeleton')).toBeNull();
 });
 
 it('preserves structured cursor paging and the mounted result draft across an asset URL change', async () => {
