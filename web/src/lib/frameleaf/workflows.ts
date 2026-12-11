@@ -77,6 +77,8 @@ export type WorkflowDraftBlock = {
   id?: string;
   kind: string;
   name: string | null;
+  /** FL-1977: the block's own settings (a wait's length, a saved value's name); the server's contract. */
+  config?: Record<string, unknown>;
   paths: WorkflowDraftPath[];
   extra: Record<string, unknown>;
 };
@@ -462,6 +464,7 @@ const serializeTreeForDocument = (nodes: readonly WorkflowDraftNode[], portable 
         ...(node.id && { id: node.id }),
         kind: node.kind,
         ...(node.name !== null && { name: node.name }),
+        ...(node.config && { config: portable ? withoutCredentials(node.config) : cloneJson(node.config) }),
         paths: node.paths.map((path) => ({
           ...(portable ? (withoutCredentials(path.extra) as Record<string, unknown>) : path.extra),
           ...(path.id && { id: path.id }),
@@ -487,6 +490,7 @@ const serializeTreeForDto = (nodes: readonly WorkflowDraftNode[]): Record<string
         ...(node.id && { id: node.id }),
         kind: node.kind,
         name: node.name,
+        ...(node.config && { config: cloneJson(node.config) }),
         paths: node.paths.map((path) => ({
           ...(path.id && { id: path.id }),
           name: path.name,
@@ -617,7 +621,7 @@ export function exportDocument(share: WorkflowShareResponseDto): Record<string, 
   };
 }
 
-const parseResponseTree = (nodes: Record<string, unknown>[]): WorkflowDraftNode[] =>
+export const parseResponseTree = (nodes: Record<string, unknown>[]): WorkflowDraftNode[] =>
   nodes.map((node) => {
     if (isRawBlock(node)) {
       const paths = Array.isArray(node.paths) ? (node.paths as Record<string, unknown>[]) : [];
@@ -625,6 +629,7 @@ const parseResponseTree = (nodes: Record<string, unknown>[]): WorkflowDraftNode[
         ...(typeof node.id === 'string' && { id: node.id }),
         kind: String(node.kind),
         name: textOrNull(node.name),
+        ...(isPlainObject(node.config) && { config: cloneJson(node.config) }),
         paths: paths.map((path) => ({
           ...(typeof path.id === 'string' && { id: path.id }),
           name: textOrNull(path.name),

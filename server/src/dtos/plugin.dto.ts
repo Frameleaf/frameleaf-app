@@ -71,6 +71,8 @@ export const PLUGIN_TEMPLATE_CATEGORIES = [
   'memories',
   'work',
   'safety',
+  // FL-1979: templates that use blocks only Advanced can show
+  'advanced',
 ] as const;
 export type PluginTemplateCategory = (typeof PLUGIN_TEMPLATE_CATEGORIES)[number];
 
@@ -139,6 +141,14 @@ export const pluginTemplateGalleryShape = {
     .optional()
     .describe('What the person must choose before the automation can be turned on'),
   suggest: PluginTemplateSuggestSchema.optional().describe('When to suggest this template'),
+  // FL-1979: ordinary JSON, as a workflow's tree is; the manifest checks it, and `steps` lists its actions in order
+  tree: z
+    .array(z.record(z.string(), z.unknown()))
+    .max(100)
+    .optional()
+    .describe(
+      'For a template that needs Advanced: its actions and blocks, as a workflow tree. Build the automation from this instead of steps; a blank path steps.<index> means the action at that position in steps',
+    ),
 };
 
 export const PluginTemplateResponseSchema = z
@@ -203,6 +213,7 @@ export type PluginTemplate = {
   schedule?: { cron: string };
   blanks?: PluginTemplateBlank[];
   suggest?: { filter: SearchFilter; minimum: number };
+  tree?: Record<string, unknown>[];
 };
 
 export const mapTemplate = (plugin: { name: string }, template: PluginTemplate): PluginTemplateResponseDto => {
@@ -224,6 +235,7 @@ export const mapTemplate = (plugin: { name: string }, template: PluginTemplate):
     ...(template.schedule !== undefined && { schedule: template.schedule }),
     ...(template.blanks !== undefined && { blanks: template.blanks }),
     ...(template.suggest !== undefined && { suggest: template.suggest }),
+    ...(template.tree !== undefined && { tree: template.tree }),
   };
 };
 

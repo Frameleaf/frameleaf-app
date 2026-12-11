@@ -69,7 +69,7 @@ describe('manifest templates', () => {
   });
 
   it.each([
-    ['an unknown category', { categories: ['advanced'] }],
+    ['an unknown category', { categories: ['gallery'] }],
     ['an invalid schedule', { schedule: { cron: 'every day' } }],
     ['an unknown photo condition', { source: { filter: { colour: 'teal' } } }],
     ['a blank outside the photos and step settings', { blanks: [{ ...extras.blanks[0], path: 'trigger' }] }],
@@ -79,5 +79,32 @@ describe('manifest templates', () => {
     ['a suggestion with no minimum', { suggest: { filter: {} } }],
   ])('rejects %s', (_label, change) => {
     expect(parse([{ ...template, ...change }]).success).toBe(false);
+  });
+
+  describe('a template with blocks (FL-1979)', () => {
+    const archive = { method: 'sample-plugin#assetArchive', config: { inverse: false } };
+    const tree = [
+      {
+        kind: 'split',
+        paths: [
+          { source: { filter: { isScreenshot: { eq: true } } }, steps: [archive] },
+          { source: null, steps: [template.steps[0]] },
+        ],
+      },
+    ];
+
+    it('accepts a tree whose actions are its steps, in order', () => {
+      const result = parse([{ ...template, categories: ['advanced'], steps: [archive, template.steps[0]], tree }]);
+      expect(result.success).toBe(true);
+      expect(result.data?.templates[0].tree).toEqual(tree);
+    });
+
+    it('rejects steps that are not the actions of the tree', () => {
+      expect(parse([{ ...template, tree }]).success).toBe(false);
+    });
+
+    it('rejects a tree that is not a list of steps', () => {
+      expect(parse([{ ...template, steps: [], tree: [{ paths: [] }] }]).success).toBe(false);
+    });
   });
 });
