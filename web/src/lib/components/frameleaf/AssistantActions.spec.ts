@@ -134,7 +134,8 @@ describe('AssistantActions (FL-986)', () => {
     // the card's Undo comes first; the toast, rendered after it, offers one too
     await fireEvent.click(screen.getAllByRole('button', { name: 'Undo' })[0]);
 
-    await waitFor(() => expect(screen.getByText('Undone.')).toBeInTheDocument());
+    // the card and the toast both say so
+    await waitFor(() => expect(screen.getAllByText('Undone.')).toHaveLength(2));
     expect(sdkMock.undoAssistantAction).toHaveBeenCalledWith({ id: '0195e2a0-0000-7000-8000-000000000001' });
   });
 
