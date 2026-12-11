@@ -178,6 +178,9 @@ export const emptyRestoreResult = (): CloudBackupRestoreResult => ({
   lockedKeysKept: 0,
 });
 
+/** FL-2029: the drive has no room for this restore. Its message names sizes only, never a path. */
+export class RestoreSpaceError extends Error {}
+
 /** Whether `path` is inside `folder`, after resolving `..` and the like. */
 const isInside = (folder: string, path: string) => {
   const root = resolve(folder);
@@ -354,21 +357,30 @@ export class CloudBackupRestorer {
   ) {}
 
   /**
-   * FL-2029: refuses before writing anything when the files still missing (plus the database dump) would not
-   * fit with 1 GiB to spare, so a restore cannot fill the drive partway. Files already at their target count
-   * as in place. ponytail: measures the media folder's volume only; a file going back to an external library
-   * on another drive is not measured there. If the free space cannot be read the restore goes ahead, as before.
+   * FL-2029: refuses before writing anything when the files that will be written below the media folder (plus
+   * the database dump) would not fit with 1 GiB to spare, so a restore cannot fill the drive partway. A file
+   * already at its target with the backed-up size counts as in place; a missing one, or a different one that is
+   * moved aside (its bytes stay on the drive), needs its full size. The targets are only looked at when the whole
+   * restore might not fit, so a restore with room to spare costs one free-space read.
+   * ponytail: measures the media folder's volume only. A file going outside it (an external library, or files
+   * restored to a chosen folder) is not counted, and a drive mounted below the media folder (thumbnails) is
+   * counted against it. Measure per volume if that matters. If free space cannot be read the restore goes ahead.
    */
   private async requireFreeSpace(
     pending: CloudBackupRestoreFile[],
-    database: { size: number } | null | undefined,
-    mediaLocation: string,
+    database: { key: string; size: number } | null | undefined,
+    options: { mediaLocation: string; backupsFolder: string },
   ) {
-    let needed = database?.size ?? 0;
-    for (const file of pending) {
-      if (!(await this.storage.checkFileExists(file.target))) needed += file.size;
+    const { mediaLocation } = options;
+    const written = pending
+      .filter((file) => isInside(mediaLocation, file.target))
+      .map(({ target, size }) => ({ target, size }));
+    if (database) {
+      const target = join(options.backupsFolder, restoredDumpName(database.key));
+      if (isInside(mediaLocation, target)) written.push({ target, size: database.size });
     }
-    if (needed === 0) return;
+    const most = written.reduce((sum, file) => sum + file.size, 0);
+    if (most === 0) return;
     let available: number;
     try {
       ({ available } = await getDiskUsage(mediaLocation));
@@ -376,8 +388,19 @@ export class CloudBackupRestorer {
       this.logger.warn(`Restore free space not checked: ${error}`);
       return;
     }
+    if (most + RESTORE_HEADROOM <= available) return;
+    let needed = 0;
+    for (const file of written) {
+      let size: number | null = null;
+      try {
+        ({ size } = await this.storage.stat(file.target));
+      } catch {
+        // missing: written in full
+      }
+      if (size !== file.size) needed += file.size;
+    }
     if (needed + RESTORE_HEADROOM > available) {
-      throw new Error(
+      throw new RestoreSpaceError(
         `More free space is needed for this restore: it needs ${asHumanReadable(needed + RESTORE_HEADROOM)} and ${asHumanReadable(available)} is free.`,
       );
     }
@@ -419,7 +442,7 @@ export class CloudBackupRestorer {
     if (result.phase === 'files') {
       const { cursor } = result;
       const pending = cursor ? files.filter((file) => compareCodeUnits(file.fileKey, cursor) > 0) : files;
-      await this.requireFreeSpace(pending, database, options.mediaLocation);
+      await this.requireFreeSpace(pending, database, options);
       for (let at = 0; at < pending.length; at += RESTORE_BATCH) {
         for (const planned of pending.slice(at, at + RESTORE_BATCH)) {
           const file = await this.keyFileTarget(planned, options);

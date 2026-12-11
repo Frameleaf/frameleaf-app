@@ -18,6 +18,7 @@ import { CloudBackupBucket } from 'src/services/cloud-backup-maintenance.js';
 import {
   CloudBackupRestoreScope,
   CloudBackupRestorer,
+  RestoreSpaceError,
   emptyRestoreResult,
   restorePlan,
   restoredDumpName,
@@ -263,6 +264,7 @@ describe('cloud backup restore (FL-164)', () => {
       });
       storage = {
         checkFileExists: vi.fn().mockImplementation((path: string) => Promise.resolve(present.has(path))),
+        stat: vi.fn().mockRejectedValue(new Error('ENOENT')),
         mkdirSync: vi.fn(),
         copyFile: vi.fn(),
         unlink: vi.fn(),
@@ -595,15 +597,38 @@ describe('cloud backup restore (FL-164)', () => {
     it('refuses before writing anything when the missing files would not fit (FL-2029)', async () => {
       getDiskUsage.mockResolvedValueOnce({ total: 2 * 1024 ** 3, free: 1024 ** 3, available: 1024 ** 3 + 104 });
 
-      await expect(restore('asset', ['asset-1'])).rejects.toThrow('More free space is needed for this restore');
+      await expect(restore('asset', ['asset-1'])).rejects.toThrow(RestoreSpaceError);
       expect(store.download).not.toHaveBeenCalled();
     });
 
-    it('counts only files not already in place against the free space (FL-2029)', async () => {
+    it('counts a file already in place with its backed-up size as written (FL-2029)', async () => {
       present.set('/data/library/owner-1/2026/IMG_1.jpg', hex('one'));
+      storage.stat = vi.fn((path: string) =>
+        path === '/data/library/owner-1/2026/IMG_1.jpg'
+          ? Promise.resolve({ size: 100 })
+          : Promise.reject(new Error('ENOENT')),
+      );
       getDiskUsage.mockResolvedValueOnce({ total: 2 * 1024 ** 3, free: 1024 ** 3, available: 1024 ** 3 + 5 });
 
       await expect(restore('asset', ['asset-1'])).resolves.toMatchObject({ phase: 'done' });
+    });
+
+    it('counts a different file that will be moved aside, since its bytes stay on the drive (FL-2029)', async () => {
+      present.set('/data/library/owner-1/2026/IMG_1.jpg', hex('damaged'));
+      storage.stat = vi.fn((path: string) =>
+        path === '/data/library/owner-1/2026/IMG_1.jpg'
+          ? Promise.resolve({ size: 40 })
+          : Promise.reject(new Error('ENOENT')),
+      );
+      getDiskUsage.mockResolvedValueOnce({ total: 2 * 1024 ** 3, free: 1024 ** 3, available: 1024 ** 3 + 5 });
+
+      await expect(restore('asset', ['asset-1'])).rejects.toThrow('More free space is needed for this restore');
+    });
+
+    it('looks at no target when the whole restore fits (FL-2029)', async () => {
+      await restore('asset', ['asset-1']);
+
+      expect(storage.stat).not.toHaveBeenCalled();
     });
 
     it('goes ahead when the free space cannot be read (FL-2029)', async () => {
