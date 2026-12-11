@@ -79747,6 +79747,367 @@
         "x-immich-state": "Alpha"
       }
     },
+    "/tidy/lanes/{lane}": {
+      "get": {
+        "description": "Screenshots, receipts and documents, memes and downloads, blurry shots, large videos or similar bursts, with the space they hold. Never favourites, photos with stars, Locked photos or photos in an album.",
+        "operationId": "getTidyLane",
+        "parameters": [
+          {
+            "name": "lane",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/TidyLane"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "default": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "size",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 500,
+              "default": 200,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TidyLanePageDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List a Tidy pile",
+        "tags": [
+          "Media Health"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.4.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.4.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/tidy/restore": {
+      "post": {
+        "description": "Takes photos Tidy moved to trash out of the trash again.",
+        "operationId": "restoreTidyAssets",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TidyAssetIdsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TidyCountDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Put back Tidy photos",
+        "tags": [
+          "Media Health"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.4.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.4.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.delete",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/tidy/rewind": {
+      "get": {
+        "description": "Your own photos taken on this day and month in earlier years, newest year first, with what you decided about each today. Never Locked, archived or hidden photos.",
+        "operationId": "getTidyRewind",
+        "parameters": [
+          {
+            "name": "date",
+            "required": true,
+            "in": "query",
+            "description": "The person's own date today, YYYY-MM-DD",
+            "schema": {
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TidyRewindDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get Rewind",
+        "tags": [
+          "Media Health"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.4.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.4.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/tidy/rewind/decisions": {
+      "post": {
+        "description": "Keep, favourite or move to trash, applied at once; undo puts back what Rewind did to these photos today.",
+        "operationId": "decideTidyRewind",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TidyRewindDecideDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TidyCountDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Decide in Rewind",
+        "tags": [
+          "Media Health"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.4.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.4.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.update",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/tidy/summary": {
+      "get": {
+        "description": "Today's Rewind (photos taken on this date in earlier years, and what was decided), each cleanup queue with the space it could free, and the space Tidy has freed so far.",
+        "operationId": "getTidySummary",
+        "parameters": [
+          {
+            "name": "date",
+            "required": true,
+            "in": "query",
+            "description": "The person's own date today, YYYY-MM-DD",
+            "schema": {
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TidySummaryDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get Tidy",
+        "tags": [
+          "Media Health"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.4.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.4.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/tidy/trash": {
+      "post": {
+        "description": "Moves photos to trash, where they stay 30 days; nothing is removed from a phone.",
+        "operationId": "trashTidyAssets",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TidyAssetIdsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TidyCountDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Move Tidy photos to trash",
+        "tags": [
+          "Media Health"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.4.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.4.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.delete",
+        "x-immich-state": "Alpha"
+      }
+    },
     "/timeline/bucket": {
       "get": {
         "description": "Retrieve a string of all asset ids in a given time bucket.",
@@ -199503,6 +199864,435 @@
           "bottom-right"
         ],
         "type": "string"
+      },
+      "TidyAssetIdsDto": {
+        "properties": {
+          "assetIds": {
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "assetIds"
+        ],
+        "type": "object"
+      },
+      "TidyCountDto": {
+        "properties": {
+          "count": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "type": "object"
+      },
+      "TidyDateQueryDto": {
+        "properties": {
+          "date": {
+            "description": "The person's own date today, YYYY-MM-DD",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date"
+        ],
+        "type": "object"
+      },
+      "TidyFreedDto": {
+        "properties": {
+          "bytes": {
+            "description": "Space Tidy gave back: photos it moved to trash after the trash emptied",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "inTrashBytes": {
+            "description": "Space still waiting in the trash",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "since": {
+            "description": "When Tidy first moved something to trash",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "bytes",
+          "inTrashBytes",
+          "since"
+        ],
+        "type": "object"
+      },
+      "TidyLane": {
+        "enum": [
+          "screenshots",
+          "documents",
+          "memes",
+          "blurry",
+          "videos",
+          "bursts"
+        ],
+        "type": "string"
+      },
+      "TidyLaneItemDto": {
+        "properties": {
+          "bytes": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "durationMs": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "localDateTime": {
+            "type": "string"
+          },
+          "originalFileName": {
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it is here, for example screenshot, chat, download, out-of-focus or soft",
+            "type": "string"
+          },
+          "stackId": {
+            "description": "The run a burst frame belongs to",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "bytes",
+          "durationMs",
+          "id",
+          "localDateTime",
+          "originalFileName",
+          "reason",
+          "stackId"
+        ],
+        "type": "object"
+      },
+      "TidyLanePageDto": {
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "bytes": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TidyLaneItemDto"
+            },
+            "type": "array"
+          },
+          "lane": {
+            "type": "string"
+          },
+          "nextPage": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          },
+          "total": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "available",
+          "bytes",
+          "items",
+          "lane",
+          "nextPage",
+          "total"
+        ],
+        "type": "object"
+      },
+      "TidyLaneParamDto": {
+        "properties": {
+          "lane": {
+            "$ref": "#/components/schemas/TidyLane"
+          }
+        },
+        "required": [
+          "lane"
+        ],
+        "type": "object"
+      },
+      "TidyLaneQueryDto": {
+        "properties": {
+          "page": {
+            "default": 1,
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "size": {
+            "default": 200,
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "TidyQueueDto": {
+        "properties": {
+          "available": {
+            "description": "False when this pile needs Visual search and it is off",
+            "type": "boolean"
+          },
+          "bytes": {
+            "description": "Space moving all of them to trash could free; a file another photo shares counts as nothing",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "count": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "key": {
+            "description": "videos, blurry, screenshots, documents, memes or bursts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "available",
+          "bytes",
+          "count",
+          "key"
+        ],
+        "type": "object"
+      },
+      "TidyRewindDecideDto": {
+        "properties": {
+          "assetIds": {
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "type": "array"
+          },
+          "date": {
+            "description": "The person's own date today, YYYY-MM-DD",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+            "type": "string"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/TidyRewindDecision"
+          }
+        },
+        "required": [
+          "assetIds",
+          "date",
+          "decision"
+        ],
+        "type": "object"
+      },
+      "TidyRewindDecision": {
+        "description": "keep: leave it as it is. favourite: make it a favourite. trash: move it to trash (30 days). undo: put back what Rewind did to it today",
+        "enum": [
+          "keep",
+          "favourite",
+          "trash",
+          "undo"
+        ],
+        "type": "string"
+      },
+      "TidyRewindDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TidyRewindItemDto"
+            },
+            "type": "array"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/TidyRewindTotalsDto"
+          }
+        },
+        "required": [
+          "items",
+          "totals"
+        ],
+        "type": "object"
+      },
+      "TidyRewindItemDto": {
+        "properties": {
+          "bytes": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "city": {
+            "nullable": true,
+            "type": "string"
+          },
+          "decision": {
+            "description": "keep, favourite or trash; null when not decided today",
+            "nullable": true,
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "isFavorite": {
+            "type": "boolean"
+          },
+          "localDateTime": {
+            "type": "string"
+          },
+          "wasFavorite": {
+            "description": "Already a favourite before Rewind",
+            "type": "boolean"
+          },
+          "year": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bytes",
+          "city",
+          "decision",
+          "id",
+          "isFavorite",
+          "localDateTime",
+          "wasFavorite",
+          "year"
+        ],
+        "type": "object"
+      },
+      "TidyRewindTotalsDto": {
+        "properties": {
+          "date": {
+            "description": "The date this Rewind is for, YYYY-MM-DD",
+            "type": "string"
+          },
+          "decided": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "favourited": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kept": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total": {
+            "description": "Photos taken on this day and month in earlier years",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "trashed": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "trashedBytes": {
+            "description": "Space the photos moved to trash today will free once the trash empties",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "years": {
+            "description": "How many photos each year holds, newest year first",
+            "items": {
+              "$ref": "#/components/schemas/TidyRewindYearDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "date",
+          "decided",
+          "favourited",
+          "kept",
+          "total",
+          "trashed",
+          "trashedBytes",
+          "years"
+        ],
+        "type": "object"
+      },
+      "TidyRewindYearDto": {
+        "properties": {
+          "count": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "year": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "year"
+        ],
+        "type": "object"
+      },
+      "TidySummaryDto": {
+        "properties": {
+          "freed": {
+            "$ref": "#/components/schemas/TidyFreedDto"
+          },
+          "queues": {
+            "description": "Duplicates are not here: read the duplicate review summary",
+            "items": {
+              "$ref": "#/components/schemas/TidyQueueDto"
+            },
+            "type": "array"
+          },
+          "rewind": {
+            "$ref": "#/components/schemas/TidyRewindTotalsDto"
+          }
+        },
+        "required": [
+          "freed",
+          "queues",
+          "rewind"
+        ],
+        "type": "object"
       },
       "TidyUpDecision": {
         "description": "archive: move suggestions to the Archive. keep: leave them on the timeline (or put an archived one back) and never suggest them again. undo: take back an archive you just made; the photos wait for review again",

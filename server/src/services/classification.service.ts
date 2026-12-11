@@ -516,7 +516,8 @@ export class ClassificationService extends BaseService {
    * Encode visual phrases. `[]` for none; `undefined` when there are phrases and visual matching is
    * off or the service cannot be reached — callers must then change nothing.
    */
-  private async encodePhrases(phrases: string[]): Promise<string[] | undefined> {
+  /** Visual phrases encoded for comparison; [] for none, undefined when visual matching is off or unreachable. */
+  async encodePhrases(phrases: string[]): Promise<string[] | undefined> {
     if (phrases.length === 0) {
       return [];
     }

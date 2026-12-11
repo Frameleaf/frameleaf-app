@@ -39,7 +39,7 @@
 
 ## What's new in Frameleaf
 
-*December 2026, up to [Frameleaf 1.3.4](https://github.com/Frameleaf/frameleaf-app/releases/tag/frameleaf-v1.3.4).* The biggest additions since November. Release by release, see the [release notes](https://github.com/Frameleaf/frameleaf-app/releases).
+*December 2026, up to [Frameleaf 1.3.10](https://github.com/Frameleaf/frameleaf-app/releases/tag/frameleaf-v1.3.10).* The biggest additions since November. Release by release, see the [release notes](https://github.com/Frameleaf/frameleaf-app/releases).
 
 ### Back up your whole server with Frameleaf Manager
 
@@ -54,7 +54,19 @@ If a server is lost, a replacement restores everything at once from a list of wh
   </tr>
 </table>
 
+### Generate in the photo editor
+
+Describe a change in a few words, extend the frame to a new shape, change the light or swap the sky, or bring a person, pet or thing in from another photo. It runs on your own server, or on Frameleaf Cloud with a price you confirm first. Each try is a new version beside the untouched original, and a Redact pen hides faces, number plates and text. [Docs](https://frameleaf.app/docs/using/editing/#generate)
+
+<table>
+  <tr>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/editing/#generate"><img src="https://frameleaf.app/web/editor-generate-describe.webp" alt="The Generate panel in the photo editor, describing a change in a few words"></a><br><sub><b>Describe</b> — "make it warmer, like late afternoon"</sub></td>
+    <td width="50%"><a href="https://frameleaf.app/docs/using/editing/#generate"><img src="https://frameleaf.app/web/editor-generate-move.webp" alt="Move in, bringing a dog from another photo onto a hiking trail"></a><br><sub><b>Move in</b> — bring someone in from another photo, blended to match</sub></td>
+  </tr>
+</table>
+
 ### Also new
+
 
 <table>
   <tr>
@@ -67,7 +79,12 @@ If a server is lost, a replacement restores everything at once from a list of wh
   </tr>
 </table>
 
-- **[Generate and Redact](https://frameleaf.app/docs/using/editing/)** in the photo editor: describe a change, extend the frame, relight or change the sky, or move someone in from another photo, on your own server or on Frameleaf Cloud with a price you confirm first. Each try is a new version beside the original. A Redact pen hides faces, number plates and text.
+- **[Automations](https://frameleaf.app/docs/admin/workflows/)** have their own page: pick when one runs, which photos and what to do, with a live count of matching photos. Start from a template, branch with If / otherwise, trigger on a named face, a favourite or an album add, and act on edits, sharing, messages, Boards and Cloud backup.
+- **Household accounts** — household groups that share albums and spaces together, child and guest accounts with guardians, quotas and end dates, and a Legacy contact with a waiting period. A **Family feed** follows new shared photos, comments and reactions, and **upload-only links** let guests add photos with an expiry and a limit.
+- **Burst stacks** — bursts and quick retakes stack themselves, with the best frame on top.
+- **iCloud Photos** brings albums inside folders, album order and covers, Shared Albums, and each photo's captions, keywords, ratings and location.
+- **Add to my library** saves photos from a shared album, space or link into your own library, and Favorites has Yours and Shared with you.
+- **Run under a sub-path** such as `example.com/photos` behind a [reverse proxy](https://frameleaf.app/docs/admin/reverse-proxy/).
 - **[Bring video projects into Studio](https://frameleaf.app/docs/studio/import-from-another-editor/)** from Premiere Pro, DaVinci Resolve, Final Cut Pro, Avid, OpenTimelineIO and EDL, and send them back out. Studio also has a new layout with Basic and Advanced views, sound crossfades, more colour tools and new transitions.
 - **[Cloud Backup restores by date and folder](https://frameleaf.app/docs/cloud/cloud-backup/)**, brings back earlier versions of a file, and has a speed limit and set hours.
 - **More ways to bring photos in:** Dropbox, Google Drive, OneDrive, WebDAV and Nextcloud folders, [location history](https://frameleaf.app/docs/using/location-history/), Lightroom and darktable edits, and a [Lightroom Classic publish plugin](https://frameleaf.app/docs/using/lightroom/). iCloud Photos syncs large libraries faster and keeps going after a photo it can't download.
@@ -99,6 +116,7 @@ Every photo and video your family has taken, in one place that stays fast at any
 - **Library & timeline** — years, months and days as cover cards; albums, folders, stacks, tags, RAW, Live and Motion Photos. [Docs](https://frameleaf.app/docs/using/library/)
 - **Three layouts** — Timeline, a dense Browse grid, and Work for culling a shoot with stars and rejects.
 - **Best photos** — your sharpest, best-exposed shots, scored privately on your server.
+- **Burst stacks** — bursts and quick retakes stack themselves, with the best frame on top.
 - **Change hundreds at once** — dates, places, tags, albums and stacks from one selection bar, a right-click menu, and [keyboard shortcuts](https://frameleaf.app/docs/using/library/#keyboard-shortcuts) for everything.
 - **Tags** — nested, coloured, and browsable as cards on their own page. [Docs](https://frameleaf.app/docs/using/tags/)
 - **Video that scrubs** — preview thumbnails on the seek bar, and live seeking as you drag. [Docs](https://frameleaf.app/docs/using/video-previews/)
@@ -198,6 +216,7 @@ Give each person their own library, then share exactly as much as you mean to.
 - **Albums & shared spaces** — nested albums with custom icons, and shared spaces with roles. [Docs](https://frameleaf.app/docs/using/albums/)
 - **Links** — with passwords, expiry and download control.
 - **A library for everyone** — separate accounts with their own albums, favourites and storage limits; family copies of the same file are stored once.
+- **Household accounts** — groups, child and guest accounts with guardians, a Family feed of what's new, upload-only links for guests, and a Legacy contact.
 - **Casting** — Google Cast from web and Android, and Play on TV from iPhone or Android to Apple TV and Android TV. [Docs](https://frameleaf.app/docs/using/casting/)
 
 ## Keep it safe and tidy
@@ -219,7 +238,7 @@ Photos are a forty-year project. Frameleaf looks after the files and the people 
     <td width="50%"><img src="https://frameleaf.app/web/backup-cloud.webp" alt="Cloud backup settings"><br><sub><b>Backups</b> — local, Cloud and Buddy backup</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="https://frameleaf.app/shots/docs/library-care-2026-11.jpg" alt="The Library care page"><br><sub><b>Library care</b> — file checks, things to fix, tidy up and duplicates in one place</sub></td>
+    <td width="50%"><img src="https://frameleaf.app/shots/docs/library-care-2026-12.jpg" alt="The Library care page"><br><sub><b>Library care</b> — file checks, things to fix, tidy up and duplicates in one place</sub></td>
     <td width="50%"><img src="https://frameleaf.app/shots/docs/date-and-time-doctor-2026-11.jpg" alt="Date and Time Doctor"><br><sub><b>Date & Time Doctor</b> — the old time crossed out, the right one below</sub></td>
   </tr>
 </table>
@@ -232,7 +251,7 @@ A server that looks after itself, with settings written for people, not operator
 - **Where work runs** — share heavy work with the desktops in your home, then Frameleaf Cloud GPU when you choose. You set the order. [Docs](https://frameleaf.app/docs/admin/workers/)
 - **Quiet daytime, busy nights** — heavy work waits for the overnight schedule so browsing stays fast; new uploads are always processed first. [Docs](https://frameleaf.app/docs/admin/jobs/)
 - **Connected apps** — let an AI assistant or Home Assistant into your library, each with its own limits, and see what it did. [Docs](https://frameleaf.app/docs/admin/connected-apps/)
-- **Workflows** — add matching photos to albums or tag them, after uploads or on a schedule. [Docs](https://frameleaf.app/docs/admin/workflows/)
+- **Automations** — when it runs, which photos and what to do, with templates, branches and a live count of matching photos. [Docs](https://frameleaf.app/docs/admin/workflows/)
 - **Hardware acceleration** — for AI and video, with a CPU fallback.
 - **In-app help** — help for the screen you're on, and [Ask Frameleaf](https://frameleaf.app/docs/help/ask-frameleaf/) for anything else.
 
@@ -242,7 +261,7 @@ A server that looks after itself, with settings written for people, not operator
     <td width="50%"><img src="https://frameleaf.app/web/where-work-runs.webp" alt="Where work runs"><br><sub><b>Where work runs</b> — this server, home computers, then Cloud</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="https://frameleaf.app/shots/docs/background-work-2026-11.jpg" alt="The Background work page"><br><sub><b>Background work</b> — pace, overnight work and each feature's state</sub></td>
+    <td width="50%"><img src="https://frameleaf.app/shots/docs/background-work-2026-12.jpg" alt="The Background work page"><br><sub><b>Background work</b> — pace, overnight work and each feature's state</sub></td>
     <td width="50%"><img src="https://frameleaf.app/shots/docs/activity-log-2026-11.jpg" alt="The Activity log for administrators"><br><sub><b>Activity log</b> — sign-ins, sharing and connected apps for every account</sub></td>
   </tr>
 </table>

@@ -177,6 +177,7 @@ import { SystemMetadataRepository } from 'src/repositories/system-metadata.repos
 import { TagRepository } from 'src/repositories/tag.repository.js';
 import { TakeoutStagingRepository } from 'src/repositories/takeout-staging.repository.js';
 import { TakeoutRepository } from 'src/repositories/takeout.repository.js';
+import { TidyRepository } from 'src/repositories/tidy.repository.js';
 import { TrashRepository } from 'src/repositories/trash.repository.js';
 import { UnifiedPushRepository } from 'src/repositories/unified-push.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
@@ -361,6 +362,7 @@ export const repositories = [
   SyncCheckpointRepository,
   SystemMetadataRepository,
   TagRepository,
+  TidyRepository,
   TakeoutRepository,
   TakeoutStagingRepository,
   ImportConnectorRepository,
