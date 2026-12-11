@@ -130,7 +130,9 @@
     const turn = ++displays;
     let srcs: string[];
     try {
-      srcs = await Promise.all(items.map((item) => cache!.load(item, urlOf(item), fromSaved)));
+      // a refused photo is asked for again rather than drawn from its saved copy
+      const saved = fromSaved && !items.some((item) => refusedIds.has(item.assetId));
+      srcs = await Promise.all(items.map((item) => cache!.load(item, urlOf(item), saved)));
     } catch (error) {
       if (isRefused(error)) {
         for (const item of items) {
@@ -250,7 +252,11 @@
     const wide = isWide();
     for (const slide of queue.upcoming(PRELOAD_SLIDES, wide, options.twoUp)) {
       for (const item of slide) {
-        void cache?.load(item, urlOf(item)).catch(() => {});
+        void cache?.load(item, urlOf(item)).catch((error) => {
+          if (isRefused(error)) {
+            refusedIds.add(item.assetId);
+          }
+        });
       }
     }
     if (queue.ahead < PRELOAD_SLIDES * 2 + 2) {
