@@ -119,6 +119,9 @@ const argumentsOf = {
   'legacy-claim-reminder': z.object({ contactName: name, date: name }).strict(),
   'legacy-claim-refused': z.object({ ownerName: name }).strict(),
   'legacy-claim-cancelled': z.object({ ownerName: name }).strict(),
+  'legacy-claim-withdrawn': z.object({ contactName: name }).strict(),
+  'legacy-contact-declined': z.object({ contactName: name }).strict(),
+  'legacy-contact-removed': z.object({ ownerName: name }).strict(),
   'legacy-claim-released': z.object({ ownerName: name }).strict(),
   'legacy-claim-admin': z.object({ contactName: name, ownerName: name }).strict(),
 } as const;
@@ -461,6 +464,18 @@ export const NOTIFICATION_CATALOGS: NotificationCatalogs = {
       'legacy-claim-cancelled': {
         title: 'Your request was cancelled',
         body: '{ownerName} changed their legacy contact settings, so your request for access to their library was cancelled.',
+      },
+      'legacy-claim-withdrawn': {
+        title: '{contactName} withdrew their request',
+        body: '{contactName} no longer asks for access to your library. Nothing was shared.',
+      },
+      'legacy-contact-declined': {
+        title: '{contactName} is no longer your legacy contact',
+        body: '{contactName} declined or stepped down. Choose someone else in Settings, under Your sign-in & privacy.',
+      },
+      'legacy-contact-removed': {
+        title: '{ownerName} removed you as their legacy contact',
+        body: "You're no longer {ownerName}'s legacy contact, so you can't ask for access to their library. Nothing was shared.",
       },
       'legacy-claim-released': {
         title: 'You now have access',

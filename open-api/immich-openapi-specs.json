@@ -41133,6 +41133,52 @@
         "x-immich-permission": "partner.read"
       }
     },
+    "/legacy-contact/{ownerId}": {
+      "delete": {
+        "description": "As the person they named, decline the invitation or step down later. A waiting request is cancelled; they are told.",
+        "operationId": "declineLegacyContact",
+        "parameters": [
+          {
+            "name": "ownerId",
+            "required": true,
+            "in": "path",
+            "description": "The person who named you as legacy contact",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Decline or step down as a legacy contact",
+        "tags": [
+          "Legacy contact"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "partner.update"
+      }
+    },
     "/legacy-contact/{ownerId}/accept": {
       "post": {
         "description": "Accept before you can ask for access to their library.",
@@ -41187,6 +41233,50 @@
       }
     },
     "/legacy-contact/{ownerId}/claims": {
+      "delete": {
+        "description": "As their legacy contact, take back a waiting request. Nothing is shared; they are told.",
+        "operationId": "withdrawLegacyClaim",
+        "parameters": [
+          {
+            "name": "ownerId",
+            "required": true,
+            "in": "path",
+            "description": "The person who named you as legacy contact",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Withdraw your request for a library",
+        "tags": [
+          "Legacy contact"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "partner.update"
+      },
       "post": {
         "description": "As an accepted legacy contact, ask for access. The owner and the administrators are told; unless the owner refuses within the wait, the library is shared with you. Asking again while a request waits returns it.",
         "operationId": "createLegacyClaim",
