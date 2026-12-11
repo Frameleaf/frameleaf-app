@@ -2,6 +2,7 @@ import type { PersonResponseDto } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { init, locale, register, waitLocale } from 'svelte-i18n';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { goto } from '$app/navigation';
 import { personFactory } from '@test-data/factories/person-factory';
 import FamilySection from './FamilySection.svelte';
 
@@ -14,6 +15,7 @@ const api = vi.hoisted(() => ({
   isHttpError: vi.fn(),
 }));
 vi.mock('@frameleaf/sdk', async (original) => ({ ...(await original<object>()), ...api }));
+vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 
 const relative = (id: string, name: string) => ({
   id,
@@ -62,7 +64,15 @@ describe('FamilySection (FL-842)', () => {
     expect(screen.getByRole('link', { name: "Open Margaret, Taylor's mother" })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Partner' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Siblings' })).toBeNull();
-    expect(screen.queryByText('Family tree')).toBeNull();
+  });
+
+  it('opens the family tree starting from this person (FL-981)', async () => {
+    const person = personWith({ ...none, partners: [relative('j', 'Jamie')] });
+    render(FamilySection, { person });
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Family tree' }));
+
+    expect(goto).toHaveBeenCalledWith(`/people/family-tree?root=${person.id}`);
   });
 
   it('shows the empty state', () => {
@@ -70,6 +80,11 @@ describe('FamilySection (FL-842)', () => {
 
     expect(screen.getByText('No family added yet')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Add relationship' })).toBeTruthy();
+    expect(
+      screen.getByText("Add Taylor's parents, children, partner or siblings to see them here and on the family tree."),
+    ).toBeTruthy();
+    // as the mock: the tree is offered once there is a family to draw
+    expect(screen.queryByRole('button', { name: 'Family tree' })).toBeNull();
   });
 
   it('asks for the family when the person read did not carry it', async () => {
