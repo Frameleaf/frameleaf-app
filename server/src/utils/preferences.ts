@@ -37,6 +37,10 @@ export type FrameleafUserPreferences = UserPreferences & {
   cast: {
     adminDisabled: boolean;
   };
+  /** FL-1979: the automation suggestions the person dismissed, by template key. Kept here, never returned. */
+  automations: {
+    dismissedSuggestions: string[];
+  };
 };
 
 export type PreferencesEditor = 'user' | 'admin';
@@ -317,6 +321,9 @@ const getDefaultPreferences = (): FrameleafUserPreferences => {
     duplicates: {
       keepRules: [],
     },
+    automations: {
+      dismissedSuggestions: [],
+    },
   };
 };
 
@@ -473,6 +480,8 @@ export const getPreferencesRevision = (preferences: FrameleafUserPreferences): s
       delete partial.boards;
     }
   }
+  // FL-1979: nor is a dismissed automation suggestion
+  delete partial.automations;
   return createHash('sha256').update(canonicalJson(partial)).digest('hex').slice(0, 32);
 };
 
