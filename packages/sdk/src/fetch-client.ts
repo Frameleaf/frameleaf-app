@@ -4696,6 +4696,10 @@ export type MemoriesResponse = {
     occasionRegion: string;
     /** Whether to make Mother's Day and Father's Day memories */
     occasions: boolean;
+    /** When the On this day notification arrives, as HH:mm on your clock */
+    pushTime: string;
+    /** Your time zone for pushTime; empty follows the server */
+    pushTimeZone: string;
     /** Whether memories appear in web sidebar */
     sidebarWeb: boolean;
 };
@@ -4979,6 +4983,10 @@ export type MemoriesUpdate = {
     occasionRegion?: OccasionRegion;
     /** Whether to make Mother's Day and Father's Day memories */
     occasions?: boolean;
+    /** When the On this day notification arrives, as HH:mm on your clock */
+    pushTime?: string;
+    /** Your time zone for pushTime, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too */
+    pushTimeZone?: string;
     /** Whether memories appear in web sidebar */
     sidebarWeb?: boolean;
 };
@@ -11782,6 +11790,25 @@ export type FeedUnseenCountResponseDto = {
     /** Feed items newer than the last seen mark, at most 100 */
     count: number;
 };
+export type FrameItemDto = {
+    /** The photo */
+    assetId: string;
+    /** Place and year, or the year alone */
+    caption: string | null;
+    /** Height in pixels as displayed, 0 when unknown */
+    height: number;
+    /** Taller than wide */
+    isPortrait: boolean;
+    /** When it was taken, in the local time of the photo */
+    takenAt: string;
+    /** Width in pixels as displayed, 0 when unknown */
+    width: number;
+};
+export type FrameFeedResponseDto = {
+    items: FrameItemDto[];
+    /** Pass as `cursor` for the next page. The feed starts over when it runs out; null only when it is empty */
+    nextCursor: string | null;
+};
 export type HelpArticleResponseDto = {
     id: string;
     /** The guide as Markdown, from the help website */
@@ -14090,6 +14117,8 @@ export type MediaImportItemResponse = {
     description: string;
     duration: number | null;
     error: string | null;
+    /** Why it stopped, as a stable code to translate (authentication_required, restricted, rate_limited, unsupported, too_large, incomplete, no_media, timeout, unavailable, failed and others); null when only the sentence in error is known */
+    errorCode?: string | null;
     id: string;
     kind: MediaItemKind;
     pageUrl: string;
@@ -14120,6 +14149,8 @@ export type MediaImportResponseDto = {
     creatorId: string | null;
     discovered: number;
     error: string | null;
+    /** Why it stopped, as a stable code to translate (authentication_required, restricted, rate_limited, unsupported, too_large, incomplete, no_media, timeout, unavailable, failed and others); null when only the sentence in error is known */
+    errorCode?: string | null;
     failed: number;
     id: string;
     items: MediaImportItemResponse[];
@@ -14159,9 +14190,32 @@ export type MediaCapabilitiesDto = {
     version: MediaProtocolVersion;
     ytDlpVersion: string | null;
 };
+export type MediaDownloadCounts = {
+    all: number;
+    needs: number;
+    running: number;
+    saved: number;
+    waiting: number;
+};
+export type MediaDownloadListDto = {
+    /** Files in each list over every download, not only this page; sent only when counts is true */
+    counts: (MediaDownloadCounts) | null;
+    /** Downloads, newest first; previews are left out */
+    imports: MediaImportResponseDto[];
+    /** Pass it as cursor for the next page; null on the last page */
+    nextCursor: string | null;
+    /** Whether this account paused all its downloads */
+    paused: boolean;
+};
 export type MediaInspectDto = {
     connectionId?: string;
     urls: string[];
+};
+export type MediaDownloadsPauseDto = {
+    paused: boolean;
+};
+export type MediaDownloadsPausedDto = {
+    paused: boolean;
 };
 export type MediaRetryDto = {
     idempotencyKey: string;
@@ -21085,6 +21139,16 @@ export type SharedLinkOwnerResponseDto = {
     /** Display name of the user who created the link */
     name: string;
 };
+export type SharedLinkStatsResponseDto = {
+    /** How many downloads were made through the link, not counting its owner */
+    downloadCount: number;
+    /** When something was last downloaded through the link; null when nothing was */
+    lastDownloadedAt: string | null;
+    /** When the link was last opened; null when it never was */
+    lastViewedAt: string | null;
+    /** How many times the link was opened, not counting its owner */
+    viewCount: number;
+};
 export type SharedLinkResponseDto = {
     album?: AlbumResponseDto;
     /** FL-887: the album's name, sent in place of the album to visitors of an upload-only link */
@@ -21120,6 +21184,8 @@ export type SharedLinkResponseDto = {
     showMetadata: boolean;
     /** Custom URL slug */
     slug: string | null;
+    /** FL-915: how many times the link was opened and downloaded from, and when it last was, not counting its owner's own visits. Sent only to the link's owner; left out of what the link's visitors receive. */
+    stats?: (SharedLinkStatsResponseDto) | null;
     "type": SharedLinkType;
     /** FL-887: how many items have come in through the link */
     uploadCount?: number;
@@ -22875,6 +22941,33 @@ export type StudioProjectDiffDto = {
     to: number;
     /** More paths changed than are listed */
     truncated: boolean;
+};
+export type StudioSendBackDto = {
+    /** The media an archive with the media would hold */
+    media: {
+        /** Files of yours the project uses */
+        files: number;
+        /** Their size together */
+        sizeBytes: number;
+        /** Files the project uses that are not yours to send or are no longer in your library; their clips are written as missing media */
+        unnamed: number;
+    };
+    /** The project name, which names the file */
+    name: string;
+    targets: {
+        /** The name of the file this target downloads */
+        fileName: string;
+        /** What this file cannot carry, naming the clips */
+        staysBehind: {
+            /** The clips it applies to, by name */
+            clips: string[];
+            code: StudioSendBackNoteCode;
+        }[];
+        target: StudioSendBackTarget;
+    }[];
+};
+export type StudioSendBackFileDto = {
+    target: StudioSendBackTarget;
 };
 export type StudioSourceParentDto = {
     checksum: string;
@@ -25228,6 +25321,12 @@ export type FoundFilesArchiveDto = {
     folder?: string;
     /** Only the files in this account’s folders */
     ownerId?: string;
+};
+export type FrameFeedQueryDto = {
+    /** `nextCursor` of the page before; leave out to start the feed */
+    cursor?: string;
+    /** What to show, comma separated: `highlights` (the default), `memories`, `album:<album id>`, `person:<person id>`. A photo in any of them can show. */
+    sources?: string;
 };
 export type GetAlbumInfoDto = {
     /** Return album metadata for suppressed content only */
@@ -36413,6 +36512,23 @@ export function getFeedUnseenCount(opts?: Oazapfts.RequestOpts) {
     }));
 }
 /**
+ * Read the frame feed
+ */
+export function getFrameFeed({ cursor, sources }: {
+    cursor?: string;
+    sources?: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FrameFeedResponseDto;
+    }>(`/frames/feed${QS.query(QS.explode({
+        cursor,
+        sources
+    }))}`, {
+        ...opts
+    }));
+}
+/**
  * Get a help article
  */
 export function getHelpArticle({ section, slug }: {
@@ -38319,6 +38435,27 @@ export function getMediaCapabilities(opts?: Oazapfts.RequestOpts) {
     }));
 }
 /**
+ * List this account’s downloads, one page at a time
+ */
+export function getMediaDownloads({ counts, cursor, limit, show }: {
+    counts?: boolean;
+    cursor?: string;
+    limit?: number;
+    show?: MediaDownloadShow;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: MediaDownloadListDto;
+    }>(`/media-imports/downloads${QS.query(QS.explode({
+        counts,
+        cursor,
+        limit,
+        show
+    }))}`, {
+        ...opts
+    }));
+}
+/**
  * Inspect URLs without downloading a whole account
  */
 export function inspectMedia({ mediaInspectDto }: {
@@ -38332,6 +38469,32 @@ export function inspectMedia({ mediaInspectDto }: {
         method: "POST",
         body: mediaInspectDto
     })));
+}
+/**
+ * Pause every download of this account, or carry on
+ */
+export function pauseMediaDownloads({ mediaDownloadsPauseDto }: {
+    mediaDownloadsPauseDto: MediaDownloadsPauseDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: MediaDownloadsPausedDto;
+    }>("/media-imports/pause", oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: mediaDownloadsPauseDto
+    })));
+}
+/**
+ * Take a download that is not running off the downloads list
+ */
+export function removeMediaImport({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/media-imports/${encodeURIComponent(id)}`, {
+        ...opts,
+        method: "DELETE"
+    }));
 }
 /**
  * Get media import progress and saved items
@@ -45689,6 +45852,49 @@ export function diffStudioProjectRevision({ against, id, revision }: {
     }));
 }
 /**
+ * See what another editor would get
+ */
+export function getStudioSendBack({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: StudioSendBackDto;
+    }>(`/studio/projects/${encodeURIComponent(id)}/send-back`, {
+        ...opts
+    }));
+}
+/**
+ * Download a Studio project for another editor
+ */
+export function downloadStudioSendBack({ id, studioSendBackFileDto }: {
+    id: string;
+    studioSendBackFileDto: StudioSendBackFileDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchBlob<{
+        status: 200;
+        data: Blob;
+    }>(`/studio/projects/${encodeURIComponent(id)}/send-back`, oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: studioSendBackFileDto
+    })));
+}
+/**
+ * Download a Studio project with its media for another editor
+ */
+export function downloadStudioSendBackArchive({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchBlob<{
+        status: 200;
+        data: Blob;
+    }>(`/studio/projects/${encodeURIComponent(id)}/send-back/archive`, {
+        ...opts,
+        method: "POST"
+    }));
+}
+/**
  * Resolve an exact saved Studio source
  */
 export function resolveStudioProjectSource({ id, studioSourceResolutionRequestDto }: {
@@ -51843,6 +52049,12 @@ export enum MediaIndividualSupport {
 export enum MediaProtocolVersion {
     $1 = 1
 }
+export enum MediaDownloadShow {
+    Running = "running",
+    Waiting = "waiting",
+    Needs = "needs",
+    Saved = "saved"
+}
 export enum DateMode {
     Set = "set",
     Shift = "shift"
@@ -53486,6 +53698,20 @@ export enum Id {
 }
 export enum DestinationId {
     Local = "local"
+}
+export enum StudioSendBackNoteCode {
+    Effects = "effects",
+    Titles = "titles",
+    UpperTracks = "upper-tracks",
+    PictureMoves = "picture-moves",
+    Nests = "nests",
+    Grades = "grades"
+}
+export enum StudioSendBackTarget {
+    Premiere = "premiere",
+    Resolve = "resolve",
+    Finalcut = "finalcut",
+    Edl = "edl"
 }
 export enum StudioSourceParentKind {
     ProjectImport = "project-import",

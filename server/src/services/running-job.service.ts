@@ -10,6 +10,7 @@ import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MemoryRepository } from 'src/repositories/memory.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { MediaOperationService } from 'src/services/media-operation.service.js';
+import { QUEUE_FEATURES } from 'src/services/queue.service.js';
 import { isGranted } from 'src/utils/access.js';
 import { getConfig } from 'src/utils/config.js';
 import { quietHoursHolds } from 'src/utils/overnight.js';
@@ -118,7 +119,7 @@ export class RunningJobService {
   }
 
   private async readQueueRuns(): Promise<QueueRunDto[]> {
-    const holds = await this.getQuietHoursHolds();
+    const [holds, featureOff] = await Promise.all([this.getQuietHoursHolds(), this.getFeatureOff()]);
     const names = Object.values(QueueName);
     let paused: Set<string> | undefined;
     try {
@@ -138,7 +139,7 @@ export class RunningJobService {
     const runs: (QueueRunDto | null)[] = [];
     for (let offset = 0; offset < activeNames.length; offset += QUEUE_READ_BATCH) {
       const batch = activeNames.slice(offset, offset + QUEUE_READ_BATCH);
-      runs.push(...(await Promise.all(batch.map((name) => this.getQueueRun(name, paused, holds)))));
+      runs.push(...(await Promise.all(batch.map((name) => this.getQueueRun(name, paused, holds, featureOff)))));
     }
 
     return runs.filter((run): run is QueueRunDto => run !== null);
@@ -148,6 +149,7 @@ export class RunningJobService {
     name: QueueName,
     paused: Set<string> | undefined,
     holds: Map<QueueName, string | null>,
+    featureOff: (name: string) => boolean,
   ): Promise<QueueRunDto | null> {
     if (!paused) {
       return unavailableQueue(name);
@@ -155,7 +157,9 @@ export class RunningJobService {
     try {
       const run = await this.jobRepository.observeQueueRun(name);
       const isPaused = paused.has(name);
-      if (run.active + run.waiting === 0) {
+      // FL-1872: jobs left waiting for a feature that is switched off do nothing when they run, and a paused queue
+      // never even drains them. They are not work in progress; a job already running still shows until it ends.
+      if (run.active + run.waiting === 0 || (run.active === 0 && featureOff(name))) {
         return null;
       }
 
@@ -219,11 +223,35 @@ export class RunningJobService {
     }
   }
 
+  /**
+   * FL-1872: says whether a queue's feature is switched off. A failed read hides nothing: every queue still shows.
+   */
+  private async getFeatureOff(): Promise<(name: string) => boolean> {
+    try {
+      const { machineLearning } = await getConfig(
+        { configRepo: this.configRepository, metadataRepo: this.systemMetadataRepository, logger: this.logger },
+        { withCache: true },
+      );
+      return (name) => QUEUE_FEATURES[name as QueueName]?.(machineLearning) === false;
+    } catch {
+      this.logger.warn('Unable to read which features are on for the running-jobs summary');
+      return () => false;
+    }
+  }
+
   private async getDurableRuns(): Promise<{ runs: JobRunResponseDto[]; unavailable: boolean }> {
     try {
-      const rows = await this.jobRepository.listRuns(25, 0);
+      const [rows, featureOff] = await Promise.all([this.jobRepository.listRuns(25, 0), this.getFeatureOff()]);
       return {
-        runs: rows.map((row) => mapJobRun(row)),
+        runs: rows
+          // FL-1872: a run with nothing left but jobs paused in the queues of switched-off features is not in progress
+          .filter(
+            (row) =>
+              row.active + row.waiting + row.delayed + row.blocked + row.retrying > 0 ||
+              row.pausedQueues.length === 0 ||
+              row.pausedQueues.some((queue) => !featureOff(queue)),
+          )
+          .map((row) => mapJobRun(row)),
         unavailable: false,
       };
     } catch {

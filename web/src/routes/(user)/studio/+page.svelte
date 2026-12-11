@@ -27,6 +27,7 @@
     type StudioExportChoice,
   } from '$lib/components/frameleaf/StudioExportDialog.svelte';
   import StudioEditorImportNotes from '$lib/components/frameleaf/StudioEditorImportNotes.svelte';
+  import StudioSendToEditorDialog from '$lib/components/frameleaf/StudioSendToEditorDialog.svelte';
   import StudioHost from '$lib/components/frameleaf/StudioHost.svelte';
   import NavigationBar from '$lib/components/shared-components/navigation-bar/NavigationBar.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -1419,6 +1420,20 @@
 
   /* Video export (FL-106 server; `Studio.jsx` ExportDialog): the owner's saved, writable project. */
   let videoExportOpen = $state(false);
+  /** FL-1566: Send to another editor, opened from the export dialog. Owner only, for a saved project. */
+  let sendBackOpen = $state(false);
+  const canSendBack = $derived(
+    sessionState?.access === 'owner' &&
+      !accessLost &&
+      !forbidden &&
+      storedRevision !== null &&
+      project.id !== STUDIO_DRAFT_PROJECT_ID,
+  );
+  $effect(() => {
+    if (!canSendBack) {
+      sendBackOpen = false;
+    }
+  });
   let exporting = $state(false);
   let pendingDeliveries = $state<DeliverySubmission | null>(null);
   /** The delivery submission whose caption files were already saved (FL-1120). */
@@ -2082,7 +2097,12 @@
   hdrPicture={studioKeepsHdrPicture(project.graph, sessionState?.resources)}
   mixedHdr={studioMixesHdrKinds(project.graph, sessionState?.resources)}
   onExport={(choice) => void onExportVideo(choice)}
+  onSendBack={canSendBack ? () => (sendBackOpen = true) : undefined}
 />
+
+{#if canSendBack}
+  <StudioSendToEditorDialog bind:open={sendBackOpen} projectId={project.id} />
+{/if}
 
 {#if sessionState?.access === 'owner' && !accessLost && !forbidden && project.id !== STUDIO_DRAFT_PROJECT_ID}
   <!--
