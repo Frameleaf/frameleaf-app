@@ -116,7 +116,9 @@
   };
 
   const show = (items: FrameItemDto[], srcs: string[]) => {
-    if (destroyed) {
+    // checked here, at the one place a photo reaches the screen, so a refusal that lands while a
+    // load was on its way still keeps it off
+    if (destroyed || items.some((item) => refusedIds.has(item.assetId))) {
       return;
     }
     layers = [...layers.slice(-1), { key: ++layerKey, items, srcs }];
