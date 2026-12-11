@@ -164,6 +164,10 @@
       space !== gbOfBytes(user.quotaSizeInBytes) ||
       storageLabel !== (user.storageLabel ?? ''),
   );
+  /** Today in this browser's time zone, as a date field writes it. */
+  const today = new Date().toLocaleDateString('sv');
+  /** A newly chosen end date can't have passed; one already stored (an ended guest) is left to be moved forward. */
+  const endsInPast = $derived(!!accessEndsDate && accessEndsDate !== savedEndDate && accessEndsDate < today);
   const valid = $derived(
     name.trim().length > 0 &&
       (hasEmail || (trimmedUsername.length > 0 && !usernameInvalid)) &&
@@ -172,10 +176,6 @@
       (accountKind !== AccountKind.Child || guardianIds.length > 0) &&
       !endsInPast,
   );
-  /** Today in this browser's time zone, as a date field writes it. */
-  const today = new Date().toLocaleDateString('sv');
-  /** A newly chosen end date can't have passed; one already stored (an ended guest) is left to be moved forward. */
-  const endsInPast = $derived(!!accessEndsDate && accessEndsDate !== savedEndDate && accessEndsDate < today);
   /** "Extend a month": a month after the end date, or after today when that has passed. */
   const extend = () => {
     const from = new Date(`${accessEndsDate > today ? accessEndsDate : today}T12:00:00`);
