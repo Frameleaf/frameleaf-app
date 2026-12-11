@@ -238,6 +238,7 @@ export class MemoryService extends BaseService {
 
   private onThisDayTimer?: NodeJS.Timeout;
   private onThisDayLock = false;
+  private onThisDayRunning = false;
 
   @OnJob({ name: JobName.MemoryGenerate, queue: QueueName.BackgroundTask })
   async onMemoriesCreate() {
@@ -322,6 +323,19 @@ export class MemoryService extends BaseService {
    * Each call covers the time since the last one, so a chosen time is crossed once a day.
    */
   async announceOnThisDay(now = new Date()) {
+    // a slow run (a busy database) must not overlap the next tick, which would read the same `through`
+    if (this.onThisDayRunning) {
+      return;
+    }
+    this.onThisDayRunning = true;
+    try {
+      await this.announceOnThisDayOnce(now);
+    } finally {
+      this.onThisDayRunning = false;
+    }
+  }
+
+  private async announceOnThisDayOnce(now: Date) {
     // the lock lives on a pooled connection, which can be closed: make sure it is still held, every time
     if (!(this.onThisDayLock && (await this.databaseRepository.holdsLock(DatabaseLock.OnThisDayPush)))) {
       this.onThisDayLock = await this.databaseRepository.tryLock(DatabaseLock.OnThisDayPush);
@@ -332,8 +346,10 @@ export class MemoryService extends BaseService {
     // kept in the database, so a restart at the chosen minute still sends, and never twice. After a pause
     // (the server was off or asleep) only the last few minutes count: a morning push never arrives at night.
     const state = await this.systemMetadataRepository.get(SystemMetadataKey.OnThisDayPush);
+    // a time ahead of now was written by a clock that ran fast; trusting it would send nothing until then
     const through = state ? Date.parse(state.through) : NaN;
-    const since = new Date(Math.max(Number.isNaN(through) ? 0 : through, now.getTime() - ON_THIS_DAY_LATE_MS));
+    const known = Number.isNaN(through) || through > now.getTime() ? 0 : through;
+    const since = new Date(Math.max(known, now.getTime() - ON_THIS_DAY_LATE_MS));
     if (since.getTime() >= now.getTime()) {
       return;
     }
@@ -348,12 +364,15 @@ export class MemoryService extends BaseService {
         if (!day) {
           continue;
         }
-        // a notification shows on a lock screen: sensitive items count as hidden, whatever the session would show
-        const items = await this.memoryRepository.getOnThisDayItems(ownerId, day, {
-          userId: ownerId,
-          ...privacy.suppression,
-          includeNsfw: true,
-        });
+        // what the owner's memories list shows them, with sensitive items counted as hidden: a notification
+        // shows on a lock screen, whatever a session would show
+        const curation = await this.curationFilter(ownerId, {});
+        const items = curation
+          ? await this.memoryRepository.getOnThisDayItems(ownerId, day, {
+              ...curation,
+              hiddenContent: { userId: ownerId, ...privacy.suppression, includeNsfw: true },
+            })
+          : [];
         const years =
           items.length > 0 ? Number(day.slice(0, 4)) - new Date(items[0].localDateTime).getUTCFullYear() : 0;
         if (years < 1) {

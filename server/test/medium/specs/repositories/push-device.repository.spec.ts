@@ -423,10 +423,31 @@ describe('push device registry (FL-228)', () => {
     await memories.create(memory(other.id, 2020), new Set([theirs.id]));
 
     const rules = { userId: user.id, tagIds: [], petIds: [], includeNsfw: true };
-    const items = await memories.getOnThisDayItems(user.id, day, { ...rules, personIds: [person.personGroupId] });
+    const hidden = (personIds: string[]) => ({ hiddenContent: { ...rules, personIds } });
+    const items = await memories.getOnThisDayItems(user.id, day, hidden([person.personGroupId]));
     expect(items.map(({ id }) => id)).toEqual([best.id, good.id]);
     // without the rule its memory counts again; the Locked one never does
-    const open = await memories.getOnThisDayItems(user.id, day, { ...rules, personIds: [] });
+    const open = await memories.getOnThisDayItems(user.id, day, hidden([]));
     expect(new Set(open.map(({ id }) => id))).toEqual(new Set([best.id, good.id, byRule.id]));
+    // as in the owner's memories list: a memory they hid, a type or a day they asked for less of
+    const [hiddenMemory] = await sql<{ id: string }>`select id from memory where "ownerId" = ${user.id}::uuid
+      and data->>'year' = '2019'`
+      .execute(db)
+      .then(({ rows }) => rows);
+    expect(
+      (await memories.getOnThisDayItems(user.id, day, { ...hidden([]), excludeIds: [hiddenMemory.id] })).map(
+        ({ id }) => id,
+      ),
+    ).not.toContain(best.id);
+    expect(
+      await memories.getOnThisDayItems(user.id, day, { ...hidden([]), excludeTypes: [MemoryType.OnThisDay] }),
+    ).toEqual([]);
+    expect(await memories.getOnThisDayItems(user.id, day, { ...hidden([]), excludeDates: ['12-10'] })).toEqual([]);
+    // a photo of someone the owner asked to see less of is never the preview
+    expect(
+      (await memories.getOnThisDayItems(user.id, day, { ...hidden([]), excludePersonIds: [person.personGroupId] })).map(
+        ({ id }) => id,
+      ),
+    ).not.toContain(byRule.id);
   });
 });

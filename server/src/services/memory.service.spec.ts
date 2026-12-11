@@ -639,11 +639,16 @@ describe(MemoryService.name, () => {
       await sut.announceOnThisDay(new Date(NOW.getTime() + 60_000));
 
       expect(mocks.memory.getOnThisDayItems.mock.calls.map(([id]) => id)).toEqual([userId, quietId]);
-      // the owner's own day, and their Locked rules with sensitive items added
+      // the owner's own day, what their memories list shows (the memories they hid left out), and their
+      // Locked rules with sensitive items added
       expect(mocks.memory.getOnThisDayItems).toHaveBeenCalledWith(
         userId,
         '2026-12-10',
-        expect.objectContaining({ userId, includeNsfw: true }),
+        expect.objectContaining({
+          excludeIds: [],
+          excludeTypes: [],
+          hiddenContent: expect.objectContaining({ userId, includeNsfw: true }),
+        }),
       );
       expect(mocks.event.emit).toHaveBeenCalledTimes(1);
       expect(mocks.event.emit).toHaveBeenCalledWith('PushNotify', {
@@ -680,6 +685,33 @@ describe(MemoryService.name, () => {
         'PushNotify',
         expect.objectContaining({ userIds: [userId], body: 'One year ago today' }),
       );
+    });
+
+    it('trusts no time ahead of now, and runs one check at a time', async () => {
+      const [userId] = newUuids();
+      mocks.database.tryLock.mockResolvedValue(true);
+      mocks.database.holdsLock.mockResolvedValue(true);
+      // written while the clock ran a day fast
+      rememberThrough(new Date(NOW.getTime() + 86_400_000));
+      mocks.user.getList.mockResolvedValue([{ id: userId }] as never);
+      mocks.user.getMetadata.mockResolvedValue(preferences({ pushTime: '08:30', pushTimeZone: 'America/Phoenix' }));
+      let release = () => {};
+      mocks.memory.getOnThisDayItems.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            release = () => resolve([{ id: 'best', localDateTime: new Date('2025-12-10T12:00:00.000Z') }]);
+          }),
+      );
+
+      const slow = sut.announceOnThisDay(NOW);
+      await vi.waitFor(() => expect(mocks.memory.getOnThisDayItems).toHaveBeenCalled());
+      // the next tick comes while the first is still sending
+      await sut.announceOnThisDay(NOW);
+      release();
+      await slow;
+
+      expect(mocks.memory.getOnThisDayItems).toHaveBeenCalledTimes(1);
+      expect(mocks.event.emit).toHaveBeenCalledTimes(1);
     });
 
     it('leaves the sending to the worker that holds the lock', async () => {
