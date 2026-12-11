@@ -1,0 +1,137 @@
+import type { AssistantActionTool } from 'src/utils/assistant-action.js';
+
+/**
+ * FL-986: a question that asks for a change ("make an album of the lake trip called Lake 2026") rather
+ * than a search. The rules read the verb, the names it carries and what the change is about; the
+ * assistant then searches for `about` and the client proposes the change for what was found, through the
+ * action journal, which changes nothing until the person confirms.
+ */
+export type AssistantRequest = {
+  tool: AssistantActionTool;
+  arguments: { name?: string; album?: string; tags?: string[]; person?: string; title?: string; song?: string };
+  /** What to search for; `null` when the question means the items already on screen ("these"). */
+  about: string | null;
+};
+
+// ponytail: English rules only, like the search rules; a planner model reading requests replaces this
+const THESE =
+  /^(?:(?:all|all of|each of|every one of)\s+)?(?:these|those|them|this|it|the results?)(?:\s+(?:photos?|pictures?|pics|images?|videos?|items?|ones|results?))?$/i;
+
+const clean = (value: string | undefined) =>
+  value
+    ?.trim()
+    .replaceAll(/^["'“”‘’]+|["'“”‘’.!?]+$/g, '')
+    .trim() || undefined;
+
+const about = (value: string | undefined) => {
+  const text = clean(value);
+  return !text || THESE.test(text) ? null : text;
+};
+
+const NAMED = String.raw`(?:\s+(?:called|named|titled)\s+(?<name>.+?))?`;
+const SONG = String.raw`(?:\s+(?:to|with)\s+the\s+song\s+(?<song>.+?))?`;
+
+/** Each rule: the tool, its pattern and how the named groups become arguments. Order matters. */
+const RULES: {
+  tool: AssistantActionTool;
+  pattern: RegExp;
+  arguments?: (groups: Record<string, string | undefined>, subject: string | null) => AssistantRequest['arguments'];
+}[] = [
+  {
+    tool: 'make_movie',
+    pattern: new RegExp(
+      String.raw`^(?:make|create)\s+(?:me\s+)?a\s+(?:movie|film)\s+(?:of|from|with|out of|about)\s+(?<about>.+?)${NAMED}${SONG}$`,
+      'i',
+    ),
+    arguments: ({ name, song }) => {
+      const title = clean(name)?.slice(0, 80);
+      const chosen = clean(song);
+      return { ...(title && { title }), ...(chosen && { song: chosen }) };
+    },
+  },
+  {
+    tool: 'create_album',
+    pattern: new RegExp(
+      String.raw`^(?:make|create|start)\s+(?:me\s+)?(?:an|a new)\s+album\s+(?:of|from|with|for)\s+(?<about>.+?)${NAMED}$`,
+      'i',
+    ),
+    arguments: ({ name }, subject) => {
+      const given = clean(name) ?? subject?.replace(/^(?:the|my)\s+/i, '');
+      return given ? { name: (given[0].toUpperCase() + given.slice(1)).slice(0, 200) } : {};
+    },
+  },
+  {
+    tool: 'favourite',
+    pattern:
+      /^(?:(?:favou?rite|heart)\s+(?<about>.+)|(?:add|put)\s+(?<about2>.+?)\s+(?:to|in|into)\s+(?:my\s+|the\s+)?favou?rites)$/i,
+  },
+  {
+    tool: 'move_to_locked',
+    pattern:
+      /^(?:lock\s+(?<about>.+)|(?:move|put|add)\s+(?<about2>.+?)\s+(?:to|in|into)\s+(?:my\s+|the\s+)?locked(?:\s+folder)?)$/i,
+  },
+  {
+    tool: 'add_to_album',
+    pattern:
+      /^(?:add|put)\s+(?<about>.+?)\s+(?:to|in|into)\s+(?:the\s+|my\s+)?(?:album\s+)?(?<album>.+?)(?:\s+album)?$/i,
+    arguments: ({ album }) => {
+      const name = clean(album);
+      return name ? { album: name } : {};
+    },
+  },
+  {
+    tool: 'tag',
+    pattern: /^(?:tag|label)\s+(?<about>.+?)\s+(?:as|with)\s+(?<tags>.+)$/i,
+    arguments: ({ tags }) => {
+      const names = (tags ?? '')
+        .split(/\s*,\s*|\s+and\s+/i)
+        .map((tag) => clean(tag))
+        .filter((tag): tag is string => !!tag)
+        .slice(0, 5);
+      return names.length > 0 ? { tags: names } : {};
+    },
+  },
+  {
+    tool: 'cull',
+    pattern:
+      /^(?:cull|thin out|tidy(?: up)?|clean up)\s+(?:the\s+|my\s+)?bursts?(?:\s+(?:in|of|from)\s+(?<about>.+))?$/i,
+  },
+  {
+    tool: 'share_with',
+    pattern: /^share\s+(?<about>.+?)\s+with\s+(?<person>.+)$/i,
+    arguments: ({ person }) => {
+      const name = clean(person);
+      return name ? { person: name } : {};
+    },
+  },
+];
+
+/** The arguments a tool cannot be proposed without. */
+const REQUIRED: Partial<Record<AssistantActionTool, keyof AssistantRequest['arguments']>> = {
+  create_album: 'name',
+  add_to_album: 'album',
+  tag: 'tags',
+  share_with: 'person',
+};
+
+/** The change a question asks for, or nothing when it is a search. */
+export const readAssistantRequest = (question: string): AssistantRequest | undefined => {
+  const text = question
+    .trim()
+    .replaceAll(/\s+/g, ' ')
+    .replace(/^(?:please|can you|could you|would you)\s+/i, '')
+    .replace(/[\s.!?]+(?:please)?$/i, '');
+  for (const rule of RULES) {
+    const groups = rule.pattern.exec(text)?.groups;
+    if (!groups) {
+      continue;
+    }
+    const subject = about(groups.about ?? groups.about2);
+    const args = rule.arguments?.(groups, subject) ?? {};
+    const required = REQUIRED[rule.tool];
+    if (required && args[required] === undefined) {
+      return;
+    }
+    return { tool: rule.tool, arguments: args, about: subject };
+  }
+};

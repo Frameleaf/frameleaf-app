@@ -104,6 +104,35 @@ describe(AssistantService.name, () => {
     await expect(response).rejects.toThrow('Frameleaf Assistant is turned off');
   });
 
+  it('searches what a request is about and hands the request back, changing nothing (FL-986)', async () => {
+    const { sut, search } = setup();
+    const response = await sut.ask(auth, { query: 'Make an album of beach photos of Mara Quill called Beach days' });
+
+    expect(search.planAskSearch).toHaveBeenCalledWith(auth, 'beach photos of Mara Quill', expect.any(Number));
+    expect(response.query).toBe('Make an album of beach photos of Mara Quill called Beach days');
+    expect(response.results.assets.items).toHaveLength(1);
+    expect(response.request).toEqual({
+      tool: 'create_album',
+      arguments: { name: 'Beach days' },
+      about: 'beach photos of Mara Quill',
+    });
+  });
+
+  it('searches nothing when a request is about the items on screen (FL-986)', async () => {
+    const { sut, search, people } = setup();
+    const response = await sut.ask(auth, { query: 'favourite these' });
+
+    expect(response.request).toEqual({ tool: 'favourite', arguments: {}, about: null });
+    expect(response.results.assets.items).toEqual([]);
+    expect(search.planAskSearch).not.toHaveBeenCalled();
+    expect(people.getAll).not.toHaveBeenCalled();
+  });
+
+  it('leaves a search without a request', async () => {
+    const { sut } = setup();
+    await expect(sut.ask(auth, { query: 'beach photos of Mara Quill' })).resolves.not.toHaveProperty('request');
+  });
+
   it('answers with the rules by default and never asks the planner', async () => {
     const { sut, search, machineLearning } = setup();
     const response = await sut.ask(auth, { query: 'beach photos of Mara Quill' });

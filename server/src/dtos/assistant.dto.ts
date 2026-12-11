@@ -55,6 +55,31 @@ const AssistantReasonSchema = z
   })
   .meta({ id: 'AssistantReasonDto' });
 
+/**
+ * FL-986: the change a question asks for. `tool` is a plain string, never an enum, so a client built
+ * before a new tool keeps decoding; `arguments` are the ones `POST /assistant/actions` takes.
+ */
+const AssistantRequestSchema = z
+  .object({
+    tool: z.string().describe('The change asked for, as `POST /assistant/actions` names it. Plain string'),
+    arguments: z
+      .object({
+        name: z.string().optional().describe('`create_album`: the name of the new album'),
+        album: z.string().optional().describe('`add_to_album`: the album, by name'),
+        tags: z.array(z.string()).optional().describe('`tag`: the tags, by name'),
+        person: z.string().optional().describe('`share_with`: the partner, by name'),
+        title: z.string().optional().describe('`make_movie`: the title at the start of the movie'),
+        song: z.string().optional().describe('`make_movie`: a song from the library, by name'),
+      })
+      .describe('The arguments read from the question')
+      .meta({ id: 'AssistantRequestArgumentsDto' }),
+    about: z
+      .string()
+      .nullable()
+      .describe('What was searched for the change; null when the question means the items already on screen'),
+  })
+  .meta({ id: 'AssistantRequestDto' });
+
 const AssistantAskResponseSchema = z
   .object({
     query: z.string().describe('The question as asked'),
@@ -70,6 +95,9 @@ const AssistantAskResponseSchema = z
       .uuidv4()
       .optional()
       .describe('Opaque token for reporting a switch to Classic search from this answer'),
+    request: AssistantRequestSchema.optional().describe(
+      'Present when the question asks for a change rather than a search. Nothing was changed: propose it with `POST /assistant/actions` for the results of this answer, or for the items already on screen when `about` is null',
+    ),
   })
   .meta({ id: 'AssistantAskResponseDto' });
 

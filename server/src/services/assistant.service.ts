@@ -23,6 +23,7 @@ import { SearchService } from 'src/services/search.service.js';
 import { SpeechService } from 'src/services/speech.service.js';
 import { TagService } from 'src/services/tag.service.js';
 import { isGranted } from 'src/utils/access.js';
+import { readAssistantRequest } from 'src/utils/assistant-request.js';
 import { isSmartSearchEnabled } from 'src/utils/misc.js';
 import { clipTextDestinationId, selectMlDestination } from 'src/utils/ml-destination.js';
 
@@ -102,9 +103,29 @@ export class AssistantService {
   async ask(auth: AuthDto, dto: AssistantAskDto): Promise<AssistantAskResponseDto> {
     const { settings, machineLearning } = await this.requireAvailable(auth);
     const size = Math.min(dto.size ?? settings.maxResults, settings.maxResults);
-    const query = dto.query.trim().replaceAll(/\s+/g, ' ');
     // Question text stays out of every log above debug.
-    this.logger.debug(`Library Assistant question (${query.length} characters)`);
+    this.logger.debug(`Library Assistant question (${dto.query.length} characters)`);
+
+    // FL-986: a question that asks for a change is searched for what the change is about; the request
+    // rides along and nothing changes until the person confirms the proposal the client makes from it.
+    const request = readAssistantRequest(dto.query);
+    if (request && request.about === null) {
+      // "these": the items already on screen, so there is nothing to search
+      return {
+        query: dto.query,
+        summary: '',
+        answeredBy: 'rules',
+        plan: {},
+        results: {
+          albums: { total: 0, count: 0, items: [], facets: [] },
+          assets: { total: 0, count: 0, items: [], facets: [], nextPage: null, nextCursor: null },
+        },
+        reasons: [],
+        warnings: [],
+        request,
+      };
+    }
+    const query = (request?.about ?? dto.query).trim().replaceAll(/\s+/g, ' ');
 
     const catalog = await this.loadCatalog(auth);
     const smartSearch = isSmartSearchEnabled(machineLearning);
@@ -154,6 +175,7 @@ export class AssistantService {
       },
       reasons,
       warnings,
+      ...(request && { request }),
     };
   }
 
