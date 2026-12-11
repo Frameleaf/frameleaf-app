@@ -13,7 +13,12 @@ const DateTime = z.string().meta({ format: 'date-time' });
 const MarkupSchema = z
   .strictObject({
     type: z.enum(['percent', 'fixed']),
-    value: z.number().min(0).max(100_000).describe('Percent of the lab cost, or cents added to it'),
+    value: z
+      .number()
+      .meta({ format: 'double' })
+      .min(0)
+      .max(100_000)
+      .describe('Percent of the lab cost, or cents added to it'),
   })
   .meta({ id: 'PrintMarkupDto' });
 
@@ -75,7 +80,7 @@ const PrintStoreResponseSchema = z
     enabled: z.boolean(),
     sample: z.boolean().describe('True while lab costs and the fee are sample figures (FL-841)'),
     currency: z.string(),
-    feeRate: z.number().describe('Frameleaf’s fee, as a share of the markup'),
+    feeRate: z.number().meta({ format: 'double' }).describe('Frameleaf’s fee, as a share of the markup'),
     cloudLinked: z.boolean(),
     priceLists: z.array(PriceListResponseSchema),
     shoots: z.array(
@@ -132,7 +137,7 @@ const GalleryPrintProductsSchema = z
     available: z.boolean().describe('Whether this gallery sells prints'),
     sample: z.boolean(),
     currency: z.string(),
-    taxRate: z.number(),
+    taxRate: z.number().meta({ format: 'double' }),
     photos: z.array(z.object({ captureId: Id, number: z.int() })).describe('The photos you can order prints of'),
     products: z.array(
       z.object({
@@ -144,8 +149,8 @@ const GalleryPrintProductsSchema = z
           z.object({
             id: z.string(),
             label: z.string(),
-            long: z.number(),
-            short: z.number(),
+            long: z.number().meta({ format: 'double' }),
+            short: z.number().meta({ format: 'double' }),
             options: z.array(z.object({ id: z.string(), label: z.string(), price: Cents })),
           }),
         ),

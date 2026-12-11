@@ -16,8 +16,18 @@ export const PrintCropSchema = z
   .strictObject({
     fit: z.enum(['fill', 'fit']).describe('`fill` covers the paper, cropping the photo; `fit` shows the whole photo'),
     turn: z.union([z.literal(0), z.literal(90)]).describe('90 turns the paper against the photo’s own orientation'),
-    x: z.number().min(0).max(100).describe('The crop’s centre across, in percent of the photo'),
-    y: z.number().min(0).max(100).describe('The crop’s centre down, in percent of the photo'),
+    x: z
+      .number()
+      .meta({ format: 'double' })
+      .min(0)
+      .max(100)
+      .describe('The crop’s centre across, in percent of the photo'),
+    y: z
+      .number()
+      .meta({ format: 'double' })
+      .min(0)
+      .max(100)
+      .describe('The crop’s centre down, in percent of the photo'),
   })
   .meta({ id: 'PrintCropDto' });
 
@@ -87,8 +97,8 @@ const PrintOptionResponse = z.object({
 const PrintSizeResponse = z.object({
   id: z.string(),
   label: z.string().describe('"10 × 15 cm"'),
-  long: z.number().describe('Long edge, centimetres'),
-  short: z.number().describe('Short edge, centimetres'),
+  long: z.number().meta({ format: 'double' }).describe('Long edge, centimetres'),
+  short: z.number().meta({ format: 'double' }).describe('Short edge, centimetres'),
   price: Cents,
 });
 const PrintProductResponse = z
@@ -120,20 +130,27 @@ const BookSizeResponse = z.object({
   hardPrice: Cents,
   extraPagePrice: Cents.describe('Each page after the first 24'),
   fullPagePixels: z.int().describe('The long edge a photo needs to fill one page without looking soft'),
-  page: z.object({ width: z.number(), height: z.number() }).describe('One page, in centimetres'),
+  page: z
+    .object({ width: z.number().meta({ format: 'double' }), height: z.number().meta({ format: 'double' }) })
+    .describe('One page, in centimetres'),
 });
 const CalendarSizeResponse = z.object({ id: z.string(), label: z.string(), price: Cents });
 const LayoutResponse = z.object({
   id: z.string(),
   name: z.string(),
-  slots: z.array(z.array(z.number())).describe('[x, y, width, height] in percent of the spread; the first is largest'),
+  slots: z
+    .array(z.array(z.number().meta({ format: 'double' })))
+    .describe('[x, y, width, height] in percent of the spread; the first is largest'),
   text: z.boolean(),
 });
 const PrintCatalogueSchema = z
   .object({
     sample: z.boolean().describe('True while products, prices, delivery, tax and fees are sample figures (FL-841)'),
     currency: z.string(),
-    taxRate: z.number().describe('Estimated tax rate, shown as an estimate until the address is confirmed'),
+    taxRate: z
+      .number()
+      .meta({ format: 'double' })
+      .describe('Estimated tax rate, shown as an estimate until the address is confirmed'),
     goodPpi: z.int().describe('Pixels per inch, after the crop, below which a print looks soft'),
     cloudLinked: z.boolean().describe('Ordering needs this server linked to Frameleaf Cloud; designing does not'),
     products: z.array(PrintProductResponse),
