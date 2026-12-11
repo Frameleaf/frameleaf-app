@@ -406,6 +406,24 @@ describe('resumable asset byte commit boundaries', () => {
       });
     });
 
+    it('records them on a photo put back instead of leaving them to the folder sweep', async () => {
+      const h = setup();
+      await h.service.attachUploadCompanions(auth, h.row().id, {
+        'ios-unadjusted': { buffer: Buffer.from('original'), originalname: 'IMG_0001.HEIC' },
+      });
+      verify(h);
+      h.media.restoreLostOriginal.mockResolvedValue({ id: 'lost-asset', visible: true });
+      await h.service['finalize'](auth, h.row().id, async () => {});
+      expect(h.uploads.publishRestored).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'lost-asset', true, [
+        {
+          kind: 'ios-unadjusted',
+          path: join(folder, 'companion-ios-unadjusted.heic'),
+          checksum: sha256('original'),
+          size: 8,
+        },
+      ]);
+    });
+
     it('publishes exactly as before when none are sent', async () => {
       const h = setup();
       verify(h);

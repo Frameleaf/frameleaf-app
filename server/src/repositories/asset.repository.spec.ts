@@ -625,3 +625,56 @@ describe('batched date-time writes', () => {
     }
   });
 });
+
+describe('iPhone companions on permanent delete (FL-1036)', () => {
+  it('sends the unedited original to the file trash as an original and the AAE with the derived files', async () => {
+    const id = '00000000-0000-4000-8000-000000000001';
+    const { db } = scriptedKysely((query) => {
+      if (query.sql.includes('"originalPath" AS "originalPath"')) return { rows: [{ originalPath: '/upload/a.heic' }] };
+      if (query.sql.includes('FROM asset_companion_file c')) {
+        const assetFileName = 'IMG_1.HEIC';
+        return {
+          rows: [
+            {
+              kind: 'ios-adjustment',
+              path: '/r/adjustment.aae',
+              checksum: Buffer.alloc(32, 1),
+              size: 10,
+              assetFileName,
+            },
+            {
+              kind: 'ios-unadjusted',
+              path: '/r/unadjusted.heic',
+              checksum: Buffer.alloc(32, 2),
+              size: 2048,
+              assetFileName,
+            },
+          ],
+        };
+      }
+      return { rows: [] };
+    });
+    try {
+      const repository = new AssetRepository(db) as unknown as {
+        readRemovedPaths: (
+          tx: Kysely<DB>,
+          id: string,
+          lock: boolean,
+        ) => Promise<{ additionalOriginals: unknown[]; derivedPaths: string[] }>;
+      };
+      const removed = await repository.readRemovedPaths(db, id, false);
+      expect(removed.additionalOriginals).toEqual([
+        {
+          path: '/r/unadjusted.heic',
+          checksum: Buffer.alloc(32, 2),
+          sizeInBytes: 2048,
+          originalFileName: 'IMG_1_original.heic',
+        },
+      ]);
+      expect(removed.derivedPaths).toContain('/r/adjustment.aae');
+      expect(removed.derivedPaths).not.toContain('/r/unadjusted.heic');
+    } finally {
+      await db.destroy();
+    }
+  });
+});

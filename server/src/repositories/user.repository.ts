@@ -78,6 +78,9 @@ const originalBytes = sql<number>`COALESCE(asset_exif."fileSizeInByte", 0) + COA
   SELECT sum(file."sizeInBytes") FROM public.asset_original original
   JOIN public.physical_file file ON file.id = original."physicalFileId"
   WHERE original."assetId" = asset.id
+), 0) + COALESCE((
+  SELECT sum(companion.size) FROM public.asset_companion_file companion
+  WHERE companion."assetId" = asset.id AND companion.kind = 'ios-unadjusted'
 ), 0)`;
 const joinedOriginalBytes = sql<number>`COALESCE(asset_exif."fileSizeInByte", 0) + COALESCE(original.bytes, 0)`;
 @Injectable()

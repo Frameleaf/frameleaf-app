@@ -50,6 +50,7 @@ export const newAssetRepositoryMock = (): Mocked<RepositoryInterface<AssetReposi
     updateAll: vitest.fn(),
     getByLibraryIdAndOriginalPath: vitest.fn(),
     deleteAll: vitest.fn(),
+    getCompanionFilesByOwner: vitest.fn().mockResolvedValue([]),
     update: vitest.fn(),
     setLibraryScope: vitest.fn(),
     withLivePhotoUpdate: vitest.fn() as Mocked<RepositoryInterface<AssetRepository>>['withLivePhotoUpdate'],

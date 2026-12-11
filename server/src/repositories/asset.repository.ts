@@ -65,6 +65,7 @@ import { AssetJobStatusTable } from 'src/schema/tables/asset-job-status.table.js
 import { AssetMetadataTable } from 'src/schema/tables/asset-metadata.table.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { type AlbumFolderView, albumFolderPredicate, albumVersionCount } from 'src/utils/album-folders.js';
+import { companionFileName } from 'src/utils/asset-companion.js';
 import { getLivePhotoMotion } from 'src/utils/asset.util.js';
 import { releaseLockedCoverReferences } from 'src/utils/cover-references.js';
 import {
@@ -1750,6 +1751,22 @@ export class AssetRepository {
       .execute();
   }
   @GenerateSql({ params: [DummyValue.UUID] })
+  /** FL-1036: the iPhone companions of an owner's assets; they live in the shared upload folder, not the owner's. */
+  async getCompanionFilesByOwner(ownerId: string) {
+    const { rows } = await sql<{
+      assetId: string;
+      kind: string;
+      path: string;
+      checksum: Buffer;
+      size: number;
+      assetFileName: string;
+    }>`
+      SELECT c."assetId", c.kind, c.path, c.checksum, c.size::float8 AS size, a."originalFileName" AS "assetFileName"
+      FROM public.asset_companion_file c JOIN public.asset a ON a.id = c."assetId"
+      WHERE a."ownerId" = ${ownerId}::uuid`.execute(this.db);
+    return rows;
+  }
+
   async deleteAll(
     ownerId: string,
     onBatch?: (
@@ -2613,9 +2630,22 @@ export class AssetRepository {
       .select(['previewBeforePath', 'previewAfterPath', 'resultPath', 'resultPreviewPath'])
       .where('assetId', '=', asUuid(id))
       .execute();
-    // FL-1036: iPhone companions go with the asset (ON DELETE CASCADE), so their files are read here too
-    const companions = await sql<{ path: string }>`
-      SELECT path FROM asset_companion_file WHERE "assetId" = ${asUuid(id)}`.execute(tx);
+    // FL-1036: iPhone companions go with the asset (ON DELETE CASCADE), so their files are read here too. The
+    // unedited original is an original: it goes to the file trash; the AAE is deleted with the derived files.
+    const companions = await sql<{ kind: string; path: string; checksum: Buffer; size: number; assetFileName: string }>`
+      SELECT c.kind, c.path, c.checksum, c.size::float8 AS size, a."originalFileName" AS "assetFileName"
+      FROM asset_companion_file c JOIN asset a ON a.id = c."assetId"
+      WHERE c."assetId" = ${asUuid(id)}`.execute(tx);
+    for (const companion of companions.rows) {
+      if (companion.kind === 'ios-unadjusted') {
+        additionalOriginals.push({
+          path: companion.path,
+          checksum: companion.checksum,
+          sizeInBytes: Number(companion.size),
+          originalFileName: companionFileName(companion.assetFileName, companion.kind, companion.path),
+        });
+      }
+    }
     const developPaths = await this.getReleasableDevelopPaths(id, tx);
     const videoEditPaths = await this.getReleasableVideoEditPaths([id], tx);
     const studioHdrPaths = await this.getStudioHdrIntermediatePaths([id], tx);
@@ -2641,7 +2671,7 @@ export class AssetRepository {
         restoration.resultPreviewPath,
       ]),
       ...posters.flatMap(({ posterPath, captions }) => [posterPath, ...captions.map(({ path }) => path)]),
-      ...companions.rows.map(({ path }) => path),
+      ...companions.rows.filter(({ kind }) => kind !== 'ios-unadjusted').map(({ path }) => path),
     ].filter((path): path is string => !!path);
     return {
       ...row,

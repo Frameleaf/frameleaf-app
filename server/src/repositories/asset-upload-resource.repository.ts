@@ -327,7 +327,20 @@ export class AssetUploadResourceRepository {
    * The upload restored an existing photo's lost original: the file now belongs to that photo, so
    * nothing is created, charged or ingested. A photo the uploader may not see reads as a duplicate.
    */
-  publishRestored(tx: Kysely<DB>, resource: AssetUploadResource, assetId: string, visible: boolean) {
+  async publishRestored(
+    tx: Kysely<DB>,
+    resource: AssetUploadResource,
+    assetId: string,
+    visible: boolean,
+    companions: AssetCompanionFile[] = [],
+  ) {
+    if (resource.ownerId && companions.length > 0) {
+      await this.chargeUsage(
+        tx,
+        resource.ownerId,
+        await this.attachCompanions(tx, resource.ownerId, assetId, companions),
+      );
+    }
     return tx
       .updateTable('asset_upload_resource')
       .set({
@@ -339,6 +352,39 @@ export class AssetUploadResourceRepository {
       .where('id', '=', resource.id)
       .returningAll()
       .executeTakeFirstOrThrow();
+  }
+  /**
+   * FL-1036: records the iPhone companions on the asset an upload resulted in (a new one, a duplicate, an edit's
+   * own asset or a photo put back), only when `ownerId` owns it. A companion sent again replaces the earlier one,
+   * whose file the expiry of its own upload folder sweeps. Returns the unedited original bytes newly charged.
+   */
+  private async attachCompanions(tx: Kysely<DB>, ownerId: string, assetId: string, companions: AssetCompanionFile[]) {
+    let bytes = 0;
+    for (const companion of companions) {
+      const { rows } = await sql<{ previous: number | null }>`
+        WITH previous AS (
+          SELECT size FROM asset_companion_file WHERE "assetId" = ${assetId}::uuid AND kind = ${companion.kind} FOR UPDATE
+        )
+        INSERT INTO asset_companion_file ("assetId", kind, path, checksum, size)
+        SELECT asset.id, ${companion.kind}, ${companion.path}, ${companion.checksum}, ${companion.size}
+        FROM public.asset asset WHERE asset.id = ${assetId}::uuid AND asset."ownerId" = ${ownerId}::uuid
+        ON CONFLICT ("assetId", kind) DO UPDATE SET path = EXCLUDED.path, checksum = EXCLUDED.checksum,
+          size = EXCLUDED.size
+        RETURNING (SELECT size::float8 FROM previous) AS previous`.execute(tx);
+      // the unedited original counts like an original; the AAE (at most 1 MB) is not charged
+      if (rows.length > 0 && companion.kind === 'ios-unadjusted')
+        bytes += companion.size - Number(rows[0].previous ?? 0);
+    }
+    return bytes;
+  }
+  private async chargeUsage(tx: Kysely<DB>, ownerId: string, bytes: number) {
+    if (bytes !== 0) {
+      await tx
+        .updateTable('user')
+        .set({ quotaUsageInBytes: sql`"quotaUsageInBytes" + ${bytes}` })
+        .where('id', '=', ownerId)
+        .execute();
+    }
   }
   /** Asset, initial privacy/enrichment, quota, checksum evidence and upload result commit together. */
   async publish(
@@ -403,17 +449,20 @@ export class AssetUploadResourceRepository {
         .where('id', '=', duplicateId)
         .where('deletedAt', 'is', null)
         .executeTakeFirst());
+    const companions = options.companions ?? [];
+    // FL-1036: a new asset's unedited original is charged with it, inside the quota check
+    const charged =
+      resource.offset +
+      companions.filter(({ kind }) => kind === 'ios-unadjusted').reduce((total, { size }) => total + size, 0);
     let assetId = duplicateId;
     if (!assetId) {
       if (!options.quotaCharged) {
         const quota = await tx
           .updateTable('user')
-          .set({ quotaUsageInBytes: sql`"quotaUsageInBytes" + ${resource.offset}` })
+          .set({ quotaUsageInBytes: sql`"quotaUsageInBytes" + ${charged}` })
           .where('id', '=', resource.ownerId)
           .where('deletedAt', 'is', null)
-          .where(
-            sql<boolean>`("quotaSizeInBytes" IS NULL OR "quotaUsageInBytes" + ${resource.offset} <= "quotaSizeInBytes")`,
-          )
+          .where(sql<boolean>`("quotaSizeInBytes" IS NULL OR "quotaUsageInBytes" + ${charged} <= "quotaSizeInBytes")`)
           .returning('id')
           .executeTakeFirst();
         if (!quota) {
@@ -428,12 +477,6 @@ export class AssetUploadResourceRepository {
       if (options.sidecarPath) {
         await assets.upsertFile({ assetId, path: options.sidecarPath, type: AssetFileType.Sidecar }, tx);
       }
-      for (const companion of options.companions ?? []) {
-        await sql`INSERT INTO asset_companion_file ("assetId", kind, path, checksum, size)
-          VALUES (${assetId}, ${companion.kind}, ${companion.path}, ${companion.checksum}, ${companion.size})
-          ON CONFLICT ("assetId", kind) DO UPDATE SET path = EXCLUDED.path, checksum = EXCLUDED.checksum,
-            size = EXCLUDED.size`.execute(tx);
-      }
       await assets.upsertExif({
         exif: { assetId, fileSizeInByte: resource.offset },
         lockedPropertiesBehavior: 'override',
@@ -446,6 +489,11 @@ export class AssetUploadResourceRepository {
         path: resource.finalPath,
         source: 'upload',
       });
+    }
+    if (companions.length > 0) {
+      const bytes = await this.attachCompanions(tx, resource.ownerId, assetId, companions);
+      // a new asset's were charged above unless the caller charged its quota itself
+      if (duplicateId || options.quotaCharged) await this.chargeUsage(tx, resource.ownerId, bytes);
     }
     if (edit) {
       await editAuthority.published(tx, resource.ownerId, edit, assetId, !duplicateId);

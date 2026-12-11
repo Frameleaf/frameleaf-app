@@ -1344,6 +1344,12 @@ export class AssetDevelopRepository {
             JOIN public.physical_file file ON file.id = original."physicalFileId"
             WHERE asset."libraryId" IS NULL AND asset."ownerId" = "user".id
           ) + (
+            -- FL-1036: an iPhone photo's unedited original is charged like an original
+            SELECT COALESCE(sum(companion.size), 0)
+            FROM public.asset_companion_file companion
+            JOIN public.asset asset ON asset.id = companion."assetId"
+            WHERE companion.kind = 'ios-unadjusted' AND asset."libraryId" IS NULL AND asset."ownerId" = "user".id
+          ) + (
             SELECT COALESCE(sum(artifact.bytes), 0) FROM ${ARTIFACTS} artifact WHERE artifact."ownerId" = "user".id
           ) + (
             SELECT COALESCE(sum(revision."batchChargedBytes"),0) FROM ${TABLE} revision WHERE revision."ownerId"="user".id

@@ -1023,9 +1023,8 @@ export class AssetUploadResourceService {
       // FL-1852: a photo put back is complete once published, so it is locked first; `ingest` locks what a copy matched
       if (restored && row.metadata.visibility === AssetVisibility.Locked)
         await this.media.lockExistingCopy(auth, row.metadata, restored.id, this.lockedOnce(row));
-      // ponytail: companions are kept only for a newly created asset, like the XMP sidecar; a duplicate or a
-      // photo put back leaves them to the folder sweep.
-      const companions = restored ? [] : await this.companionFiles(id);
+      // FL-1036: companions go on whichever asset results (new, duplicate, edit-bound or put back), before the sweep
+      const companions = await this.companionFiles(id);
       row = await this.uploads.locked(id, auth.user.id, async (tx, current) => {
         await check(tx);
         if (current.state === 'published') {
@@ -1039,7 +1038,7 @@ export class AssetUploadResourceService {
             throw error;
           });
         return restored
-          ? this.uploads.publishRestored(tx, current, restored.id, restored.visible)
+          ? this.uploads.publishRestored(tx, current, restored.id, restored.visible, companions)
           : this.uploads.publish(
               tx,
               current,

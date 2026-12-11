@@ -890,6 +890,52 @@ describe(UserService.name, () => {
       );
     });
 
+    it('queues the iPhone companions it read before the assets went (FL-1036)', async () => {
+      const user = { id: 'deleted-user', deletedAt: makeDeletedAt(10) } as UserAdmin;
+      mocks.user.get.mockResolvedValue(user);
+      mocks.asset.getCompanionFilesByOwner.mockResolvedValue([
+        {
+          assetId: 'asset-1',
+          kind: 'ios-adjustment',
+          path: '/data/upload/.resumable/u/companion-ios-adjustment.aae',
+          checksum: Buffer.from('aa', 'hex'),
+          size: 10,
+          assetFileName: 'IMG_1.HEIC',
+        },
+        {
+          assetId: 'asset-1',
+          kind: 'ios-unadjusted',
+          path: '/data/upload/.resumable/u/companion-ios-unadjusted.heic',
+          checksum: Buffer.from('bb', 'hex'),
+          size: 2048,
+          assetFileName: 'IMG_1.HEIC',
+        },
+      ]);
+
+      await sut.handleUserDelete({ id: user.id });
+
+      expect(mocks.asset.getCompanionFilesByOwner.mock.invocationCallOrder[0]).toBeLessThan(
+        mocks.asset.deleteAll.mock.invocationCallOrder[0]!,
+      );
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        { name: JobName.FileDelete, data: { files: ['/data/upload/.resumable/u/companion-ios-adjustment.aae'] } },
+        {
+          name: JobName.FileDelete,
+          data: {
+            files: ['/data/upload/.resumable/u/companion-ios-unadjusted.heic'],
+            original: {
+              path: '/data/upload/.resumable/u/companion-ios-unadjusted.heic',
+              checksum: 'bb',
+              sizeInBytes: 2048,
+              ownerId: user.id,
+              assetId: 'asset-1',
+              originalFileName: 'IMG_1_original.heic',
+            },
+          },
+        },
+      ]);
+    });
+
     it('should sweep its folders only once the account rows are gone', async () => {
       // A published Studio export or a media operation attempt names the account's files until the
       // account row cascades; sweeping before that kept them on disk for good.
