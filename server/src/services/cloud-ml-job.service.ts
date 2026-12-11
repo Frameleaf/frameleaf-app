@@ -2474,12 +2474,13 @@ export class CloudMlJobService {
       return false;
     }
     const failures = run.result.transientFailures + 1;
-    // FL-1080: the results of a completed Create job are paid for; collecting them is tried again however often it fails
+    // FL-1080: the results of a completed Create job are paid for; collecting them is tried again however often it
+    // fails (with the usual backoff), a refused access token included
     if (counted && failures > CLOUD_ML_JOB_MAX_TRANSIENT_FAILURES && !pastCancel(run)) {
       return false;
     }
     // a refused access token is signed again on the next read; one refused for a day will not pass
-    if (status === 401 && failures > CLOUD_ML_JOB_MAX_UNAUTHORIZED_READS) {
+    if (status === 401 && failures > CLOUD_ML_JOB_MAX_UNAUTHORIZED_READS && !pastCancel(run)) {
       return false;
     }
     const retryAfter = error instanceof FrameleafCloudError ? error.retryAfterSeconds : null;
