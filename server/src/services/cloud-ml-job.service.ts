@@ -916,9 +916,10 @@ export class CloudMlJobService {
       }
     }
     await requireAccess(this.accessRepository, { auth, permission: Permission.AssetRead, ids });
-    const known = await this.createService().createRepository.getAssets(ids);
+    // the photos of others in the selection (a partner's, an album's, a space's) are left out
+    const { own, known } = await this.ownCreatePhotos(auth, ids);
     const sources: Source[] = [];
-    for (const id of ids) {
+    for (const id of own) {
       const source = await this.requireSource(id);
       if (source.type !== AssetType.Image) {
         throw new BadRequestException('Create works on photos; leave videos out');
@@ -1021,9 +1022,23 @@ export class CloudMlJobService {
         // the prices are filled in from the sealed estimate
         create: { ...settings, items, unitUsd: 0, totalUsd: 0, sample: true, lockReason: null },
       },
-      { model, offered, quantity: { unit: 'photo', value: ids.length }, quoteOnly: false },
+      { model, offered, quantity: { unit: 'photo', value: sources.length }, quoteOnly: false },
       now,
     );
+  }
+
+  /**
+   * FL-1080 (owner decision, December 11, 2026): Create sends a photo to Frameleaf Cloud and makes a copy its requester
+   * owns, so it works only on the requester's own photos, whoever else can see them. Every entry point (estimate,
+   * confirm) asks here; publication checks the same again. Forbidden when none of `ids` is theirs.
+   */
+  private async ownCreatePhotos(auth: AuthDto, ids: string[]) {
+    const known = await this.createService().createRepository.getAssets(ids);
+    const own = ids.filter((id) => known.get(id)?.ownerId === auth.user.id);
+    if (own.length === 0) {
+      throw new ForbiddenException('Create works only on your own photos');
+    }
+    return { own, known };
   }
 
   /** FL-1080: one photo for Animate or Restyle: a JPEG of its pixels, upright, without metadata, at most 64 MP. */
@@ -1745,11 +1760,11 @@ export class CloudMlJobService {
         code: 'estimate-mismatch',
       });
     }
-    await requireAccess(this.accessRepository, {
-      auth,
-      permission: Permission.AssetRead,
-      ids: create.items.map((item) => item.assetId),
-    });
+    const itemIds = create.items.map((item) => item.assetId);
+    await requireAccess(this.accessRepository, { auth, permission: Permission.AssetRead, ids: itemIds });
+    if ((await this.ownCreatePhotos(auth, itemIds)).own.length !== itemIds.length) {
+      throw new ForbiddenException('A photo is no longer yours; estimate again');
+    }
     await this.requireSpendPermission(auth, create.totalUsd, now);
     this.requireCreateQuota(auth, create.kind === 'animate' ? (create.lengthSeconds ?? 10) : null, record.inputs);
     const source = await this.requireSource(record.assetId);

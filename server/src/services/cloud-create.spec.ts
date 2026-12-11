@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { DummyDriver, Kysely, PostgresDialect, Transaction } from 'kysely';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -462,6 +462,36 @@ describe('Create (FL-1080)', () => {
 
       mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue({ ...creek, type: AssetType.Video } as never);
       await expect(sut.estimate(owner, restyle([creek.id]), now)).rejects.toThrow(BadRequestException);
+    });
+
+    it('works only on the requester’s own photos: a partner’s photo is refused, or left out of a batch', async () => {
+      const partners = (ids: string[]) =>
+        createRepository.getAssets.mockImplementation((asked: string[]) =>
+          Promise.resolve(
+            new Map(
+              asked.map((id) => [
+                id,
+                {
+                  id,
+                  ownerId: ids.includes(id) ? 'partner-1' : 'owner-1',
+                  originalFileName: `${id}.jpg`,
+                  locked: false,
+                  trashed: false,
+                },
+              ]),
+            ),
+          ),
+        );
+
+      partners([creek.id]);
+      await expect(sut.estimate(owner, animate(), now)).rejects.toThrow(ForbiddenException);
+
+      partners([lake.id]);
+      const estimate = await sut.estimate(owner, restyle(), now);
+      expect(estimate.perResult).toMatchObject({ items: 1 });
+      expect(mocks.frameleafCloudMl.createEstimate.mock.calls.at(-1)![1]).toMatchObject({
+        request: { items: [{ photo: 'p1' }] },
+      });
     });
 
     it('says when the AI Wallet is short of the total, before anything is sent', async () => {

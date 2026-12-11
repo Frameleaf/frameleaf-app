@@ -54,8 +54,7 @@ export class CloudCreateRepository {
    * Add the results in the transaction that completes their job:
    *
    * - The originals are share-locked first, so none can be trashed, locked or unlocked before the commit. A result
-   *   whose original is gone, in the trash, or (when it is someone else's) no longer shared with the requester is
-   *   left out; the others are still added, as each delivered result was charged. None left refuses
+   *   whose original is gone, in the trash, or no longer the requester's own is left out; the others are still added, as each delivered result was charged. None left refuses
    *   (`CloudCreateSourceGoneError`).
    * - The requester's quota is charged for every result at once (`CloudCreateQuotaError`).
    * - Each result takes its original's date, time zone and place, and its privacy (`unionDerivativePrivacy`, as a
@@ -72,19 +71,10 @@ export class CloudCreateRepository {
   ): Promise<{ added: CloudCreatePublication[]; locked: boolean }> {
     const ids = [...new Set(results.map((result) => result.sourceAssetId))];
     const sources = await this.privacy.lockSources(tx, ids);
-    const foreign = sources
-      .values()
-      .filter((source) => source.ownerId !== ownerId)
-      .toArray();
-    const shared = foreign.length > 0 ? await this.privacy.lockSharedAccess(tx, ownerId, foreign) : new Set<string>();
+    // FL-1080 (owner decision): only an original that is still the requester's own gets its result
     const added = results.filter((result) => {
       const source = sources.get(result.sourceAssetId);
-      return (
-        !!source &&
-        !source.deleted &&
-        !source.offline &&
-        (source.ownerId === ownerId || shared.has(result.sourceAssetId))
-      );
+      return !!source && !source.deleted && !source.offline && source.ownerId === ownerId;
     });
     if (added.length === 0) {
       throw new CloudCreateSourceGoneError('The original is no longer in the library');
