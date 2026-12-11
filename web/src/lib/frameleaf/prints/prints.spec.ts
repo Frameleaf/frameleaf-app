@@ -1,3 +1,4 @@
+import { printErrorCode, toPrintError } from '$lib/frameleaf/prints/api';
 import { PrintBasket, BASKET_KEY } from '$lib/frameleaf/prints/basket.svelte';
 import { readSavedAddress, writeSavedAddress } from '$lib/frameleaf/prints/checkout';
 import {
@@ -11,6 +12,11 @@ import {
   stepPages,
 } from '$lib/frameleaf/prints/prints';
 import { printsSearch, readPrintsRoute } from '$lib/frameleaf/prints/route';
+
+vi.mock('@frameleaf/sdk', async (original) => ({
+  ...(await original<typeof import('@frameleaf/sdk')>()),
+  isHttpError: (error: unknown) => (error as { name?: string })?.name === 'HttpError',
+}));
 
 const memoryStorage = () => {
   const values = new Map<string, string>();
@@ -81,5 +87,19 @@ describe('the basket and saved address (FL-1066)', () => {
     expect(addressComplete(address)).toBe(true);
     writeSavedAddress(address, storage);
     expect(readSavedAddress(storage)).toEqual(address);
+  });
+});
+
+describe('print errors (FL-1066)', () => {
+  it('keeps the server code, and reads 402 and 503 without one', () => {
+    const http = (status: number, data: unknown) => ({ name: 'HttpError', status, data });
+    expect(toPrintError(http(409, { code: 'undeliverable', message: 'No' }))).toMatchObject({
+      code: 'undeliverable',
+      status: 409,
+      detail: 'No',
+    });
+    expect(printErrorCode(toPrintError(http(402, {})))).toBe('declined');
+    expect(printErrorCode(toPrintError(http(503, {})))).toBe('unreachable');
+    expect(printErrorCode(toPrintError(new Error('offline')))).toBe('request_failed');
   });
 });

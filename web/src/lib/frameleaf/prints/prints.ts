@@ -125,7 +125,7 @@ export function addressLines(address: PrintAddress): string[] {
     address.line2,
     [address.city, address.region, address.postcode].filter(Boolean).join(', '),
     address.country,
-  ].filter((line) => line && line.trim());
+  ].filter((line): line is string => !!line?.trim());
 }
 
 /** "Dec 21 – Dec 24" for an arrival window given as YYYY-MM-DD. */
