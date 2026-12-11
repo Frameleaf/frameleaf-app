@@ -42,6 +42,8 @@
   import {
     mdiArchiveArrowUpOutline,
     mdiArchiveOutline,
+    mdiArrowLeft,
+    mdiArrowRight,
     mdiCalendarClock,
     mdiCalendarEdit,
     mdiClose,
@@ -89,6 +91,8 @@
   const ICONS: Record<string, string> = {
     mdiArchiveArrowUpOutline,
     mdiArchiveOutline,
+    mdiArrowLeft,
+    mdiArrowRight,
     mdiCalendarClock,
     mdiCalendarEdit,
     mdiDatabaseRefreshOutline,
@@ -671,7 +675,7 @@
                       onclick={() => perform(action.id)}
                     >
                       <Icon icon={icon(action.icon)} size="1rem" />
-                      {$t(action.labelKey)}
+                      {$t(action.labelKey, { values: action.labelValues })}
                     </button>
                   {/each}
                 </div>
@@ -733,7 +737,7 @@
         onclick={() => perform(action.id)}
       >
         <Icon icon={icon(action.icon)} size="1rem" />
-        {$t(action.labelKey)}
+        {$t(action.labelKey, { values: action.labelValues })}
       </button>
     {/each}
   </div>

@@ -252,6 +252,23 @@ describe('PhotographyWorkspace', () => {
     expect(screen.getAllByRole('button', { name: 'Show two.CR3' })).toHaveLength(1);
   });
 
+  // FL-1906: the empty pages use the shared empty state
+  it('shows the shared empty state for a shoot with no photos yet', async () => {
+    vi.mocked(loadPhotos).mockResolvedValue({ photos: [], nextCursor: null });
+    render(PhotographyWorkspace);
+    await fireEvent.click(await card());
+    const empty = await screen.findByTestId('frameleaf-empty-state');
+    expect(within(empty).getByText(en.frameleaf_photography_shoot_ready)).toBeInTheDocument();
+  });
+
+  it('offers to remove a shoot whose album is gone from the shared empty state', async () => {
+    vi.mocked(loadWorkspace).mockResolvedValue({ revision: 'r1', shoots: [{ ...shoot, unavailable: true }] });
+    render(PhotographyWorkspace, { initialShoot: 'shoot' });
+    const empty = await screen.findByTestId('frameleaf-empty-state');
+    expect(within(empty).getByText(en.frameleaf_photography_album_unavailable)).toBeInTheDocument();
+    expect(within(empty).getByRole('button', { name: en.frameleaf_photography_remove_shoot })).toBeEnabled();
+  });
+
   it('marks closed and soft eyes, filters to closed eyes and sorts by eye quality (FL-891)', async () => {
     const eyes = (closed: number, soft: number, quality: number | null, unscored = 0) => ({
       faceCount: closed + soft + unscored + 1,

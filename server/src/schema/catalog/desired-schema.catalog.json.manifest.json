@@ -1,4 +1,9 @@
 {
+<<<<<<< HEAD
   "sourceCommit": "aa68af2a4662d5ce50b15671529b4607ee05e654",
   "sha256": "635b57585c126674556dff2490d536f23722cd4be89f5dbbff738fabfee098fc"
+=======
+  "sourceCommit": "475b9b524ee75267aa7446ab77df31e3185d277b",
+  "sha256": "66a06e73f1810eb1755290a1f70b36dad1fe0a11fbd1540c4ca8a50e8aa3ac47"
+>>>>>>> origin/main
 }

@@ -69,6 +69,18 @@
     singleSelect?: boolean;
     onSelect?: (asset: TimelineAsset) => void;
     tileOverlay?: Snippet<[TimelineAsset]>;
+    /** Drawn in each tile's cell, before the tile (`AssetGrid`; FL-1936 the "Add text" seam). */
+    cellOverlay?: Snippet<[TimelineAsset, { rowStart: boolean }]>;
+    /**
+     * FL-1936: a right-click on a photo opens the selection bar's actions at the pointer, as in the
+     * library: the photo becomes the selection unless it is already part of it.
+     */
+    tileMenu?: boolean;
+    /**
+     * FL-1936: Move earlier / Move later from the selection bar's Order group or a photo's right-click
+     * menu. The page that holds the album's custom order moves the photos and offers Undo.
+     */
+    onOrderStep?: (direction: 'earlier' | 'later', ids: string[]) => void;
     /** A fixed square cell grid with a caption under each tile (`AssetGrid`; the Folders files). */
     cellOptions?: CellGridOptions;
     /** The tile layout; by default the session's (Timeline, Browse or Work), as `AssetGrid` has it. */
@@ -109,6 +121,9 @@
     singleSelect = false,
     onSelect,
     tileOverlay,
+    cellOverlay,
+    tileMenu = false,
+    onOrderStep,
     cellOptions,
     layout,
     caption,
@@ -209,6 +224,11 @@
   const snapshot = $derived(selectAllMode === 'matching' ? session.session.selectionSnapshot : undefined);
 
   const runBulk = (id: BulkActionId, payload?: BulkPayload) => {
+    if (id === 'move-earlier' || id === 'move-later') {
+      // The selection stays, so the same photos can be moved again.
+      onOrderStep?.(id === 'move-earlier' ? 'earlier' : 'later', [...session.selection]);
+      return;
+    }
     const withFileName =
       id === 'download' && downloadFileName && !payload?.fileName
         ? { ...payload, fileName: downloadFileName }
@@ -220,6 +240,15 @@
       return;
     }
     void bulk.run(id, [...session.selection], withFileName);
+  };
+
+  /** Right-click a tile: as in Finder it becomes the selection unless already in it, then the bar's actions open at the pointer. */
+  const openTileMenu = async (asset: TimelineAsset, event: MouseEvent) => {
+    if (!session.selection.includes(asset.id)) {
+      session.dispatch({ type: 'selection', ids: [asset.id] });
+      await tick();
+    }
+    selectionBar?.openContextMenu(event.clientX, event.clientY);
   };
 
   /**
@@ -275,6 +304,8 @@
       {singleSelect}
       {onSelect}
       {tileOverlay}
+      {cellOverlay}
+      onContextMenu={tileMenu && !noSelectionBar ? (asset, event) => void openTileMenu(asset, event) : undefined}
       {cellOptions}
       {layout}
       {caption}

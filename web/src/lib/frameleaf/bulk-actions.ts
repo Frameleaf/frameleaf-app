@@ -17,10 +17,11 @@ import type { Translations } from 'svelte-i18n';
  * This module is pure: it decides which actions a selection offers and what they are called. The
  * calls themselves live in `bulk-operations.ts`, which binds each id to an existing endpoint.
  */
-export type BulkActionGroupId = 'primary' | 'organize' | 'visibility' | 'album' | 'jobs';
+export type BulkActionGroupId = 'primary' | 'order' | 'organize' | 'visibility' | 'album' | 'jobs';
 
 export const BULK_ACTION_GROUP_ORDER: readonly BulkActionGroupId[] = [
   'primary',
+  'order',
   'organize',
   'visibility',
   'album',
@@ -32,6 +33,8 @@ export type BulkActionGroup = { id: BulkActionGroupId; titleKey: Translations };
 /** Menu section headings, in the prototype's order. */
 export const bulkActionGroups: readonly BulkActionGroup[] = [
   { id: 'primary', titleKey: 'frameleaf_bulk_group_primary' },
+  // FL-1936: Move earlier / Move later in an album in Custom order; the More menu's first group.
+  { id: 'order', titleKey: 'frameleaf_album_order_label' },
   { id: 'organize', titleKey: 'frameleaf_bulk_group_organize' },
   { id: 'visibility', titleKey: 'frameleaf_bulk_group_visibility' },
   { id: 'album', titleKey: 'frameleaf_bulk_group_album' },
@@ -83,6 +86,12 @@ export type BulkActionId =
   | 'remove-from-album'
   /** FL-846: out of this album and into another in one step; nothing leaves the library. */
   | 'move-to-album'
+  /**
+   * FL-1936: one place earlier or later in an album's custom order (FL-869). The page that holds the
+   * order moves them (`ResultsView` `onOrderStep`), with its own Undo; nothing goes to the bulk runner.
+   */
+  | 'move-earlier'
+  | 'move-later'
   | 'set-album-cover'
   | 'remove-from-shared-link'
   | 'refresh-thumbnails'
@@ -185,6 +194,12 @@ export type BulkActionContext = {
    * confirmed permanent delete in its place, as the viewer's delete does (FL-529).
    */
   trashEnabled?: boolean;
+  /**
+   * FL-1936: set where the results are an album in Custom order and the signed-in person may arrange
+   * it (owner or editor): whether the selection can still go one place earlier, and one place later.
+   * Never set for a viewer or a shared link, so neither is offered the Order group.
+   */
+  customOrder?: { earlier: boolean; later: boolean } | null;
 };
 
 /** The only actions a shared space's "select everything matching" offers a viewer (FL-48). */
@@ -195,6 +210,8 @@ export type BulkAction = {
   labelKey: Translations;
   icon: string;
   group: BulkActionGroupId;
+  /** Values for the label's own words, such as the count in "Move 3 earlier". */
+  labelValues?: Record<string, number>;
   available: boolean;
   /** Destructive styling and, with `confirm`, a deliberate confirmation. */
   danger: boolean;
@@ -496,6 +513,23 @@ export const bulkActions = (context: BulkActionContext = {}): BulkAction[] => {
       available: live && has && !!albumId,
     },
     {
+      // FL-1936 (prototype `move-earlier`): the selection, gathered, goes one place earlier in the custom order.
+      id: 'move-earlier',
+      labelKey: count > 1 ? 'frameleaf_album_order_move_earlier_count' : 'frameleaf_album_order_move_earlier',
+      labelValues: { count },
+      icon: 'mdiArrowLeft',
+      group: 'order',
+      available: live && resolved && !!albumId && !!context.customOrder?.earlier,
+    },
+    {
+      id: 'move-later',
+      labelKey: count > 1 ? 'frameleaf_album_order_move_later_count' : 'frameleaf_album_order_move_later',
+      labelValues: { count },
+      icon: 'mdiArrowRight',
+      group: 'order',
+      available: live && resolved && !!albumId && !!context.customOrder?.later,
+    },
+    {
       id: 'set-album-cover',
       labelKey: 'frameleaf_bulk_set_album_cover',
       icon: 'mdiImageOutline',
@@ -600,7 +634,13 @@ export const LOCKED_PRIMARY_BULK_ACTIONS: readonly BulkActionId[] = [
   'download',
   'delete-permanently',
 ];
-export const MENU_BULK_ACTION_GROUPS: readonly BulkActionGroupId[] = ['organize', 'visibility', 'album', 'jobs'];
+export const MENU_BULK_ACTION_GROUPS: readonly BulkActionGroupId[] = [
+  'order',
+  'organize',
+  'visibility',
+  'album',
+  'jobs',
+];
 
 /**
  * The bar's buttons. Favorite collapses to whichever direction applies so a selection that is
@@ -654,6 +694,8 @@ export const CONTEXT_BULK_ACTIONS: readonly BulkActionId[] = [
   'stack',
   'set-album-cover',
   'move-to-album',
+  'move-earlier',
+  'move-later',
   'remove-from-album',
 ];
 

@@ -64539,18 +64539,28 @@
       "synchronize": true
     },
     {
+<<<<<<< HEAD
       "name": "workflow_run_wait",
+=======
+      "name": "shared_link_activity",
+>>>>>>> origin/main
       "columns": [
         {
           "type": "uuid",
           "primary": false,
+<<<<<<< HEAD
           "name": "id",
           "tableName": "workflow_run_wait",
+=======
+          "name": "sharedLinkId",
+          "tableName": "shared_link_activity",
+>>>>>>> origin/main
           "nullable": false,
           "isArray": false,
           "synchronize": true
         },
         {
+<<<<<<< HEAD
           "type": "uuid",
           "primary": false,
           "name": "workflowId",
@@ -64602,11 +64612,35 @@
           "tableName": "workflow_run_wait",
           "nullable": false,
           "isArray": false,
+=======
+          "type": "integer",
+          "primary": false,
+          "name": "viewCount",
+          "tableName": "shared_link_activity",
+          "nullable": false,
+          "isArray": false,
+          "numericPrecision": 32,
+          "numericScale": 0,
+          "default": "0",
+          "synchronize": true
+        },
+        {
+          "type": "integer",
+          "primary": false,
+          "name": "downloadCount",
+          "tableName": "shared_link_activity",
+          "nullable": false,
+          "isArray": false,
+          "numericPrecision": 32,
+          "numericScale": 0,
+          "default": "0",
+>>>>>>> origin/main
           "synchronize": true
         },
         {
           "type": "timestamp with time zone",
           "primary": false,
+<<<<<<< HEAD
           "name": "resumeAt",
           "tableName": "workflow_run_wait",
           "nullable": true,
@@ -64618,6 +64652,10 @@
           "primary": false,
           "name": "answer",
           "tableName": "workflow_run_wait",
+=======
+          "name": "lastViewedAt",
+          "tableName": "shared_link_activity",
+>>>>>>> origin/main
           "nullable": true,
           "isArray": false,
           "synchronize": true
@@ -64625,6 +64663,7 @@
         {
           "type": "timestamp with time zone",
           "primary": false,
+<<<<<<< HEAD
           "name": "resumedAt",
           "tableName": "workflow_run_wait",
           "nullable": true,
@@ -64716,11 +64755,31 @@
           "tableName": "workflow_run_wait",
           "columnNames": [
             "id"
+=======
+          "name": "lastDownloadedAt",
+          "tableName": "shared_link_activity",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
+        }
+      ],
+      "indexes": [],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "primary-key",
+          "name": "shared_link_activity_pkey",
+          "definition": "PRIMARY KEY (\"sharedLinkId\")",
+          "tableName": "shared_link_activity",
+          "columnNames": [
+            "sharedLinkId"
+>>>>>>> origin/main
           ],
           "synchronize": true
         },
         {
           "type": "foreign-key",
+<<<<<<< HEAD
           "name": "workflow_run_wait_workflowId_fkey",
           "definition": "FOREIGN KEY (\"workflowId\") REFERENCES workflow(id) ON UPDATE CASCADE ON DELETE CASCADE",
           "tableName": "workflow_run_wait",
@@ -64744,6 +64803,15 @@
             "ownerId"
           ],
           "referenceTableName": "user",
+=======
+          "name": "shared_link_activity_sharedLinkId_fkey",
+          "definition": "FOREIGN KEY (\"sharedLinkId\") REFERENCES shared_link(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "shared_link_activity",
+          "columnNames": [
+            "sharedLinkId"
+          ],
+          "referenceTableName": "shared_link",
+>>>>>>> origin/main
           "referenceColumnNames": [
             "id"
           ],

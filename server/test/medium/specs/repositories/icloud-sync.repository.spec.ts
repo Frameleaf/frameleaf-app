@@ -507,6 +507,33 @@ describe(ICloudSyncRepository.name, () => {
     expect((await state()).minutes).toBeGreaterThan(40);
   });
 
+  it('marks a connection for attention without holding it while a recovery holds the owner (FL-1872)', async () => {
+    const waitingOnALock = async () =>
+      (
+        await sql<{ waiting: number }>`SELECT count(*)::int AS waiting FROM pg_stat_activity
+          WHERE datname=current_database() AND wait_event_type='Lock'`.execute(db)
+      ).rows[0].waiting;
+    // recovery's order: the owner row, then the connection
+    const { blocked } = await db.transaction().execute(async (recovery) => {
+      await recovery.selectFrom('user').select('id').where('id', '=', connection.ownerId).forUpdate().execute();
+      const blocked = repository.block(connection.id, connection.ownerId, 'error', 'icloud_transfer_failed');
+      for (let tries = 0; tries < 250 && (await waitingOnALock()) === 0; tries++) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      expect(await waitingOnALock()).toBe(1);
+      // it waits for the owner before it takes the connection, so recovery gets the connection at once
+      await expect(
+        sql`SELECT 1 FROM public.icloud_connection WHERE id=${connection.id}::uuid FOR SHARE NOWAIT`.execute(recovery),
+      ).resolves.toMatchObject({ rows: [expect.anything()] });
+      return { blocked };
+    });
+    await blocked;
+    expect(await repository.get(connection.id)).toMatchObject({ state: 'error', lastError: 'icloud_transfer_failed' });
+    await expect(
+      db.selectFrom('notification').select('level').where('userId', '=', connection.ownerId).execute(),
+    ).resolves.toEqual([{ level: 'warning' }]);
+  });
+
   it('counts transport failures from the start once downloads get through again', async () => {
     await repository.startRun(connection);
     const attempts = async () =>

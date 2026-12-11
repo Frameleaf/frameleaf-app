@@ -1,4 +1,4 @@
-import type { Kysely } from 'kysely';
+import type { Kysely, Transaction } from 'kysely';
 import type { DB } from 'src/schema/index.js';
 import { MediaRecoveryRepository } from 'src/repositories/media-recovery.repository.js';
 
@@ -21,7 +21,11 @@ vi.mock('src/repositories/icloud-edit-authority.repository.js', () => ({
   },
 }));
 vi.mock('src/repositories/icloud-item-claim-lock.js', () => ({ lockICloudItemClaims: mocks.lockItem }));
-vi.mock('src/repositories/icloud-scheduled-authority.js', () => ({ guardScheduledAudit: mocks.guardScheduled }));
+vi.mock('src/repositories/icloud-scheduled-authority.js', () => ({
+  guardScheduledAudit: mocks.guardScheduled,
+  scheduledStagingTransaction: (db: Kysely<DB>, callback: (trx: Transaction<DB>) => Promise<unknown>) =>
+    db.transaction().execute(callback),
+}));
 vi.mock('src/repositories/icloud-audit.repository.js', () => ({ guardAuditAuthority: mocks.guardAudit }));
 vi.mock('src/repositories/asset-local-effect.repository.js', () => ({}));
 vi.mock('src/repositories/icloud-edit-transaction.js', () => ({}));
