@@ -836,7 +836,9 @@ export class PreservationWorkerService {
         icon: row.icon?.slice(0, 256) ?? null,
         order: row.order === 'asc' || row.order === 'desc' ? row.order : null,
       }));
-      const people = (await this.repository.getPackagePeople(found.id, found.ownerId)).map(preservationPerson);
+      const people = (await this.repository.getPackagePeople(found.id, found.ownerId)).map((person) =>
+        preservationPerson(person),
+      );
       const tags = (await this.repository.getPackageTags(found.id, found.ownerId, bookmarkIds)).map((row) => ({
         value: row.value.slice(0, 1024),
         color: row.color?.slice(0, 32) ?? null,

@@ -4,7 +4,6 @@ import { open, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { BUDDY_ID, type BuddyKeyring, decryptBuddyBlock } from './buddy-backup-crypto.ts';
 import { readBuddyMetadata } from './buddy-backup-metadata.ts';
-import { readBackupPersonProfiles } from './person-profile-backup.ts';
 import {
   type BuddyReceipt,
   type BuddySignedSnapshot,
@@ -12,6 +11,7 @@ import {
   createBuddyDirectory,
   flushBuddyDirectory,
 } from './buddy-backup-vault.ts';
+import { readBackupPersonProfiles } from './person-profile-backup.ts';
 import type { BuddyManifest } from '../services/buddy-backup-capture.service.ts';
 
 /** Both peer recovery and offline recovery use this authenticated reader; it has no Cloud dependency. */
