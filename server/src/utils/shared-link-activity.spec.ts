@@ -42,7 +42,7 @@ describe('SharedLinkVisitTracker (FL-915)', () => {
   it('remembers a hash and never the address', () => {
     const tracker = new SharedLinkVisitTracker();
     tracker.isNewVisit('link-1', '203.0.113.7', noon);
-    const remembered = [...(tracker as unknown as { seen: Map<string, number> }).seen.keys()];
+    const remembered = (tracker as unknown as { seen: Map<string, number> }).seen.keys().toArray();
     expect(remembered).toHaveLength(1);
     expect(remembered[0]).not.toContain('203.0.113.7');
     expect(remembered[0]).toMatch(/^[\d+/=A-Za-z]{44}$/);
@@ -59,13 +59,13 @@ describe('SharedLinkVisitTracker (FL-915)', () => {
     // ten minutes later, on the next day: inside the window, but yesterday's hashes are gone
     expect(tracker.isNewVisit('link-1', '203.0.113.7', lateEvening + 10 * MINUTE)).toBe(true);
     expect(internals.salt.equals(salt)).toBe(false);
-    expect([...internals.seen.keys()]).not.toContain(hash);
+    expect(internals.seen.keys().toArray()).not.toContain(hash);
   });
 
   it('two processes never make the same hash for one visitor', () => {
     const hashOf = (tracker: SharedLinkVisitTracker) => {
       tracker.isNewVisit('link-1', '203.0.113.7', noon);
-      return [...(tracker as unknown as { seen: Map<string, number> }).seen.keys()];
+      return (tracker as unknown as { seen: Map<string, number> }).seen.keys().toArray();
     };
     expect(hashOf(new SharedLinkVisitTracker())).not.toEqual(hashOf(new SharedLinkVisitTracker()));
   });
