@@ -23076,6 +23076,8 @@ export type StudioProjectInventoryDto = {
 export type StudioProjectLeaseRequestDto = {
     /** Client-chosen identifier; letters, digits, `_ . : -`, up to 128 characters */
     clientId: string;
+    /** With takeover: take the lease only while it is still the one that runs until this time, so a lease renewed or taken by another instance meanwhile is kept */
+    expectedExpiresAt?: string;
     /** Take a live lease away from another of your editor instances; never implicit */
     takeover?: boolean;
 };

@@ -1672,7 +1672,12 @@ describe('a lease left by another window of this browser (FL-2060)', () => {
     await session.open();
 
     expect(presence.holderGone).toHaveBeenCalledWith('p-1', '2026-09-22T12:01:30.000Z');
-    expect(api.acquireLease).toHaveBeenLastCalledWith('p-1', { clientId: 'tab-b', takeover: true });
+    // Bound to the lease it saw: one renewed or taken by another instance during the check is kept.
+    expect(api.acquireLease).toHaveBeenLastCalledWith('p-1', {
+      clientId: 'tab-b',
+      takeover: true,
+      expectedExpiresAt: '2026-09-22T12:01:30.000Z',
+    });
     // The gone window may have saved meanwhile, so the project is read again before editing.
     expect(api.get).toHaveBeenCalledTimes(2);
     expect(last()).toMatchObject({ status: 'saved', project: { hasLease: true } });
@@ -1729,6 +1734,22 @@ describe('a lease left by another window of this browser (FL-2060)', () => {
     await opening;
 
     expect(api.acquireLease).toHaveBeenCalledTimes(1);
+  });
+
+  it('never records a copy’s lease under the project it was copied from', async () => {
+    const { api, presence, session } = setup(false);
+    api.acquireLease.mockRejectedValueOnce(heldElsewhere());
+    await session.open();
+    api.create.mockResolvedValue({
+      ...detail({ id: 'p-2', revision: 1 }),
+      lease: lease({ expiresAt: '2026-09-22T12:05:00.000Z' }),
+    });
+
+    await expect(session.saveAsCopy('Copy')).resolves.toBe('p-2');
+
+    expect(presence.hold).not.toHaveBeenCalledWith('p-1', expect.anything());
+    expect(presence.drop).not.toHaveBeenCalledWith('p-1', expect.anything());
+    expect(presence.hold).toHaveBeenLastCalledWith('p-2', '2026-09-22T12:05:00.000Z');
   });
 
   it('tells the other windows when it gives the lease up', async () => {

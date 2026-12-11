@@ -485,6 +485,21 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
   let disposed = false;
   let inflight: AbortController | null = null;
 
+  /** The project this window answers for in `presence`, if any. */
+  let presenceId: string | null = null;
+  /** Set while a project switch has applied the new lease but not yet the new identity. */
+  let switching = false;
+  const syncPresence = () => {
+    const next = state.project.hasLease && state.project.id !== STUDIO_DRAFT_PROJECT_ID ? state.project.id : null;
+    if (presenceId && presenceId !== next) {
+      presence?.drop(presenceId, false);
+    }
+    if (next) {
+      presence?.hold(next, state.project.leaseExpiresAt);
+    }
+    presenceId = next;
+  };
+
   const emit = (patch: Partial<StudioProjectSessionState>) => {
     const previous = state.project;
     state = { ...state, ...patch, hasDraft: draft !== null };
@@ -502,11 +517,8 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
     if (state.project.graphVersion !== graphVersion) {
       state = { ...state, project: { ...state.project, graphVersion } };
     }
-    if (previous.hasLease && (!state.project.hasLease || previous.id !== state.project.id)) {
-      presence?.drop(previous.id, false);
-    }
-    if (state.project.hasLease && state.project.id !== STUDIO_DRAFT_PROJECT_ID) {
-      presence?.hold(state.project.id, state.project.leaseExpiresAt);
+    if (!switching) {
+      syncPresence();
     }
     options.onChange(state);
   };
@@ -720,7 +732,12 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
         ) {
           throw error;
         }
-        lease = await api.acquireLease(detail.id, { clientId, takeover: true });
+        // Only that lease: one renewed or taken by another instance during the check is kept.
+        lease = await api.acquireLease(detail.id, {
+          clientId,
+          takeover: true,
+          expectedExpiresAt: held.lease?.expiresAt ?? undefined,
+        });
         // The gone window may have saved after this window first read the project.
         detail = await api.get(detail.id);
       }
@@ -1431,8 +1448,16 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
           (revision) => revision < created.revision && followEditorSaves(revision) === followEditorSaves(base),
         );
         draft = null;
-        applyLease(created.lease, true);
-        applyDetail(created, gen, created.lease.heldByYou);
+        // The copy's lease is applied before its identity; presence waits for both, so the copy's
+        // lease is never recorded under the earlier project (FL-2060).
+        switching = true;
+        try {
+          applyLease(created.lease, true);
+          applyDetail(created, gen, created.lease.heldByYou);
+        } finally {
+          switching = false;
+        }
+        syncPresence();
         for (const revision of bases) {
           editorSaves.set(revision, created.revision);
         }
