@@ -400,25 +400,20 @@ export class MemoryService extends BaseService {
         };
         const ago = years === 1 ? '1 year ago' : `${years} years ago`;
         const photos = count === 1 ? '1 photo' : `${count} photos`;
-        // saved before the push, in one statement: a stop at any moment can lose today's push but never send it twice
+        // saved before the push, in one statement, and kept even when queueing reports an error (the job may
+        // exist anyway): a stop or a failure from here on can lose today's push but never send it twice
         await this.systemMetadataRepository.setEntry(ON_THIS_DAY_STATE, 'sent', ownerId, day);
-        try {
-          await this.eventRepository.emit('PushNotify', {
-            type: PushEventType.Memories,
-            userIds: [ownerId],
-            title: `On this day, ${ago}`,
-            body: place ? `${place} · ${photos}` : photos,
-            systemTemplate: { version: 1, key, args } as SystemNotificationTemplate,
-            data: { kind: 'on-this-day', years },
-            assetIds: items.map(({ id }) => id),
-            dedupeKey: `memories/${ownerId}/${day}`,
-          });
-        } catch (error) {
-          // not queued: cleared, so the next check tries again
-          await this.systemMetadataRepository.setEntry(ON_THIS_DAY_STATE, 'sent', ownerId, null);
-          throw error;
-        }
         sent[ownerId] = day;
+        await this.eventRepository.emit('PushNotify', {
+          type: PushEventType.Memories,
+          userIds: [ownerId],
+          title: `On this day, ${ago}`,
+          body: place ? `${place} · ${photos}` : photos,
+          systemTemplate: { version: 1, key, args } as SystemNotificationTemplate,
+          data: { kind: 'on-this-day', years },
+          assetIds: items.map(({ id }) => id),
+          dedupeKey: `memories/${ownerId}/${day}`,
+        });
       } catch (error) {
         // one person's trouble never costs the others their notification
         this.logger.warn(`Could not send an On this day notification to ${ownerId}: ${error}`);

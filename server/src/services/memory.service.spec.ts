@@ -693,26 +693,34 @@ describe(MemoryService.name, () => {
       expect(mocks.event.emit).toHaveBeenCalledTimes(1);
     });
 
-    it('tries again at the next check when a push could not be sent, without repeating the ones that went', async () => {
-      const [failingId, userId] = newUuids();
+    it('tries again at the next check when the photos could not be read, and never queues a day twice', async () => {
+      const [failingId, unsureId, userId] = newUuids();
       mocks.database.tryLock.mockResolvedValue(true);
       mocks.database.holdsLock.mockResolvedValue(true);
       rememberThrough();
-      mocks.user.getList.mockResolvedValue([{ id: failingId }, { id: userId }] as never);
+      mocks.user.getList.mockResolvedValue([{ id: failingId }, { id: unsureId }, { id: userId }] as never);
       mocks.user.getMetadata.mockResolvedValue(preferences({ pushTime: '08:30', pushTimeZone: 'America/Phoenix' }));
-      mocks.memory.getOnThisDayItems.mockResolvedValue([
-        { id: 'best', localDateTime: new Date('2025-12-10T12:00:00.000Z'), city: null, yearCount: 1 },
-      ]);
-      mocks.event.emit.mockImplementationOnce(() => Promise.reject(new Error('queue down')));
+      const photos = [{ id: 'best', localDateTime: new Date('2025-12-10T12:00:00.000Z'), city: null, yearCount: 1 }];
+      mocks.memory.getOnThisDayItems.mockImplementation((id) =>
+        Promise.resolve(photos).then((items) => {
+          if (id === failingId && mocks.memory.getOnThisDayItems.mock.calls.length === 1) {
+            throw new Error('database busy');
+          }
+          return items;
+        }),
+      );
+      // queueing reports an error, though the job may have been written
+      mocks.event.emit.mockImplementationOnce(() => Promise.reject(new Error('connection lost')));
 
       await sut.announceOnThisDay(NOW);
       await sut.announceOnThisDay(new Date(NOW.getTime() + 60_000));
 
       const sentTo = mocks.event.emit.mock.calls.map(([, event]) => (event as { userIds: string[] }).userIds[0]);
-      expect(sentTo).toEqual([failingId, userId, failingId]);
-      // each person's day is saved before their push is queued, and cleared again when it could not be
-      expect(mocks.systemMetadata.setEntry).toHaveBeenCalledWith('on-this-day-push', 'sent', userId, '2026-12-10');
-      expect(mocks.systemMetadata.setEntry).toHaveBeenCalledWith('on-this-day-push', 'sent', failingId, null);
+      // the unsure one is not queued again; the one whose photos failed is tried again and sent
+      expect(sentTo).toEqual([unsureId, userId, failingId]);
+      // each person's day is saved before their push is queued, and kept
+      expect(mocks.systemMetadata.setEntry).toHaveBeenCalledWith('on-this-day-push', 'sent', unsureId, '2026-12-10');
+      expect(mocks.systemMetadata.setEntry).not.toHaveBeenCalledWith('on-this-day-push', 'sent', unsureId, null);
     });
 
     it('still sends after a restart at the chosen minute, and one failure costs nobody else theirs', async () => {
