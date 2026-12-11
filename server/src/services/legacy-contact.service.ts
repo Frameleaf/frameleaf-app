@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundEx
 import { render, toPlainText } from '@react-email/render';
 import { createElement } from 'react';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import type { ArgOf } from 'src/repositories/event.repository.js';
 import { OnEvent, OnJob } from 'src/decorators.js';
 import {
   LegacyClaimResponseDto,
@@ -23,7 +24,6 @@ import {
   PushEventType,
   QueueName,
 } from 'src/enum.js';
-import type { ArgOf } from 'src/repositories/event.repository.js';
 import {
   LegacyClaim,
   LegacyClaimOutcome,
