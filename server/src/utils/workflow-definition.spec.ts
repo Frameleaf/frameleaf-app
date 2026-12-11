@@ -234,6 +234,20 @@ describe('definition version 2 (FL-1975)', () => {
     expect(workflowIssues(definition, methods)[0]?.message).toContain(message);
   });
 
+  it('refuses an If / otherwise on the answer that comes before its question (FL-1976)', () => {
+    const split = {
+      kind: 'split',
+      config: { on: 'answer' },
+      paths: [{ source: { filter: {} }, steps: [] }, { steps: [] }],
+    };
+    const definition = toDefinition({
+      trigger: WorkflowTrigger.AssetCreate,
+      steps: [],
+      tree: [split, { kind: 'ask', config: { days: 1 }, paths: [] }],
+    });
+    expect(workflowIssues(definition, methods)[0]?.message).toContain('needs an Ask me first block');
+  });
+
   it('a run that stops carries on after the block, down paths decided as it resumes (FL-1976)', async () => {
     const step = (id: string) => ({ id, method: 'core#webhook', config: {} });
     const definition = toDefinition({

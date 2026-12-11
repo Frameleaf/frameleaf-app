@@ -899,6 +899,34 @@ describe(WorkflowExecutionService.name, () => {
           expect(mocks.workflow.matchesSource).not.toHaveBeenCalled();
         });
 
+        it('a no to a question after the If / otherwise on the answer stops the photo', async () => {
+          const [yesId, afterAskId] = [newUuid(), newUuid()];
+          const [first, second] = [block('ask', {}), block('ask', {})];
+          const split = {
+            ...block('split', { on: 'answer' }),
+            paths: [
+              { id: 'yes', name: null, source: { filter: {} }, extra: {}, steps: [action(yesId, 'webhook')] },
+              { id: 'no', name: null, source: null, extra: {}, steps: [] },
+            ],
+          };
+          setup({
+            definitionSteps: [first, split, second, action(afterAskId, 'webhook')] as never,
+            steps: [runnableStep(yesId, 'webhook', 0, hook), runnableStep(afterAskId, 'webhook', 1, hook)],
+          });
+          mocks.plugin.callMethod.mockResolvedValue({});
+          mocks.workflow.finishWait.mockResolvedValue();
+
+          await sut.handleAssetTrigger({
+            workflowId,
+            assetId,
+            resume: { waitId: newUuid(), blockId: second.id },
+            values: { answer: 'no' },
+          });
+
+          expect(ran()).toEqual([]);
+          expect(mocks.workflow.log).toHaveBeenCalledWith(expect.objectContaining({ result: WorkflowResult.Halted }));
+        });
+
         it.each([
           ['goes straight on while At most has room', 'passed', [webhookId, afterId]],
           ['waits its turn when At most is full', 'waiting', [webhookId]],

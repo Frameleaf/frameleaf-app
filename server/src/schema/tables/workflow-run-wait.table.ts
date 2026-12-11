@@ -15,7 +15,8 @@ import { WorkflowTable } from 'src/schema/tables/workflow.table.js';
  */
 @Table('workflow_run_wait')
 @Check({ name: 'workflow_run_wait_reason_check', expression: "reason IN ('wait','ask','limit')" })
-@Index({ name: 'workflow_run_wait_due', columns: ['resumeAt'], where: '"resumedAt" IS NULL' })
+// the once-a-minute pass reads unfinished rows oldest first (claimDueWaits)
+@Index({ name: 'workflow_run_wait_due', columns: ['createdAt'], where: '"finishedAt" IS NULL' })
 @Index({ name: 'workflow_run_wait_step', columns: ['workflowId', 'stepId', 'resumedAt'] })
 @Index({ name: 'workflow_run_wait_asking', columns: ['ownerId'], where: `reason = 'ask' AND "resumedAt" IS NULL` })
 export class WorkflowRunWaitTable {

@@ -1606,9 +1606,14 @@ export class WorkflowExecutionService extends BaseService {
         return JobStatus.Skipped;
       }
       const blocks = workflowBlocks(expectedDefinition.steps);
-      const stoppedAt = blocks.find((block) => block.id === blockId);
-      // a "no" with no If / otherwise on the answer to hear it stops the photo there
-      if (stoppedAt?.kind === 'ask' && job.values?.answer !== 'yes' && blocks.every((block) => !isAnswerSplit(block))) {
+      const stoppedIndex = blocks.findIndex((block) => block.id === blockId);
+      // a "no" with no If / otherwise on the answer after this question to hear it stops the photo there
+      // ponytail: "after" is tree order, so a split on a sibling path after it also counts
+      if (
+        blocks[stoppedIndex]?.kind === 'ask' &&
+        job.values?.answer !== 'yes' &&
+        !blocks.slice(stoppedIndex + 1).some((block) => isAnswerSplit(block))
+      ) {
         await log({ result: WorkflowResult.Halted });
         return;
       }
@@ -1756,14 +1761,14 @@ export class WorkflowExecutionService extends BaseService {
               resumeAt: null as Date | null,
               state: {
                 // what the run carries on as. A run on the library does not hold its place: the photo
-                // has passed through it, and carries on only while the automation is on.
+                // has passed through it, and carries on only while the automation is on. "Which photos"
+                // is not kept: the resumed photo is checked against the automation as it is then.
                 job: {
                   workflowId,
                   assetId,
                   runId,
                   attempt,
                   causation: job.causation ?? workflowCausation.getStore(),
-                  ...preparedSource,
                   path: plan.path.slice(0, item.decided),
                   ...(Object.keys(job.values ?? {}).length > 0 && { values: job.values }),
                 },

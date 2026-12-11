@@ -351,9 +351,12 @@ export class WorkflowRepository {
     return rows;
   }
   async cancelBatches(workflowId: string, batchId?: string) {
-    await sql`UPDATE workflow_batch SET status='cancelled',"updatedAt"=now(),"finishedAt"=now() WHERE "workflowId"=${workflowId}::uuid AND status IN ('pending','running') ${batchId ? sql`AND id=${batchId}::uuid` : sql``}`.execute(
-      this.db,
-    );
+    // FL-1976: photos of a stopped run that are waiting (Wait, Ask me first, At most) stop with it
+    await sql`WITH cancelled AS (
+        UPDATE workflow_batch SET status='cancelled',"updatedAt"=now(),"finishedAt"=now() WHERE "workflowId"=${workflowId}::uuid AND status IN ('pending','running') ${batchId ? sql`AND id=${batchId}::uuid` : sql``} RETURNING id
+      )
+      UPDATE workflow_run_wait SET "finishedAt"=now() WHERE "finishedAt" IS NULL AND "workflowId"=${workflowId}::uuid
+        AND "runId" IN (SELECT i.id FROM workflow_batch_item i JOIN cancelled c ON c.id=i."batchId")`.execute(this.db);
   }
   async pendingBatches() {
     return (

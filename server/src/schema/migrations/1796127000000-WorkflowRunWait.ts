@@ -21,7 +21,7 @@ export async function up(db: Kysely<any>): Promise<void> {
     CONSTRAINT "workflow_run_wait_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "user" (id) ON UPDATE CASCADE ON DELETE CASCADE,
     CONSTRAINT workflow_run_wait_reason_check CHECK (reason = ANY (ARRAY['wait'::text, 'ask'::text, 'limit'::text]))
   )`.execute(db);
-  await sql`CREATE INDEX workflow_run_wait_due ON workflow_run_wait ("resumeAt") WHERE ("resumedAt" IS NULL)`.execute(
+  await sql`CREATE INDEX workflow_run_wait_due ON workflow_run_wait ("createdAt") WHERE ("finishedAt" IS NULL)`.execute(
     db,
   );
   await sql`CREATE INDEX workflow_run_wait_step ON workflow_run_wait ("workflowId", "stepId", "resumedAt")`.execute(db);

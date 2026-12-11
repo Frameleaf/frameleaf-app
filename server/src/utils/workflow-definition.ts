@@ -341,7 +341,7 @@ const blockIssues = (definition: Pick<WorkflowDefinitionDocument, 'trigger' | 's
           message: 'If / otherwise on "I said yes" needs a yes path and an otherwise path.',
         });
       }
-      if (blocks.every((other) => other.kind !== 'ask')) {
+      if (!blocks.slice(0, blocks.indexOf(block)).some((other) => other.kind === 'ask')) {
         issues.push({
           code: WorkflowIssueCode.ConfigInvalid,
           message: 'If / otherwise on "I said yes" needs an Ask me first block before it.',
