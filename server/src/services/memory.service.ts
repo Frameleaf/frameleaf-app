@@ -229,6 +229,8 @@ export const onThisDayPushDay = (pushTime: string, zone: string, since: Date, no
 
 // ponytail: a plain advisory-lock id beside DatabaseLock (last is 990); src/enum.ts is pinned by the schema catalog
 const ON_THIS_DAY_LOCK = 991 as DatabaseLock;
+/** The instant through which On this day notifications were sent, as `{ through }`; a plain key for the same reason. */
+const ON_THIS_DAY_STATE = 'on-this-day-push' as SystemMetadataKey;
 
 @Injectable()
 export class MemoryService extends BaseService {
@@ -348,7 +350,7 @@ export class MemoryService extends BaseService {
     }
     // kept in the database, so a restart at the chosen minute still sends, and never twice. After a pause
     // (the server was off or asleep) only the last few minutes count: a morning push never arrives at night.
-    const state = await this.systemMetadataRepository.get('on-this-day-push');
+    const state = await this.systemMetadataRepository.get(ON_THIS_DAY_STATE);
     // a time ahead of now was written by a clock that ran fast; trusting it would send nothing until then
     const through = state ? Date.parse(state.through) : NaN;
     const known = Number.isNaN(through) || through > now.getTime() ? 0 : through;
@@ -407,7 +409,7 @@ export class MemoryService extends BaseService {
         this.logger.warn(`Could not send an On this day notification to ${ownerId}: ${error}`);
       }
     }
-    await this.systemMetadataRepository.set('on-this-day-push', { through: now.toISOString() });
+    await this.systemMetadataRepository.set(ON_THIS_DAY_STATE, { through: now.toISOString() });
   }
 
   /**
