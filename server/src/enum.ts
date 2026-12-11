@@ -2568,6 +2568,7 @@ export enum JobName {
   /** FL-1022 / FL-1044: read the people and chapters of one video, and of every video still to read. */
   VideoUnderstandingQueueAll = 'VideoUnderstandingQueueAll',
   VideoUnderstanding = 'VideoUnderstanding',
+  VideoUnderstandingRematch = 'VideoUnderstandingRematch',
   NsfwDetectionQueueAll = 'NsfwDetectionQueueAll',
   NsfwDetection = 'NsfwDetection',
 
@@ -2660,6 +2661,7 @@ export const JobNameSchema = z
     // FL-1044: observed through each video's reading state
     JobName.VideoUnderstandingQueueAll,
     JobName.VideoUnderstanding,
+    JobName.VideoUnderstandingRematch,
     // the member's key: its value is 'media-import', unlike the names above
     'MediaImport',
   ])

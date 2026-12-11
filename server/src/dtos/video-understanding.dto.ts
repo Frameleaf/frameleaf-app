@@ -78,7 +78,6 @@ const VideoFaceNameResponseSchema = z
     personId: z.uuidv4(),
     name: z.string(),
     created: z.boolean().describe('A new person was made'),
-    matchedElsewhere: z.int().min(0).describe('Faces in your other videos that now show this person'),
   })
   .meta({ id: 'VideoFaceNameResponseDto' });
 

@@ -202724,12 +202724,6 @@
             "description": "A new person was made",
             "type": "boolean"
           },
-          "matchedElsewhere": {
-            "description": "Faces in your other videos that now show this person",
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
           "name": {
             "type": "string"
           },
@@ -202741,7 +202735,6 @@
         },
         "required": [
           "created",
-          "matchedElsewhere",
           "name",
           "personId"
         ],

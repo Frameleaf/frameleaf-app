@@ -1898,6 +1898,17 @@ const hiddenContentAssetPredicates = (filter: HiddenContentFilter, assetAlias = 
         and asset_face."isVisible" is true
     )`,
       ),
+      // FL-1022: a person seen only by reading a video hides that video too
+      maybeScopedToOwner(
+        filter,
+        assetAlias,
+        sql<boolean>`exists (
+      select 1
+      from video_face
+      where video_face."personGroupId" = ${anyUuid(filter.personIds)}
+        and video_face."assetId" = ${sql.ref(`${assetAlias}.id`)}
+    )`,
+      ),
     );
   }
   if (filter.petIds.length > 0) {
@@ -1976,6 +1987,12 @@ const matchesOwnerRules = (assetId: Expression<unknown>, ownerId: Expression<unk
             and asset_face."personGroupId" in ${ownerRuleIds('personIds')}
             and asset_face."deletedAt" is null
             and asset_face."isVisible" is true
+        )
+        or exists (
+          select 1
+          from video_face
+          where video_face."personGroupId" in ${ownerRuleIds('personIds')}
+            and video_face."assetId" = ${assetId}
         )
         or exists (
           select 1

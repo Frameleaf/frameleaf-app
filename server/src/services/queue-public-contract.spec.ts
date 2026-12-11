@@ -37,6 +37,7 @@ describe('public queue job compatibility (FL-283)', () => {
       JobName.ScanSplit,
       JobName.VideoUnderstandingQueueAll,
       JobName.VideoUnderstanding,
+      JobName.VideoUnderstandingRematch,
       JobName.AssetWarmFilmstrip,
       JobName.AssetVideoFingerprintQueueAll,
       JobName.AssetVideoFingerprint,

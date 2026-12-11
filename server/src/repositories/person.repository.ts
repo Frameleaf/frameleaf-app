@@ -356,6 +356,14 @@ export class PersonRepository {
         qb.where('asset_face.personGroupId', 'is', null).where('asset_face.correctedAt', 'is', null),
       )
       .executeTakeFirst();
+    if (oldPersonGroupId && !faceIds && !onlyUndecided) {
+      // FL-1022: a whole person moving takes their faces in videos along (typed outside DB, so plain SQL)
+      await sql`update video_face set "personGroupId" = ${newPersonGroupId}::uuid
+        from asset
+        where asset.id = video_face."assetId"
+          and video_face."personGroupId" = ${oldPersonGroupId}::uuid
+          ${ownerId ? sql`and asset."ownerId" = ${ownerId}::uuid` : sql``}`.execute(this.db);
+    }
     return Number(result.numUpdatedRows ?? 0);
   }
   /**
@@ -922,15 +930,21 @@ export class PersonRepository {
   }
   @GenerateSql()
   getAllWithoutFaces() {
-    return this.db
-      .selectFrom('person')
-      .selectAll('person')
-      .leftJoin('asset_face', 'asset_face.personGroupId', 'person.personGroupId')
-      .where('asset_face.deletedAt', 'is', null)
-      .where((eb) => eb.or([eb('asset_face.isVisible', 'is', null), eb('asset_face.isVisible', '=', true)]))
-      .having((eb) => eb.fn.count('asset_face.assetId'), '=', 0)
-      .groupBy(['person.ownerId', 'person.personGroupId'])
-      .execute();
+    return (
+      this.db
+        .selectFrom('person')
+        .selectAll('person')
+        .leftJoin('asset_face', 'asset_face.personGroupId', 'person.personGroupId')
+        .where('asset_face.deletedAt', 'is', null)
+        .where((eb) => eb.or([eb('asset_face.isVisible', 'is', null), eb('asset_face.isVisible', '=', true)]))
+        .having((eb) => eb.fn.count('asset_face.assetId'), '=', 0)
+        // FL-1022: a person named from a video only has faces there
+        .where(
+          sql<boolean>`not exists (select 1 from video_face where video_face."personGroupId" = "person"."personGroupId")`,
+        )
+        .groupBy(['person.ownerId', 'person.personGroupId'])
+        .execute()
+    );
   }
   @GenerateSql({ params: [DummyValue.UUID, { viewingUserId: DummyValue.UUID, isVisible: true }] })
   getFaces(assetId: string, options: GetFacesOptions) {
@@ -1380,7 +1394,7 @@ export class PersonRepository {
         )
         .execute();
       // the rest is shared with someone else, so this user gets a group of their own for each
-      await trx
+      const moved = await trx
         .with('shared', (db) =>
           db
             .selectFrom('person')
@@ -1420,20 +1434,36 @@ export class PersonRepository {
             .where('person.ownerId', '=', userId)
             .returning('person.personGroupId'),
         )
-        .updateTable('asset_face')
-        .from('mapping')
-        .innerJoin('moved_people', 'moved_people.personGroupId', 'mapping.newId')
-        .set((eb) => ({ personGroupId: eb.ref('mapping.newId') }))
-        .whereRef('asset_face.personGroupId', '=', 'mapping.oldId')
-        .where(({ exists, selectFrom }) =>
-          exists(
-            selectFrom('asset')
-              .select('asset.id')
-              .whereRef('asset.id', '=', 'asset_face.assetId')
-              .where('asset.ownerId', '=', userId),
-          ),
+        .with('moved_faces', (db) =>
+          db
+            .updateTable('asset_face')
+            .from('mapping')
+            .innerJoin('moved_people', 'moved_people.personGroupId', 'mapping.newId')
+            .set((eb) => ({ personGroupId: eb.ref('mapping.newId') }))
+            .whereRef('asset_face.personGroupId', '=', 'mapping.oldId')
+            .where(({ exists, selectFrom }) =>
+              exists(
+                selectFrom('asset')
+                  .select('asset.id')
+                  .whereRef('asset.id', '=', 'asset_face.assetId')
+                  .where('asset.ownerId', '=', userId),
+              ),
+            )
+            .returning('asset_face.id'),
         )
+        .selectFrom('mapping')
+        .innerJoin('moved_people', 'moved_people.personGroupId', 'mapping.newId')
+        .select(['mapping.oldId', 'mapping.newId'])
         .execute();
+      if (moved.length > 0) {
+        // FL-1022: the user's faces in videos follow their people to the new groups (video_face is typed outside DB)
+        const ids = (key: 'oldId' | 'newId') => `{${moved.map((row) => row[key]).join(',')}}`;
+        await sql`update video_face set "personGroupId" = moved."newId"
+          from asset, unnest(${ids('oldId')}::uuid[], ${ids('newId')}::uuid[]) as moved("oldId", "newId")
+          where asset.id = video_face."assetId"
+            and asset."ownerId" = ${userId}::uuid
+            and video_face."personGroupId" = moved."oldId"`.execute(trx);
+      }
     });
   }
   @GenerateSql({ params: [DummyValue.UUID, 2] })

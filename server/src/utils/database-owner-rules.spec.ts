@@ -61,6 +61,38 @@ describe('owner Locked rules (FL-446)', () => {
     });
   });
 
+  it('hides a video where a Locked or hidden person is only seen by reading the video (FL-1022)', async () => {
+    const personId = '00000000-0000-4000-8000-0000000000b1';
+    await withScripted((db) => {
+      const others = db
+        .selectFrom('asset')
+        .select('asset.id')
+        .$call((qb) => withHiddenContentFilter(qb, { othersRulesViewerId: viewerId }))
+        .compile();
+      expect(others.sql).toContain(`video_face."personGroupId" in (select (jsonb_path_query(owner_rules.value`);
+      expect(others.sql).toContain(`video_face."assetId" = "asset"."id"`);
+
+      const own = db
+        .selectFrom('asset')
+        .select('asset.id')
+        .$call((qb) =>
+          withHiddenContentFilter(qb, {
+            hiddenContent: {
+              userId: viewerId,
+              includeNsfw: false,
+              tagIds: [],
+              personIds: [personId],
+              petIds: [],
+              scope: 'owned',
+            },
+          }),
+        )
+        .compile();
+      expect(own.sql).toContain('from video_face');
+      expect(own.sql).toContain(`video_face."assetId" = "asset"."id"`);
+    });
+  });
+
   it("hides a Studio export whose source, at any depth, matches the source owner's rules (FL-447)", async () => {
     await withScripted((db) => {
       const query = db

@@ -9,6 +9,14 @@ from
 where
   "asset_face"."assetId" = "asset"."id"
   and "asset_face"."personGroupId" = $2
+update video_face
+set
+  "personGroupId" = $1::uuid
+from
+  asset
+where
+  asset.id = video_face."assetId"
+  and video_face."personGroupId" = $2::uuid
 
 -- PersonRepository.unassignFaces
 update "asset_face"
@@ -1331,6 +1339,14 @@ where
     "asset_face"."isVisible" is null
     or "asset_face"."isVisible" = $1
   )
+  and not exists (
+    select
+      1
+    from
+      video_face
+    where
+      video_face."personGroupId" = "person"."personGroupId"
+  )
 group by
   "person"."ownerId",
   "person"."personGroupId"
@@ -2288,24 +2304,34 @@ with
       and "person"."ownerId" = $4
     returning
       "person"."personGroupId"
+  ),
+  "moved_faces" as (
+    update "asset_face"
+    set
+      "personGroupId" = "mapping"."newId"
+    from
+      "mapping"
+      inner join "moved_people" on "moved_people"."personGroupId" = "mapping"."newId"
+    where
+      "asset_face"."personGroupId" = "mapping"."oldId"
+      and exists (
+        select
+          "asset"."id"
+        from
+          "asset"
+        where
+          "asset"."id" = "asset_face"."assetId"
+          and "asset"."ownerId" = $5
+      )
+    returning
+      "asset_face"."id"
   )
-update "asset_face"
-set
-  "personGroupId" = "mapping"."newId"
+select
+  "mapping"."oldId",
+  "mapping"."newId"
 from
   "mapping"
   inner join "moved_people" on "moved_people"."personGroupId" = "mapping"."newId"
-where
-  "asset_face"."personGroupId" = "mapping"."oldId"
-  and exists (
-    select
-      "asset"."id"
-    from
-      "asset"
-    where
-      "asset"."id" = "asset_face"."assetId"
-      and "asset"."ownerId" = $5
-  )
 commit
 
 -- PersonRepository.createGroups

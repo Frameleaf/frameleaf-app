@@ -111,6 +111,18 @@ describe(JobRepository.name, () => {
     ]);
   });
 
+  it('keeps one read of a video and one rematch per named person queued or running (FL-1044)', async () => {
+    await sut.queue({ name: JobName.VideoUnderstanding, data: { id: 'video' } });
+    await sut.queue({ name: JobName.VideoUnderstanding, data: { id: 'video', force: true } });
+    await sut.queue({ name: JobName.VideoUnderstandingRematch, data: { id: 'video', personGroupId: 'person' } });
+
+    expect(enqueue.mock.calls.map(([items]) => items[0].options)).toEqual([
+      { deduplication: { id: 'VideoUnderstanding:video' } },
+      { deduplication: { id: 'VideoUnderstanding:video' } },
+      { deduplication: { id: 'VideoUnderstandingRematch:video:person' } },
+    ]);
+  });
+
   it('lets the shared search wait longer under the same key while a scheduled scan runs (FL-1534)', async () => {
     await sut.queue({
       name: JobName.MediaHealthLocateMissing,

@@ -889,6 +889,8 @@ export type JobItem =
   /** FL-1022 / FL-1044: `force` reads a video again even when it was read from the same original. */
   | { name: JobName.VideoUnderstandingQueueAll; data?: IBaseJob }
   | { name: JobName.VideoUnderstanding; data: IEntityJob }
+  /** After a face is named: the owner's unmatched video faces near that person in this video become them. */
+  | { name: JobName.VideoUnderstandingRematch; data: { id: string; personGroupId: string } }
   | { name: JobName.NsfwDetectionQueueAll; data: IBaseJob }
   | { name: JobName.NsfwDetection; data: IEntityJob }
 

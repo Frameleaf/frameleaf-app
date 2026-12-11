@@ -226,3 +226,20 @@ export const carryRenamedTitles = (
   }
   return titles;
 };
+
+/** The mean of the vectors; cosine distance does not care about its length. */
+export const centroid = (embeddings: number[][]): number[] => {
+  const sum = embeddings[0].map(() => 0);
+  for (const embedding of embeddings) {
+    for (const [index, value] of embedding.entries()) {
+      sum[index] += value;
+    }
+  }
+  return sum.map((value) => value / embeddings.length);
+};
+
+/** The smallest v7 uuid of the millisecond `at`: every row id made from then on sorts at or after it. */
+export const uuidV7Floor = (at: Date): string => {
+  const hex = Math.floor(at.getTime()).toString(16).padStart(12, '0');
+  return `${hex.slice(0, 8)}-${hex.slice(8)}-0000-0000-000000000000`;
+};

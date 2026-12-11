@@ -8844,8 +8844,6 @@ export type VideoFaceNameDto = {
 export type VideoFaceNameResponseDto = {
     /** A new person was made */
     created: boolean;
-    /** Faces in your other videos that now show this person */
-    matchedElsewhere: number;
     name: string;
     personId: string;
 };
