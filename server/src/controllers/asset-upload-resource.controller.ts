@@ -35,7 +35,7 @@ import { ApiTag, Permission } from 'src/enum.js';
 import { Auth, Authenticated } from 'src/middleware/auth.guard.js';
 import { AssetUploadDirectService } from 'src/services/asset-upload-direct.service.js';
 import { AssetUploadResourceService } from 'src/services/asset-upload-resource.service.js';
-import { MAX_UNADJUSTED_ORIGINAL_BYTES } from 'src/utils/asset-companion.js';
+import { MAX_UNADJUSTED_ORIGINAL_BYTES, companionUploadStorage } from 'src/utils/asset-companion.js';
 import { assetUploadRequestHeaders, writeAssetUploadHeaders } from 'src/utils/asset-upload-response.js';
 import { atRequestBase } from 'src/utils/base-path.js';
 import { writeInformation } from 'src/utils/response.js';
@@ -177,7 +177,7 @@ export class AssetUploadResourceController {
         { name: 'adjustmentData', maxCount: 1 },
         { name: 'unadjustedOriginal', maxCount: 1 },
       ],
-      { limits: { files: 2, fileSize: MAX_UNADJUSTED_ORIGINAL_BYTES } },
+      { storage: companionUploadStorage, limits: { files: 2, fileSize: MAX_UNADJUSTED_ORIGINAL_BYTES } },
     ),
   )
   @ApiConsumes('multipart/form-data')
