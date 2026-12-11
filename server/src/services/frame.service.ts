@@ -215,14 +215,14 @@ const withFreshCode = async <T>(insert: (code: string) => Promise<T>): Promise<{
 const pairExpiry = () => new Date(Date.now() + FRAME_PAIR_MINUTES * 60 * 1000);
 
 /** Administrators and adults pair, rename and remove frames; child and guest accounts can't. */
-const requireAdult = (auth: AuthDto) => {
+const requireAdult = (auth: AuthDto, action = 'pair, rename or remove a frame') => {
   // a signed-in person only: a key, a connected app or a shared link could otherwise mint a token that reads the whole library
   if (!auth.session || auth.apiKey || auth.oauthApp || auth.sharedLink) {
-    throw new ForbiddenException('Pair, rename or remove a frame while signed in to Frameleaf.');
+    throw new ForbiddenException(`${action[0].toUpperCase()}${action.slice(1)} while signed in to Frameleaf.`);
   }
   const kind = auth.user.accountKind ?? AccountKind.Standard;
   if (!auth.user.isAdmin && kind !== AccountKind.Standard) {
-    throw new ForbiddenException("Child and guest accounts can't pair, rename or remove a frame.");
+    throw new ForbiddenException(`Child and guest accounts can't ${action}.`);
   }
 };
 
@@ -267,7 +267,7 @@ export class FrameService {
 
   /** FL-2021: administrators and adults change them; child and guest accounts can't (owner decision 9). */
   async updateSettings(auth: AuthDto, dto: FrameSettingsDto): Promise<FrameSettings> {
-    requireAdult(auth);
+    requireAdult(auth, 'change frame settings');
     await this.requireSources(auth, dto.sources);
     const settings = mergeFrameSettings(dto);
     await this.systemMetadataRepository.set(SystemMetadataKey.FramesSettings, settings);
