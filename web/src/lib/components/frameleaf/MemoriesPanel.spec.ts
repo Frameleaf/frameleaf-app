@@ -9,6 +9,7 @@ import {
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { goto } from '$app/navigation';
 import { memoryManager } from '$lib/managers/memory-manager.svelte';
 import en from '../../../../../i18n/en.json';
 import MemoriesPanel from './MemoriesPanel.svelte';
@@ -304,6 +305,17 @@ describe('MemoriesPanel', () => {
     await vi.waitFor(() => expect(memoryManager.memories).toHaveLength(1));
     expect(updateMemory).toHaveBeenLastCalledWith({ id: 'old', memoryUpdateDto: { isHidden: false } });
     expect(memoryManager.hidden).toHaveLength(0);
+  });
+
+  // FL-1068 (approved mock FL-857): a photo book from a memory, from its card's menu.
+  it('starts a photo book from a memory', async () => {
+    memoryManager.memories = [onDay('old', '2026-08-01', 2020)];
+
+    render(MemoriesPanel);
+
+    await fireEvent.click(screen.getByRole('button', { name: /More actions for 6 years ago/ }));
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'Make a book' }));
+    expect(goto).toHaveBeenCalledWith('/prints?view=book&source=memory%3Aold');
   });
 
   // FL-356: a visit to a landmark wears the landmark's badge and can be kept as an album.

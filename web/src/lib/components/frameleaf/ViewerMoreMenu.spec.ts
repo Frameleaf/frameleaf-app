@@ -10,6 +10,7 @@ import { deferredPromise } from '@test-data/deferred';
 import { assetFactory } from '@test-data/factories/asset-factory';
 import { personFactory } from '@test-data/factories/person-factory';
 import { preferencesFactory } from '@test-data/factories/preferences-factory';
+import { sharedLinkFactory } from '@test-data/factories/shared-link-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 import ViewerMoreMenu from './ViewerMoreMenu.svelte';
 
@@ -20,6 +21,9 @@ const features = vi.hoisted(() => ({
   },
 }));
 vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({ featureFlagsManager: features }));
+
+const prints = vi.hoisted(() => ({ orderPrints: vi.fn() }));
+vi.mock('$lib/frameleaf/prints/entry', () => prints);
 
 vi.mock('$lib/utils/asset-utils', async (original) => ({
   ...(await original<typeof import('$lib/utils/asset-utils')>()),
@@ -105,6 +109,36 @@ it.each([
     await toggleSection(SHARE);
   }
   expect(screen.queryByText('frameleaf_editor_export_sdr_jpeg')).not.toBeInTheDocument();
+});
+
+// FL-1066 (approved mock FL-857): a print of this photo, never of a video, a trashed or Locked item.
+it('orders prints of the photo from the menu', async () => {
+  const asset = assetFactory.build({ ownerId: 'owner', type: AssetTypeEnum.Image });
+  render(ViewerMoreMenu, { asset, preAction: vi.fn(), onAction: vi.fn() });
+  await fireEvent.click(screen.getByRole('menuitem', { name: 'frameleaf_prints_order_prints' }));
+  expect(prints.orderPrints).toHaveBeenCalledWith([asset.id]);
+});
+
+it.each([{ type: AssetTypeEnum.Video }, { isTrashed: true }, { visibility: AssetVisibility.Locked }])(
+  'offers no prints for %j',
+  (overrides) => {
+    render(ViewerMoreMenu, {
+      asset: assetFactory.build({ ownerId: 'owner', type: AssetTypeEnum.Image, ...overrides }),
+      preAction: vi.fn(),
+      onAction: vi.fn(),
+    });
+    expect(screen.queryByRole('menuitem', { name: 'frameleaf_prints_order_prints' })).not.toBeInTheDocument();
+  },
+);
+
+it('offers no prints through a shared link', () => {
+  setSharedLink(sharedLinkFactory.build());
+  render(ViewerMoreMenu, {
+    asset: assetFactory.build({ ownerId: 'owner', type: AssetTypeEnum.Image }),
+    preAction: vi.fn(),
+    onAction: vi.fn(),
+  });
+  expect(screen.queryByRole('menuitem', { name: 'frameleaf_prints_order_prints' })).not.toBeInTheDocument();
 });
 
 it('offers the server HDR formats only for a reconstructible HDR original', async () => {
@@ -277,13 +311,14 @@ describe('the short list and its sections (FL-1811)', () => {
         'show_in_timeline',
         'frameleaf_viewer_menu_find_similar',
         'frameleaf_viewer_menu_tag_people',
+        'frameleaf_prints_order_prints',
         SHARE,
         'frameleaf_viewer_group_stack',
         'frameleaf_viewer_group_set_as',
         'frameleaf_viewer_section_fix',
         VIEWER,
       ]);
-      for (const row of screen.getAllByRole('menuitem').slice(7)) {
+      for (const row of screen.getAllByRole('menuitem').slice(8)) {
         expect(row).toHaveAttribute('aria-expanded', 'false');
       }
       expect(screen.queryByRole('presentation')).not.toBeInTheDocument();

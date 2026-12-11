@@ -1170,8 +1170,8 @@
             </MenuItem>
           </div>
         {/if}
-        {#if album.kind !== AlbumKind.Space && !boards}
-          <!-- FL-1066 / FL-1068 (approved mock FL-857): prints and a photo book from this album. -->
+        {#if album.kind !== AlbumKind.Space && !boards && !album.isLocked}
+          <!-- FL-1066 / FL-1068 (approved mock FL-857): prints and a photo book from this album; a Locked album's photos never leave. -->
           <div role="group" aria-label={$t('frameleaf_prints_menu_group')}>
             <div class="menu-heading" aria-hidden="true">{$t('frameleaf_prints_menu_group')}</div>
             <MenuItem disabled={assetCount === 0} onSelect={() => void orderAlbumPrints(album.id)}>

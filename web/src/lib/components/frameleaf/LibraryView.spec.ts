@@ -764,6 +764,16 @@ describe('LibraryView', () => {
       expect(navigation.goto).toHaveBeenCalledWith('/studio?assets=a%2Cb');
     });
 
+    // FL-1066 (approved mock FL-857): Order prints opens Prints & books with the selection.
+    it('orders prints of the selection', async () => {
+      await setupBars();
+      librarySession.dispatch({ type: 'selection', ids: ['a', 'b'] });
+      await tick();
+
+      await fireEvent.click(screen.getByTestId('selection-leading-order-prints'));
+      expect(navigation.goto).toHaveBeenCalledWith('/prints?view=order&step=product&photos=a%2Cb');
+    });
+
     it('counts what an active filter leaves, once per result set', async () => {
       sdkMock.searchAssetStatistics.mockResolvedValue({ total: 7 } as never);
       render(LibraryView, {
@@ -855,6 +865,7 @@ describe('LibraryView', () => {
       await tick();
 
       expect(screen.getByTestId('selection-leading-studio')).toBeDisabled();
+      expect(screen.getByTestId('selection-leading-order-prints')).toBeDisabled();
       await fireEvent.click(screen.getByTestId('selection-leading-studio'));
       expect(navigation.goto).not.toHaveBeenCalled();
     });
@@ -885,6 +896,7 @@ describe('LibraryView', () => {
 
       expect(screen.queryByTestId('selection-leading-compare')).not.toBeInTheDocument();
       expect(screen.queryByTestId('selection-leading-studio')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('selection-leading-order-prints')).not.toBeInTheDocument();
       expect(screen.queryByTestId('library-status-bar')).not.toBeInTheDocument();
     });
 
