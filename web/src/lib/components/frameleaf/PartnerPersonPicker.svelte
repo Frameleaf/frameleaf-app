@@ -60,7 +60,7 @@
       note = '';
       foundId = '';
       if (!isFullAddress(typed)) {
-        if (typed && picked && !shown.some(({ id }) => id === picked)) {
+        if (typed && picked && shown.every(({ id }) => id !== picked)) {
           picked = '';
         }
         return;
@@ -202,11 +202,11 @@
     min-height: 60px;
     margin: 0;
     padding: var(--fl-space-2) var(--fl-space-3);
-    border-radius: var(--fl-radius-md);
+    border-radius: var(--fl-radius-control);
     cursor: pointer;
   }
   .person:hover {
-    background: var(--fl-hover);
+    background: var(--fl-raised);
   }
   .person:has(input:focus-visible) {
     outline: var(--fl-focus-ring);
@@ -226,7 +226,7 @@
   }
   .person strong {
     overflow: hidden;
-    font-weight: var(--fl-weight-semibold);
+    font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -244,8 +244,8 @@
   }
   .skeleton span {
     height: 40px;
-    border-radius: var(--fl-radius-md);
-    background: var(--fl-hover);
+    border-radius: var(--fl-radius-control);
+    background: var(--fl-raised);
   }
   .skeleton span + span {
     height: 14px;
