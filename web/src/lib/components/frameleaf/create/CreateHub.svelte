@@ -68,6 +68,10 @@
     const known = (item: { sourceFileName?: string | null }) => item.sourceFileName;
     const wanted = new Set<string>();
     for (const item of read.recent) {
+      // null when the original is Locked or no longer visible to this person: it is not named
+      if (!item.sourceAssetId) {
+        continue;
+      }
       const name = known(item as { sourceFileName?: string | null });
       if (name) {
         names[item.sourceAssetId] = name;
@@ -370,7 +374,7 @@
           </div>
           <div class="crt-grid">
             {#each results as result (result.assetId)}
-              {@const name = names[result.sourceAssetId] ?? ''}
+              {@const name = result.sourceAssetId ? (names[result.sourceAssetId] ?? '') : ''}
               {@const price = charged(result)}
               <article class="crt-card">
                 <button
@@ -386,13 +390,15 @@
                   </span>
                 </button>
                 <div class="crt-card-text">
-                  <a class="crt-from" href={Route.viewAsset({ id: result.sourceAssetId })}>
-                    <img src={thumb(result.sourceAssetId)} alt="" />
-                    <span>
-                      <small>{$t('frameleaf_create_made_from')}</small>
-                      <strong>{name}</strong>
-                    </span>
-                  </a>
+                  {#if result.sourceAssetId}
+                    <a class="crt-from" href={Route.viewAsset({ id: result.sourceAssetId })}>
+                      <img src={thumb(result.sourceAssetId)} alt="" />
+                      <span>
+                        <small>{$t('frameleaf_create_made_from')}</small>
+                        <strong>{name}</strong>
+                      </span>
+                    </a>
+                  {/if}
                   <p>
                     {date(result.createdAt)}{#if price !== null}{' · '}{formatUsd(price)}{/if}
                   </p>

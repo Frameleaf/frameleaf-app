@@ -41,19 +41,22 @@
       <Icon icon={mdiCreationOutline} size="15" aria-hidden />
       <span>{$t('frameleaf_create_made_with')} · {links.madeFrom.label}</span>
     </div>
-    <ul>
-      <li>
-        <button
-          type="button"
-          aria-label={$t('frameleaf_create_open_original')}
-          title={$t('frameleaf_create_open_original')}
-          onclick={() => links?.madeFrom && onOpen(links.madeFrom.sourceAssetId)}
-        >
-          <img src={thumb(links.madeFrom.sourceAssetId)} alt="" draggable="false" />
-          <span>{$t('frameleaf_create_compare_original')}</span>
-        </button>
-      </li>
-    </ul>
+    {#if links.madeFrom.sourceAssetId}
+      {@const sourceId = links.madeFrom.sourceAssetId}
+      <ul>
+        <li>
+          <button
+            type="button"
+            aria-label={$t('frameleaf_create_open_original')}
+            title={$t('frameleaf_create_open_original')}
+            onclick={() => onOpen(sourceId)}
+          >
+            <img src={thumb(sourceId)} alt="" draggable="false" />
+            <span>{$t('frameleaf_create_compare_original')}</span>
+          </button>
+        </li>
+      </ul>
+    {/if}
   </section>
 {:else if links && links.results.length > 0}
   <section
