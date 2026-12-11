@@ -142,6 +142,9 @@ const PrintCatalogueSchema = z
     bookPages: z.object({ min: z.int(), max: z.int(), step: z.int(), included: z.int() }),
     calendarSizes: z.array(CalendarSizeResponse),
     holidayRegions: z.array(z.string()),
+    holidays: z
+      .record(z.string(), z.record(z.string(), z.string()))
+      .describe('Each region’s holidays by `MM-DD` (a province’s include its country’s); a region with none is empty'),
     layouts: z.array(LayoutResponse),
   })
   .meta({ id: 'PrintCatalogueResponseDto' });

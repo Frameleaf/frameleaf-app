@@ -81,6 +81,12 @@ describe(PrintService.name, () => {
     mocks.systemMetadata.get.mockResolvedValue({ cloudUserId: 'x' } as never);
   });
 
+  it('lists holidays by region for the calendar editor', async () => {
+    const catalogue = await sut.getCatalogue(auth);
+    expect(catalogue.holidays['Canada']['07-01']).toBe('Canada Day');
+    expect(catalogue.holidays['No holidays']).toEqual({});
+  });
+
   describe('quote', () => {
     it('prices a line with its print quality', async () => {
       const quote = await sut.quote(auth, { items: [line] });

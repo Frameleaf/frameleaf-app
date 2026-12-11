@@ -87,6 +87,7 @@ import {
   autoLayout,
   bookWarnings,
   calendarMonths,
+  holidaysFor,
 } from 'src/utils/print-layout.js';
 import {
   DEFAULT_CROP,
@@ -275,6 +276,7 @@ export class PrintService extends BaseService {
       bookPages: { ...BOOK_PAGES, included: BOOK_PAGES.min },
       calendarSizes: CALENDAR_SIZES.map((size) => ({ id: size.id, label: size.label, price: size.price })),
       holidayRegions: [...HOLIDAY_REGIONS],
+      holidays: Object.fromEntries(HOLIDAY_REGIONS.map((region) => [region, holidaysFor(region)])),
       layouts: SPREAD_LAYOUTS.map((layout) => ({
         id: layout.id,
         name: layout.name,
