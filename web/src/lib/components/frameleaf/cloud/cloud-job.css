@@ -145,3 +145,13 @@
   color: var(--fl-text);
   font-weight: 600;
 }
+
+/* FL-1082: a set price per result. The note on what leaves this server sits between rules, as in the mock. */
+.fcj-fixed-note {
+  margin: 0;
+  padding-block: var(--fl-space-4);
+  border-block: 1px solid var(--fl-border);
+  color: var(--fl-muted);
+  font-size: var(--fl-font-small);
+  line-height: 1.5;
+}

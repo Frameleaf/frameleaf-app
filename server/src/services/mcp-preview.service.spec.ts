@@ -74,4 +74,29 @@ describe(McpPreviewService.name, () => {
     await expect(sut.read(await makeToken(), resource, null)).rejects.toBeInstanceOf(NotFoundException);
     expect(viewThumbnail).not.toHaveBeenCalled();
   });
+
+  it('signs a URL for at most ten minutes, for one grant and one photo (FL-1015)', async () => {
+    const token = (await makeToken())!;
+    const payload = JSON.parse(Buffer.from(token.split('.', 2)[1], 'base64url').toString());
+    expect(payload).toMatchObject({ sub: app.grantId, jti: assetId, aud: resource });
+    expect(payload.exp * 1000 - Date.now()).toBeLessThanOrEqual(10 * 60 * 1000);
+  });
+
+  it('rejects a URL moved to another photo (FL-1015)', async () => {
+    const [header, body, signature] = (await makeToken())!.split('.', 3);
+    const payload = JSON.parse(Buffer.from(body, 'base64url').toString());
+    const moved = Buffer.from(JSON.stringify({ ...payload, jti: '13d42754-73a2-4cde-904c-08e4cd479df8' })).toString(
+      'base64url',
+    );
+    await expect(sut.read(`${header}.${moved}.${signature}`, resource, null)).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+    expect(viewThumbnail).not.toHaveBeenCalled();
+  });
+
+  it('never serves a Locked or rule-hidden photo (FL-1015)', async () => {
+    mocks.asset.isCastable.mockResolvedValue(false);
+    await expect(sut.read(await makeToken(), resource, null)).rejects.toBeInstanceOf(NotFoundException);
+    expect(mocks.asset.isCastable).toHaveBeenCalledWith(assetId, undefined, true);
+  });
 });
