@@ -936,6 +936,11 @@ export type JobItem =
         path?: Array<{ blockId: string; pathId: string | null }>;
         /** FL-1977: values the run already knows: `album` from the trigger, and what it remembered before a retry. */
         values?: Record<string, string>;
+        /**
+         * FL-1976: the run stopped at this block (Wait, Ask me first, At most) and carries on after it;
+         * `waitId` is its `workflow_run_wait` row.
+         */
+        resume?: { waitId: string; blockId: string };
         /** The complete definition at failure; continuation is refused if it has changed. */
         definitionSha256?: string;
         /** A manual retry is never retried automatically. */

@@ -14,6 +14,7 @@ import {
   WorkflowScheduleSchema,
   type WorkflowSource,
   WorkflowSourceSchema,
+  nextWorkflowOccurrence,
 } from 'src/utils/workflow-source.js';
 import { isMethodCompatible, parseMethodString, triggerMap } from 'src/utils/workflow.js';
 
@@ -64,9 +65,18 @@ export type WorkflowIssue = { step?: number; code: WorkflowIssueCode; message: s
 
 /**
  * The block kinds this server runs: `split` is If / otherwise, `switch` is Choose a path, and (FL-1977)
- * `setVar` is Remember a value, `run` is Run another automation, `onError` is If a step fails.
+ * `setVar` is Remember a value, `run` is Run another automation, `onError` is If a step fails, and
+ * (FL-1976) `wait` is Wait, `ask` is Ask me first, `limit` is At most: a run stops at those three.
  */
-export const WORKFLOW_BLOCK_KINDS = ['split', 'switch', 'setVar', 'run', 'onError'] as const;
+export const WORKFLOW_BLOCK_KINDS = ['split', 'switch', 'setVar', 'run', 'onError', 'wait', 'ask', 'limit'] as const;
+/** FL-1976: the blocks a run stops at, to carry on later. */
+export const WORKFLOW_PAUSE_KINDS = ['wait', 'ask', 'limit'] as const;
+export const pauseKind = (kind: string) => WORKFLOW_PAUSE_KINDS.find((candidate) => candidate === kind);
+/** FL-1976: the longest Wait, a year, in minutes. */
+export const WORKFLOW_MAX_WAIT_MINUTES = 525_600;
+/** FL-1976: an If / otherwise with `config.on: "answer"` takes its first path when Ask me first was answered yes. */
+export const isAnswerSplit = (block: WorkflowDefinitionBlock) =>
+  block.kind === 'split' && block.config?.on === 'answer';
 
 /** FL-1977: the most times If a step fails tries the step before it again. */
 export const WORKFLOW_MAX_RETRIES = 5;
@@ -116,18 +126,25 @@ export type WorkflowPlanItem =
       /** If a step fails: try again this many times, then run these and carry on. */
       onError?: { blockId: string; pathId: string | null; retries: number; items: WorkflowPlanItem[] };
     }
-  | { type: 'block'; block: WorkflowDefinitionBlock };
+  | {
+      type: 'block';
+      block: WorkflowDefinitionBlock;
+      /** How many paths were chosen before the photo reached this block; a run that stops here keeps those. */
+      decided: number;
+    };
 
 /**
  * What one photo runs, in order, and the path it took at each block it reached. A path's condition is
  * checked by `matches`; a path without one takes every photo left. A photo no path takes goes straight
  * on to the step after the block. `forced` (a retry) takes the paths an earlier attempt took instead of
- * checking again, so the retry carries on down the path the photo was on.
+ * checking again, so the retry carries on down the path the photo was on. `answer` is what Ask me first
+ * was told (FL-1976).
  */
 export async function planWorkflowRun(
   nodes: WorkflowDefinitionNode[],
   matches: (source: WorkflowSource) => Promise<boolean>,
   forced?: WorkflowRunPath | null,
+  answer?: string,
 ): Promise<{ actions: WorkflowDefinitionStep[]; items: WorkflowPlanItem[]; path: WorkflowRunPath }> {
   const path: WorkflowRunPath = [];
   const taken = new Map((forced ?? []).map((entry) => [entry.blockId, entry.pathId]));
@@ -155,7 +172,7 @@ export async function planWorkflowRun(
         continue;
       }
       if (node.kind !== 'split' && node.kind !== 'switch') {
-        items.push({ type: 'block', block: node });
+        items.push({ type: 'block', block: node, decided: path.length });
         continue;
       }
       let chosen: WorkflowDefinitionPath | undefined;
@@ -165,7 +182,7 @@ export async function planWorkflowRun(
         chosen = node.paths.find((candidate) => candidate.id === forcedId);
       } else {
         for (const candidate of node.paths) {
-          if (!candidate.source || (await matches(candidate.source))) {
+          if (!candidate.source || (isAnswerSplit(node) ? answer === 'yes' : await matches(candidate.source))) {
             chosen = candidate;
             break;
           }
@@ -179,6 +196,32 @@ export async function planWorkflowRun(
   const items = await walk(nodes);
   return { actions: items.flatMap((item) => (item.type === 'action' ? [item.step] : [])), items, path };
 }
+
+/**
+ * FL-1976: what is left for a run that stopped at block `blockId`: the steps after it, and when it sits
+ * in a failure path, the rest of that path and then what follows the step it guards.
+ */
+export const itemsAfterBlock = (
+  items: WorkflowPlanItem[],
+  blockId: string,
+): Array<{ item: WorkflowPlanItem; afterFailure: boolean }> | undefined => {
+  for (const [index, item] of items.entries()) {
+    const rest = () => items.slice(index + 1).map((next) => ({ item: next, afterFailure: false }));
+    if (item.type === 'block') {
+      if (item.block.id === blockId) return rest();
+      continue;
+    }
+    const inFailurePath = item.onError && itemsAfterBlock(item.onError.items, blockId);
+    if (inFailurePath) return [...inFailurePath.map((next) => ({ ...next, afterFailure: true })), ...rest()];
+  }
+};
+
+/** FL-1976: when a Wait block lets the photo go on: after its minutes, or at its next time of day. */
+export const waitResumeAt = (config: Record<string, unknown> | null | undefined, now: Date, timezone: string): Date => {
+  const until = typeof config?.until === 'string' ? /^(\d{2}):(\d{2})$/.exec(config.until) : null;
+  if (until) return nextWorkflowOccurrence({ cron: `${Number(until[2])} ${Number(until[1])} * * *` }, now, timezone);
+  return new Date(now.getTime() + Number(config?.minutes ?? 0) * 60_000);
+};
 
 const retriesOf = (block: WorkflowDefinitionBlock) => {
   const retries = block.config?.retries;
@@ -290,7 +333,23 @@ const blockIssues = (definition: Pick<WorkflowDefinitionDocument, 'trigger' | 's
       });
       continue;
     }
-    if (['setVar', 'run', 'onError'].includes(block.kind)) {
+    if (isAnswerSplit(block)) {
+      // the answer decides, not a condition on the photo
+      if (block.paths.length !== 2 || block.paths[1]!.source) {
+        issues.push({
+          code: WorkflowIssueCode.ConfigInvalid,
+          message: 'If / otherwise on "I said yes" needs a yes path and an otherwise path.',
+        });
+      }
+      if (blocks.every((other) => other.kind !== 'ask')) {
+        issues.push({
+          code: WorkflowIssueCode.ConfigInvalid,
+          message: 'If / otherwise on "I said yes" needs an Ask me first block before it.',
+        });
+      }
+      continue;
+    }
+    if (block.kind !== 'split' && block.kind !== 'switch') {
       const message = settingsIssue(block);
       if (message) issues.push({ code: WorkflowIssueCode.ConfigInvalid, message });
       continue;
@@ -337,6 +396,36 @@ const settingsIssue = (block: WorkflowDefinitionBlock): string | undefined => {
       return typeof config.workflowId === 'string' && config.workflowId
         ? undefined
         : 'Run another automation needs an automation to run.';
+    }
+    case 'wait': {
+      const { minutes, until } = config;
+      const timeOfDay = typeof until === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(until);
+      const length =
+        typeof minutes === 'number' &&
+        Number.isSafeInteger(minutes) &&
+        minutes >= 1 &&
+        minutes <= WORKFLOW_MAX_WAIT_MINUTES;
+      return (until === undefined ? length : timeOfDay && minutes === undefined)
+        ? undefined
+        : 'Wait needs a length of up to a year, or a time of day.';
+    }
+    case 'ask': {
+      const { by, days, onTimeout } = config;
+      return (by === undefined || ['notification', 'email', 'both'].includes(by as string)) &&
+        (days === undefined || [1, 3, 7].includes(days as number)) &&
+        (onTimeout === undefined || ['skip', 'continue'].includes(onTimeout as string))
+        ? undefined
+        : 'Ask me first needs a way to ask and 1, 3 or 7 days to wait for the answer.';
+    }
+    case 'limit': {
+      const { count, per } = config;
+      return typeof count === 'number' &&
+        Number.isSafeInteger(count) &&
+        count >= 1 &&
+        count <= 100_000 &&
+        (per === 'hour' || per === 'day')
+        ? undefined
+        : 'At most needs a number of photos an hour or a day.';
     }
     default: {
       // onError

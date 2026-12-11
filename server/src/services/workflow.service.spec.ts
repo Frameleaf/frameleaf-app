@@ -1371,3 +1371,60 @@ describe('test run (FL-1977)', () => {
     expect(mocks.job.queue).not.toHaveBeenCalled();
   });
 });
+
+describe('approvals and waiting photos (FL-1976)', () => {
+  it('lists the requests nobody answered, without a photo the privacy gate keeps from automations', async () => {
+    const { sut, mocks } = newTestService(WorkflowService);
+    const auth = factory.auth();
+    const row = (assetId: string) => ({
+      id: newUuid(),
+      workflowId: newUuid(),
+      workflowName: 'Ask me before sharing',
+      assetId,
+      createdAt: new Date('2026-12-10T10:00:00.000Z'),
+      resumeAt: new Date('2026-12-13T10:00:00.000Z'),
+    });
+    const [shown, locked] = [row(newUuid()), row(newUuid())];
+    mocks.workflow.getApprovals.mockResolvedValue([shown, locked]);
+    mocks.workflow.isWorkflowEligible.mockImplementation((assetId) => Promise.resolve(assetId === shown.assetId));
+
+    await expect(sut.getApprovals(auth)).resolves.toEqual([
+      {
+        id: shown.id,
+        workflowId: shown.workflowId,
+        workflowName: 'Ask me before sharing',
+        assetId: shown.assetId,
+        askedAt: '2026-12-10T10:00:00.000Z',
+        answerBy: '2026-12-13T10:00:00.000Z',
+      },
+    ]);
+    expect(mocks.workflow.getApprovals).toHaveBeenCalledWith(auth.user.id);
+  });
+
+  it('answers a request once, as its owner', async () => {
+    const { sut, mocks } = newTestService(WorkflowService);
+    const auth = factory.auth();
+    const id = newUuid();
+    mocks.workflow.answerApproval.mockResolvedValueOnce(true).mockResolvedValue(false);
+
+    await expect(sut.answerApproval(auth, id, 'yes')).resolves.toBeUndefined();
+    expect(mocks.workflow.answerApproval).toHaveBeenCalledWith(auth.user.id, id, 'yes');
+    await expect(sut.answerApproval(auth, id, 'no')).rejects.toThrow('already answered');
+  });
+
+  it('counts and cancels the waiting photos of an automation the user may change', async () => {
+    const { sut, mocks } = newTestService(WorkflowService);
+    const auth = factory.auth();
+    const id = newUuid();
+    mocks.access.workflow.checkOwnerAccess.mockResolvedValue(new Set([id]));
+    mocks.workflow.countWaiting.mockResolvedValue(12);
+    mocks.workflow.cancelWaiting.mockResolvedValue(12);
+
+    await expect(sut.getWaiting(auth, id)).resolves.toEqual({ count: 12 });
+    await sut.cancelWaiting(auth, id);
+    expect(mocks.workflow.cancelWaiting).toHaveBeenCalledWith(id);
+
+    mocks.access.workflow.checkOwnerAccess.mockResolvedValue(new Set());
+    await expect(sut.cancelWaiting(auth, newUuid())).rejects.toThrow();
+  });
+});
