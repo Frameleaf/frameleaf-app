@@ -2038,14 +2038,11 @@ describe(PartnerCopyService.name, () => {
       const { album } = await ctx.newAlbum({ ownerId: alice.id, albumName: 'Summer' }, [photo.id]);
       const auth = factory.auth({ user: alice });
 
-      await expect(partners.estimateScope(auth, { mode: 'chosen', albumIds: [album.id] })).resolves.toEqual({
+      // the Locked count comes with these only for a session unlocked with the PIN (FL-784)
+      await expect(partners.estimateScope(auth, { mode: 'chosen', albumIds: [album.id] })).resolves.toMatchObject({
         count: 1,
-        lockedCount: 0,
       });
-      await expect(partners.estimateScope(auth, { mode: 'everything' })).resolves.toEqual({
-        count: 2,
-        lockedCount: 0,
-      });
+      await expect(partners.estimateScope(auth, { mode: 'everything' })).resolves.toMatchObject({ count: 2 });
       await partners.updateScope(auth, bob.id, { mode: 'chosen', albumIds: [album.id] });
 
       const [received] = await partners.search(factory.auth({ user: bob }), { direction: PartnerDirection.SharedWith });

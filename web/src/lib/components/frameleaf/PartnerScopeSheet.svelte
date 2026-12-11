@@ -146,6 +146,23 @@
   let countedKey = '';
   let countRun = 0;
 
+  // The folders saved for this partner. One that is no longer in the library's list (emptied, or its items
+  // moved) is still a row, ticked, so it can be seen and unticked.
+  let savedFolders = $state<string[]>([]);
+  const optionsOf = (kind: Kind): Option[] => {
+    const options = sources?.[kind] ?? [];
+    if (kind !== 'folders' || sources === null) {
+      return options;
+    }
+    const listed = new Set(options.map(({ id }) => id));
+    return [
+      ...options,
+      ...savedFolders
+        .filter((path) => !listed.has(path))
+        .map((path) => ({ id: path, name: folderName(path), detail: path })),
+    ];
+  };
+
   const readSources = async (): Promise<Record<Kind, Option[]>> => {
     const [albums, people, paths] = await Promise.all([
       getAllAlbums({ isOwned: true }),
@@ -201,6 +218,7 @@
           return;
         }
         draft = draftFromScope(saved);
+        savedFolders = draft.folders;
         countedKey = JSON.stringify(scopeUpdateDto(draft));
         shown = saved.count;
         lockedShown = saved.lockedCount ?? null;
@@ -397,7 +415,7 @@
         {#each PICKERS as picker (picker.kind)}
           {@const picked = draft[picker.field]}
           {@const isOpen = expanded === picker.kind}
-          {@const options = sources?.[picker.kind] ?? []}
+          {@const options = optionsOf(picker.kind)}
           <section class="picker" class:is-open={isOpen}>
             <button
               type="button"

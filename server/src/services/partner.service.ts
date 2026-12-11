@@ -40,13 +40,7 @@ export class PartnerService extends BaseService {
     if (isChildAccount(auth.user) && !(await this.userRepository.isGuardian(sharedWithId, auth.user.id))) {
       throw new ForbiddenException(CHILD_PARTNER_MESSAGE);
     }
-    if (!auth.session?.hasElevatedPermission) {
-      const credentials = await this.userRepository.getForPinCode(auth.user.id);
-      const locked = await this.assetRepository.getStatistics(auth.user.id, { visibility: AssetVisibility.Locked });
-      if (credentials.pinCode || Object.values(locked).some((count) => Number(count) > 0)) {
-        throw new ForbiddenException('Unlock your session before sharing your library');
-      }
-    }
+    await this.requireUnlockedToShare(auth);
     const partnerId: PartnerIds = { sharedById: auth.user.id, sharedWithId };
     const exists = await this.partnerRepository.get(partnerId);
     if (exists) {
@@ -61,10 +55,10 @@ export class PartnerService extends BaseService {
     // FL-774: checked before anything is shared, so a refused scope never starts an Everything copy
     const scope = scopeDto ? await this.resolveScope(auth.user.id, scopeDto) : null;
 
-    const partner = await this.partnerRepository.create(partnerId);
-    if (scope) {
-      await this.partnerRepository.setScope(partnerId, scope);
-    }
+    // FL-784: the partnership and its scope are saved together, or neither is
+    const partner = scope
+      ? await this.partnerRepository.createWithScope(partnerId, scope)
+      : await this.partnerRepository.create(partnerId);
     // FL-326: the partner receives their own copies of this library
     await startPartnerBackfill(
       { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
@@ -95,7 +89,7 @@ export class PartnerService extends BaseService {
     const partnerId = await this.requireOwnPartnership(auth, sharedWithId);
     const scope = (await this.partnerRepository.getScope(partnerId)) ?? null;
     const { count, locked } = await this.partnerRepository.countInScope(auth.user.id, scope);
-    return { ...(await this.mapScope(auth.user.id, scope)), count, lockedCount: locked };
+    return { ...(await this.mapScope(auth.user.id, scope)), count, ...this.lockedCount(auth, locked) };
   }
 
   /**
@@ -106,6 +100,8 @@ export class PartnerService extends BaseService {
   async updateScope(auth: AuthDto, sharedWithId: string, dto: PartnerScopeUpdateDto): Promise<PartnerScopeResponseDto> {
     const partnerId = await this.requireOwnPartnership(auth, sharedWithId);
     await this.requireNotGuardianOfChild(auth, sharedWithId);
+    // FL-784: a wider scope sends Locked items too, so it asks what sharing the library asks
+    await this.requireUnlockedToShare(auth);
     const scope = await this.resolveScope(auth.user.id, dto);
     await this.partnerRepository.setScope(partnerId, scope);
     // the backfill walks again under the new scope; items already copied are skipped
@@ -121,7 +117,7 @@ export class PartnerService extends BaseService {
   async estimateScope(auth: AuthDto, dto: PartnerScopeUpdateDto): Promise<PartnerScopeEstimateResponseDto> {
     const scope = await this.resolveScope(auth.user.id, dto);
     const { count, locked } = await this.partnerRepository.countInScope(auth.user.id, scope);
-    return { count, lockedCount: locked };
+    return { count, ...this.lockedCount(auth, locked) };
   }
 
   async remove(auth: AuthDto, sharedWithId: string): Promise<void> {
@@ -161,16 +157,16 @@ export class PartnerService extends BaseService {
     });
   }
 
-  async search(auth: AuthDto, { direction }: PartnerSearchDto): Promise<PartnerResponseDto[]> {
+  async search(auth: AuthDto, { direction, withReceivedCount }: PartnerSearchDto): Promise<PartnerResponseDto[]> {
     const partners = await this.partnerRepository.getAll(auth.user.id);
     const key = direction === PartnerDirection.SharedBy ? 'sharedById' : 'sharedWithId';
     const mine = partners
       .filter((partner): partner is Partner => !!(partner.sharedBy && partner.sharedWith)) // Filter out soft deleted users
       .filter((partner) => partner[key] === auth.user.id);
-    // FL-784: what the caller already holds from each partner; only the receiving side is told, and only about
-    // copies in their own library
+    // FL-784: what the caller already holds from each partner; only the receiving side is told, only about
+    // copies in their own library, and only when the caller asks (it counts every copy they hold)
     const received =
-      direction === PartnerDirection.SharedWith && mine.length > 0
+      withReceivedCount && direction === PartnerDirection.SharedWith && mine.length > 0
         ? await this.partnerOriginRepository.countReceivedCopies(
             auth.user.id,
             mine.map((partner) => partner.sharedById),
@@ -200,6 +196,29 @@ export class PartnerService extends BaseService {
       throw new BadRequestException('Partner not found');
     }
     return this.mapPartner(partner as Partner, PartnerDirection.SharedWith);
+  }
+
+  /**
+   * Sharing a library sends its Locked items too: an account with a PIN or Locked items shares, or changes what
+   * it shares, only from a session unlocked with the PIN.
+   */
+  private async requireUnlockedToShare(auth: AuthDto) {
+    if (auth.session?.hasElevatedPermission) {
+      return;
+    }
+    const credentials = await this.userRepository.getForPinCode(auth.user.id);
+    const locked = await this.assetRepository.getStatistics(auth.user.id, { visibility: AssetVisibility.Locked });
+    if (credentials.pinCode || Object.values(locked).some((count) => Number(count) > 0)) {
+      throw new ForbiddenException('Unlock your session before sharing your library');
+    }
+  }
+
+  /**
+   * FL-784: how many of the counted items are Locked is said only to a session unlocked with the PIN, as the
+   * library's own Locked count is; otherwise counting scope by scope would show where Locked items sit.
+   */
+  private lockedCount(auth: AuthDto, locked: number): { lockedCount?: number } {
+    return auth.session?.hasElevatedPermission ? { lockedCount: locked } : {};
   }
 
   /** FL-814: a child cannot end, or narrow, sharing everything with a guardian. */

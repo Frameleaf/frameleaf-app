@@ -63,6 +63,25 @@ export class PartnerRepository {
       .executeTakeFirstOrThrow();
   }
 
+  /**
+   * FL-784: a partnership that starts with "Only what I choose". The partner row and its scope are written
+   * together, so a scope that cannot be saved never leaves a partnership that shares Everything behind.
+   */
+  createWithScope(values: PartnerIds, scope: PartnerScopeChoice) {
+    return this.db.transaction().execute(async (trx) => {
+      const partner = await trx
+        .insertInto('partner')
+        .values(values)
+        .returningAll()
+        .returning(withSharedBy)
+        .returning(withSharedWith)
+        .$narrowType<{ sharedWith: NotNull; sharedBy: NotNull }>()
+        .executeTakeFirstOrThrow();
+      await this.setScope(values, scope, trx);
+      return partner;
+    });
+  }
+
   @GenerateSql({ params: [{ sharedWithId: DummyValue.UUID, sharedById: DummyValue.UUID }] })
   async remove({ sharedWithId, sharedById }: PartnerIds) {
     await this.db
@@ -86,9 +105,13 @@ export class PartnerRepository {
   }
 
   /** FL-774: save a partnership's scope; `null` goes back to Everything. */
-  async setScope({ sharedById, sharedWithId }: PartnerIds, scope: PartnerScopeChoice | null): Promise<void> {
+  async setScope(
+    { sharedById, sharedWithId }: PartnerIds,
+    scope: PartnerScopeChoice | null,
+    db: Kysely<DB> = this.db,
+  ): Promise<void> {
     if (!scope) {
-      await this.db
+      await db
         .deleteFrom('partner_scope')
         .where('sharedById', '=', sharedById)
         .where('sharedWithId', '=', sharedWithId)
@@ -102,7 +125,7 @@ export class PartnerRepository {
       folders: scope.folders,
       updatedAt: sql<Date>`now()`,
     };
-    await this.db
+    await db
       .insertInto('partner_scope')
       .values({ sharedById, sharedWithId, ...values })
       .onConflict((oc) => oc.columns(['sharedById', 'sharedWithId']).doUpdateSet(values))

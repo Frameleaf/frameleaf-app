@@ -94,10 +94,25 @@ describe(PartnerService.name, () => {
 
       const [partner] = await sut.search(AuthFactory.create({ id: user1.id }), {
         direction: PartnerDirection.SharedWith,
+        withReceivedCount: true,
       });
 
       expect(mocks.partnerOrigin.countReceivedCopies).toHaveBeenCalledExactlyOnceWith(user1.id, [user2.id]);
       expect(partner.receivedCount).toBe(3461);
+    });
+
+    it('does not count copies unless asked: most screens only list partners (FL-784)', async () => {
+      const user1 = UserFactory.create();
+      const user2 = UserFactory.create();
+      const sharedWithUser1 = PartnerFactory.from().sharedBy(user2).sharedWith(user1).build();
+      mocks.partner.getAll.mockResolvedValue([getForPartner(sharedWithUser1)]);
+
+      const [partner] = await sut.search(AuthFactory.create({ id: user1.id }), {
+        direction: PartnerDirection.SharedWith,
+      });
+
+      expect(mocks.partnerOrigin.countReceivedCopies).not.toHaveBeenCalled();
+      expect(partner).not.toHaveProperty('receivedCount');
     });
 
     it('says nothing about copies to the partner who shares (FL-784)', async () => {
@@ -108,6 +123,7 @@ describe(PartnerService.name, () => {
 
       const [partner] = await sut.search(AuthFactory.create({ id: user1.id }), {
         direction: PartnerDirection.SharedBy,
+        withReceivedCount: true,
       });
 
       expect(mocks.partnerOrigin.countReceivedCopies).not.toHaveBeenCalled();
@@ -117,11 +133,28 @@ describe(PartnerService.name, () => {
 
   describe('scope counts (FL-784)', () => {
     it('estimates how many items a scope sends and how many of them are Locked, from one count', async () => {
-      const auth = AuthFactory.create();
+      const auth = AuthFactory.from().session({ hasElevatedPermission: true }).build();
       mocks.partner.countInScope.mockResolvedValue({ count: 3180, locked: 9 });
 
       await expect(sut.estimateScope(auth, { mode: 'everything' })).resolves.toEqual({ count: 3180, lockedCount: 9 });
       expect(mocks.partner.countInScope).toHaveBeenCalledExactlyOnceWith(auth.user.id, null);
+    });
+
+    it('keeps the Locked count from a session that has not entered the PIN', async () => {
+      const user1 = UserFactory.create();
+      const user2 = UserFactory.create();
+      const sharedWithUser2 = PartnerFactory.from().sharedBy(user1).sharedWith(user2).build();
+      const auth = AuthFactory.create({ id: user1.id });
+      mocks.partner.get.mockResolvedValue(getForPartner(sharedWithUser2));
+      mocks.partner.getScope.mockResolvedValue(void 0);
+      mocks.partner.countInScope.mockResolvedValue({ count: 3180, locked: 9 });
+
+      await expect(sut.estimateScope(auth, { mode: 'everything' })).resolves.toEqual({ count: 3180 });
+      await expect(sut.getScope(auth, user2.id)).resolves.not.toHaveProperty('lockedCount');
+      // an API key has no session at all
+      await expect(sut.estimateScope({ ...auth, session: undefined }, { mode: 'everything' })).resolves.toEqual({
+        count: 3180,
+      });
     });
 
     it('reports the Locked count with the saved scope', async () => {
@@ -131,8 +164,9 @@ describe(PartnerService.name, () => {
       mocks.partner.get.mockResolvedValue(getForPartner(sharedWithUser2));
       mocks.partner.getScope.mockResolvedValue(void 0);
       mocks.partner.countInScope.mockResolvedValue({ count: 12, locked: 2 });
+      const unlocked = AuthFactory.from({ id: user1.id }).session({ hasElevatedPermission: true }).build();
 
-      await expect(sut.getScope(AuthFactory.create({ id: user1.id }), user2.id)).resolves.toEqual({
+      await expect(sut.getScope(unlocked, user2.id)).resolves.toEqual({
         mode: 'everything',
         sinceDate: null,
         albums: [],
@@ -142,6 +176,90 @@ describe(PartnerService.name, () => {
         lockedCount: 2,
       });
       expect(mocks.partner.countInScope).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('changing a scope (FL-784)', () => {
+    it.each(['pin', 'locked'] as const)(
+      'is refused from a session without the PIN when the account has %s content',
+      async (kind) => {
+        const user1 = UserFactory.create();
+        const user2 = UserFactory.create();
+        const sharedWithUser2 = PartnerFactory.from().sharedBy(user1).sharedWith(user2).build();
+        mocks.partner.get.mockResolvedValue(getForPartner(sharedWithUser2));
+        if (kind === 'pin') {
+          mocks.user.getForPinCode.mockResolvedValue({ pinCode: 'hashed', password: null });
+        } else {
+          mocks.asset.getStatistics.mockResolvedValue({ IMAGE: 1 } as never);
+        }
+
+        await expect(
+          sut.updateScope(AuthFactory.create({ id: user1.id }), user2.id, { mode: 'everything' }),
+        ).rejects.toThrow('Unlock your session');
+        expect(mocks.partner.setScope).not.toHaveBeenCalled();
+        expect(mocks.partnerOrigin.startBackfill).not.toHaveBeenCalled();
+      },
+    );
+
+    it('is saved from a session unlocked with the PIN', async () => {
+      const user1 = UserFactory.create();
+      const user2 = UserFactory.create();
+      const sharedWithUser2 = PartnerFactory.from().sharedBy(user1).sharedWith(user2).build();
+      const auth = AuthFactory.from({ id: user1.id }).session({ hasElevatedPermission: true }).build();
+      mocks.partner.get.mockResolvedValue(getForPartner(sharedWithUser2));
+      mocks.user.getForPinCode.mockResolvedValue({ pinCode: 'hashed', password: null });
+      mocks.partner.getScope.mockResolvedValue(void 0);
+      mocks.partner.countInScope.mockResolvedValue({ count: 5, locked: 1 });
+
+      await expect(sut.updateScope(auth, user2.id, { mode: 'everything' })).resolves.toMatchObject({
+        mode: 'everything',
+        count: 5,
+        lockedCount: 1,
+      });
+      expect(mocks.partner.setScope).toHaveBeenCalledWith({ sharedById: user1.id, sharedWithId: user2.id }, null);
+    });
+  });
+
+  describe('a partnership that starts with a scope (FL-784)', () => {
+    const SINCE = { mode: 'chosen', sinceDate: '2020-01-01' } as const;
+
+    it('saves the partner and the scope in one step', async () => {
+      const user1 = UserFactory.create();
+      const user2 = UserFactory.create();
+      const partner = PartnerFactory.from().sharedBy(user1).sharedWith(user2).build();
+      mocks.partner.get.mockResolvedValue(void 0);
+      mocks.user.get.mockResolvedValue(user2);
+      mocks.partner.getScopeLabels.mockResolvedValue({ albums: [], people: [] });
+      mocks.partner.createWithScope.mockResolvedValue(getForPartner(partner));
+
+      await expect(
+        sut.create(AuthFactory.create({ id: user1.id }), { sharedWithId: user2.id, scope: SINCE }),
+      ).resolves.toMatchObject({ scope: { mode: 'chosen', sinceDate: '2020-01-01' } });
+
+      expect(mocks.partner.createWithScope).toHaveBeenCalledExactlyOnceWith(
+        { sharedById: user1.id, sharedWithId: user2.id },
+        { sinceDate: '2020-01-01', albumIds: [], personIds: [], folders: [] },
+      );
+      expect(mocks.partner.create).not.toHaveBeenCalled();
+      expect(mocks.partner.setScope).not.toHaveBeenCalled();
+    });
+
+    it('shares nothing when the scope cannot be saved', async () => {
+      const user1 = UserFactory.create();
+      const user2 = UserFactory.create();
+      mocks.partner.get.mockResolvedValue(void 0);
+      mocks.user.get.mockResolvedValue(user2);
+      mocks.partner.getScopeLabels.mockResolvedValue({ albums: [], people: [] });
+      mocks.partner.createWithScope.mockRejectedValue(new Error('scope not saved'));
+
+      await expect(
+        sut.create(AuthFactory.create({ id: user1.id }), { sharedWithId: user2.id, scope: SINCE }),
+      ).rejects.toThrow('scope not saved');
+
+      // no Everything partnership is left behind, and no copy starts
+      expect(mocks.partner.create).not.toHaveBeenCalled();
+      expect(mocks.partnerOrigin.startBackfill).not.toHaveBeenCalled();
+      expect(mocks.accountEvent.create).not.toHaveBeenCalled();
     });
   });
 

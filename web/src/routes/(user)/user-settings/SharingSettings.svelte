@@ -448,7 +448,8 @@
     try {
       [sharedBy, sharedWith] = await Promise.all([
         getPartners({ direction: PartnerDirection.SharedBy }),
-        getPartners({ direction: PartnerDirection.SharedWith }),
+        // FL-784: with how many of their items are already in your library, which only this page shows
+        getPartners({ direction: PartnerDirection.SharedWith, withReceivedCount: true }),
       ]);
     } catch (error) {
       if (current()) {

@@ -205,6 +205,20 @@ describe('PartnerScopeSheet: what a partner receives (FL-784)', () => {
     await waitFor(() => expect(chosen).toHaveFocus());
   });
 
+  it('keeps a saved folder that is no longer listed as a ticked row, so it can be unticked', async () => {
+    sdkMock.getPartnerScope.mockResolvedValue({ ...CHOSEN, folders: ['/library/me/2019/Gone'] } as never);
+    open();
+
+    await fireEvent.click(await screen.findByRole('button', { name: /^Folders/ }));
+    expect(screen.getByRole('checkbox', { name: /Trips/ })).not.toBeChecked();
+    const gone = screen.getByRole('checkbox', { name: /Gone/ });
+    expect(gone).toBeChecked();
+    await fireEvent.click(gone);
+    expect(gone).not.toBeChecked();
+    // still a row after unticking: it can be put back before saving
+    expect(screen.getByRole('checkbox', { name: /Gone/ })).toBeInTheDocument();
+  });
+
   it('stays open when the save does not go through', async () => {
     const onSave = open({ adding: true, onSave: vi.fn().mockResolvedValue(false) });
     await fireEvent.click(screen.getByRole('button', { name: 'Share with Morgan' }));

@@ -49677,6 +49677,15 @@
             "schema": {
               "$ref": "#/components/schemas/PartnerDirection"
             }
+          },
+          {
+            "name": "withReceivedCount",
+            "required": false,
+            "in": "query",
+            "description": "With direction shared-with: include how many items in your own library are copies from each partner",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -146733,7 +146742,7 @@
             "type": "string"
           },
           "receivedCount": {
-            "description": "How many items in your own library are copies from this partner; only for a partner who shares with you",
+            "description": "How many items in your own library are copies from this partner; only when asked for",
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
@@ -146806,7 +146815,7 @@
             "type": "integer"
           },
           "lockedCount": {
-            "description": "How many of those items are Locked",
+            "description": "How many of those items are Locked; only for a session unlocked with the PIN",
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
@@ -146866,7 +146875,7 @@
             "type": "array"
           },
           "lockedCount": {
-            "description": "How many of those items are Locked",
+            "description": "How many of those items are Locked; only for a session unlocked with the PIN",
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"

@@ -10,6 +10,7 @@ import {
   AssetOrder,
   AssetStatus,
   AssetType,
+  AssetVisibility,
   LibraryScope,
 } from 'src/enum.js';
 import { publicationDatabase, publicationTransaction } from 'src/queue/transaction.js';
@@ -1154,7 +1155,7 @@ export class PartnerOriginRepository {
   }
   /**
    * FL-784: how many live items in `ownerId`'s own library are copies received from each partner, by the
-   * partner who shares. One query for all of `sharedByIds`, on asset_origin_partner_idx; only `ownerId`'s own
+   * partner who shares. A Live Photo counts once: its Hidden motion part has an origin row of its own. One query for all of `sharedByIds`, on asset_origin_partner_idx; only `ownerId`'s own
    * copies are counted, and nothing about a partner's library is read.
    */
   async countReceivedCopies(ownerId: string, sharedByIds: string[]): Promise<Map<string, number>> {
@@ -1164,6 +1165,7 @@ export class PartnerOriginRepository {
       JOIN asset copy ON copy.id = origin."assetId"
       WHERE origin."partnerSharedById" = ANY(${sharedByIds}::uuid[]) AND origin."ownerId" = ${ownerId}::uuid
         AND copy."ownerId" = ${ownerId}::uuid AND copy."deletedAt" IS NULL
+        AND copy.visibility <> ${AssetVisibility.Hidden}
       GROUP BY origin."partnerSharedById"
     `.execute(this.db);
     return new Map(rows.map(({ sharedById, count }) => [sharedById, count]));
