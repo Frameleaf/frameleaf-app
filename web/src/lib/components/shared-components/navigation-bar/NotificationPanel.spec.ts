@@ -107,7 +107,7 @@ describe('NotificationPanel', () => {
     notificationManager.notifications = [
       {
         ...notification('legacy', 'Sam asked for access to your library'),
-        data: JSON.stringify({ kind: 'legacy-claim', ownerId: 'owner-1', claimId: 'claim-1' }),
+        data: { kind: 'legacy-claim', ownerId: 'owner-1', claimId: 'claim-1' },
       },
     ];
     render(NotificationPanel, { onNavigate: vi.fn() });
