@@ -210,10 +210,15 @@ export class WorkflowRepository {
   ): Promise<number> {
     let query = this.sourceQuery(ownerId, base.source, base.embedding, this.db, base.requireEnrichment);
     for (const { source, embedding } of also) {
-      query = query.where('asset.id', 'in', this.sourceQuery(ownerId, source, embedding).select('asset.id'));
+      // as SQL: the builder's own `in` cannot take a query this wide (the DB type is at TypeScript's limit)
+      query = query.where(
+        sql<boolean>`asset.id IN (${this.sourceQuery(ownerId, source, embedding).select('asset.id')})`,
+      );
     }
     for (const { source, embedding } of not) {
-      query = query.where('asset.id', 'not in', this.sourceQuery(ownerId, source, embedding).select('asset.id'));
+      query = query.where(
+        sql<boolean>`asset.id NOT IN (${this.sourceQuery(ownerId, source, embedding).select('asset.id')})`,
+      );
     }
     const { count } = await query.select(sql<number>`count(*)::integer`.as('count')).executeTakeFirstOrThrow();
     return count;
