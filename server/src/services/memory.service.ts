@@ -350,9 +350,9 @@ export class MemoryService extends BaseService {
     }
     // kept in the database, so a restart at the chosen minute still sends, and never twice. After a pause
     // (the server was off or asleep) only the last few minutes count: a morning push never arrives at night.
-    const state = await this.systemMetadataRepository.get(ON_THIS_DAY_STATE);
+    const state = (await this.systemMetadataRepository.get(ON_THIS_DAY_STATE)) as { through?: string } | null;
     // a time ahead of now was written by a clock that ran fast; trusting it would send nothing until then
-    const through = state ? Date.parse(state.through) : NaN;
+    const through = state?.through ? Date.parse(state.through) : NaN;
     const known = Number.isNaN(through) || through > now.getTime() ? 0 : through;
     const since = new Date(Math.max(known, now.getTime() - ON_THIS_DAY_LATE_MS));
     if (since.getTime() >= now.getTime()) {
