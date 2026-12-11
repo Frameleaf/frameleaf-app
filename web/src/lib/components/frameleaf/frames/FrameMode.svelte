@@ -75,6 +75,10 @@
   let busy = false;
   let failures = 0;
   let savedIndex = -1;
+  // the latest display wins: one that finishes after a newer one started is dropped
+  let displays = 0;
+  // photos the server refused are never drawn from their saved copy
+  const refusedIds = new Set<string>();
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -123,13 +127,26 @@
     if (items.length === 0 || !cache) {
       return;
     }
-    const srcs = await Promise.all(items.map((item) => cache!.load(item, urlOf(item), fromSaved)));
-    show(items, srcs);
+    const turn = ++displays;
+    let srcs: string[];
+    try {
+      srcs = await Promise.all(items.map((item) => cache!.load(item, urlOf(item), fromSaved)));
+    } catch (error) {
+      if (isRefused(error)) {
+        for (const item of items) {
+          refusedIds.add(item.assetId);
+        }
+      }
+      throw error;
+    }
+    if (turn === displays) {
+      show(items, srcs);
+    }
   };
 
   // While the server can’t be reached the frame steps through the photos it saved.
   const showSaved = async () => {
-    const saved = cache?.saved ?? [];
+    const saved = (cache?.saved ?? []).filter((item) => !refusedIds.has(item.assetId));
     const shown = current?.items[0]?.assetId;
     if (!cache || saved.every((item) => item.assetId === shown)) {
       return;
@@ -139,8 +156,12 @@
       savedIndex = (savedIndex + 1) % saved.length;
     } while (saved[savedIndex].assetId === shown);
     const item = saved[savedIndex];
+    const turn = ++displays;
     try {
-      show([item], [await cache.loadSaved(item)]);
+      const src = await cache.loadSaved(item);
+      if (turn === displays) {
+        show([item], [src]);
+      }
     } catch {
       // The saved copy is gone; the next step tries another.
     }
@@ -248,7 +269,8 @@
       preload();
     } catch (error) {
       fail(error);
-      await (offline ? showSaved() : step(true));
+      // a refused photo is passed over; saved photos stand in only when the server can't be reached
+      await (offline && !isRefused(error) ? showSaved() : step(true));
     }
   };
 
@@ -281,10 +303,10 @@
       }
     } catch (error) {
       fail(error);
-      if (offline) {
+      refused = isRefused(error) && !(error instanceof FeedError);
+      if (offline && !refused) {
         await showSaved();
       }
-      refused = isRefused(error) && !(error instanceof FeedError);
     } finally {
       busy = false;
     }
