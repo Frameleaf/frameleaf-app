@@ -392,7 +392,7 @@ describe(`${TakeoutWorkerService.name} (Flickr export, FL-1045)`, () => {
       const comparable = (items: Map<string, Record<string, any>>) =>
         items
           .values()
-          .map((item) => ({ ...item, albums: (item.albums as string[]).toSorted() }))
+          .map((item): Record<string, any> => ({ ...item, albums: (item.albums as string[]).toSorted() }))
           .toArray()
           .toSorted((a, b) => (a.id as string).localeCompare(b.id as string));
       expect(comparable(second)).toEqual(comparable(first));

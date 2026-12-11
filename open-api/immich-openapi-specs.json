@@ -195778,6 +195778,10 @@
             "maxLength": 4096,
             "type": "string"
           },
+          "format": {
+            "$ref": "#/components/schemas/TakeoutFormat",
+            "description": "The kind of export to import; omitted means a Google Photos Takeout. It cannot be changed afterwards"
+          },
           "name": {
             "description": "A name for this import",
             "maxLength": 200,
@@ -195885,6 +195889,14 @@
           "here"
         ],
         "type": "object"
+      },
+      "TakeoutFormat": {
+        "description": "The kind of export the import reads: a Google Photos Takeout, or a Flickr account export",
+        "enum": [
+          "google",
+          "flickr"
+        ],
+        "type": "string"
       },
       "TakeoutItemKind": {
         "description": "Photo or video",
@@ -196055,6 +196067,17 @@
             "format": "double",
             "type": "number"
           },
+          "private": {
+            "description": "The source said the photo was not public; it goes into Locked only when `lockPrivate` is chosen",
+            "type": "boolean"
+          },
+          "tags": {
+            "description": "Tags the source recorded",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "takenAt": {
             "description": "When the photo was taken (ISO 8601)",
             "type": "string"
@@ -196110,6 +196133,10 @@
             "description": "Bring over locations",
             "type": "boolean"
           },
+          "lockPrivate": {
+            "description": "Put photos the source marked as not public into Locked; omitted or false imports them as normal photos",
+            "type": "boolean"
+          },
           "selectedAlbums": {
             "description": "Album folders to recreate; omitted means every folder that is not a year folder",
             "items": {
@@ -196149,10 +196176,18 @@
           "favorites": {
             "type": "boolean"
           },
+          "format": {
+            "description": "The kind of export the import reads, when it is not a Google Photos Takeout: `flickr`",
+            "type": "string"
+          },
           "includeTrashed": {
             "type": "boolean"
           },
           "locations": {
+            "type": "boolean"
+          },
+          "lockPrivate": {
+            "description": "Photos the source marked as not public go into Locked",
             "type": "boolean"
           },
           "selectedAlbums": {
@@ -196285,6 +196320,20 @@
         ],
         "type": "string"
       },
+      "TakeoutReportDto": {
+        "properties": {
+          "missingMetadata": {
+            "description": "Photos and videos imported without the details the source kept for them",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "missingMetadata"
+        ],
+        "type": "object"
+      },
       "TakeoutResolveDto": {
         "properties": {
           "sidecarId": {
@@ -196358,6 +196407,10 @@
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
             "type": "integer"
+          },
+          "report": {
+            "$ref": "#/components/schemas/TakeoutReportDto",
+            "description": "What could not be brought over as the source had it; only for an import that is not a Google Photos Takeout, and only when one import is read"
           },
           "sources": {
             "items": {

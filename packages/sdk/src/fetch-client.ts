@@ -12481,11 +12481,19 @@ export type TakeoutOptionsResponseDto = {
     dates: boolean;
     descriptions: boolean;
     favorites: boolean;
+    /** The kind of export the import reads, when it is not a Google Photos Takeout: `flickr` */
+    format?: string;
     includeTrashed: boolean;
     locations: boolean;
+    /** Photos the source marked as not public go into Locked */
+    lockPrivate?: boolean;
     selectedAlbums?: string[];
     sidecarReview: boolean;
     updateMatchedMetadata: boolean;
+};
+export type TakeoutReportDto = {
+    /** Photos and videos imported without the details the source kept for them */
+    missingMetadata: number;
 };
 export type TakeoutSourceResponseDto = {
     id: string;
@@ -12517,6 +12525,8 @@ export type TakeoutResponseDto = {
     phase: TakeoutPhase;
     /** Units the latest job has finished */
     processed: number;
+    /** What could not be brought over as the source had it; only for an import that is not a Google Photos Takeout, and only when one import is read */
+    report?: TakeoutReportDto;
     sources: TakeoutSourceResponseDto[];
     state: TakeoutState;
     /** Units the latest job knows of so far; grows while a scan reads its sources */
@@ -12541,6 +12551,8 @@ export type TakeoutOptionsDto = {
     includeTrashed?: boolean;
     /** Bring over locations */
     locations?: boolean;
+    /** Put photos the source marked as not public into Locked; omitted or false imports them as normal photos */
+    lockPrivate?: boolean;
     /** Album folders to recreate; omitted means every folder that is not a year folder */
     selectedAlbums?: string[];
     /** Let the owner choose for items whose metadata sidecars disagree; they wait while everything else imports. Off imports them with the most likely sidecar */
@@ -12563,6 +12575,10 @@ export type TakeoutMetadataDto = {
     locked?: boolean;
     /** Longitude */
     longitude?: number;
+    /** The source said the photo was not public; it goes into Locked only when `lockPrivate` is chosen */
+    "private"?: boolean;
+    /** Tags the source recorded */
+    tags?: string[];
     /** When the photo was taken (ISO 8601) */
     takenAt?: string;
     /** File name Google Photos recorded */
@@ -23405,6 +23421,8 @@ export type TagMergeDto = {
 export type TakeoutCreateDto = {
     /** Administrators only: the directory inside the root, relative to it; empty for the root itself */
     directory?: string;
+    /** The kind of export to import; omitted means a Google Photos Takeout. It cannot be changed afterwards */
+    format?: TakeoutFormat;
     /** A name for this import */
     name: string;
     /** Administrators only: the permitted import root to read a server directory from */
@@ -53609,6 +53627,10 @@ export enum FrameleafSetupSignIn {
 export enum FrameleafSetupTheme {
     Dark = "dark",
     Light = "light"
+}
+export enum TakeoutFormat {
+    Google = "google",
+    Flickr = "flickr"
 }
 export enum TakeoutPairState {
     Suggested = "suggested",
