@@ -18731,6 +18731,8 @@
   "frameleaf_privacy_ways_passkey_password_frameleaf": "Passnøkkel, passord og Frameleaf-konto",
   "frameleaf_privacy_ways_password": "Bare passord",
   "frameleaf_privacy_ways_password_frameleaf": "Passord og Frameleaf-konto",
+  "frameleaf_privacy_ways_password_two_step": "Passord og totrinnskode",
+  "frameleaf_privacy_ways_two_step": "{ways} · totrinnspålogging på",
   "frameleaf_pro_color_order": "Nærmeste farge først",
   "frameleaf_pro_count_capped": "Det kan finnes flere treff. Avgrens søket for å se dem.",
   "frameleaf_pro_empty": "Samle filer og inspirasjon her.",

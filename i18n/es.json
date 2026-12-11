@@ -18731,6 +18731,8 @@
   "frameleaf_privacy_ways_passkey_password_frameleaf": "Clave de acceso, contraseña y cuenta de Frameleaf",
   "frameleaf_privacy_ways_password": "Solo contraseña",
   "frameleaf_privacy_ways_password_frameleaf": "Contraseña y cuenta de Frameleaf",
+  "frameleaf_privacy_ways_password_two_step": "Contraseña y código de dos pasos",
+  "frameleaf_privacy_ways_two_step": "{ways} · verificación en dos pasos activada",
   "frameleaf_pro_color_order": "Primero el color más cercano",
   "frameleaf_pro_count_capped": "Puede haber más coincidencias. Acota tu búsqueda para verlas.",
   "frameleaf_pro_empty": "Reúne aquí recursos e inspiración.",

@@ -18634,6 +18634,8 @@
   "frameleaf_privacy_ways_passkey_password_frameleaf": "Passkey, password and Frameleaf account",
   "frameleaf_privacy_ways_password": "Password only",
   "frameleaf_privacy_ways_password_frameleaf": "Password and Frameleaf account",
+  "frameleaf_privacy_ways_password_two_step": "Password and two-step code",
+  "frameleaf_privacy_ways_two_step": "{ways} · two-step sign-in on",
   "frameleaf_pro_color_order": "Closest colour first",
   "frameleaf_pro_count_capped": "There may be more matches. Narrow your search to see them.",
   "frameleaf_pro_empty": "Collect assets and inspiration here.",

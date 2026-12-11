@@ -18732,6 +18732,8 @@
   "frameleaf_privacy_ways_passkey_password_frameleaf": "Klucz dostępu, hasło i konto Frameleaf",
   "frameleaf_privacy_ways_password": "Tylko hasło",
   "frameleaf_privacy_ways_password_frameleaf": "Hasło i konto Frameleaf",
+  "frameleaf_privacy_ways_password_two_step": "Hasło i kod dwuetapowy",
+  "frameleaf_privacy_ways_two_step": "{ways} · logowanie dwuetapowe włączone",
   "frameleaf_pro_color_order": "Najbliższy kolor na początku",
   "frameleaf_pro_count_capped": "Może być więcej dopasowań. Zawęź wyszukiwanie, aby je zobaczyć.",
   "frameleaf_pro_empty": "Zbieraj tu zasoby i inspiracje.",
