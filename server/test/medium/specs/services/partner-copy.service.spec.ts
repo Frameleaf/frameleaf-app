@@ -688,6 +688,28 @@ describe(PartnerCopyService.name, () => {
       await expect(sut.copyAsset(open.id, guardian.id, child.id)).resolves.toBeDefined();
     });
 
+    it("never passes a child's Locked item on from one guardian to the other (FL-2023)", async () => {
+      const { sut, ctx } = setup();
+      const { user: child } = await ctx.newUser();
+      const { user: mum } = await ctx.newUser();
+      const { user: dad } = await ctx.newUser();
+      await ctx.newPartner({ sharedById: child.id, sharedWithId: mum.id });
+      await ctx.newPartner({ sharedById: mum.id, sharedWithId: dad.id });
+      await sql`insert into "user_guardian" ("childId", "guardianId") values (${child.id}, ${mum.id}), (${child.id}, ${dad.id})`.execute(
+        db,
+      );
+      // mum's copy arrived before the child locked the item, and was locked with it
+      const source = await newSourceAsset(ctx, child.id);
+      const mumCopy = await sut.copyAsset(source.id, mum.id, child.id);
+      expect(mumCopy).toBeDefined();
+      await db
+        .insertInto('asset_lock')
+        .values({ assetId: mumCopy!, reason: AssetLockReason.Detected, lockedBy: null })
+        .execute();
+
+      await expect(sut.copyAsset(mumCopy!, dad.id, mum.id)).resolves.toBeUndefined();
+    });
+
     it("copies an item the partner's Locked rules hide already locked, even when a later copy step fails", async () => {
       const { sut, ctx } = setup();
       const { user: alice } = await ctx.newUser();

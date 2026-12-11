@@ -257,11 +257,12 @@ export class PartnerCopyService extends BaseService {
 
     const locks = BaseService.create(PartnerLockService, this);
     const lockInput = { sourceAssetId: source.id, sourceOwnerId: source.ownerId };
-    // FL-2023: a child's guardians see what the child adds, never its Locked or rule-hidden items
-    if (
-      (await this.userRepository.isGuardian(targetOwnerId, partnerSharedById)) &&
-      (await locks.getCopyLockReason(lockInput))
-    ) {
+    // FL-2023: a child's guardians see what the child adds, never its Locked or rule-hidden items, whether it
+    // comes from the child or onward from someone holding a copy (child → one guardian → the other)
+    const fromChild =
+      (await this.userRepository.isGuardian(targetOwnerId, partnerSharedById)) ||
+      (rootOwnerId !== partnerSharedById && (await this.userRepository.isGuardian(targetOwnerId, rootOwnerId)));
+    if (fromChild && (await locks.getCopyLockReason(lockInput))) {
       return;
     }
     if (await this.partnerOriginRepository.libraryHasChecksum(targetOwnerId, source.checksum)) {
