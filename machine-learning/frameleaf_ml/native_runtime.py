@@ -223,7 +223,9 @@ def main(observer: DeviceObserver | None = None) -> None:
                 port=options.port,
                 workers=1,
                 access_log=False,
-                limit_concurrency=16,
+                # Uvicorn rejects with 503 once len(connections) >= limit_concurrency (including
+                # incoming and idle/closing keep-alive sockets), so leave headroom above 16 threads.
+                limit_concurrency=32,
             )
         finally:
             tempfile.tempdir = previous_temp

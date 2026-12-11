@@ -153,3 +153,125 @@ def test_specialization_proves_a_derived_model_against_its_source_again(coreml, 
     assert len(coreml.made) == 2 and session.model_sha256 == approved
     assert coreml.observer.loaded == [approved]
 
+
+def test_production_coreml_runs_concurrent_inferences_for_same_shape(coreml):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    coreml.policy.observer = None
+    session = OrtSession(coreml.model)
+    workers = 4
+    barrier = threading.Barrier(workers, timeout=5)
+    active = 0
+    peak = 0
+    guard = threading.Lock()
+
+    def concurrent_run(self, names, feed, options):
+        nonlocal active, peak
+        with guard:
+            active += 1
+            peak = max(peak, active)
+        try:
+            # All 4 threads must enter run() simultaneously; serializing would hit BrokenBarrierError.
+            barrier.wait()
+            return [feed["input"]]
+        finally:
+            with guard:
+                active -= 1
+
+    coreml.factory.run = concurrent_run
+    sample = np.zeros((1, 3, 2, 4), dtype=np.float32)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(session.run, None, {"input": sample}) for _ in range(workers)]
+        results = [f.result(timeout=10) for f in futures]
+    assert all(result[0] is sample for result in results)
+    assert peak == workers
+    # Cold-start threads share the single specialized session instead of rebuilding once per thread.
+    assert len(coreml.made) == 2
+
+
+def test_production_coreml_waits_for_active_readers_before_respecializing(coreml):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    coreml.policy.observer = None
+    session = OrtSession(coreml.model)
+    first = np.zeros((1, 3, 2, 4), dtype=np.float32)
+    second = np.zeros((1, 3, 4, 6), dtype=np.float32)
+
+    entered_first = threading.Event()
+    release_first = threading.Event()
+    respecialized_while_active = False
+
+    original_init = coreml.factory.__init__
+
+    def checked_init(self, *args, **kwargs):
+        nonlocal respecialized_while_active
+        if entered_first.is_set() and not release_first.is_set():
+            respecialized_while_active = True
+        original_init(self, *args, **kwargs)
+
+    def controlled_run(self, names, feed, options):
+        if feed["input"].shape == first.shape:
+            entered_first.set()
+            assert release_first.wait(timeout=5)
+            # Cache directory for this specialized session must remain intact while in flight.
+            assert Path(self.provider_options[0]["ModelCacheDirectory"]).is_dir()
+        return [feed["input"]]
+
+    coreml.factory.__init__ = checked_init
+    coreml.factory.run = controlled_run
+
+    # Warm up shape `first` so the first call below enters on the shared reader path.
+    release_first.set()
+    session.run(None, {"input": first})
+    entered_first.clear()
+    release_first.clear()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first_future = pool.submit(session.run, None, {"input": first})
+        assert entered_first.wait(timeout=5)
+        second_future = pool.submit(session.run, None, {"input": second})
+        # Give the second thread time to reach the gate and block behind the active reader.
+        threading.Event().wait(0.1)
+        assert not second_future.done()
+        assert not respecialized_while_active
+        release_first.set()
+        assert first_future.result(timeout=5)[0] is first
+        assert second_future.result(timeout=5)[0] is second
+
+    assert not respecialized_while_active
+    assert len(coreml.made) == 3
+
+
+def test_observed_coreml_serializes_concurrent_inferences(coreml):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    session = OrtSession(coreml.model)
+    in_run = 0
+    overlap = False
+    guard = threading.Lock()
+
+    def observed_run(self, names, feed, options):
+        nonlocal in_run, overlap
+        assert coreml.observer.active
+        with guard:
+            in_run += 1
+            if in_run > 1:
+                overlap = True
+        try:
+            threading.Event().wait(0.02)
+            return [feed["input"]]
+        finally:
+            with guard:
+                in_run -= 1
+
+    coreml.factory.run = observed_run
+    sample = np.zeros((1, 3, 2, 4), dtype=np.float32)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [pool.submit(session.run, None, {"input": sample}) for _ in range(4)]
+        for f in futures:
+            f.result(timeout=10)
+    assert not overlap
+    assert len(coreml.observer.calls) == 4
