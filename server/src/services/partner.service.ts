@@ -265,7 +265,15 @@ export class PartnerService extends BaseService {
       return { mode: 'everything', sinceDate: null, albums: [], people: [], folders: [] };
     }
     const { albums, people } = await this.partnerRepository.getScopeLabels(ownerId, scope);
-    return { mode: 'chosen', sinceDate: scope.sinceDate, albums, people, folders: scope.folders };
+    const albumById = new Map(albums.map((item) => [item.id, item]));
+    const personById = new Map(people.map((item) => [item.id, item]));
+    return {
+      mode: 'chosen',
+      sinceDate: scope.sinceDate,
+      albums: scope.albumIds.map((id) => albumById.get(id) ?? { id, name: '' }),
+      people: scope.personIds.map((id) => personById.get(id) ?? { id, name: '' }),
+      folders: scope.folders,
+    };
   }
 
   private mapPartner(partner: Partner, direction: PartnerDirection): PartnerResponseDto {

@@ -64,7 +64,7 @@ describe('PartnerScopeSheet: what a partner receives (FL-784)', () => {
     expect(screen.getByRole('heading', { name: 'What Morgan receives' })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Everything' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'Only what I choose' })).not.toBeChecked();
-    expect(screen.getByText(/^Morgan gets your whole library/)).toBeInTheDocument();
+    expect(screen.getByText(/^Morgan gets your library \(except external libraries\)/)).toBeInTheDocument();
     // nothing is saved for them yet, and Everything needs none of the lists
     expect(sdkMock.getPartnerScope).not.toHaveBeenCalled();
     expect(sdkMock.getAllAlbums).not.toHaveBeenCalled();
@@ -260,7 +260,7 @@ describe('PartnerScopeReadOnly: what a partner shares with you (FL-784)', () => 
   it('says a whole library in a sentence', () => {
     render(PartnerScopeReadOnly, { open: true, owner: 'Taylor' });
     expect(screen.getByText('Everything')).toBeInTheDocument();
-    expect(screen.getByText(/^Taylor shares their whole library with you/)).toBeInTheDocument();
+    expect(screen.getByText(/^Taylor shares their library with you \(except external libraries\)/)).toBeInTheDocument();
     expect(screen.queryByText('Folders')).toBeNull();
   });
 });

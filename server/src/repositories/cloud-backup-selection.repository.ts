@@ -76,8 +76,12 @@ export const matchesChoice = (inventoryAt: RawBuilder<Date> | Date) => sql<boole
     WHERE ta."assetId" = a.id AND tc.id_ancestor = ANY(s."tagIds"))
   OR EXISTS (
     SELECT 1 FROM unnest(s.folders) AS folder(path)
-    WHERE folder.path <> '' AND ${displayPathSql('a')} LIKE
-      replace(replace(replace(folder.path, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '/%')
+    WHERE folder.path <> '' AND (
+      ${displayPathSql('a')} LIKE
+        replace(replace(replace(folder.path, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '/%'
+      OR a."originalPath" LIKE
+        replace(replace(replace(folder.path, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '/%'
+    ))
   OR EXISTS (
     SELECT 1 FROM jsonb_array_elements(s."dateRanges") AS chosen(range)
     WHERE CASE chosen.range ->> 'kind'

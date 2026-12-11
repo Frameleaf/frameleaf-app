@@ -145,21 +145,27 @@
   let countedKey = '';
   let countRun = 0;
 
-  // The folders saved for this partner. One that is no longer in the library's list (emptied, or its items
-  // moved) is still a row, ticked, so it can be seen and unticked.
+  // Saved selections that may be absent from the live picker (emptied folders, hidden people, or removed
+  // albums) stay listed as ticked rows so they can be seen and unticked instead of silently dropped.
   let savedFolders = $state<string[]>([]);
+  let savedAlbums = $state<Option[]>([]);
+  let savedPeople = $state<Option[]>([]);
   const optionsOf = (kind: Kind): Option[] => {
     const options = sources?.[kind] ?? [];
-    if (kind !== 'folders' || sources === null) {
+    if (sources === null) {
       return options;
     }
     const listed = new Set(options.map(({ id }) => id));
-    return [
-      ...options,
-      ...savedFolders
-        .filter((path) => !listed.has(path))
-        .map((path) => ({ id: path, name: folderName(path), detail: path })),
-    ];
+    if (kind === 'folders') {
+      return [
+        ...options,
+        ...savedFolders
+          .filter((path) => !listed.has(path))
+          .map((path) => ({ id: path, name: folderName(path), detail: path })),
+      ];
+    }
+    const extras = kind === 'albums' ? savedAlbums : savedPeople;
+    return [...options, ...extras.filter(({ id }) => !listed.has(id))];
   };
 
   const readSources = async (): Promise<Record<Kind, Option[]>> => {
@@ -218,6 +224,8 @@
         }
         draft = draftFromScope(saved);
         savedFolders = draft.folders;
+        savedAlbums = saved.albums.map(({ id, name }) => ({ id, name: name || id }));
+        savedPeople = saved.people.map(({ id, name }) => ({ id, name: name || id }));
         countedKey = JSON.stringify(scopeUpdateDto(draft));
         shown = saved.count;
         lockedShown = saved.lockedCount ?? null;
@@ -350,9 +358,11 @@
     if (saving || phase !== 'ready' || empty) {
       return;
     }
+    const payload = scopeUpdateDto(draft);
+    const submitted = JSON.stringify(payload);
     saving = true;
     try {
-      if ((await onSave(scopeUpdateDto(draft))) && alive) {
+      if ((await onSave(payload)) && alive && JSON.stringify(scopeUpdateDto(draft)) === submitted) {
         open = false;
       }
     } finally {

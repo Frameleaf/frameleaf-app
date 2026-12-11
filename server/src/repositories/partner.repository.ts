@@ -5,10 +5,11 @@ import { InjectKysely } from 'nestjs-kysely';
 import type { ExpressionBuilder, Insertable, Kysely, NotNull } from 'kysely';
 import { columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
-import { AssetVisibility, LibraryScope } from 'src/enum.js';
+import { LibraryScope } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { PartnerTable } from 'src/schema/tables/partner.table.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
+import { isLocked } from 'src/utils/locked.js';
 import { type PartnerScopeChoice, draftScope, inScope } from 'src/utils/partner-scope.js';
 
 export interface PartnerIds {
@@ -168,7 +169,7 @@ export class PartnerRepository {
    */
   async countInScope(ownerId: string, scope: PartnerScopeChoice | null): Promise<{ count: number; locked: number }> {
     const { rows } = await sql<{ count: number; locked: number }>`
-      SELECT count(*)::int AS count, (count(*) FILTER (WHERE a.visibility = ${AssetVisibility.Locked}))::int AS locked
+      SELECT count(*)::int AS count, (count(*) FILTER (WHERE ${isLocked('a')}))::int AS locked
       FROM public.asset a ${scope ? sql`CROSS JOIN ${draftScope(scope)} s` : sql``}
       WHERE a."ownerId" = ${ownerId}::uuid AND a."deletedAt" IS NULL
         AND ${libraryScopePredicate(LibraryScope.Personal, 'a')} ${scope ? sql`AND ${inScope}` : sql``}

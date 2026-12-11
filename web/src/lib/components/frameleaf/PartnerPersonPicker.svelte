@@ -60,6 +60,9 @@
       note = '';
       foundId = '';
       if (!isFullAddress(typed)) {
+        if (typed && picked && !shown.some(({ id }) => id === picked)) {
+          picked = '';
+        }
         return;
       }
       // a whole address names one person: nobody stays picked until the server answers
