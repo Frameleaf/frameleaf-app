@@ -1160,6 +1160,25 @@ describe(AssetService.name, () => {
       expect(mocks.asset.update).toHaveBeenCalledWith({ id: asset.id, isFavorite: true });
     });
 
+    it.each([
+      [false, 1],
+      [true, 0],
+    ])('starts favourite automations only for a new favourite (already %s, FL-1974)', async (isFavorite, times) => {
+      const asset = AssetFactory.create({ isFavorite });
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
+      mocks.asset.getNotFavoriteIds.mockResolvedValue(isFavorite ? [] : [asset.id]);
+      mocks.asset.getById.mockResolvedValue(getForAsset(asset));
+      mocks.asset.update.mockResolvedValue(getForAsset(asset));
+
+      await sut.update(authStub.admin, asset.id, { isFavorite: true });
+
+      expect(mocks.event.emit.mock.calls.filter(([name]) => name === 'AssetsFavorited')).toHaveLength(times);
+      // read before the write: afterwards every photo is a favourite and nothing would start
+      expect(mocks.asset.getNotFavoriteIds.mock.invocationCallOrder[0]).toBeLessThan(
+        mocks.asset.update.mock.invocationCallOrder[0],
+      );
+    });
+
     it('should queue a new thumbnail for people whose featured face became Locked (FL-53)', async () => {
       const asset = AssetFactory.create();
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
@@ -2025,6 +2044,27 @@ describe(AssetService.name, () => {
     );
     beforeEach(() => {
       mocks.asset.findLockGroupIds.mockImplementation((ids) => Promise.resolve(ids));
+    });
+    it('starts favourite automations only for photos that were not favourites yet (FL-1974)', async () => {
+      const already = getForAsset(AssetFactory.create({ ownerId: authStub.admin.user.id, isFavorite: true }));
+      const fresh = getForAsset(AssetFactory.create({ ownerId: authStub.admin.user.id, isFavorite: false }));
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([already.id, fresh.id]));
+      mocks.asset.getNotFavoriteIds.mockResolvedValue([fresh.id]);
+
+      await sut.updateAll(authStub.admin, { ids: [already.id, fresh.id], isFavorite: true });
+
+      expect(mocks.event.emit.mock.calls.filter(([name]) => name === 'AssetsFavorited')).toEqual([
+        ['AssetsFavorited', { assetIds: [fresh.id], userId: authStub.admin.user.id }],
+      ]);
+    });
+    it('starts no favourite automation when every photo already was a favourite (FL-1974)', async () => {
+      const already = getForAsset(AssetFactory.create({ ownerId: authStub.admin.user.id, isFavorite: true }));
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([already.id]));
+      mocks.asset.getNotFavoriteIds.mockResolvedValue([]);
+
+      await sut.updateAll(authStub.admin, { ids: [already.id], isFavorite: true });
+
+      expect(mocks.event.emit).not.toHaveBeenCalledWith('AssetsFavorited', expect.anything());
     });
     it.each([AssetVisibility.Archive, AssetVisibility.Locked])(
       'admits origin edits before bulk %s writes',
@@ -3653,7 +3693,9 @@ describe(AssetService.name, () => {
 
       await sut.run(authStub.admin, { assetIds: ['asset-1'], name: AssetJobName.REFRESH_FACES });
 
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.AssetDetectFaces, data: { id: 'asset-1' } }]);
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        { name: JobName.AssetDetectFaces, data: { id: 'asset-1', includeSetAside: true } },
+      ]);
     });
 
     it('should run the refresh metadata job', async () => {
@@ -3662,7 +3704,7 @@ describe(AssetService.name, () => {
       await sut.run(authStub.admin, { assetIds: ['asset-1'], name: AssetJobName.REFRESH_METADATA });
 
       expect(mocks.job.queueAll).toHaveBeenCalledWith([
-        { name: JobName.AssetExtractMetadata, data: { id: 'asset-1' } },
+        { name: JobName.AssetExtractMetadata, data: { id: 'asset-1', includeSetAside: true } },
       ]);
     });
 
@@ -3671,16 +3713,19 @@ describe(AssetService.name, () => {
 
       await sut.run(authStub.admin, { assetIds: ['asset-1'], name: AssetJobName.REFRESH_OCR });
 
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.Ocr, data: { id: 'asset-1' } }]);
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        { name: JobName.Ocr, data: { id: 'asset-1', includeSetAside: true } },
+      ]);
     });
 
-    it('should run the refresh thumbnails job', async () => {
+    // FL-1744: a file set aside after repeated failures still runs when a person asks for it
+    it('should run the refresh thumbnails job, set-aside files included', async () => {
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set(['asset-1']));
 
       await sut.run(authStub.admin, { assetIds: ['asset-1'], name: AssetJobName.REGENERATE_THUMBNAIL });
 
       expect(mocks.job.queueAll).toHaveBeenCalledWith([
-        { name: JobName.AssetGenerateThumbnails, data: { id: 'asset-1' } },
+        { name: JobName.AssetGenerateThumbnails, data: { id: 'asset-1', includeSetAside: true } },
       ]);
     });
 
@@ -3689,7 +3734,9 @@ describe(AssetService.name, () => {
 
       await sut.run(authStub.admin, { assetIds: ['asset-1'], name: AssetJobName.TRANSCODE_VIDEO });
 
-      expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.AssetEncodeVideo, data: { id: 'asset-1' } }]);
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        { name: JobName.AssetEncodeVideo, data: { id: 'asset-1', includeSetAside: true } },
+      ]);
     });
   });
 

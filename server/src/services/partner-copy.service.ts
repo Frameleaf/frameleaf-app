@@ -221,8 +221,23 @@ export class PartnerCopyService extends BaseService {
    * Copy one source asset into `targetOwnerId`'s library. Returns the copy's id, or undefined when it
    * is skipped: the one-copy rule (the library already holds this content, live or trashed), a target
    * that is the item's own or original owner, or an external-library or Hidden item. A Locked item is
-   * copied locked, so only the recipient's own PIN shows it (spec §4.9, `PartnerLockService`).
+   * copied locked, so only the recipient's own PIN shows it (spec §4.9, `PartnerLockService`); a child's guardian
+   * gets no copy of it at all (FL-2023).
    */
+  /** FL-2023: the original item a copy chain starts from (the copy itself when it has no origin). */
+  private async rootAssetId(assetId: string): Promise<string> {
+    let id = assetId;
+    // ponytail: one origin read per hop; chains are a few partners long
+    for (let hop = 0; hop < 16; hop++) {
+      const origin = await this.partnerOriginRepository.getOrigin('asset', id);
+      if (!origin?.sourceId) {
+        break;
+      }
+      id = origin.sourceId;
+    }
+    return id;
+  }
+
   async copyAsset(
     sourceAssetId: string,
     targetOwnerId: string,
@@ -256,6 +271,22 @@ export class PartnerCopyService extends BaseService {
 
     const locks = BaseService.create(PartnerLockService, this);
     const lockInput = { sourceAssetId: source.id, sourceOwnerId: source.ownerId };
+    // FL-2023: a child's guardians see what the child adds, never its Locked or rule-hidden items, whether it
+    // comes from the child or onward from someone holding a copy (child → one guardian → the other)
+    const fromChild =
+      (await this.userRepository.isGuardian(targetOwnerId, partnerSharedById)) ||
+      (rootOwnerId !== partnerSharedById && (await this.userRepository.isGuardian(targetOwnerId, rootOwnerId)));
+    // onward from someone holding a copy: copies don't follow the child's Locked rules at once, so read the child's own item
+    const childItem =
+      fromChild && rootOwnerId !== partnerSharedById
+        ? { sourceAssetId: await this.rootAssetId(source.id), sourceOwnerId: rootOwnerId }
+        : undefined;
+    const guardianVeto = async () =>
+      fromChild &&
+      !!((await locks.getCopyLockReason(lockInput)) || (childItem && (await locks.getCopyLockReason(childItem))));
+    if (await guardianVeto()) {
+      return;
+    }
     if (await this.partnerOriginRepository.libraryHasChecksum(targetOwnerId, source.checksum)) {
       const copyId = await this.partnerOriginRepository.getCopyId('asset', source.id, targetOwnerId);
       const copyOrigin = copyId ? await this.partnerOriginRepository.getOrigin('asset', copyId) : undefined;
@@ -283,6 +314,10 @@ export class PartnerCopyService extends BaseService {
 
     // spec §4.9: decided before the copy exists, so a Locked item's copy is never visible unlocked
     const lockReason = await locks.getCopyLockReason(lockInput);
+    // the child may have locked or hidden it since the check above: a guardian still gets no copy (FL-2023)
+    if (fromChild && (lockReason || (await guardianVeto()))) {
+      return;
+    }
     const copyId = await this.partnerOriginRepository.insertAssetCopy({
       sourceAssetId: source.id,
       ownerId: targetOwnerId,

@@ -39,6 +39,7 @@ import { ClientsPaymentsController } from 'src/controllers/clients-payments.cont
 import { CloudAdminController } from 'src/controllers/cloud-admin.controller.js';
 import { CloudBackupAdminController } from 'src/controllers/cloud-backup-admin.controller.js';
 import { CloudBackupOwnerController } from 'src/controllers/cloud-backup-owner.controller.js';
+import { CloudCreateController } from 'src/controllers/cloud-create.controller.js';
 import { CloudMlAdminController } from 'src/controllers/cloud-ml-admin.controller.js';
 import { CloudMlController } from 'src/controllers/cloud-ml.controller.js';
 import { ClusterGroupController } from 'src/controllers/cluster-group.controller.js';
@@ -66,6 +67,7 @@ import { EnrichmentController } from 'src/controllers/enrichment.controller.js';
 import { FaceController } from 'src/controllers/face.controller.js';
 import { AssetReactionController, FeedController } from 'src/controllers/feed.controller.js';
 import { FoundFileAdminController } from 'src/controllers/found-file-admin.controller.js';
+import { FrameController } from 'src/controllers/frame.controller.js';
 import { FrameleafAuthController } from 'src/controllers/frameleaf-auth.controller.js';
 import {
   FrameleafLibraryMoveAdminController,
@@ -175,6 +177,7 @@ import { StudioPreviewController } from 'src/controllers/studio-preview.controll
 import { StudioProjectImportController } from 'src/controllers/studio-project-import.controller.js';
 import { StudioProjectController } from 'src/controllers/studio-project.controller.js';
 import { StudioReframeController } from 'src/controllers/studio-reframe.controller.js';
+import { StudioSendBackController } from 'src/controllers/studio-send-back.controller.js';
 import { StudioSourceResolutionController } from 'src/controllers/studio-source-resolution.controller.js';
 import { StudioSourceController } from 'src/controllers/studio-source.controller.js';
 import { StudioVoiceCleanupController } from 'src/controllers/studio-voice-cleanup.controller.js';
@@ -232,6 +235,7 @@ export const controllers = [
   AssetSourceController,
   BookmarkController,
   FeedController,
+  FrameController,
   AssetReactionController,
   DevelopBatchController,
   DevelopStyleController,
@@ -261,6 +265,7 @@ export const controllers = [
   LicenseAdminController,
   LicenseController,
   CloudMlAdminController,
+  CloudCreateController,
   CloudMlController,
   CloudBackupAdminController,
   BuddyBackupAdminController,
@@ -369,6 +374,7 @@ export const controllers = [
   StudioCaptionTranslationController,
   StudioMovieController,
   StudioEditorImportController,
+  StudioSendBackController,
   StudioVoiceCleanupController,
   StudioBundleController,
   StudioExportController,

@@ -20,6 +20,7 @@ import {
   PRESERVATION_LEASE_MS,
   PRESERVATION_TICK_MS,
   PreservationWorkerService,
+  preservationPerson,
 } from 'src/services/preservation-worker.service.js';
 import { executionSignal } from 'src/utils/execution-signal.js';
 import { libraryAssetFromFile } from 'src/utils/library-scan.js';
@@ -30,6 +31,7 @@ import {
   PreservationAlbumsSchema,
   PreservationEntry,
   PreservationPackageError,
+  PreservationPeopleSchema,
   PreservationSidecar,
   preservationJson,
 } from 'src/utils/preservation.js';
@@ -1310,6 +1312,68 @@ describe(PreservationWorkerService.name, () => {
       });
       await expect(worker().restoreBookmarks(context, identity, bookmarks, checkpoint)).resolves.toBe(true);
       expect(repository.restoreBookmark).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('a person profile (FL-1643)', () => {
+    const row = {
+      personGroupId: newUuid(),
+      name: 'Nana',
+      birthDate: new Date('1931-01-01T00:00:00.000Z'),
+      isHidden: false,
+      isFavorite: true,
+      color: null,
+      deathDate: new Date('2019-03-01T00:00:00.000Z'),
+      notes: 'Loved the lake house.',
+      birthDatePrecision: 'year',
+      deathDatePrecision: 'month',
+    };
+    const profile = {
+      deathDate: '2019-03-01',
+      notes: 'Loved the lake house.',
+      birthDatePrecision: 'year',
+      deathDatePrecision: 'month',
+    };
+    const written = { name: 'Nana', birthDate: '1931-01-01', isHidden: false, isFavorite: true, color: null };
+    /** people.json as a restoration reads it back. */
+    const exported = () =>
+      PreservationPeopleSchema.parse(JSON.parse(preservationJson([preservationPerson(row)]).toString()));
+
+    it('goes into people.json with the person, and a person without one is written as before', () => {
+      expect(preservationPerson(row)).toEqual({ id: row.personGroupId, ...written, profile });
+      expect(
+        preservationPerson({
+          ...row,
+          deathDate: null,
+          notes: null,
+          birthDatePrecision: null,
+          deathDatePrecision: null,
+        }),
+      ).toEqual({ id: row.personGroupId, ...written });
+    });
+
+    it('comes back with a person the restoration makes again', async () => {
+      repository.getOwnedPerson
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValue({ personGroupId: 'made', name: 'Nana' });
+
+      const mapped = (await worker().ensurePeople(ownerId, newUuidV7(), exported())) as Map<string, string>;
+
+      expect(mapped.get(row.personGroupId)).toEqual(expect.any(String));
+      expect(repository.createPerson).toHaveBeenCalledExactlyOnceWith(ownerId, mapped.get(row.personGroupId), {
+        ...written,
+        profile,
+      });
+    });
+
+    it('leaves a person the library already has as they are', async () => {
+      repository.getOwnedPerson.mockResolvedValue({ personGroupId: row.personGroupId, name: 'Nana' });
+
+      const mapped = (await worker().ensurePeople(ownerId, newUuidV7(), exported())) as Map<string, string>;
+
+      expect(mapped.get(row.personGroupId)).toBe(row.personGroupId);
+      expect(repository.createPerson).not.toHaveBeenCalled();
     });
   });
 

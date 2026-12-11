@@ -2,6 +2,7 @@ import { getSupportedMediaTypes, type ServerMediaTypesResponseDto } from '@frame
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { uploadAssetsStore } from '$lib/stores/upload';
 import { cancelUploadRequests } from '$lib/utils';
+import { clearAllUnfinished } from '$lib/utils/upload-resume';
 
 class UploadManager {
   mediaTypes = $state<ServerMediaTypesResponseDto>({ image: [], sidecar: [], video: [], font: [] });
@@ -9,7 +10,10 @@ class UploadManager {
   constructor() {
     eventManager.on({
       AppInit: () => this.#loadExtensions(),
-      AuthLogout: () => this.reset(),
+      AuthLogout: () => {
+        this.reset();
+        clearAllUnfinished();
+      },
     });
   }
 

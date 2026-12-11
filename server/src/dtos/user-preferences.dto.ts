@@ -1,3 +1,4 @@
+import { IANAZone } from 'luxon';
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
 import { HistoryBuilder } from 'src/decorators.js';
@@ -75,6 +76,19 @@ const MemoriesUpdateSchema = z
       .boolean()
       .optional()
       .describe('Whether to send a notification when the weekly recap is ready; off by default'),
+    pushTime: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+      .optional()
+      .describe('When the On this day notification arrives, as HH:mm on your clock'),
+    pushTimeZone: z
+      .string()
+      .max(64)
+      .refine((zone) => zone === '' || IANAZone.isValidZone(zone), 'Unknown time zone')
+      .optional()
+      .describe(
+        'Your time zone for pushTime, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too',
+      ),
   })
   .optional()
   .meta({ id: 'MemoriesUpdate' });
@@ -550,6 +564,8 @@ const MemoriesResponseSchema = z
     weeklyRecapPush: z
       .boolean()
       .describe('Whether to send a notification when the weekly recap is ready; off by default'),
+    pushTime: z.string().describe('When the On this day notification arrives, as HH:mm on your clock'),
+    pushTimeZone: z.string().describe('Your time zone for pushTime; empty follows the server'),
   })
   .meta({ id: 'MemoriesResponse' });
 
@@ -883,6 +899,8 @@ export const mapPreferences = (
       },
     },
     cast: { gCastEnabled: gCastEnabled && !adminDisabled, adminDisabled },
+    // FL-1745: the Downloads page reads "Pause all" from the media imports API; it is not a setting
+    boards: { showInPhotos: preferences.boards.showInPhotos },
     privacy:
       audience === 'self'
         ? preferences.privacy

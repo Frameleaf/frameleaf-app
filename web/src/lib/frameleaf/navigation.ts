@@ -10,13 +10,13 @@ import {
   mdiHandHeartOutline,
   mdiHeartOutline,
   mdiHistory,
+  mdiHomeHeart,
   mdiImageAlbum,
   mdiImageMultipleOutline,
   mdiImageSearchOutline,
   mdiLinkVariant,
   mdiMapMarkerMultipleOutline,
   mdiMovieEditOutline,
-  mdiNewspaperVariantOutline,
   mdiProgressClock,
   mdiRobotOutline,
   mdiShieldCheckOutline,
@@ -414,7 +414,7 @@ export const buildRailSections = (
       id: 'spaces',
       labelKey: 'frameleaf_shared_spaces',
       // FL-861: Family feed heads the shared spaces section; the rail fills each space beneath it.
-      destinations: [destination('feed', 'frameleaf_feed_title', mdiNewspaperVariantOutline, Route.feed())],
+      destinations: [destination('feed', 'frameleaf_feed_title', mdiHomeHeart, Route.feed())],
     },
     {
       id: 'footer',

@@ -9,7 +9,7 @@ import type { BirthdaySubject, MemoryCurationFilter, MemoryShowLessRow } from 's
 import type { JobOf } from 'src/types.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { Memory, MemoryExport } from 'src/database.js';
-import { OnJob } from 'src/decorators.js';
+import { OnEvent, OnJob } from 'src/decorators.js';
 import { BulkIdResponseDto, BulkIdsDto } from 'src/dtos/asset-ids.response.dto.js';
 import {
   MemoryCreateDto,
@@ -29,6 +29,8 @@ import {
 import {
   AssetVisibility,
   DatabaseLock,
+  FrameleafEnvironment,
+  FrameleafWorker,
   JobName,
   JobStatus,
   MemoryExportFormat,
@@ -78,10 +80,11 @@ import {
 } from 'src/utils/memory-story.js';
 import { findOrFail } from 'src/utils/misc.js';
 import { dominantNamedPlace } from 'src/utils/named-place.js';
-import { notificationLocaleOf } from 'src/utils/notification-locale.js';
+import { type SystemNotificationTemplate, notificationLocaleOf } from 'src/utils/notification-locale.js';
 import { type OccasionKind, occasionOn, resolveOccasionRegion } from 'src/utils/occasions.js';
 import { groupRelationships } from 'src/utils/person-relationship.js';
 import { getPreferences } from 'src/utils/preferences.js';
+import { serverTimeZone } from 'src/utils/server-time-zone.js';
 
 const DAYS = 3;
 
@@ -212,6 +215,34 @@ const rememberAsNow = (
   return true;
 };
 
+const ON_THIS_DAY_TICK_MS = 60 * 1000;
+const ON_THIS_DAY_LATE_MS = 15 * 60 * 1000;
+
+/**
+ * FL-873: the owner's calendar day (yyyy-MM-dd) whose `pushTime` (HH:mm in `zone`, or the server's zone)
+ * falls in `(since, now]`, if one does.
+ */
+export const onThisDayPushDay = (pushTime: string, zone: string, since: Date, now: Date): string | undefined => {
+  const local = DateTime.fromJSDate(now, zone ? { zone } : undefined);
+  const [hour, minute] = pushTime.split(':').map(Number);
+  if (!local.isValid || !Number.isSafeInteger(hour) || !Number.isSafeInteger(minute)) {
+    return undefined;
+  }
+  // yesterday's time too: a check that straddles midnight still finds 23:59
+  for (const day of [local, local.minus({ days: 1 })]) {
+    const at = day.set({ hour, minute, second: 0, millisecond: 0 });
+    if (at.toMillis() > since.getTime() && at.toMillis() <= now.getTime()) {
+      return at.toISODate() ?? undefined;
+    }
+  }
+  return undefined;
+};
+
+// ponytail: a plain advisory-lock id beside DatabaseLock (last is 990); src/enum.ts is pinned by the schema catalog
+const ON_THIS_DAY_LOCK = 991 as DatabaseLock;
+/** The instant through which On this day notifications were sent, as `{ through }`; a plain key for the same reason. */
+const ON_THIS_DAY_STATE = 'on-this-day-push' as SystemMetadataKey;
+
 @Injectable()
 export class MemoryService extends BaseService {
   /** FL-194: highlight videos, rendered through Studio's render pipeline. */
@@ -220,6 +251,10 @@ export class MemoryService extends BaseService {
 
   @Inject(LockedEncryptionService)
   private lockedEncryption!: LockedEncryptionService;
+
+  private onThisDayTimer?: NodeJS.Timeout;
+  private onThisDayLock = false;
+  private onThisDayRunning = false;
 
   @OnJob({ name: JobName.MemoryGenerate, queue: QueueName.BackgroundTask })
   async onMemoriesCreate() {
@@ -277,39 +312,128 @@ export class MemoryService extends BaseService {
       await this.createPersonRecaps(users);
       await this.createWeeklyRecaps(users);
     });
+  }
 
-    await this.announceNewMemories();
+  @OnEvent({ name: 'ConfigInit', workers: [FrameleafWorker.Microservices] })
+  onConfigInit() {
+    // E2E servers send nothing on a timer
+    if (this.configRepository.getEnv().environment === FrameleafEnvironment.Testing) {
+      return;
+    }
+    clearInterval(this.onThisDayTimer);
+    this.onThisDayTimer = setInterval(() => {
+      this.announceOnThisDay().catch((error: unknown) =>
+        this.logger.warn(`Could not send On this day notifications: ${error}`),
+      );
+    }, ON_THIS_DAY_TICK_MS);
+  }
+
+  @OnEvent({ name: 'AppShutdown' })
+  onShutdown() {
+    clearInterval(this.onThisDayTimer);
   }
 
   /**
-   * FL-228: one push per owner whose memories became visible since the last nightly run. Their items
-   * are offered as the preview; the push service drops Locked and sensitive ones. Never fails the run.
+   * FL-873: one On this day push per owner a day, at the time they chose on their own clock, with the day's
+   * best photo offered as the preview (the push service drops the ones their Locked rules hide). It replaces
+   * the "new memories are ready" push after the nightly run. A day with no On this day memory sends nothing.
+   * Each call covers the time since the last one, so a chosen time is crossed once a day.
    */
-  private async announceNewMemories() {
-    const now = new Date();
+  async announceOnThisDay(now = new Date()) {
+    // a slow run (a busy database) must not overlap the next tick, which would read the same `through`
+    if (this.onThisDayRunning) {
+      return;
+    }
+    this.onThisDayRunning = true;
     try {
-      const summaries = await this.memoryRepository.getNewlyVisibleSummaries(
-        new Date(now.getTime() - 24 * 60 * 60 * 1000),
-        now,
-      );
-      for (const { ownerId, count, assetIds } of summaries) {
+      await this.announceOnThisDayOnce(now);
+    } finally {
+      this.onThisDayRunning = false;
+    }
+  }
+
+  private async announceOnThisDayOnce(now: Date) {
+    // the lock lives on a pooled connection, which can be closed: make sure it is still held, every time
+    if (!(this.onThisDayLock && (await this.databaseRepository.holdsLock(ON_THIS_DAY_LOCK)))) {
+      this.onThisDayLock = await this.databaseRepository.tryLock(ON_THIS_DAY_LOCK);
+    }
+    if (!this.onThisDayLock) {
+      return;
+    }
+    // kept in the database, so a restart at the chosen minute still sends, and never twice. After a pause
+    // (the server was off or asleep) only the last few minutes count: a morning push never arrives at night.
+    const state = (await this.systemMetadataRepository.get(ON_THIS_DAY_STATE)) as {
+      through?: string;
+      /** the day each person was last notified, so a time changed after today's push doesn't send a second */
+      sent?: Record<string, string>;
+    } | null;
+    const sent = { ...state?.sent };
+    // a time ahead of now was written by a clock that ran fast; trusting it would send nothing until then
+    const through = state?.through ? Date.parse(state.through) : NaN;
+    const known = Number.isNaN(through) || through > now.getTime() ? 0 : through;
+    const since = new Date(Math.max(known, now.getTime() - ON_THIS_DAY_LATE_MS));
+    if (since.getTime() >= now.getTime()) {
+      return;
+    }
+    const serverZone = serverTimeZone((await this.getConfig({ withCache: true })).server);
+    // ponytail: every person's preferences are read each minute; fine for a household, one query for
+    // "whose time is due" if a server ever holds thousands of people
+    let failed = false;
+    for (const { id: ownerId } of await this.userRepository.getList({ withDeleted: false })) {
+      try {
+        const { memories, privacy } = getPreferences(await this.userRepository.getMetadata(ownerId));
+        const day =
+          memories.enabled && onThisDayPushDay(memories.pushTime, memories.pushTimeZone || serverZone, since, now);
+        if (!day || sent[ownerId] === day) {
+          continue;
+        }
+        // what the owner's memories list shows them, with sensitive items counted as hidden: a notification
+        // shows on a lock screen, whatever a session would show
+        const curation = await this.curationFilter(ownerId, {});
+        const items = curation
+          ? await this.memoryRepository.getOnThisDayItems(ownerId, day, {
+              ...curation,
+              hiddenContent: { userId: ownerId, ...privacy.suppression, includeNsfw: true },
+            })
+          : [];
+        const years =
+          items.length > 0 ? Number(day.slice(0, 4)) - new Date(items[0].localDateTime).getUTCFullYear() : 0;
+        if (years < 1) {
+          continue;
+        }
+        const [best] = items;
+        const place = best.city?.trim() || undefined;
+        const count = best.yearCount;
+        const key = `memories-on-this-day${years === 1 ? '-one' : ''}${place ? '' : '-unnamed'}${count === 1 ? '-photo' : ''}`;
+        const args = {
+          ...(years === 1 ? {} : { years }),
+          ...(place ? { place } : {}),
+          ...(count === 1 ? {} : { count }),
+        };
+        const ago = years === 1 ? '1 year ago' : `${years} years ago`;
+        const photos = count === 1 ? '1 photo' : `${count} photos`;
+        // saved before the push, in one statement, and kept even when queueing reports an error (the job may
+        // exist anyway): a stop or a failure from here on can lose today's push but never send it twice
+        await this.systemMetadataRepository.setEntry(ON_THIS_DAY_STATE, 'sent', ownerId, day);
+        sent[ownerId] = day;
         await this.eventRepository.emit('PushNotify', {
           type: PushEventType.Memories,
           userIds: [ownerId],
-          title: 'Memories',
-          body: count === 1 ? 'A new memory is ready' : `${count} new memories are ready`,
-          systemTemplate:
-            count === 1
-              ? { version: 1, key: 'memories-one', args: {} }
-              : { version: 1, key: 'memories-many', args: { count } },
-          data: { count },
-          assetIds,
-          dedupeKey: `memories/${ownerId}/${now.toISOString().slice(0, 10)}`,
+          title: `On this day, ${ago}`,
+          body: place ? `${place} · ${photos}` : photos,
+          systemTemplate: { version: 1, key, args } as SystemNotificationTemplate,
+          data: { kind: 'on-this-day', years },
+          assetIds: items.map(({ id }) => id),
+          dedupeKey: `memories/${ownerId}/${day}`,
         });
+      } catch (error) {
+        // one person's trouble never costs the others their notification
+        this.logger.warn(`Could not send an On this day notification to ${ownerId}: ${error}`);
+        failed = true;
       }
-    } catch (error) {
-      this.logger.warn(`Could not announce new memories: ${error}`);
     }
+    // after a failure the window stays open, so the next check tries again (those already sent are skipped)
+    await this.systemMetadataRepository.set(ON_THIS_DAY_STATE, { through: (failed ? since : now).toISOString(), sent });
   }
 
   /**

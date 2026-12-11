@@ -1364,6 +1364,18 @@ export class AssetRepository {
     return Number(rows[0]?.bytes ?? 0);
   }
 
+  /** FL-1974: which of these are not favourites yet; ids only, so a large selection stays cheap. */
+  @ChunkedArray()
+  async getNotFavoriteIds(ids: string[]): Promise<string[]> {
+    const rows = await this.db
+      .selectFrom('asset')
+      .select('asset.id')
+      .where('asset.id', '=', anyUuid(ids))
+      .where('asset.isFavorite', '=', false)
+      .execute();
+    return rows.map(({ id }) => id);
+  }
+
   @GenerateSql({ params: [[DummyValue.UUID]] })
   @ChunkedArray()
   getByIds(ids: string[]) {
