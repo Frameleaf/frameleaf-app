@@ -592,6 +592,8 @@ export enum SystemMetadataKey {
   FrameleafMlWallet = 'frameleaf-ml-wallet',
   /** FL-1825: the optional Hugging Face key for faster model downloads, sealed, and its last check. */
   ModelDownloadKey = 'model-download-key',
+  /** FL-1002: the pass that names birds and wildlife in photos already in the library. */
+  WildlifeNaming = 'wildlife-naming',
   /** FL-1037: each studio's Stripe account status as Frameleaf Cloud last reported it. */
   ClientsPayments = 'clients-payments',
   /** FL-156: this server's Frameleaf licence certificate and its refresh state. */

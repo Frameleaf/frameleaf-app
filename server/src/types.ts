@@ -1790,6 +1790,7 @@ export interface SystemMetadata extends Record<SystemMetadataKey, Record<string,
   [SystemMetadataKey.FrameleafServiceDiscovery]: FrameleafServiceDiscovery;
   [SystemMetadataKey.FrameleafMlWallet]: FrameleafMlWallet;
   [SystemMetadataKey.ModelDownloadKey]: ModelDownloadKeyState;
+  [SystemMetadataKey.WildlifeNaming]: import('src/services/wildlife.service.js').WildlifeProgress;
   [SystemMetadataKey.ClientsPayments]: import('src/services/clients-payments.service.js').ClientsPaymentsState;
   [SystemMetadataKey.FrameleafLicense]: FrameleafLicenseStore;
   [SystemMetadataKey.FrameleafPricing]: FrameleafPricingState;
