@@ -56,8 +56,9 @@ import {
 import { hasGoodDate } from 'src/utils/date-sanity.js';
 import { favoriteFor } from 'src/utils/favorite.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
-import { isLocked, isTimelineVisible } from 'src/utils/locked.js';
+import { isLocked, isNotLocked, isTimelineVisible } from 'src/utils/locked.js';
 import { type PaginationOptions, paginationHelper } from 'src/utils/pagination.js';
+import { WILDLIFE_KEY, type WildlifeRecord } from 'src/utils/wildlife.js';
 
 export interface SearchAssetIdOptions {
   checksum?: Buffer;
@@ -677,6 +678,131 @@ export class SearchRepository {
   })
   async getEmbedding(assetId: string) {
     return this.db.selectFrom('smart_search').selectAll().where('assetId', '=', assetId).executeTakeFirst();
+  }
+
+  /* ---------------- FL-1002 wildlife ---------------- */
+
+  /** Up to `limit` visual-search embeddings after `afterAssetId`, in id order, of photos not in the trash. */
+  getEmbeddingPage(afterAssetId: string | null, limit: number) {
+    return this.db
+      .selectFrom('smart_search')
+      .innerJoin('asset', 'asset.id', 'smart_search.assetId')
+      .select(['smart_search.assetId', 'smart_search.embedding'])
+      .where('asset.deletedAt', 'is', null)
+      .$if(!!afterAssetId, (qb) => qb.where('smart_search.assetId', '>', afterAssetId!))
+      .orderBy('smart_search.assetId')
+      .limit(limit)
+      .execute();
+  }
+
+  async countEmbeddings(): Promise<number> {
+    const row = await this.db
+      .selectFrom('smart_search')
+      .innerJoin('asset', 'asset.id', 'smart_search.assetId')
+      .select((eb) => eb.fn.countAll<number>().as('count'))
+      .where('asset.deletedAt', 'is', null)
+      .executeTakeFirst();
+    return Number(row?.count ?? 0);
+  }
+
+  /**
+   * The owner's named photos in Photos: never Locked, hidden by the session (Locked people, pets and tags), in
+   * the trash, hidden, or Boards-only; `groups` limits automatic names to the groups being named while keeping
+   * user-chosen names.
+   */
+  private ownWildlife(ownerId: string, hidden: HiddenContentQueryOptions, groups?: string[]) {
+    return this.db
+      .selectFrom('asset_metadata')
+      .innerJoin('asset', 'asset.id', 'asset_metadata.assetId')
+      .where('asset_metadata.key', '=', WILDLIFE_KEY)
+      .where(sql<boolean>`asset_metadata.value->>'name' is not null`)
+      .$if(!!groups, (qb) =>
+        qb.where(
+          sql<boolean>`(asset_metadata.value->>'source' = 'user' or asset_metadata.value->>'group' = any(${groups}::text[]))`,
+        ),
+      )
+      .where('asset.ownerId', '=', ownerId)
+      .where('asset.deletedAt', 'is', null)
+      .where('asset.visibility', 'in', [AssetVisibility.Timeline, AssetVisibility.Archive])
+      .where(libraryScopePredicate(LibraryScope.Personal))
+      .where(isNotLocked('asset'))
+      .$call((qb) => withHiddenContentFilter(qb, hidden));
+  }
+
+  /** Each wildlife name among the owner's photos, most photos first. */
+  async getWildlifeCounts(
+    ownerId: string,
+    hidden: HiddenContentQueryOptions,
+    groups?: string[],
+  ): Promise<{ name: string; group: string; count: number }[]> {
+    const rows = await this.ownWildlife(ownerId, hidden, groups)
+      .select([
+        sql<string>`asset_metadata.value->>'name'`.as('name'),
+        sql<string>`asset_metadata.value->>'group'`.as('group'),
+        (eb) => eb.fn.countAll<number>().as('count'),
+      ])
+      .groupBy([sql`asset_metadata.value->>'name'`, sql`asset_metadata.value->>'group'`])
+      .orderBy('count', 'desc')
+      .orderBy('name')
+      .execute();
+    return rows.map((row) => ({ ...row, count: Number(row.count) }));
+  }
+
+  async getWildlifeAssets(
+    ownerId: string,
+    hidden: HiddenContentQueryOptions,
+    options: { name?: string; group?: string; groups?: string[]; offset: number; limit: number },
+  ): Promise<{ total: number; assetIds: string[] }> {
+    const query = this.ownWildlife(ownerId, hidden, options.groups)
+      .$if(!!options.name, (qb) =>
+        qb.where(sql<boolean>`lower(asset_metadata.value->>'name') = lower(${options.name})`),
+      )
+      .$if(!!options.group, (qb) => qb.where(sql<boolean>`asset_metadata.value->>'group' = ${options.group}`));
+    const [total, rows] = await Promise.all([
+      query.select((eb) => eb.fn.countAll<number>().as('count')).executeTakeFirst(),
+      query
+        .select('asset.id')
+        .orderBy('asset.fileCreatedAt', 'desc')
+        .orderBy('asset.id')
+        .offset(options.offset)
+        .limit(options.limit)
+        .execute(),
+    ]);
+    return { total: Number(total?.count ?? 0), assetIds: rows.map(({ id }) => id) };
+  }
+
+  /** The wildlife record of each of these photos that has one. */
+  async getWildlifeRecords(assetIds: string[]): Promise<Map<string, WildlifeRecord>> {
+    if (assetIds.length === 0) {
+      return new Map();
+    }
+    const rows = await this.db
+      .selectFrom('asset_metadata')
+      .select(['assetId', 'value'])
+      .where('key', '=', WILDLIFE_KEY)
+      .where('assetId', 'in', assetIds)
+      .execute();
+    return new Map(rows.map((row) => [row.assetId, row.value as WildlifeRecord]));
+  }
+
+  /**
+   * Write (or, with null, remove) Frameleaf's own name for a photo. Checked in the same statement, so a name the
+   * owner chose or removed a moment ago is never overwritten.
+   */
+  async setAutoWildlife(assetId: string, record: WildlifeRecord | null): Promise<void> {
+    if (!record) {
+      await this.db
+        .deleteFrom('asset_metadata')
+        .where('assetId', '=', assetId)
+        .where('key', '=', WILDLIFE_KEY)
+        .where(sql<boolean>`value->>'source' = 'auto'`)
+        .execute();
+      return;
+    }
+    await sql`insert into asset_metadata ("assetId", key, value)
+      values (${assetId}, ${WILDLIFE_KEY}, ${JSON.stringify(record)}::text::jsonb)
+      on conflict ("assetId", key) do update set value = excluded.value
+      where asset_metadata.value->>'source' = 'auto'`.execute(this.db);
   }
 
   @GenerateSql({

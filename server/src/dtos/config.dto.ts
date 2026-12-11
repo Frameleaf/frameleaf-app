@@ -465,8 +465,21 @@ const AdminConfigZeroShotTaggingSchema = z
   })
   .meta({ id: 'AdminConfigZeroShotTaggingDto' });
 
+/** FL-1002: name birds and wildlife in photos, off until an administrator turns it on. */
+const AdminConfigWildlifeSchema = z
+  .object({
+    enabled: z.boolean().describe('Name birds and wildlife in photos so they can be searched'),
+    scope: z
+      .enum(['all', 'birds'])
+      .describe('all: birds and wildlife. birds: birds only')
+      .meta({ id: 'WildlifeScope' }),
+  })
+  .meta({ id: 'AdminConfigWildlifeDto' });
+
 export const CLIPConfigSchema = AdminConfigMachineLearningModelSchema.extend({
   zeroShotTagging: AdminConfigZeroShotTaggingSchema,
+  // optional in a request, so settings clients from before FL-1002 can still save; it reads as off
+  wildlife: AdminConfigWildlifeSchema.default({ enabled: false, scope: 'all' }),
 }).meta({ id: 'AdminConfigClipDto' });
 
 export const DuplicateDetectionConfigSchema = AdminConfigMachineLearningTaskSchema.extend({
@@ -2004,6 +2017,10 @@ export const defaults = Object.freeze<SystemConfig>({
         enabled: true,
         minSimilarity: 0.25,
         maxTags: 6,
+      },
+      wildlife: {
+        enabled: false,
+        scope: 'all',
       },
     },
     duplicateDetection: {

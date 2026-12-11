@@ -11,6 +11,7 @@ export const newSystemMetadataRepositoryMock = (): Mocked<RepositoryInterface<Sy
     get: vitest.fn() as any,
     set: vitest.fn(),
     setEntry: vitest.fn(),
+    setWhere: vitest.fn().mockResolvedValue(true),
     setServed: vitest.fn(),
     startIntegrityRun: vitest.fn(),
     updateIntegrityRun: vitest.fn(),

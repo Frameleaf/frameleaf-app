@@ -160,6 +160,9 @@ const routes = {
   documents: (params?: { query?: string }) => '/documents' + asQueryString(params),
   viewDocumentAsset: ({ id }: { id: string }) => `/documents/photos/${id}`,
 
+  // wildlife names (FL-1002): the photos with one name, or with any name in one group
+  wildlife: (params?: { name?: string; group?: string }) => '/wildlife' + asQueryString(params),
+
   // pets
   pets: () => '/pets',
   viewPet: ({ id }: { id: string }) => `/pets/${id}`,

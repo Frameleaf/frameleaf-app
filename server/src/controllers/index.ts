@@ -199,6 +199,7 @@ import { UserController } from 'src/controllers/user.controller.js';
 import { UtilitiesController } from 'src/controllers/utilities.controller.js';
 import { VideoStreamController } from 'src/controllers/video-stream.controller.js';
 import { ViewController } from 'src/controllers/view.controller.js';
+import { WildlifeController } from 'src/controllers/wildlife.controller.js';
 import { WorkerInventoryController } from 'src/controllers/worker-inventory.controller.js';
 import { WorkflowController } from 'src/controllers/workflow.controller.js';
 
@@ -392,6 +393,7 @@ export const controllers = [
   SystemConfigController,
   SystemMetadataController,
   TagController,
+  WildlifeController,
   EagleImportController,
   TakeoutController,
   ImportConnectorController,

@@ -259,6 +259,7 @@ import { UtilitiesService } from 'src/services/utilities.service.js';
 import { VersionService } from 'src/services/version.service.js';
 import { VideoMomentIndexService } from 'src/services/video-moment-index.service.js';
 import { ViewService } from 'src/services/view.service.js';
+import { WildlifeService } from 'src/services/wildlife.service.js';
 import { WorkerInventoryService } from 'src/services/worker-inventory.service.js';
 import { WorkflowExecutionService } from 'src/services/workflow-execution.service.js';
 import { WorkflowService } from 'src/services/workflow.service.js';
@@ -509,6 +510,7 @@ export const services = [
   SystemConfigService,
   SystemMetadataService,
   TagService,
+  WildlifeService,
   EagleImportService,
   EagleImportWorkerService,
   TakeoutService,

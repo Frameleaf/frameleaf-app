@@ -17,6 +17,8 @@
     type InfoDetailRow,
     type InfoDetailRowId,
   } from '$lib/frameleaf/info-panel';
+  import WildlifeRow from '$lib/components/frameleaf/wildlife/WildlifeRow.svelte';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
   import { Route } from '$lib/route';
   import { getAssetActions } from '$lib/services/asset.service';
   import { copyToClipboard, isEnabled } from '$lib/utils';
@@ -49,6 +51,10 @@
   const mainRows = $derived(rows.filter((row) => !FILE_DETAIL_ROWS.has(row.id)));
   const fileRows = $derived(rows.filter((row) => FILE_DETAIL_ROWS.has(row.id)));
   const { ShowInFolder } = $derived(getAssetActions($t, asset));
+  // FL-1002: the Wildlife row follows Exposure (at the end of the list when there is no Exposure);
+  // a shared link has no wildlife names.
+  const showWildlife = $derived(!authManager.isSharedLink);
+  const hasExposure = $derived(mainRows.some((row) => row.id === 'exposure'));
 
   const ICONS: Record<InfoDetailRowId, string> = {
     filename: mdiFileDocumentOutline,
@@ -163,7 +169,13 @@
     <dl class="flex flex-col gap-3 text-sm">
       {#each mainRows as row (row.id)}
         {@render detailRow(row)}
+        {#if showWildlife && row.id === 'exposure'}
+          <WildlifeRow assetId={asset.id} />
+        {/if}
       {/each}
+      {#if showWildlife && !hasExposure}
+        <WildlifeRow assetId={asset.id} />
+      {/if}
     </dl>
 
     <!-- FL-1392 (UI review 2026-11-10, B5; MediaViewer.jsx `.mv-file-details`): where the file is

@@ -66,6 +66,7 @@
     "/(user)/utilities/live-photos": 669383,
     "/(user)/utilities/missing-media": 669385,
     "/(user)/utilities/obtainium": 669381,
+    "/(user)/wildlife/[[photos=photos]]/[[assetId=id]]": 822461,
     "/(user)/workflows": 669382,
     "/(user)/workflows/[workflowId]": 669422,
     "/admin": 467750,
@@ -799,6 +800,15 @@
       "date": "2026-12-11",
       "raised": 0,
       "reason": "FL-971: Tidy pages and strings",
+      "removed": 0,
+      "routes": {}
+    },
+    {
+      "added": 1,
+      "bytes": 0,
+      "date": "2026-12-11",
+      "raised": 0,
+      "reason": "FL-1002: Birds and wildlife results page",
       "removed": 0,
       "routes": {}
     }

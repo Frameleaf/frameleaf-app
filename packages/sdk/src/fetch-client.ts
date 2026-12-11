@@ -2016,6 +2016,11 @@ export type AdminConfigMachineLearningAvailabilityChecksDto = {
     interval: number;
     timeout: number;
 };
+export type AdminConfigWildlifeDto = {
+    /** Name birds and wildlife in photos so they can be searched */
+    enabled: boolean;
+    scope: WildlifeScope;
+};
 export type AdminConfigZeroShotTaggingDto = {
     /** Whether zero-shot auto-tagging is enabled */
     enabled: boolean;
@@ -2029,6 +2034,7 @@ export type AdminConfigClipDto = {
     enabled: boolean;
     /** Name of the model to use */
     modelName: string;
+    wildlife?: AdminConfigWildlifeDto;
     zeroShotTagging: AdminConfigZeroShotTaggingDto;
 };
 export type AdminConfigDuplicateDetectionDto = {
@@ -24899,6 +24905,56 @@ export type FolderSummaryResponseDto = {
     /** Start date (earliest original in this folder) */
     startDate: string;
 };
+export type WildlifeAssetsPageDto = {
+    assetIds: string[];
+    nextPage: number | null;
+    total: number;
+};
+export type WildlifeAssetDto = {
+    /** Only the owner corrects a name */
+    canEdit: boolean;
+    group: string | null;
+    /** The wildlife name on this photo, if any */
+    name: string | null;
+    /** auto (named by Frameleaf), user (you chose it) or none (you removed it) */
+    source: string | null;
+};
+export type WildlifeAssetUpdateDto = {
+    /** A name from the list, or null: it isn’t wildlife, remove the name */
+    name: string | null;
+};
+export type WildlifeNameDto = {
+    group: string;
+    name: string;
+};
+export type WildlifeStatusDto = {
+    checked: number;
+    /** Name birds and wildlife is on for this server */
+    enabled: boolean;
+    /** Different names among your photos */
+    kinds: number;
+    /** Your photos with a wildlife name */
+    named: number;
+    /** Looking through photos already in the library */
+    running: boolean;
+    /** all or birds */
+    scope: string;
+    total: number;
+};
+export type WildlifeGroupCountDto = {
+    count: number;
+    group: string;
+};
+export type WildlifeCountDto = {
+    count: number;
+    group: string;
+    name: string;
+};
+export type WildlifeSummaryDto = {
+    groups: WildlifeGroupCountDto[];
+    /** Each name found among your photos, most photos first */
+    species: WildlifeCountDto[];
+};
 export type WorkflowIssueDto = {
     code: WorkflowIssueCode;
     /** What prevents the workflow from running */
@@ -27678,6 +27734,12 @@ export type UtilityActivityQueryDto = {
 export type VideoMomentSimilarDto = {
     /** Most moments to return */
     limit?: number;
+};
+export type WildlifeAssetsQueryDto = {
+    group?: string;
+    name?: string;
+    page?: number;
+    size?: number;
 };
 export type WorkflowSearchDto = {
     /** Workflow description */
@@ -49071,6 +49133,116 @@ export function getUniqueOriginalPaths(opts?: Oazapfts.RequestOpts) {
     }));
 }
 /**
+ * Find photos by wildlife name
+ */
+export function getWildlifeAssets({ group, name, page, size }: {
+    group?: string;
+    name?: string;
+    page?: number;
+    size?: number;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: WildlifeAssetsPageDto;
+    }>(`/wildlife/assets${QS.query(QS.explode({
+        group,
+        name,
+        page,
+        size
+    }))}`, {
+        ...opts
+    }));
+}
+/**
+ * Undo a wildlife correction
+ */
+export function resetAssetWildlife({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: WildlifeAssetDto;
+    }>(`/wildlife/assets/${encodeURIComponent(id)}`, {
+        ...opts,
+        method: "DELETE"
+    }));
+}
+/**
+ * Get the wildlife name of a photo
+ */
+export function getAssetWildlife({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: WildlifeAssetDto;
+    }>(`/wildlife/assets/${encodeURIComponent(id)}`, {
+        ...opts
+    }));
+}
+/**
+ * Correct the wildlife name of a photo
+ */
+export function updateAssetWildlife({ id, wildlifeAssetUpdateDto }: {
+    id: string;
+    wildlifeAssetUpdateDto: WildlifeAssetUpdateDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: WildlifeAssetDto;
+    }>(`/wildlife/assets/${encodeURIComponent(id)}`, oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: wildlifeAssetUpdateDto
+    })));
+}
+/**
+ * Suggest wildlife names for a photo
+ */
+export function getAssetWildlifeChoices({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: WildlifeNameDto[];
+    }>(`/wildlife/assets/${encodeURIComponent(id)}/choices`, {
+        ...opts
+    }));
+}
+/**
+ * List wildlife names
+ */
+export function getWildlifeNames(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: WildlifeNameDto[];
+    }>("/wildlife/names", {
+        ...opts
+    }));
+}
+/**
+ * Get wildlife naming
+ */
+export function getWildlifeStatus(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: WildlifeStatusDto;
+    }>("/wildlife/status", {
+        ...opts
+    }));
+}
+/**
+ * Count wildlife in your photos
+ */
+export function getWildlifeSummary(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: WildlifeSummaryDto;
+    }>("/wildlife/summary", {
+        ...opts
+    }));
+}
+/**
  * List all workflows
  */
 export function searchWorkflows({ description, enabled, id, logging, name, trigger }: {
@@ -49969,6 +50141,10 @@ export enum LogLevel {
     Warn = "warn",
     Error = "error",
     Fatal = "fatal"
+}
+export enum WildlifeScope {
+    All = "all",
+    Birds = "birds"
 }
 export enum MachineLearningHardwareAcceleration {
     Auto = "auto",

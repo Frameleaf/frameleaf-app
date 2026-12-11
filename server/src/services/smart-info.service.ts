@@ -9,6 +9,7 @@ import { processingSetAsideOverride } from 'src/queue/processing-failure.js';
 import { CustomClipModelRefusedError } from 'src/repositories/machine-learning.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { ClassificationService } from 'src/services/classification.service.js';
+import { WildlifeService } from 'src/services/wildlife.service.js';
 import { ZeroShotTaggingService } from 'src/services/zero-shot-tagging.service.js';
 import { CUSTOM_CLIP_MODELS_KEY, type JobOf } from 'src/types.js';
 import { type ClipEmbedding } from 'src/utils/clip-embedding.js';
@@ -46,6 +47,12 @@ export class SmartInfoService extends BaseService {
     return this.zeroShotTaggingServiceInstance;
   }
   private zeroShotTaggingServiceInstance?: ZeroShotTaggingService;
+
+  private get wildlifeService(): WildlifeService {
+    this.wildlifeServiceInstance ??= BaseService.create(WildlifeService, this);
+    return this.wildlifeServiceInstance;
+  }
+  private wildlifeServiceInstance?: WildlifeService;
 
   @OnEvent({ name: 'ConfigInit', workers: [FrameleafWorker.Microservices] })
   async onConfigInit({ newConfig }: ArgOf<'ConfigInit'>) {
@@ -340,6 +347,7 @@ export class SmartInfoService extends BaseService {
       }
     });
     await this.zeroShotTaggingService.tagAsset(asset.id, asset.ownerId, persisted.embedding, read);
+    await this.wildlifeService.nameAsset(asset.id, persisted.embedding, read);
     await this.classificationService.evaluateAsset(asset.id, asset.ownerId);
     const { reverseGeocoding } = await this.getConfig({ withCache: true });
     if (reverseGeocoding.enabled) {
