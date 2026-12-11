@@ -142064,6 +142064,14 @@
             "description": "Whether to make Mother's Day and Father's Day memories",
             "type": "boolean"
           },
+          "pushTime": {
+            "description": "When the On this day notification arrives, as HH:mm on your clock",
+            "type": "string"
+          },
+          "pushTimeZone": {
+            "description": "Your time zone for pushTime; empty follows the server",
+            "type": "string"
+          },
           "sidebarWeb": {
             "description": "Whether memories appear in web sidebar",
             "type": "boolean"
@@ -142074,6 +142082,8 @@
           "enabled",
           "occasionRegion",
           "occasions",
+          "pushTime",
+          "pushTimeZone",
           "sidebarWeb"
         ],
         "type": "object"
@@ -142108,6 +142118,16 @@
           "occasions": {
             "description": "Whether to make Mother's Day and Father's Day memories",
             "type": "boolean"
+          },
+          "pushTime": {
+            "description": "When the On this day notification arrives, as HH:mm on your clock",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "type": "string"
+          },
+          "pushTimeZone": {
+            "description": "Your time zone for pushTime, such as America/Edmonton; empty follows the server",
+            "maxLength": 64,
+            "type": "string"
           },
           "sidebarWeb": {
             "description": "Whether memories appear in web sidebar",
