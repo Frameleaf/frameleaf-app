@@ -12,7 +12,7 @@ import { AssetRestorationRepository } from 'src/repositories/asset-restoration.r
 import { CloudCreateService } from 'src/services/cloud-create.service.js';
 import { CloudMlJobService } from 'src/services/cloud-ml-job.service.js';
 import { cloudCreateFileName, cloudCreateLabel } from 'src/utils/cloud-create.js';
-import { CloudMlJobPhase, CloudMlJobResult, cloudMlJobActivity } from 'src/utils/cloud-ml-job.js';
+import { CloudMlJobPhase, CloudMlJobResult, cloudMlJobActivity, cloudMlJobSpentUsd } from 'src/utils/cloud-ml-job.js';
 import {
   catalogSchema,
   estimateRequestSchema,
@@ -358,7 +358,9 @@ describe('Create (FL-1080)', () => {
     );
 
     createRepository = {
-      publish: vi.fn().mockResolvedValue({ locked: false }),
+      publish: vi
+        .fn()
+        .mockImplementation((_tx, _ownerId, results: unknown[]) => Promise.resolve({ added: results, locked: false })),
       getAssets: vi
         .fn()
         .mockImplementation((ids: string[]) =>
@@ -366,7 +368,7 @@ describe('Create (FL-1080)', () => {
             new Map(
               ids.map((id) => [
                 id,
-                { id, ownerId: 'owner-1', originalFileName: `${id}.jpg`, visibility: 'timeline', trashed: false },
+                { id, ownerId: 'owner-1', originalFileName: `${id}.jpg`, locked: false, trashed: false },
               ]),
             ),
           ),
@@ -470,6 +472,30 @@ describe('Create (FL-1080)', () => {
       expect(estimate.refusal).toMatchObject({ code: 'insufficient-credits' });
     });
 
+    it('refuses an estimate that has no price per result', async () => {
+      mocks.frameleafCloudMl.createEstimate.mockResolvedValue({
+        ...fixedSealed(ANIMATE, 0.4, 1),
+        perResult: undefined,
+      });
+
+      await expect(sut.estimate(owner, animate(), now)).rejects.toThrow(BadRequestException);
+    });
+
+    it('refuses results that would not fit in the storage quota, at estimate and at confirm', async () => {
+      const full = { ...owner, user: { ...owner.user, quotaSizeInBytes: 1_000_000, quotaUsageInBytes: 900_000 } };
+      await expect(sut.estimate(full as AuthDto, animate(), now)).rejects.toThrow('Quota has been exceeded!');
+
+      const estimate = await sut.estimate(owner, animate(), now);
+      await expect(
+        sut.create(
+          full as AuthDto,
+          { estimateId: estimate.estimateId, consentVersion: estimate.consent.version, acknowledgeDataLeaves: true },
+          now,
+        ),
+      ).rejects.toThrow('Quota has been exceeded!');
+      expect(created).toBeUndefined();
+    });
+
     it('refuses an animate without a movement, and settings of the other kind', async () => {
       await expect(
         sut.estimate(owner, animate({ create: { kind: 'animate', lengthSeconds: 5 } }), now),
@@ -524,23 +550,103 @@ describe('Create (FL-1080)', () => {
 
       await sut.step(following(), 'claim', now);
 
-      expect(createRepository.publish).toHaveBeenCalledWith(expect.anything(), 'owner-1', [
-        expect.objectContaining({
-          sourceAssetId: creek.id,
-          width: 1280,
-          height: 960,
-          asset: expect.objectContaining({
-            id: RESULT_ID,
-            type: AssetType.Video,
-            originalFileName: 'Glacier creek (Natural clip).mp4',
+      expect(createRepository.publish).toHaveBeenCalledWith(
+        expect.anything(),
+        'owner-1',
+        [
+          expect.objectContaining({
+            sourceAssetId: creek.id,
+            width: 1280,
+            height: 960,
+            asset: expect.objectContaining({
+              id: RESULT_ID,
+              type: AssetType.Video,
+              originalFileName: 'Glacier creek (Natural clip).mp4',
+            }),
           }),
-        }),
-      ]);
+        ],
+        { nsfwHiding: expect.any(Boolean) },
+      );
       expect(mocks.notification.create).toHaveBeenCalledWith(
         expect.objectContaining({ userId: 'owner-1', level: NotificationLevel.Success, title: 'Your clip is ready' }),
       );
       expect(mocks.mediaOperation.fail).not.toHaveBeenCalled();
       expect(mocks.frameleafCloudMl.deleteJob).toHaveBeenCalledWith(expect.anything(), JOB_ID);
+    });
+
+    const restyledBoth = async () => {
+      mocks.frameleafCloudMl.getUploads.mockResolvedValue([target('p1', 'image/jpeg'), target('p2', 'image/jpeg')]);
+      await confirm(restyle());
+      document = {
+        schema: 'frameleaf.restyle/v1',
+        model: { sku: RESTYLE, rev: REV },
+        items: [
+          { photo: 'p1', status: 'done', output: 'p1', width: 4000, height: 3000 },
+          { photo: 'p2', status: 'done', output: 'p2', width: 4000, height: 3000 },
+        ],
+      };
+      mocks.frameleafCloudMl.getJobView.mockResolvedValue({
+        notModified: false,
+        data: completed(RESTYLE, [
+          { outputId: 'p1', contentType: 'image/jpeg' },
+          { outputId: 'p2', contentType: 'image/jpeg' },
+          { outputId: 'result', contentType: 'application/json' },
+        ]),
+        etag: '"e2"',
+        retryAfterSeconds: null,
+      });
+    };
+
+    it('still adds the results whose original is left when another original went to the trash', async () => {
+      await restyledBoth();
+      createRepository.publish.mockImplementation((_tx, _ownerId, results: Array<{ sourceAssetId: string }>) =>
+        Promise.resolve({ added: results.filter((result) => result.sourceAssetId === lake.id), locked: false }),
+      );
+
+      await sut.step(following(), 'claim', now);
+
+      expect(createRepository.publish).toHaveBeenCalledWith(expect.anything(), 'owner-1', expect.any(Array), {
+        nsfwHiding: expect.any(Boolean),
+      });
+      expect(mocks.notification.create).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Your new photo is ready' }),
+      );
+      expect(mocks.mediaOperation.fail).not.toHaveBeenCalled();
+      // the original's file is moved for the added result only
+      expect(mocks.storage.rename).toHaveBeenCalledTimes(1);
+    });
+
+    it('ends with a typed failure, not a retry, when the results do not fit in the quota', async () => {
+      await restyledBoth();
+      const { CloudCreateQuotaError } = await import('src/repositories/cloud-create.repository.js');
+      createRepository.publish.mockRejectedValue(new CloudCreateQuotaError('Quota has been exceeded!'));
+
+      await sut.step(following(), 'claim', now);
+
+      expect(mocks.mediaOperation.fail).toHaveBeenCalledWith(
+        OPERATION_ID,
+        'claim',
+        expect.objectContaining({ errorCode: 'cloud_create_quota' }),
+        { retry: false },
+      );
+      expect(mocks.notification.create).not.toHaveBeenCalled();
+    });
+
+    it('a cancel asked for once the job is done does not drop its charged results', async () => {
+      await restyledBoth();
+      // the cancel lands after the step saw the job complete
+      mocks.mediaOperation.setBulkResult
+        .mockResolvedValueOnce({
+          status: MediaOperationStatus.Preparing,
+          cancelRequestedAt: null,
+          pauseRequestedAt: null,
+        })
+        .mockResolvedValue({ status: MediaOperationStatus.Preparing, cancelRequestedAt: now, pauseRequestedAt: null });
+
+      await sut.step(following(), 'claim', now);
+
+      expect(createRepository.publish).toHaveBeenCalled();
+      expect(mocks.notification.create).toHaveBeenCalled();
     });
 
     it('adds nothing and ends declined when every photo is refused', async () => {
@@ -571,6 +677,19 @@ describe('Create (FL-1080)', () => {
         { retry: false },
       );
     });
+  });
+
+  it('reserves a running Create job’s whole confirmed total toward the monthly cap', () => {
+    const running = {
+      status: MediaOperationStatus.Rendering,
+      remoteJobId: JOB_ID,
+      result: {},
+      holdUsd: 0,
+      createTotalUsd: 2,
+      settledUsd: null,
+    };
+    expect(cloudMlJobSpentUsd([running, running, running])).toBe(6);
+    expect(cloudMlJobSpentUsd([{ ...running, settledUsd: 0.4 }])).toBe(0.4);
   });
 
   it('names results after their original', () => {
@@ -621,6 +740,90 @@ describe('Create (FL-1080)', () => {
       expect(creations.results).toEqual([
         expect.objectContaining({ assetId: 'result-1', sourceAssetId: creek.id, label: 'Watercolour' }),
       ]);
+    });
+
+    const listed = async (overrides: { locked?: string[]; hidden?: string[] }) => {
+      await confirm(restyle());
+      const result = {
+        ...confirmed(),
+        phase: 'finished',
+        cost: {
+          outcome: 'charged',
+          totalUsd: 0.2,
+          heldUsd: 0,
+          releasedUsd: 0,
+          note: 'Results delivered',
+          settledAt: now.toISOString(),
+          lines: [],
+        },
+        create: {
+          items: [
+            { inputId: 'p1', status: 'done', resultAssetId: 'result-1', refusal: null },
+            { inputId: 'p2', status: 'done', resultAssetId: 'result-2', refusal: null },
+          ],
+        },
+      };
+      createRepository.getForAsset.mockResolvedValue([row({ snapshot: created!.snapshot, result })]);
+      createRepository.getAssets.mockImplementation((ids: string[]) =>
+        Promise.resolve(
+          new Map(
+            ids.map((id) => [
+              id,
+              {
+                id,
+                ownerId: 'owner-1',
+                originalFileName: `${id}.jpg`,
+                locked: overrides.locked?.includes(id) ?? false,
+                trashed: false,
+              },
+            ]),
+          ),
+        ),
+      );
+      mocks.access.asset.checkOwnerAccess.mockImplementation((_userId, ids) =>
+        Promise.resolve(new Set([...ids].filter((id) => !overrides.hidden?.includes(id)))),
+      );
+    };
+
+    it('lists a Locked result only in its owner’s unlocked session', async () => {
+      await listed({ locked: ['result-2'] });
+
+      expect((await createService.getForAsset(owner, lake.id)).results).toEqual([]);
+      const unlocked = { ...owner, session: { hasElevatedPermission: true } } as unknown as AuthDto;
+      expect((await createService.getForAsset(unlocked, lake.id)).results).toEqual([
+        expect.objectContaining({ assetId: 'result-2' }),
+      ]);
+    });
+
+    it('names no Locked original in an ordinary session', async () => {
+      await listed({ locked: [creek.id] });
+
+      const made = await createService.getForAsset(owner, 'result-1');
+
+      expect(made.madeFrom).toMatchObject({ assetId: 'result-1', sourceAssetId: null, chargedUsd: null });
+      expect(made.madeFrom).not.toHaveProperty('sourceFileName');
+    });
+
+    it('gives the original and the price of a result only to a caller who can see the original', async () => {
+      await listed({ hidden: [creek.id] });
+
+      const made = await createService.getForAsset(owner, 'result-1');
+
+      expect(made.madeFrom).toMatchObject({ sourceAssetId: null, chargedUsd: null });
+    });
+
+    it('gives the requester the original and the price of a result', async () => {
+      await listed({});
+      expect((await createService.getForAsset(owner, 'result-1')).madeFrom).toMatchObject({
+        sourceAssetId: creek.id,
+        chargedUsd: 0.1,
+      });
+    });
+
+    it('reads only the caller’s and the owner’s Create jobs', async () => {
+      await listed({});
+      await createService.getForAsset(owner, creek.id);
+      expect(createRepository.getForAsset).toHaveBeenCalledWith(creek.id, ['owner-1', 'owner-1']);
     });
 
     it('discards only a result made with Create, into the trash', async () => {

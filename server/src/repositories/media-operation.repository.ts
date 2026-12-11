@@ -221,6 +221,7 @@ export type CloudMlJobSpendRow = {
   result: unknown;
   holdUsd: number | null;
   approvedMaximumUsd?: number | null;
+  createTotalUsd?: number | null;
   settledUsd: number | null;
 };
 /**
@@ -2079,6 +2080,9 @@ export class MediaOperationRepository {
         sql<number | null>`("media_operation"."snapshot" -> 'approved' ->> 'holdUsd')::double precision`.as('holdUsd'),
         sql<number | null>`("media_operation"."snapshot" -> 'approved' ->> 'approvedMaximumUsd')::double precision`.as(
           'approvedMaximumUsd',
+        ),
+        sql<number | null>`("media_operation"."snapshot" -> 'create' ->> 'totalUsd')::double precision`.as(
+          'createTotalUsd',
         ),
         'ml_workload_accounting.costUsd as settledUsd',
       ])

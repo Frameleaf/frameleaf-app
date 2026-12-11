@@ -867,6 +867,8 @@ export const cloudMlJobSpentUsd = (
         result: unknown;
         holdUsd: number | null;
         approvedMaximumUsd?: number | null;
+        /** FL-1080: a Create job's confirmed total, reserved in full while it runs (nothing is held). */
+        createTotalUsd?: number | null;
         settledUsd: number | null;
       }
     | { reservedUsd: number; settledUsd: number | null }
@@ -898,10 +900,11 @@ export const cloudMlJobSpentUsd = (
     const submitted = result.submission?.attemptedAt ? result.submission.holdUsd : null;
     const held = result.job ? Math.max(result.job.holdUsd, submitted ?? 0) : submitted;
     const maximum = row.approvedMaximumUsd ?? result.job?.routing?.approvedMaximumUsd;
-    total +=
+    const reserved =
       maximum === undefined || maximum === null
         ? (held ?? (row.holdUsd ?? 0) * CLOUD_ML_JOB_PRICE_TOLERANCE)
         : Math.max(maximum, result.job?.routing?.approvedMaximumUsd ?? 0, held ?? 0);
+    total += Math.max(reserved, row.createTotalUsd ?? 0);
   }
   return Math.round(total * 1_000_000) / 1_000_000;
 };

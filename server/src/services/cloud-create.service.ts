@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { AssetCreationDto, AssetCreationsDto, CloudCreationJobDto } from 'src/dtos/cloud-create.dto.js';
-import { AssetVisibility, JobName, NotificationLevel, NotificationType, Permission } from 'src/enum.js';
+import { JobName, NotificationLevel, NotificationType, Permission } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AssetChecksumRepository } from 'src/repositories/asset-checksum.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
@@ -126,12 +126,19 @@ export class CloudCreateService {
   /** `GET /assets/{id}/creations`: what this item was made from, and what was made from it, as the caller may see. */
   async getForAsset(auth: AuthDto, id: string): Promise<AssetCreationsDto> {
     await requireAccess(this.access, { auth, permission: Permission.AssetRead, ids: [id] });
-    const creations = (await this.repository.getForAsset(id)).flatMap((row) => this.parse(row) ?? []);
-    const [self] = (await this.repository.getAssets([id])).values();
-    const lockedView = self?.visibility === AssetVisibility.Locked;
-    const listed = await this.listResults(auth, creations, { lockedView });
+    const self = (await this.repository.getAssets([id])).get(id);
+    if (!self || !this.revealed(auth, self)) {
+      return { madeFrom: null, results: [] };
+    }
+    // the results the caller made, and the original of one of the owner's: no other job is read
+    const rows = await this.repository.getForAsset(id, [auth.user.id, self.ownerId]);
+    const listed = await this.listResults(
+      auth,
+      rows.flatMap((row) => this.parse(row) ?? []),
+    );
+    const madeFrom = listed.find((entry) => entry.assetId === id) ?? null;
     return {
-      madeFrom: listed.find((entry) => entry.assetId === id) ?? null,
+      madeFrom,
       results: listed.filter((entry) => entry.sourceAssetId === id),
     };
   }
@@ -147,7 +154,7 @@ export class CloudCreateService {
       auth,
       running.flatMap((creation) => creation.create.items.map((item) => item.assetId)),
     );
-    const recent = await this.listResults(auth, creations, { lockedView: false });
+    const recent = await this.listResults(auth, creations);
     return {
       inProgress: running.map((creation) => this.jobOf(creation, names)),
       recent: recent.slice(0, RECENT_RESULTS),
@@ -174,7 +181,7 @@ export class CloudCreateService {
    */
   async discard(auth: AuthDto, id: string): Promise<void> {
     await requireAccess(this.access, { auth, permission: Permission.AssetDelete, ids: [id] });
-    const made = (await this.repository.getForAsset(id))
+    const made = (await this.repository.getForAsset(id, [auth.user.id]))
       .flatMap((row) => this.parse(row) ?? [])
       .some(
         (creation) =>
@@ -223,6 +230,11 @@ export class CloudCreateService {
     return cloudMlJobActivity({ kind: 'cloud_ml_job', ...row })?.activityStage ?? 'queued';
   }
 
+  /** Whether the caller sees this item now: a Locked one only in its owner's unlocked session (FL-34). */
+  private revealed(auth: AuthDto, asset: { ownerId: string; locked: boolean }): boolean {
+    return !asset.locked || getLockedOwnerId(auth) === asset.ownerId;
+  }
+
   /** File names of the originals the caller can see; the others are left out. */
   private async visibleNames(auth: AuthDto, ids: string[]): Promise<Map<string, string>> {
     const unique = [...new Set(ids)];
@@ -236,17 +248,16 @@ export class CloudCreateService {
     return new Map(
       assets
         .values()
-        .filter((asset) => allowed.has(asset.id) && !asset.trashed)
+        .filter((asset) => allowed.has(asset.id) && !asset.trashed && this.revealed(auth, asset))
         .map((asset): [string, string] => [asset.id, asset.originalFileName]),
     );
   }
 
-  /** Every made result of these jobs the caller can see now: not in the trash, and Locked only in a Locked view. */
-  private async listResults(
-    auth: AuthDto,
-    creations: ParsedCreation[],
-    options: { lockedView: boolean },
-  ): Promise<AssetCreationDto[]> {
+  /**
+   * Every made result of these jobs the caller can see now: not in the trash, and Locked only in its owner's unlocked
+   * session. The original is named, and the price given, only to a caller who can see the original.
+   */
+  private async listResults(auth: AuthDto, creations: ParsedCreation[]): Promise<AssetCreationDto[]> {
     const made = creations.flatMap((creation) =>
       creation.create.items.flatMap((item) => {
         const outcome = creation.outcome.get(item.inputId);
@@ -269,12 +280,7 @@ export class CloudCreateService {
     ]);
     return made.flatMap(({ creation, sourceAssetId, resultAssetId }) => {
       const asset = assets.get(resultAssetId);
-      if (
-        !asset ||
-        asset.trashed ||
-        !allowed.has(resultAssetId) ||
-        (asset.visibility === AssetVisibility.Locked && !options.lockedView)
-      ) {
+      if (!asset || asset.trashed || !allowed.has(resultAssetId) || !this.revealed(auth, asset)) {
         return [];
       }
       const done = creation.outcome
@@ -282,18 +288,21 @@ export class CloudCreateService {
         .filter((item) => item.status === 'done')
         .toArray().length;
       const sourceFileName = names.get(sourceAssetId);
+      const seen = sourceFileName !== undefined;
       return [
         {
           assetId: resultAssetId,
-          sourceAssetId,
-          ...(sourceFileName !== undefined && { sourceFileName }),
+          sourceAssetId: seen ? sourceAssetId : null,
+          ...(seen && { sourceFileName }),
           kind: creation.create.kind,
           label: cloudCreateLabel(creation.create),
           modelSku: creation.modelSku,
           operationId: creation.row.id,
           createdAt: new Date(creation.row.createdAt).toISOString(),
           chargedUsd:
-            creation.chargedUsd === null || done === 0 ? null : Math.round((creation.chargedUsd / done) * 100) / 100,
+            !seen || creation.row.ownerId !== auth.user.id || creation.chargedUsd === null || done === 0
+              ? null
+              : Math.round((creation.chargedUsd / done) * 100) / 100,
         },
       ];
     });

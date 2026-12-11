@@ -65,7 +65,11 @@ import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AssetDevelopRepository } from 'src/repositories/asset-develop.repository.js';
 import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
 import { AssetRestoration, AssetRestorationRepository } from 'src/repositories/asset-restoration.repository.js';
-import { CloudCreatePublication, CloudCreateSourceGoneError } from 'src/repositories/cloud-create.repository.js';
+import {
+  CloudCreatePublication,
+  CloudCreateQuotaError,
+  CloudCreateSourceGoneError,
+} from 'src/repositories/cloud-create.repository.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
@@ -206,6 +210,7 @@ import {
   uploadClipOutputOptions,
 } from 'src/utils/media-privacy.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
+import { isNsfwHidingEnabled } from 'src/utils/misc.js';
 import {
   ML_BUDGET_WINDOW_DAYS,
   MlDestinationNotFoundError,
@@ -976,6 +981,7 @@ export class CloudMlJobService {
       await this.removeWorkDir(workDir);
       throw error instanceof CloudMlJobFailure ? new BadRequestException(error.message) : error;
     }
+    this.requireCreateQuota(auth, create.kind === 'animate' ? (create.lengthSeconds ?? 10) : null, inputs);
     const settings = {
       kind: create.kind,
       ...(create.kind === 'animate'
@@ -1044,23 +1050,43 @@ export class CloudMlJobService {
     };
   }
 
-  /**
-   * FL-1080: the fixed price Frameleaf Cloud quotes for these results. Without `perResult` (an older cloud), the
-   * estimate's total stands for every result, and it is marked as a sample.
-   */
+  /** FL-1080: the fixed price Frameleaf Cloud quotes for these results; an estimate without one is refused. */
   private fixedPrice(sealed: CloudEstimate, items: number): NonNullable<CloudMlJobEstimateResponseDto['perResult']> {
-    if (sealed.perResult) {
-      if (sealed.perResult.items !== items) {
-        throw new CloudMlJobFailure(
-          'cloud_ml_estimate_unstable',
-          'Frameleaf Cloud priced another number of photos; estimate again',
-          false,
-        );
-      }
-      return { ...sealed.perResult };
+    if (!sealed.perResult) {
+      throw new CloudMlJobFailure(
+        'cloud_ml_estimate_unstable',
+        'Frameleaf Cloud did not give a price per result for this; nothing was sent',
+        false,
+      );
     }
-    const totalUsd = cents(cloudCustomerCost(sealed).p90);
-    return { unitUsd: cents(totalUsd / items), items, totalUsd, sample: true };
+    if (sealed.perResult.items !== items) {
+      throw new CloudMlJobFailure(
+        'cloud_ml_estimate_unstable',
+        'Frameleaf Cloud priced another number of photos; estimate again',
+        false,
+      );
+    }
+    return { ...sealed.perResult };
+  }
+
+  /**
+   * FL-1080: refuse, before anything is sent or charged, results that would not fit in the requester's storage
+   * quota: a clip counted at 2 MB a second, a restyled photo at the size of the photo sent.
+   */
+  private requireCreateQuota(
+    auth: AuthDto,
+    lengthSeconds: number | null,
+    inputs: Array<{ bytes: number; contentType: string }>,
+  ) {
+    const { quotaSizeInBytes, quotaUsageInBytes } = auth.user;
+    const photos = inputs.filter((input) => input.contentType === 'image/jpeg');
+    const expected =
+      lengthSeconds === null
+        ? photos.reduce((sum, input) => sum + input.bytes, 0)
+        : photos.length * lengthSeconds * 2_000_000;
+    if (quotaSizeInBytes !== null && quotaSizeInBytes < quotaUsageInBytes + expected) {
+      throw new BadRequestException('Quota has been exceeded!');
+    }
   }
 
   /** FL-1080: the hub's state: whether Create can go to Frameleaf Cloud now and the AI Wallet, from the last check. */
@@ -1718,6 +1744,7 @@ export class CloudMlJobService {
       ids: create.items.map((item) => item.assetId),
     });
     await this.requireSpendPermission(auth, create.totalUsd, now);
+    this.requireCreateQuota(auth, create.kind === 'animate' ? (create.lengthSeconds ?? 10) : null, record.inputs);
     const source = await this.requireSource(record.assetId);
     if (Buffer.from(source.checksum).toString('hex') !== record.sourceChecksumHex) {
       throw new ConflictException('The original changed since the estimate; estimate again');
@@ -3153,7 +3180,8 @@ export class CloudMlJobService {
         fileName: (output) => `out-${output.outputId}${this.extensionOf(output.contentType)}`,
         record: (outputId) => {
           run.result = { ...run.result, downloaded: [...new Set([...run.result.downloaded, outputId])] };
-          return this.save(run);
+          // the job is done and its results charged: a cancel now no longer drops them
+          return this.save(run, { quiet: true });
         },
       })
       .catch((error: unknown) => {
@@ -3185,7 +3213,7 @@ export class CloudMlJobService {
       );
       return;
     }
-    if (!(await this.save(run))) {
+    if (!(await this.save(run, { quiet: true }))) {
       return;
     }
     const published = await this.publishCreate(run, made, byOutput);
@@ -3226,7 +3254,8 @@ export class CloudMlJobService {
         const entry = parsed.data.items.find((candidate) => candidate.photo === item.inputId);
         const delivered = entry?.status === 'done' && entry.output ? byOutput.get(entry.output) : undefined;
         if (entry?.status === 'done' && !delivered?.output.contentType.startsWith(expected)) {
-          // a photo said to be made without its file is not made: it is not added and the cloud does not charge it
+          // the cloud charges an item it calls done; one whose file did not come back cannot be added, so it is
+          // recorded as failed (its charge shows in Activity)
           return { inputId: item.inputId, status: 'failed' as const, resultAssetId: null, refusal: null };
         }
         return {
@@ -3305,35 +3334,41 @@ export class CloudMlJobService {
         },
       });
     }
-    // the results are recorded on the job in the same transaction: the link from each original to what it made
-    const recorded: CloudMlJobResult = {
-      ...run.result,
-      create: {
-        items: (run.result.create?.items ?? []).map((item) => {
-          const file = files.find((entry) => entry.tmp === byOutput.get(item.inputId)?.file);
-          return file ? { ...item, resultAssetId: file.asset.id } : item;
-        }),
-      },
-    };
+    const { machineLearning } = await this.getConfig();
     if (!(await this.mediaOperationRepository.beginValidation(operation.id, claimToken))) {
       return 'lost';
     }
     const placed: string[] = [];
     let locked = false;
+    let added: typeof files = [];
+    let recorded = run.result;
     let outcome: Awaited<ReturnType<MediaOperationRepository['publishValidated']>>;
     try {
       outcome = await this.mediaOperationRepository.publishValidated(operation.id, claimToken, async (trx) => {
-        ({ locked } = await this.createService().createRepository.publish(
+        const published = await this.createService().createRepository.publish(
           trx as unknown as Kysely<DB>,
           ownerId,
           files,
-        ));
+          { nsfwHiding: isNsfwHidingEnabled(machineLearning) },
+        );
+        locked = published.locked;
+        added = files.filter((file) => published.added.includes(file));
+        // recorded on the job in the same transaction: the link from each original to what it made
+        recorded = {
+          ...run.result,
+          create: {
+            items: (run.result.create?.items ?? []).map((item) => {
+              const file = added.find((entry) => entry.tmp === byOutput.get(item.inputId)?.file);
+              return file ? { ...item, resultAssetId: file.asset.id } : item;
+            }),
+          },
+        };
         await trx
           .updateTable('media_operation')
           .set({ result: recorded as unknown as Record<string, unknown> })
           .where('id', '=', operation.id)
           .execute();
-        for (const file of files) {
+        for (const file of added) {
           this.storageRepository.mkdirSync(path.dirname(file.path));
           await this.storageRepository.rename(file.tmp, file.path);
           placed.push(file.path);
@@ -3347,7 +3382,14 @@ export class CloudMlJobService {
       if (error instanceof CloudCreateSourceGoneError) {
         throw new CloudMlJobFailure(
           'cloud_ml_source_missing',
-          'The original was deleted or moved to the trash while this was being made, so nothing was saved',
+          'The original was deleted, moved to the trash or stopped being shared with you while this was being made, so nothing was saved',
+          false,
+        );
+      }
+      if (error instanceof CloudCreateQuotaError) {
+        throw new CloudMlJobFailure(
+          'cloud_create_quota',
+          'Your storage is full, so the results Frameleaf Cloud made were not saved. They were still charged.',
           false,
         );
       }
@@ -3370,20 +3412,22 @@ export class CloudMlJobService {
     }
     run.result = recorded;
     await this.removeJobFiles(snapshot);
-    this.logger.log(`Frameleaf Cloud job ${operation.id} made ${files.length} ${create.kind} result(s)`);
+    this.logger.log(
+      `Frameleaf Cloud job ${operation.id} added ${added.length} of ${files.length} ${create.kind} result(s)`,
+    );
     await this.createService().afterPublish({
       ownerId,
       operationId: operation.id,
       kind: create.kind,
       locked,
-      results: files.map((file) => ({
+      results: added.map((file) => ({
         assetId: file.asset.id,
         path: file.path,
         sha1: file.sha1,
         sha256: file.sha256,
         sizeInBytes: file.sizeInBytes,
       })),
-      sourceAssetIds: [...new Set(files.map((file) => file.sourceAssetId))],
+      sourceAssetIds: [...new Set(added.map((file) => file.sourceAssetId))],
     });
     await this.queueJobCompleted(operation, snapshot);
     return outcome;

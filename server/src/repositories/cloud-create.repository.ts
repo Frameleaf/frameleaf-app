@@ -1,12 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { Insertable, Kysely, Transaction, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
-import { MediaOperationKind } from 'src/enum.js';
+import { AssetLockReason, MediaOperationKind } from 'src/enum.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { DerivativePrivacyRepository } from 'src/repositories/derivative-privacy.repository.js';
 import { DB } from 'src/schema/index.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
-import { asUuid } from 'src/utils/database.js';
+import { asUuid, matchesOwnerRules } from 'src/utils/database.js';
+import { unionDerivativePrivacy } from 'src/utils/derivative-privacy.js';
+import { isLocked } from 'src/utils/locked.js';
 
 /** One result of a Create job, ready to become a new item beside its original. */
 export type CloudCreatePublication = {
@@ -51,23 +53,44 @@ export class CloudCreateRepository {
   /**
    * Add the results in the transaction that completes their job:
    *
-   * - The originals are share-locked first, so none can be trashed, locked or unlocked before the commit. An
-   *   original gone or in the trash refuses (`CloudCreateSourceGoneError`).
+   * - The originals are share-locked first, so none can be trashed, locked or unlocked before the commit. A result
+   *   whose original is gone, in the trash, or (when it is someone else's) no longer shared with the requester is
+   *   left out; the others are still added, as each delivered result was charged. None left refuses
+   *   (`CloudCreateSourceGoneError`).
    * - The requester's quota is charged for every result at once (`CloudCreateQuotaError`).
-   * - Each result takes its original's date, time zone and place, and its privacy: a sensitive original makes a
-   *   sensitive result, and an original in the requester's own Locked folder makes a Locked result (FL-721).
+   * - Each result takes its original's date, time zone and place, and its privacy (`unionDerivativePrivacy`, as a
+   *   Studio export does): a Locked or sensitive original makes a Locked or sensitive result, and so does an
+   *   original that matches its owner's Locked rules (people, pets, tags).
    *
-   * Answers whether any result is Locked.
+   * Answers which results were added, and whether any is Locked.
    */
-  async publish(tx: Kysely<DB>, ownerId: string, results: CloudCreatePublication[]): Promise<{ locked: boolean }> {
-    const sources = await this.privacy.lockSources(tx, [...new Set(results.map((result) => result.sourceAssetId))]);
-    for (const result of results) {
+  async publish(
+    tx: Kysely<DB>,
+    ownerId: string,
+    results: CloudCreatePublication[],
+    options: { nsfwHiding: boolean },
+  ): Promise<{ added: CloudCreatePublication[]; locked: boolean }> {
+    const ids = [...new Set(results.map((result) => result.sourceAssetId))];
+    const sources = await this.privacy.lockSources(tx, ids);
+    const foreign = sources
+      .values()
+      .filter((source) => source.ownerId !== ownerId)
+      .toArray();
+    const shared = foreign.length > 0 ? await this.privacy.lockSharedAccess(tx, ownerId, foreign) : new Set<string>();
+    const added = results.filter((result) => {
       const source = sources.get(result.sourceAssetId);
-      if (!source || source.deleted) {
-        throw new CloudCreateSourceGoneError('The original is no longer in the library');
-      }
+      return (
+        !!source &&
+        !source.deleted &&
+        !source.offline &&
+        (source.ownerId === ownerId || shared.has(result.sourceAssetId))
+      );
+    });
+    if (added.length === 0) {
+      throw new CloudCreateSourceGoneError('The original is no longer in the library');
     }
-    const total = results.reduce((sum, result) => sum + result.sizeInBytes, 0);
+    const ruled = await this.matchingOwnerRules(tx, ids);
+    const total = added.reduce((sum, result) => sum + result.sizeInBytes, 0);
     const charged = await tx
       .updateTable('user')
       .set({ quotaUsageInBytes: sql`"quotaUsageInBytes" + ${total}` })
@@ -79,11 +102,22 @@ export class CloudCreateRepository {
       throw new CloudCreateQuotaError('Quota has been exceeded!');
     }
     let locked = false;
-    for (const result of results) {
+    for (const result of added) {
       const source = sources.get(result.sourceAssetId)!;
-      // only the owner's own Locked photo can be sent at all; a partner never sees one
-      const lock =
-        source.lockReason && source.ownerId === ownerId ? { reason: source.lockReason, lockedBy: null } : undefined;
+      const privacy = unionDerivativePrivacy(
+        ownerId,
+        [
+          {
+            assetId: source.assetId,
+            ownerId: source.ownerId,
+            // an original its owner's Locked rules hide is hidden wherever it goes (FL-446)
+            lockReason: source.lockReason ?? (ruled.has(source.assetId) ? AssetLockReason.Marked : null),
+            sensitive: source.sensitive,
+          },
+        ],
+        options,
+      );
+      const lock = privacy.lockReason ? { reason: privacy.lockReason, lockedBy: null } : undefined;
       locked ||= !!lock;
       const original = await tx
         .selectFrom('asset')
@@ -102,6 +136,8 @@ export class CloudCreateRepository {
         .where('asset.id', '=', asUuid(result.sourceAssetId))
         .executeTakeFirstOrThrow();
       const { fileCreatedAt, localDateTime, ...exif } = original;
+      // an original without a capture date lends the date it is shown at
+      exif.dateTimeOriginal ??= fileCreatedAt;
       await this.assets.create(
         { ...result.asset, ownerId, fileCreatedAt, localDateTime },
         lock,
@@ -123,17 +159,32 @@ export class CloudCreateRepository {
           lockedProperties: lockedProperties.length > 0 ? lockedProperties : null,
         })
         .execute();
-      await this.privacy.install(tx, result.asset.id, { lockReason: null, sensitive: source.sensitive });
+      // the lock went in with the asset; only the sensitive mark is left to install
+      await this.privacy.install(tx, result.asset.id, { lockReason: null, sensitive: privacy.sensitive });
     }
-    return { locked };
+    return { added, locked };
   }
 
-  /** Create jobs that name this asset as an original or a result, any owner; the caller filters by access. */
-  async getForAsset(assetId: string): Promise<CloudCreateOperationRow[]> {
+  /** Which of these originals match their own owner's Locked rules now. */
+  private async matchingOwnerRules(tx: Kysely<DB>, ids: string[]): Promise<Set<string>> {
+    const { rows } = await sql<{ id: string }>`
+      SELECT asset.id FROM asset
+      WHERE asset.id = ANY(${ids}::uuid[]) AND ${matchesOwnerRules(sql.ref('asset.id'), sql.ref('asset.ownerId'))}
+    `.execute(tx);
+    return new Set(rows.map((row) => row.id));
+  }
+
+  /**
+   * Create jobs of these owners that name this asset as an original or a result. Read through the
+   * `(ownerId, createdAt)` index: only these owners' jobs are looked at, never every job's JSON.
+   */
+  async getForAsset(assetId: string, ownerIds: string[]): Promise<CloudCreateOperationRow[]> {
+    // ponytail: per-owner scan of Create jobs; a jsonb index on the items (a migration) if one owner has thousands
     const { rows } = await sql<CloudCreateOperationRow>`
       SELECT id, "ownerId", status, progress, snapshot, result, "createdAt", error, "errorCode"
       FROM media_operation
-      WHERE kind = ${MediaOperationKind.CloudMlJob}
+      WHERE "ownerId" = ANY(${[...new Set(ownerIds)]}::uuid[])
+        AND kind = ${MediaOperationKind.CloudMlJob}
         AND snapshot ? 'create'
         AND (
           snapshot->'create'->'items' @> ${JSON.stringify([{ assetId }])}::jsonb
@@ -170,18 +221,20 @@ export class CloudCreateRepository {
     return rows[0];
   }
 
-  /** Which of these assets exist and are not in the trash, with their owner, name and visibility. */
+  /** These assets, with their owner, name, whether they are Locked and whether they are in the trash. */
   async getAssets(
     ids: string[],
   ): Promise<
-    Map<string, { id: string; ownerId: string; originalFileName: string; visibility: string; trashed: boolean }>
+    Map<string, { id: string; ownerId: string; originalFileName: string; locked: boolean; trashed: boolean }>
   > {
     if (ids.length === 0) {
       return new Map();
     }
     const rows = await this.db
       .selectFrom('asset')
-      .select(['id', 'ownerId', 'originalFileName', 'visibility', 'deletedAt'])
+      .select(['id', 'ownerId', 'originalFileName', 'deletedAt'])
+      // a lock is an `asset_lock` row, never a stored visibility (FL-34)
+      .select(isLocked('asset').as('locked'))
       .where('id', 'in', [...new Set(ids)])
       .execute();
     return new Map(
@@ -191,7 +244,7 @@ export class CloudCreateRepository {
           id: row.id,
           ownerId: row.ownerId,
           originalFileName: row.originalFileName,
-          visibility: row.visibility,
+          locked: row.locked,
           trashed: row.deletedAt !== null,
         },
       ]),

@@ -18,7 +18,10 @@ const usd = (description: string) => z.number().meta({ format: 'double' }).descr
 const AssetCreationSchema = z
   .object({
     assetId: z.string().describe('The result: a new photo (Restyle) or video (Animate)'),
-    sourceAssetId: z.string().describe('The original it was made from'),
+    sourceAssetId: z
+      .string()
+      .nullable()
+      .describe('The original it was made from; null when the caller cannot see the original'),
     sourceFileName: z
       .string()
       .optional()
@@ -33,7 +36,9 @@ const AssetCreationSchema = z
       .meta({ format: 'double' })
       .nullable()
       .optional()
-      .describe('What the AI Wallet was charged for this result, USD; null when not known yet'),
+      .describe(
+        'What the AI Wallet was charged for this result, USD; null when not known yet, or for anyone but the requester',
+      ),
   })
   .meta({ id: 'AssetCreationDto' });
 
