@@ -60,7 +60,7 @@ export const actionText = (action: AssistantActionResponseDto, phrase: ActionPhr
 });
 
 /** Reasons that mean an item the person asked about is not part of the change. */
-const LEFT_OUT = new Set(['locked', 'not_found', 'already_done', 'too_many']);
+const LEFT_OUT = new Set(['locked', 'not_found', 'already_done', 'too_many', 'not_scored', 'not_in_burst']);
 
 /** How many of the items asked about the change leaves out. A cull's kept frames are not left out. */
 export const leftOutCount = (action: Pick<AssistantActionResponseDto, 'skipped'>) =>

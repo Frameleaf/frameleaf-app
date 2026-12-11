@@ -78,7 +78,7 @@ describe('AssistantActions (FL-986)', () => {
     expect(screen.getByText('Here’s what I’ll do. Nothing changes until you confirm.')).toBeInTheDocument();
     expect(screen.getByText('Create a new album, “Lake 2026”')).toBeInTheDocument();
     expect(screen.getByText('Add 14 photos to it')).toBeInTheDocument();
-    expect(screen.getByText('No photos are moved, changed or deleted.')).toBeInTheDocument();
+    expect(screen.getByText('The original files are not moved, changed or deleted.')).toBeInTheDocument();
     expect(screen.getByText(/2 photos are left out/)).toBeInTheDocument();
     // six thumbnails and the rest as a count, as the mock draws it
     expect(screen.getByText('+8')).toBeInTheDocument();

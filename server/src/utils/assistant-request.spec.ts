@@ -31,6 +31,19 @@ describe(readAssistantRequest.name, () => {
     ],
     ['put them in my Banff album', { tool: 'add_to_album', arguments: { album: 'Banff' }, about: null }],
     [
+      'Add photos of Emma in Paris to the album Summer',
+      { tool: 'add_to_album', arguments: { album: 'Summer' }, about: 'photos of Emma in Paris' },
+    ],
+    [
+      'put the beach photos in album Tofino 2026',
+      { tool: 'add_to_album', arguments: { album: 'Tofino 2026' }, about: 'the beach photos' },
+    ],
+    ['tag these with "Tom and Jerry"', { tool: 'tag', arguments: { tags: ['Tom and Jerry'] }, about: null }],
+    [
+      'tag these as “Mom and Dad”, cabin and "Tom, Jerry"',
+      { tool: 'tag', arguments: { tags: ['Mom and Dad', 'cabin', 'Tom, Jerry'] }, about: null },
+    ],
+    [
       'tag the receipts from March as receipts and taxes',
       { tool: 'tag', arguments: { tags: ['receipts', 'taxes'] }, about: 'the receipts from March' },
     ],

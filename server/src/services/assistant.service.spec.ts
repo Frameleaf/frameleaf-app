@@ -169,6 +169,18 @@ describe(AssistantService.name, () => {
     expect(mlDestinations.getById).toHaveBeenCalledWith('mac');
   });
 
+  it('keeps the planner answer when the computer name cannot be read', async () => {
+    const { sut, machineLearning, mlDestinations } = setup({ planner: true });
+    machineLearning.planAssistantSearch.mockResolvedValue(plannerAnswer({ city: 'Lisbon' }));
+    vi.mocked(selectMlDestination).mockResolvedValue({ destinationId: 'mac', kind: 'lan' } as never);
+    mlDestinations.getById.mockRejectedValue(new Error('database gone'));
+
+    const response = await sut.ask(auth, { query: 'photos from Lisbon' });
+
+    expect(response.answeredBy).toBe('planner');
+    expect(response.answeredOn).toBeUndefined();
+  });
+
   it('uses a valid planner answer and states only what the stored data holds', async () => {
     const { sut, search, machineLearning } = setup({ planner: true });
     machineLearning.planAssistantSearch.mockResolvedValue(

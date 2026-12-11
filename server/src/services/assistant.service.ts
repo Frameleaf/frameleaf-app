@@ -29,6 +29,8 @@ import { clipTextDestinationId, selectMlDestination } from 'src/utils/ml-destina
 
 /** FL-885: how long a planner may take before the rules answer instead. */
 export const ASSISTANT_PLANNER_TIMEOUT_MS = 8000;
+/** How long the name of the computer that planned may take before the answer goes without it. */
+const ASSISTANT_COMPUTER_NAME_TIMEOUT_MS = 1000;
 /** A planner answer less sure than this is not used; the rules answer instead. */
 export const ASSISTANT_PLANNER_CONFIDENCE_FLOOR = 0.5;
 /** The most names of each kind sent to a planner. */
@@ -248,12 +250,7 @@ export class AssistantService {
         { workload: MlWorkload.Clip, destinationId, homeOnly: true, jobName: 'library-assistant-plan' },
       );
       const answer = await this.machineLearning.planAssistantSearch(selection, request, signal);
-      // FL-929: another computer on the home network planned it; the answer names it
-      const computer =
-        selection.kind === MlDestinationKind.Lan
-          ? (await this.mlDestinations.getById(selection.destinationId))?.name
-          : undefined;
-      return { answer, computer };
+      return { answer, lanId: selection.kind === MlDestinationKind.Lan ? selection.destinationId : undefined };
     };
     try {
       const attempted = await Promise.race([attempt(), timeout]);
@@ -270,9 +267,30 @@ export class AssistantService {
       }
       const parsed = AssistantPlanFiltersSchema.safeParse(answer.arguments);
       const resolved = parsed.success ? this.resolve(parsed.data, catalog) : undefined;
-      return resolved && { ...resolved, computer: attempted?.computer };
+      if (!resolved) {
+        return;
+      }
+      // FL-929: another computer on the home network planned it; the answer names it when that is quick to read
+      const lanId = attempted?.lanId;
+      return { ...resolved, computer: lanId ? await this.computerName(lanId) : undefined };
     } catch (error) {
       this.logger.debug(`The Library Assistant planner did not answer: ${error}`);
+      return;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** The name of the computer that planned, best-effort: a failed or slow lookup names none and keeps the plan. */
+  private async computerName(destinationId: string): Promise<string | undefined> {
+    let timer: NodeJS.Timeout | undefined;
+    const slow = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), ASSISTANT_COMPUTER_NAME_TIMEOUT_MS);
+    });
+    try {
+      return (await Promise.race([this.mlDestinations.getById(destinationId), slow]))?.name;
+    } catch (error) {
+      this.logger.debug(`The name of the computer that planned could not be read: ${error}`);
       return;
     } finally {
       clearTimeout(timer);

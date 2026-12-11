@@ -89,15 +89,18 @@
   let historyMore = $state(false);
   let historyFailed = $state(false);
   let undoing = $state<string>();
+  let loadingMore = $state(false);
   let unlockOpen = $state(false);
   let afterUnlock: (() => void) | undefined;
-  let pollTimer: ReturnType<typeof setTimeout> | undefined;
+  const timers = new Set<ReturnType<typeof setTimeout>>();
   let handled: AssistantAskResponseDto | undefined;
 
   let destroyed = false;
   onDestroy(() => {
     destroyed = true;
-    clearTimeout(pollTimer);
+    for (const timer of timers) {
+      clearTimeout(timer);
+    }
   });
 
   const words = (action: AssistantActionResponseDto, phrase: ActionPhrase) => {
@@ -113,7 +116,6 @@
   const propose = async (answer: AssistantAskResponseDto) => {
     const request = answer.request!;
     const assetIds = request.about === null ? shownIds : answer.results.assets.items.map((asset) => asset.id);
-    clearTimeout(pollTimer);
     if (assetIds.length === 0) {
       turn = { question: answer.query, phase: 'empty' };
       return;
@@ -153,81 +155,133 @@
         void propose(answer);
       } else {
         // a new search: the last change is in Assistant history
-        clearTimeout(pollTimer);
         turn = undefined;
       }
     });
   });
 
-  /** Undo waits for the background job, so the card says "Working on it" until it has finished. */
-  const watch = (action: AssistantActionResponseDto) => {
-    let polls = 0;
-    const check = async () => {
-      try {
-        const job = await getMediaOperation({ id: action.mediaOperationId! });
-        if (destroyed || turn?.action?.id !== action.id || turn.phase !== 'working') {
-          return;
+  const sleep = () =>
+    new Promise<void>((resolve) => {
+      const timer = setTimeout(() => {
+        timers.delete(timer);
+        resolve();
+      }, POLL_MS);
+      timers.add(timer);
+    });
+
+  type JobsOutcome = { status: 'succeeded' | 'failed' | 'unknown'; message?: string };
+
+  /**
+   * Wait for background jobs. `unknown` when one could not be read or is still running after ~5 minutes
+   * (a job paused for quiet hours): the change was accepted but is not known to be finished.
+   */
+  const waitForJobs = async (jobIds: string[]): Promise<JobsOutcome> => {
+    for (const jobId of jobIds) {
+      for (let polls = 0; ; polls++) {
+        await sleep();
+        if (destroyed) {
+          return { status: 'unknown' };
         }
-        // ponytail: stop watching after ~5 minutes (a job paused for quiet hours); the change was accepted
-        if (ACTIVE.has(job.status) && ++polls < MAX_POLLS) {
-          pollTimer = setTimeout(() => void check(), POLL_MS);
-          return;
+        let job;
+        try {
+          job = await getMediaOperation({ id: jobId });
+        } catch {
+          return { status: 'unknown' };
         }
-      } catch {
-        // the job could not be read; the change itself was accepted, so the card moves on
+        if (job.status === MediaOperationStatus.Completed) {
+          break;
+        }
+        if (!ACTIVE.has(job.status)) {
+          return { status: 'failed', message: job.error ?? undefined };
+        }
+        if (polls >= MAX_POLLS) {
+          return { status: 'unknown' };
+        }
       }
-      if (turn?.action?.id === action.id && turn.phase === 'working') {
-        turn = { ...turn, phase: 'done' };
+    }
+    return { status: 'succeeded' };
+  };
+
+  /** The toast after a change, with Undo; offered only once the change can be undone. */
+  const changedToast = (action: AssistantActionResponseDto) =>
+    toastManager.primary({
+      description: words(action, 'past'),
+      button: (close) => ({
+        label: $t('undo'),
+        onclick: () => {
+          close();
+          void undo(action);
+        },
+      }),
+    });
+
+  /** A bulk change waits for its job: the card says "Working on it" until it has finished. */
+  const settle = async (action: AssistantActionResponseDto) => {
+    const outcome = await waitForJobs([action.mediaOperationId!]);
+    if (destroyed) {
+      return;
+    }
+    const shown = turn?.action?.id === action.id && turn.phase === 'working' ? turn : undefined;
+    if (outcome.status === 'succeeded') {
+      if (shown) {
+        turn = { ...shown, phase: 'done' };
       }
-    };
-    pollTimer = setTimeout(() => void check(), POLL_MS);
+      changedToast(action);
+    } else if (outcome.status === 'failed' && shown) {
+      turn = { ...shown, phase: 'failed', message: outcome.message };
+    }
+    // unknown: the card keeps saying "Working on it" and claims nothing more
   };
 
   /** A 401 on a Locked change means the PIN; asked once, so an expired session is not asked again and again. */
   const needsPin = (error: unknown, action: AssistantActionResponseDto, retried: boolean) =>
     !retried && action.kind === 'move_to_locked' && isHttpError(error) && error.status === 401;
 
-  const confirm = async (retried = false) => {
+  /** Apply the proposal `actionId`, and only while it is still the one on the card. */
+  const confirm = async (actionId: string, retried = false) => {
     const current = turn;
-    if (!current?.action || current.phase !== 'proposal') {
+    if (current?.action?.id !== actionId || current.phase !== 'proposal') {
       return;
     }
     if (current.action.needsUnlock) {
       withPin(() => {
-        turn = { ...current, action: { ...current.action!, needsUnlock: false } };
-        void confirm(true);
+        const shown = turn;
+        if (shown?.action?.id === actionId && shown.phase === 'proposal') {
+          turn = { ...shown, action: { ...shown.action, needsUnlock: false } };
+          void confirm(actionId, true);
+        }
       });
       return;
     }
     turn = { ...current, phase: 'applying' };
+    // a newer question may have replaced the card meanwhile; that card is left as it is
+    const onCard = () => turn?.action?.id === actionId;
     try {
       const action = await applyAssistantAction({
-        id: current.action.id,
+        id: actionId,
         assistantActionApplyDto: { confirm: true },
       });
       // a movie takes minutes and can be stopped by Undo at any time; other jobs are waited for
       const waits = !!action.mediaOperationId && action.kind !== 'make_movie';
-      turn = { question: current.question, phase: waits ? 'working' : 'done', action };
-      if (waits) {
-        watch(action);
+      if (onCard()) {
+        turn = { question: current.question, phase: waits ? 'working' : 'done', action };
       }
       if (history) {
         history = [action, ...history.filter((row) => row.id !== action.id)];
       }
-      toastManager.primary({
-        description: words(action, 'past'),
-        button: (close) => ({
-          label: $t('undo'),
-          onclick: () => {
-            close();
-            void undo(action);
-          },
-        }),
-      });
+      if (waits) {
+        void settle(action);
+      } else {
+        changedToast(action);
+      }
     } catch (error) {
+      if (!onCard()) {
+        toastManager.danger(getServerErrorMessage(error) || $t('frameleaf_assistant_action_failed'));
+        return;
+      }
       if (needsPin(error, current.action, retried)) {
         turn = current;
-        withPin(() => void confirm(true));
+        withPin(() => void confirm(actionId, true));
         return;
       }
       turn = { ...current, phase: 'failed', message: getServerErrorMessage(error) };
@@ -241,11 +295,25 @@
     undoing = action.id;
     try {
       const undone = await undoAssistantAction({ id: action.id });
-      if (turn?.action?.id === action.id) {
-        clearTimeout(pollTimer);
-        turn = { ...turn, phase: 'undone', action: undone };
-      }
       history = history?.map((row) => (row.id === undone.id ? undone : row));
+      // putting items back can be a background job too; "Undone" only once it has finished
+      const jobIds = undone.undo?.mediaOperationIds ?? [];
+      const outcome: JobsOutcome = jobIds.length > 0 ? await waitForJobs(jobIds) : { status: 'succeeded' };
+      if (destroyed) {
+        return;
+      }
+      if (outcome.status === 'failed') {
+        toastManager.danger(outcome.message || $t('frameleaf_assistant_action_undo_failed'));
+        return;
+      }
+      if (outcome.status === 'unknown') {
+        toastManager.primary($t('frameleaf_assistant_action_working'));
+        return;
+      }
+      const shown = turn;
+      if (shown?.action?.id === action.id) {
+        turn = { ...shown, phase: 'undone', action: undone };
+      }
       const skipped = undoSkippedCount(undone);
       const restored = undone.undo?.restored ?? 0;
       toastManager.primary(
@@ -267,13 +335,19 @@
   };
 
   const loadHistory = async (before?: string) => {
+    if (before && loadingMore) {
+      return;
+    }
     historyFailed = false;
+    loadingMore = !!before;
     try {
       const page = await getAssistantActions({ take: PAGE, before });
       history = [...(before ? (history ?? []) : []), ...page.actions];
       historyMore = page.hasMore;
     } catch {
       historyFailed = true;
+    } finally {
+      loadingMore = false;
     }
   };
 
@@ -330,7 +404,7 @@
       <div class="la-proposal is-done" role="status" aria-busy={turn.phase === 'working'}>
         <span class="la-done-icon"><Icon icon={mdiCheckCircle} size="24" aria-hidden="true" /></span>
         <div>
-          <strong>{words(action, 'done')}</strong>
+          <strong>{turn.phase === 'working' ? words(action, 'title') : words(action, 'done')}</strong>
           <p>
             {turn.phase === 'working'
               ? $t('frameleaf_assistant_action_working')
@@ -387,7 +461,7 @@
           <Button disabled={turn.phase === 'applying'} onclick={() => (turn = { ...turn!, phase: 'cancelled' })}>
             {$t('cancel')}
           </Button>
-          <Button variant="primary" disabled={turn.phase === 'applying'} onclick={() => void confirm()}>
+          <Button variant="primary" disabled={turn.phase === 'applying'} onclick={() => void confirm(action.id)}>
             {$t('confirm')}
           </Button>
         </div>
@@ -444,7 +518,8 @@
       </ul>
       {#if historyMore}
         <div class="la-history-more">
-          <Button onclick={() => void loadHistory(history?.at(-1)?.id)}>{$t('load_more')}</Button>
+          <Button disabled={loadingMore} onclick={() => void loadHistory(history?.at(-1)?.id)}>{$t('load_more')}</Button
+          >
         </div>
       {/if}
     {/if}

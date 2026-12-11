@@ -81,8 +81,10 @@ describe('assistant actions (FL-986)', () => {
       { reason: 'locked', count: 2, sampleAssetIds: [] },
       { reason: 'already_done', count: 3, sampleAssetIds: [] },
       { reason: 'kept', count: 5, sampleAssetIds: [] },
+      { reason: 'not_scored', count: 4, sampleAssetIds: [] },
+      { reason: 'not_in_burst', count: 1, sampleAssetIds: [] },
     ];
-    expect(leftOutCount(action({ skipped }))).toBe(5);
+    expect(leftOutCount(action({ skipped }))).toBe(10);
   });
 
   it('shows only confirmed changes in history, each undoable, undone or past its 30 days', () => {

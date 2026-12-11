@@ -42,6 +42,11 @@ const albumName = ({ name }: Record<string, string | undefined>, subject: string
   return given ? { name: (given[0].toUpperCase() + given.slice(1)).slice(0, 200) } : {};
 };
 
+const albumArgument = ({ album }: Record<string, string | undefined>) => {
+  const name = clean(album);
+  return name ? { album: name } : {};
+};
+
 /** Each rule: the tool, its pattern and how the named groups become arguments. Order matters. */
 const RULES: {
   tool: AssistantActionTool;
@@ -96,23 +101,29 @@ const RULES: {
     ),
   },
   {
+    // "to the album X" first, so an "in" earlier in what is asked for stays part of it ("Emma in Paris")
+    tool: 'add_to_album',
+    pattern: /^(?:add|put)\s+(?<about>.+?)\s+(?:to|in|into)\s+(?:the\s+|my\s+)?album\s+(?<album>.+)$/i,
+    arguments: albumArgument,
+  },
+  {
     tool: 'add_to_album',
     pattern:
       /^(?:add|put)\s+(?<about>.+?)\s+(?:to|in|into)\s+(?:the\s+|my\s+)?(?:album\s+)?(?<album>.+?)(?:\s+album)?$/i,
-    arguments: ({ album }) => {
-      const name = clean(album);
-      return name ? { album: name } : {};
-    },
+    arguments: albumArgument,
   },
   {
     tool: 'tag',
     pattern: new RegExp(String.raw`^(?:tag|label)\s+(?<about>${POINTED}.*?)\s+(?:as|with)\s+(?<tags>.+)$`, 'i'),
     arguments: ({ tags }) => {
+      // a quoted name is one tag, whatever it holds ("Tom and Jerry")
       const names = (tags ?? '')
-        .split(/\s*,\s*|\s+and\s+/i)
+        .matchAll(/["“]([^"“”]*)["”]|[^,"“”]+/g)
+        .flatMap(([part, inner]) => (inner === undefined ? part.split(/\s+and\s+/i) : [inner]))
         .map((tag) => clean(tag))
         .filter((tag): tag is string => !!tag)
-        .slice(0, 5);
+        .take(5)
+        .toArray();
       return names.length > 0 ? { tags: names } : {};
     },
   },
