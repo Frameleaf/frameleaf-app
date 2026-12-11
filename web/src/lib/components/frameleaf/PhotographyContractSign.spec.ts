@@ -122,7 +122,7 @@ it('draws the clear-drawing control in the light theme tokens the page is painte
   const luminance = (hex: string) =>
     [1, 3, 5]
       .map((at) => Number.parseInt(hex.slice(at, at + 2), 16) / 255)
-      .map((c) => (c <= 0.040_45 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+      .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
       .reduce((sum, c, index) => sum + c * [0.2126, 0.7152, 0.0722][index], 0);
   const [dark, bright] = [luminance(text), luminance(raised)].sort((a, b) => a - b);
   expect((bright + 0.05) / (dark + 0.05)).toBeGreaterThanOrEqual(4.5);
