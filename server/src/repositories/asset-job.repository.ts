@@ -176,6 +176,17 @@ type ReconciledJob =
   | JobName.AssetDetectFaces
   | JobName.Ocr;
 
+/** FL-2056: the steps that bring a photo in; Best Photos waits for a photo's own (`job_live_asset_step`). */
+const BEST_PHOTOS_INCOMING = {
+  queues: [QueueName.Sidecar, QueueName.MetadataExtraction, QueueName.ThumbnailGeneration],
+  names: [
+    JobName.SidecarCheck,
+    JobName.AssetExtractMetadata,
+    JobName.AssetMetadataPostprocess,
+    JobName.AssetGenerateThumbnails,
+  ],
+};
+
 /** FL-1827: which photos Best Photos scores (`selectionForBestPhotosScoring`). */
 export type BestPhotosSelection = {
   force?: boolean;
@@ -925,6 +936,20 @@ export class AssetJobRepository {
                   .where('asset_job_status.facesRecognizedAt', 'is not', null),
               ),
             ]),
+          ),
+        )
+        // FL-2056: a photo still coming in (its metadata or preview being read or made again) waits for that; the rest
+        // of the library does not. Waiting on an offline drive does not count: what is ready is scored.
+        .$if(!!options.ready, (qb) =>
+          qb.where(
+            sql<boolean>`not exists (
+              select 1 from job
+              where job.queue = any(${BEST_PHOTOS_INCOMING.queues}::text[])
+                and job.name = any(${BEST_PHOTOS_INCOMING.names}::text[])
+                and job.state in ('pending', 'waiting', 'active') and job."dependencyReason" is null
+                and lower(job.data->>'id') collate "C" = asset.id::text
+              offset 0
+            )`,
           ),
         )
         .$if(options.after !== undefined, (qb) => qb.where('asset.id', '>', options.after!))

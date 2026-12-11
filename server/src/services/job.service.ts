@@ -486,7 +486,7 @@ export class JobService extends BaseService {
         }
 
         // FL-1827: Best Photos is no longer scored here, or after faces, search or an edit: a paced scan scores each
-        // photo once, when the library is set up (`BestPhotosService.queueNextShare`)
+        // photo once, when it is ready (`BestPhotosService.queueNextShare`)
         if (asset.type === AssetType.Video) {
           jobs.push({ name: JobName.AssetEncodeVideo, data: item.data });
         }

@@ -1169,6 +1169,21 @@ export class SearchRepository {
     }
   }
 
+  /**
+   * FL-2056: give up to `limit` search vectors stored without a producer key (this server's own AI before 1.3.11)
+   * `modelKey`. Returns how many were keyed; 0 once none are left.
+   */
+  async keyLegacyEmbeddings(modelKey: string, limit: number): Promise<number> {
+    const { numUpdatedRows } = await this.db
+      .updateTable('smart_search')
+      .set({ producerModelKey: modelKey })
+      .where('assetId', 'in', (eb) =>
+        eb.selectFrom('smart_search').select('assetId').where('producerAdmissionKey', '=', 'legacy').limit(limit),
+      )
+      .executeTakeFirst();
+    return Number(numUpdatedRows);
+  }
+
   async upsertDescriptionEmbedding(assetId: string, value: ClipEmbedding): Promise<void> {
     const { embedding, producerModelKey } = clipEmbeddingForStorage(value);
     await this.db
