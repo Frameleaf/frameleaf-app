@@ -86,11 +86,11 @@ export const sessionTokenOf = (request: Pick<VisitorRequest, 'cookies'>): string
  */
 export const downloadVisitorOf = (request: VisitorRequest, address?: string): SharedLinkVisitor | undefined => {
   const destination = request.headers['sec-fetch-dest'];
-  if (destination === 'image' || destination === 'video' || destination === 'audio') {
+  if (['image', 'video', 'audio'].includes(destination as string)) {
     return;
   }
   const range = request.headers.range;
-  if (range && !/^bytes=0-/.test(range.trim())) {
+  if (range && !range.trim().startsWith('bytes=0-')) {
     return;
   }
   return { address: address || undefined, sessionToken: sessionTokenOf(request) };

@@ -591,7 +591,8 @@ describe('SharedLinkList view and download counts (FL-915)', () => {
     const card = within(await cardOf('beach.jpg'));
     expect(card.getByText(en.frameleaf_sharing.stats_views)).toBeInTheDocument();
     expect(card.getByTestId('link-views')).toHaveTextContent((1284).toLocaleString());
-    expect(card.getByText(en.frameleaf_sharing.stats_downloads)).toBeInTheDocument();
+    // the card's "Downloads" permission badge uses the same word, so look next to the figure
+    expect(card.getByTestId('link-downloads').parentElement).toHaveTextContent(en.frameleaf_sharing.stats_downloads);
     expect(card.getByTestId('link-downloads')).toHaveTextContent('37');
     expect(card.getByText(en.frameleaf_sharing.stats_last_viewed)).toBeInTheDocument();
     expect(card.getByTestId('link-last-viewed')).toHaveTextContent('3 hours ago');
