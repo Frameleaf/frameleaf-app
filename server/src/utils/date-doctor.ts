@@ -1,5 +1,6 @@
 import geotz from 'geo-tz';
 import { DateTime } from 'luxon';
+import { cameraName } from 'src/utils/analytics.js';
 import { dateProblem } from 'src/utils/date-sanity.js';
 
 /**
@@ -216,7 +217,7 @@ const trustedZone = (row: DateScanRow): string | undefined => {
   return row.timeZone && !offsetsDisagree(row) ? row.timeZone : undefined;
 };
 
-const cameraKey = (row: DateScanRow) => [row.make, row.model].filter(Boolean).join(' ').trim();
+const cameraKey = (row: DateScanRow) => cameraName(row.make, row.model) ?? row.make?.trim() ?? '';
 
 /** Findings are grouped by camera and local day, so a whole shoot is reviewed (and later fixed) at once. */
 export const groupKeyOf = (row: DateScanRow) =>
@@ -416,8 +417,11 @@ export const detectDateFindings = (input: DateScanRow[], now: Date = new Date())
       continue;
     }
 
-    // (e) the name holds a date far from the stored one: the stored one is a file date
-    if (named && fromNameDate && !row.toCheck) {
+    // (e) the name holds a date far from the stored one: the stored one is a file date. FL-2053: not for a camera's
+    // photo, whose own EXIF date beats its name.
+    // ponytail: "has a camera" stands in for "has an EXIF date", which nothing records; store the date's source if
+    // stripped camera files ever need this rule.
+    if (named && fromNameDate && !row.toCheck && !cameraKey(row)) {
       const away = Math.abs(row.localDateTime.getTime() - fromNameDate.local.getTime());
       // a day without a time is noon: the stored date may be anywhere in that day
       if (away > FILENAME_SLACK + (named.hasTime ? 0 : 12 * HOUR)) {

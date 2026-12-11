@@ -57,9 +57,7 @@
   );
 
   const appTheme = $derived(themeManager.value === AppTheme.Dark ? 'dark' : 'light');
-  const personal = $derived(
-    personalSections($t, { oauth: featureFlagsManager.value.oauth, isAdmin: authManager.user.isAdmin }),
-  );
+  const personal = $derived(personalSections($t, { oauth: featureFlagsManager.value.oauth }));
 </script>
 
 {#snippet sectionBody(section: SettingsHostSection)}
