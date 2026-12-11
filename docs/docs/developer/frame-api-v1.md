@@ -10,7 +10,8 @@ break a frame gets a new version.
 
 ## What a frame can never see
 
-- Videos, screenshots, documents, archived and trashed items.
+- Videos, screenshots, documents and trashed items. Archived items too, unless the household turned
+  "Skip archived photos" off in frame settings.
 - Locked items, sensitive items, and anything the Locked rules of the person who paired it hide.
 - Any photo outside what the frame shows, from the library of the person who paired it: its own sources,
   or else the household mix (Highlights and Memories by default).
@@ -134,3 +135,11 @@ Signed in with a session, as an administrator or an adult (child and guest accou
 changes what it shows (`sources: null` for the household mix), and `DELETE /api/frames/devices/{id}`
 removes any frame. Anyone signed in can `GET /api/frames/devices`: name, kind, sources, who paired it and
 when, and when it was last seen. A household pairs up to 10 frames.
+
+The household's frame settings are `GET /api/frames/settings` (anyone signed in; frame mode reads them) and
+`PUT /api/frames/settings` (administrators and adults): `sources` (the household mix: `highlights`,
+`memories`, `albumIds`, `personIds`), `skips` (`videos`, `blurryAndNearCopies`, `archived`,
+`sharedWithYou`, `unnamedPeople`) and `look` (`intervalSeconds`, `clock`, `captions`, `twoUp`, `night`,
+`depthMotion`). A frame with no sources of its own shows the household mix, and the feed always applies the
+`archived`, `sharedWithYou` and `unnamedPeople` skips; videos never show, and a burst shows only its best
+shot.
