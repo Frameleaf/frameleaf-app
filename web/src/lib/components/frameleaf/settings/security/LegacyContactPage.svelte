@@ -569,7 +569,7 @@
       />
       <p class="help">{$t('frameleaf_legacy_wait_help')}</p>
     </div>
-    <div class="block explain">
+    <div class="explain block">
       <h3>
         {chosen
           ? $t('frameleaf_legacy_release_title_named', { values: { name: chosen.name } })
