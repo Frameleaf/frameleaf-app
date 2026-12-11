@@ -195,6 +195,13 @@ describe(LegacyContactService.name, () => {
       expect(notifiedUsers()).toEqual([CONTACT]);
     });
 
+    it('tells the contact they were removed when no request was waiting (FL-851)', async () => {
+      await sut.remove(owner);
+
+      expect(notifiedUsers()).toEqual([CONTACT]);
+      expect(mocks.notification.create.mock.calls[0][0].title).toContain('removed you as their legacy contact');
+    });
+
     it('dropping the designation mid-release revokes it under the owner lock: the retry starts no partnership', async () => {
       // a release stopped before its partnership was recorded
       const claim = claimRow({ outcome: LegacyClaimOutcome.Released });

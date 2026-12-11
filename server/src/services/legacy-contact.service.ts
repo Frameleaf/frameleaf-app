@@ -49,6 +49,7 @@ type LegacyNoticeKey =
   | 'legacy-claim-cancelled'
   | 'legacy-claim-withdrawn'
   | 'legacy-contact-declined'
+  | 'legacy-contact-removed'
   | 'legacy-claim-released'
   | 'legacy-claim-admin';
 
@@ -206,6 +207,14 @@ export class LegacyContactService extends BaseService {
     await this.notifyCancelled(cancelled, ownerId, auth.user.name);
     if (!removed) {
       throw new BadRequestException('You have no legacy contact');
+    }
+    // the page says "They've been told"; a contact whose waiting request was cancelled has already heard
+    if (cancelled.length === 0) {
+      await this.notifyUser(removed.contactId, {
+        key: 'legacy-contact-removed',
+        ownerId,
+        args: { ownerName: auth.user.name },
+      });
     }
   }
 
