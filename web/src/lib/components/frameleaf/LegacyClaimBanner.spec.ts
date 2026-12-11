@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import LegacyClaimBanner from '$lib/components/frameleaf/LegacyClaimBanner.svelte';
@@ -59,8 +59,9 @@ describe('LegacyClaimBanner (FL-851)', () => {
 
   it('stays closed for this browser session once closed', async () => {
     const first = render(LegacyClaimBanner);
-    await screen.findByRole('alert');
-    await fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    // the banner's own close button: a toast from an earlier test can still be on the page
+    const banner = await screen.findByRole('alert');
+    await fireEvent.click(within(banner).getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     first.unmount();
 
