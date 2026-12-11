@@ -1,5 +1,6 @@
 import { WorkflowTrigger, WorkflowType, type PluginMethodResponseDto, type WorkflowResponseDto } from '@frameleaf/sdk';
-import { fireEvent, screen, within } from '@testing-library/svelte';
+import { toastManager } from '@frameleaf/ui';
+import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { get } from 'svelte/store';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
@@ -1054,6 +1055,86 @@ describe('AutomationEditor', () => {
       await fireEvent.click(screen.getByRole('button', { name: /^Photos: Which photos/ }));
       expect(selected().getByText(/Any search filter works here/)).toBeInTheDocument();
       expect(await selected().findAllByRole('button', { name: 'Add a condition' })).toHaveLength(2);
+    });
+  });
+
+  describe('photos waiting (FL-2017)', () => {
+    let toast: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => {
+      toast = vi.spyOn(toastManager, 'primary').mockImplementation(() => '' as never);
+    });
+    const dialog = () => screen.getByRole('dialog', { name: '12 photos are waiting in this automation' });
+    const waitingIn = async (overrides: Partial<WorkflowResponseDto> = {}, count = 12) => {
+      const stored = workflow(overrides);
+      sdkMock.getWorkflowWaiting.mockResolvedValue({ count });
+      sdkMock.updateWorkflow.mockResolvedValue(stored);
+      const { onSaved } = setup(draftFromWorkflow(stored), stored);
+      await waitFor(() => expect(sdkMock.getWorkflowWaiting).toHaveBeenCalledWith({ id }));
+      return { onSaved };
+    };
+
+    it('asks before saving, and closing the question saves nothing', async () => {
+      await waitingIn();
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+      expect(dialog()).toHaveTextContent(en.automation_waiting_save_body);
+      expect(dialog()).toHaveTextContent(en.automation_waiting_save_cancel_help);
+      expect(within(dialog()).getByRole('button', { name: 'Keep them waiting' })).toHaveAttribute('data-initial-focus');
+      expect(sdkMock.updateWorkflow).not.toHaveBeenCalled();
+
+      await fireEvent.click(within(dialog()).getByRole('button', { name: 'Close' }));
+      expect(sdkMock.updateWorkflow).not.toHaveBeenCalled();
+      expect(sdkMock.cancelWorkflowWaiting).not.toHaveBeenCalled();
+    });
+
+    it('keeps them waiting: saves, and they carry on with the changes', async () => {
+      const { onSaved } = await waitingIn();
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await fireEvent.click(within(dialog()).getByRole('button', { name: 'Keep them waiting' }));
+
+      await waitFor(() => expect(onSaved).toHaveBeenCalled());
+      expect(sdkMock.updateWorkflow).toHaveBeenCalledTimes(1);
+      expect(sdkMock.cancelWorkflowWaiting).not.toHaveBeenCalled();
+      expect(toast).toHaveBeenCalledWith('Saved. 12 photos carry on with your changes.');
+    });
+
+    it('cancels them after the save, and does not ask again', async () => {
+      sdkMock.cancelWorkflowWaiting.mockResolvedValue(undefined as never);
+      await waitingIn();
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel them' }));
+
+      await waitFor(() => expect(sdkMock.cancelWorkflowWaiting).toHaveBeenCalledWith({ id }));
+      expect(sdkMock.updateWorkflow).toHaveBeenCalledTimes(1);
+      expect(toast).toHaveBeenCalledWith('Saved. 12 photos were cancelled.');
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(sdkMock.updateWorkflow).toHaveBeenCalledTimes(2));
+    });
+
+    it('says when cancelling failed after the save', async () => {
+      sdkMock.cancelWorkflowWaiting.mockRejectedValue(new Error('down'));
+      await waitingIn();
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel them' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(en.automation_waiting_cancel_failed);
+      expect(toast).not.toHaveBeenCalled();
+    });
+
+    it('saves without asking when nothing waits, or the automation is new', async () => {
+      await waitingIn({}, 0);
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(sdkMock.updateWorkflow).toHaveBeenCalledTimes(1));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('says that an automation that is off holds its waiting photos, under the switch', async () => {
+      await waitingIn({ enabled: false }, 1);
+      expect(await screen.findByRole('note')).toHaveTextContent('Off: 1 photo is held until you turn it back on.');
+
+      await fireEvent.click(screen.getByRole('switch', { name: en.automation_switch }));
+      expect(screen.queryByRole('note')).toBeNull();
     });
   });
 });
