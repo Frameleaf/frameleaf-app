@@ -244,6 +244,8 @@ def check_schema(schema: Any, depth: int = 0) -> None:
     unknown = set(schema) - _ANNOTATIONS - _CHECKED
     if unknown:
         raise SchemaError(f"The tool schema uses unsupported keywords: {', '.join(sorted(unknown))}")
+    if "pattern" in schema and schema.get("format") != "date-time":
+        raise SchemaError("The tool schema uses an unsupported pattern constraint")
     if depth == 0 and schema.get("type") != "object":
         raise SchemaError("The tool schema must describe an object")
     for child in (schema.get("properties") or {}).values():
@@ -283,11 +285,6 @@ def _conforms_string(value: str, schema: dict[str, Any]) -> bool:
             datetime.fromisoformat(value.replace("Z", "+00:00"))
         except ValueError:
             return False
-    if "pattern" in schema:
-        try:
-            return re.search(schema["pattern"], value) is not None
-        except re.error:
-            return True  # a JavaScript-only pattern; `format` above still checks date-times
     return True
 
 

@@ -17,11 +17,24 @@ export type AssistantRequest = {
 const THESE =
   /^(?:(?:all|all of|each of|every one of)\s+)?(?:these|those|them|this|it|the results?)(?:\s+(?:photos?|pictures?|pics|images?|videos?|items?|ones|results?))?$/i;
 
-const clean = (value: string | undefined) =>
-  value
-    ?.trim()
-    .replaceAll(/^["'“”‘’]+|["'“”‘’.!?]+$/g, '')
-    .trim() || undefined;
+const LEADING_QUOTES = new Set(['"', "'", '“', '”', '‘', '’']);
+const TRAILING_PUNCTUATION = new Set(['"', "'", '“', '”', '‘', '’', '.', '!', '?']);
+
+const clean = (value: string | undefined) => {
+  if (!value) {
+    return;
+  }
+  const trimmed = value.trim();
+  let start = 0;
+  let end = trimmed.length;
+  while (start < end && LEADING_QUOTES.has(trimmed[start])) {
+    start += 1;
+  }
+  while (end > start && TRAILING_PUNCTUATION.has(trimmed[end - 1])) {
+    end -= 1;
+  }
+  return trimmed.slice(start, end).trim() || undefined;
+};
 
 const about = (value: string | undefined) => {
   const text = clean(value);
@@ -156,13 +169,32 @@ const REQUIRED: Partial<Record<AssistantActionTool, keyof AssistantRequest['argu
   share_with: 'person',
 };
 
+const TRAILING_REQUEST_CHARS = new Set([' ', '\t', '\n', '\r', '.', '!', '?', ',']);
+
+const stripTrailingPolite = (value: string): string => {
+  let end = value.length;
+  while (end > 0) {
+    if (TRAILING_REQUEST_CHARS.has(value[end - 1])) {
+      end -= 1;
+      continue;
+    }
+    if (end >= 6 && value.slice(end - 6, end).toLowerCase() === 'please' && (end === 6 || !/\w/.test(value[end - 7]))) {
+      end -= 6;
+      continue;
+    }
+    break;
+  }
+  return value.slice(0, end);
+};
+
 /** The change a question asks for, or nothing when it is a search. */
 export const readAssistantRequest = (question: string): AssistantRequest | undefined => {
-  const text = question
-    .trim()
-    .replaceAll(/\s+/g, ' ')
-    .replace(/^(?:please|can you|could you|would you)\s+/i, '')
-    .replace(/(?:[\s.!?,]|\bplease)+$/i, '');
+  const text = stripTrailingPolite(
+    question
+      .trim()
+      .replaceAll(/\s+/g, ' ')
+      .replace(/^(?:please|can you|could you|would you)\s+/i, ''),
+  );
   for (const rule of RULES) {
     const groups = rule.pattern.exec(text)?.groups;
     if (!groups) {

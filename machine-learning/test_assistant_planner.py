@@ -114,7 +114,15 @@ class TestValidation:
         with pytest.raises(assistant_planner.SchemaError):
             check_schema({"type": "object", "properties": {"x": {"type": "string", "oneOf": []}}})
         with pytest.raises(assistant_planner.SchemaError):
+            check_schema({"type": "object", "properties": {"x": {"type": "string", "pattern": "^(a+)+$"}}})
+        with pytest.raises(assistant_planner.SchemaError):
             check_schema({"type": "array"})
+        check_schema(
+            {
+                "type": "object",
+                "properties": {"when": {"type": "string", "format": "date-time", "pattern": "^\\d{4}"}},
+            }
+        )
         check_schema(TOOL_SCHEMA)
 
     def test_date_times(self) -> None:

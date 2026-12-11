@@ -62,4 +62,13 @@ describe('readMediaAddress', () => {
   ])('refuses what is not a page rather than guessing: %s', (address) => {
     expect(readMediaAddress(address)).toBeNull();
   });
+
+  it.each([
+    'https://notyoutube.com/watch?v=dQw4w9WgXcQ',
+    'https://evilpinterest.com/pin/123456',
+    'https://fakefacebook.com/watch/?v=123',
+    'https://notreddit.com/r/pics/comments/abc/title',
+  ])('does not treat lookalike suffix hosts as known platforms: %s', (address) => {
+    expect(readMediaAddress(address)).toEqual({ action: 'download', platform: 'other', what: 'page' });
+  });
 });

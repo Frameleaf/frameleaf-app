@@ -283,6 +283,8 @@ const bluesky = (path: string[]) => {
   return path[2] === 'post' ? download('bluesky', 'post') : follow('bluesky', 'account');
 };
 
+const isHost = (site: string, domain: string) => site === domain || site.endsWith(`.${domain}`);
+
 export const readMediaAddress = (text: string): MediaAddress | null => {
   let url: URL;
   try {
@@ -299,7 +301,7 @@ export const readMediaAddress = (text: string): MediaAddress | null => {
   if (site === 'youtu.be') {
     return download('youtube', 'video');
   }
-  if (site.endsWith('youtube.com')) {
+  if (isHost(site, 'youtube.com')) {
     return youtube(path);
   }
   if (site === 'x.com' || site === 'twitter.com') {
@@ -308,13 +310,13 @@ export const readMediaAddress = (text: string): MediaAddress | null => {
     }
     return path.length === 1 ? follow('x', 'account') : null;
   }
-  if (site.endsWith('pinterest.com') || site === 'pin.it') {
+  if (isHost(site, 'pinterest.com') || site === 'pin.it') {
     return pinterest(site, path);
   }
-  if (site.endsWith('facebook.com') || site === 'fb.watch') {
+  if (isHost(site, 'facebook.com') || site === 'fb.watch') {
     return facebook(site, path);
   }
-  if (site.endsWith('reddit.com')) {
+  if (isHost(site, 'reddit.com')) {
     return reddit(path);
   }
   if (site === 'bsky.app') {
