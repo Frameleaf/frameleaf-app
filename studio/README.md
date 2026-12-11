@@ -192,6 +192,11 @@ mount/teardown callbacks. They qualify these ownership controls only; real
 Chromium/Firefox/Safari permission, hotplug and measured recording latency remain
 open. The adapted source digest still requires the artifact owner's binding.
 
+Patch 0229 (FL-1644) lets a title, or a run of characters in it, take any font weight from 100 to 900
+in steps of 100. The number is saved as `fontWeightValue` beside the named `fontWeight` and is drawn only
+while the name is its nearest name, so an older client or a preset that changes the name drops a stale
+number. The Weight list offers the weights the chosen font really has.
+
 Patch 0228 (FL-1556, second slice) lets an HDR project keep every transition and the remaining grades.
 Cross zoom and cube spin join the linear route (render spec T5). The ten stylised GPU transitions (glitch,
 sparkles, light leak burn, film gate slip, chromatic, liquid distort, lens warp zoom, smooth cut, page peel and

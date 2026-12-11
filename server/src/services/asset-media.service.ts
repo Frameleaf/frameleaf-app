@@ -18,6 +18,7 @@ import type { PhysicalFileRepository } from 'src/repositories/physical-file.repo
 import type { DB } from 'src/schema/index.js';
 import type { UploadFile, UploadRequest } from 'src/types.js';
 import type { FrameleafVia } from 'src/utils/frameleaf-sign-in.js';
+import type { SharedLinkVisitor } from 'src/utils/shared-link-activity.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { Asset, AuthSharedLink, type LockableProperty, lockableProperties } from 'src/database.js';
 import {
@@ -1180,7 +1181,26 @@ export class AssetMediaService extends BaseService {
     }
   }
 
+  /**
+   * FL-915: `visitor` is given when the file is being saved, not shown; through a shared link that is one
+   * download of the link.
+   */
   async downloadOriginal(
+    auth: AuthDto,
+    id: string,
+    dto: AssetDownloadOriginalDto,
+    signal?: AbortSignal,
+    visitor?: SharedLinkVisitor,
+  ): Promise<FileDownloadResponse> {
+    const file = await this.getOriginalDownload(auth, id, dto, signal);
+    if (visitor) {
+      // not waited for
+      void this.recordSharedLinkActivity(auth, 'download', visitor);
+    }
+    return file;
+  }
+
+  private async getOriginalDownload(
     auth: AuthDto,
     id: string,
     dto: AssetDownloadOriginalDto,

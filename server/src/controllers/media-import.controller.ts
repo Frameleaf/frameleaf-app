@@ -6,6 +6,7 @@ import {
   Get,
   Header,
   HttpCode,
+  HttpStatus,
   Next,
   Param,
   ParseIntPipe,
@@ -34,6 +35,10 @@ import {
   MediaCreatorNewQueryDto,
   MediaCreatorResponseDto,
   MediaCreatorUpdateDto,
+  MediaDownloadListDto,
+  MediaDownloadsPauseDto,
+  MediaDownloadsPausedDto,
+  MediaDownloadsQueryDto,
   MediaImportCreateDto,
   MediaImportListDto,
   MediaImportResponseDto,
@@ -91,12 +96,50 @@ export class MediaImportController {
     return this.service.list(auth);
   }
 
+  @Get('downloads')
+  @Header('Cache-Control', 'private, no-store')
+  @Authenticated({ permission: Permission.MediaImportRead })
+  @Endpoint({
+    summary: 'List this account’s downloads, one page at a time',
+    description:
+      'Downloads newest first, without previews, and whether the account paused them all. Asked for counts, it also says how many files are running, waiting, needing the owner and saved over every download.',
+    history: history(),
+  })
+  getMediaDownloads(@Auth() auth: AuthDto, @Query() dto: MediaDownloadsQueryDto): Promise<MediaDownloadListDto> {
+    return this.service.downloads(auth, dto);
+  }
+
+  @Put('pause')
+  @Authenticated({ permission: Permission.MediaImportUpdate })
+  @Endpoint({
+    summary: 'Pause every download of this account, or carry on',
+    description:
+      'While paused no download or subscription check starts new work; a file already being saved may finish. New downloads are still accepted and wait. It lasts until the account carries on.',
+    history: history(),
+  })
+  pauseMediaDownloads(@Auth() auth: AuthDto, @Body() dto: MediaDownloadsPauseDto): Promise<MediaDownloadsPausedDto> {
+    return this.service.pauseDownloads(auth, dto.paused);
+  }
+
   @Get(':id')
   @Header('Cache-Control', 'private, no-store')
   @Authenticated({ permission: Permission.MediaImportRead })
   @Endpoint({ summary: 'Get media import progress and saved items', history: history() })
   getMediaImport(@Auth() auth: AuthDto, @Param('id', new ParseUUIDPipe()) id: string): Promise<MediaImportResponseDto> {
     return this.service.get(auth, id);
+  }
+
+  @Delete(':id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Authenticated({ permission: Permission.MediaImportUpdate })
+  @Endpoint({
+    summary: 'Take a download that is not running off the downloads list',
+    description:
+      'Only the list entry goes. Photos and videos it saved stay in the library, and the record of what was saved is kept so nothing is downloaded twice. A download still running is refused: stop it first.',
+    history: history(),
+  })
+  removeMediaImport(@Auth() auth: AuthDto, @Param('id', new ParseUUIDPipe()) id: string): Promise<void> {
+    return this.service.remove(auth, id);
   }
 
   @Post(':id/cancel')

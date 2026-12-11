@@ -41,7 +41,7 @@ import { CloudBackupKeyRepository } from 'src/repositories/cloud-backup-key.repo
 import { CloudBackupClaimError, CloudBackupStoreError } from 'src/repositories/cloud-backup-store.repository.js';
 import { FrameleafCloudBackupRepository } from 'src/repositories/frameleaf-cloud-backup.repository.js';
 import { MediaOperation } from 'src/repositories/media-operation.repository.js';
-import { emptyRestoreResult } from 'src/services/cloud-backup-restore.js';
+import { RestoreSpaceError, emptyRestoreResult } from 'src/services/cloud-backup-restore.js';
 import { CLOUD_BACKUP_VERIFY_CRON, CloudBackupService } from 'src/services/cloud-backup.service.js';
 import { selectBackupLocation } from 'src/utils/backup-location-selection.js';
 import { fileTreePath, treeKey } from 'src/utils/cloud-backup-catalog.js';
@@ -4379,6 +4379,23 @@ describe(CloudBackupService.name, () => {
             'The owner backup restore stopped. Already restored work is retained; check access and backup availability.',
           errorCode: 'cloud_restore_failed',
         }),
+      );
+    });
+
+    it('tells an owner the restore needs more free space, and does not retry it (FL-2029)', async () => {
+      operations.fail.mockResolvedValue('failed');
+      const operation = {
+        id: 'owner-operation',
+        kind: MediaOperationKind.CloudRestore,
+        snapshot: { owner: { ownerId: owner } },
+      } as unknown as MediaOperation;
+      const message = 'More free space is needed for this restore: it needs 2.0 GiB and 1.0 GiB is free.';
+      await sut['failTask'](operation, 'claim', new RestoreSpaceError(message), 'Restore from cloud backup');
+      expect(operations.fail).toHaveBeenCalledWith(
+        'owner-operation',
+        'claim',
+        expect.objectContaining({ error: message }),
+        expect.objectContaining({ retry: false }),
       );
     });
 

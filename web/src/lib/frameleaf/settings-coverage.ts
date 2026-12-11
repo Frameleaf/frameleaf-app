@@ -1907,6 +1907,19 @@ export const PREFERENCE_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.
     evidence: 'memories.occasions',
   },
   {
+    pattern: 'memories.pushTime',
+    // FL-873: the server sends at this time; the time picker waits on the approved notifications mock (FL-812)
+    kind: 'api-only',
+    file: 'src/lib/frameleaf/settings-coverage.ts',
+    evidence: 'memories.pushTime',
+  },
+  {
+    pattern: 'memories.pushTimeZone',
+    kind: 'api-only',
+    file: 'src/lib/frameleaf/settings-coverage.ts',
+    evidence: 'memories.pushTimeZone',
+  },
+  {
     pattern: 'memories.sidebarWeb',
     kind: 'control',
     file: 'src/routes/(user)/user-settings/FeatureSettings.svelte',

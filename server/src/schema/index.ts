@@ -313,6 +313,7 @@ import {
 } from 'src/schema/tables/safety-proof.table.js';
 import { SessionSignInTable } from 'src/schema/tables/session-sign-in.table.js';
 import { SessionTable } from 'src/schema/tables/session.table.js';
+import { SharedLinkActivityTable } from 'src/schema/tables/shared-link-activity.table.js';
 import { SharedLinkAssetTable } from 'src/schema/tables/shared-link-asset.table.js';
 import { SharedLinkOptionTable } from 'src/schema/tables/shared-link-option.table.js';
 import { SharedLinkUploadTable } from 'src/schema/tables/shared-link-upload.table.js';
@@ -661,6 +662,7 @@ export class ImmichDatabase {
     SharedLinkTable,
     SharedLinkOptionTable,
     SharedLinkUploadTable,
+    SharedLinkActivityTable,
     SharedSpaceAlbumTable,
     SharedSpaceChangeTable,
     SharedSpaceCommentThreadTable,
