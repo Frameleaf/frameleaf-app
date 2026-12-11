@@ -93,6 +93,20 @@ export const withoutStoredLockedRuleIds = <T>(value: T): T => {
 };
 
 /**
+ * FL-1745: a stored preferences value without "Pause all" on the Downloads page. It is not a setting and is read
+ * from the media imports API, so the sync stream leaves it out, as the preferences responses do.
+ */
+export const withoutDownloadsPaused = <T>(value: T): T => {
+  const boards = (value as DeepPartial<UserPreferences> | null | undefined)?.boards;
+  if (!boards || !('downloadsPaused' in boards)) {
+    return value;
+  }
+  const { downloadsPaused: _downloadsPaused, ...rest } = boards;
+  const { boards: _boards, ...partial } = value as DeepPartial<UserPreferences>;
+  return (Object.keys(rest).length > 0 ? { ...partial, boards: rest } : partial) as T;
+};
+
+/**
  * FL-49: saved searches that name none of the account's Locked people, pets or tags. A saved search
  * is the owner's own search body, so it can carry those ids; a reader whose session is not unlocked
  * must not learn them from it (FL-67), so such a search is left out rather than rewritten.
@@ -147,6 +161,8 @@ const getDefaultPreferences = (): FrameleafUserPreferences => {
     // FL-1986: Boards keeps its albums out of Photos until the owner asks for them there
     boards: {
       showInPhotos: false,
+      // FL-1745: in the defaults so a preferences save keeps it; `MediaImportRepository.pauseDownloads` writes it
+      downloadsPaused: false,
     },
     memories: {
       enabled: true,
@@ -154,6 +170,8 @@ const getDefaultPreferences = (): FrameleafUserPreferences => {
       sidebarWeb: true,
       occasions: true,
       occasionRegion: 'auto',
+      pushTime: '09:00',
+      pushTimeZone: '',
     },
     people: {
       enabled: true,
@@ -420,11 +438,17 @@ export const restrictPreferencesUpdate = (
  * administrators), so an editor can tell that the account changed since it loaded it. No
  * schema change is needed: user_metadata keeps one JSON value per key.
  */
-export const getPreferencesRevision = (preferences: FrameleafUserPreferences): string =>
-  createHash('sha256')
-    .update(canonicalJson(getPreferencesPartial(preferences)))
-    .digest('hex')
-    .slice(0, 32);
+export const getPreferencesRevision = (preferences: FrameleafUserPreferences): string => {
+  const partial = getPreferencesPartial(preferences);
+  // FL-1745: "Pause all" on the Downloads page is not a setting; pausing must not make an open Settings page stale
+  if (partial.boards) {
+    delete partial.boards.downloadsPaused;
+    if (Object.keys(partial.boards).length === 0) {
+      delete partial.boards;
+    }
+  }
+  return createHash('sha256').update(canonicalJson(partial)).digest('hex').slice(0, 32);
+};
 
 /** FL-77: reject an update made against preferences that have since changed (409). */
 export const assertPreferencesRevision = (current: FrameleafUserPreferences, expectedRevision?: string) => {

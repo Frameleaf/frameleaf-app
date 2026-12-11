@@ -22,7 +22,7 @@ export const PROJECT_FONT_CASE = {
 };
 export const SINE_PRESETS = ['wave-in', 'pulse', 'wave', 'shimmer', 'swing'];
 export const STYLE_FIELDS = [
-  'text', 'color', 'fontSize', 'fontFamily', 'fontWeight', 'fontStyle', 'underline', 'lineHeight', 'letterSpacing',
+  'text', 'color', 'fontSize', 'fontFamily', 'fontWeight', 'fontWeightValue', 'fontStyle', 'underline', 'lineHeight', 'letterSpacing',
   'textAlign', 'verticalAlign', 'textPadding', 'backgroundColor', 'backgroundRadius', 'textShadow', 'stroke',
   'textSpans', 'spanLayout', 'textStylePresetId', 'textStyleScale', 'textMotion',
 ];
@@ -239,6 +239,13 @@ export function recordedMeasurer(measurements) {
 const WEIGHTS = { normal: 400, medium: 500, semibold: 600, bold: 700 };
 const pick = (...values) => values.find((value) => value !== undefined && value !== null);
 
+/** The nearest of the four weight names to a number; the lighter of two equally near (X4). */
+function nearestWeightName(value) {
+  let nearest = 'normal';
+  for (const name of Object.keys(WEIGHTS)) if (Math.abs(WEIGHTS[name] - value) < Math.abs(WEIGHTS[nearest] - value)) nearest = name;
+  return nearest;
+}
+
 export function referenceSpans(item) {
   const listed = Array.isArray(item.textSpans) ? item.textSpans.filter((span) => typeof span.text === 'string') : [];
   const spans = listed.length > 0 ? listed : [{ text: pick(item.text, '') }];
@@ -246,7 +253,10 @@ export function referenceSpans(item) {
     const fontSize = pick(span.fontSize, item.fontSize, 60);
     const family = pick(span.fontFamily, item.fontFamily, 'Inter');
     const style = pick(span.fontStyle, item.fontStyle, 'normal');
-    const weight = WEIGHTS[pick(span.fontWeight, item.fontWeight, 'normal')] ?? 400;
+    // X4: the numeric weight is drawn only while the named weight is its nearest name.
+    const named = pick(span.fontWeight, item.fontWeight, 'normal');
+    const value = pick(span.fontWeightValue, item.fontWeightValue);
+    const weight = Number.isInteger(value) && value >= 100 && value <= 900 && nearestWeightName(value) === named ? value : (WEIGHTS[named] ?? 400);
     return {
       text: span.text,
       fontSize,
@@ -893,6 +903,17 @@ export function layoutCases() {
   add('textPadding/wider-than-the-box', { text: 'ab cd', fontSize: 32, textPadding: 120 }, { width: 200, height: 300 });
   for (const fontWeight of ['normal', 'medium', 'semibold', 'bold']) add(`fontWeight/${fontWeight}`, { text: 'Weight', fontSize: 32, fontWeight });
   add('fontWeight/unknown-is-400', { text: 'Weight', fontSize: 32, fontWeight: 'heavy' });
+  // FL-1644: a numeric weight, drawn while the named weight is its nearest name (X4).
+  add('fontWeightValue/100-under-normal', { text: 'Weight', fontSize: 32, fontWeightValue: 100 });
+  add('fontWeightValue/300-under-normal', { text: 'Weight', fontSize: 32, fontWeight: 'normal', fontWeightValue: 300 });
+  add('fontWeightValue/900-under-bold', { text: 'Weight', fontSize: 32, fontWeight: 'bold', fontWeightValue: 900 });
+  add('fontWeightValue/tie-goes-to-the-lighter-name', { text: 'Weight', fontSize: 32, fontWeight: 'medium', fontWeightValue: 550 });
+  add('fontWeightValue/left-behind-under-another-name', { text: 'Weight', fontSize: 32, fontWeight: 'bold', fontWeightValue: 300 });
+  add('fontWeightValue/900-without-bold-is-400', { text: 'Weight', fontSize: 32, fontWeightValue: 900 });
+  add('fontWeightValue/out-of-range-is-the-name', { text: 'Weight', fontSize: 32, fontWeight: 'bold', fontWeightValue: 950 });
+  add('fontWeightValue/fraction-is-the-name', { text: 'Weight', fontSize: 32, fontWeight: 'bold', fontWeightValue: 750.5 });
+  add('fontWeightValue/spans-pair-name-and-number', { fontSize: 32, fontWeight: 'bold', fontWeightValue: 900, textSpans: [
+    { text: 'both' }, { text: 'named', fontWeight: 'medium' }, { text: 'numbered', fontWeightValue: 800 }, { text: 'pair', fontWeight: 'normal', fontWeightValue: 200 }] });
   add('fontStyle/italic', { text: 'Slant', fontSize: 32, fontStyle: 'italic' });
   add('fontFamily/named', { text: 'Poster', fontSize: 32, fontFamily: 'Anton' });
   add('underline', { text: 'Under line', fontSize: 50, underline: true, letterSpacing: 3 });

@@ -18,9 +18,10 @@ import { AlbumUserRole, AssetType, SharedLinkType } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
+import { SharedLinkActivityTable } from 'src/schema/tables/shared-link-activity.table.js';
 import { SharedLinkUploadTable } from 'src/schema/tables/shared-link-upload.table.js';
 import { SharedLinkTable } from 'src/schema/tables/shared-link.table.js';
-import { withHiddenContentFilter } from 'src/utils/database.js';
+import { anyUuid, withHiddenContentFilter } from 'src/utils/database.js';
 import { isNotLocked } from 'src/utils/locked.js';
 
 export type SharedLinkSearchOptions = HiddenContentQueryOptions & {
@@ -144,6 +145,20 @@ const withUploadCount = () =>
  * server over TypeScript's union limit (TS2590).
  */
 type SharedLinkUploadDB = Pick<DB, 'asset'> & { shared_link_upload: SharedLinkUploadTable };
+
+/**
+ * FL-915: the view and download totals, typed on their own. ponytail: kept out of `DB`, because one more table
+ * there takes the server over TypeScript's union limit (TS2590).
+ */
+type SharedLinkActivityDB = { shared_link_activity: SharedLinkActivityTable };
+
+export type SharedLinkActivity = {
+  sharedLinkId: string;
+  viewCount: number;
+  downloadCount: number;
+  lastViewedAt: Date | null;
+  lastDownloadedAt: Date | null;
+};
 
 export type SharedLinkUpload = { assetId: string; uploaderName: string | null; createdAt: Date; type: AssetType };
 
@@ -502,6 +517,53 @@ export class SharedLinkRepository {
 
   private uploadDb() {
     return this.db as unknown as Kysely<SharedLinkUploadDB>;
+  }
+
+  private activityDb() {
+    return this.db as unknown as Kysely<SharedLinkActivityDB>;
+  }
+
+  /** FL-915: one more view of the link, now. One statement, whether or not the link was opened before. */
+  @GenerateSql({ params: [DummyValue.UUID] })
+  async recordView(sharedLinkId: string): Promise<void> {
+    await this.activityDb()
+      .insertInto('shared_link_activity')
+      .values({ sharedLinkId, viewCount: 1, lastViewedAt: sql<Date>`now()` })
+      .onConflict((oc) =>
+        oc.column('sharedLinkId').doUpdateSet({
+          viewCount: sql<number>`shared_link_activity."viewCount" + 1`,
+          lastViewedAt: sql<Date>`now()`,
+        }),
+      )
+      .execute();
+  }
+
+  /** FL-915: one more download through the link, now. */
+  @GenerateSql({ params: [DummyValue.UUID] })
+  async recordDownload(sharedLinkId: string): Promise<void> {
+    await this.activityDb()
+      .insertInto('shared_link_activity')
+      .values({ sharedLinkId, downloadCount: 1, lastDownloadedAt: sql<Date>`now()` })
+      .onConflict((oc) =>
+        oc.column('sharedLinkId').doUpdateSet({
+          downloadCount: sql<number>`shared_link_activity."downloadCount" + 1`,
+          lastDownloadedAt: sql<Date>`now()`,
+        }),
+      )
+      .execute();
+  }
+
+  /** FL-915: the totals of these links, read together; a link never opened has no row. */
+  @GenerateSql({ params: [[DummyValue.UUID]] })
+  getActivity(sharedLinkIds: string[]): Promise<SharedLinkActivity[]> {
+    if (sharedLinkIds.length === 0) {
+      return Promise.resolve([]);
+    }
+    return this.activityDb()
+      .selectFrom('shared_link_activity')
+      .select(['sharedLinkId', 'viewCount', 'downloadCount', 'lastViewedAt', 'lastDownloadedAt'])
+      .where('sharedLinkId', '=', anyUuid(sharedLinkIds))
+      .execute() as Promise<SharedLinkActivity[]>;
   }
 
   async remove(id: string): Promise<void> {

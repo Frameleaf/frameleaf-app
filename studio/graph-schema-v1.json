@@ -249,6 +249,7 @@
         "fontSize": { "type": "number" },
         "fontFamily": { "type": "string", "minLength": 1 },
         "fontWeight": { "$ref": "#/$defs/fontWeight" },
+        "fontWeightValue": { "$ref": "#/$defs/fontWeightValue" },
         "fontStyle": { "enum": ["normal", "italic"] },
         "underline": { "type": "boolean" },
         "textAlign": { "enum": ["left", "center", "right"] },
@@ -347,6 +348,12 @@
       "additionalProperties": true
     },
     "fontWeight": { "enum": ["normal", "medium", "semibold", "bold"] },
+    "fontWeightValue": {
+      "description": "The weight as a number (14.3.4). Drawn only while fontWeight is its nearest name; otherwise fontWeight decides.",
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 900
+    },
     "textSpan": {
       "description": "One styled run of a title (14.3.4). A field it does not carry is the title's own.",
       "type": "object",
@@ -356,6 +363,7 @@
         "fontSize": { "type": "number" },
         "fontFamily": { "type": "string", "minLength": 1 },
         "fontWeight": { "$ref": "#/$defs/fontWeight" },
+        "fontWeightValue": { "$ref": "#/$defs/fontWeightValue" },
         "fontStyle": { "enum": ["normal", "italic"] },
         "underline": { "type": "boolean" },
         "color": { "type": "string" },

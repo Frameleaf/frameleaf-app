@@ -232,6 +232,7 @@ import { StudioResourceService } from 'src/services/studio-resource.service.js';
 import { StudioReverseConformCommandService } from 'src/services/studio-reverse-conform-command.service.js';
 import { StudioReverseConformService } from 'src/services/studio-reverse-conform.service.js';
 import { StudioRevocationService } from 'src/services/studio-revocation.service.js';
+import { StudioSendBackService } from 'src/services/studio-send-back.service.js';
 import { StudioSourceResolutionService } from 'src/services/studio-source-resolution.service.js';
 import { StudioStabiliseService } from 'src/services/studio-stabilise.service.js';
 import { StudioTranscriptionService } from 'src/services/studio-transcription.service.js';
@@ -493,6 +494,7 @@ export const services = [
   StudioCaptionTranslationService,
   StudioMovieService,
   StudioEditorImportService,
+  StudioSendBackService,
   StudioStabiliseService,
   StudioTranscriptionService,
   StudioVoiceCleanupService,
