@@ -85882,6 +85882,471 @@
         "x-immich-state": "Stable"
       }
     },
+    "/wildlife/assets": {
+      "get": {
+        "description": "Your own photos with this name or in this group, newest first. Never Locked photos.",
+        "operationId": "getWildlifeAssets",
+        "parameters": [
+          {
+            "name": "group",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "default": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "size",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 500,
+              "default": 200,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WildlifeAssetsPageDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Find photos by wildlife name",
+        "tags": [
+          "Search"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.4.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.4.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/wildlife/assets/{id}": {
+      "delete": {
+        "description": "Back to the name Frameleaf found, or none.",
+        "operationId": "resetAssetWildlife",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WildlifeAssetDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Undo a wildlife correction",
+        "tags": [
+          "Search"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.4.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.4.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.update",
+        "x-immich-state": "Alpha"
+      },
+      "get": {
+        "description": "The name, where it came from, and whether you can change it.",
+        "operationId": "getAssetWildlife",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WildlifeAssetDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get the wildlife name of a photo",
+        "tags": [
+          "Search"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.4.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.4.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      },
+      "put": {
+        "description": "Choose the right name, or null when it isn’t wildlife; Frameleaf never changes it back.",
+        "operationId": "updateAssetWildlife",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WildlifeAssetUpdateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WildlifeAssetDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Correct the wildlife name of a photo",
+        "tags": [
+          "Search"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.4.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.4.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.update",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/wildlife/assets/{id}/choices": {
+      "get": {
+        "description": "The closest names for this photo, best first.",
+        "operationId": "getAssetWildlifeChoices",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WildlifeNameDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Suggest wildlife names for a photo",
+        "tags": [
+          "Search"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.4.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.4.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/wildlife/names": {
+      "get": {
+        "description": "Every bird and animal Frameleaf can name, with its group.",
+        "operationId": "getWildlifeNames",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WildlifeNameDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List wildlife names",
+        "tags": [
+          "Search"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.4.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.4.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/wildlife/status": {
+      "get": {
+        "description": "Whether birds and wildlife are named, how far the look through the library has got, and how many of your photos have a name.",
+        "operationId": "getWildlifeStatus",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WildlifeStatusDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get wildlife naming",
+        "tags": [
+          "Search"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.4.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.4.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/wildlife/summary": {
+      "get": {
+        "description": "Each group (Birds, Mammals…) and each name found among your own photos, with how many photos.",
+        "operationId": "getWildlifeSummary",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WildlifeSummaryDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Count wildlife in your photos",
+        "tags": [
+          "Search"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.4.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.4.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
     "/workflows": {
       "get": {
         "description": "Retrieve a list of workflows available to the authenticated user.",
@@ -87621,6 +88086,9 @@
             "description": "Name of the model to use",
             "type": "string"
           },
+          "wildlife": {
+            "$ref": "#/components/schemas/AdminConfigWildlifeDto"
+          },
           "zeroShotTagging": {
             "$ref": "#/components/schemas/AdminConfigZeroShotTaggingDto"
           }
@@ -87628,6 +88096,7 @@
         "required": [
           "enabled",
           "modelName",
+          "wildlife",
           "zeroShotTagging"
         ],
         "type": "object"
@@ -90400,6 +90869,22 @@
         },
         "required": [
           "deleteDelay"
+        ],
+        "type": "object"
+      },
+      "AdminConfigWildlifeDto": {
+        "properties": {
+          "enabled": {
+            "description": "Name birds and wildlife in photos so they can be searched",
+            "type": "boolean"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/WildlifeScope"
+          }
+        },
+        "required": [
+          "enabled",
+          "scope"
         ],
         "type": "object"
       },
@@ -202556,6 +203041,232 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "WildlifeAssetDto": {
+        "properties": {
+          "canEdit": {
+            "description": "Only the owner corrects a name",
+            "type": "boolean"
+          },
+          "group": {
+            "nullable": true,
+            "type": "string"
+          },
+          "name": {
+            "description": "The wildlife name on this photo, if any",
+            "nullable": true,
+            "type": "string"
+          },
+          "source": {
+            "description": "auto (named by Frameleaf), user (you chose it) or none (you removed it)",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "canEdit",
+          "group",
+          "name",
+          "source"
+        ],
+        "type": "object"
+      },
+      "WildlifeAssetUpdateDto": {
+        "properties": {
+          "name": {
+            "description": "A name from the list, or null: it isn’t wildlife, remove the name",
+            "minLength": 1,
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "WildlifeAssetsPageDto": {
+        "properties": {
+          "assetIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "nextPage": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          },
+          "total": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "assetIds",
+          "nextPage",
+          "total"
+        ],
+        "type": "object"
+      },
+      "WildlifeAssetsQueryDto": {
+        "properties": {
+          "group": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "page": {
+            "default": 1,
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "size": {
+            "default": 200,
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "WildlifeCountDto": {
+        "properties": {
+          "count": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "group": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "group",
+          "name"
+        ],
+        "type": "object"
+      },
+      "WildlifeGroupCountDto": {
+        "properties": {
+          "count": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "group": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "group"
+        ],
+        "type": "object"
+      },
+      "WildlifeNameDto": {
+        "properties": {
+          "group": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "group",
+          "name"
+        ],
+        "type": "object"
+      },
+      "WildlifeScope": {
+        "description": "all: birds and wildlife. birds: birds only",
+        "enum": [
+          "all",
+          "birds"
+        ],
+        "type": "string"
+      },
+      "WildlifeStatusDto": {
+        "properties": {
+          "checked": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "enabled": {
+            "description": "Name birds and wildlife is on for this server",
+            "type": "boolean"
+          },
+          "kinds": {
+            "description": "Different names among your photos",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "named": {
+            "description": "Your photos with a wildlife name",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "running": {
+            "description": "Looking through photos already in the library",
+            "type": "boolean"
+          },
+          "scope": {
+            "description": "all or birds",
+            "type": "string"
+          },
+          "total": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "checked",
+          "enabled",
+          "kinds",
+          "named",
+          "running",
+          "scope",
+          "total"
+        ],
+        "type": "object"
+      },
+      "WildlifeSummaryDto": {
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/WildlifeGroupCountDto"
+            },
+            "type": "array"
+          },
+          "species": {
+            "description": "Each name found among your photos, most photos first",
+            "items": {
+              "$ref": "#/components/schemas/WildlifeCountDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "groups",
+          "species"
+        ],
         "type": "object"
       },
       "WorkerCredentialState": {
