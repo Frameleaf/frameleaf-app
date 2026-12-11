@@ -488,9 +488,9 @@ export class LegacyContactService extends BaseService {
   }
 
   /**
-   * The owner is warned of a claim. It counts as sent (the next reminder is 3 days on) only when the in-app notice
-   * or the email reached them; when neither did, it stays due for the next nightly run.
-   * ponytail: one record for both channels; per-channel delivery records are a follow-up.
+   * The owner is warned of a claim. A round counts as sent (the next reminder is 3 days on) only once the in-app
+   * notice and, when email is on, the email have both reached them (FL-1995); until then it stays due, and the next
+   * nightly run sends only the channel that hasn't arrived this round.
    */
   private async notifyOwnerOfClaim(
     claim: LegacyClaim,
@@ -498,16 +498,26 @@ export class LegacyContactService extends BaseService {
     reminder: boolean,
     repository = this.legacyContactRepository,
   ) {
-    const delivered = await this.notifyUser(claim.ownerId, {
-      key: reminder ? 'legacy-claim-reminder' : 'legacy-claim',
-      claimId: claim.id,
-      ownerId: claim.ownerId,
-      args: { contactName },
-      releaseAt: new Date(claim.releaseAt),
-      email: reminder ? REMINDER_EMAIL : CLAIM_EMAIL,
-    });
-    if (delivered) {
-      await repository.markNotified(claim.id, new Date());
+    // a channel already delivered since the last finished round isn't sent again
+    const roundStart = claim.notifiedAt ? new Date(claim.notifiedAt).getTime() : -Infinity;
+    const arrived = (at: Date | string | null) => !!at && new Date(at).getTime() > roundStart;
+    const skip = { app: arrived(claim.appNotifiedAt), email: arrived(claim.emailNotifiedAt) };
+    const sent = await this.notifyUser(
+      claim.ownerId,
+      {
+        key: reminder ? 'legacy-claim-reminder' : 'legacy-claim',
+        claimId: claim.id,
+        ownerId: claim.ownerId,
+        args: { contactName },
+        releaseAt: new Date(claim.releaseAt),
+        email: reminder ? REMINDER_EMAIL : CLAIM_EMAIL,
+      },
+      skip,
+    );
+    // email that is off (no address, no mail server) doesn't hold the round open
+    const round = (skip.app || sent.app) && (skip.email || sent.email !== false);
+    if (sent.app || sent.email || round) {
+      await repository.markNotified(claim.id, new Date(), { app: sent.app, email: sent.email === true, round });
     }
   }
 
@@ -551,34 +561,42 @@ export class LegacyContactService extends BaseService {
     }
   }
 
-  /** Tells the person in the app and by email; whether either reached them (the notice stored, the email queued). */
-  private async notifyUser(userId: string, notice: Notice): Promise<boolean> {
+  /**
+   * Tells the person in the app and by email, leaving out a channel `skip` names. Says what reached them: `app` the
+   * notice stored, `email` the email queued, or null when it wasn't tried (skipped, no address, or email is off).
+   */
+  private async notifyUser(
+    userId: string,
+    notice: Notice,
+    skip: { app?: boolean; email?: boolean } = {},
+  ): Promise<{ app: boolean; email: boolean | null }> {
     const user = await this.userRepository.get(userId, {});
     if (!user) {
-      return false;
+      return { app: false, email: false };
     }
-    let delivered = false;
+    let app = false;
     const locale = localeOf(user.metadata);
     const args = notice.releaseAt ? { ...notice.args, date: formatDate(notice.releaseAt, locale) } : notice.args;
-    try {
-      const { title, body } = legacyNoticeText(notice.key, args, locale);
-      const item = await this.notificationRepository.create({
-        userId,
-        type: NotificationType.SystemMessage,
-        level: NotificationLevel.Info,
-        title,
-        description: body,
-        data: JSON.stringify({ kind: notice.key, ownerId: notice.ownerId, claimId: notice.claimId }),
-      });
-      delivered = true;
-      this.websocketRepository.clientSend('on_notification', userId, mapNotification(item));
-    } catch (error) {
-      this.logger.warn(`Legacy contact notification not created: ${error}`);
+    if (!skip.app) {
+      try {
+        const { title, body } = legacyNoticeText(notice.key, args, locale);
+        const item = await this.notificationRepository.create({
+          userId,
+          type: NotificationType.SystemMessage,
+          level: NotificationLevel.Info,
+          title,
+          description: body,
+          data: JSON.stringify({ kind: notice.key, ownerId: notice.ownerId, claimId: notice.claimId }),
+        });
+        app = true;
+        this.websocketRepository.clientSend('on_notification', userId, mapNotification(item));
+      } catch (error) {
+        this.logger.warn(`Legacy contact notification not created: ${error}`);
+      }
     }
-    if (notice.email && user.email && (await this.sendEmail(user.email, locale, notice.email, args))) {
-      delivered = true;
-    }
-    return delivered;
+    const email =
+      notice.email && user.email && !skip.email ? await this.sendEmail(user.email, locale, notice.email, args) : null;
+    return { app, email };
   }
 
   private async sendEmail(
@@ -586,11 +604,11 @@ export class LegacyContactService extends BaseService {
     locale: string,
     email: NonNullable<Notice['email']>,
     values: Record<string, string>,
-  ): Promise<boolean> {
+  ): Promise<boolean | null> {
     try {
       const { notifications, server, templates } = await this.getConfig({ withCache: true });
       if (!notifications.smtp.enabled) {
-        return false;
+        return null;
       }
       const baseUrl = (await this.getPublicUrl(server)) || undefined;
       const html = await render(

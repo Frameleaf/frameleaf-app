@@ -373,10 +373,15 @@ export class LegacyContactRepository {
       .execute();
   }
 
-  async markNotified(id: string, at: Date): Promise<void> {
+  /** FL-1995: record what reached the owner; `notifiedAt` (the end of a reminder round) only when every channel did. */
+  async markNotified(id: string, at: Date, done: { app?: boolean; email?: boolean; round?: boolean }): Promise<void> {
     await this.db
       .updateTable('legacy_claim')
-      .set({ notifiedAt: at })
+      .set({
+        ...(done.app && { appNotifiedAt: at }),
+        ...(done.email && { emailNotifiedAt: at }),
+        ...(done.round && { notifiedAt: at }),
+      })
       .where('id', '=', id)
       .where('outcome', '=', LegacyClaimOutcome.Waiting)
       .execute();
