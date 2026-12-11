@@ -126,7 +126,7 @@ export function compositionSourcesFor(sourceSha256) {
     // FL-1644 any title font weight from 100 to 900 changes text style only, no composition or raster producer.
     sourceSha256 === 'eb0f9dcc014bcfec56cbbd9d9f89d26429feb473af1e6844ae606a1c244bc9ea' ||
     // FL-1629 title strikethrough, all caps and small caps change text style and its painters only, no composition or raster producer.
-    sourceSha256 === 'ee05f7f33d434c349b4c88b53fe838600ae56de38431350d1451f736e02bec97'
+    sourceSha256 === 'ca11897d8a9deadd24086a1c4917ffc2869a957bc1777f51f45b5fcb1c045fb1'
   )
     return {
       ...COMPOSITION_SOURCES,

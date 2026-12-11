@@ -1048,8 +1048,8 @@
     {
       "path": "patches/0230-title-strikethrough-and-case.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
-      "sha256": "762cfb41787bb7f7a597dba973d5b39dc1f72b3a926dc5d599821279090f9729"
+      "sha256": "c1886dce9c09c88e325c5ec5ff7c311bb7bca0a7ceab5ccb039f6e2cc72c9edd"
     }
   ],
-  "sourceSha256": "ee05f7f33d434c349b4c88b53fe838600ae56de38431350d1451f736e02bec97"
+  "sourceSha256": "ca11897d8a9deadd24086a1c4917ffc2869a957bc1777f51f45b5fcb1c045fb1"
 }

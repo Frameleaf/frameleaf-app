@@ -24,7 +24,16 @@ diff --git a/src/features/editor/components/properties-sidebar/clip-panel/text-s
        color: textItems.every((i) => i.color === first.color) ? first.color : undefined,
        textStylePresetId: textItems.every(
          (i) => (i.textStylePresetId ?? '') === (first.textStylePresetId ?? ''),
-@@ -811,6 +820,18 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+@@ -577,6 +586,8 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+             fontWeightValue: singleDraft.fontWeightValue,
+             fontStyle: singleDraft.fontStyle,
+             underline: singleDraft.underline,
++            strikethrough: singleDraft.strikethrough,
++            textCase: singleDraft.textCase,
+             color: singleDraft.color ?? item.color,
+             letterSpacing: singleDraft.letterSpacing,
+             textLayoutDrafts: nextDrafts,
+@@ -811,6 +822,18 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
      updateTextItems({ underline: !(sharedValues?.underline ?? false) })
    }, [sharedValues?.underline, updateTextItems])
  
@@ -43,7 +52,7 @@ diff --git a/src/features/editor/components/properties-sidebar/clip-panel/text-s
    useEffect(() => {
      const currentFontFamily = sharedValues?.fontFamily
      if (previousFontFamilyRef.current === currentFontFamily) {
-@@ -1488,11 +1509,41 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+@@ -1488,11 +1511,41 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
                  >
                    <Underline className="w-3.5 h-3.5" />
                  </Button>
@@ -85,6 +94,27 @@ diff --git a/src/features/editor/components/properties-sidebar/clip-panel/text-s
            <PropertyRow label={t('editor.textSection.align')}>
              <div className="flex gap-1">
                <Button
+diff --git a/src/features/editor/utils/caption-languages.ts b/src/features/editor/utils/caption-languages.ts
+--- a/src/features/editor/utils/caption-languages.ts
++++ b/src/features/editor/utils/caption-languages.ts
+@@ -156,6 +156,8 @@ export type CaptionStyle = Partial<
+     | 'fontWeightValue'
+     | 'fontStyle'
+     | 'underline'
++    | 'strikethrough'
++    | 'textCase'
+     | 'color'
+     | 'backgroundColor'
+     | 'backgroundRadius'
+@@ -186,6 +188,8 @@ export function originalCaptionStyle(items: readonly TimelineItem[]): CaptionSty
+     fontWeightValue: source.fontWeightValue,
+     fontStyle: source.fontStyle,
+     underline: source.underline,
++    strikethrough: source.strikethrough,
++    textCase: source.textCase,
+     backgroundColor: source.backgroundColor,
+     backgroundRadius: source.backgroundRadius,
+     textPadding: source.textPadding,
 diff --git a/src/features/export/utils/canvas-item-renderer/text.ts b/src/features/export/utils/canvas-item-renderer/text.ts
 --- a/src/features/export/utils/canvas-item-renderer/text.ts
 +++ b/src/features/export/utils/canvas-item-renderer/text.ts
@@ -184,6 +214,36 @@ diff --git a/src/features/export/utils/canvas-item-renderer/text.ts b/src/featur
    const previousLineWidth = ctx.lineWidth
    const previousStrokeStyle = ctx.strokeStyle
  
+diff --git a/src/features/media-library/utils/caption-items.ts b/src/features/media-library/utils/caption-items.ts
+--- a/src/features/media-library/utils/caption-items.ts
++++ b/src/features/media-library/utils/caption-items.ts
+@@ -82,6 +82,8 @@ export type CaptionTextItemTemplate = Pick<
+   | 'fontWeightValue'
+   | 'fontStyle'
+   | 'underline'
++  | 'strikethrough'
++  | 'textCase'
+   | 'color'
+   | 'backgroundColor'
+   | 'backgroundRadius'
+@@ -535,6 +537,8 @@ export function getCaptionTextItemTemplate(
+     fontWeightValue: item.fontWeightValue,
+     fontStyle: item.fontStyle,
+     underline: item.underline,
++    strikethrough: item.strikethrough,
++    textCase: item.textCase,
+     color: item.color,
+     backgroundColor: item.backgroundColor,
+     backgroundRadius: item.backgroundRadius,
+@@ -1223,6 +1227,8 @@ export function consolidateCaptionTextItemsToSegments(
+       fontWeightValue: first.fontWeightValue,
+       fontStyle: first.fontStyle,
+       underline: first.underline,
++      strikethrough: first.strikethrough,
++      textCase: first.textCase,
+       color: first.color,
+       backgroundColor: first.backgroundColor,
+       backgroundRadius: first.backgroundRadius,
 diff --git a/src/features/preview/hooks/use-preview-composition-model.ts b/src/features/preview/hooks/use-preview-composition-model.ts
 --- a/src/features/preview/hooks/use-preview-composition-model.ts
 +++ b/src/features/preview/hooks/use-preview-composition-model.ts
@@ -703,6 +763,45 @@ diff --git a/src/shared/typography/text-style.ts b/src/shared/typography/text-st
      }
    })
  }
+diff --git a/src/shared/utils/text-layout-drafts.ts b/src/shared/utils/text-layout-drafts.ts
+--- a/src/shared/utils/text-layout-drafts.ts
++++ b/src/shared/utils/text-layout-drafts.ts
+@@ -12,6 +12,8 @@ type SingleDraftSource = Pick<
+   | 'fontWeightValue'
+   | 'fontStyle'
+   | 'underline'
++  | 'strikethrough'
++  | 'textCase'
+   | 'color'
+   | 'letterSpacing'
+   | 'textLayoutDrafts'
+@@ -66,6 +68,8 @@ export function buildEditableBaseSpans(item: SingleDraftSource): TextSpan[] {
+       fontWeightValue: item.fontWeightValue,
+       fontStyle: item.fontStyle,
+       underline: item.underline,
++      strikethrough: item.strikethrough,
++      textCase: item.textCase,
+       color: item.color,
+       letterSpacing: item.letterSpacing,
+     },
+@@ -83,6 +87,8 @@ export function buildTextSingleLayoutDraft(item: SingleDraftSource): TextSingleL
+       fontWeightValue: primarySpan.fontWeightValue ?? item.fontWeightValue,
+       fontStyle: primarySpan.fontStyle ?? item.fontStyle,
+       underline: primarySpan.underline ?? item.underline,
++      strikethrough: primarySpan.strikethrough ?? item.strikethrough,
++      textCase: primarySpan.textCase ?? item.textCase,
+       color: primarySpan.color ?? item.color,
+       letterSpacing: primarySpan.letterSpacing ?? item.letterSpacing,
+     }
+@@ -96,6 +102,8 @@ export function buildTextSingleLayoutDraft(item: SingleDraftSource): TextSingleL
+     fontWeightValue: item.fontWeightValue,
+     fontStyle: item.fontStyle,
+     underline: item.underline,
++    strikethrough: item.strikethrough,
++    textCase: item.textCase,
+     color: item.color,
+     letterSpacing: item.letterSpacing,
+   }
 diff --git a/src/types/text.ts b/src/types/text.ts
 --- a/src/types/text.ts
 +++ b/src/types/text.ts
