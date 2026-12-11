@@ -187,8 +187,8 @@ export class CloudCreateRepository {
         AND kind = ${MediaOperationKind.CloudMlJob}
         AND snapshot ? 'create'
         AND (
-          snapshot->'create'->'items' @> ${JSON.stringify([{ assetId }])}::jsonb
-          OR result->'create'->'items' @> ${JSON.stringify([{ resultAssetId: assetId }])}::jsonb
+          snapshot->'create'->'items' @> ${JSON.stringify([{ assetId }])}::text::jsonb
+          OR result->'create'->'items' @> ${JSON.stringify([{ resultAssetId: assetId }])}::text::jsonb
         )
       ORDER BY "createdAt" DESC
       LIMIT 200
