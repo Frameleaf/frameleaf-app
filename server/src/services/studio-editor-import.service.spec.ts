@@ -114,7 +114,6 @@ const setup = (snapshot: Record<string, unknown>, extra: Partial<MediaOperation>
     complete: vi.fn().mockResolvedValue(true),
     fail: vi.fn().mockResolvedValue('failed'),
     acknowledgeCancel: vi.fn(),
-    getActiveBySubject: vi.fn().mockResolvedValue(undefined),
   };
   const projects = {
     getUpload: vi.fn().mockImplementation((id: string) => Promise.resolve(id === uploadId ? upload : undefined)),
@@ -123,6 +122,7 @@ const setup = (snapshot: Record<string, unknown>, extra: Partial<MediaOperation>
     getById: vi.fn().mockResolvedValue({ id: projectId, ownerId: owner.user.id, importOperationId: operationId }),
   };
   const repository = {
+    getFinishedMovieUploads: vi.fn().mockResolvedValue([]),
     getByChecksums: vi.fn().mockResolvedValue(new Map()),
     getCandidates: vi.fn().mockResolvedValue(candidates),
     getUsable: vi
@@ -247,34 +247,14 @@ describe(StudioEditorImportService.name, () => {
     await expect(sut.create(owner, { uploadId })).rejects.toThrow(/no longer here/);
   });
 
-  it.each([
-    [undefined, true],
-    [{ id: '0195e2a0-0000-7000-8000-000000000209' }, false],
-  ])(
-    'removes the movie of the original once no build of the import is unfinished (FL-2042)',
-    async (pending, removed) => {
-      const movieId = '0195e2a0-0000-7000-8000-000000000051';
-      const { sut, operations, bundles } = setup({
-        ...checkSnapshot,
-        stage: 'build',
-        timeline: 0,
-        media: [],
-        movieUploadId: movieId,
-      });
-      operations.getActiveBySubject.mockResolvedValue(pending);
-      await sut.run({ operation: (await operations.getForWorker()) as MediaOperation, claimToken });
-      expect(operations.getActiveBySubject).toHaveBeenCalledWith(
-        MediaOperationKind.StudioEditorImport,
-        'movieUploadId',
-        movieId,
-      );
-      if (removed) {
-        expect(bundles.abortUpload).toHaveBeenCalledWith(expect.anything(), movieId, true);
-      } else {
-        expect(bundles.abortUpload).not.toHaveBeenCalledWith(expect.anything(), movieId, true);
-      }
-    },
-  );
+  it('removes the movies of imports that are over, and only those (FL-2042)', async () => {
+    const movieId = '0195e2a0-0000-7000-8000-000000000051';
+    const { sut, repository, bundles } = setup(checkSnapshot);
+    repository.getFinishedMovieUploads.mockResolvedValue([{ id: movieId, ownerId: owner.user.id }]);
+    await sut.releaseFinishedMovies();
+    expect(bundles.abortUpload).toHaveBeenCalledTimes(1);
+    expect(bundles.abortUpload).toHaveBeenCalledWith(expect.anything(), movieId, true);
+  });
 
   it.each(['Lake day.drp', 'Lake day.DRT', 'Lake day.aaf'])('keeps %s as a project to import', async (originalname) => {
     const { sut, bundles, projects } = setup(checkSnapshot);

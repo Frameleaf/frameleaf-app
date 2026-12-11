@@ -21346,6 +21346,7 @@
   "frameleaf_studio_editor_import_movie_hint": "Export the timeline from {app} as a movie. Frameleaf compares its own result with it, frame by frame, and gives each clip a match score. A clip only {app} can draw, such as an After Effects composition or a plug-in, gets the matching part of your movie as a stand-in.",
   "frameleaf_studio_editor_import_movie_hint_plain": "Export the timeline from the other editor as a movie. Frameleaf compares its own result with it, frame by frame, and gives each clip a match score. A clip only that editor can draw, such as an After Effects composition or a plug-in, gets the matching part of your movie as a stand-in.",
   "frameleaf_studio_editor_import_movie_kept": "{size} · sent while the project is imported, then kept only until the comparison is done",
+  "frameleaf_studio_editor_import_movie_too_large": "That movie is larger than 4 GB. Export a smaller one, such as H.264, to compare with.",
   "frameleaf_studio_editor_import_not_in_folder": "Not in {folder}",
   "frameleaf_studio_editor_import_note_audio_crossfade": "Fades between sound clips",
   "frameleaf_studio_editor_import_note_audio_crossfade_reason": "Each becomes a fade out and a fade in of the same length.",

@@ -78,6 +78,8 @@ import { isStudioUuid } from 'src/utils/studio-resources.js';
 
 const LEASE_MS = 120_000;
 const TICK_MS = 5000;
+/** How often movies of the original are checked for an import that is over (FL-2042). */
+const MOVIE_SWEEP_MS = 5 * 60_000;
 const UPLOAD_KIND = 'studio-editor-import';
 const MAX_SIDECAR_BYTES = 64 * 1024 * 1024;
 /** Carried videos compared by their pictures in one check, and the largest one compared. */
@@ -187,6 +189,7 @@ export class StudioEditorImportService {
   private stopping = false;
   private timer?: ReturnType<typeof setInterval>;
   private active?: Promise<void>;
+  private movieSweptAt = 0;
 
   constructor(
     private logger: LoggingRepository,
@@ -503,7 +506,15 @@ export class StudioEditorImportService {
     if (this.active || this.stopping) {
       return;
     }
-    this.active = this.drain()
+    const sweep = Date.now() - this.movieSweptAt >= MOVIE_SWEEP_MS;
+    if (sweep) {
+      this.movieSweptAt = Date.now();
+    }
+    const movies = sweep
+      ? this.releaseFinishedMovies().catch((error) => this.logger.warn(`Editor import: movie sweep failed: ${error}`))
+      : Promise.resolve();
+    this.active = movies
+      .then(() => this.drain())
       .catch((error) => this.logger.warn(`Editor import worker failed: ${error}`))
       .finally(() => {
         this.active = undefined;
@@ -578,32 +589,21 @@ export class StudioEditorImportService {
       if (!refused) {
         this.logger.warn(`Editor import ${operation.id} failed: ${error}`);
       }
-    } finally {
-      await this.releaseMovie(operation);
     }
   }
 
   /**
-   * FL-2042: the movie of the original is the import's alone, kept only while one of its build jobs
-   * can still use it. Once none is unfinished (one that will retry still is), it is removed; a
-   * failure here is left to the 24-hour upload sweep.
+   * FL-2042: the movie of the original is the import's alone, kept only while one of its builds may
+   * still use it. Once all have ended, however they ended, it is removed here; one that cannot be
+   * is left to the 24-hour upload sweep.
    */
-  private async releaseMovie(operation: MediaOperation) {
-    const movieUploadId = (operation.snapshot as Partial<Snapshot> | null)?.movieUploadId;
-    if (!movieUploadId || !isStudioUuid(movieUploadId)) {
-      return;
-    }
-    try {
-      const pending = await this.operations.getActiveBySubject(
-        MediaOperationKind.StudioEditorImport,
-        'movieUploadId',
-        movieUploadId,
-      );
-      if (!pending) {
-        await this.bundles.abortUpload(await this.owner(operation.ownerId), movieUploadId, true);
+  async releaseFinishedMovies() {
+    for (const { id, ownerId } of await this.repository.getFinishedMovieUploads()) {
+      try {
+        await this.bundles.abortUpload(await this.owner(ownerId), id, true);
+      } catch (error) {
+        this.logger.warn(`Editor import: movie ${id} not released: ${error}`);
       }
-    } catch (error) {
-      this.logger.warn(`Editor import ${operation.id}: movie ${movieUploadId} not released: ${error}`);
     }
   }
 
