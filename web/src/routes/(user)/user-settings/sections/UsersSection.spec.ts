@@ -143,7 +143,8 @@ describe('Users manager (FL-71, AccountsLibraries.jsx)', () => {
     render(UsersSection);
 
     expect(await screen.findByText('Username alex · Child, guardian Taylor')).toBeInTheDocument();
-    expect(screen.getByText(/^sam@example\.test · Guest until 31 Jan 2999$/)).toBeInTheDocument();
+    // the date follows the reader's locale ("Jan 31, 2999" in English)
+    expect(screen.getByText(/^sam@example\.test · Guest until .*31.*2999$/)).toBeInTheDocument();
   });
 
   it('says when each person was last active, from the server statistics', async () => {
