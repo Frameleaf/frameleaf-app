@@ -195,4 +195,22 @@ describe('AssistantActions (FL-986)', () => {
     await waitFor(() => expect(within(list).getAllByRole('listitem')[1]).toHaveTextContent('Undone'));
     expect(sdkMock.undoAssistantAction).toHaveBeenCalledWith({ id: 'a2' });
   });
+
+  it('drops an older page when history is reopened while it loads, so no row appears twice', async () => {
+    let older: (page: { hasMore: boolean; actions: AssistantActionResponseDto[] }) => void = () => {};
+    sdkMock.getAssistantActions
+      .mockResolvedValueOnce({ hasMore: true, actions: [applied()] })
+      .mockReturnValueOnce(new Promise((resolve) => (older = resolve)) as never)
+      .mockResolvedValueOnce({ hasMore: true, actions: [applied()] });
+    const { rerender } = render(AssistantActions, { historyOpen: true });
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'Load More' }));
+    await rerender({ historyOpen: false });
+    await rerender({ historyOpen: true });
+    await waitFor(() => expect(sdkMock.getAssistantActions).toHaveBeenCalledTimes(3));
+    older({ hasMore: false, actions: [applied({ id: 'a2', kind: 'tag', total: 36, tags: ['receipts'] })] });
+
+    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(1));
+    expect(screen.queryByText('Tagged 36 photos “receipts”')).toBeNull();
+  });
 });

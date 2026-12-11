@@ -54,6 +54,7 @@
     mdiUndoVariant,
   } from '@mdi/js';
   import { onDestroy, untrack } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import { t } from 'svelte-i18n';
 
   let {
@@ -96,6 +97,8 @@
   let historyMore = $state(false);
   let historyFailed = $state(false);
   let undoing = $state<string>();
+  /** actions whose Undo jobs are not known to have finished: shown as working, wherever they appear */
+  const unsettled = new SvelteSet<string>();
   let loadingMore = $state(false);
   let unlockOpen = $state(false);
   let afterUnlock: (() => void) | undefined;
@@ -313,9 +316,13 @@
       const undone = await undoAssistantAction({ id: action.id });
       // putting items back can be a background job too; "Undone" only once it has finished
       const jobIds = undone.undo?.mediaOperationIds ?? [];
+      unsettled.add(action.id);
       const outcome: JobsOutcome = jobIds.length > 0 ? await waitForJobs(jobIds) : { status: 'succeeded' };
       if (destroyed) {
         return;
+      }
+      if (outcome.status !== 'unknown') {
+        unsettled.delete(action.id);
       }
       if (outcome.status === 'failed') {
         toastManager.danger(outcome.message || $t('frameleaf_assistant_action_undo_failed'));
@@ -429,7 +436,7 @@
     {:else if turn.action && (turn.phase === 'done' || turn.phase === 'working')}
       {@const action = turn.action}
       <!-- working: the change, or its Undo, is still running in the background -->
-      {@const busy = turn.phase === 'working' || undoing === action.id}
+      {@const busy = turn.phase === 'working' || undoing === action.id || unsettled.has(action.id)}
       <div class="la-proposal is-done" role="status" aria-busy={busy}>
         <span class="la-done-icon"><Icon icon={mdiCheckCircle} size="24" aria-hidden="true" /></span>
         <div>
@@ -521,7 +528,7 @@
     {:else if history}
       <ul class="la-history-rows">
         {#each rows as action (action.id)}
-          {@const state = historyState(action)}
+          {@const state = unsettled.has(action.id) ? 'working' : historyState(action)}
           {@const what = words(action, 'past')}
           <li class="la-history-row" class:is-off={state === 'undone'}>
             <span class="la-history-icon">
@@ -530,7 +537,8 @@
             <div class="la-history-name">
               <strong>{what}</strong>
               <span>
-                {formatDateTime(action.appliedAt!)}{#if state === 'undone'}
+                {formatDateTime(action.appliedAt!)}{#if state === 'working'}
+                  &middot; {$t('frameleaf_assistant_action_working')}{:else if state === 'undone'}
                   &middot; {$t('frameleaf_assistant_history_undone')}{:else if state === 'expired'}
                   &middot; {$t('frameleaf_assistant_history_expired', { values: { days: ASSISTANT_UNDO_DAYS } })}{/if}
               </span>
