@@ -11773,6 +11773,8 @@ export type FeedPageResponseDto = {
     items: FeedItemDto[];
     /** Pass as `before` to read the next page; null on the last page */
     nextCursor: string | null;
+    /** Up to when the feed was marked seen before this read; newer items are new to the reader */
+    seenAt: string | null;
 };
 export type FeedSeenDto = {
     /** Mark everything up to this moment as seen (usually the newest item shown); now by default */
