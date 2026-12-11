@@ -241,4 +241,22 @@ describe('send-back helpers', () => {
     );
     expect(names.values().toArray()).toEqual(['Clip.mov', 'clip (2).MOV', 'a_b.mov']);
   });
+
+  it('never names an archive entry only of dots', () => {
+    const names = studioSendBackArchiveNames(
+      new Map([
+        ['1', { name: '..' }],
+        ['2', { name: '.' }],
+      ]),
+    );
+    expect(names.values().toArray()).toEqual(['media', 'media (2)']);
+  });
+
+  it("holds back what the owner's Locked rules match, even in an unlocked session", async () => {
+    const { sut, repository } = setup();
+    const suppressedContent = { userId: authStub.user1.user.id, includeNsfw: true };
+    const auth = { ...authStub.user1, suppressedContent } as never;
+    await sut.describe(auth, projectId);
+    expect(repository.getLocked.mock.calls[0][2]).toBe(suppressedContent);
+  });
 });

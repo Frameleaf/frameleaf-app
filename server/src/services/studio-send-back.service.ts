@@ -5,6 +5,8 @@ import type { StudioSendBackDto } from 'src/dtos/studio-send-back.dto.js';
 import { ReadStreamResponse, StorageRepository } from 'src/repositories/storage.repository.js';
 import { StudioEditorImportRepository } from 'src/repositories/studio-editor-import.repository.js';
 import { StudioProjectService } from 'src/services/studio-project.service.js';
+import { lockedViewerOf } from 'src/utils/file.js';
+import { lockedArchiveInput } from 'src/utils/locked-read.js';
 import { StudioGraphLike, StudioMediaFile, unmapStudioGraph } from 'src/utils/studio-interchange/unmap.js';
 import { SEND_BACK_FILES, SendBackFormat, sendBackReport, writeOtio } from 'src/utils/studio-interchange/writers.js';
 import { isStudioUuid } from 'src/utils/studio-resources.js';
@@ -88,7 +90,9 @@ export const studioSendBackArchiveNames = (originals: ReadonlyMap<string, { name
   const taken = new Set<string>();
   const names = new Map<string, string>();
   for (const [id, { name: raw }] of originals) {
-    const name = raw.replaceAll(/[/\\]/g, '_') || 'media';
+    // eslint-disable-next-line no-control-regex
+    const cleaned = raw.replaceAll(/[/\\]/g, '_').replaceAll(/[\u{0}-\u{1F}\u{7F}]/gu, '');
+    const name = /^\.*$/.test(cleaned) ? 'media' : cleaned;
     const dot = name.lastIndexOf('.');
     const [stem, extension] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
     let candidate = name;
@@ -134,10 +138,11 @@ export class StudioSendBackService {
       throw new BadRequestException('This project has nothing saved to send yet');
     }
     const assetIds = studioSendBackMediaIds(saved).filter((mediaId) => isStudioUuid(mediaId));
-    // What the editor holds back while the session is locked, and every Locked item even when it is not.
+    // What the editor holds back while the session is locked, and every Locked item or Locked-rule
+    // match even when the session is unlocked.
     const withheld = new Set([
       ...(detail.resources?.hiddenSources ?? []),
-      ...(await this.repository.getLocked(auth.user.id, assetIds)),
+      ...(await this.repository.getLocked(auth.user.id, assetIds, auth.suppressedContent)),
     ]);
     const graph = studioSendBackWithout(saved, withheld);
     const ids = studioSendBackMediaIds(graph);
@@ -217,7 +222,8 @@ export class StudioSendBackService {
       zip.addFile(Buffer.from(otio, 'utf8'), 'content.otio');
       zip.addFile(Buffer.from(OTIOZ_VERSION, 'utf8'), 'version.txt');
       for (const [mediaId, original] of originals) {
-        zip.addFile(original.path, `media/${names.get(mediaId)!}`);
+        // An original may still be sealed on disk (Locked encryption) moments after it was unlocked.
+        zip.addFile(await lockedArchiveInput(original.path, lockedViewerOf(auth)), `media/${names.get(mediaId)!}`);
       }
       void zip.finalize();
       return {
