@@ -706,6 +706,11 @@ const fontFamilyRule: StyleFieldRule = {
 }
 const fontWeightRule = choiceRule(['normal', 'medium', 'semibold', 'bold'])
 const fontStyleRule = choiceRule(['normal', 'italic'])
+/** FL-1644: the weight as a number, drawn while `fontWeight` is its nearest name (14.3.4). */
+const fontWeightValueRule: StyleFieldRule = {
+  ok: (value) => Number.isInteger(value) && within(100, 900)(value),
+  expects: 'an integer from 100 to 900',
+}
 
 /** The scalar title fields `title.setStyle` may write, in the order they are checked. */
 export const TITLE_STYLE_RULES: Readonly<Record<string, StyleFieldRule>> = {
@@ -713,6 +718,7 @@ export const TITLE_STYLE_RULES: Readonly<Record<string, StyleFieldRule>> = {
   fontSize: numberRule(8, 500),
   fontFamily: fontFamilyRule,
   fontWeight: fontWeightRule,
+  fontWeightValue: fontWeightValueRule,
   fontStyle: fontStyleRule,
   underline: booleanRule(),
   lineHeight: numberRule(0.5, 3),
@@ -731,6 +737,7 @@ export const TITLE_SPAN_RULES: Readonly<Record<string, StyleFieldRule>> = {
   fontSize: TITLE_STYLE_RULES.fontSize!,
   fontFamily: fontFamilyRule,
   fontWeight: fontWeightRule,
+  fontWeightValue: fontWeightValueRule,
   fontStyle: fontStyleRule,
   underline: booleanRule(),
   color: colourRule(),
@@ -771,6 +778,8 @@ const titleStyleFieldsOf = (item: TextItem, value: unknown): Record<string, unkn
     if (!rule.ok(given)) invalid(`${command}: style.${name} must be ${rule.expects}`)
     updates[name] = given
   }
+  // FL-1644: a weight name written without a number replaces the number (14.3.4)
+  if (style.fontWeight !== undefined && style.fontWeightValue === undefined) updates.fontWeightValue = undefined
   for (const [name, rules] of Object.entries(TITLE_STYLE_OBJECT_RULES)) {
     const given = style[name]
     if (given === undefined) continue
@@ -1315,8 +1324,9 @@ const titleMotionOf = (animation: string): TextItem['textMotion'] => {
 
 const applyTitleStyle = (item: TextItem, style: string): Partial<TextItem> => {
   const mapped = titleStyleOf(style)
-  if (mapped === 'plain') return { fontWeight: 'medium' }
-  if (mapped === 'bold') return { fontWeight: 'bold' }
+  // FL-1644: a style writes a weight name, which replaces a numeric weight (14.3.4)
+  if (mapped === 'plain') return { fontWeight: 'medium', fontWeightValue: undefined }
+  if (mapped === 'bold') return { fontWeight: 'bold', fontWeightValue: undefined }
   const {
     text: _text,
     textSpans: _spans,

@@ -121,7 +121,11 @@ export function compositionSourcesFor(sourceSha256) {
   // FL-1556 every transition and grade in HDR: client-render-engine.ts admits every transition on the
   // linear HDR route and gpu.ts no longer refuses a nested instance for its transitions; SDR composition
   // and the raster producer are unchanged.
-  if (sourceSha256 === 'a6974ad6b356f58bf78b51f9768fd234f0206d68c1a96f6c059dcaeb7486c1c0')
+  if (
+    sourceSha256 === 'a6974ad6b356f58bf78b51f9768fd234f0206d68c1a96f6c059dcaeb7486c1c0' ||
+    // FL-1644 any title font weight from 100 to 900 changes text style only, no composition or raster producer.
+    sourceSha256 === 'eb0f9dcc014bcfec56cbbd9d9f89d26429feb473af1e6844ae606a1c244bc9ea'
+  )
     return {
       ...COMPOSITION_SOURCES,
       'src/features/export/utils/canvas-item-renderer/gpu.ts':

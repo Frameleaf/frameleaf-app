@@ -11,6 +11,7 @@ import type {
   MediaCreatorItemsQueryDto,
   MediaCreatorResponseDto,
   MediaCreatorUpdateDto,
+  MediaDownloadsQueryDto,
   MediaImportCreateDto,
   MediaImportResponseDto,
   MediaInspectDto,
@@ -50,6 +51,7 @@ import {
   type MediaDownloadInspection,
   type MediaDownloadedFile,
   MediaDownloaderRepository,
+  mediaDownloadErrorCode,
 } from 'src/repositories/media-downloader.repository.js';
 import { MediaImportRepository, MediaItemConflict } from 'src/repositories/media-import.repository.js';
 import { MediaSessionRepository } from 'src/repositories/media-session.repository.js';
@@ -66,6 +68,15 @@ import { mimeTypes } from 'src/utils/mime-types.js';
 import { captionWords } from 'src/utils/speech.js';
 
 class MediaCapacityWait extends Error {}
+/** FL-1745: the owner paused all downloads; the import goes back in line until they carry on. */
+class MediaPausedWait extends Error {}
+/**
+ * FL-1745: what stopped a download, as a code an app translates. A lost site connection reads as the sign-in
+ * it needs; anything else that is not a downloader reason keeps only its sentence.
+ */
+const stopCode = (error: string | null) =>
+  mediaDownloadErrorCode(error) ??
+  (error === 'Refresh site access before continuing' ? ('authentication_required' as const) : null);
 /** FL-1769: a cover or creator picture waits this many times this long for download capacity. */
 const PICTURE_CAPACITY_ATTEMPTS = 6;
 const PICTURE_CAPACITY_WAIT_MS = 5000;
@@ -128,6 +139,43 @@ export class MediaImportService {
     const items = await this.repository.itemsByImport(rows.map((row) => row.id));
     return { imports: await Promise.all(rows.map((row) => this.response(row, items.get(row.id) ?? []))) };
   }
+  /** FL-1745: the Downloads page, a page at a time. Every file is counted only when the caller asks. */
+  async downloads(auth: AuthDto, { counts: withCounts, ...dto }: MediaDownloadsQueryDto) {
+    await this.repository.actor(auth, Permission.MediaImportRead);
+    const rows = await this.repository.downloads(auth.user.id, dto);
+    const page = rows.slice(0, dto.limit);
+    const [items, counts, paused] = await Promise.all([
+      this.repository.itemsByImport(page.map((row) => row.id)),
+      withCounts ? this.repository.downloadCounts(auth.user.id) : null,
+      this.repository.downloadsPaused(auth.user.id),
+    ]);
+    return {
+      imports: await Promise.all(page.map((row) => this.response(row, items.get(row.id) ?? []))),
+      nextCursor: rows.length > dto.limit ? page.at(-1)!.id : null,
+      paused,
+      counts,
+    };
+  }
+  /**
+   * FL-1745: "Pause all" and "Carry on". Pausing refuses nothing: a new download is accepted and waits, and a
+   * file already being saved may finish. It is the owner's own choice, apart from the unfinished-uploads cap
+   * and from an administrator pausing the account's uploads.
+   */
+  async pauseDownloads(auth: AuthDto, paused: boolean) {
+    await this.repository.actor(auth, Permission.MediaImportUpdate);
+    await this.repository.pauseDownloads(auth.user.id, paused);
+    if (!paused) await this.schedule();
+    return { paused };
+  }
+  /** FL-1745: off the list only; what it saved stays. */
+  async remove(auth: AuthDto, id: string) {
+    await this.repository.actor(auth, Permission.MediaImportUpdate);
+    await this.repository.remove(auth.user.id, id);
+  }
+  /** Previews are not downloads: the owner asked to look, and pausing all leaves that working. */
+  private async paused(row: MediaImport) {
+    return (!!row.albumId || !!row.subscriptionId) && (await this.repository.downloadsPaused(row.ownerId)) === true;
+  }
   async get(auth: AuthDto, id: string) {
     await this.repository.actor(auth, Permission.MediaImportRead);
     return this.response(await this.repository.get(auth.user.id, id));
@@ -160,6 +208,7 @@ export class MediaImportService {
       state: item.state,
       assetId: item.assetId,
       error: item.error,
+      errorCode: stopCode(item.error),
       bytes: item.bytes,
     }));
     return {
@@ -173,6 +222,7 @@ export class MediaImportService {
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
       error: row.error,
+      errorCode: stopCode(row.error),
       kind: row.inspection?.kind ?? null,
       provider: row.inspection?.provider ?? null,
       creatorId: row.inspection?.creatorId ?? null,
@@ -528,12 +578,14 @@ export class MediaImportService {
       if (path) await this.repository.setCreatorImage(creator.id, kind, url, path);
     }
   }
-  private async queue(row: MediaImport) {
+  private async queue(row: MediaImport, checkPaused = true) {
     if (
       !['inspecting', 'queued', 'downloading', 'assembling', 'importing'].includes(row.state) ||
       row.availableAt > new Date()
     )
       return;
+    // FL-1745: accepted, and it waits; carrying on queues it
+    if (checkPaused && (await this.paused(row))) return;
     const runId = await this.jobs.createRun('media-import', { ownerId: row.ownerId, importId: row.id }, () =>
       this.jobs.queue({ name: JobName.MediaImport, data: { id: row.id } }),
     );
@@ -553,7 +605,8 @@ export class MediaImportService {
   private schedule() {
     return (this.scheduling ??= (async () => {
       await this.repository.schedule();
-      for (const row of await this.repository.recoverable()) await this.queue(row);
+      // The list already leaves out what a paused owner is waiting on.
+      for (const row of await this.repository.recoverable()) await this.queue(row, false);
     })()
       .catch(() => this.logger.warn('Media import scheduling will retry'))
       .finally(() => {
@@ -570,6 +623,17 @@ export class MediaImportService {
       row.availableAt > new Date()
     )
       return JobStatus.Skipped;
+    // FL-1745: queued before the owner paused all, or restarted mid-file after it; it waits in line, not as running
+    if (await this.paused(row)) {
+      if (['downloading', 'assembling', 'importing'].includes(row.state)) {
+        try {
+          await this.repository.transition(this.repository.authority(row), 'queued');
+        } catch {
+          // changed or cancelled meanwhile; it is no longer this job's to move
+        }
+      }
+      return JobStatus.Skipped;
+    }
     const authority = this.repository.authority(row);
     try {
       await this.repository.assertAuthority(authority);
@@ -577,6 +641,11 @@ export class MediaImportService {
       return JobStatus.Success;
     } catch (error) {
       if (jobSignal()?.aborted) throw error;
+      if (error instanceof MediaPausedWait) {
+        // Nothing failed: it shows as waiting, and carrying on picks it up where it stopped.
+        await this.repository.transition(authority, 'queued').catch(() => {});
+        return JobStatus.Success;
+      }
       if (error instanceof MediaCapacityWait) {
         await this.repository.defer(authority, 30, 'Waiting for download capacity', false);
         return JobStatus.Success;
@@ -741,6 +810,8 @@ export class MediaImportService {
     let captionRequest: MediaCaptionRequest | undefined;
     for (const item of await this.repository.items(row.id)) {
       if (['saved', 'skipped'].includes(item.state)) continue;
+      // FL-1745: the file being saved when the owner paused all has finished; the next one does not start
+      if (await this.paused(row)) throw new MediaPausedWait();
       const itemAuthority = { ...authority, itemId: item.id };
       await this.repository.assertAuthority(itemAuthority);
       if (await this.repository.suppressed(row, item)) {

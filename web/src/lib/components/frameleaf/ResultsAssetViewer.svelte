@@ -18,13 +18,18 @@
   import { handleError } from '$lib/utils/handle-error';
   import { navigate } from '$lib/utils/navigation';
   import { toTimelineAsset } from '$lib/utils/timeline-util';
-  import type { AlbumResponseDto, AssetResponseDto } from '@frameleaf/sdk';
+  import AlbumTextCardPage from '$lib/components/frameleaf/AlbumTextCardPage.svelte';
+  import { SlideshowNavigation, SlideshowState, slideshowStore } from '$lib/stores/slideshow.store';
+  import type { AlbumResponseDto, AlbumTextCardResponseDto, AssetResponseDto } from '@frameleaf/sdk';
   import { assetCacheManager } from '$lib/managers/AssetCacheManager.svelte';
   import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
   import { afterNavigate, goto } from '$app/navigation';
   import { onDestroy, untrack, type Snippet } from 'svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { t } from 'svelte-i18n';
+
+  /** FL-1936: one page of an album in Custom order: a photo, or a text card that sits between photos. */
+  type ViewerPage = { kind: 'asset'; id: string } | { kind: 'card'; id: string; card: AlbumTextCardResponseDto };
 
   let {
     /** The list the viewer navigates, in the order the page loaded it. */
@@ -34,6 +39,13 @@
      * assets. The viewer reads the items before and after the open one when it gets there.
      */
     ordered,
+    /**
+     * FL-1936: with `ordered`, the same photos together with the album's text cards, in the album's order.
+     * Each card is a page of its own between the photos around it, in a slideshow too.
+     */
+    pages,
+    /** FL-1936: owners and editors only. Opens a card's editor from its page; without it the page has no Edit. */
+    onEditCard,
     /** Replace one entry after the viewer changed it. */
     onAssetChange,
     /** Drop entries the viewer removed (trash, delete, archive). */
@@ -49,6 +61,8 @@
   }: {
     assets?: AssetResponseDto[];
     ordered?: TimelineAsset[];
+    pages?: ViewerPage[];
+    onEditCard?: (cardId: string) => void;
     onAssetChange?: (asset: AssetResponseDto) => void;
     onRemove?: (id: string) => void;
     emptyRoute?: string;
@@ -59,8 +73,40 @@
 
   const filmstripAssets = $derived(ordered ?? assets.map((asset) => toTimelineAsset(asset)));
   const listIds = $derived(ordered ? ordered.map(({ id }) => id) : assets.map(({ id }) => id));
-  // V-12: "n of N" in the list the page holds.
-  const position = $derived(assetViewerManager.asset ? positionInList(listIds, assetViewerManager.asset.id) : null);
+
+  /**
+   * FL-1936: the card on screen. The viewer stays on a photo beside it (`anchorId`), since a card has no
+   * address of its own; the card is up only while that photo is the open one, so leaving the photo any
+   * other way (the filmstrip, Back, a deleted photo) leaves the card too.
+   */
+  let cardPage = $state<{ id: string; anchorId: string; arrived: boolean }>();
+  const shownCard = $derived.by(() => {
+    const at = cardPage;
+    if (!pages || !at || at.anchorId !== assetViewerManager.asset?.id) {
+      return;
+    }
+    const entry = pages.find(({ id }) => id === at.id);
+    return entry?.kind === 'card' ? entry.card : undefined;
+  });
+  $effect(() => {
+    const openId = assetViewerManager.isViewing ? assetViewerManager.asset?.id : undefined;
+    untrack(() => {
+      if (!cardPage) {
+        return;
+      }
+      if (cardPage.anchorId === openId) {
+        cardPage.arrived = true;
+      } else if (cardPage.arrived || !openId) {
+        cardPage = undefined;
+      }
+    });
+  });
+  /** The page on screen: the card, or else the open photo. */
+  const shownId = $derived(shownCard?.id ?? assetViewerManager.asset?.id);
+  const pageIds = $derived(pages?.map(({ id }) => id));
+
+  // V-12: "n of N" in the list the page holds; an album's cards count, each being a page.
+  const position = $derived(shownId ? positionInList(pageIds ?? listIds, shownId) : null);
 
   /**
    * How many history entries the viewer has added since it opened over this list (FL-50). Closing
@@ -82,40 +128,161 @@
     }
   });
 
-  /** The neighbours of the open item in an `ordered` list, read when it opens. */
+  /**
+   * Around the page on screen in an `ordered` list: the photos before and after it, and whether a card
+   * (not a photo) is the page next to it at an end of the album.
+   */
+  const around = $derived.by((): { nextId?: string; previousId?: string; cardAfter: boolean; cardBefore: boolean } => {
+    const ids = pageIds ?? listIds;
+    const index = shownId ? ids.indexOf(shownId) : -1;
+    if (index === -1) {
+      return { cardAfter: false, cardBefore: false };
+    }
+    const isPhoto = (at: number) => !pages || pages[at].kind === 'asset';
+    const nextIndex = ids.findIndex((_, at) => at > index && isPhoto(at));
+    const previousIndex = ids.findLastIndex((_, at) => at < index && isPhoto(at));
+    return {
+      nextId: nextIndex === -1 ? undefined : ids[nextIndex],
+      previousId: previousIndex === -1 ? undefined : ids[previousIndex],
+      cardAfter: nextIndex === -1 && index < ids.length - 1,
+      cardBefore: previousIndex === -1 && index > 0,
+    };
+  });
+
+  /** The neighbours of the page on screen in an `ordered` list, read when it opens. */
   let orderedNeighbours = $state<{ id: string; next?: AssetResponseDto; previous?: AssetResponseDto }>();
   $effect(() => {
     const current = assetViewerManager.asset;
-    if (!ordered || !current) {
+    const at = shownId;
+    if (!ordered || !current || !at) {
       return;
     }
-    const index = listIds.indexOf(current.id);
-    const nextId = index === -1 ? undefined : listIds[index + 1];
-    const previousId = index === -1 ? undefined : listIds[index - 1];
+    const { nextId, previousId } = around;
     const read = (id: string | undefined) =>
       id ? assetCacheManager.getAsset({ ...authManager.params, id }).catch(() => undefined) : undefined;
     untrack(() => {
       void Promise.all([read(nextId), read(previousId)]).then(([next, previous]) => {
-        if (assetViewerManager.asset?.id === current.id) {
-          orderedNeighbours = { id: current.id, next, previous };
+        if (assetViewerManager.asset?.id === current.id && shownId === at) {
+          orderedNeighbours = { id: at, next, previous };
         }
       });
     });
   });
-  const cursor = $derived<AssetCursor>(
-    ordered
-      ? {
-          current: assetViewerManager.asset!,
-          nextAsset: orderedNeighbours?.id === assetViewerManager.asset?.id ? orderedNeighbours?.next : undefined,
-          previousAsset:
-            orderedNeighbours?.id === assetViewerManager.asset?.id ? orderedNeighbours?.previous : undefined,
-        }
-      : {
-          current: assetViewerManager.asset!,
-          nextAsset: getNextAsset(assets, assetViewerManager.asset),
-          previousAsset: getPreviousAsset(assets, assetViewerManager.asset),
-        },
-  );
+  const cursor = $derived.by<AssetCursor>(() => {
+    const current = assetViewerManager.asset!;
+    if (!ordered) {
+      return {
+        current,
+        nextAsset: getNextAsset(assets, current),
+        previousAsset: getPreviousAsset(assets, current),
+      };
+    }
+    const settled = orderedNeighbours?.id === shownId ? orderedNeighbours : undefined;
+    // FL-1936: with only cards left towards an end of the album, the open photo stands in as the
+    // neighbour, so the viewer still offers the step; `handleStep` takes it to the card.
+    return {
+      current,
+      nextAsset: around.cardAfter ? current : settled?.next,
+      previousAsset: around.cardBefore ? current : settled?.previous,
+    };
+  });
+  /** A real neighbour to move to when the open photo goes away: never the photo itself. */
+  const neighbourOf = (id: string) =>
+    [cursor.nextAsset, cursor.previousAsset].find((neighbour) => neighbour && neighbour.id !== id);
+
+  const { slideshowState, slideshowNavigation, slideshowRepeat } = slideshowStore;
+
+  /** Puts a card on screen beside the photo it is anchored to, going to that photo first if need be. */
+  const showCard = async (cardId: string) => {
+    const index = pageIds?.indexOf(cardId) ?? -1;
+    const openId = assetViewerManager.asset?.id;
+    if (!pages || index === -1 || !openId) {
+      return false;
+    }
+    // The open photo when the card is beside it or only cards lie between; otherwise the photo before it.
+    const before = pages.slice(0, index).findLast(({ kind }) => kind === 'asset')?.id;
+    const after = pages.slice(index + 1).find(({ kind }) => kind === 'asset')?.id;
+    const anchorId = [before, after].includes(openId) ? openId : (before ?? after);
+    if (!anchorId) {
+      return false;
+    }
+    cardPage = { id: cardId, anchorId, arrived: anchorId === openId };
+    if (anchorId !== openId && !(await navigateToAsset({ id: anchorId }))) {
+      cardPage = undefined;
+      return false;
+    }
+    return true;
+  };
+
+  /**
+   * FL-1936: one step from the page on screen, when a card is at either end of it. A step from one photo
+   * to the next stays the viewer's own (false).
+   */
+  const handleStep = async (order: 'previous' | 'next') => {
+    const open = assetViewerManager.asset;
+    if (!pages || !open || !shownId) {
+      return false;
+    }
+    const index = pages.findIndex(({ id }) => id === shownId);
+    const target = index === -1 ? undefined : pages[index + (order === 'next' ? 1 : -1)];
+    if (!target) {
+      // The end of the album. A repeating slideshow starts again from the other end, where a card may
+      // be the first page; from a card, the one photo of the album is the page to show again.
+      const edge = order === 'next' ? pages[0] : pages.at(-1);
+      const repeats =
+        $slideshowState === SlideshowState.PlaySlideshow &&
+        $slideshowRepeat &&
+        $slideshowNavigation !== SlideshowNavigation.Shuffle;
+      if (!repeats || !edge || edge.id === shownId) {
+        return false;
+      }
+      if (edge.kind === 'card') {
+        return showCard(edge.id);
+      }
+      if (shownCard && edge.id === open.id) {
+        cardPage = undefined;
+        return true;
+      }
+      return false;
+    }
+    if (target.kind === 'card') {
+      cardPage = { id: target.id, anchorId: open.id, arrived: true };
+      return true;
+    }
+    if (!shownCard) {
+      return false;
+    }
+    if (target.id === open.id) {
+      cardPage = undefined;
+      return true;
+    }
+    // The card leaves when the photo arrives, so the photo it was beside never shows in between.
+    return navigateToAsset({ id: target.id });
+  };
+
+  // A slideshow started on the album's first photo begins with the card before it, if there is one.
+  let slideshowWas = SlideshowState.None;
+  $effect(() => {
+    const state = $slideshowState;
+    const started = state === SlideshowState.PlaySlideshow && slideshowWas === SlideshowState.None;
+    slideshowWas = state;
+    if (!started) {
+      return;
+    }
+    untrack(() => {
+      const first = pages?.[0];
+      const openId = assetViewerManager.asset?.id;
+      if (
+        first?.kind === 'card' &&
+        !cardPage &&
+        $slideshowNavigation === SlideshowNavigation.DescendingOrder &&
+        openId &&
+        openId === pages?.find(({ kind }) => kind === 'asset')?.id
+      ) {
+        cardPage = { id: first.id, anchorId: openId, arrived: true };
+      }
+    });
+  });
 
   let alive = true;
   const randomSession = authManager.captureSession();
@@ -166,7 +333,7 @@
       return;
     }
     // Resolve the neighbor before the mutation's event can retire the current cursor.
-    const nextAsset = cursor.nextAsset ?? cursor.previousAsset;
+    const nextAsset = neighbourOf(target.id);
     if (nextAsset) {
       await navigateToAsset(nextAsset);
     } else {
@@ -183,7 +350,7 @@
 
   const handleAssetSuppressed = async (asset: AssetResponseDto) => {
     const current = assetViewerManager.asset?.id === asset.id;
-    const nextAsset = current ? (cursor.nextAsset ?? cursor.previousAsset) : undefined;
+    const nextAsset = current ? neighbourOf(asset.id) : undefined;
     onRemove?.(asset.id);
     if (current) {
       if (nextAsset) {
@@ -194,6 +361,35 @@
     }
   };
 </script>
+
+{#snippet cardPageView({
+  step,
+  close,
+  slideshow,
+}: {
+  step: (order: 'previous' | 'next') => void;
+  close: () => void;
+  slideshow: boolean;
+})}
+  {#if shownCard}
+    {@const card = shownCard}
+    <AlbumTextCardPage
+      {card}
+      {position}
+      hasPrevious={!!position && position.index > 0}
+      hasNext={!!position && position.index < position.total - 1}
+      {slideshow}
+      onStep={step}
+      onClose={close}
+      onEdit={onEditCard
+        ? () => {
+            close();
+            onEditCard(card.id);
+          }
+        : undefined}
+    />
+  {/if}
+{/snippet}
 
 {#if assetViewerManager.isViewing}
   <Portal target="body">
@@ -212,7 +408,10 @@
           onAssetChange?.(asset);
           assetViewerManager.setAsset(asset);
         }}
+        onStep={pages ? handleStep : undefined}
+        ownPage={shownCard ? cardPageView : undefined}
         onClose={() => {
+          cardPage = undefined;
           assetViewerManager.showAssetViewer(false);
           // Closing the viewer is not a new place to go back to (FL-50): return to the list's own
           // entry, or replace the viewer's entry when it was the first one.

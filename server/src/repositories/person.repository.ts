@@ -3309,10 +3309,10 @@ export class PersonRepository {
       .where('asset.ownerId', '=', ownerId)
       .where(inFaceFolder(pathPrefix))
       .where(sql<boolean>`not ${faceFolderExcluded()}`)
-      // only photos face detection reads (`selectionForDetectFacesJob`), so nothing else looks unfinished
+      // FL-1946: hidden and trashed photos too. `markFaceFolderExcludedDetected` marked them done while the folder
+      // was out, and a photo left marked would never get faces found once it is shown or restored. Unfinished
+      // is what such a photo is anyway until face detection can read it.
       .where(libraryScopePredicate(LibraryScope.Personal))
-      .where('asset.deletedAt', 'is', null)
-      .where('asset.visibility', '!=', AssetVisibility.Hidden)
       .executeTakeFirst();
     return Number(result.numUpdatedRows ?? 0);
   }

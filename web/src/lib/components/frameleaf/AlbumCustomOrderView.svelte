@@ -8,6 +8,11 @@
    * Move earlier / Move later from a photo's handle, a card's menu or the bar above the grid when photos are
    * selected. Everyone else, a shared link included, sees the same order and the cards, without tools.
    *
+   * FL-1936 (the same mock, "text-cards-viewer", "text-cards-insert" and "custom-order-selection"): a card is a
+   * page of its own in the viewer and in a slideshow, for everyone who can see the album. Owners and editors
+   * also get "Add text" on the seam between two photos, and Move earlier / Move later in the selection bar's
+   * More menu ("Order") and in a photo's right-click menu.
+   *
    * The order is read from `GET /timeline/ordered?sort=custom` and the cards from `GET /albums/{id}/text-cards`;
    * a move is shown at once and sent as one request (`PUT /albums/{id}/assets/order`), and the order is read
    * again if the server refuses it.
@@ -23,6 +28,7 @@
     inOrder,
     mergeOrder,
     orderSections,
+    photoSeams,
     placementAt,
     placementStep,
     type OrderedEntry,
@@ -51,7 +57,14 @@
     type AlbumTextCardResponseDto,
   } from '@frameleaf/sdk';
   import { Icon, toastManager } from '@frameleaf/ui';
-  import { mdiArrowDown, mdiArrowUp, mdiDotsHorizontal, mdiDragVertical, mdiTextBoxPlusOutline } from '@mdi/js';
+  import {
+    mdiArrowDown,
+    mdiArrowUp,
+    mdiDotsHorizontal,
+    mdiDragVertical,
+    mdiPlus,
+    mdiTextBoxPlusOutline,
+  } from '@mdi/js';
   import { onDestroy, type Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
 
@@ -413,6 +426,19 @@
 
   const entryIds = $derived(new Set(entries.map(({ id }) => id)));
   const selectedHere = $derived(librarySession.selection.filter((id) => entryIds.has(id)));
+  /** Owners and editors, never a shared link: the only people given a tool that changes the album. */
+  const canArrange = $derived(editable && !publicView);
+  // FL-1936: "Add text" on the seam before each photo that follows a photo; not while a new card is being written.
+  const seams = $derived(canArrange && !draft ? photoSeams(entries) : new Map<string, string>());
+  // FL-1936: the selection bar's Order group and the right-click menu offer a move only where one is left.
+  const orderContext = $derived(
+    canArrange && selectedHere.length > 0
+      ? {
+          earlier: placementStep(entries, selectedHere, 'earlier') !== null,
+          later: placementStep(entries, selectedHere, 'later') !== null,
+        }
+      : null,
+  );
   const ordered = $derived(assets);
   const emptyAlbum = $derived(loaded && entries.length === 0 && !draft);
 </script>
@@ -429,6 +455,24 @@
       onpointerdown={(event) => event.stopPropagation()}
     >
       <Icon icon={mdiDragVertical} size="18" />
+    </button>
+  {/if}
+{/snippet}
+
+{#snippet seam(asset: TimelineAsset, { rowStart }: { rowStart: boolean })}
+  {@const before = seams.get(asset.id)}
+  {#if before}
+    <button
+      type="button"
+      class="fl-order-seam"
+      class:is-row-start={rowStart}
+      aria-label={$t('frameleaf_album_text_card_add_here')}
+      data-testid="album-add-text-seam"
+      onclick={() => addCard({ afterAssetId: before })}
+      onpointerdown={(event) => event.stopPropagation()}
+    >
+      <Icon icon={mdiPlus} size="14" aria-hidden />
+      {$t('frameleaf_album_text_card_add_text')}
     </button>
   {/if}
 {/snippet}
@@ -552,6 +596,7 @@
 
 <div
   class="fl-custom-order"
+  class:is-dragging={!!drop || !!draggedCard}
   role="presentation"
   ondragover={onDragOver}
   ondrop={onDrop}
@@ -565,13 +610,16 @@
     assets={ordered}
     sections={sections.map(({ assets: sectionAssets }) => ({ assets: sectionAssets }))}
     {sectionHeader}
-    {bulkContext}
+    bulkContext={{ ...bulkContext, customOrder: orderContext }}
     {downloadFileName}
     {tagOptions}
     {selectionMode}
     noSelectionBar={publicView}
     layout={publicView ? 'browse' : undefined}
-    tileOverlay={editable && !publicView ? tileOverlay : undefined}
+    tileOverlay={canArrange ? tileOverlay : undefined}
+    cellOverlay={canArrange ? seam : undefined}
+    tileMenu={!publicView}
+    onOrderStep={canArrange ? (direction, ids) => step(ids, direction) : undefined}
     onSelectAll={() => librarySession.selectAll(assetIds())}
     onRemoved={(ids) => {
       const removed = new Set(ids);
@@ -633,6 +681,8 @@
 
 <ResultsAssetViewer
   ordered={assets}
+  pages={entries}
+  onEditCard={canArrange ? (id) => (editingId = id) : undefined}
   album={publicView ? undefined : album}
   emptyRoute={publicView ? undefined : Route.viewAlbum({ id: album.id })}
   onRemove={(id) => (entries = entries.filter((entry) => entry.id !== id))}
@@ -778,6 +828,62 @@
   @media (hover: none) {
     .fl-order-handle {
       opacity: 1;
+    }
+  }
+  /*
+   * FL-1936: "Add text" on the seam before a photo (prototype `.aa-insert`): a pill centred on the seam, shown
+   * while the pointer is over the photo or the pill has keyboard focus. A photo that starts a row keeps the pill
+   * inside the grid. Phones have no hover: there Add text after is in each photo's handle menu.
+   */
+  .fl-order-seam {
+    position: absolute;
+    z-index: 5;
+    top: 50%;
+    inset-inline-start: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 32px;
+    padding: 0 0.75rem 0 0.625rem;
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-pill);
+    background: var(--fl-raised);
+    color: var(--fl-text);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    white-space: nowrap;
+    box-shadow: 0 6px 20px var(--fl-scrim);
+    translate: -50% -50%;
+    opacity: 0;
+    pointer-events: none;
+    cursor: pointer;
+    transition: opacity var(--fl-motion-fast) var(--fl-ease);
+  }
+  :global([dir='rtl']) .fl-order-seam {
+    translate: 50% -50%;
+  }
+  .fl-order-seam.is-row-start {
+    inset-inline-start: 0.375rem;
+    translate: 0 -50%;
+  }
+  :global(.fl-grid-cell:hover) .fl-order-seam,
+  .fl-order-seam:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .fl-order-seam:hover {
+    border-color: var(--fl-accent);
+  }
+  .fl-order-seam:focus-visible {
+    outline: 2px solid var(--fl-accent);
+    outline-offset: 2px;
+  }
+  .fl-custom-order.is-dragging .fl-order-seam {
+    display: none;
+  }
+  @media (hover: none) {
+    .fl-order-seam:not(:focus-visible) {
+      display: none;
     }
   }
   .fl-order-drop {

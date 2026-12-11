@@ -14,6 +14,7 @@ import {
 } from '@frameleaf/sdk';
 import { modalManager, toastManager } from '@frameleaf/ui';
 import { fireEvent, screen, waitFor } from '@testing-library/svelte';
+import { createRawSnippet } from 'svelte';
 import { get } from 'svelte/store';
 import { getAnimateMock } from '$lib/__mocks__/animate.mock';
 import { getResizeObserverMock } from '$lib/__mocks__/resize-observer.mock';
@@ -856,6 +857,81 @@ describe('AssetViewer', () => {
 
       renderWithTooltips(AssetViewer, { cursor: { current: asset }, showNavigation: false, isShared: true });
       await waitFor(() => expect(assetViewerManager.isShowEditor).toBe(true));
+    });
+  });
+
+  describe("a page of the caller's own between photos (FL-1936 text cards)", () => {
+    const setup = (props: Record<string, unknown> = {}) => {
+      const user = userAdminFactory.build();
+      authManager.setUser(user);
+      authManager.setPreferences(preferencesFactory.build({ cast: { gCastEnabled: false } }));
+      const current = assetFactory.build({ ownerId: user.id, type: AssetTypeEnum.Image });
+      const nextAsset = assetFactory.build({ ownerId: user.id, type: AssetTypeEnum.Image });
+      assetViewerManager.setAsset(current);
+      const onNavigateToAsset = vi.fn().mockResolvedValue(undefined);
+      const view = renderWithTooltips(AssetViewer, {
+        cursor: { current, nextAsset },
+        showNavigation: true,
+        onNavigateToAsset,
+        ...props,
+      });
+      return { current, nextAsset, onNavigateToAsset, view };
+    };
+
+    it('lets the caller take the step, and stays on the photo when it did', async () => {
+      const onStep = vi.fn().mockResolvedValue(true);
+      const { onNavigateToAsset } = setup({ onStep });
+      await fireEvent.keyDown(document, { key: 'ArrowRight' });
+      await waitFor(() => expect(onStep).toHaveBeenCalledExactlyOnceWith('next'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(onNavigateToAsset).not.toHaveBeenCalled();
+    });
+
+    it('moves to the neighbour as usual when the caller leaves the step alone', async () => {
+      const onStep = vi.fn().mockResolvedValue(false);
+      const { nextAsset, onNavigateToAsset } = setup({ onStep });
+      await fireEvent.keyDown(document, { key: 'ArrowRight' });
+      await waitFor(() => expect(onNavigateToAsset).toHaveBeenCalledWith(nextAsset));
+      expect(onStep).toHaveBeenCalledExactlyOnceWith('next');
+    });
+
+    it("counts the caller's page as one slide of a slideshow", async () => {
+      slideshowStore.slideshowNavigation.set(SlideshowNavigation.DescendingOrder);
+      slideshowStore.slideshowRepeat.set(false);
+      slideshowStore.slideshowDelay.set(60);
+      onTestFinished(() => slideshowStore.slideshowDelay.set(5));
+      const onStep = vi.fn().mockResolvedValue(true);
+      const { onNavigateToAsset, view } = setup({ onStep });
+      slideshowStore.slideshowState.set(SlideshowState.PlaySlideshow);
+      await view.findByTestId('slideshow-progress');
+      const restart = vi.fn();
+      onTestFinished(slideshowStore.restartProgress.subscribe((value) => value && restart()));
+
+      // the slideshow's own advance (its arrow key is the same call as its timer's)
+      await fireEvent.keyDown(document, { key: 'ArrowRight' });
+
+      await waitFor(() => expect(onStep).toHaveBeenCalledExactlyOnceWith('next'));
+      await waitFor(() => expect(restart).toHaveBeenCalled());
+      expect(onNavigateToAsset).not.toHaveBeenCalled();
+      expect(get(slideshowStore.slideshowState)).toBe(SlideshowState.PlaySlideshow);
+    });
+
+    it('draws the page over the photo and puts the photo and its controls out of reach', async () => {
+      const page = createRawSnippet(() => ({ render: () => '<div data-testid="own-page">A text card</div>' }));
+      const { view } = setup({ ownPage: page });
+      const own = await view.findByTestId('own-page');
+      const viewer = own.closest('.fl-media-viewer')!;
+      expect(viewer.querySelector(':scope [data-viewer-chrome="header"]')).toHaveAttribute('inert');
+      expect(viewer.querySelector(':scope [data-viewer-content]')).toHaveAttribute('inert');
+      expect(viewer.querySelector(':scope [data-viewer-footer]')).toHaveAttribute('inert');
+      expect(own.closest('[inert]')).toBeNull();
+    });
+
+    it('leaves the photo and its controls in reach without a page', async () => {
+      const { view } = setup();
+      const viewer = view.container.ownerDocument.querySelector('.fl-media-viewer')!;
+      await waitFor(() => expect(viewer.querySelector(':scope [data-viewer-chrome="header"]')).not.toBeNull());
+      expect(viewer.querySelector(':scope [inert]')).toBeNull();
     });
   });
 

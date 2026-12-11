@@ -16,9 +16,10 @@ import {
   PetSpecies,
   PushEventType,
   SystemMetadataKey,
+  UserMetadataKey,
 } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
-import { MemoryService } from 'src/services/memory.service.js';
+import { MemoryService, onThisDayPushDay } from 'src/services/memory.service.js';
 import { emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
 import { lockedKeys } from 'src/utils/locked-key-holder.js';
 import {
@@ -574,34 +575,219 @@ describe(MemoryService.name, () => {
     });
   });
 
-  describe('onMemoriesCreate push (FL-228)', () => {
-    it('tells each owner once that new memories are ready, offering their items as previews', async () => {
-      const [userId] = newUuids();
-      mocks.user.getList.mockResolvedValue([{ id: userId }] as never);
-      mocks.systemMetadata.get.mockResolvedValue({
-        lastOnThisDayDate: new Date().toISOString(),
-        lastYearInReviewYear: 9999,
-        lastPersonRecapYear: 9999,
+  describe('announceOnThisDay (FL-873)', () => {
+    const NOW = new Date('2026-12-10T15:30:20.000Z');
+    const preferences = (memories: Record<string, unknown>) =>
+      [{ key: UserMetadataKey.Preferences, value: { memories } }] as never;
+
+    it("finds the chosen time on the owner's own clock, once", () => {
+      const since = new Date(NOW.getTime() - 60_000);
+      // 08:30 in UTC-7 is 15:30 UTC
+      expect(onThisDayPushDay('08:30', 'America/Phoenix', since, NOW)).toBe('2026-12-10');
+      expect(onThisDayPushDay('08:31', 'America/Phoenix', since, NOW)).toBeUndefined();
+      expect(onThisDayPushDay('08:30', 'America/Phoenix', NOW, new Date(NOW.getTime() + 60_000))).toBeUndefined();
+      expect(onThisDayPushDay('08:30', 'Nowhere/Else', since, NOW)).toBeUndefined();
+      // a check that straddles midnight still finds 23:59, on the day it belongs to
+      const midnight = new Date('2026-12-10T07:00:10.000Z');
+      expect(onThisDayPushDay('23:59', 'America/Phoenix', new Date(midnight.getTime() - 90_000), midnight)).toBe(
+        '2026-12-09',
+      );
+    });
+
+    /** The instant sent through, kept as the database would keep it. */
+    const rememberThrough = (through?: Date) => {
+      let state: object | null = through ? { through: through.toISOString() } : null;
+      mocks.systemMetadata.get.mockImplementation((key) =>
+        Promise.resolve(((key as string) === 'on-this-day-push' ? state : null) as never),
+      );
+      mocks.systemMetadata.set.mockImplementation((key, value) => {
+        if ((key as string) === 'on-this-day-push') {
+          state = value;
+        }
+        return Promise.resolve();
       });
-      mocks.asset.getEventStoryCandidates.mockResolvedValue([]);
-      mocks.memory.getPetStoryCandidates.mockResolvedValue([]);
-      mocks.memory.getNewlyVisibleSummaries.mockResolvedValue([
-        { ownerId: userId, count: 2, assetIds: ['asset-1', 'asset-2'] },
+    };
+
+    it("sends the day's best photo at the chosen time and nothing on a day without a memory", async () => {
+      const [userId, quietId, offId, laterId] = newUuids();
+      mocks.database.tryLock.mockResolvedValue(true);
+      mocks.database.holdsLock.mockResolvedValue(true);
+      rememberThrough();
+      mocks.user.getList.mockResolvedValue([{ id: userId }, { id: quietId }, { id: offId }, { id: laterId }] as never);
+      mocks.user.getMetadata.mockImplementation((id) =>
+        Promise.resolve(
+          preferences({
+            enabled: id !== offId,
+            pushTime: id === laterId ? '10:00' : '08:30',
+            pushTimeZone: 'America/Phoenix',
+          }),
+        ),
+      );
+      mocks.memory.getOnThisDayItems.mockImplementation((id) =>
+        Promise.resolve(
+          id === userId
+            ? [
+                {
+                  id: 'best',
+                  localDateTime: new Date('2023-12-10T12:00:00.000Z'),
+                  city: 'Moraine Lake',
+                  yearCount: 14,
+                },
+                { id: 'next', localDateTime: new Date('2020-12-10T12:00:00.000Z'), city: null, yearCount: 1 },
+              ]
+            : [],
+        ),
+      );
+
+      await sut.announceOnThisDay(new Date(NOW.getTime() - 60_000));
+      await sut.announceOnThisDay(NOW);
+      await sut.announceOnThisDay(new Date(NOW.getTime() + 60_000));
+
+      expect(mocks.memory.getOnThisDayItems.mock.calls.map(([id]) => id)).toEqual([userId, quietId]);
+      // the owner's own day, what their memories list shows (the memories they hid left out), and their
+      // Locked rules with sensitive items added
+      expect(mocks.memory.getOnThisDayItems).toHaveBeenCalledWith(
+        userId,
+        '2026-12-10',
+        expect.objectContaining({
+          excludeIds: [],
+          excludeTypes: [],
+          hiddenContent: expect.objectContaining({ userId, includeNsfw: true }),
+        }),
+      );
+      expect(mocks.event.emit).toHaveBeenCalledTimes(1);
+      expect(mocks.event.emit).toHaveBeenCalledWith('PushNotify', {
+        type: PushEventType.Memories,
+        userIds: [userId],
+        title: 'On this day, 3 years ago',
+        body: 'Moraine Lake · 14 photos',
+        systemTemplate: {
+          version: 1,
+          key: 'memories-on-this-day',
+          args: { years: 3, place: 'Moraine Lake', count: 14 },
+        },
+        data: { kind: 'on-this-day', years: 3 },
+        assetIds: ['best', 'next'],
+        dedupeKey: `memories/${userId}/2026-12-10`,
+      });
+    });
+
+    it('sends one a day, even when the time is moved later after it went out', async () => {
+      const [userId] = newUuids();
+      mocks.database.tryLock.mockResolvedValue(true);
+      mocks.database.holdsLock.mockResolvedValue(true);
+      rememberThrough();
+      mocks.user.getList.mockResolvedValue([{ id: userId }] as never);
+      let pushTime = '08:30';
+      mocks.user.getMetadata.mockImplementation(() =>
+        Promise.resolve(preferences({ pushTime, pushTimeZone: 'America/Phoenix' })),
+      );
+      mocks.memory.getOnThisDayItems.mockResolvedValue([
+        { id: 'best', localDateTime: new Date('2025-12-10T12:00:00.000Z'), city: null, yearCount: 1 },
       ]);
 
-      await sut.onMemoriesCreate();
+      await sut.announceOnThisDay(NOW);
+      pushTime = '08:31';
+      await sut.announceOnThisDay(new Date(NOW.getTime() + 60_000));
 
+      expect(mocks.event.emit).toHaveBeenCalledTimes(1);
+    });
+
+    it('tries again at the next check when the photos could not be read, and never queues a day twice', async () => {
+      const [failingId, unsureId, userId] = newUuids();
+      mocks.database.tryLock.mockResolvedValue(true);
+      mocks.database.holdsLock.mockResolvedValue(true);
+      rememberThrough();
+      mocks.user.getList.mockResolvedValue([{ id: failingId }, { id: unsureId }, { id: userId }] as never);
+      mocks.user.getMetadata.mockResolvedValue(preferences({ pushTime: '08:30', pushTimeZone: 'America/Phoenix' }));
+      const photos = [{ id: 'best', localDateTime: new Date('2025-12-10T12:00:00.000Z'), city: null, yearCount: 1 }];
+      mocks.memory.getOnThisDayItems.mockImplementation((id) =>
+        Promise.resolve(photos).then((items) => {
+          if (id === failingId && mocks.memory.getOnThisDayItems.mock.calls.length === 1) {
+            throw new Error('database busy');
+          }
+          return items;
+        }),
+      );
+      // queueing reports an error, though the job may have been written
+      mocks.event.emit.mockImplementationOnce(() => Promise.reject(new Error('connection lost')));
+
+      await sut.announceOnThisDay(NOW);
+      await sut.announceOnThisDay(new Date(NOW.getTime() + 60_000));
+
+      const sentTo = mocks.event.emit.mock.calls.map(([, event]) => (event as { userIds: string[] }).userIds[0]);
+      // the unsure one is not queued again; the one whose photos failed is tried again and sent
+      expect(sentTo).toEqual([unsureId, userId, failingId]);
+      // each person's day is saved before their push is queued, and kept
+      expect(mocks.systemMetadata.setEntry).toHaveBeenCalledWith('on-this-day-push', 'sent', unsureId, '2026-12-10');
+      expect(mocks.systemMetadata.setEntry).not.toHaveBeenCalledWith('on-this-day-push', 'sent', unsureId, null);
+    });
+
+    it('still sends after a restart at the chosen minute, and one failure costs nobody else theirs', async () => {
+      const [failingId, userId] = newUuids();
+      mocks.database.tryLock.mockResolvedValue(true);
+      // a server that stopped two minutes ago and has just started
+      rememberThrough(new Date(NOW.getTime() - 120_000));
+      mocks.user.getList.mockResolvedValue([{ id: failingId }, { id: userId }] as never);
+      mocks.user.getMetadata.mockResolvedValue(preferences({ pushTime: '08:30', pushTimeZone: 'America/Phoenix' }));
+      mocks.memory.getOnThisDayItems.mockImplementation((id) =>
+        id === failingId
+          ? Promise.reject(new Error('boom'))
+          : Promise.resolve([
+              { id: 'best', localDateTime: new Date('2025-12-10T12:00:00.000Z'), city: null, yearCount: 1 },
+            ]),
+      );
+
+      await sut.announceOnThisDay(new Date(NOW.getTime() + 40_000));
+      // the same minute again, as a second worker would: nothing more
+      await sut.announceOnThisDay(new Date(NOW.getTime() + 40_000));
+
+      expect(mocks.event.emit).toHaveBeenCalledTimes(1);
       expect(mocks.event.emit).toHaveBeenCalledWith(
         'PushNotify',
         expect.objectContaining({
-          type: PushEventType.Memories,
           userIds: [userId],
-          assetIds: ['asset-1', 'asset-2'],
-          systemTemplate: { version: 1, key: 'memories-many', args: { count: 2 } },
-          data: { count: 2 },
-          dedupeKey: expect.stringContaining(`memories/${userId}/`),
+          title: 'On this day, 1 year ago',
+          body: '1 photo',
+          systemTemplate: { version: 1, key: 'memories-on-this-day-one-unnamed-photo', args: {} },
         }),
       );
+    });
+
+    it('trusts no time ahead of now, and runs one check at a time', async () => {
+      const [userId] = newUuids();
+      mocks.database.tryLock.mockResolvedValue(true);
+      mocks.database.holdsLock.mockResolvedValue(true);
+      // written while the clock ran a day fast
+      rememberThrough(new Date(NOW.getTime() + 86_400_000));
+      mocks.user.getList.mockResolvedValue([{ id: userId }] as never);
+      mocks.user.getMetadata.mockResolvedValue(preferences({ pushTime: '08:30', pushTimeZone: 'America/Phoenix' }));
+      let release = () => {};
+      mocks.memory.getOnThisDayItems.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            release = () =>
+              resolve([
+                { id: 'best', localDateTime: new Date('2025-12-10T12:00:00.000Z'), city: 'Banff', yearCount: 3 },
+              ]);
+          }),
+      );
+
+      const slow = sut.announceOnThisDay(NOW);
+      await vi.waitFor(() => expect(mocks.memory.getOnThisDayItems).toHaveBeenCalled());
+      // the next tick comes while the first is still sending
+      await sut.announceOnThisDay(NOW);
+      release();
+      await slow;
+
+      expect(mocks.memory.getOnThisDayItems).toHaveBeenCalledTimes(1);
+      expect(mocks.event.emit).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves the sending to the worker that holds the lock', async () => {
+      mocks.database.tryLock.mockResolvedValue(false);
+      await sut.announceOnThisDay(NOW);
+      expect(mocks.user.getList).not.toHaveBeenCalled();
     });
   });
 

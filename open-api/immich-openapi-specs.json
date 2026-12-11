@@ -37045,6 +37045,68 @@
         "x-immich-permission": "activity.read"
       }
     },
+    "/frames/feed": {
+      "get": {
+        "description": "A page of up to 50 photos picked for a photo frame, best first: Best Photos score, named people, recent photos, memories and anniversaries. Of a ten-minute burst a page keeps the best photo, and photos of one day are spread out. Of a stack only the top photo shows. Videos, screenshots, documents, archived, trashed, sensitive and Locked items never show, nor items your Locked rules hide. The feed starts over when it runs out.",
+        "operationId": "getFrameFeed",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "`nextCursor` of the page before; leave out to start the feed",
+            "schema": {
+              "maxLength": 512,
+              "type": "string"
+            }
+          },
+          {
+            "name": "sources",
+            "required": false,
+            "in": "query",
+            "description": "What to show, comma separated: `highlights` (the default), `memories`, `album:<album id>`, `person:<person id>`. A photo in any of them can show.",
+            "schema": {
+              "maxLength": 4096,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrameFeedResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Read the frame feed",
+        "tags": [
+          "Memories"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "asset.read"
+      }
+    },
     "/help/articles/{section}/{slug}": {
       "get": {
         "description": "One help article as Markdown, from the help website. Only articles in the help index can be read.",
@@ -44919,6 +44981,88 @@
         "x-immich-permission": "capture.catalog.read"
       }
     },
+    "/media-imports/downloads": {
+      "get": {
+        "description": "Downloads newest first, without previews, and whether the account paused them all. Asked for counts, it also says how many files are running, waiting, needing the owner and saved over every download.",
+        "operationId": "getMediaDownloads",
+        "parameters": [
+          {
+            "name": "counts",
+            "required": false,
+            "in": "query",
+            "description": "Also count the files in each list over every download; it reads every file, so ask only when needed",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "The nextCursor of the page before; left out for the newest downloads",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "show",
+            "required": false,
+            "in": "query",
+            "description": "Only downloads with a file that is running, waiting, needing the owner or saved",
+            "schema": {
+              "$ref": "#/components/schemas/MediaDownloadShow"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaDownloadListDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List this account’s downloads, one page at a time",
+        "tags": [
+          "Capture"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "media-import.read"
+      }
+    },
     "/media-imports/inspect": {
       "post": {
         "operationId": "inspectMedia",
@@ -44969,7 +45113,99 @@
         "x-immich-permission": "media-import.create"
       }
     },
+    "/media-imports/pause": {
+      "put": {
+        "description": "While paused no download or subscription check starts new work; a file already being saved may finish. New downloads are still accepted and wait. It lasts until the account carries on.",
+        "operationId": "pauseMediaDownloads",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaDownloadsPauseDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaDownloadsPausedDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Pause every download of this account, or carry on",
+        "tags": [
+          "Capture"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "media-import.update"
+      }
+    },
     "/media-imports/{id}": {
+      "delete": {
+        "description": "Only the list entry goes. Photos and videos it saved stay in the library, and the record of what was saved is kept so nothing is downloaded twice. A download still running is refused: stop it first.",
+        "operationId": "removeMediaImport",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Take a download that is not running off the downloads list",
+        "tags": [
+          "Capture"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "media-import.update"
+      },
       "get": {
         "operationId": "getMediaImport",
         "parameters": [
@@ -74498,6 +74734,184 @@
           }
         ],
         "x-immich-state": "Alpha"
+      }
+    },
+    "/studio/projects/{id}/send-back": {
+      "get": {
+        "description": "Owner only. For the saved project: the file each editor would be sent, what that kind of file cannot carry (naming the clips), and how much media an archive with the media would hold.",
+        "operationId": "getStudioSendBack",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioSendBackDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "See what another editor would get",
+        "tags": [
+          "Studio projects"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Beta"
+          }
+        ],
+        "x-immich-state": "Beta"
+      },
+      "post": {
+        "description": "Owner only. Writes the saved project as Final Cut Pro 7 XML (Premiere Pro), OpenTimelineIO (DaVinci Resolve), Final Cut Pro XML or an edit decision list. Files are named by their file name; the other editor finds them on its own disk. The project is not changed.",
+        "operationId": "downloadStudioSendBack",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudioSendBackFileDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Download a Studio project for another editor",
+        "tags": [
+          "Studio projects"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Beta"
+          }
+        ],
+        "x-immich-state": "Beta"
+      }
+    },
+    "/studio/projects/{id}/send-back/archive": {
+      "post": {
+        "description": "Owner only. An OpenTimelineIO archive (.otioz) of the saved project with the original files it plays. Only your own files go in; a Locked item, or one that is someone else’s, is written as missing media.",
+        "operationId": "downloadStudioSendBackArchive",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Download a Studio project with its media for another editor",
+        "tags": [
+          "Studio projects"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Beta"
+          }
+        ],
+        "x-immich-state": "Beta"
       }
     },
     "/studio/projects/{id}/source-resolutions": {
@@ -121720,11 +122134,18 @@
             "description": "Pass as `before` to read the next page; null on the last page",
             "nullable": true,
             "type": "string"
+          },
+          "seenAt": {
+            "description": "Up to when the feed was marked seen before this read; newer items are new to the reader",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
           }
         },
         "required": [
           "items",
-          "nextCursor"
+          "nextCursor",
+          "seenAt"
         ],
         "type": "object"
       },
@@ -122996,6 +123417,86 @@
           "previewSizeInBytes",
           "previews",
           "sidecars"
+        ],
+        "type": "object"
+      },
+      "FrameFeedQueryDto": {
+        "properties": {
+          "cursor": {
+            "description": "`nextCursor` of the page before; leave out to start the feed",
+            "maxLength": 512,
+            "type": "string"
+          },
+          "sources": {
+            "description": "What to show, comma separated: `highlights` (the default), `memories`, `album:<album id>`, `person:<person id>`. A photo in any of them can show.",
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "FrameFeedResponseDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FrameItemDto"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "description": "Pass as `cursor` for the next page. The feed starts over when it runs out; null only when it is empty",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object"
+      },
+      "FrameItemDto": {
+        "properties": {
+          "assetId": {
+            "description": "The photo",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "caption": {
+            "description": "Place and year, or the year alone",
+            "nullable": true,
+            "type": "string"
+          },
+          "height": {
+            "description": "Height in pixels as displayed, 0 when unknown",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "isPortrait": {
+            "description": "Taller than wide",
+            "type": "boolean"
+          },
+          "takenAt": {
+            "description": "When it was taken, in the local time of the photo",
+            "format": "date-time",
+            "type": "string"
+          },
+          "width": {
+            "description": "Width in pixels as displayed, 0 when unknown",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "assetId",
+          "caption",
+          "height",
+          "isPortrait",
+          "takenAt",
+          "width"
         ],
         "type": "object"
       },
@@ -138725,6 +139226,113 @@
         ],
         "type": "object"
       },
+      "MediaDownloadCounts": {
+        "properties": {
+          "all": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "needs": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "running": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "saved": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "waiting": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "all",
+          "needs",
+          "running",
+          "saved",
+          "waiting"
+        ],
+        "type": "object"
+      },
+      "MediaDownloadListDto": {
+        "properties": {
+          "counts": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MediaDownloadCounts"
+              }
+            ],
+            "description": "Files in each list over every download, not only this page; sent only when counts is true",
+            "nullable": true
+          },
+          "imports": {
+            "description": "Downloads, newest first; previews are left out",
+            "items": {
+              "$ref": "#/components/schemas/MediaImportResponseDto"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "description": "Pass it as cursor for the next page; null on the last page",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "paused": {
+            "description": "Whether this account paused all its downloads",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "counts",
+          "imports",
+          "nextCursor",
+          "paused"
+        ],
+        "type": "object"
+      },
+      "MediaDownloadShow": {
+        "enum": [
+          "running",
+          "waiting",
+          "needs",
+          "saved"
+        ],
+        "type": "string"
+      },
+      "MediaDownloadsPauseDto": {
+        "additionalProperties": false,
+        "properties": {
+          "paused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "paused"
+        ],
+        "type": "object"
+      },
+      "MediaDownloadsPausedDto": {
+        "properties": {
+          "paused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "paused"
+        ],
+        "type": "object"
+      },
       "MediaFeedSupport": {
         "enum": [
           "per-url"
@@ -139997,6 +140605,11 @@
             "nullable": true,
             "type": "string"
           },
+          "errorCode": {
+            "description": "Why it stopped, as a stable code to translate (authentication_required, restricted, rate_limited, unsupported, too_large, incomplete, no_media, timeout, unavailable, failed and others); null when only the sentence in error is known",
+            "nullable": true,
+            "type": "string"
+          },
           "id": {
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
@@ -140158,6 +140771,11 @@
             "type": "integer"
           },
           "error": {
+            "nullable": true,
+            "type": "string"
+          },
+          "errorCode": {
+            "description": "Why it stopped, as a stable code to translate (authentication_required, restricted, rate_limited, unsupported, too_large, incomplete, no_media, timeout, unavailable, failed and others); null when only the sentence in error is known",
             "nullable": true,
             "type": "string"
           },
@@ -142064,6 +142682,14 @@
             "description": "Whether to make Mother's Day and Father's Day memories",
             "type": "boolean"
           },
+          "pushTime": {
+            "description": "When the On this day notification arrives, as HH:mm on your clock",
+            "type": "string"
+          },
+          "pushTimeZone": {
+            "description": "Your time zone for pushTime; empty follows the server",
+            "type": "string"
+          },
           "sidebarWeb": {
             "description": "Whether memories appear in web sidebar",
             "type": "boolean"
@@ -142074,6 +142700,8 @@
           "enabled",
           "occasionRegion",
           "occasions",
+          "pushTime",
+          "pushTimeZone",
           "sidebarWeb"
         ],
         "type": "object"
@@ -142108,6 +142736,16 @@
           "occasions": {
             "description": "Whether to make Mother's Day and Father's Day memories",
             "type": "boolean"
+          },
+          "pushTime": {
+            "description": "When the On this day notification arrives, as HH:mm on your clock",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "type": "string"
+          },
+          "pushTimeZone": {
+            "description": "Your time zone for pushTime, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too",
+            "maxLength": 64,
+            "type": "string"
           },
           "sidebarWeb": {
             "description": "Whether memories appear in web sidebar",
@@ -181770,6 +182408,21 @@
             "nullable": true,
             "type": "string"
           },
+          "stats": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SharedLinkStatsResponseDto"
+              }
+            ],
+            "description": "FL-915: how many times the link was opened and downloaded from, and when it last was, not counting its owner's own visits. Sent only to the link's owner; left out of what the link's visitors receive.",
+            "nullable": true,
+            "x-immich-history": [
+              {
+                "version": "v3.5.0",
+                "state": "Added"
+              }
+            ]
+          },
           "type": {
             "$ref": "#/components/schemas/SharedLinkType"
           },
@@ -181872,6 +182525,46 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "SharedLinkStatsResponseDto": {
+        "description": "Shared link view and download totals",
+        "properties": {
+          "downloadCount": {
+            "description": "How many downloads were made through the link, not counting its owner",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "lastDownloadedAt": {
+            "description": "When something was last downloaded through the link; null when nothing was",
+            "example": "2024-01-01T00:00:00.000Z",
+            "format": "date-time",
+            "nullable": true,
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": "string"
+          },
+          "lastViewedAt": {
+            "description": "When the link was last opened; null when it never was",
+            "example": "2024-01-01T00:00:00.000Z",
+            "format": "date-time",
+            "nullable": true,
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": "string"
+          },
+          "viewCount": {
+            "description": "How many times the link was opened, not counting its owner",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "downloadCount",
+          "lastDownloadedAt",
+          "lastViewedAt",
+          "viewCount"
+        ],
         "type": "object"
       },
       "SharedLinkType": {
@@ -191145,6 +191838,125 @@
           "width"
         ],
         "type": "object"
+      },
+      "StudioSendBackDto": {
+        "properties": {
+          "media": {
+            "description": "The media an archive with the media would hold",
+            "properties": {
+              "files": {
+                "description": "Files of yours the project uses",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sizeBytes": {
+                "description": "Their size together",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "unnamed": {
+                "description": "Files the project uses that are not yours to send or are no longer in your library; their clips are written as missing media",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "files",
+              "sizeBytes",
+              "unnamed"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "description": "The project name, which names the file",
+            "type": "string"
+          },
+          "targets": {
+            "items": {
+              "properties": {
+                "fileName": {
+                  "description": "The name of the file this target downloads",
+                  "type": "string"
+                },
+                "staysBehind": {
+                  "description": "What this file cannot carry, naming the clips",
+                  "items": {
+                    "properties": {
+                      "clips": {
+                        "description": "The clips it applies to, by name",
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "code": {
+                        "$ref": "#/components/schemas/StudioSendBackNoteCode"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "clips"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "target": {
+                  "$ref": "#/components/schemas/StudioSendBackTarget"
+                }
+              },
+              "required": [
+                "target",
+                "fileName",
+                "staysBehind"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "media",
+          "name",
+          "targets"
+        ],
+        "type": "object"
+      },
+      "StudioSendBackFileDto": {
+        "properties": {
+          "target": {
+            "$ref": "#/components/schemas/StudioSendBackTarget"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "type": "object"
+      },
+      "StudioSendBackNoteCode": {
+        "description": "What that kind of file cannot carry from a Studio project",
+        "enum": [
+          "effects",
+          "titles",
+          "upper-tracks",
+          "picture-moves",
+          "nests",
+          "grades"
+        ],
+        "type": "string"
+      },
+      "StudioSendBackTarget": {
+        "description": "Where the project goes: `premiere` gets Final Cut Pro 7 XML (.xml), `resolve` OpenTimelineIO (.otio), `finalcut` Final Cut Pro XML (.fcpxml), `edl` an edit decision list (.edl) any editor imports",
+        "enum": [
+          "premiere",
+          "resolve",
+          "finalcut",
+          "edl"
+        ],
+        "type": "string"
       },
       "StudioSiteDomainDto": {
         "nullable": true,

@@ -998,6 +998,10 @@
   display: flex;
   gap: var(--fl-space-2);
 }
+/* FL-1745: "Show more" keeps clear of the last row */
+.fl-creators .cr-dl + .cr-more {
+  margin-top: var(--fl-space-6);
+}
 .fl-creators .cr-chip small {
   color: var(--fl-muted);
   font-size: var(--fl-font-small);

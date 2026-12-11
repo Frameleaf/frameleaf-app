@@ -93,6 +93,7 @@ export const newAssetRepositoryMock = (): Mocked<RepositoryInterface<AssetReposi
     getUnlockedDetectionIds: vitest.fn().mockResolvedValue([]),
     isCastable: vitest.fn().mockResolvedValue(true),
     getStackSiblingIds: vitest.fn().mockResolvedValue([]),
+    getNotFavoriteIds: vitest.fn().mockResolvedValue([]),
     lock: vitest.fn().mockResolvedValue([]),
     lockGroupRows: vitest.fn().mockResolvedValue(undefined),
     lockGroupMembers: vitest.fn().mockResolvedValue([]),
