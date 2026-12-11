@@ -190,7 +190,7 @@
   }
   .words {
     display: grid;
-    gap: 2px;
+    gap: var(--fl-space-half);
     min-width: 0;
   }
   .words strong {
