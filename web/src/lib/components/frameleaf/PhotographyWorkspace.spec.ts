@@ -21,6 +21,10 @@ vi.mock('$lib/frameleaf/photography/workflow-api', async (original) => ({
   loadWorkflowSummaries: vi.fn(),
   workflowRequest: vi.fn(() => new Promise(() => {})),
 }));
+vi.mock('@frameleaf/ui', async () => ({
+  ...(await vi.importActual<typeof import('@frameleaf/ui')>('@frameleaf/ui')),
+  toastManager: { primary: vi.fn(), danger: vi.fn() },
+}));
 vi.mock('$lib/managers/auth-manager.svelte', () => ({
   authManager: { authenticated: true, user: { id: 'owner', name: 'North Studio' } },
 }));
@@ -293,7 +297,128 @@ describe('PhotographyWorkspace', () => {
     await fireEvent.change(screen.getByRole('combobox', { name: 'Sort shoot photos' }), { target: { value: 'best' } });
     expect(grid()).toEqual(['Show one.CR3', 'Show three.CR3', 'Show two.CR3', 'Show four.CR3']);
 
-    await fireEvent.click(screen.getByRole('button', { name: 'Closed eyes' }));
+    await fireEvent.click(
+      within(screen.getByRole('group', { name: 'Eye check' })).getByRole('button', { name: /^Closed eyes/ }),
+    );
     expect(grid()).toEqual(['Show two.CR3']);
+  });
+
+  describe('eye checks (FL-1637)', () => {
+    const box = { x: 0.1, y: 0.2, width: 0.2, height: 0.3 };
+    const eyes = (faces: Array<'closed' | 'soft' | 'open'>) => ({
+      faceCount: faces.length,
+      closedCount: faces.filter((face) => face === 'closed').length,
+      softCount: faces.filter((face) => face === 'soft').length,
+      unscoredCount: 0,
+      quality: 0.5,
+      faces: faces.map((face) => ({ closed: face === 'closed', soft: face === 'soft', checked: true, box })),
+    });
+    const grid = () =>
+      screen.getAllByRole('button', { name: /^Show / }).map((button) => button.getAttribute('aria-label'));
+    const chip = (name: string) =>
+      within(screen.getByRole('group', { name: 'Eye check' })).getByRole('button', { name: new RegExp(`^${name}`) });
+
+    beforeEach(() => {
+      vi.mocked(loadPhotos).mockResolvedValue({
+        photos: [
+          { ...photo('one'), eyes: eyes(['closed', 'open']) },
+          { ...photo('two'), eyes: eyes(['soft']) },
+          { ...photo('three'), eyes: eyes(['open']) },
+          { ...photo('four', -1), eyes: eyes(['closed']) },
+          photo('five'),
+        ],
+        nextCursor: null,
+      });
+    });
+
+    it('filters by one eye chip at a time, with counts, and shows every photo when the chip is chosen again', async () => {
+      await open();
+      expect(chip('Closed eyes')).toHaveTextContent('Closed eyes2');
+      expect(chip('Soft eyes')).toHaveTextContent('Soft eyes1');
+      expect(chip('All eyes open')).toHaveTextContent('All eyes open1');
+
+      await fireEvent.click(chip('Closed eyes'));
+      expect(grid()).toEqual(['Show one.CR3', 'Show four.CR3']);
+      await fireEvent.click(chip('Soft eyes'));
+      expect(chip('Closed eyes')).toHaveAttribute('aria-pressed', 'false');
+      expect(chip('Soft eyes')).toHaveAttribute('aria-pressed', 'true');
+      expect(grid()).toEqual(['Show two.CR3']);
+      await fireEvent.click(chip('Soft eyes'));
+      expect(grid()).toHaveLength(5);
+
+      // each chip has its own empty state
+      await fireEvent.click(screen.getByRole('button', { name: /^Selected/ }));
+      await fireEvent.click(chip('All eyes open'));
+      expect(screen.getByRole('heading', { name: 'No photo here has every eye open' })).toBeInTheDocument();
+      await fireEvent.click(chip('Soft eyes'));
+      expect(screen.getByRole('heading', { name: 'No soft eyes in this view' })).toBeInTheDocument();
+    });
+
+    it('draws a box on every face in Compare with E, and shows the legend only while the boxes are on', async () => {
+      const { container } = render(PhotographyWorkspace);
+      await fireEvent.click(await card());
+      await screen.findByRole('button', { name: 'Show one.CR3' });
+      await fireEvent.click(screen.getByRole('checkbox', { name: 'Select one.CR3' }));
+      await fireEvent.click(screen.getByRole('checkbox', { name: 'Select two.CR3' }));
+      await fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Compare photographs' });
+      const toggle = within(dialog).getByRole('button', { name: /^Eye check/ });
+      expect(toggle).toHaveAttribute('aria-pressed', 'false');
+      expect(within(dialog).queryByRole('list', { name: 'What the box colours mean' })).toBeNull();
+
+      await fireEvent.keyDown(window, { key: 'e' });
+      expect(toggle).toHaveAttribute('aria-pressed', 'true');
+      expect(within(dialog).getByRole('list', { name: 'What the box colours mean' })).toBeInTheDocument();
+      const boxes = [...container.ownerDocument.querySelectorAll<HTMLElement>('dialog .phw-eye-box')];
+      expect(boxes.map((element) => element.dataset.eyes)).toEqual(['closed', 'open', 'soft']);
+      expect(boxes[0].style.left).toBe('10.00%');
+      expect(within(dialog).getByText('Face 1: Closed eyes · Face 2: Open, sharp')).toBeInTheDocument();
+      // Shift E does not open the reject confirmation over Compare
+      await fireEvent.keyDown(window, { key: 'E', shiftKey: true });
+      expect(screen.queryByRole('dialog', { name: /with closed eyes/ })).toBeNull();
+
+      await fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute('aria-pressed', 'false');
+      expect(container.ownerDocument.querySelector('dialog .phw-eye-box')).toBeNull();
+    });
+
+    it('asks before rejecting closed eyes with Shift E, skips photos already rejected and deletes nothing', async () => {
+      const { toastManager } = await import('@frameleaf/ui');
+      await open();
+      await fireEvent.keyDown(window, { key: 'E', shiftKey: true });
+      const dialog = await screen.findByRole('dialog', { name: 'Reject 1 photo with closed eyes?' });
+      expect(
+        within(dialog).getByText(
+          'From the photos in this view, every frame where someone’s eyes are closed is marked Rejected. Nothing is deleted, and frames with soft or open eyes are left alone.',
+        ),
+      ).toBeInTheDocument();
+      // four.CR3 is already rejected
+      expect(within(dialog).getByText('one.CR3')).toBeInTheDocument();
+      expect(within(dialog).queryByText('four.CR3')).toBeNull();
+      expect(within(dialog).getByText('Face 1: Closed eyes · Face 2: Open, sharp')).toBeInTheDocument();
+      expect(ratePhoto).not.toHaveBeenCalled();
+
+      await fireEvent.click(within(dialog).getByRole('button', { name: 'Reject 1 photo' }));
+      expect(ratePhoto).toHaveBeenCalledTimes(1);
+      expect(ratePhoto).toHaveBeenCalledWith('shoot', 'one', -1);
+      expect(screen.getByRole('button', { name: 'Restore one.CR3' })).toHaveAttribute('aria-pressed', 'true');
+      expect(toastManager.primary).toHaveBeenCalledWith(
+        '1 photo rejected. Restore any of them with the restore button on its photo.',
+      );
+      // nothing left to reject in this view
+      expect(screen.getByRole('button', { name: 'Reject closed eyes…' })).toBeDisabled();
+    });
+
+    it('looks only at the selected photos when there is a selection', async () => {
+      await open();
+      await fireEvent.click(screen.getByRole('checkbox', { name: 'Select two.CR3' }));
+      expect(screen.getByRole('button', { name: 'Reject closed eyes…' })).toBeDisabled();
+      await fireEvent.click(screen.getByRole('checkbox', { name: 'Select one.CR3' }));
+      await fireEvent.click(screen.getByRole('button', { name: 'Reject closed eyes…' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Reject 1 photo with closed eyes?' });
+      expect(within(dialog).getByText(/^From the photos you selected,/)).toBeInTheDocument();
+      await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expect(ratePhoto).not.toHaveBeenCalled();
+    });
   });
 });

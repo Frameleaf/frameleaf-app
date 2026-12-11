@@ -2700,3 +2700,158 @@
   margin: var(--fl-space-1) 0 0;
   padding: 0;
 }
+
+/* FL-1637: eye chips, face boxes on the large preview, Reject closed eyes (the approved prototype's assisted-cull.css). */
+.phw-eye-tools {
+  gap: var(--fl-space-3);
+  margin: var(--fl-space-4) 0 var(--fl-space-2);
+}
+.phw-eye-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fl-space-2);
+}
+.phw-eye-chips small {
+  margin-inline-start: var(--fl-space-2);
+  color: var(--fl-muted);
+  font-size: var(--fl-font-xs, 11px);
+}
+.phw-reject-closed {
+  margin-inline-start: auto;
+}
+.phw-eye-preview {
+  position: relative;
+  display: block;
+  height: 100%;
+}
+.phw-eye-boxes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.phw-eye-box {
+  position: absolute;
+  border: 2px solid var(--phw-eye-box);
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px #0009;
+}
+.phw-eye-box small {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: -2px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--phw-eye-box);
+  color: #10140f;
+  font-size: var(--fl-font-xs, 11px);
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* Problem labels sit above the box and good ones below, so neighbouring faces in a group do not cover each other. */
+.phw-eye-box:is([data-eyes='soft'], [data-eyes='closed']) small {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+:is(.phw-eye-box, .phw-eye-box-legend li)[data-eyes='open'] {
+  --phw-eye-box: #3ecf6e;
+}
+:is(.phw-eye-box, .phw-eye-box-legend li)[data-eyes='soft'] {
+  --phw-eye-box: #f0b429;
+}
+:is(.phw-eye-box, .phw-eye-box-legend li)[data-eyes='closed'] {
+  --phw-eye-box: #ff6b5e;
+}
+.phw-eye-box[data-eyes='unchecked'] {
+  --phw-eye-box: #c9c9c4;
+}
+.phw-eye-box-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fl-space-4);
+  margin-bottom: var(--fl-space-4);
+}
+.phw-eye-box-bar svg {
+  vertical-align: -3px;
+  margin-inline-end: var(--fl-space-2);
+}
+.phw-eye-box-bar kbd {
+  margin-inline-start: 6px;
+  padding: 1px 6px;
+  border: 1px solid var(--fl-border);
+  border-radius: 5px;
+  font: inherit;
+  font-size: var(--fl-font-xs, 11px);
+}
+.phw-eye-box-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fl-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--fl-muted);
+  font-size: var(--fl-font-small);
+}
+.phw-eye-box-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.phw-eye-box-legend li::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--phw-eye-box);
+  border-radius: 4px;
+}
+/* With the boxes on, the large preview shows the whole photo, so each box sits on its face. */
+.phw-inspector-cover.has-eye-boxes {
+  height: auto;
+  aspect-ratio: auto;
+}
+.phw-inspector-cover.has-eye-boxes img {
+  height: auto;
+  object-fit: fill;
+}
+.phd-owner-compare .phw-eye-preview {
+  width: fit-content;
+  height: auto;
+  margin-inline: auto;
+}
+.phd-owner-compare .phw-eye-preview img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 60dvh;
+}
+.phw-reject-list {
+  display: grid;
+  gap: var(--fl-space-3);
+  margin: var(--fl-space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.phw-reject-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--fl-space-3);
+}
+.phw-reject-list img,
+.phw-reject-list .ph-thumb-missing {
+  flex: none;
+  width: 72px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: var(--fl-radius-control);
+}
+.phw-reject-list small {
+  display: block;
+  color: var(--fl-muted);
+}
+@media (max-width: 650px) {
+  .phd-owner-compare .phw-eye-preview img {
+    max-height: 40dvh;
+  }
+}

@@ -17201,6 +17201,17 @@ export type PhotographyPhotoEyesDto = {
     faceCount: number;
     /** Each face, left to right */
     faces: {
+        /** Where the face is, as fractions of the image width and height */
+        box?: {
+            /** Height */
+            height: number;
+            /** Width */
+            width: number;
+            /** Left edge */
+            x: number;
+            /** Top edge */
+            y: number;
+        };
         /** The eyes have been checked */
         checked: boolean;
         /** The eyes are closed */

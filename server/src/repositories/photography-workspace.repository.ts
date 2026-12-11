@@ -131,7 +131,8 @@ export class PhotographyWorkspaceRepository {
    * values don't apply here; read them through the config service if that's ever needed.
    */
   async eyeSummaries(assetIds: string[]) {
-    type Face = { closed: boolean; soft: boolean; checked: boolean };
+    type Box = { x: number; y: number; width: number; height: number };
+    type Face = { closed: boolean; soft: boolean; checked: boolean; box?: Box };
     type Summary = {
       faceCount: number;
       closedCount: number;
@@ -153,7 +154,14 @@ export class PhotographyWorkspaceRepository {
         SELECT face."assetId", face."boundingBoxX1", face."eyeScoreVersion" IS NOT NULL AS checked,
           coalesce(face."eyesOpen" < limits.closed, false) AS closed,
           coalesce(face."eyeSharpness" < limits.soft, false) AS soft,
-          0.6 * face."eyesOpen" + 0.4 * face."eyeSharpness" AS quality
+          0.6 * face."eyesOpen" + 0.4 * face."eyeSharpness" AS quality,
+          -- FL-1637: where the face is, as fractions of the image, for the eye check's face boxes
+          CASE WHEN face."imageWidth" > 0 AND face."imageHeight" > 0 THEN jsonb_build_object(
+            'x', least(greatest(face."boundingBoxX1"::float8 / face."imageWidth", 0), 1),
+            'y', least(greatest(face."boundingBoxY1"::float8 / face."imageHeight", 0), 1),
+            'width', least(greatest((face."boundingBoxX2" - face."boundingBoxX1")::float8 / face."imageWidth", 0), 1),
+            'height', least(greatest((face."boundingBoxY2" - face."boundingBoxY1")::float8 / face."imageHeight", 0), 1)
+          ) END AS box
         FROM public.asset_face face CROSS JOIN limits
         WHERE face."assetId" = ANY(${assetIds}::uuid[]) AND face."deletedAt" IS NULL AND face."isVisible"
       )
@@ -162,7 +170,8 @@ export class PhotographyWorkspaceRepository {
         count(*) FILTER (WHERE soft)::int AS "softCount",
         count(*) FILTER (WHERE NOT checked)::int AS "unscoredCount",
         min(quality)::float8 AS quality,
-        jsonb_agg(jsonb_build_object('closed', closed, 'soft', soft, 'checked', checked) ORDER BY "boundingBoxX1") AS faces
+        jsonb_agg(jsonb_strip_nulls(jsonb_build_object('closed', closed, 'soft', soft, 'checked', checked, 'box', box))
+          ORDER BY "boundingBoxX1") AS faces
       FROM faces
       GROUP BY "assetId"
     `.execute(this.db);
