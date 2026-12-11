@@ -16,6 +16,7 @@ import {
   RemoteSourceAuthError,
   RemoteSourceError,
   type RemoteSourceProvider,
+  type RemoteSourceSession,
 } from 'src/import-connectors/remote-source.js';
 import { TakeoutStagingError } from 'src/repositories/takeout-staging.repository.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
@@ -554,7 +555,9 @@ const readCredentials = (input: Record<string, unknown>, fail: (label: string) =
  */
 export const smugmugRemoteSourceProvider = (
   options: SmugMugOptions = {},
-): RemoteSourceProvider & { open(credentials: Record<string, unknown>): SmugMugSource } => ({
+): Omit<RemoteSourceProvider, 'open'> & {
+  open(credentials: Record<string, unknown>, session?: RemoteSourceSession): SmugMugSource;
+} => ({
   provider: SMUGMUG_PROVIDER,
   async credentials(input) {
     const credentials = readCredentials(input, (label) => new RemoteSourceError(`Enter a valid SmugMug ${label}`));
