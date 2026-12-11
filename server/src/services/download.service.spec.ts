@@ -72,6 +72,38 @@ describe(DownloadService.name, () => {
   });
 
   describe('downloadArchive', () => {
+    describe('shared link download count (FL-915)', () => {
+      const archive = { stream: new Readable() };
+      const build = () => vitest.spyOn(sut as unknown as { buildArchive: () => Promise<unknown> }, 'buildArchive');
+
+      it('counts an archive made through a shared link', async () => {
+        build().mockResolvedValue(archive);
+        mocks.sharedLink.recordDownload.mockResolvedValue();
+
+        await expect(sut.downloadArchive(authStub.adminSharedLink, { assetIds: [newUuid()] }, {})).resolves.toBe(
+          archive,
+        );
+
+        await vitest.waitFor(() =>
+          expect(mocks.sharedLink.recordDownload).toHaveBeenCalledWith(authStub.adminSharedLink.sharedLink.id),
+        );
+      });
+
+      it('counts nothing when the archive is refused, or is not through a link', async () => {
+        build().mockRejectedValueOnce(new BadRequestException('refused'));
+        await expect(sut.downloadArchive(authStub.adminSharedLink, { assetIds: [newUuid()] }, {})).rejects.toThrow(
+          'refused',
+        );
+
+        build().mockResolvedValue(archive);
+        await sut.downloadArchive(authStub.admin, { assetIds: [newUuid()] });
+        // let anything left running finish
+        await new Promise((resolve) => setImmediate(resolve));
+
+        expect(mocks.sharedLink.recordDownload).not.toHaveBeenCalled();
+      });
+    });
+
     it('refuses additional originals when a shared link hides embedded metadata', async () => {
       const asset = AssetFactory.create();
       mocks.access.asset.checkSharedLinkAccess.mockResolvedValue(new Set([asset.id]));

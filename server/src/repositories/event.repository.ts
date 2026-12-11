@@ -221,6 +221,8 @@ type EventMap = {
   LockedEncryptionOff: [{ userId: string }];
   /** FL-721: a restore changed a person's key file; every process drops the key it holds for them. */
   LockedKeyChanged: [{ userId: string }];
+  /** FL-1994: a legacy release was recorded by the job worker. Identifiers only; the receiver re-reads the claim. */
+  LegacyClaimReleased: [{ claimId: string; ownerId: string; contactId: string }];
 };
 
 export type AdminNotice = {

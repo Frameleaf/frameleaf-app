@@ -505,6 +505,44 @@ it('loads both comparison previews together and drops a reply for an earlier com
   }
   await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalledTimes(2));
 });
+// FL-1906: a preview that fails says so in its place, with Try again, instead of loading for ever.
+it('says an opened photograph did not load and loads it again from Try again', async () => {
+  render(PhotographyClient, { galleryId: 'shoot' });
+  await screen.findByText('The wedding collection');
+  vi.mocked(galleryMedia).mockRejectedValueOnce(new Error('offline'));
+  await fireEvent.click(screen.getByRole('button', { name: 'View photo 7' }));
+  const dialog = await screen.findByRole('dialog');
+  const failed = await within(dialog).findByTestId('frameleaf-inline-error');
+  expect(failed).toHaveTextContent(en.frameleaf_photography_error_generic);
+  expect(within(dialog).queryByText(en.frameleaf_photography_client_loading_photo)).toBeNull();
+  await fireEvent.click(within(failed).getByRole('button', { name: en.frameleaf_error_retry }));
+  expect(await within(dialog).findByRole('img', { name: 'Photo 7' })).toBeInTheDocument();
+  expect(within(dialog).queryByTestId('frameleaf-inline-error')).toBeNull();
+});
+it('says which side of a comparison did not load and retries that side alone', async () => {
+  const second = { ...view.photos[0], id: 'second', number: 8 };
+  vi.mocked(galleryRequest).mockResolvedValue({ ...structuredClone(view), photos: [view.photos[0], second] });
+  render(PhotographyClient, { galleryId: 'shoot' });
+  await screen.findByText('The wedding collection');
+  await fireEvent.click(screen.getByRole('checkbox', { name: 'Compare photo 7' }));
+  await fireEvent.click(screen.getByRole('checkbox', { name: 'Compare photo 8' }));
+  vi.mocked(galleryMedia).mockImplementation((_gallery, id, kind) =>
+    kind === 'preview' && id === 'second'
+      ? Promise.reject(new Error('offline'))
+      : Promise.resolve(new Blob(['jpeg'], { type: 'image/jpeg' })),
+  );
+  await fireEvent.click(screen.getAllByRole('button', { name: 'Compare' })[0]);
+  const dialog = await screen.findByRole('dialog');
+  const failed = await within(dialog).findByTestId('frameleaf-inline-error');
+  expect(within(dialog).getByRole('img', { name: 'Photo 7' })).toBeInTheDocument();
+  expect(within(dialog).queryByText(en.loading)).toBeNull();
+  vi.mocked(galleryMedia).mockClear();
+  vi.mocked(galleryMedia).mockResolvedValue(new Blob(['jpeg'], { type: 'image/jpeg' }));
+  await fireEvent.click(within(failed).getByRole('button', { name: en.frameleaf_error_retry }));
+  expect(await within(dialog).findByRole('img', { name: 'Photo 8' })).toBeInTheDocument();
+  expect(galleryMedia).toHaveBeenCalledTimes(1);
+  expect(galleryMedia).toHaveBeenCalledWith('shoot', 'second', 'preview', 'scoped');
+});
 it('shows the studio welcome and stops at the selection limit', async () => {
   const limited = structuredClone(view);
   limited.pricing.selectionLimit = 1;

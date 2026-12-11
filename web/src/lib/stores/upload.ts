@@ -4,11 +4,12 @@ import { UploadState, type UploadAsset } from '$lib/types';
 function createUploadStore() {
   const uploadAssets = writable<Array<UploadAsset>>([]);
   const indexById = new Map<string, number | number[]>();
-  const stats = writable<{ errors: number; duplicates: number; success: number; total: number }>({
+  const stats = writable<{ errors: number; duplicates: number; success: number; total: number; skipped: number }>({
     errors: 0,
     duplicates: 0,
     success: 0,
     total: 0,
+    skipped: 0,
   });
 
   const addIndex = (id: string, index: number) => {
@@ -146,6 +147,11 @@ function createUploadStore() {
               break;
             }
 
+            case UploadState.SKIPPED: {
+              stats.skipped--;
+              break;
+            }
+
             case UploadState.DONE: {
               break;
             }
@@ -191,11 +197,19 @@ function createUploadStore() {
   const clearFinished = () =>
     uploadAssets.update((value) => {
       const duplicates = value.reduce((count, item) => count + (item.state === UploadState.DUPLICATED ? 1 : 0), 0);
-      if (duplicates > 0) {
-        stats.update((current) => ({ ...current, duplicates: current.duplicates - duplicates }));
+      const skipped = value.reduce((count, item) => count + (item.state === UploadState.SKIPPED ? 1 : 0), 0);
+      if (duplicates > 0 || skipped > 0) {
+        stats.update((current) => ({
+          ...current,
+          duplicates: current.duplicates - duplicates,
+          skipped: current.skipped - skipped,
+        }));
       }
       const remaining = value.filter(
-        (item) => item.state !== UploadState.DONE && item.state !== UploadState.DUPLICATED,
+        (item) =>
+          item.state !== UploadState.DONE &&
+          item.state !== UploadState.DUPLICATED &&
+          item.state !== UploadState.SKIPPED,
       );
       rebuildIndex(remaining);
       return remaining;
@@ -204,10 +218,10 @@ function createUploadStore() {
   const reset = () => {
     indexById.clear();
     uploadAssets.set([]);
-    stats.set({ errors: 0, duplicates: 0, success: 0, total: 0 });
+    stats.set({ errors: 0, duplicates: 0, success: 0, total: 0, skipped: 0 });
   };
 
-  const track = (value: 'success' | 'duplicate' | 'error') => {
+  const track = (value: 'success' | 'duplicate' | 'error' | 'skipped') => {
     stats.update((stats) => {
       switch (value) {
         case 'success': {
@@ -222,6 +236,11 @@ function createUploadStore() {
 
         case 'error': {
           stats.errors++;
+          break;
+        }
+
+        case 'skipped': {
+          stats.skipped++;
           break;
         }
       }

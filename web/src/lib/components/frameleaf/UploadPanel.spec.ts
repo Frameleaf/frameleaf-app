@@ -3,6 +3,7 @@ import { addMessages } from 'svelte-i18n';
 import { get } from 'svelte/store';
 import { uploadAssetsStore } from '$lib/stores/upload';
 import { UploadState } from '$lib/types';
+import { unfinishedUploads, type UnfinishedUpload } from '$lib/utils/upload-resume';
 import en from '../../../../../i18n/en.json';
 import UploadPanel from './UploadPanel.svelte';
 
@@ -20,6 +21,7 @@ const makeFile = (name: string, size = 1024) => new File([new Uint8Array(size)],
 beforeEach(() => {
   addMessages('dev', en);
   uploadAssetsStore.reset();
+  unfinishedUploads.set([]);
 });
 
 describe('UploadPanel', () => {
@@ -240,5 +242,87 @@ describe('UploadPanel', () => {
     render(UploadPanel);
 
     expect(screen.queryByRole('button', { name: en.frameleaf_transfer_clear_finished })).toBeNull();
+  });
+
+  describe('carrying on after a lost connection or a reload (FL-835)', () => {
+    const MiB = 2 ** 20;
+    const unfinished = (name: string): UnfinishedUpload => ({
+      key: `owner:${name}:${200 * MiB}`,
+      ownerId: 'owner',
+      sha256: name,
+      size: 200 * MiB,
+      name,
+      type: 'video/mp4',
+      lastModified: 1,
+      resourceUrl: `/api/assets/uploads/${name}`,
+      offset: 50 * MiB,
+      updatedAt: Date.now(),
+    });
+
+    it('says an upload is paused while there is no connection, and that it continues by itself', () => {
+      uploadAssetsStore.addItem({ id: 'film', file: makeFile('film.mov') });
+      uploadAssetsStore.markStarted('film');
+      uploadAssetsStore.updateItem('film', { progress: 50, paused: true });
+
+      const { container } = render(UploadPanel);
+
+      expect(container.querySelector(':scope [data-status="paused"] .fl-meta')?.textContent).toContain(
+        'continues when you’re back online',
+      );
+      expect(screen.getByText(en.frameleaf_transfer_uploads_paused)).toBeInTheDocument();
+      expect(screen.getByText(en.frameleaf_transfer_offline_banner)).toBeInTheDocument();
+    });
+
+    it('says an upload is continuing from what the server already has', () => {
+      uploadAssetsStore.addItem({ id: 'film', file: makeFile('film.mov') });
+      uploadAssetsStore.markStarted('film');
+      uploadAssetsStore.updateItem('film', { progress: 50, resumed: true });
+
+      const { container } = render(UploadPanel);
+
+      expect(container.querySelector(':scope [data-status="resuming"] .fl-meta')?.textContent).toContain(
+        'Continuing from',
+      );
+      expect(screen.getByText('Continuing 1 upload')).toBeInTheDocument();
+      expect(screen.queryByText(en.frameleaf_transfer_offline_banner)).toBeNull();
+    });
+
+    it('lists uploads the page closed on, with their file to pick, and forgets them when asked', async () => {
+      const fetchMock = vi.fn(() => Promise.resolve(new Response(null, { status: 204 })));
+      vi.stubGlobal('fetch', fetchMock);
+      unfinishedUploads.set([unfinished('kayak.mov'), unfinished('drone.mp4')]);
+
+      const { container } = render(UploadPanel);
+
+      expect(screen.getByText('2 uploads to finish')).toBeInTheDocument();
+      expect(container.querySelectorAll('[data-status="needs-file"]')).toHaveLength(2);
+      // Each button names its file, so a screen reader can tell them apart.
+      expect(
+        screen.getAllByRole('button', { name: new RegExp(`^${en.frameleaf_transfer_choose_file} `) }),
+      ).toHaveLength(2);
+      expect(container.querySelector(':scope [data-status="needs-file"] .fl-meta')?.textContent).toContain(
+        'already uploaded · pick the file to continue',
+      );
+
+      await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_transfer_forget_unfinished }));
+
+      await waitFor(() => expect(container.querySelector('.fl-panel')).toBeNull());
+      expect(fetchMock).toHaveBeenCalledWith('/api/assets/uploads/kayak.mov', { method: 'DELETE' });
+      expect(get(unfinishedUploads)).toEqual([]);
+      vi.unstubAllGlobals();
+    });
+
+    it('says a file was skipped because it was deleted from the library', () => {
+      uploadAssetsStore.addItem({ id: 'gone', file: makeFile('gone.jpg') });
+      uploadAssetsStore.track('skipped');
+      uploadAssetsStore.updateItem('gone', { state: UploadState.SKIPPED });
+
+      const { container } = render(UploadPanel);
+
+      expect(container.querySelector(':scope [data-status="skipped"] .fl-meta')?.textContent).toBe(
+        en.frameleaf_transfer_meta_skipped,
+      );
+      expect(container.querySelector(':scope .fl-panel-head-text span')?.textContent).toContain('1 skipped');
+    });
   });
 });

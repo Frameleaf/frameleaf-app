@@ -184,8 +184,7 @@ const setup = async () => {
     { relinkOne: vi.fn() } as never,
     config as never,
     connectors,
-    // FL-1045: tags and a file's own date are only read for another export's format
-    {} as never,
+    { upsert: vi.fn().mockResolvedValue([]), bulkTagAssets: vi.fn() } as never,
     {} as never,
   );
 

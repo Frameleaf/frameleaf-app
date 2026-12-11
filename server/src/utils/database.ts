@@ -1956,7 +1956,7 @@ const ownerRuleIds = (key: 'tagIds' | 'personIds' | 'petIds') =>
  * `hiddenContentAssetExists` makes for the owner's own session — read from the owner's stored
  * preferences.
  */
-const matchesOwnerRules = (assetId: Expression<unknown>, ownerId: Expression<unknown>) => sql<boolean>`exists (
+export const matchesOwnerRules = (assetId: Expression<unknown>, ownerId: Expression<unknown>) => sql<boolean>`exists (
     select 1
     from user_metadata as owner_rules
     where owner_rules."userId" = ${ownerId}

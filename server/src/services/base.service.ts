@@ -5,7 +5,7 @@ import { cloneDeep } from 'lodash-es';
 import sanitize from 'sanitize-filename';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { DB } from 'src/schema/index.js';
-import type { ClassConstructor } from 'src/types.js';
+import type { ClassConstructor, JobItem } from 'src/types.js';
 import type { SetupGateDeps } from 'src/utils/frameleaf-setup-gate.js';
 import type { MailConnectionDeps } from 'src/utils/mail-connection.js';
 import type { EnglishPlaceNames, PlaceNameLanguage, PlaceNamesLocalized } from 'src/utils/place-names.js';
@@ -133,6 +133,7 @@ import { getPreferences } from 'src/utils/preferences.js';
 import { replaceLockedProfileImages } from 'src/utils/profile-image.js';
 import { resolvePublicUrl } from 'src/utils/public-url.js';
 import { isServerOwner, requireServerOwner } from 'src/utils/server-owner.js';
+import { type SharedLinkVisitor, sharedLinkVisits } from 'src/utils/shared-link-activity.js';
 import { usernameProblem } from 'src/validation.js';
 
 /**
@@ -1008,8 +1009,9 @@ export class BaseService {
    * only marked `pendingUnlockAt` (as were Studio results they kept locked); a sweep of each owner
    * queues their unseals, which remove the locks once the files are plain.
    */
-  protected async afterAssetsUnlocked(assetIds: string[]): Promise<void> {
+  protected async afterAssetsUnlocked(assetIds: string[], ownerId: string): Promise<void> {
     await this.eventRepository.emit('HouseholdFeedAssets', { assetIds });
+    await this.queueGuardianCopies(assetIds, ownerId);
     const owners = new Set(
       (await this.assetRepository.getLockedEncryptionItems(assetIds))
         .filter(({ pending }) => pending)
@@ -1017,6 +1019,27 @@ export class BaseService {
     );
     for (const userId of owners) {
       await this.jobRepository.queue({ name: JobName.LockedSweep, data: { userId } });
+    }
+  }
+
+  /**
+   * FL-2023: a child's guardians get no copy of a Locked item, so once the child unlocks it, send it to them now
+   * (the copy's own guards still skip one they already have or deleted).
+   * ponytail: an item unhidden by a change to the child's Locked rules is not re-sent; add it if that matters.
+   */
+  private async queueGuardianCopies(assetIds: string[], ownerId: string): Promise<void> {
+    if (assetIds.length === 0) {
+      return;
+    }
+    // every unlock is of the person's own items
+    const jobs: JobItem[] = ((await this.userRepository.getGuardianIds(ownerId)) ?? []).flatMap((targetOwnerId) =>
+      assetIds.map((sourceAssetId) => ({
+        name: JobName.PartnerCopyAsset as const,
+        data: { sourceAssetId, targetOwnerId, partnerSharedById: ownerId },
+      })),
+    );
+    if (jobs.length > 0) {
+      await this.jobRepository.queueAll(jobs);
     }
   }
 
@@ -1183,6 +1206,43 @@ export class BaseService {
       await this.accountEventRepository.create(event);
     } catch (error) {
       this.logger.error(`Unable to record account activity (${event.action}): ${error}`);
+    }
+  }
+
+  /**
+   * FL-915: counts a view of, or a download through, the shared link a request came by. A view counts
+   * once per visitor for as long as they keep coming back within 30 minutes (`SharedLinkVisitTracker`);
+   * a download counts the same way, so one save that the browser retries, a download split into several
+   * archives, or a Live Photo's two files count once. A download with no known address always counts. The link's owner, recognised by the session cookie their browser sends along,
+   * is never counted. The visitor's address is used only in memory, to tell a repeat visit: it is not
+   * stored and not logged. This never throws, and callers do not wait for it, so counting can neither
+   * fail nor hold up the request.
+   */
+  protected async recordSharedLinkActivity(
+    auth: AuthDto,
+    kind: 'view' | 'download',
+    visitor: SharedLinkVisitor = {},
+  ): Promise<void> {
+    const link = auth.sharedLink;
+    if (!link) {
+      return;
+    }
+    try {
+      if (visitor.sessionToken) {
+        const session = await this.sessionRepository.getByToken(this.cryptoRepository.hashSha256(visitor.sessionToken));
+        if (session?.user?.id === link.userId) {
+          return;
+        }
+      }
+      if (kind === 'download') {
+        if (!visitor.address || sharedLinkVisits.isNewVisit(`download:${link.id}`, visitor.address)) {
+          await this.sharedLinkRepository.recordDownload(link.id);
+        }
+      } else if (sharedLinkVisits.isNewVisit(link.id, visitor.address ?? '')) {
+        await this.sharedLinkRepository.recordView(link.id);
+      }
+    } catch (error) {
+      this.logger.warn(`Unable to count a shared link ${kind}: ${error}`);
     }
   }
 

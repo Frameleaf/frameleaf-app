@@ -90,6 +90,7 @@ import {
   saveMayStart,
   sendEditorDraft,
   shouldResendDraft,
+  takeFirstDraft,
   type DraftSendState,
   type EditorMount,
 } from './draft-sync'
@@ -874,8 +875,8 @@ function onLoadFinished(state: Session, projectId: string, error: unknown) {
   if (outcome === 'loaded') {
     publishScopeOwner(state, timelineEditContent)
     // A brand-new project is stored as its first draft as soon as it has loaded, so "make a movie"
-    // is kept.
-    if (mount.generation === 0 && !state.context.project.graph) void sendDraft(state, mount)
+    // is kept. A saved project the host is still reading has no graph yet either: `update` asks again.
+    sendFirstDraft(state)
   } else if (outcome === 'failed') {
     usePreviewBridgeStore.setState({ scopeOwner: null })
     useTimelineSettingsStore.getState().markClean()
@@ -884,6 +885,12 @@ function onLoadFinished(state: Session, projectId: string, error: unknown) {
       error: `The editor could not load this revision: ${error instanceof Error ? error.message : String(error)}`,
     })
   }
+}
+
+function sendFirstDraft(state: Session) {
+  const { project } = state.context
+  if (takeFirstDraft(state, { hasGraph: !!project.graph, hasLease: project.hasLease }))
+    void sendDraft(state, state.mount)
 }
 
 /**
@@ -1230,6 +1237,7 @@ async function update(context: StudioHostContext): Promise<void> {
   ) {
     void state.localImports?.retry()
   }
+  sendFirstDraft(state)
   if (
     shouldResendDraft({
       pending: state.pendingSend,

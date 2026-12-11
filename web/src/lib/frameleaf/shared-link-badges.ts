@@ -74,3 +74,17 @@ export const relativeTime = (at: string | number | Date, now = Date.now(), local
   }
   return format.format(sign * Math.round(span / (365 * DAY)), 'year');
 };
+
+/**
+ * FL-915: when a link was last opened, as the design's `linkStats` says it: "5 minutes ago" or
+ * "3 hours ago" within a day, "Yesterday", then "12 days ago", with a capital to stand alone under
+ * its "Last viewed" label. Phrased by the browser's relative-time formatter for every language.
+ */
+export const lastViewedLabel = (at: string | number | Date, now = Date.now(), locale?: string): string => {
+  const days = Math.floor((now - new Date(at).getTime()) / DAY);
+  const text =
+    days < 1
+      ? relativeTime(at, now, locale)
+      : new Intl.RelativeTimeFormat(locale, { numeric: days === 1 ? 'auto' : 'always' }).format(-days, 'day');
+  return text.charAt(0).toLocaleUpperCase(locale) + text.slice(1);
+};

@@ -40,6 +40,7 @@ import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { type DirectImageAddress, SharedLinkService } from 'src/services/shared-link.service.js';
 import { sendFile } from 'src/utils/file.js';
 import { respondWithCookie } from 'src/utils/response.js';
+import { sessionTokenOf } from 'src/utils/shared-link-activity.js';
 import { UUIDParamDto } from 'src/validation.js';
 
 const getAuthTokens = (cookies: Record<string, string> | undefined) => {
@@ -108,7 +109,7 @@ export class SharedLinkController {
     @Res({ passthrough: true }) res: Response,
     @GetLoginDetails() loginDetails: LoginDetails,
   ): Promise<SharedLinkResponseDto> {
-    const { sharedLink, token } = await this.service.login(auth, dto, loginDetails);
+    const { sharedLink, token } = await this.service.login(auth, dto, loginDetails, sessionTokenOf(req));
 
     return respondWithCookie(res, sharedLink, {
       isSecure: loginDetails.isSecure,
@@ -123,8 +124,16 @@ export class SharedLinkController {
     description: 'Retrieve the current shared link associated with authentication method.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  getMySharedLink(@Auth() auth: AuthDto, @Req() req: Request): Promise<SharedLinkResponseDto> {
-    return this.service.getMine(auth, getAuthTokens(req.cookies));
+  getMySharedLink(
+    @Auth() auth: AuthDto,
+    @Req() req: Request,
+    @GetLoginDetails() details: LoginDetails,
+  ): Promise<SharedLinkResponseDto> {
+    // FL-915: the address tells a repeat visit apart and is not kept; the session cookie tells the owner apart
+    return this.service.getMine(auth, getAuthTokens(req.cookies), {
+      address: details.securityClientIp || details.clientIp,
+      sessionToken: sessionTokenOf(req),
+    });
   }
 
   @Get('direct/s/:slug.jpg')

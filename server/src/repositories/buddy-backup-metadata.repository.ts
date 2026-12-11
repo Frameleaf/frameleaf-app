@@ -6,6 +6,7 @@ import { AlbumKind, AlbumUserRole, AssetOrder, MediaOperationKind, MediaOperatio
 import { AlbumRepository, lockAlbumHierarchy } from 'src/repositories/album.repository.js';
 
 import { buddyAlbumState, readBuddyMetadata } from 'src/utils/buddy-backup-metadata.js';
+import { type BackupPersonProfiles, backupPersonProfile } from 'src/utils/person-profile-backup.js';
 /** Source-library metadata only. Received peer vaults never enter these queries or the library. */
 export class BuddyBackupMetadataRepository {
   constructor(private db: Kysely<DB>) {}
@@ -149,6 +150,50 @@ export class BuddyBackupMetadataRepository {
       }
     }
     return readBuddyMetadata(metadata)!;
+  }
+  /**
+   * FL-1643: what each of these owners kept about each of these people (date of passing, private notes), by owner
+   * and then person. Each profile is under the owner it belongs to and no one else; people with none are left out.
+   */
+  async captureProfiles(
+    pairs: Array<{
+      ownerId: string;
+      personId: string;
+    }>,
+  ): Promise<BackupPersonProfiles> {
+    const profiles: BackupPersonProfiles = {};
+    const wanted = new Set(pairs.map(({ ownerId, personId }) => `${ownerId}:${personId}`));
+    const groups = [...new Set(pairs.map(({ personId }) => personId))];
+    if (groups.length === 0) {
+      return profiles;
+    }
+    const rows = await this.db
+      .selectFrom('person_profile')
+      .innerJoin('person', (join) =>
+        join
+          .onRef('person.ownerId', '=', 'person_profile.ownerId')
+          .onRef('person.personGroupId', '=', 'person_profile.personId'),
+      )
+      .innerJoin('user', 'user.id', 'person_profile.ownerId')
+      .select([
+        'person_profile.ownerId',
+        'person_profile.personId',
+        'person_profile.deathDate',
+        'person_profile.notes',
+        'person_profile.birthDatePrecision',
+        'person_profile.deathDatePrecision',
+      ])
+      .where('person_profile.personId', '=', sql<string>`any(${groups}::uuid[])`)
+      .where('user.deletedAt', 'is', null)
+      .execute();
+    for (const row of rows) {
+      const profile = wanted.has(`${row.ownerId}:${row.personId}`) ? backupPersonProfile(row) : undefined;
+      if (profile) {
+        profiles[row.ownerId] ??= {};
+        profiles[row.ownerId][row.personId] = profile;
+      }
+    }
+    return profiles;
   }
   async visibleAlbumIds(metadata: BuddyMetadata, ownerId: string): Promise<Set<string>> {
     const ids = Object.keys(metadata.albums).filter((id) => metadata.albums[id].ownerId === ownerId);
