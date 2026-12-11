@@ -8,6 +8,7 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import PartnerScopeChip from '$lib/components/frameleaf/PartnerScopeChip.svelte';
+  import { formatCount } from '$lib/frameleaf/number-format';
   import { folderName, sinceLabel, summaryOfScope } from '$lib/frameleaf/partner-scope';
   import { PartnerScopeMode, type PartnerScopeDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
@@ -25,6 +26,7 @@
     open = $bindable(false),
     owner,
     scope,
+    received,
     onClosed,
   }: {
     open?: boolean;
@@ -32,6 +34,8 @@
     owner: string;
     /** What they share; left out by an older server, which shares everything. */
     scope?: PartnerScopeDto;
+    /** How many items in your own library are copies from them; left out by an older server. */
+    received?: number;
     onClosed?: () => void;
   } = $props();
 
@@ -74,7 +78,14 @@
   <div class="sheet">
     <div class="head">
       <PartnerScopeChip summary={summaryOfScope(scope, $t, $locale ?? undefined)} {everything} />
-      <p>{$t('partner_scope_theirs_arrives', { values: { name: owner } })}</p>
+      {#if received === undefined}
+        <p>{$t('partner_scope_theirs_arrives', { values: { name: owner } })}</p>
+      {:else}
+        <p>
+          <strong>{formatCount(received, $locale ?? undefined)}</strong>
+          {$t('partner_scope_theirs_arrives_count', { values: { name: owner, count: received } })}
+        </p>
+      {/if}
     </div>
     {#if everything}
       <p class="copy">{$t('partner_scope_theirs_everything', { values: { name: owner } })}</p>

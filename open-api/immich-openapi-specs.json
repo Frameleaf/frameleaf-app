@@ -146732,6 +146732,12 @@
             "description": "Profile image path",
             "type": "string"
           },
+          "receivedCount": {
+            "description": "How many items in your own library are copies from this partner; only for a partner who shares with you",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
           "scope": {
             "$ref": "#/components/schemas/PartnerScopeDto",
             "description": "What the library shared this way sends"
@@ -146798,6 +146804,12 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "lockedCount": {
+            "description": "How many of those items are Locked",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
@@ -146852,6 +146864,12 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "lockedCount": {
+            "description": "How many of those items are Locked",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
           },
           "mode": {
             "$ref": "#/components/schemas/PartnerScopeMode"

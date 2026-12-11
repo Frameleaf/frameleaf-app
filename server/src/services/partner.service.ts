@@ -94,10 +94,8 @@ export class PartnerService extends BaseService {
   async getScope(auth: AuthDto, sharedWithId: string): Promise<PartnerScopeResponseDto> {
     const partnerId = await this.requireOwnPartnership(auth, sharedWithId);
     const scope = (await this.partnerRepository.getScope(partnerId)) ?? null;
-    return {
-      ...(await this.mapScope(auth.user.id, scope)),
-      count: await this.partnerRepository.countInScope(auth.user.id, scope),
-    };
+    const { count, locked } = await this.partnerRepository.countInScope(auth.user.id, scope);
+    return { ...(await this.mapScope(auth.user.id, scope)), count, lockedCount: locked };
   }
 
   /**
@@ -122,7 +120,8 @@ export class PartnerService extends BaseService {
   /** FL-774: how many of the caller's items a scope would send now, before it is saved (adding a partner too). */
   async estimateScope(auth: AuthDto, dto: PartnerScopeUpdateDto): Promise<PartnerScopeEstimateResponseDto> {
     const scope = await this.resolveScope(auth.user.id, dto);
-    return { count: await this.partnerRepository.countInScope(auth.user.id, scope) };
+    const { count, locked } = await this.partnerRepository.countInScope(auth.user.id, scope);
+    return { count, lockedCount: locked };
   }
 
   async remove(auth: AuthDto, sharedWithId: string): Promise<void> {
@@ -168,6 +167,15 @@ export class PartnerService extends BaseService {
     const mine = partners
       .filter((partner): partner is Partner => !!(partner.sharedBy && partner.sharedWith)) // Filter out soft deleted users
       .filter((partner) => partner[key] === auth.user.id);
+    // FL-784: what the caller already holds from each partner; only the receiving side is told, and only about
+    // copies in their own library
+    const received =
+      direction === PartnerDirection.SharedWith && mine.length > 0
+        ? await this.partnerOriginRepository.countReceivedCopies(
+            auth.user.id,
+            mine.map((partner) => partner.sharedById),
+          )
+        : undefined;
     // FL-326: how far the first copy of the library shared this way has come (the partner card)
     return Promise.all(
       mine.map(async (partner) => {
@@ -178,6 +186,7 @@ export class PartnerService extends BaseService {
           ...this.mapPartner(partner, direction),
           backfill: backfill ? { state: backfill.state, total: backfill.total, done: backfill.done } : null,
           scope: await this.mapScope(partner.sharedById, scope),
+          ...(received ? { receivedCount: received.get(partner.sharedById) ?? 0 } : {}),
         };
       }),
     );

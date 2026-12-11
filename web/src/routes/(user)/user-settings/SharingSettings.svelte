@@ -24,6 +24,7 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
+  import PartnerPersonPicker from '$lib/components/frameleaf/PartnerPersonPicker.svelte';
   import PartnerScopeChip from '$lib/components/frameleaf/PartnerScopeChip.svelte';
   import PartnerScopeReadOnly from '$lib/components/frameleaf/PartnerScopeReadOnly.svelte';
   import PartnerScopeSheet from '$lib/components/frameleaf/PartnerScopeSheet.svelte';
@@ -113,6 +114,8 @@
     scope?: PartnerResponseDto['scope'];
     /** FL-784: what their library sends me. */
     theirScope?: PartnerResponseDto['scope'];
+    /** How many items in your library are copies from them; left out by an older server. */
+    received?: number;
   };
 
   let alive = true;
@@ -208,6 +211,18 @@
     dialogOpen = true;
   };
   const name = (user?: UserResponseDto, fallback = '') => user?.name ?? fallback;
+
+  /**
+   * FL-784: who the add-partner chooser lists. "Share my library" on the row of a partner who shares with
+   * you opens it with them picked, so they are listed even where the server lists nobody.
+   */
+  const partnerPickList = $derived.by(() => {
+    const picked = dialog?.kind === 'partner-add' ? dialog.userId : '';
+    const partner = partners.find((p) => p.user.id === picked && !p.sharedByMe)?.user;
+    return partner && partnerChoices.every((user) => user.id !== partner.id)
+      ? [...partnerChoices, partner]
+      : partnerChoices;
+  });
 
   /** Who the open invite or partner dialog can pick. */
   const dialogChoices = $derived(
@@ -457,8 +472,15 @@
       if (existing) {
         existing.sharedWithMe = true;
         existing.theirScope = candidate.scope;
+        existing.received = candidate.receivedCount;
       } else {
-        next.push({ user: candidate, sharedByMe: false, sharedWithMe: true, theirScope: candidate.scope });
+        next.push({
+          user: candidate,
+          sharedByMe: false,
+          sharedWithMe: true,
+          theirScope: candidate.scope,
+          received: candidate.receivedCount,
+        });
       }
     }
     partners = next;
@@ -704,10 +726,7 @@
   >
     {#snippet action()}
       <span class="held-action">
-        <Button
-          disabled={accountsStatus !== 'loaded'}
-          onclick={() => openDialog({ kind: 'partner-add', userId: partnerChoices[0]?.id ?? '' })}
-        >
+        <Button disabled={accountsStatus !== 'loaded'} onclick={() => openDialog({ kind: 'partner-add', userId: '' })}>
           <Icon icon={mdiAccountPlusOutline} size="18" aria-hidden={true} />
           {$t('frameleaf_sharing_partner_add')}
         </Button>
@@ -726,6 +745,10 @@
         {#each partners as partner (partner.user.id)}
           {@const name = partner.user.name}
           {@const progress = partner.sharedByMe ? backfillProgress(partner.backfill) : undefined}
+          {@const theirsNote =
+            partner.theirScope?.mode === PartnerScopeMode.Chosen
+              ? $t('partner_scope_theirs_part', { values: { name } })
+              : $t('frameleaf_sharing_partner_theirs', { values: { name } })}
           {#snippet seeTheirs()}
             <TextLink
               onclick={() => {
@@ -744,9 +767,9 @@
               ? $t('frameleaf_sharing_partner_mine', { values: { name } })
               : $t('frameleaf_sharing_partner_not_mine', { values: { name } })}
             note={partner.sharedWithMe
-              ? partner.theirScope?.mode === PartnerScopeMode.Chosen
-                ? $t('partner_scope_theirs_part', { values: { name } })
-                : $t('frameleaf_sharing_partner_theirs', { values: { name } })
+              ? partner.received === undefined
+                ? theirsNote
+                : `${theirsNote} · ${$t('partner_scope_theirs_copied', { values: { count: partner.received } })}`
               : $t('frameleaf_sharing_partner_not_theirs', { values: { name } })}
             noteAction={partner.sharedWithMe ? seeTheirs : undefined}
           >
@@ -1029,13 +1052,39 @@
     bind:open={receivingOpen}
     owner={receiving.user.name}
     scope={receiving.theirScope}
+    received={receiving.received}
     onClosed={() => (receiving = null)}
   />
 {/if}
 
 {#if dialog}
   <Dialog title={dialogTitle} closeLabel={$t('close')} bind:open={dialogOpen}>
-    {#if dialog.kind === 'invite' || dialog.kind === 'partner-add'}
+    {#if dialog.kind === 'partner-add'}
+      <!-- FL-784: the approved chooser (screen 09). FL-865: anyone not listed is found by their exact email. -->
+      <PartnerPersonPicker
+        people={partnerPickList}
+        bind:picked={dialog.userId}
+        listing={authManager.user.isAdmin
+          ? 'admin'
+          : visibility === UserVisibility.Everyone
+            ? 'everyone'
+            : visibility === UserVisibility.Nobody
+              ? 'nobody'
+              : 'shared'}
+        status={accountsStatus}
+        onFound={(found) => {
+          if (found.id !== me) {
+            accounts = withAddressMatch(accounts, found);
+          }
+        }}
+      />
+      {@const pickedUser = partnerPickList.find((user) => user.id === dialog?.userId)}
+      {#if pickedUser}
+        <Notice tone="info" title={$t('partner_scope_add_notice_title', { values: { name: pickedUser.name } })}>
+          {$t('partner_scope_add_notice_body')}
+        </Notice>
+      {/if}
+    {:else if dialog.kind === 'invite'}
       {@const choices = dialogChoices}
       {#if choices.length > 0}
         <label class="field" for={selectId}>
@@ -1065,16 +1114,7 @@
             : $t('frameleaf_sharing_exact_email_taken')}
         </p>
       {/if}
-      {#if dialog.kind === 'invite'}
-        <p class="hint">{$t('frameleaf_sharing_invite_body')}</p>
-      {:else if byId[dialog.userId]}
-        <Notice
-          tone="info"
-          title={$t('partner_scope_add_notice_title', { values: { name: name(byId[dialog.userId]) } })}
-        >
-          {$t('partner_scope_add_notice_body')}
-        </Notice>
-      {/if}
+      <p class="hint">{$t('frameleaf_sharing_invite_body')}</p>
     {:else if dialog.kind === 'erase'}
       <Notice tone="warn" title={$t('frameleaf_sharing_erase_warning_title', { values: { who: eraseWho } })}>
         {$t('frameleaf_sharing_erase_warning_body')}

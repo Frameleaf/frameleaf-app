@@ -139,6 +139,8 @@
   const empty = $derived(scopeDraftIsEmpty(draft));
 
   let shown = $state<number | null>(null);
+  // How many of the items counted are Locked; null when the server did not say.
+  let lockedShown = $state<number | null>(null);
   let countStatus = $state<'counting' | 'ready' | 'error'>('counting');
   // Not $state: which choice `shown` is for, and which request is the newest.
   let countedKey = '';
@@ -201,6 +203,7 @@
         draft = draftFromScope(saved);
         countedKey = JSON.stringify(scopeUpdateDto(draft));
         shown = saved.count;
+        lockedShown = saved.lockedCount ?? null;
         countStatus = 'ready';
         scopeLoaded = true;
         if (draft.mode === PartnerScopeMode.Chosen) {
@@ -308,6 +311,7 @@
         const result = await estimatePartnerScope({ partnerScopeUpdateDto: JSON.parse(wanted) });
         if (alive && run === countRun) {
           shown = result.count;
+          lockedShown = result.lockedCount ?? null;
           countedKey = wanted;
           countStatus = 'ready';
         }
@@ -319,6 +323,9 @@
     }, COUNT_DELAY_MS);
     return () => clearTimeout(timer);
   });
+
+  // The Locked number belongs to the count shown: said only while that count is current and has some.
+  const lockedCount = $derived(countStatus === 'ready' && !empty && lockedShown ? lockedShown : null);
 
   const save = async () => {
     if (saving || phase !== 'ready' || empty) {
@@ -518,9 +525,15 @@
         <Icon icon={mdiLockOutline} size="18" aria-hidden={true} />
         <span>
           <strong>
-            {chosen
-              ? $t('partner_scope_locked_chosen_title', { values: { name } })
-              : $t('partner_scope_locked_title', { values: { name } })}
+            {#if lockedCount === null}
+              {chosen
+                ? $t('partner_scope_locked_chosen_title', { values: { name } })
+                : $t('partner_scope_locked_title', { values: { name } })}
+            {:else}
+              {chosen
+                ? $t('partner_scope_locked_chosen_count', { values: { name, count: lockedCount } })
+                : $t('partner_scope_locked_count', { values: { name, count: lockedCount } })}
+            {/if}
           </strong>
           {$t('partner_scope_locked_body', { values: { name } })}
         </span>

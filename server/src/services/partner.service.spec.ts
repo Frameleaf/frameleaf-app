@@ -84,6 +84,65 @@ describe(PartnerService.name, () => {
       await expect(sut.search(auth, { direction: PartnerDirection.SharedWith })).resolves.toBeDefined();
       expect(mocks.partner.getAll).toHaveBeenCalledWith(user1.id);
     });
+
+    it('tells the receiving partner how many copies they hold, in one count (FL-784)', async () => {
+      const user1 = UserFactory.create();
+      const user2 = UserFactory.create();
+      const sharedWithUser1 = PartnerFactory.from().sharedBy(user2).sharedWith(user1).build();
+      mocks.partner.getAll.mockResolvedValue([getForPartner(sharedWithUser1)]);
+      mocks.partnerOrigin.countReceivedCopies.mockResolvedValue(new Map([[user2.id, 3461]]));
+
+      const [partner] = await sut.search(AuthFactory.create({ id: user1.id }), {
+        direction: PartnerDirection.SharedWith,
+      });
+
+      expect(mocks.partnerOrigin.countReceivedCopies).toHaveBeenCalledExactlyOnceWith(user1.id, [user2.id]);
+      expect(partner.receivedCount).toBe(3461);
+    });
+
+    it('says nothing about copies to the partner who shares (FL-784)', async () => {
+      const user1 = UserFactory.create();
+      const user2 = UserFactory.create();
+      const sharedWithUser2 = PartnerFactory.from().sharedBy(user1).sharedWith(user2).build();
+      mocks.partner.getAll.mockResolvedValue([getForPartner(sharedWithUser2)]);
+
+      const [partner] = await sut.search(AuthFactory.create({ id: user1.id }), {
+        direction: PartnerDirection.SharedBy,
+      });
+
+      expect(mocks.partnerOrigin.countReceivedCopies).not.toHaveBeenCalled();
+      expect(partner).not.toHaveProperty('receivedCount');
+    });
+  });
+
+  describe('scope counts (FL-784)', () => {
+    it('estimates how many items a scope sends and how many of them are Locked, from one count', async () => {
+      const auth = AuthFactory.create();
+      mocks.partner.countInScope.mockResolvedValue({ count: 3180, locked: 9 });
+
+      await expect(sut.estimateScope(auth, { mode: 'everything' })).resolves.toEqual({ count: 3180, lockedCount: 9 });
+      expect(mocks.partner.countInScope).toHaveBeenCalledExactlyOnceWith(auth.user.id, null);
+    });
+
+    it('reports the Locked count with the saved scope', async () => {
+      const user1 = UserFactory.create();
+      const user2 = UserFactory.create();
+      const sharedWithUser2 = PartnerFactory.from().sharedBy(user1).sharedWith(user2).build();
+      mocks.partner.get.mockResolvedValue(getForPartner(sharedWithUser2));
+      mocks.partner.getScope.mockResolvedValue(void 0);
+      mocks.partner.countInScope.mockResolvedValue({ count: 12, locked: 2 });
+
+      await expect(sut.getScope(AuthFactory.create({ id: user1.id }), user2.id)).resolves.toEqual({
+        mode: 'everything',
+        sinceDate: null,
+        albums: [],
+        people: [],
+        folders: [],
+        count: 12,
+        lockedCount: 2,
+      });
+      expect(mocks.partner.countInScope).toHaveBeenCalledTimes(1);
+    });
   });
 
   it.each(['pin', 'locked'] as const)(

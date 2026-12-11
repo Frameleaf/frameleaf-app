@@ -70,6 +70,11 @@ const user = (id: string, name: string) =>
 
 /** FL-784: the add dialog's Next, then the scope sheet's main button with Everything left chosen. */
 const shareEverything = async (name: string) => {
+  // nobody is picked when the chooser opens; someone found by their exact email already is
+  const person = screen.getByRole('radio', { name: new RegExp(name) });
+  if (!(person as HTMLInputElement).checked) {
+    await fireEvent.click(person);
+  }
   await fireEvent.click(screen.getByRole('button', { name: en.partner_scope_next }));
   await fireEvent.click(await screen.findByRole('button', { name: `Share with ${name}` }));
 };
@@ -163,7 +168,20 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
     await fireEvent.click(add);
 
     expect(screen.getByRole('heading', { name: 'Share your library with a partner' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Choose someone on this server' })).toHaveValue('sam');
+    // FL-784: the approved chooser: a search field with the cursor in it, nobody picked, names only
+    const dialog = screen.getByRole('dialog');
+    const find = within(dialog).getByRole('searchbox', { name: 'Find someone' });
+    expect(find).toHaveAttribute('placeholder', 'Name or email');
+    expect(find).toHaveFocus();
+    expect(within(dialog).getByText(en.partner_scope_pick_hint_shared)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('combobox')).toBeNull();
+    expect(within(dialog).queryByText(/@example\.test/)).toBeNull();
+    expect(screen.getByRole('button', { name: en.partner_scope_next })).toBeDisabled();
+    await fireEvent.input(find, { target: { value: 'zz' } });
+    expect(within(dialog).queryByRole('radio')).toBeNull();
+    expect(within(dialog).getByText(en.frameleaf_sharing_exact_email_none)).toBeInTheDocument();
+    await fireEvent.input(find, { target: { value: 'sa' } });
+    await fireEvent.click(within(dialog).getByRole('radio', { name: /Sam/ }));
     expect(screen.getByText('Sam gets their own copy')).toBeInTheDocument();
     expect(screen.getByText(en.partner_scope_add_notice_body)).toBeInTheDocument();
     // FL-784: nothing is shared until what they receive is chosen
@@ -240,6 +258,7 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
           ? [
               {
                 ...(user('sam', 'Sam') as object),
+                receivedCount: 3461,
                 scope: {
                   mode: 'chosen',
                   sinceDate: null,
@@ -254,7 +273,9 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
     );
     render(SharingSettings);
 
-    expect(await screen.findByText('Sam shares part of their library with you')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Sam shares part of their library with you · 3,461 items copied into your library'),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Change what Sam receives/ })).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'See what Sam shares with you' }));
 
@@ -262,6 +283,10 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
     expect(within(dialog).getByRole('heading', { name: 'What Sam shares with you' })).toBeInTheDocument();
     expect(within(dialog).getByText('1 album')).toBeInTheDocument();
     expect(within(dialog).getByText('Family')).toBeInTheDocument();
+    expect(within(dialog).getByText('3,461')).toBeInTheDocument();
+    expect(
+      within(dialog).getByText('photos and videos are in your library from Sam, places included.'),
+    ).toBeInTheDocument();
     expect(within(dialog).queryByRole('checkbox')).toBeNull();
     expect(within(dialog).queryByRole('radio')).toBeNull();
     expect(within(dialog).queryByRole('button', { name: 'Save' })).toBeNull();
@@ -328,11 +353,14 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
     await waitFor(() => expect(add).toBeEnabled());
     await fireEvent.click(add);
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
-    await fireEvent.input(screen.getByLabelText(en.frameleaf_sharing_exact_email), {
+    await fireEvent.input(screen.getByRole('searchbox', { name: en.partner_scope_pick_find }), {
       target: { value: 'Pat@example.test' },
     });
 
     await waitFor(() => expect(screen.getByRole('button', { name: en.partner_scope_next })).toBeEnabled());
+    expect(screen.getByText(en.partner_scope_pick_found)).toBeInTheDocument();
+    // the address typed is theirs, but a row never shows one
+    expect(screen.queryByText('pat@example.test')).toBeNull();
     await shareEverything('Pat');
     await waitFor(() =>
       expect(sdkMock.createPartner).toHaveBeenCalledWith({
@@ -350,7 +378,7 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
     const add = await screen.findByRole('button', { name: 'Add a partner' });
     await waitFor(() => expect(add).toBeEnabled());
     await fireEvent.click(add);
-    await fireEvent.input(screen.getByLabelText(en.frameleaf_sharing_exact_email), {
+    await fireEvent.input(screen.getByRole('searchbox', { name: en.partner_scope_pick_find }), {
       target: { value: 'nobody@example.test' },
     });
 
@@ -372,7 +400,7 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
     const add = await screen.findByRole('button', { name: 'Add a partner' });
     await waitFor(() => expect(add).toBeEnabled());
     await fireEvent.click(add);
-    await fireEvent.input(screen.getByLabelText(en.frameleaf_sharing_exact_email), {
+    await fireEvent.input(screen.getByRole('searchbox', { name: en.partner_scope_pick_find }), {
       target: { value: 'me@example.test' },
     });
 

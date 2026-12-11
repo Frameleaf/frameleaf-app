@@ -20,6 +20,7 @@ const CHOSEN = {
   people: [{ id: 'person-emma', name: 'Emma' }],
   folders: [],
   count: 3461,
+  lockedCount: 9,
 };
 
 const open = (props: Partial<{ adding: boolean; onSave: (scope: unknown) => Promise<boolean> }> = {}) => {
@@ -40,7 +41,7 @@ describe('PartnerScopeSheet: what a partner receives (FL-784)', () => {
       this.open = false;
     });
     sdkMock.getPartnerScope.mockResolvedValue(CHOSEN as never);
-    sdkMock.estimatePartnerScope.mockResolvedValue({ count: 14_830 });
+    sdkMock.estimatePartnerScope.mockResolvedValue({ count: 14_830, lockedCount: 37 });
     sdkMock.getAllAlbums.mockResolvedValue([
       { id: 'album-rockies', albumName: 'Summer in the Rockies', kind: 'album', assetCount: 214 },
       { id: 'album-family', albumName: 'Family', kind: 'album', assetCount: 1230 },
@@ -77,7 +78,7 @@ describe('PartnerScopeSheet: what a partner receives (FL-784)', () => {
     // past copies are never taken back, and Locked items go only as locked copies
     expect(screen.getByText('What Morgan already has stays with Morgan.')).toBeInTheDocument();
     expect(screen.getByText(en.partner_scope_keeps_body)).toBeInTheDocument();
-    expect(screen.getByText('Locked items go to Morgan as locked copies.')).toBeInTheDocument();
+    expect(screen.getByText('Locked items (37) go to Morgan as locked copies.')).toBeInTheDocument();
 
     await fireEvent.click(screen.getByRole('button', { name: 'Share with Morgan' }));
     expect(onSave).toHaveBeenCalledWith({ mode: 'everything' });
@@ -132,7 +133,7 @@ describe('PartnerScopeSheet: what a partner receives (FL-784)', () => {
     expect(screen.getByRole('button', { name: /^People/ })).toHaveTextContent('1 chosen');
     expect(screen.getByRole('button', { name: /^Folders/ })).toHaveTextContent('None');
     expect(screen.getByRole('combobox', { name: 'From a date' })).toHaveValue('2020-01-01');
-    expect(screen.getByText('Locked items in what you choose go to Morgan as locked copies.')).toBeInTheDocument();
+    expect(screen.getByText('9 Locked items go to Morgan as locked copies.')).toBeInTheDocument();
 
     // people: only named people, with how many photos each is in
     await fireEvent.click(screen.getByRole('button', { name: /^People/ }));

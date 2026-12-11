@@ -48,12 +48,18 @@ const PartnerScopeSchema = z
 
 const PartnerScopeResponseSchema = PartnerScopeSchema.extend({
   count: z.int().min(0).describe('How many items this sends now'),
+  // FL-784
+  lockedCount: z.int().min(0).optional().describe('How many of those items are Locked'),
 })
   .describe('What a partner receives, and how many items that is')
   .meta({ id: 'PartnerScopeResponseDto' });
 
 const PartnerScopeEstimateSchema = z
-  .object({ count: z.int().min(0).describe('How many items this would send now') })
+  .object({
+    count: z.int().min(0).describe('How many items this would send now'),
+    // FL-784
+    lockedCount: z.int().min(0).optional().describe('How many of those items are Locked'),
+  })
   .meta({ id: 'PartnerScopeEstimateResponseDto' });
 
 const PartnerCreateSchema = z
@@ -91,6 +97,14 @@ const PartnerResponseSchema = UserResponseSchema.extend({
     .describe('Copy progress of the library shared this way; null when it was never copied'),
   // FL-774
   scope: PartnerScopeSchema.optional().describe('What the library shared this way sends'),
+  // FL-784
+  receivedCount: z
+    .int()
+    .min(0)
+    .optional()
+    .describe(
+      'How many items in your own library are copies from this partner; only for a partner who shares with you',
+    ),
 })
   .describe('Partner response')
   .meta({ id: 'PartnerResponseDto' });

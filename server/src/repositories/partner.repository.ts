@@ -5,7 +5,7 @@ import { InjectKysely } from 'nestjs-kysely';
 import type { ExpressionBuilder, Insertable, Kysely, NotNull } from 'kysely';
 import { columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
-import { LibraryScope } from 'src/enum.js';
+import { AssetVisibility, LibraryScope } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { PartnerTable } from 'src/schema/tables/partner.table.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
@@ -139,14 +139,18 @@ export class PartnerRepository {
     return { albums: pick('album', albumIds), people: pick('person', personIds) };
   }
 
-  /** FL-774: how many of the owner's items a scope (saved or not yet) sends now; `null` counts Everything. */
-  async countInScope(ownerId: string, scope: PartnerScopeChoice | null): Promise<number> {
-    const { rows } = await sql<{ count: number }>`
-      SELECT count(*)::int AS count FROM public.asset a ${scope ? sql`CROSS JOIN ${draftScope(scope)} s` : sql``}
+  /**
+   * FL-774: how many of the owner's items a scope (saved or not yet) sends now; `null` counts Everything.
+   * FL-784: `locked` is how many of those are Locked, counted in the same pass.
+   */
+  async countInScope(ownerId: string, scope: PartnerScopeChoice | null): Promise<{ count: number; locked: number }> {
+    const { rows } = await sql<{ count: number; locked: number }>`
+      SELECT count(*)::int AS count, (count(*) FILTER (WHERE a.visibility = ${AssetVisibility.Locked}))::int AS locked
+      FROM public.asset a ${scope ? sql`CROSS JOIN ${draftScope(scope)} s` : sql``}
       WHERE a."ownerId" = ${ownerId}::uuid AND a."deletedAt" IS NULL
         AND ${libraryScopePredicate(LibraryScope.Personal, 'a')} ${scope ? sql`AND ${inScope}` : sql``}
     `.execute(this.db);
-    return rows[0]?.count ?? 0;
+    return { count: rows[0]?.count ?? 0, locked: rows[0]?.locked ?? 0 };
   }
 
   private builder() {

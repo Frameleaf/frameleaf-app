@@ -15226,6 +15226,8 @@ export type PartnerResponseDto = {
     profileChangedAt: string;
     /** Profile image path */
     profileImagePath: string;
+    /** How many items in your own library are copies from this partner; only for a partner who shares with you */
+    receivedCount?: number;
     /** What the library shared this way sends */
     scope?: PartnerScopeDto;
 };
@@ -15255,6 +15257,8 @@ export type PartnerLockedNoticeResponseDto = {
 export type PartnerScopeEstimateResponseDto = {
     /** How many items this would send now */
     count: number;
+    /** How many of those items are Locked */
+    lockedCount?: number;
 };
 export type PartnerUpdateDto = {};
 export type PartnerScopeResponseDto = {
@@ -15264,6 +15268,8 @@ export type PartnerScopeResponseDto = {
     count: number;
     /** Folders whose items are shared */
     folders: string[];
+    /** How many of those items are Locked */
+    lockedCount?: number;
     mode: PartnerScopeMode;
     /** People whose photos are shared */
     people: PartnerScopeLabelDto[];

@@ -2040,8 +2040,12 @@ describe(PartnerCopyService.name, () => {
 
       await expect(partners.estimateScope(auth, { mode: 'chosen', albumIds: [album.id] })).resolves.toEqual({
         count: 1,
+        lockedCount: 0,
       });
-      await expect(partners.estimateScope(auth, { mode: 'everything' })).resolves.toEqual({ count: 2 });
+      await expect(partners.estimateScope(auth, { mode: 'everything' })).resolves.toEqual({
+        count: 2,
+        lockedCount: 0,
+      });
       await partners.updateScope(auth, bob.id, { mode: 'chosen', albumIds: [album.id] });
 
       const [received] = await partners.search(factory.auth({ user: bob }), { direction: PartnerDirection.SharedWith });
