@@ -589,7 +589,7 @@ describe(McpService.name, () => {
         mimeType: 'text/html;profile=mcp-app',
         _meta: { ui: { csp: { resourceDomains: ['https://photos.example.test'] } } },
       });
-      expect(contents[0].text).toContain('ui/initialize');
+      expect('text' in contents[0] && contents[0].text).toContain('ui/initialize');
       const [event] = mocks.accountEvent.create.mock.calls.at(-1)!;
       expect(event).toMatchObject({ action: 'mcp-ui-fetched', subject: 'Test app' });
       expect(JSON.parse(event.detail!)).toEqual({ clientId: 'client', grantId: 'grant', resource: GRID_URI });
