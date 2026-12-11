@@ -14171,7 +14171,7 @@ export type MediaDownloadCounts = {
     waiting: number;
 };
 export type MediaDownloadListDto = {
-    /** Files in each list over every download, not only this page; sent with the first page only */
+    /** Files in each list over every download, not only this page; sent only when counts is true */
     counts: (MediaDownloadCounts) | null;
     /** Downloads, newest first; previews are left out */
     imports: MediaImportResponseDto[];
@@ -38249,7 +38249,8 @@ export function getMediaCapabilities(opts?: Oazapfts.RequestOpts) {
 /**
  * List this account’s downloads, one page at a time
  */
-export function getMediaDownloads({ cursor, limit, show }: {
+export function getMediaDownloads({ counts, cursor, limit, show }: {
+    counts?: boolean;
     cursor?: string;
     limit?: number;
     show?: MediaDownloadShow;
@@ -38258,6 +38259,7 @@ export function getMediaDownloads({ cursor, limit, show }: {
         status: 200;
         data: MediaDownloadListDto;
     }>(`/media-imports/downloads${QS.query(QS.explode({
+        counts,
         cursor,
         limit,
         show

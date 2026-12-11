@@ -946,5 +946,20 @@ describe('Boards creators', () => {
     expect(await ids({ limit: 50 })).toEqual([stopped, waiting, failed]);
     expect(await repo.items(saved)).toMatchObject([{ state: 'saved', sourceKey: 'source' }]);
     expect((await repo.downloadCounts(owner)).saved).toBe(0);
+
+    // a removed download never comes back: not on the older list, and never tried again (with no collection a
+    // retry would inspect the site afresh); a preview still is listed and can be tried again
+    await repo.remove(owner, failed);
+    await expect(repo.retry(owner, failed, randomUUID())).rejects.toThrow('This download was removed');
+    expect(await db.selectFrom('media_import').select('state').where('id', '=', failed).executeTakeFirst()).toEqual({
+      state: 'failed',
+    });
+    expect(await repo.items(failed)).toMatchObject([{ state: 'failed' }]);
+    const listed = (await repo.list(owner)).map(({ id }) => id);
+    expect(listed).toEqual(expect.arrayContaining([waiting, stopped, preview.id]));
+    expect(listed).not.toContain(saved);
+    expect(listed).not.toContain(failed);
+    await db.updateTable('media_import').set({ state: 'failed' }).where('id', '=', preview.id).execute();
+    await expect(repo.retry(owner, preview.id, randomUUID())).resolves.toMatchObject({ state: 'inspecting' });
   });
 });

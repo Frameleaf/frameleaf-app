@@ -152,7 +152,8 @@
         {/each}
       </div>
       <div class="cr-dl-actions">
-        {#if counts.needs > 0}
+        <!-- Only when something read so far can be tried again: not one waiting for a sign-in or past help. -->
+        {#if creatorsDownloads.retryable.length > 0}
           <Button disabled={busy} onclick={() => void creatorsDownloads.retryAll()}>
             <Icon icon={mdiRefresh} size="18" aria-hidden={true} />{$t('frameleaf_creators_downloads_retry_all')}
           </Button>

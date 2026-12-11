@@ -15,6 +15,7 @@ import {
   relockMinutesOf,
   restrictPreferencesUpdate,
   uploadSkipSince,
+  withoutDownloadsPaused,
   withoutStoredLockedRuleIds,
 } from 'src/utils/preferences.js';
 
@@ -203,6 +204,16 @@ describe('preferences (FL-77 admin casting permission)', () => {
       // a settings save keeps it, and the settings response does not show it
       expect(getPreferencesPartial(paused)).toEqual({ boards: { showInPhotos: true, downloadsPaused: true } });
       expect(mapPreferences(paused).boards).toEqual({ showInPhotos: true });
+    });
+
+    it('leaves "Pause all" out of the stored value the sync stream sends (FL-1745)', () => {
+      const value = { boards: { showInPhotos: true, downloadsPaused: true }, memories: { enabled: false } };
+      expect(withoutDownloadsPaused(value)).toEqual({ boards: { showInPhotos: true }, memories: { enabled: false } });
+      expect(withoutDownloadsPaused({ boards: { downloadsPaused: false }, cast: {} })).toEqual({ cast: {} });
+      // nothing to leave out: the same value, untouched
+      const plain = { boards: { showInPhotos: true } };
+      expect(withoutDownloadsPaused(plain)).toBe(plain);
+      expect(value.boards.downloadsPaused).toBe(true);
     });
 
     it('treats values equal to the defaults as not stored', () => {

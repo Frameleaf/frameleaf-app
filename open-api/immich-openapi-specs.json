@@ -44921,9 +44921,18 @@
     },
     "/media-imports/downloads": {
       "get": {
-        "description": "Downloads newest first, without previews. The first page also says how many files are running, waiting, needing the owner and saved over every download, and whether the account paused them all.",
+        "description": "Downloads newest first, without previews, and whether the account paused them all. Asked for counts, it also says how many files are running, waiting, needing the owner and saved over every download.",
         "operationId": "getMediaDownloads",
         "parameters": [
+          {
+            "name": "counts",
+            "required": false,
+            "in": "query",
+            "description": "Also count the files in each list over every download; it reads every file, so ask only when needed",
+            "schema": {
+              "type": "boolean"
+            }
+          },
           {
             "name": "cursor",
             "required": false,
@@ -138935,7 +138944,7 @@
                 "$ref": "#/components/schemas/MediaDownloadCounts"
               }
             ],
-            "description": "Files in each list over every download, not only this page; sent with the first page only",
+            "description": "Files in each list over every download, not only this page; sent only when counts is true",
             "nullable": true
           },
           "imports": {

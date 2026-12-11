@@ -93,6 +93,20 @@ export const withoutStoredLockedRuleIds = <T>(value: T): T => {
 };
 
 /**
+ * FL-1745: a stored preferences value without "Pause all" on the Downloads page. It is not a setting and is read
+ * from the media imports API, so the sync stream leaves it out, as the preferences responses do.
+ */
+export const withoutDownloadsPaused = <T>(value: T): T => {
+  const boards = (value as DeepPartial<UserPreferences> | null | undefined)?.boards;
+  if (!boards || !('downloadsPaused' in boards)) {
+    return value;
+  }
+  const { downloadsPaused: _downloadsPaused, ...rest } = boards;
+  const { boards: _boards, ...partial } = value as DeepPartial<UserPreferences>;
+  return (Object.keys(rest).length > 0 ? { ...partial, boards: rest } : partial) as T;
+};
+
+/**
  * FL-49: saved searches that name none of the account's Locked people, pets or tags. A saved search
  * is the owner's own search body, so it can carry those ids; a reader whose session is not unlocked
  * must not learn them from it (FL-67), so such a search is left out rather than rewritten.

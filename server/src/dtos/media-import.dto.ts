@@ -180,6 +180,9 @@ export class MediaDownloadsQueryDto extends createZodDto(
       .describe('Only downloads with a file that is running, waiting, needing the owner or saved'),
     cursor: z.uuid().optional().describe('The nextCursor of the page before; left out for the newest downloads'),
     limit: z.coerce.number().int().min(1).max(100).default(50),
+    counts: stringToBool
+      .optional()
+      .describe('Also count the files in each list over every download; it reads every file, so ask only when needed'),
   }),
 ) {}
 export class MediaDownloadListDto extends createZodDto(
@@ -198,7 +201,7 @@ export class MediaDownloadListDto extends createZodDto(
         })
         .meta({ id: 'MediaDownloadCounts' })
         .nullable()
-        .describe('Files in each list over every download, not only this page; sent with the first page only'),
+        .describe('Files in each list over every download, not only this page; sent only when counts is true'),
     })
     .meta({ id: 'MediaDownloadListDto' }),
 ) {}

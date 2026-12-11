@@ -920,7 +920,7 @@ describe('the Downloads page (FL-1745)', () => {
     repository.downloads.mockResolvedValue(rows);
     repository.itemsByImport.mockResolvedValue(new Map([[rows[0].id, [file()]]]));
 
-    const first = await service.downloads(authStub.user1, { limit: 2 });
+    const first = await service.downloads(authStub.user1, { limit: 2, counts: true });
     expect(repository.actor).toHaveBeenCalledWith(authStub.user1, Permission.MediaImportRead);
     expect(repository.downloads).toHaveBeenCalledWith(authStub.user1.user.id, { limit: 2 });
     // one item query for the page, and the extra row only says another page follows
@@ -1028,6 +1028,13 @@ describe('the Downloads page (FL-1745)', () => {
     repository.downloadsPaused.mockResolvedValue(true);
     expect(await service.handleImport({ id: row.id })).toBe(JobStatus.Skipped);
     expect(repository.authority).not.toHaveBeenCalled();
+    // a job that restarts mid-file while paused puts its download back in line instead of leaving it running
+    repository.getWorker.mockResolvedValueOnce({ ...row, state: 'downloading' });
+    expect(await service.handleImport({ id: row.id })).toBe(JobStatus.Skipped);
+    expect(repository.transition).toHaveBeenCalledWith(authority, 'queued');
+    expect(downloader.download).not.toHaveBeenCalled();
+    repository.authority.mockClear();
+    repository.transition.mockClear();
 
     const [first, second] = [file(), file({ sourceKey: 'second' })];
     repository.items.mockResolvedValue([first, second]);

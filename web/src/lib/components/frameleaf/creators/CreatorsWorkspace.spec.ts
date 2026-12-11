@@ -113,8 +113,16 @@ describe('CreatorsWorkspace', () => {
       state: MediaImportState.Queued,
       items: [{ ...file, title: 'Milling the beams' }],
     });
+    const stopped = inspectionFixture({
+      id: 'import-stopped',
+      albumId: 'album-1',
+      state: MediaImportState.Paused,
+      items: [{ ...file, title: 'Raising the frame' }],
+    });
     const counts = { all: 1254, running: 2, waiting: 936, needs: 3, saved: 313 };
-    sdkMock.getMediaDownloads.mockResolvedValue(downloads([waiting], { counts, nextCursor: 'import-waiting' }));
+    sdkMock.getMediaDownloads.mockResolvedValue(
+      downloads([waiting, stopped], { counts, nextCursor: 'import-stopped' }),
+    );
     sdkMock.pauseMediaDownloads.mockResolvedValue({ paused: true });
     const said = vi.spyOn(toastManager, 'primary');
     app.page.url = new URL('http://localhost/pro?area=creators&view=downloads');

@@ -122,6 +122,15 @@ const downloadsPausedFor = (ownerId: RawBuilder<unknown>) => sql<SqlBool>`exists
   where "userId" = ${ownerId} and key = ${UserMetadataKey.Preferences}
     and value -> 'boards' ->> 'downloadsPaused' = 'true'
 )`;
+/**
+ * FL-1745: a download (asked for with a key, or made by a subscription; never a preview) that has no collection:
+ * the owner took it off the list, or its collection was deleted. It is never listed or tried again: a retry
+ * without a collection would inspect the site afresh.
+ */
+const removedDownload = sql<SqlBool>`(media_import."albumId" is null
+  and (media_import."idempotencyKey" is not null or media_import.authorization = ${Permission.MediaSubscriptionWrite}))`;
+const isRemovedDownload = (row: Pick<MediaImport, 'albumId' | 'idempotencyKey' | 'authorization'>) =>
+  !row.albumId && (row.idempotencyKey !== null || row.authorization === Permission.MediaSubscriptionWrite);
 
 /** One item cannot be published; the rest of its import carries on. */
 export class MediaItemConflict extends ConflictException {}
@@ -354,6 +363,7 @@ export class MediaImportRepository {
       .selectFrom('media_import')
       .selectAll()
       .where('ownerId', '=', ownerId)
+      .where(sql<SqlBool>`not ${removedDownload}`)
       .orderBy('createdAt', 'desc')
       .limit(100)
       .execute();
@@ -559,6 +569,8 @@ export class MediaImportRepository {
       if (row.retryKeys.includes(key)) return row;
       if (!['partial', 'failed', 'paused', 'cancelled'].includes(row.state))
         throw new ConflictException('This import is not ready to retry');
+      // FL-1745: taken off the list, or its collection deleted; trying again would inspect the site afresh
+      if (isRemovedDownload(row)) throw new ConflictException('This download was removed');
       const connection = row.connectionId
         ? await this.connection(ownerId, row.connectionId, tx)
         : await this.siteConnectionFor(ownerId, row.urls, tx);

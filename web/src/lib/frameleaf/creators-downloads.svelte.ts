@@ -147,12 +147,18 @@ export const downloadStop = (job: MediaImportResponseDto): DownloadStop => {
 export const downloadIsDead = (job: MediaImportResponseDto) => DEAD_REASONS.has(downloadStop(job).code ?? '');
 
 const PAGE = 50;
+/** The Library counts every file over every download only when asked: once a while the list is read again. */
+const COUNT_EVERY = 4;
 type Page = Pick<MediaDownloadListDto, 'imports' | 'nextCursor' | 'paused' | 'counts'>;
-/** One row for each download to try again; a subscription carries on once, however many of its runs stopped. */
+/**
+ * One row for each download to try again; a subscription carries on once, however many of its runs stopped.
+ * One nothing can bring back, and one waiting for its owner to sign in, is left for the owner.
+ */
 const retryableOf = (jobs: MediaImportResponseDto[]) => {
   const subscriptions = new Set<string>();
-  return jobs.filter(({ state, subscriptionId }) => {
-    if (!mediaImportNeedsOwner(state)) {
+  return jobs.filter((job) => {
+    const { state, subscriptionId } = job;
+    if (!mediaImportNeedsOwner(state) || downloadIsDead(job) || downloadStop(job).code === SIGN_IN_REASON) {
       return false;
     }
     if (!subscriptionId) {
@@ -186,6 +192,11 @@ class CreatorsDownloads {
   private totals = $state<MediaDownloadCounts | null>(null);
   /** Pages after the first are on the list. */
   private extended = false;
+  /** The next read asks the Library for its counts. */
+  private recount = true;
+  private reads = 0;
+  /** Each newest download's state at the last read: a change is counted at the next. */
+  private states = '';
   failed = $state(false);
   actionFailed = $state(false);
   /** The download being changed, or `all`. */
@@ -222,18 +233,27 @@ class CreatorsDownloads {
     return this.jobs.filter(({ state }) => mediaImportNeedsOwner(state)).length;
   }
 
-  /** Downloads to try again; a subscription carries on once, however many of its runs stopped. */
+  /** Downloads read so far that Try all again would try; a subscription carries on once. */
   get retryable() {
-    return retryableOf(this.jobs);
+    const listed = new Set(this.jobs.map(({ id }) => id));
+    return retryableOf([...this.jobs, ...this.list.filter(({ id }) => !listed.has(id))]);
   }
 
   /** One page of downloads. An older Library has no paged list: its latest hundred, counted here. */
-  private async page(query: { show?: DownloadShow; cursor?: string; limit?: number }, signal?: AbortSignal) {
+  private async page(
+    query: { show?: DownloadShow; cursor?: string; limit?: number; counts?: boolean },
+    signal?: AbortSignal,
+  ) {
     const show = query.show && query.show !== 'all' ? query.show : undefined;
     try {
       const page: Page = await getMediaDownloads(
-        // the lists are named as the Library names them
-        { show: show as string as MediaDownloadShow | undefined, cursor: query.cursor, limit: query.limit ?? PAGE },
+        {
+          // the lists are named as the Library names them
+          show: show as string as MediaDownloadShow | undefined,
+          cursor: query.cursor,
+          limit: query.limit ?? PAGE,
+          counts: query.counts || undefined,
+        },
         { signal },
       );
       return page;
@@ -339,18 +359,27 @@ class CreatorsDownloads {
     const { signal } = this.controller;
     const { show } = this;
     clearTimeout(this.timer);
+    // Counting reads every file of every download: only at first, after a download changed state or the owner
+    // acted, and every few reads while files move. The rows are read each time.
+    const counting = this.recount || this.reads % COUNT_EVERY === 0;
+    this.reads++;
     try {
       // The newest downloads feed the tray and the counts; a narrowed page reads its own list beside them.
       const [latest, narrowed] = await Promise.all([
-        this.page({}, signal),
+        this.page({ counts: counting }, signal),
         show === 'all' ? undefined : this.page({ show }, signal),
       ]);
       if (version !== this.generation) {
         return;
       }
       this.announce(latest.imports);
+      const states = latest.imports.map(({ id, state }) => `${id}:${state}`).join(',');
+      this.recount = !counting && this.states !== '' && states !== this.states;
+      this.states = states;
       this.jobs = latest.imports;
-      this.totals = latest.counts;
+      if (counting) {
+        this.totals = latest.counts;
+      }
       this.paused = latest.paused;
       this.merge(narrowed ?? latest);
       this.failed = false;
@@ -382,6 +411,9 @@ class CreatorsDownloads {
     this.moreFailed = false;
     this.paused = false;
     this.totals = null;
+    this.recount = true;
+    this.reads = 0;
+    this.states = '';
     this.failed = false;
     this.actionFailed = false;
     this.pending = '';
@@ -435,6 +467,7 @@ class CreatorsDownloads {
     }
     this.actionFailed = !answer;
     this.pending = '';
+    this.recount = true;
     void this.load();
     return !!answer;
   }
@@ -483,10 +516,29 @@ class CreatorsDownloads {
     }
     this.actionFailed = failed;
     this.pending = '';
+    this.recount = true;
     void this.load();
   }
 
-  /** Try again every download that stopped short. Each is its own request: one refusal stops none of the others. */
+  /** Every download that needs the owner, page after page, not only the ones read so far. */
+  private async needing(life: number) {
+    const found: MediaImportResponseDto[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await this.page({ show: 'needs', cursor, limit: 100 }, this.controller.signal);
+      if (life !== this.life) {
+        return found;
+      }
+      found.push(...page.imports);
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor);
+    return found;
+  }
+
+  /**
+   * Try again every download that stopped short and can be tried again. Each is its own request: one refusal
+   * stops none of the others. One nothing can bring back, or waiting for a sign-in, is left for the owner.
+   */
   async retryAll() {
     if (this.pending) {
       return;
@@ -494,12 +546,11 @@ class CreatorsDownloads {
     const { life } = this;
     this.pending = 'all';
     this.actionFailed = false;
-    // Every download that needs the owner, not only the ones on the page.
     let stopped = this.retryable;
     try {
-      stopped = retryableOf((await this.page({ show: 'needs', limit: 100 }, this.controller.signal)).imports);
+      stopped = retryableOf(await this.needing(life));
     } catch {
-      // the ones listed, then
+      // the ones read so far, then
     }
     if (life !== this.life) {
       return;
@@ -515,6 +566,7 @@ class CreatorsDownloads {
     }
     this.actionFailed = results.some(({ status }) => status === 'rejected');
     this.pending = '';
+    this.recount = true;
     void this.load();
   }
 }

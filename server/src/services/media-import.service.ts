@@ -139,14 +139,14 @@ export class MediaImportService {
     const items = await this.repository.itemsByImport(rows.map((row) => row.id));
     return { imports: await Promise.all(rows.map((row) => this.response(row, items.get(row.id) ?? []))) };
   }
-  /** FL-1745: the Downloads page, a page at a time. Counting every file is left to the first page. */
-  async downloads(auth: AuthDto, dto: MediaDownloadsQueryDto) {
+  /** FL-1745: the Downloads page, a page at a time. Every file is counted only when the caller asks. */
+  async downloads(auth: AuthDto, { counts: withCounts, ...dto }: MediaDownloadsQueryDto) {
     await this.repository.actor(auth, Permission.MediaImportRead);
     const rows = await this.repository.downloads(auth.user.id, dto);
     const page = rows.slice(0, dto.limit);
     const [items, counts, paused] = await Promise.all([
       this.repository.itemsByImport(page.map((row) => row.id)),
-      dto.cursor ? null : this.repository.downloadCounts(auth.user.id),
+      withCounts ? this.repository.downloadCounts(auth.user.id) : null,
       this.repository.downloadsPaused(auth.user.id),
     ]);
     return {
@@ -623,8 +623,17 @@ export class MediaImportService {
       row.availableAt > new Date()
     )
       return JobStatus.Skipped;
-    // FL-1745: queued before the owner paused all
-    if (await this.paused(row)) return JobStatus.Skipped;
+    // FL-1745: queued before the owner paused all, or restarted mid-file after it; it waits in line, not as running
+    if (await this.paused(row)) {
+      if (['downloading', 'assembling', 'importing'].includes(row.state)) {
+        try {
+          await this.repository.transition(this.repository.authority(row), 'queued');
+        } catch {
+          // changed or cancelled meanwhile; it is no longer this job's to move
+        }
+      }
+      return JobStatus.Skipped;
+    }
     const authority = this.repository.authority(row);
     try {
       await this.repository.assertAuthority(authority);

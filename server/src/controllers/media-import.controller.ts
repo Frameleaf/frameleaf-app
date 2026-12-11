@@ -102,7 +102,7 @@ export class MediaImportController {
   @Endpoint({
     summary: 'List this account’s downloads, one page at a time',
     description:
-      'Downloads newest first, without previews. The first page also says how many files are running, waiting, needing the owner and saved over every download, and whether the account paused them all.',
+      'Downloads newest first, without previews, and whether the account paused them all. Asked for counts, it also says how many files are running, waiting, needing the owner and saved over every download.',
     history: history(),
   })
   getMediaDownloads(@Auth() auth: AuthDto, @Query() dto: MediaDownloadsQueryDto): Promise<MediaDownloadListDto> {

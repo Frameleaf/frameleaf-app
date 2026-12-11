@@ -122,9 +122,65 @@ describe('the Downloads list, a page at a time (FL-1745)', () => {
     expect(creatorsDownloads.counts).toEqual(counts);
     expect(creatorsDownloads.cursor).toBe('a');
     expect(sdkMock.getMediaDownloads).toHaveBeenCalledWith(
-      { show: undefined, cursor: undefined, limit: 50 },
+      { show: undefined, cursor: undefined, limit: 50, counts: true },
       expect.anything(),
     );
+  });
+
+  it('asks for the counts less often than the rows: at first, every fourth read, and after a state change', async () => {
+    const going = (state: MediaImportState) => ({
+      ...job(state, [MediaImportItemState.Discovered]),
+      id: 'a',
+      createdAt: '2026-10-03',
+    });
+    sdkMock.getMediaDownloads.mockResolvedValue(page([going(MediaImportState.Queued)], { counts }));
+    const counted = () =>
+      sdkMock.getMediaDownloads.mock.calls.map(([query]) => (query as { counts?: boolean }).counts === true);
+    await creatorsDownloads.load();
+    // the counts stay while later reads leave them out
+    sdkMock.getMediaDownloads.mockResolvedValue(page([going(MediaImportState.Queued)]));
+    await creatorsDownloads.load();
+    await creatorsDownloads.load();
+    expect(creatorsDownloads.counts).toEqual(counts);
+    // a download moved on: the next read counts again
+    sdkMock.getMediaDownloads.mockResolvedValue(page([going(MediaImportState.Downloading)]));
+    await creatorsDownloads.load();
+    await creatorsDownloads.load();
+    await creatorsDownloads.load();
+    expect(counted()).toEqual([true, false, false, false, true, false]);
+  });
+
+  it('tries again every stopped download over every page, leaving sign-ins and dead ones', async () => {
+    const stopped = (id: string, change: Record<string, unknown> = {}) => ({
+      ...job(MediaImportState.Failed, [MediaImportItemState.Failed]),
+      id,
+      ...change,
+    });
+    const signIn = stopped('sign-in', { errorCode: 'authentication_required' });
+    const dead = stopped('dead', { errorCode: 'no_media' });
+    sdkMock.getMediaDownloads.mockResolvedValue(page([signIn, dead]));
+    await creatorsDownloads.load();
+    // nothing on the list can be tried again: the button is not offered
+    expect(creatorsDownloads.retryable).toEqual([]);
+
+    sdkMock.getMediaDownloads.mockImplementation(({ show, cursor }) =>
+      Promise.resolve(
+        show === 'needs'
+          ? cursor
+            ? page([stopped('second')])
+            : page([stopped('first'), signIn, dead], { nextCursor: 'dead' })
+          : page([]),
+      ),
+    );
+    sdkMock.retryMediaImport.mockImplementation(({ id }) =>
+      Promise.resolve({ ...stopped(id), state: MediaImportState.Queued }),
+    );
+    await creatorsDownloads.retryAll();
+    expect(sdkMock.getMediaDownloads).toHaveBeenCalledWith(
+      expect.objectContaining({ show: 'needs', cursor: 'dead', limit: 100 }),
+      expect.anything(),
+    );
+    expect(sdkMock.retryMediaImport.mock.calls.map(([{ id }]) => id)).toEqual(['first', 'second']);
   });
 
   it('adds the next page when asked and keeps it while the newest page is read again', async () => {
