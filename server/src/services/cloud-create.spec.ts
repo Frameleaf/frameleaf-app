@@ -616,6 +616,27 @@ describe('Create (FL-1080)', () => {
       expect(mocks.storage.rename).toHaveBeenCalledTimes(1);
     });
 
+    it('never acknowledges a completed job whose results were not saved, from the step or the sweep', async () => {
+      await restyledBoth();
+      createRepository.publish.mockRejectedValue(new Error('could not write'));
+
+      await sut.step(following(), 'claim', now);
+
+      // the job stops, and the sweep over stopped jobs picks it up
+      const stopped = {
+        ...claimed(mocks.mediaOperation.setBulkResult.mock.calls.at(-1)![2].result as Record<string, unknown>),
+        status: MediaOperationStatus.Failed,
+        claimToken: null,
+        remoteJobId: JOB_ID,
+      };
+      mocks.mediaOperation.getUnreleasedRemoteOperations.mockResolvedValue([stopped]);
+      await sut.releaseUnwatched();
+
+      // the cloud keeps the paid results: nothing was saved, so it is never told this server is done with them
+      expect(mocks.frameleafCloudMl.deleteJob).not.toHaveBeenCalled();
+      expect(createRepository.publish).toHaveBeenCalled();
+    });
+
     it('ends with a typed failure, not a retry, when the results do not fit in the quota', async () => {
       await restyledBoth();
       const { CloudCreateQuotaError } = await import('src/repositories/cloud-create.repository.js');

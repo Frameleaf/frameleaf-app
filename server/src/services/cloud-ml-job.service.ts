@@ -3224,8 +3224,7 @@ export class CloudMlJobService {
     if (!(await this.save(run, { quiet: true }))) {
       return;
     }
-    const published = await this.publishCreate(run, made, delivered);
-    if (published !== 'lost') {
+    if ((await this.publishCreate(run, made, delivered)) === 'completed') {
       await this.releaseFinished(run, client);
     }
   }
@@ -3454,9 +3453,10 @@ export class CloudMlJobService {
    * Acknowledge and settle a job whose step already finished it. A failure here is only logged: the
    * cleanup pass (`acknowledgeFinished`) acknowledges any finished job that is still unacknowledged.
    */
+  /** After publication: the result is committed, so the cloud job is acknowledged (and may be purged). */
   private async releaseFinished(run: JobRun, client: FrameleafCloudJobClient) {
     try {
-      await this.acknowledge(run, client);
+      await this.acknowledge(run, client, true);
       // the settle pass may have recorded the cost since this step read the job: keep it
       const stored = await this.mediaOperationRepository.getForWorker(run.operation.id);
       const kept = stored ? parseCloudMlJobResult(stored.result) : null;
@@ -3490,8 +3490,22 @@ export class CloudMlJobService {
     }
   }
 
-  private async acknowledge(run: Pick<JobRun, 'result' | 'operation'>, client: FrameleafCloudJobClient) {
+  /**
+   * Tell the cloud this server is done with the job, which lets it purge the job's results. FL-1080: a Create job's
+   * results are paid for, so they are acknowledged only once they are saved (`committed`, after publication); from a
+   * cancel, a failure or a sweep the cloud is not told, and it keeps them. Locally the job is still released, so the
+   * sweeps do not come back to it.
+   */
+  private async acknowledge(
+    run: Pick<JobRun, 'result' | 'operation'>,
+    client: FrameleafCloudJobClient,
+    committed = false,
+  ) {
     if (run.result.acknowledged || !run.result.job) {
+      return;
+    }
+    if (!committed && safeCloudMlJobSnapshot(run.operation.snapshot)?.create) {
+      await this.mediaOperationRepository.markRemoteReleased(run.operation.id);
       return;
     }
     await client.acknowledge(run.result.job.jobId);
@@ -4425,7 +4439,8 @@ export class CloudMlJobService {
         result: { ...result, job: result.job ?? { ...this.unknownJob(jobId), admittedAt: new Date().toISOString() } },
       };
       try {
-        await this.acknowledge(holder, client);
+        // only completed jobs are listed: their result was committed with them
+        await this.acknowledge(holder, client, true);
         await this.settleAccounting(holder);
       } catch (error) {
         this.logger.warn(`Frameleaf Cloud job ${operation.id} was not acknowledged yet: ${errorMessage(error)}`);
