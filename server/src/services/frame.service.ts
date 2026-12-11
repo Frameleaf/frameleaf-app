@@ -27,9 +27,11 @@ import {
   FramePairRedeemResponseDto,
   FramePairStartDto,
   FramePairStartResponseDto,
+  FrameSettings,
+  FrameSettingsDto,
   FrameSources,
   MAX_FRAMES,
-  defaultFrameSources,
+  mergeFrameSettings,
   parseFrameSources,
 } from 'src/dtos/frame.dto.js';
 import { AssetFileType, CacheControl, Permission, SystemMetadataKey } from 'src/enum.js';
@@ -184,12 +186,7 @@ const PAIR_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const PAIR_CODE_LENGTH = 6;
 /** `pair/start` is public: past this many unfinished pairings, new ones wait for old ones to run out. */
 const MAX_PENDING_PAIRINGS = 500;
-/**
- * FL-812 guess 5: the household mix's defaults, Highlights and Memories on. A frame with empty `sources`
- * shows the household mix.
- * ponytail: the household's own mix and its "Also left out" and "How frames look" settings are FL-2021's
- * (`frames/settings`); it plugs in at `FrameService.frameSources`.
- */
+/** FL-812 guess 5: what a frame's own sources start from, Highlights and Memories on, as the household mix does. */
 const HOUSEHOLD_FRAME_SOURCES: FrameSources = { highlights: true, memories: true, albumIds: [], personIds: [] };
 
 const FRAME_REMOVED = { message: 'This frame was removed.', code: 'frame_removed' };
@@ -249,14 +246,32 @@ export class FrameService {
     private systemMetadataRepository: SystemMetadataRepository,
   ) {}
 
-  /** FL-815: a page of the signed-in person's frame feed. */
+  /** FL-815: a page of the signed-in person's frame feed; without `sources`, the household mix (FL-2021). */
   async getFeed(auth: AuthDto, dto: FrameFeedQueryDto): Promise<FrameFeedResponseDto> {
-    const sources = dto.sources === undefined ? defaultFrameSources() : parseFrameSources(dto.sources);
+    const settings = await this.getSettings();
+    if (dto.sources === undefined) {
+      return this.feedFor(auth.user.id, await this.allowedSources(auth, settings.sources), dto.cursor, settings);
+    }
+    const sources = parseFrameSources(dto.sources);
     if (!sources) {
       throw new BadRequestException('Invalid sources');
     }
     await this.requireSources(auth, sources);
-    return this.feedFor(auth.user.id, sources, dto.cursor);
+    return this.feedFor(auth.user.id, sources, dto.cursor, settings);
+  }
+
+  /** FL-2021: the household's frame settings. Anyone signed in reads them: frame mode needs them. */
+  async getSettings(): Promise<FrameSettings> {
+    return mergeFrameSettings(await this.systemMetadataRepository.get(SystemMetadataKey.FramesSettings));
+  }
+
+  /** FL-2021: administrators and adults change them; child and guest accounts can't (owner decision 9). */
+  async updateSettings(auth: AuthDto, dto: FrameSettingsDto): Promise<FrameSettings> {
+    requireAdult(auth);
+    await this.requireSources(auth, dto.sources);
+    const settings = mergeFrameSettings(dto);
+    await this.systemMetadataRepository.set(SystemMetadataKey.FramesSettings, settings);
+    return settings;
   }
 
   /**
@@ -267,8 +282,10 @@ export class FrameService {
     userId: string,
     sources: FrameSources,
     cursor?: string,
+    settings?: FrameSettings,
     now = new Date(),
   ): Promise<FrameFeedResponseDto> {
+    const { skips } = settings ?? (await this.getSettings());
     const { suppression } = getPreferences(await this.userRepository.getMetadata(userId)).privacy;
     const hiddenContent = { userId, ...suppression, includeNsfw: true };
     let state: FrameCursor = cursor ? decodeFrameCursor(cursor) : { phase: 'scored' };
@@ -281,6 +298,7 @@ export class FrameService {
         userId,
         hiddenContent,
         sources,
+        skips,
         ...state,
         limit: FRAME_FEED_PAGE_SIZE,
       });
@@ -466,15 +484,16 @@ export class FrameService {
 
   /**
    * FL-858: what a frame shows. The one place a device's sources are resolved: empty sources mean the
-   * household mix. An album or a person whoever paired it can no longer open drops out.
-   * ponytail: FL-2021 replaces HOUSEHOLD_FRAME_SOURCES here with the household settings (`frames/settings`).
+   * household mix (FL-2021's settings). An album or a person whoever paired it can no longer open drops out.
    */
-  private async frameSources(device: FrameDevice): Promise<FrameSources> {
-    if (Object.keys(device.sources).length === 0) {
-      return HOUSEHOLD_FRAME_SOURCES;
-    }
-    const sources = { ...HOUSEHOLD_FRAME_SOURCES, ...device.sources };
-    const auth = { user: { id: device.ownerId! } } as AuthDto;
+  private async frameSources(device: FrameDevice, settings: FrameSettings): Promise<FrameSources> {
+    const own = Object.keys(device.sources).length > 0;
+    const sources = own ? { ...HOUSEHOLD_FRAME_SOURCES, ...device.sources } : settings.sources;
+    return this.allowedSources({ user: { id: device.ownerId! } } as AuthDto, sources);
+  }
+
+  /** The sources with the albums and people this person can't open left out. */
+  private async allowedSources(auth: AuthDto, sources: FrameSources): Promise<FrameSources> {
     const allowed = async (permission: Permission, ids: string[]) =>
       ids.length === 0 ? [] : [...(await checkAccess(this.accessRepository, { auth, permission, ids }))];
     return {
@@ -487,7 +506,8 @@ export class FrameService {
   /** FL-858: a page of a paired frame's feed, from the library of whoever paired it. */
   async getDeviceFeed(token: string | undefined, via: FrameleafVia | null, cursor?: string) {
     const device = await this.frameFor(token, via);
-    return this.feedFor(device.ownerId!, await this.frameSources(device), cursor);
+    const settings = await this.getSettings();
+    return this.feedFor(device.ownerId!, await this.frameSources(device, settings), cursor, settings);
   }
 
   /** FL-858: one photo of a paired frame's feed, as a preview or a thumbnail. Any other photo is not found. */
@@ -500,10 +520,12 @@ export class FrameService {
     const device = await this.frameFor(token, via);
     const userId = device.ownerId!;
     const { suppression } = getPreferences(await this.userRepository.getMetadata(userId)).privacy;
+    const settings = await this.getSettings();
     const [inFeed] = await this.frameRepository.getCandidates({
       userId,
       hiddenContent: { userId, ...suppression, includeNsfw: true },
-      sources: await this.frameSources(device),
+      sources: await this.frameSources(device, settings),
+      skips: settings.skips,
       assetId,
       limit: 1,
     });

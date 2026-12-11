@@ -1801,6 +1801,7 @@ export interface SystemMetadata extends Record<SystemMetadataKey, Record<string,
   [SystemMetadataKey.FrameleafRemoteAccessTest]: FrameleafRemoteAccessTest;
   [SystemMetadataKey.HardwareCheck]: HardwareCheck;
   [SystemMetadataKey.HelpIndex]: { index: HelpIndex; etag: string | null; fetchedAt: string };
+  [SystemMetadataKey.FramesSettings]: import('src/dtos/frame.dto.js').FrameSettings;
   [SystemMetadataKey.FrameleafCloudMigrationNotice]: FrameleafCloudMigrationNotice;
   [SystemMetadataKey.FrameleafCloudDescriptionQueue]: FrameleafCloudDescriptionQueue;
   [SystemMetadataKey.FrameleafCloudLibraryQueue]: FrameleafCloudLibraryQueue;

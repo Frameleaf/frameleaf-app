@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ExpressionBuilder, Kysely, SqlBool, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
-import type { FrameSources } from 'src/dtos/frame.dto.js';
+import type { FrameSettings, FrameSources } from 'src/dtos/frame.dto.js';
 import type { FrameDeviceTable } from 'src/schema/tables/frame-device.table.js';
 import type { HiddenContentFilter } from 'src/utils/hidden-content.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
@@ -16,6 +16,12 @@ export type FrameCandidateOptions = {
   /** The viewer's Locked rules with sensitive items added: a frame hangs on a wall, so it applies them always. */
   hiddenContent: HiddenContentFilter;
   sources: FrameSources;
+  /**
+   * FL-2021: the household's "Also left out" switches the feed can honour. Videos always stay out (a frame
+   * shows photos), and a ten-minute burst always shows only its best shot; `videos` and `blurryAndNearCopies`
+   * are not read here. Left out, the defaults: archived photos stay out, the rest come in.
+   */
+  skips?: Pick<FrameSettings['skips'], 'archived' | 'sharedWithYou' | 'unnamedPeople'>;
   /**
    * `scored`: photos with a Best Photos score, best first. `unscored`: the ones without, newest id first.
    * The two are read apart so that each follows an index instead of sorting the library. Left out only
@@ -75,6 +81,7 @@ export class FrameRepository {
           scope: 'owned',
         },
         sources: { highlights: true, memories: false, albumIds: [], personIds: [] },
+        skips: { archived: true, sharedWithYou: false, unnamedPeople: false },
         phase: 'scored',
         after: { score: 0.5, id: DummyValue.UUID },
         limit: 50,
@@ -83,6 +90,7 @@ export class FrameRepository {
   })
   getCandidates(options: FrameCandidateOptions) {
     const { userId, sources, after, phase } = options;
+    const skips = options.skips ?? { archived: true, sharedWithYou: false, unnamedPeople: false };
     const scored = phase === 'scored';
     const score = sql<number>`coalesce(asset_best_photo_score.score, 0)::float8`;
     const inMemory = sql<boolean>`exists (
@@ -150,7 +158,26 @@ export class FrameRepository {
         .where('asset.type', '=', sql.lit(AssetType.Image))
         .where('asset.deletedAt', 'is', null)
         .where('asset.status', '=', sql.lit(AssetStatus.Active))
-        .where('asset.visibility', '=', sql.lit(AssetVisibility.Timeline))
+        .$if(skips.archived, (qb) => qb.where('asset.visibility', '=', sql.lit(AssetVisibility.Timeline)))
+        .$if(!skips.archived, (qb) =>
+          qb.where('asset.visibility', 'in', [sql.lit(AssetVisibility.Timeline), sql.lit(AssetVisibility.Archive)]),
+        )
+        // only someone else's photo can come in, through an album; this leaves those out
+        .$if(skips.sharedWithYou, (qb) => qb.where(mine))
+        // a face that belongs to a person with no name
+        .$if(skips.unnamedPeople, (qb) =>
+          qb.where(
+            sql<SqlBool>`not exists (
+          select 1 from asset_face
+          inner join person on person."personGroupId" = asset_face."personGroupId" and person."ownerId" = asset."ownerId"
+          where asset_face."assetId" = asset.id
+            and asset_face."deletedAt" is null
+            and asset_face."isVisible" is true
+            and person.name = ''
+            and person."isHidden" is false
+        )`,
+          ),
+        )
         .where(libraryScopePredicate(LibraryScope.Personal))
         .where(isNotLocked('asset'))
         .$call((qb) =>

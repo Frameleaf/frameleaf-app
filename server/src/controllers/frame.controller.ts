@@ -10,6 +10,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   Res,
@@ -33,6 +34,7 @@ import {
   FramePairRedeemResponseDto,
   FramePairStartDto,
   FramePairStartResponseDto,
+  FrameSettingsDto,
 } from 'src/dtos/frame.dto.js';
 import { ApiTag, Permission } from 'src/enum.js';
 import { Auth, Authenticated, FileResponse } from 'src/middleware/auth.guard.js';
@@ -60,11 +62,35 @@ export class FrameController {
   @Endpoint({
     summary: 'Read the frame feed',
     description:
-      'A page of up to 50 photos picked for a photo frame, best first: Best Photos score, named people, recent photos, memories and anniversaries. Of a ten-minute burst a page keeps the best photo, and photos of one day are spread out. Of a stack only the top photo shows. Videos, screenshots, documents, archived, trashed, sensitive and Locked items never show, nor items your Locked rules hide. The feed starts over when it runs out.',
+      'A page of up to 50 photos picked for a photo frame, best first: Best Photos score, named people, recent photos, memories and anniversaries. Of a ten-minute burst a page keeps the best photo, and photos of one day are spread out. Of a stack only the top photo shows. Videos, screenshots, documents, archived, trashed, sensitive and Locked items never show, nor items your Locked rules hide. The feed starts over when it runs out. Without `sources` it shows the household mix from frame settings, and their “Also left out” switches always apply.',
     history: new HistoryBuilder().added('v3'),
   })
   getFrameFeed(@Auth() auth: AuthDto, @Query() dto: FrameFeedQueryDto): Promise<FrameFeedResponseDto> {
     return this.service.getFeed(auth, dto);
+  }
+
+  @Get('settings')
+  @Authenticated({ permission: Permission.AssetRead })
+  @Endpoint({
+    summary: 'Read the household’s frame settings',
+    description:
+      'What every frame of the household shows, what it leaves out and how it looks. Anyone signed in can read them.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  getFrameSettings(): Promise<FrameSettingsDto> {
+    return this.service.getSettings();
+  }
+
+  @Put('settings')
+  @Authenticated({ permission: false })
+  @Endpoint({
+    summary: 'Change the household’s frame settings',
+    description:
+      'Signed in with a session (never a key). Administrators and adults only: child and guest accounts get 403. Albums and people must be ones you can open.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  updateFrameSettings(@Auth() auth: AuthDto, @Body() dto: FrameSettingsDto): Promise<FrameSettingsDto> {
+    return this.service.updateSettings(auth, dto);
   }
 
   @Post('pair/claim')

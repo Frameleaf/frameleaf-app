@@ -1,7 +1,10 @@
-import { BadRequestException } from '@nestjs/common';
-import { describe, expect, it } from 'vitest';
-import { parseFrameSources } from 'src/dtos/frame.dto.js';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { describe, expect, it, vi } from 'vitest';
+import type { AuthDto } from 'src/dtos/auth.dto.js';
+import { defaultFrameSettings, mergeFrameSettings, parseFrameSources } from 'src/dtos/frame.dto.js';
+import { SystemMetadataKey } from 'src/enum.js';
 import {
+  FrameService,
   decodeFrameCursor,
   encodeFrameCursor,
   frameReason,
@@ -9,6 +12,7 @@ import {
   normalizePairCode,
   pickFramePage,
 } from 'src/services/frame.service.js';
+import { newAccessRepositoryMock } from 'test/repositories/access.repository.mock.js';
 
 const DAY = new Date('2026-12-10');
 let next = 0;
@@ -125,5 +129,115 @@ describe('frame pairing and reasons (FL-858)', () => {
 
   it('reads a code however it was typed', () => {
     expect(normalizePairCode(' k7m-2qx ')).toBe('K7M2QX');
+  });
+});
+
+describe('household frame settings (FL-2021)', () => {
+  const userId = '00000000-0000-4000-8000-0000000000f1';
+  const albumId = '00000000-0000-4000-8000-0000000000a1';
+  const otherAlbumId = '00000000-0000-4000-8000-0000000000a2';
+  const setup = (saved: unknown = null) => {
+    const access = newAccessRepositoryMock();
+    access.album.checkOwnerAccess.mockImplementation((_, ids: Set<string>) =>
+      Promise.resolve(new Set([...ids].filter((id) => id === albumId))),
+    );
+    const frameRepository = { getCandidates: vi.fn().mockResolvedValue([]), getDeviceByToken: vi.fn() };
+    const systemMetadataRepository = { get: vi.fn().mockResolvedValue(saved), set: vi.fn() };
+    const userRepository = { getMetadata: vi.fn().mockResolvedValue([]) };
+    const sut = new FrameService(
+      frameRepository as never,
+      access as never,
+      userRepository as never,
+      {} as never,
+      systemMetadataRepository as never,
+    );
+    return { sut, frameRepository, systemMetadataRepository };
+  };
+  const auth = (over: Partial<AuthDto['user']> = {}) => ({ user: { id: userId, isAdmin: false, ...over } }) as AuthDto;
+  const withAlbums = (albumIds: string[]) => {
+    const settings = defaultFrameSettings();
+    return { ...settings, sources: { ...settings.sources, albumIds } };
+  };
+
+  it('has the approved defaults and keeps them under what was saved', () => {
+    expect(defaultFrameSettings()).toEqual({
+      sources: { highlights: true, memories: true, albumIds: [], personIds: [] },
+      skips: { videos: true, blurryAndNearCopies: true, archived: true, sharedWithYou: false, unnamedPeople: false },
+      look: {
+        intervalSeconds: 60,
+        clock: 'off',
+        captions: true,
+        twoUp: true,
+        night: { enabled: true, from: '23:00', until: '07:00', mode: 'off' },
+        depthMotion: true,
+      },
+    });
+    const merged = mergeFrameSettings({ skips: { archived: false }, look: { night: { mode: 'dim' } } });
+    expect(merged.skips).toEqual({ ...defaultFrameSettings().skips, archived: false });
+    expect(merged.look.night).toEqual({ enabled: true, from: '23:00', until: '07:00', mode: 'dim' });
+  });
+
+  it('reads the saved settings', async () => {
+    const { sut } = setup({ look: { intervalSeconds: 300 } });
+    await expect(sut.getSettings()).resolves.toMatchObject({ look: { intervalSeconds: 300, clock: 'off' } });
+  });
+
+  it('lets administrators and adults change them, not child or guest accounts', async () => {
+    const settings = withAlbums([albumId]);
+    for (const [user, allowed] of [
+      [{}, true],
+      [{ accountKind: 'standard' }, true],
+      [{ isAdmin: true, accountKind: 'guest' }, true],
+      [{ accountKind: 'child' }, false],
+      [{ accountKind: 'guest' }, false],
+    ] as const) {
+      const { sut, systemMetadataRepository } = setup();
+      const result = sut.updateSettings(auth(user), settings);
+      if (allowed) {
+        await expect(result).resolves.toEqual(settings);
+        expect(systemMetadataRepository.set).toHaveBeenCalledWith(SystemMetadataKey.FramesSettings, settings);
+      } else {
+        await expect(result).rejects.toThrow(ForbiddenException);
+        expect(systemMetadataRepository.set).not.toHaveBeenCalled();
+      }
+    }
+  });
+
+  it('refuses an album the person cannot open', async () => {
+    const { sut, systemMetadataRepository } = setup();
+    await expect(sut.updateSettings(auth(), withAlbums([otherAlbumId]))).rejects.toThrow(BadRequestException);
+    expect(systemMetadataRepository.set).not.toHaveBeenCalled();
+  });
+
+  it('feeds the household sources and skips when no sources are passed, minus albums the viewer cannot open', async () => {
+    const { sut, frameRepository } = setup({
+      sources: { highlights: false, memories: true, albumIds: [albumId, otherAlbumId], personIds: [] },
+      skips: { archived: false, sharedWithYou: true },
+    });
+    await sut.getFeed(auth(), {});
+    expect(frameRepository.getCandidates).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sources: { highlights: false, memories: true, albumIds: [albumId], personIds: [] },
+        skips: expect.objectContaining({ archived: false, sharedWithYou: true, unnamedPeople: false }),
+      }),
+    );
+  });
+
+  it('gives a paired frame with no sources of its own the household mix, and keeps its own otherwise', async () => {
+    const { sut, frameRepository } = setup({ sources: { highlights: false, memories: true } });
+    const device = (sources: object) =>
+      frameRepository.getDeviceByToken.mockResolvedValue({ id: 'frame', ownerId: userId, sources, revokedAt: null });
+
+    device({});
+    await sut.getDeviceFeed('token', null);
+    expect(frameRepository.getCandidates).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sources: { highlights: false, memories: true, albumIds: [], personIds: [] } }),
+    );
+
+    device({ highlights: true, memories: false, albumIds: [], personIds: [] });
+    await sut.getDeviceFeed('token', null);
+    expect(frameRepository.getCandidates).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sources: { highlights: true, memories: false, albumIds: [], personIds: [] } }),
+    );
   });
 });
