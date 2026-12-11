@@ -413,6 +413,7 @@ import { WorkflowDefinitionTable } from 'src/schema/tables/workflow-definition.t
 import { WorkflowLogDetailTable } from 'src/schema/tables/workflow-log-detail.table.js';
 import { WorkflowLogTable } from 'src/schema/tables/workflow-log.table.js';
 import { WorkflowRunStepTable } from 'src/schema/tables/workflow-run-step.table.js';
+import { WorkflowRunWaitTable } from 'src/schema/tables/workflow-run-wait.table.js';
 import { WorkflowStepTable } from 'src/schema/tables/workflow-step.table.js';
 import { WorkflowTable } from 'src/schema/tables/workflow.table.js';
 
@@ -754,6 +755,8 @@ export class ImmichDatabase {
     WorkflowBatchItemTable,
     WorkflowScheduleTable,
     WorkflowCausationTable,
+    // FL-1976: kept out of `DB` below, which sits at TypeScript's union limit
+    WorkflowRunWaitTable,
   ];
 
   functions = [
