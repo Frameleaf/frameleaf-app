@@ -2747,8 +2747,9 @@
   font-weight: 600;
   white-space: nowrap;
 }
-/* Problem labels sit above the box and good ones below, so neighbouring faces in a group do not cover each other. */
-.phw-eye-box:is([data-eyes='soft'], [data-eyes='closed']) small {
+/* Problem labels sit above the box and good ones below, so neighbouring faces in a group do not cover each other;
+   a face at the image edge keeps its label on the side with room (PhotographyEyeBoxes sets data-label). */
+.phw-eye-box[data-label='above'] small {
   top: auto;
   bottom: calc(100% + 4px);
 }

@@ -47,3 +47,25 @@ it('persists isolated shoot records and lets only one concurrent CAS save win', 
   await db.deleteFrom('user').where('id', '=', user.id).execute();
   expect(await sut.get(user.id)).toBeUndefined();
 });
+
+it('clips a face box that runs past the image edge before working out its size (FL-1637)', async () => {
+  const { ctx } = newMediumService(BaseService, { database: db, real: [], mock: [LoggingRepository] });
+  const { user } = await ctx.newUser();
+  const { asset } = await ctx.newAsset({ ownerId: user.id });
+  await ctx.newAssetFace({
+    assetId: asset.id,
+    imageWidth: 100,
+    imageHeight: 100,
+    boundingBoxX1: 80,
+    boundingBoxX2: 120,
+    boundingBoxY1: -10,
+    boundingBoxY2: 30,
+  });
+  const summary = await new PhotographyWorkspaceRepository(db).eyeSummaries([asset.id]);
+  expect(summary.get(asset.id)?.faces[0].box).toEqual({
+    x: 0.8,
+    y: 0,
+    width: expect.closeTo(0.2),
+    height: expect.closeTo(0.3),
+  });
+});

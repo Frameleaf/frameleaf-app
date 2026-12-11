@@ -155,14 +155,18 @@ export class PhotographyWorkspaceRepository {
           coalesce(face."eyesOpen" < limits.closed, false) AS closed,
           coalesce(face."eyeSharpness" < limits.soft, false) AS soft,
           0.6 * face."eyesOpen" + 0.4 * face."eyeSharpness" AS quality,
-          -- FL-1637: where the face is, as fractions of the image, for the eye check's face boxes
+          -- FL-1637: where the face is, as fractions of the image, for the eye check's face boxes; the
+          -- detector can report a box past the image edge, so both edges are clipped before the size
           CASE WHEN face."imageWidth" > 0 AND face."imageHeight" > 0 THEN jsonb_build_object(
-            'x', least(greatest(face."boundingBoxX1"::float8 / face."imageWidth", 0), 1),
-            'y', least(greatest(face."boundingBoxY1"::float8 / face."imageHeight", 0), 1),
-            'width', least(greatest((face."boundingBoxX2" - face."boundingBoxX1")::float8 / face."imageWidth", 0), 1),
-            'height', least(greatest((face."boundingBoxY2" - face."boundingBoxY1")::float8 / face."imageHeight", 0), 1)
+            'x', edge.x1, 'y', edge.y1, 'width', greatest(edge.x2 - edge.x1, 0), 'height', greatest(edge.y2 - edge.y1, 0)
           ) END AS box
         FROM public.asset_face face CROSS JOIN limits
+        CROSS JOIN LATERAL (
+          SELECT least(greatest(face."boundingBoxX1"::float8 / nullif(face."imageWidth", 0), 0), 1) AS x1,
+            least(greatest(face."boundingBoxY1"::float8 / nullif(face."imageHeight", 0), 0), 1) AS y1,
+            least(greatest(face."boundingBoxX2"::float8 / nullif(face."imageWidth", 0), 0), 1) AS x2,
+            least(greatest(face."boundingBoxY2"::float8 / nullif(face."imageHeight", 0), 0), 1) AS y2
+        ) edge
         WHERE face."assetId" = ANY(${assetIds}::uuid[]) AND face."deletedAt" IS NULL AND face."isVisible"
       )
       SELECT "assetId", count(*)::int AS "faceCount",

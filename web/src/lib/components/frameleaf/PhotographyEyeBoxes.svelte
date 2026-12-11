@@ -20,6 +20,13 @@
       >{#each eyes.faces as face, index (index)}{#if face.box}<span
             class="phw-eye-box"
             data-eyes={eyeFaceState(face)}
+            data-label={(
+              eyeFaceState(face) === 'soft' || eyeFaceState(face) === 'closed'
+                ? face.box.y > 0.12
+                : face.box.y + face.box.height > 0.88
+            )
+              ? 'above'
+              : 'below'}
             style:left={pct(face.box.x)}
             style:top={pct(face.box.y)}
             style:width={pct(face.box.width)}

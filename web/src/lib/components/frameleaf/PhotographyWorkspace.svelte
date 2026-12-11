@@ -424,12 +424,17 @@
           )
           .join(' · ')
       : $t('frameleaf_photography_eyes_not_checked');
-  function rejectClosed() {
+  async function rejectClosed() {
     const ids = closedToReject.map(({ id }) => id);
     rejectClosedOpen = false;
-    // The same reject as X and the Reject button: shown at once, saved behind the grid.
+    // The same reject as X and the Reject button: shown at once, saved behind the grid. The toast counts only the
+    // saves that landed; a failed one is already back on its tile with Try again.
     rate(ids, -1);
-    toastManager.primary($t('frameleaf_photography_eyes_rejected_toast', { values: { count: ids.length } }));
+    await Promise.all(ids.map((id) => queue.get(id) ?? Promise.resolve()));
+    const saved = ids.filter((id) => !Object.hasOwn(ratingFailed, id)).length;
+    if (saved > 0) {
+      toastManager.primary($t('frameleaf_photography_eyes_rejected_toast', { values: { count: saved } }));
+    }
   }
   const eyesChecking = $derived(photos.filter((photo) => (photo.eyes?.unscoredCount ?? 0) > 0).length);
   /** FL-420: what "Open in RAW editor" opens: the chosen RAW photographs, else every RAW one. */
@@ -446,6 +451,9 @@
     ),
   );
   const cover = (id: string) => getAssetMediaUrl({ id, size: AssetMediaSize.Thumbnail });
+  /** While the eye boxes are on, the image the faces were found on, so a cropped edit cannot move them off the face. */
+  const eyePreview = (id: string, faceSource: boolean) =>
+    `${getAssetMediaUrl({ id, size: AssetMediaSize.Preview })}${faceSource ? '&faceSource=true' : ''}`;
   const dateLabel = (date: string) =>
     formatDate(new Date(`${date}T12:00:00`), { month: 'short', day: 'numeric', year: 'numeric' }, $locale);
   const failure = (cause: unknown) => $t(photographyErrorKey(cause));
@@ -1336,7 +1344,7 @@
                       ? $t('frameleaf_photography_eyes_reject_shortcut')
                       : selected.length > 0
                         ? $t('frameleaf_photography_eyes_none_closed_selected')
-                        : $t('frameleaf_photography_eyes_none_closed')}
+                        : $t('frameleaf_photography_eyes_nothing_to_reject')}
                     ><Button disabled={closedToReject.length === 0} onclick={() => (rejectClosedOpen = true)}
                       ><Icon icon={mdiClose} size="1rem" aria-hidden={true} />{$t(
                         'frameleaf_photography_eyes_reject_closed',
@@ -1496,14 +1504,18 @@
               <div class="phw-inspector-cover" class:has-eye-boxes={eyeBoxes && !!inspecting?.eyes}>
                 {#if inspecting || shootCover(active)}<PhotographyEyeBoxes eyes={inspecting?.eyes} on={eyeBoxes}
                     ><PhotographyThumb
-                      src={cover(inspecting?.id ?? shootCover(active)!)}
+                      src={eyeBoxes && inspecting?.eyes
+                        ? eyePreview(inspecting.id, true)
+                        : cover(inspecting?.id ?? shootCover(active)!)}
                       alt={inspecting?.fileName ?? active.name}
                       loading="eager"
                     /></PhotographyEyeBoxes
                   >{/if}
               </div>
               <div class="phw-inspector-body">
-                {#if inspecting?.eyes}{@render eyeBoxToggle()}{/if}
+                {#if inspecting?.eyes}{@render eyeBoxToggle()}{#if eyeBoxes}<p class="phw-small">
+                      {eyeFaceList(inspecting.eyes)}
+                    </p>{/if}{/if}
                 <h2>{$t('frameleaf_photography_shoot_details')}</h2>
                 <form onsubmit={saveDetails}>
                   <label class="phw-field"
@@ -1749,10 +1761,7 @@
       {#each photos.filter((photo) => selected.includes(photo.id)).slice(0, 2) as photo (photo.id)}
         <figure>
           <PhotographyEyeBoxes eyes={photo.eyes} on={eyeBoxes}
-            ><img
-              src={getAssetMediaUrl({ id: photo.id, size: AssetMediaSize.Preview })}
-              alt={photo.fileName}
-            /></PhotographyEyeBoxes
+            ><img src={eyePreview(photo.id, eyeBoxes && !!photo.eyes)} alt={photo.fileName} /></PhotographyEyeBoxes
           >
           <figcaption>
             {photo.fileName}{#if active?.albumId}<a

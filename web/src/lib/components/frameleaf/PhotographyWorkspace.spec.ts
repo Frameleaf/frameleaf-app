@@ -366,7 +366,7 @@ describe('PhotographyWorkspace', () => {
       // each chip has its own empty state
       await fireEvent.click(screen.getByRole('button', { name: /^Selected/ }));
       await fireEvent.click(chip('All eyes open'));
-      expect(screen.getByRole('heading', { name: 'No photo here has every eye open' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'No photo here has every eye open and sharp' })).toBeInTheDocument();
       await fireEvent.click(chip('Soft eyes'));
       expect(screen.getByRole('heading', { name: 'No soft eyes in this view' })).toBeInTheDocument();
     });
@@ -409,7 +409,7 @@ describe('PhotographyWorkspace', () => {
       const dialog = await screen.findByRole('dialog', { name: 'Reject 1 photo with closed eyes?' });
       expect(
         within(dialog).getByText(
-          'From the photos in this view, every frame where someone’s eyes are closed is marked Rejected. Nothing is deleted, and frames with soft or open eyes are left alone.',
+          'From the photos in this view, every frame where someone’s eyes are closed is marked Rejected. Nothing is deleted, and frames where nobody’s eyes are closed are left alone.',
         ),
       ).toBeInTheDocument();
       // four.CR3 is already rejected
@@ -422,11 +422,24 @@ describe('PhotographyWorkspace', () => {
       expect(ratePhoto).toHaveBeenCalledTimes(1);
       expect(ratePhoto).toHaveBeenCalledWith('shoot', 'one', -1);
       expect(screen.getByRole('button', { name: 'Restore one.CR3' })).toHaveAttribute('aria-pressed', 'true');
-      expect(toastManager.primary).toHaveBeenCalledWith(
-        '1 photo rejected. Restore any of them with the restore button on its photo.',
+      await waitFor(() =>
+        expect(toastManager.primary).toHaveBeenCalledWith(
+          '1 photo rejected. Restore any of them with the restore button on its photo.',
+        ),
       );
       // nothing left to reject in this view
       expect(screen.getByRole('button', { name: 'Reject closed eyes…' })).toBeDisabled();
+    });
+
+    it('does not report a reject that could not be saved', async () => {
+      const { toastManager } = await import('@frameleaf/ui');
+      vi.mocked(ratePhoto).mockRejectedValueOnce(new Error('offline'));
+      await open();
+      await fireEvent.keyDown(globalThis as unknown as Window, { key: 'E', shiftKey: true });
+      const dialog = await screen.findByRole('dialog', { name: 'Reject 1 photo with closed eyes?' });
+      await fireEvent.click(within(dialog).getByRole('button', { name: 'Reject 1 photo' }));
+      expect(await screen.findByText('Rating not saved.')).toBeInTheDocument();
+      expect(toastManager.primary).not.toHaveBeenCalled();
     });
 
     it('looks only at the selected photos when there is a selection', async () => {
