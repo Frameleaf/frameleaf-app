@@ -37096,7 +37096,7 @@
         ],
         "summary": "Read the frame feed",
         "tags": [
-          "Frames"
+          "Memories"
         ],
         "x-immich-history": [
           {
@@ -86835,10 +86835,6 @@
     {
       "name": "Feed",
       "description": "The family feed: new items, comments, likes and emoji reactions from the people you share with, and reactions to items."
-    },
-    {
-      "name": "Frames",
-      "description": "Photo frames: the curated feed of photos a frame shows."
     },
     {
       "name": "Activities",

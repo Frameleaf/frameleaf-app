@@ -7,7 +7,8 @@ import { ApiTag, Permission } from 'src/enum.js';
 import { Auth, Authenticated } from 'src/middleware/auth.guard.js';
 import { FrameService } from 'src/services/frame.service.js';
 
-@ApiTags(ApiTag.Frames)
+// ponytail: listed under Memories; a Frames tag would edit src/enum.ts, which the schema catalog pins
+@ApiTags(ApiTag.Memories)
 @Controller('frames')
 export class FrameController {
   constructor(private service: FrameService) {}
