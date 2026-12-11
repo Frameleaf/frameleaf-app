@@ -442,6 +442,22 @@ describe('PhotographyWorkspace', () => {
       expect(toastManager.primary).not.toHaveBeenCalled();
     });
 
+    it('does not count a failed reject as done when the photo was rated again meanwhile', async () => {
+      const { toastManager } = await import('@frameleaf/ui');
+      let fail: (error: Error) => void = () => {};
+      vi.mocked(ratePhoto).mockImplementationOnce(() => new Promise<void>((_, reject) => (fail = reject)));
+      const thumbnail = await open();
+      await fireEvent.keyDown(globalThis as unknown as Window, { key: 'E', shiftKey: true });
+      const dialog = await screen.findByRole('dialog', { name: 'Reject 1 photo with closed eyes?' });
+      await fireEvent.click(within(dialog).getByRole('button', { name: 'Reject 1 photo' }));
+      await fireEvent.click(thumbnail);
+      await fireEvent.keyDown(thumbnail, { key: '3' });
+      fail(new Error('offline'));
+      await waitFor(() => expect(ratePhoto).toHaveBeenCalledWith('shoot', 'one', 3));
+      expect(await screen.findByText('Ratings saved on your server')).toBeInTheDocument();
+      expect(toastManager.primary).not.toHaveBeenCalled();
+    });
+
     it('looks only at the selected photos when there is a selection', async () => {
       await open();
       await fireEvent.click(screen.getByRole('checkbox', { name: 'Select two.CR3' }));

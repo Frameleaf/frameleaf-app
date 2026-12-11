@@ -353,7 +353,7 @@
   let justRated = $state<string[]>([]);
   const confirmed = new Map<string, number | null>();
   const turn = new Map<string, number>();
-  const queue = new Map<string, Promise<void>>();
+  const queue = new Map<string, Promise<unknown>>();
 
   const active = $derived(workspace.shoots.find(({ id }) => id === activeId));
   const listing = $derived(
@@ -428,10 +428,8 @@
     const ids = closedToReject.map(({ id }) => id);
     rejectClosedOpen = false;
     // The same reject as X and the Reject button: shown at once, saved behind the grid. The toast counts only the
-    // saves that landed; a failed one is already back on its tile with Try again.
-    rate(ids, -1);
-    await Promise.all(ids.map((id) => queue.get(id) ?? Promise.resolve()));
-    const saved = ids.filter((id) => !Object.hasOwn(ratingFailed, id)).length;
+    // saves that landed, each judged by its own result; a failed one is already back on its tile with Try again.
+    const saved = (await Promise.all(rate(ids, -1))).filter(Boolean).length;
     if (saved > 0) {
       toastManager.primary($t('frameleaf_photography_eyes_rejected_toast', { values: { count: saved } }));
     }
@@ -833,9 +831,10 @@
    * Rates photographs at once and saves behind the grid. Requests for one photograph run in order;
    * a failure puts that tile back to what the server last accepted and offers a retry on the tile.
    */
-  function rate(ids: string[], rating: number | null) {
+  /** Shows the rating at once and queues each save; each returned promise says whether that photo's save landed. */
+  function rate(ids: string[], rating: number | null): Promise<boolean>[] {
     if (!activeId) {
-      return;
+      return [];
     }
     const shootId = activeId;
     const current = ratingGeneration;
@@ -843,6 +842,7 @@
     // One pass over the grid for the whole selection, not one per photograph.
     const byId = new Map(photos.map((photo) => [photo.id, photo]));
     const rated = new Set<string>();
+    const results: Promise<boolean>[] = [];
     for (const assetId of ids) {
       const photo = byId.get(assetId);
       if (!photo?.canRate) {
@@ -861,11 +861,13 @@
           if (!disposed && current === ratingGeneration) {
             confirmed.set(assetId, rating);
           }
+          return true;
         } catch {
           if (!disposed && current === ratingGeneration && turn.get(assetId) === mine) {
             showRating(assetId, confirmed.get(assetId) ?? null);
             ratingFailed = { ...ratingFailed, [assetId]: rating };
           }
+          return false;
         } finally {
           if (!disposed && current === ratingGeneration) {
             ratingsSaving--;
@@ -875,10 +877,12 @@
           }
         }
       };
-      queue.set(assetId, (queue.get(assetId) ?? Promise.resolve()).then(save));
+      const result = (queue.get(assetId) ?? Promise.resolve()).then(save);
+      queue.set(assetId, result);
+      results.push(result);
     }
     if (rated.size === 0) {
-      return;
+      return results;
     }
     photos = photos.map((photo) => (rated.has(photo.id) ? { ...photo, rating } : photo));
     if (inspecting && rated.has(inspecting.id)) {
@@ -889,6 +893,7 @@
     }
     justRated = [...justRated, ...rated];
     setTimeout(() => (justRated = justRated.filter((id) => !rated.has(id))), DURATION.slow);
+    return results;
   }
 
   async function inspect(photo: Photo) {
@@ -993,7 +998,7 @@
         return;
       }
       event.preventDefault();
-      rate(targets, event.key.toLowerCase() === 'x' ? -1 : event.key === '0' ? null : Number(event.key));
+      void rate(targets, event.key.toLowerCase() === 'x' ? -1 : event.key === '0' ? null : Number(event.key));
     }
   }
 

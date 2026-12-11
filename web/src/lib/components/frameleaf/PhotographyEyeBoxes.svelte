@@ -7,23 +7,24 @@
   import type { Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
   import { eyeFaceState, eyeStateKeys } from '$lib/components/frameleaf/PhotographyEyeBadge.svelte';
-  import type { PhotoEyes } from '$lib/frameleaf/photography/api';
+  import { eyeLabelAbove, type PhotoEyes } from '$lib/frameleaf/photography/api';
 
   type Props = { eyes: PhotoEyes | undefined; on: boolean; children: Snippet };
   let { eyes, on, children }: Props = $props();
   const pct = (value: number) => `${(value * 100).toFixed(2)}%`;
+  let previewHeight = $state(0);
 </script>
 
-<span class="phw-eye-preview">
+<span class="phw-eye-preview" bind:clientHeight={previewHeight}>
   {@render children()}
   {#if on && eyes}<span class="phw-eye-boxes" aria-hidden="true"
       >{#each eyes.faces as face, index (index)}{#if face.box}<span
             class="phw-eye-box"
             data-eyes={eyeFaceState(face)}
-            data-label={(
-              eyeFaceState(face) === 'soft' || eyeFaceState(face) === 'closed'
-                ? face.box.y > 0.12
-                : face.box.y + face.box.height > 0.88
+            data-label={eyeLabelAbove(
+              eyeFaceState(face) === 'soft' || eyeFaceState(face) === 'closed',
+              face.box,
+              previewHeight,
             )
               ? 'above'
               : 'below'}

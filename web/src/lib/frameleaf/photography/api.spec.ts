@@ -1,5 +1,6 @@
 import {
   closedEyesIn,
+  eyeLabelAbove,
   loadPhotos,
   loadWorkspace,
   matchesEyes,
@@ -135,6 +136,18 @@ describe('eye checks (FL-1637)', () => {
     stackCount: 1,
     currentRevisionId: null,
     ...extra,
+  });
+
+  it('puts a face label on the side of its box that has room in the drawn preview', () => {
+    const face = { y: 0.13, height: 0.3 };
+    // 13px above the face in a short (100px) preview is too little, 39px in a tall one is enough
+    expect(eyeLabelAbove(true, face, 100)).toBe(false);
+    expect(eyeLabelAbove(true, face, 300)).toBe(true);
+    // good faces sit below unless the face reaches the bottom edge
+    expect(eyeLabelAbove(false, face, 100)).toBe(false);
+    expect(eyeLabelAbove(false, { y: 0.6, height: 0.35 }, 300)).toBe(true);
+    // before the preview is measured, a 200px one is assumed
+    expect(eyeLabelAbove(true, { y: 0.05, height: 0.2 }, 0)).toBe(false);
   });
 
   it('matches one chip at a time; all eyes open needs every face checked, open and sharp', () => {
