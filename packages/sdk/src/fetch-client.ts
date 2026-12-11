@@ -16456,6 +16456,100 @@ export type PhotographyCheckoutRequestDto = {
 export type PhotographyCheckoutDto = {
     url: string;
 };
+export type PrintAddressDto = {
+    city: string;
+    country: string;
+    line1: string;
+    line2?: string;
+    name: string;
+    phone?: string;
+    postcode?: string;
+    region?: string;
+};
+export type PrintCropDto = {
+    /** `fill` covers the paper, cropping the photo; `fit` shows the whole photo */
+    fit: Fit;
+    /** 90 turns the paper against the photo’s own orientation */
+    turn: 0 | 90;
+    /** The crop’s centre across, in percent of the photo */
+    x: number;
+    /** The crop’s centre down, in percent of the photo */
+    y: number;
+};
+export type GalleryPrintOrderCreateDto = {
+    address: PrintAddressDto;
+    email: string;
+    items: {
+        captureId: string;
+        crop?: PrintCropDto;
+        optionId?: string;
+        productId: string;
+        quantity: number;
+        sizeId: string;
+    }[];
+    paymentToken?: string | null;
+    speedId: SpeedId;
+};
+export type PrintTotalsDto = {
+    shipping: number;
+    subtotal: number;
+    tax: number;
+    total: number;
+};
+export type GalleryPrintOrderResponseDto = {
+    arrivesFrom: string;
+    arrivesTo: string;
+    currency: string;
+    id: string;
+    items: {
+        captureId: string;
+        detail: string;
+        quantity: number;
+        title: string;
+        unitPrice: number;
+    }[];
+    "number": string;
+    status: string;
+    totals: PrintTotalsDto;
+};
+export type GalleryPrintProductsResponseDto = {
+    /** Whether this gallery sells prints */
+    available: boolean;
+    countries: string[];
+    currency: string;
+    /** The photos you can order prints of */
+    photos: {
+        captureId: string;
+        "number": number;
+    }[];
+    products: {
+        blurb: string;
+        id: string;
+        name: string;
+        optionLabel: string;
+        sizes: {
+            id: string;
+            label: string;
+            long: number;
+            options: {
+                id: string;
+                label: string;
+                price: number;
+            }[];
+            short: number;
+        }[];
+    }[];
+    sample: boolean;
+    shippingSpeeds: {
+        arrivesFrom: string;
+        arrivesTo: string;
+        id: string;
+        name: string;
+        note: string;
+        price: number;
+    }[];
+    taxRate: number;
+};
 export type PhotographySelfieSearchDto = {
     captureIds: string[];
 };
@@ -16999,6 +17093,132 @@ export type PhotographyPresetSaveDto = {
     id: string | null;
     name: string;
 };
+export type PrintMarkupDto = {
+    "type": Type7;
+    /** Percent of the lab cost, or cents added to it */
+    value: number;
+};
+export type PrintPriceRowDto = {
+    /** Lab cost */
+    cost: number;
+    /** Has its own markup */
+    custom: boolean;
+    /** Frameleaf’s fee */
+    fee: number;
+    /** `product:size` */
+    key: string;
+    markup: PrintMarkupDto;
+    on: boolean;
+    /** The client pays */
+    price: number;
+    product: string;
+    productId: string;
+    /** You keep */
+    profit: number;
+    size: string;
+    sizeId: string;
+};
+export type PrintPriceListResponseDto = {
+    currency: string;
+    defaultMarkup: PrintMarkupDto;
+    id: string;
+    isDefault: boolean;
+    markups: {
+        [key: string]: PrintMarkupDto;
+    };
+    name: string;
+    off: string[];
+    /** `none`, `99`, `whole` or `five` */
+    rounding: string;
+    rows: PrintPriceRowDto[];
+    /** Shoots selling with this list */
+    shootIds: string[];
+    updatedAt: string;
+};
+export type PrintStoreResponseDto = {
+    cloudLinked: boolean;
+    currency: string;
+    enabled: boolean;
+    /** Frameleaf’s fee, as a share of the markup */
+    feeRate: number;
+    priceLists: PrintPriceListResponseDto[];
+    /** True while lab costs and the fee are sample figures (FL-841) */
+    sample: boolean;
+    shoots: {
+        /** Chosen for this shoot rather than following the default */
+        chosen: boolean;
+        name: string;
+        /** The list in force (the default unless chosen); null sells no prints */
+        priceListId: string | null;
+        shootId: string;
+    }[];
+};
+export type PrintStoreUpdateDto = {
+    /** Sell prints from client galleries */
+    enabled: boolean;
+};
+export type PrintStoreOrderLineDto = {
+    captureId: string | null;
+    detail: string;
+    quantity: number;
+    title: string;
+    unitCost: number;
+    unitFee: number;
+    unitPrice: number;
+};
+export type PrintStoreOrderDto = {
+    client: {
+        email: string;
+        name: string;
+    };
+    /** Lab cost */
+    cost: number;
+    createdAt: string;
+    currency: string;
+    /** You keep; cost + fee + earnings = total */
+    earnings: number;
+    /** Frameleaf’s fee */
+    fee: number;
+    fulfilment: string;
+    id: string;
+    items: PrintStoreOrderLineDto[];
+    "number": string;
+    shootId: string;
+    shootName: string;
+    /** `ordered`, `printing`, `shipped`, `delivered`, `problem` or `reprint` */
+    status: string;
+    /** The client pays, for the photos (delivery and tax are passed on at cost) */
+    total: number;
+};
+export type PrintStoreSummaryDto = {
+    cost: number;
+    earnings: number;
+    fee: number;
+    orders: number;
+    sales: number;
+};
+export type PrintStoreOrdersResponseDto = {
+    orders: PrintStoreOrderDto[];
+    summary: PrintStoreSummaryDto;
+};
+export type PrintPriceListSaveDto = {
+    defaultMarkup: PrintMarkupDto;
+    /** New shoots sell with the default list */
+    isDefault?: boolean;
+    /** Markups for single items */
+    markups?: {
+        [key: string]: PrintMarkupDto;
+    };
+    name: string;
+    /** Items (`product:size`) not sold */
+    off?: string[];
+    /** Rounds client prices up: none, to .99, whole or 5 */
+    rounding?: Rounding;
+};
+export type PrintStoreShootUpdateDto = {
+    /** The price list this shoot sells with; null sells no prints */
+    priceListId: string | null;
+};
 export type PhotographyWorkspaceDto = {
     revision: string | null;
     shoots: {
@@ -17017,7 +17237,7 @@ export type PhotographyWorkspaceDto = {
         name: string;
         notes?: string;
         stage: Stage;
-        "type": Type7;
+        "type": Type8;
         unavailable: boolean;
     }[];
 };
@@ -17035,7 +17255,7 @@ export type PhotographyWorkspaceSaveDto = {
         name: string;
         notes?: string;
         stage: Stage;
-        "type": Type7;
+        "type": Type8;
     }[];
 };
 export type PhotographyBrandDto = {
@@ -17078,7 +17298,7 @@ export type PhotographyBrandDto = {
                 size?: number;
                 spacing?: number;
                 text: string;
-                "type"?: Type8;
+                "type"?: Type9;
             };
         }[];
         watermarkSize: number;
@@ -17129,7 +17349,7 @@ export type PhotographyBrandSaveDto = {
                 size?: number;
                 spacing?: number;
                 text: string;
-                "type"?: Type8;
+                "type"?: Type9;
             };
         }[];
         watermarkSize: number;
@@ -17166,7 +17386,7 @@ export type PhotographyRenditionPreviewDto = {
         size?: number;
         spacing?: number;
         text: string;
-        "type"?: Type8;
+        "type"?: Type9;
     };
 };
 export type PhotographyBulkCreateDto = {
@@ -17616,7 +17836,7 @@ export type PhotographyWorkflowDto = {
                 size?: number;
                 spacing?: number;
                 text: string;
-                "type"?: Type8;
+                "type"?: Type9;
             } | null;
         }[];
         downloadWatermark: {
@@ -17638,7 +17858,7 @@ export type PhotographyWorkflowDto = {
             size?: number;
             spacing?: number;
             text: string;
-            "type"?: Type8;
+            "type"?: Type9;
         } | null;
         expiresAt: string | null;
         includedCount: number;
@@ -17653,7 +17873,7 @@ export type PhotographyWorkflowDto = {
                 id: string;
                 selection?: Selection;
                 text: string;
-                "type": Type9;
+                "type": Type10;
             }[];
             coverCaptureId: string | null;
             coverFocal: number;
@@ -17687,7 +17907,7 @@ export type PhotographyWorkflowDto = {
             size?: number;
             spacing?: number;
             text: string;
-            "type"?: Type10;
+            "type"?: Type11;
         };
         /** Reminder emails the client should get */
         reminders?: {
@@ -17719,7 +17939,7 @@ export type PhotographyWorkflowDto = {
             size?: number;
             spacing?: number;
             text: string;
-            "type"?: Type10;
+            "type"?: Type11;
         } | null;
         /** Shown to the client at the top of the gallery */
         welcomeMessage?: string;
@@ -17816,7 +18036,7 @@ export type PhotographyWorkflowDto = {
                     size?: number;
                     spacing?: number;
                     text: string;
-                    "type"?: Type10;
+                    "type"?: Type11;
                 } | null;
             }[];
             downloadWatermark: {
@@ -17838,7 +18058,7 @@ export type PhotographyWorkflowDto = {
                 size?: number;
                 spacing?: number;
                 text: string;
-                "type"?: Type10;
+                "type"?: Type11;
             } | null;
             expiresAt: string | null;
             includedCount: number;
@@ -17853,7 +18073,7 @@ export type PhotographyWorkflowDto = {
                     id: string;
                     selection?: Selection;
                     text: string;
-                    "type": Type11;
+                    "type": Type12;
                 }[];
                 coverCaptureId: string | null;
                 coverFocal: number;
@@ -17887,7 +18107,7 @@ export type PhotographyWorkflowDto = {
                 size?: number;
                 spacing?: number;
                 text: string;
-                "type"?: Type12;
+                "type"?: Type13;
             };
             /** Reminder emails the client should get */
             reminders?: {
@@ -17919,7 +18139,7 @@ export type PhotographyWorkflowDto = {
                 size?: number;
                 spacing?: number;
                 text: string;
-                "type"?: Type12;
+                "type"?: Type13;
             } | null;
             /** Shown to the client at the top of the gallery */
             welcomeMessage?: string;
@@ -18021,7 +18241,7 @@ export type PhotographyWorkflowDto = {
                         size?: number;
                         spacing?: number;
                         text: string;
-                        "type"?: Type12;
+                        "type"?: Type13;
                     } | null;
                 }[];
                 downloadWatermark: {
@@ -18043,7 +18263,7 @@ export type PhotographyWorkflowDto = {
                     size?: number;
                     spacing?: number;
                     text: string;
-                    "type"?: Type12;
+                    "type"?: Type13;
                 } | null;
                 expiresAt: string | null;
                 includedCount: number;
@@ -18058,7 +18278,7 @@ export type PhotographyWorkflowDto = {
                         id: string;
                         selection?: Selection;
                         text: string;
-                        "type": Type13;
+                        "type": Type14;
                     }[];
                     coverCaptureId: string | null;
                     coverFocal: number;
@@ -18092,7 +18312,7 @@ export type PhotographyWorkflowDto = {
                     size?: number;
                     spacing?: number;
                     text: string;
-                    "type"?: Type14;
+                    "type"?: Type15;
                 };
                 /** Reminder emails the client should get */
                 reminders?: {
@@ -18124,7 +18344,7 @@ export type PhotographyWorkflowDto = {
                     size?: number;
                     spacing?: number;
                     text: string;
-                    "type"?: Type14;
+                    "type"?: Type15;
                 } | null;
                 /** Shown to the client at the top of the gallery */
                 welcomeMessage?: string;
@@ -18195,7 +18415,7 @@ export type PhotographyWorkflowConfigDto = {
                 size?: number;
                 spacing?: number;
                 text: string;
-                "type"?: Type14;
+                "type"?: Type15;
             } | null;
         }[];
         downloadWatermark: {
@@ -18217,7 +18437,7 @@ export type PhotographyWorkflowConfigDto = {
             size?: number;
             spacing?: number;
             text: string;
-            "type"?: Type14;
+            "type"?: Type15;
         } | null;
         expiresAt: string | null;
         includedCount: number;
@@ -18232,7 +18452,7 @@ export type PhotographyWorkflowConfigDto = {
                 id: string;
                 selection?: Selection;
                 text: string;
-                "type": Type15;
+                "type": Type16;
             }[];
             coverCaptureId: string | null;
             coverFocal: number;
@@ -18266,7 +18486,7 @@ export type PhotographyWorkflowConfigDto = {
             size?: number;
             spacing?: number;
             text: string;
-            "type"?: Type16;
+            "type"?: Type17;
         };
         /** Reminder emails the client should get */
         reminders?: {
@@ -18298,7 +18518,7 @@ export type PhotographyWorkflowConfigDto = {
             size?: number;
             spacing?: number;
             text: string;
-            "type"?: Type16;
+            "type"?: Type17;
         } | null;
         /** Shown to the client at the top of the gallery */
         welcomeMessage?: string;
@@ -18341,7 +18561,7 @@ export type PhotographyOrderCreateDto = {
             size?: number;
             spacing?: number;
             text: string;
-            "type"?: Type16;
+            "type"?: Type17;
         } | null;
     }[];
     pricing: Pricing;
@@ -18459,7 +18679,7 @@ export type PhotographyInvitationDto = {
                     size?: number;
                     spacing?: number;
                     text: string;
-                    "type"?: Type16;
+                    "type"?: Type17;
                 } | null;
             }[];
             downloadWatermark: {
@@ -18481,7 +18701,7 @@ export type PhotographyInvitationDto = {
                 size?: number;
                 spacing?: number;
                 text: string;
-                "type"?: Type16;
+                "type"?: Type17;
             } | null;
             expiresAt: string | null;
             includedCount: number;
@@ -18496,7 +18716,7 @@ export type PhotographyInvitationDto = {
                     id: string;
                     selection?: Selection;
                     text: string;
-                    "type": Type17;
+                    "type": Type18;
                 }[];
                 coverCaptureId: string | null;
                 coverFocal: number;
@@ -18530,7 +18750,7 @@ export type PhotographyInvitationDto = {
                 size?: number;
                 spacing?: number;
                 text: string;
-                "type"?: Type18;
+                "type"?: Type19;
             };
             /** Reminder emails the client should get */
             reminders?: {
@@ -18562,7 +18782,7 @@ export type PhotographyInvitationDto = {
                 size?: number;
                 spacing?: number;
                 text: string;
-                "type"?: Type18;
+                "type"?: Type19;
             } | null;
             /** Shown to the client at the top of the gallery */
             welcomeMessage?: string;
@@ -18659,7 +18879,7 @@ export type PhotographyInvitationDto = {
                         size?: number;
                         spacing?: number;
                         text: string;
-                        "type"?: Type18;
+                        "type"?: Type19;
                     } | null;
                 }[];
                 downloadWatermark: {
@@ -18681,7 +18901,7 @@ export type PhotographyInvitationDto = {
                     size?: number;
                     spacing?: number;
                     text: string;
-                    "type"?: Type18;
+                    "type"?: Type19;
                 } | null;
                 expiresAt: string | null;
                 includedCount: number;
@@ -18696,7 +18916,7 @@ export type PhotographyInvitationDto = {
                         id: string;
                         selection?: Selection;
                         text: string;
-                        "type": Type19;
+                        "type": Type20;
                     }[];
                     coverCaptureId: string | null;
                     coverFocal: number;
@@ -18730,7 +18950,7 @@ export type PhotographyInvitationDto = {
                     size?: number;
                     spacing?: number;
                     text: string;
-                    "type"?: Type20;
+                    "type"?: Type21;
                 };
                 /** Reminder emails the client should get */
                 reminders?: {
@@ -18762,7 +18982,7 @@ export type PhotographyInvitationDto = {
                     size?: number;
                     spacing?: number;
                     text: string;
-                    "type"?: Type20;
+                    "type"?: Type21;
                 } | null;
                 /** Shown to the client at the top of the gallery */
                 welcomeMessage?: string;
@@ -18864,7 +19084,7 @@ export type PhotographyInvitationDto = {
                             size?: number;
                             spacing?: number;
                             text: string;
-                            "type"?: Type20;
+                            "type"?: Type21;
                         } | null;
                     }[];
                     downloadWatermark: {
@@ -18886,7 +19106,7 @@ export type PhotographyInvitationDto = {
                         size?: number;
                         spacing?: number;
                         text: string;
-                        "type"?: Type20;
+                        "type"?: Type21;
                     } | null;
                     expiresAt: string | null;
                     includedCount: number;
@@ -18901,7 +19121,7 @@ export type PhotographyInvitationDto = {
                             id: string;
                             selection?: Selection;
                             text: string;
-                            "type": Type21;
+                            "type": Type22;
                         }[];
                         coverCaptureId: string | null;
                         coverFocal: number;
@@ -18935,7 +19155,7 @@ export type PhotographyInvitationDto = {
                         size?: number;
                         spacing?: number;
                         text: string;
-                        "type"?: Type22;
+                        "type"?: Type23;
                     };
                     /** Reminder emails the client should get */
                     reminders?: {
@@ -18967,7 +19187,7 @@ export type PhotographyInvitationDto = {
                         size?: number;
                         spacing?: number;
                         text: string;
-                        "type"?: Type22;
+                        "type"?: Type23;
                     } | null;
                     /** Shown to the client at the top of the gallery */
                     welcomeMessage?: string;
@@ -19329,6 +19549,306 @@ export type PreservationUploadCreateDto = {
     /** A `.frameleaf-preservation.zip` package */
     file: Blob;
 };
+export type PrintProductDto = {
+    /** Whether the lab can make it for the delivery country now */
+    available: boolean;
+    blurb: string;
+    id: string;
+    name: string;
+    /** What the options are: Finish, Edge, Surface or Frame */
+    optionLabel: string;
+    options: {
+        /** Added to the size’s price */
+        add: number;
+        id: string;
+        label: string;
+    }[];
+    sizes: {
+        id: string;
+        /** "10 × 15 cm" */
+        label: string;
+        /** Long edge, centimetres */
+        long: number;
+        price: number;
+        /** Short edge, centimetres */
+        short: number;
+    }[];
+    unavailableReason: string | null;
+};
+export type PrintShippingSpeedDto = {
+    /** Earliest arrival for an order placed now (YYYY-MM-DD) */
+    arrivesFrom: string;
+    /** Latest arrival for an order placed now (YYYY-MM-DD) */
+    arrivesTo: string;
+    id: string;
+    name: string;
+    note: string;
+    price: number;
+};
+export type PrintCatalogueResponseDto = {
+    bookPages: {
+        included: number;
+        max: number;
+        min: number;
+        step: number;
+    };
+    bookSizes: {
+        /** Each page after the first 24 */
+        extraPagePrice: number;
+        /** The long edge a photo needs to fill one page without looking soft */
+        fullPagePixels: number;
+        hardPrice: number;
+        id: string;
+        label: string;
+        /** One page, in centimetres */
+        page: {
+            height: number;
+            width: number;
+        };
+        softPrice: number;
+    }[];
+    calendarSizes: {
+        id: string;
+        label: string;
+        price: number;
+    }[];
+    /** Ordering needs this server linked to Frameleaf Cloud; designing does not */
+    cloudLinked: boolean;
+    countries: string[];
+    currency: string;
+    /** Pixels per inch, after the crop, below which a print looks soft */
+    goodPpi: number;
+    holidayRegions: string[];
+    /** Each region’s holidays by `MM-DD` (a province’s include its country’s); a region with none is empty */
+    holidays: {
+        [key: string]: {
+            [key: string]: string;
+        };
+    };
+    layouts: {
+        id: string;
+        name: string;
+        /** [x, y, width, height] in percent of the spread; the first is largest */
+        slots: number[][];
+        text: boolean;
+    }[];
+    products: PrintProductDto[];
+    /** True while products, prices, delivery, tax and fees are sample figures (FL-841) */
+    sample: boolean;
+    shippingSpeeds: PrintShippingSpeedDto[];
+    /** Estimated tax rate, shown as an estimate until the address is confirmed */
+    taxRate: number;
+};
+export type PrintOrderItemDto = {
+    assetId: string | null;
+    crop: (PrintCropDto) | null;
+    detail: string;
+    optionId: string | null;
+    productId: string;
+    projectId: string | null;
+    quantity: number;
+    sizeId: string | null;
+    title: string;
+    unitPrice: number;
+};
+export type PrintOrderNoteDto = {
+    at: string;
+    text: string;
+};
+export type PrintTimelineStepDto = {
+    at: string | null;
+    /** `ordered`, `printing`, `shipped` or `delivered` */
+    id: string;
+    /** `done`, `current` or `waiting` */
+    state: string;
+};
+export type PrintOrderResponseDto = {
+    address: PrintAddressDto;
+    /** YYYY-MM-DD, until delivered */
+    arrivesFrom: string | null;
+    /** YYYY-MM-DD, until delivered */
+    arrivesTo: string | null;
+    createdAt: string;
+    currency: string;
+    failure: string | null;
+    /** `preparing` (making the print files), `submitted` (with the lab) or `failed` (see failure) */
+    fulfilment: string;
+    id: string;
+    items: PrintOrderItemDto[];
+    /** The order number people see */
+    "number": string;
+    problem: (PrintOrderNoteDto) | null;
+    reprint: (PrintOrderNoteDto) | null;
+    speedId: string;
+    /** `ordered`, `printing`, `shipped`, `delivered`, `problem` or `reprint` */
+    status: string;
+    timeline: PrintTimelineStepDto[];
+    totals: PrintTotalsDto;
+    tracking: {
+        note: string;
+        "number": string;
+    } | null;
+};
+export type PrintOrderListResponseDto = {
+    orders: PrintOrderResponseDto[];
+};
+export type PrintLineDto = {
+    /** The photo to print (not with projectId) */
+    assetId?: string;
+    /** How the photo sits on the paper; fill, centred, when left out */
+    crop?: PrintCropDto;
+    /** The finish, edge, surface or frame; the product’s first when left out */
+    optionId?: string;
+    /** `prints`, `canvas`, `metal` or `framed` for a photo; ignored for a project */
+    productId: string;
+    /** The book or calendar draft to print (not with assetId) */
+    projectId?: string;
+    /** Copies */
+    quantity: number;
+    /** The size; the product’s smallest when left out */
+    sizeId?: string;
+};
+export type PrintOrderCreateDto = {
+    address: PrintAddressDto;
+    items: PrintLineDto[];
+    /** The payment Frameleaf Cloud’s card form made; no card details reach this server. Sandbox: `sandbox-declined` is declined, `sandbox-unreachable` cannot reach Frameleaf Cloud */
+    paymentToken?: string | null;
+    speedId: SpeedId;
+};
+export type PrintQuoteLineDto = {
+    assetId: string | null;
+    /** Whether the lab can make this product for the delivery country now */
+    available: boolean;
+    /** "Finish: Lustre" or "28 × 21 cm, hard cover, 24 pages" */
+    detail: string;
+    /** The largest size of this product that will look good */
+    largestGoodSizeId: string | null;
+    lineTotal: number;
+    optionId: string | null;
+    /** Pixels per inch of the photo on paper, after the crop */
+    ppi: number | null;
+    productId: string;
+    projectId: string | null;
+    /** `good`, `low` (prints, but soft) or `unprintable`; `good` for a project */
+    quality: string;
+    quantity: number;
+    sizeId: string | null;
+    /** "Print, 13 × 18 cm" or "Photo book: Summer in the Rockies" */
+    title: string;
+    unitPrice: number;
+    /** Why it can’t be printed at all; it is left out of an order */
+    unprintableReason: string | null;
+    /** The low-resolution warning, in words */
+    warning: string | null;
+};
+export type PrintQuoteResponseDto = {
+    /** YYYY-MM-DD */
+    arrivesFrom: string;
+    /** YYYY-MM-DD */
+    arrivesTo: string;
+    currency: string;
+    lines: PrintQuoteLineDto[];
+    taxEstimated: boolean;
+    /** Without the lines that can’t be printed or made */
+    totals: PrintTotalsDto;
+};
+export type PrintProblemDto = {
+    /** What arrived damaged or printed badly */
+    text: string;
+};
+export type PrintBookDocumentDto = {
+    cover: Cover;
+    coverId: string | null;
+    pages: number;
+    sizeId: string;
+    spreads: {
+        caption: string;
+        id: string;
+        layout: Layout;
+        photoIds: string[];
+    }[];
+    title: string;
+};
+export type PrintCalendarDocumentDto = {
+    months: {
+        borrowed?: boolean;
+        month: number;
+        photoId: string | null;
+        year: number;
+    }[];
+    region: Region;
+    sizeId: string;
+    /** The first month, 0 for January */
+    start: number;
+    /** 0 Sunday, 1 Monday */
+    weekStart: 0 | 1;
+    year: number;
+};
+export type PrintProjectWarningDto = {
+    id: string;
+    spreadId: string | null;
+    text: string;
+    title: string;
+};
+export type PrintProjectResponseDto = {
+    book: (PrintBookDocumentDto) | null;
+    calendar: (PrintCalendarDocumentDto) | null;
+    createdAt: string;
+    currency: string;
+    id: string;
+    /** `book` or `calendar` */
+    kind: string;
+    /** Photos from the source that did not fit */
+    left: number;
+    price: number;
+    /** The book or calendar size */
+    productId: string;
+    revision: number;
+    /** Where it started */
+    source: {
+        id: string | null;
+        kind: string;
+        name: string;
+    };
+    title: string;
+    trashedAt: string | null;
+    updatedAt: string;
+    warnings: PrintProjectWarningDto[];
+};
+export type PrintProjectListResponseDto = {
+    projects: PrintProjectResponseDto[];
+};
+export type PrintProjectCreateDto = {
+    albumId?: string;
+    /** Chosen photos, or a trip’s photos */
+    assetIds?: string[];
+    cover?: Cover;
+    kind: Kind10;
+    memoryId?: string;
+    pages?: number;
+    region?: Region;
+    /** A book or calendar size; the first when left out */
+    sizeId?: string;
+    startMonth?: number;
+    title?: string;
+    weekStart?: 0 | 1;
+    /** A calendar’s year; next year when left out */
+    year?: number;
+};
+export type PrintProjectUpdateDto = {
+    book?: PrintBookDocumentDto;
+    calendar?: PrintCalendarDocumentDto;
+    /** The revision this edit was made on; a newer one answers 409 */
+    revision: number;
+    title: string;
+};
+export type PrintQuoteDto = {
+    /** Delivery country, when known, for what the lab can make */
+    country?: string;
+    items: PrintLineDto[];
+    /** Delivery speed; standard when left out */
+    speedId?: SpeedId;
+};
 export type FrameleafPublicConfigDto = {
     /** This server on the home network; given only to a remote-access visitor who is on it */
     localUrl: string | null;
@@ -19482,7 +20002,7 @@ export type PushDeviceRegisterDto = {
 };
 export type PushActivityTokenDto = {
     /** The Live Activity type: `cloud-backup-activation` (ActivationAttributes) or `studio-render` (RenderAttributes) */
-    kind: Kind10;
+    kind: Kind11;
     /** Required for studio-render: the owned Studio render media operation this activity follows */
     operationId?: string;
     /** The ActivityKit push token of this activity */
@@ -23171,7 +23691,7 @@ export type SyncAckDeleteDto = {
 export type SyncAckDto = {
     /** Acknowledgment ID */
     ack: string;
-    "type": Type23;
+    "type": Type24;
 };
 export type SyncAckSetDto = {
     /** Acknowledgment IDs (max 1000) */
@@ -24279,7 +24799,7 @@ export type PinnedCollection = {
     /** Current readable cover asset; null when unavailable or empty */
     coverAssetId: string | null;
     id: string;
-    kind: Kind11;
+    kind: Kind12;
     /** Null when unavailable; the inaccessible target identity is not disclosed */
     targetId: string | null;
     /** Current access-filtered title; null when unavailable */
@@ -24294,7 +24814,7 @@ export type PinnedCollectionsResponseDto = {
 export type PinnedCollectionRef = {
     /** Opaque pin ID chosen by the client and retained across reorders */
     id: string;
-    kind: Kind11;
+    kind: Kind12;
     /** Target UUID, saved-search name, or built-in ID. Null retains an existing unavailable pin by its opaque ID */
     targetId: string | null;
 };
@@ -25978,6 +26498,10 @@ export type PreservationRestoreItemsQueryDto = {
     skip?: number;
     take?: number;
 };
+export type PrintProjectListQueryDto = {
+    /** List the trash instead */
+    trashed?: boolean;
+};
 export type ProcessingFailureQueryDto = {
     /** Also list failures someone chose to keep as they are or to stop trying (FL-1409) */
     includeDismissed?: boolean;
@@ -26676,7 +27200,7 @@ export type SyncPinnedCollectionV1 = {
     /** Current readable cover asset; null when unavailable or empty */
     coverAssetId: string | null;
     id: string;
-    kind: Kind11;
+    kind: Kind12;
     position: number;
     targetId: string;
     /** Current access-filtered title; null when unavailable */
@@ -26734,7 +27258,7 @@ export type SyncSharedSpaceV1 = {
     description: string | null;
     icon: string | null;
     id: string;
-    kind: Kind12;
+    kind: Kind13;
     name: string;
     updatedAt: string;
 };
@@ -40852,6 +41376,43 @@ export function photographyFile({ xPhotographySession, captureId, id, kind }: {
         })
     }));
 }
+/**
+ * Order prints from a gallery
+ */
+export function createGalleryPrintOrder({ xPhotographySession, id, galleryPrintOrderCreateDto }: {
+    xPhotographySession: string;
+    id: string;
+    galleryPrintOrderCreateDto: GalleryPrintOrderCreateDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 201;
+        data: GalleryPrintOrderResponseDto;
+    }>(`/photography/galleries/${encodeURIComponent(id)}/print-orders`, oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: galleryPrintOrderCreateDto,
+        headers: oazapfts.mergeHeaders(opts?.headers, {
+            "X-Photography-Session": xPhotographySession
+        })
+    })));
+}
+/**
+ * Prints a gallery sells
+ */
+export function getGalleryPrintProducts({ xPhotographySession, id }: {
+    xPhotographySession: string;
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: GalleryPrintProductsResponseDto;
+    }>(`/photography/galleries/${encodeURIComponent(id)}/print-products`, {
+        ...opts,
+        headers: oazapfts.mergeHeaders(opts?.headers, {
+            "X-Photography-Session": xPhotographySession
+        })
+    }));
+}
 export function photographySelfieSearch({ xPhotographySession, id, body }: {
     xPhotographySession: string;
     id: string;
@@ -41242,6 +41803,101 @@ export function photographySaveStudioPreset({ photographyPresetSaveDto }: {
         ...opts,
         method: "POST",
         body: photographyPresetSaveDto
+    })));
+}
+/**
+ * Your print store
+ */
+export function getPrintStore(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: PrintStoreResponseDto;
+    }>("/photography/print-store", {
+        ...opts
+    }));
+}
+/**
+ * Turn the print store on or off
+ */
+export function updatePrintStore({ printStoreUpdateDto }: {
+    printStoreUpdateDto: PrintStoreUpdateDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: PrintStoreResponseDto;
+    }>("/photography/print-store", oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: printStoreUpdateDto
+    })));
+}
+/**
+ * Print store orders and earnings
+ */
+export function getPrintStoreOrders(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: PrintStoreOrdersResponseDto;
+    }>("/photography/print-store/orders", {
+        ...opts
+    }));
+}
+/**
+ * Create a price list
+ */
+export function createPrintPriceList({ printPriceListSaveDto }: {
+    printPriceListSaveDto: PrintPriceListSaveDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 201;
+        data: PrintPriceListResponseDto;
+    }>("/photography/print-store/price-lists", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: printPriceListSaveDto
+    })));
+}
+/**
+ * Delete a price list
+ */
+export function deletePrintPriceList({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/photography/print-store/price-lists/${encodeURIComponent(id)}`, {
+        ...opts,
+        method: "DELETE"
+    }));
+}
+/**
+ * Save a price list
+ */
+export function updatePrintPriceList({ id, printPriceListSaveDto }: {
+    id: string;
+    printPriceListSaveDto: PrintPriceListSaveDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: PrintPriceListResponseDto;
+    }>(`/photography/print-store/price-lists/${encodeURIComponent(id)}`, oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: printPriceListSaveDto
+    })));
+}
+/**
+ * Choose a shoot’s price list
+ */
+export function updatePrintStoreShoot({ id, printStoreShootUpdateDto }: {
+    id: string;
+    printStoreShootUpdateDto: PrintStoreShootUpdateDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: PrintStoreResponseDto;
+    }>(`/photography/print-store/shoots/${encodeURIComponent(id)}`, oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: printStoreShootUpdateDto
     })));
 }
 /**
@@ -42197,6 +42853,201 @@ export function uploadPreservationPackage({ preservationUploadCreateDto }: {
         ...opts,
         method: "POST",
         body: preservationUploadCreateDto
+    })));
+}
+/**
+ * Print products and prices
+ */
+export function getPrintCatalogue(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: PrintCatalogueResponseDto;
+    }>("/prints/catalogue", {
+        ...opts
+    }));
+}
+/**
+ * Your print orders
+ */
+export function getPrintOrders(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: PrintOrderListResponseDto;
+    }>("/prints/orders", {
+        ...opts
+    }));
+}
+/**
+ * Order prints
+ */
+export function createPrintOrder({ printOrderCreateDto }: {
+    printOrderCreateDto: PrintOrderCreateDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 201;
+        data: PrintOrderResponseDto;
+    }>("/prints/orders", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: printOrderCreateDto
+    })));
+}
+/**
+ * A print order
+ */
+export function getPrintOrder({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: PrintOrderResponseDto;
+    }>(`/prints/orders/${encodeURIComponent(id)}`, {
+        ...opts
+    }));
+}
+/**
+ * Order again
+ */
+export function orderPrintsAgain({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: PrintQuoteResponseDto;
+    }>(`/prints/orders/${encodeURIComponent(id)}/again`, {
+        ...opts,
+        method: "POST"
+    }));
+}
+/**
+ * Report a problem with an order
+ */
+export function reportPrintProblem({ id, printProblemDto }: {
+    id: string;
+    printProblemDto: PrintProblemDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 201;
+        data: PrintOrderResponseDto;
+    }>(`/prints/orders/${encodeURIComponent(id)}/problem`, oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: printProblemDto
+    })));
+}
+/**
+ * Your photo books and calendars
+ */
+export function getPrintProjects({ trashed }: {
+    trashed?: boolean;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: PrintProjectListResponseDto;
+    }>(`/prints/projects${QS.query(QS.explode({
+        trashed
+    }))}`, {
+        ...opts
+    }));
+}
+/**
+ * Start a photo book or calendar
+ */
+export function createPrintProject({ printProjectCreateDto }: {
+    printProjectCreateDto: PrintProjectCreateDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 201;
+        data: PrintProjectResponseDto;
+    }>("/prints/projects", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: printProjectCreateDto
+    })));
+}
+/**
+ * Move a photo book or calendar to the trash
+ */
+export function trashPrintProject({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/prints/projects/${encodeURIComponent(id)}`, {
+        ...opts,
+        method: "DELETE"
+    }));
+}
+/**
+ * A photo book or calendar
+ */
+export function getPrintProject({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: PrintProjectResponseDto;
+    }>(`/prints/projects/${encodeURIComponent(id)}`, {
+        ...opts
+    }));
+}
+/**
+ * Save a photo book or calendar
+ */
+export function updatePrintProject({ id, printProjectUpdateDto }: {
+    id: string;
+    printProjectUpdateDto: PrintProjectUpdateDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: PrintProjectResponseDto;
+    }>(`/prints/projects/${encodeURIComponent(id)}`, oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: printProjectUpdateDto
+    })));
+}
+/**
+ * Preview a photo book or calendar as a PDF
+ */
+export function renderPrintProject({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchBlob<{
+        status: 200;
+        data: Blob;
+    } | {
+        status: 201;
+    }>(`/prints/projects/${encodeURIComponent(id)}/render`, {
+        ...opts,
+        method: "POST"
+    }));
+}
+/**
+ * Restore a photo book or calendar
+ */
+export function restorePrintProject({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 201;
+        data: PrintProjectResponseDto;
+    }>(`/prints/projects/${encodeURIComponent(id)}/restore`, {
+        ...opts,
+        method: "POST"
+    }));
+}
+/**
+ * Price a basket
+ */
+export function quotePrints({ printQuoteDto }: {
+    printQuoteDto: PrintQuoteDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: PrintQuoteResponseDto;
+    }>("/prints/quote", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: printQuoteDto
     })));
 }
 /**
@@ -52109,6 +52960,14 @@ export enum Status5 {
     Ready = "ready",
     Failed = "failed"
 }
+export enum Fit {
+    Fill = "fill",
+    Fit = "fit"
+}
+export enum SpeedId {
+    Standard = "standard",
+    Express = "express"
+}
 export enum Status6 {
     Ready = "ready"
 }
@@ -52241,6 +53100,16 @@ export enum Type6 {
     Logo = "logo",
     Both = "both"
 }
+export enum Type7 {
+    Percent = "percent",
+    Fixed = "fixed"
+}
+export enum Rounding {
+    $99 = "99",
+    None = "none",
+    Whole = "whole",
+    Five = "five"
+}
 export enum Stage {
     Imported = "Imported",
     Selected = "Selected",
@@ -52248,7 +53117,7 @@ export enum Stage {
     Proofing = "Proofing",
     Delivered = "Delivered"
 }
-export enum Type7 {
+export enum Type8 {
     FamilyPortrait = "Family portrait",
     Wedding = "Wedding",
     Portrait = "Portrait",
@@ -52273,7 +53142,7 @@ export enum Font8 {
     Serif = "serif",
     Sans = "sans"
 }
-export enum Type8 {
+export enum Type9 {
     Text = "text",
     Logo = "logo",
     Both = "both"
@@ -52382,7 +53251,7 @@ export enum State6 {
     Approved = "approved",
     Delivered = "delivered"
 }
-export enum Type9 {
+export enum Type10 {
     Chapter = "chapter",
     Grid = "grid",
     Full = "full",
@@ -52400,7 +53269,7 @@ export enum Font12 {
     Serif = "serif",
     Sans = "sans"
 }
-export enum Type10 {
+export enum Type11 {
     Text = "text",
     Logo = "logo",
     Both = "both"
@@ -52419,7 +53288,7 @@ export enum Status7 {
     Refunded = "refunded",
     Cancelled = "cancelled"
 }
-export enum Type11 {
+export enum Type12 {
     Chapter = "chapter",
     Grid = "grid",
     Full = "full",
@@ -52437,7 +53306,7 @@ export enum Font14 {
     Serif = "serif",
     Sans = "sans"
 }
-export enum Type12 {
+export enum Type13 {
     Text = "text",
     Logo = "logo",
     Both = "both"
@@ -52448,7 +53317,7 @@ export enum Status8 {
     Ready = "ready",
     Failed = "failed"
 }
-export enum Type13 {
+export enum Type14 {
     Chapter = "chapter",
     Grid = "grid",
     Full = "full",
@@ -52466,12 +53335,12 @@ export enum Font16 {
     Serif = "serif",
     Sans = "sans"
 }
-export enum Type14 {
+export enum Type15 {
     Text = "text",
     Logo = "logo",
     Both = "both"
 }
-export enum Type15 {
+export enum Type16 {
     Chapter = "chapter",
     Grid = "grid",
     Full = "full",
@@ -52489,7 +53358,7 @@ export enum Font18 {
     Serif = "serif",
     Sans = "sans"
 }
-export enum Type16 {
+export enum Type17 {
     Text = "text",
     Logo = "logo",
     Both = "both"
@@ -52508,7 +53377,7 @@ export enum Scope2 {
     AllEligible = "all-eligible",
     Selected = "selected"
 }
-export enum Type17 {
+export enum Type18 {
     Chapter = "chapter",
     Grid = "grid",
     Full = "full",
@@ -52526,7 +53395,7 @@ export enum Font20 {
     Serif = "serif",
     Sans = "sans"
 }
-export enum Type18 {
+export enum Type19 {
     Text = "text",
     Logo = "logo",
     Both = "both"
@@ -52539,7 +53408,7 @@ export enum Status9 {
     Refunded = "refunded",
     Cancelled = "cancelled"
 }
-export enum Type19 {
+export enum Type20 {
     Chapter = "chapter",
     Grid = "grid",
     Full = "full",
@@ -52557,7 +53426,7 @@ export enum Font22 {
     Serif = "serif",
     Sans = "sans"
 }
-export enum Type20 {
+export enum Type21 {
     Text = "text",
     Logo = "logo",
     Both = "both"
@@ -52568,7 +53437,7 @@ export enum Status10 {
     Ready = "ready",
     Failed = "failed"
 }
-export enum Type21 {
+export enum Type22 {
     Chapter = "chapter",
     Grid = "grid",
     Full = "full",
@@ -52586,7 +53455,7 @@ export enum Font24 {
     Serif = "serif",
     Sans = "sans"
 }
-export enum Type22 {
+export enum Type23 {
     Text = "text",
     Logo = "logo",
     Both = "both"
@@ -52725,6 +53594,39 @@ export enum PreservationRestoreItemState {
     Matched = "matched",
     Skipped = "skipped"
 }
+export enum Cover {
+    Soft = "soft",
+    Hard = "hard"
+}
+export enum Layout {
+    Hero = "hero",
+    OneOne = "one-one",
+    OneTwo = "one-two",
+    OneThree = "one-three",
+    TwoTwo = "two-two",
+    TextOne = "text-one"
+}
+export enum Region {
+    NoHolidays = "No holidays",
+    Canada = "Canada",
+    CanadaAlberta = "Canada: Alberta",
+    CanadaBritishColumbia = "Canada: British Columbia",
+    CanadaOntario = "Canada: Ontario",
+    CanadaQuebec = "Canada: Quebec",
+    UnitedStates = "United States",
+    UnitedKingdomEnglandAndWales = "United Kingdom: England and Wales",
+    UnitedKingdomScotland = "United Kingdom: Scotland",
+    Ireland = "Ireland",
+    Australia = "Australia",
+    NewZealand = "New Zealand",
+    Germany = "Germany",
+    France = "France",
+    Netherlands = "Netherlands"
+}
+export enum Kind10 {
+    Book = "book",
+    Calendar = "calendar"
+}
 export enum FrameleafVia {
     Lan = "lan",
     Wan = "wan",
@@ -52738,7 +53640,7 @@ export enum PushPlatform {
     Ios = "ios",
     Android = "android"
 }
-export enum Kind10 {
+export enum Kind11 {
     CloudBackupActivation = "cloud-backup-activation",
     StudioRender = "studio-render"
 }
@@ -53437,7 +54339,7 @@ export enum SyncEntityType {
     SyncResetV1 = "SyncResetV1",
     SyncCompleteV1 = "SyncCompleteV1"
 }
-export enum Type23 {
+export enum Type24 {
     AlbumAssetAccessV1 = "AlbumAssetAccessV1",
     AlbumAssetAccessDeleteV1 = "AlbumAssetAccessDeleteV1",
     PartnerAssetAccessV1 = "PartnerAssetAccessV1",
@@ -53774,7 +54676,7 @@ export enum LockedEncryptionState {
     On = "on",
     Decrypting = "decrypting"
 }
-export enum Kind11 {
+export enum Kind12 {
     Album = "album",
     SmartAlbum = "smart-album",
     SavedSearch = "saved-search",
@@ -53939,7 +54841,7 @@ export enum Status12 {
     Trashed = "trashed",
     Deleted = "deleted"
 }
-export enum Kind12 {
+export enum Kind13 {
     Space = "space"
 }
 export enum UserMetadataKey {

@@ -55427,6 +55427,114 @@
         ]
       }
     },
+    "/photography/galleries/{id}/print-orders": {
+      "post": {
+        "description": "Prices come from the studio’s price list. 409 with code `cloud_unlinked`, `undeliverable`, `unavailable` or `unprintable`; 402 `declined` and 503 `unreachable` charge nothing.",
+        "operationId": "createGalleryPrintOrder",
+        "parameters": [
+          {
+            "name": "X-Photography-Session",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GalleryPrintOrderCreateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GalleryPrintOrderResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Order prints from a gallery",
+        "tags": [
+          "Prints"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/photography/galleries/{id}/print-products": {
+      "get": {
+        "description": "The photos you can order prints of, and the studio’s prices.",
+        "operationId": "getGalleryPrintProducts",
+        "parameters": [
+          {
+            "name": "X-Photography-Session",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GalleryPrintProductsResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Prints a gallery sells",
+        "tags": [
+          "Prints"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
     "/photography/galleries/{id}/selfie-search": {
       "post": {
         "operationId": "photographySelfieSearch",
@@ -56724,6 +56832,348 @@
         ],
         "tags": [
           "Studio projects"
+        ]
+      }
+    },
+    "/photography/print-store": {
+      "get": {
+        "description": "Whether galleries sell prints, your price lists with each item’s split, and which shoots use which list.",
+        "operationId": "getPrintStore",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintStoreResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Your print store",
+        "tags": [
+          "Prints"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      },
+      "put": {
+        "description": "For every gallery.",
+        "operationId": "updatePrintStore",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintStoreUpdateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintStoreResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Turn the print store on or off",
+        "tags": [
+          "Prints"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/photography/print-store/orders": {
+      "get": {
+        "description": "Sales, lab cost, Frameleaf’s fee and what you keep, with every order.",
+        "operationId": "getPrintStoreOrders",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintStoreOrdersResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Print store orders and earnings",
+        "tags": [
+          "Prints"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/photography/print-store/price-lists": {
+      "post": {
+        "description": "Your first list is the default.",
+        "operationId": "createPrintPriceList",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintPriceListSaveDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintPriceListResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Create a price list",
+        "tags": [
+          "Prints"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/photography/print-store/price-lists/{id}": {
+      "delete": {
+        "description": "Shoots that used it follow the default. 409 with code `default` for the default while others exist.",
+        "operationId": "deletePrintPriceList",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Delete a price list",
+        "tags": [
+          "Prints"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      },
+      "put": {
+        "description": "Marking it the default unmarks the others.",
+        "operationId": "updatePrintPriceList",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintPriceListSaveDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintPriceListResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Save a price list",
+        "tags": [
+          "Prints"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/photography/print-store/shoots/{id}": {
+      "put": {
+        "description": "A shoot sells prints only with a price list; null sells none.",
+        "operationId": "updatePrintStoreShoot",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintStoreShootUpdateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintStoreResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Choose a shoot’s price list",
+        "tags": [
+          "Prints"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
         ]
       }
     },
@@ -60401,6 +60851,703 @@
         ],
         "x-immich-permission": "asset.upload",
         "x-immich-state": "Alpha"
+      }
+    },
+    "/prints/catalogue": {
+      "get": {
+        "description": "Products, sizes, finishes, delivery speeds, book and calendar sizes, and spread layouts.",
+        "operationId": "getPrintCatalogue",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintCatalogueResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Print products and prices",
+        "tags": [
+          "Prints"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/prints/orders": {
+      "get": {
+        "description": "Newest first, with where each one is.",
+        "operationId": "getPrintOrders",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintOrderListResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Your print orders",
+        "tags": [
+          "Prints"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      },
+      "post": {
+        "description": "Pays through Frameleaf Cloud checkout, then makes the print-ready files and hands them to the lab. 409 with code `cloud_unlinked`, `undeliverable`, `unavailable` or `unprintable`; 402 `declined` and 503 `unreachable` charge nothing.",
+        "operationId": "createPrintOrder",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintOrderCreateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintOrderResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Order prints",
+        "tags": [
+          "Prints"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/prints/orders/{id}": {
+      "get": {
+        "description": "The order with its timeline and tracking.",
+        "operationId": "getPrintOrder",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintOrderResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "A print order",
+        "tags": [
+          "Prints"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/prints/orders/{id}/again": {
+      "post": {
+        "description": "The order’s items priced at today’s prices, for the basket. Nothing is ordered.",
+        "operationId": "orderPrintsAgain",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintQuoteResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Order again",
+        "tags": [
+          "Prints"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/prints/orders/{id}/problem": {
+      "post": {
+        "description": "Something arrived damaged or printed badly: it is reprinted at no cost.",
+        "operationId": "reportPrintProblem",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintProblemDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintOrderResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Report a problem with an order",
+        "tags": [
+          "Prints"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/prints/projects": {
+      "get": {
+        "description": "Drafts, or the trash.",
+        "operationId": "getPrintProjects",
+        "parameters": [
+          {
+            "name": "trashed",
+            "required": false,
+            "in": "query",
+            "description": "List the trash instead",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintProjectListResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Your photo books and calendars",
+        "tags": [
+          "Prints"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      },
+      "post": {
+        "description": "Designs a book or calendar from an album, a memory or chosen photos: best photos largest, videos, Locked and hidden items left out.",
+        "operationId": "createPrintProject",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintProjectCreateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintProjectResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Start a photo book or calendar",
+        "tags": [
+          "Prints"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/prints/projects/{id}": {
+      "delete": {
+        "description": "It stays in the trash for 30 days.",
+        "operationId": "trashPrintProject",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Move a photo book or calendar to the trash",
+        "tags": [
+          "Prints"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      },
+      "get": {
+        "description": "The draft with its price and warnings.",
+        "operationId": "getPrintProject",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintProjectResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "A photo book or calendar",
+        "tags": [
+          "Prints"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      },
+      "put": {
+        "description": "409 with code `revision` when it was saved elsewhere since this edit began.",
+        "operationId": "updatePrintProject",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintProjectUpdateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintProjectResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Save a photo book or calendar",
+        "tags": [
+          "Prints"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/prints/projects/{id}/render": {
+      "post": {
+        "description": "A lower-resolution PDF of the draft as it is now.",
+        "operationId": "renderPrintProject",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": ""
+          },
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Preview a photo book or calendar as a PDF",
+        "tags": [
+          "Prints"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/prints/projects/{id}/restore": {
+      "post": {
+        "description": "Takes it out of the trash.",
+        "operationId": "restorePrintProject",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintProjectResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Restore a photo book or calendar",
+        "tags": [
+          "Prints"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/prints/quote": {
+      "post": {
+        "description": "Prices each line at today’s prices with how well each photo prints at its size (pixels per inch after the crop; below 150 looks soft), the largest size that looks good, and why a line can’t be printed.",
+        "operationId": "quotePrints",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintQuoteDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintQuoteResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Price a basket",
+        "tags": [
+          "Prints"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
       }
     },
     "/public/config": {
@@ -86961,6 +88108,10 @@
     {
       "name": "Plugins",
       "description": "A plugin is an installed module that makes filters and actions available for the workflow feature."
+    },
+    {
+      "name": "Prints",
+      "description": "Prints, wall art, photo books and calendars, and the Clients print store. Products, prices, delivery, tax, the fee and the print lab are sample figures until the print partner is chosen; nothing is charged or printed for real."
     },
     {
       "name": "Preservation",
@@ -123887,6 +125038,330 @@
           "relay"
         ],
         "type": "string"
+      },
+      "GalleryPrintOrderCreateDto": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "$ref": "#/components/schemas/PrintAddressDto"
+          },
+          "email": {
+            "format": "email",
+            "maxLength": 320,
+            "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "captureId": {
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                  "type": "string"
+                },
+                "crop": {
+                  "$ref": "#/components/schemas/PrintCropDto"
+                },
+                "optionId": {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                "productId": {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                "quantity": {
+                  "maximum": 100,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "sizeId": {
+                  "maxLength": 40,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "captureId",
+                "productId",
+                "sizeId",
+                "quantity"
+              ],
+              "type": "object"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          },
+          "paymentToken": {
+            "default": null,
+            "maxLength": 500,
+            "nullable": true,
+            "type": "string"
+          },
+          "speedId": {
+            "enum": [
+              "standard",
+              "express"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "address",
+          "email",
+          "items",
+          "speedId"
+        ],
+        "type": "object"
+      },
+      "GalleryPrintOrderResponseDto": {
+        "properties": {
+          "arrivesFrom": {
+            "type": "string"
+          },
+          "arrivesTo": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "properties": {
+                "captureId": {
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "quantity": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "unitPrice": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "captureId",
+                "title",
+                "detail",
+                "quantity",
+                "unitPrice"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "number": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/PrintTotalsDto"
+          }
+        },
+        "required": [
+          "arrivesFrom",
+          "arrivesTo",
+          "currency",
+          "id",
+          "items",
+          "number",
+          "status",
+          "totals"
+        ],
+        "type": "object"
+      },
+      "GalleryPrintProductsResponseDto": {
+        "properties": {
+          "available": {
+            "description": "Whether this gallery sells prints",
+            "type": "boolean"
+          },
+          "countries": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "photos": {
+            "description": "The photos you can order prints of",
+            "items": {
+              "properties": {
+                "captureId": {
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                  "type": "string"
+                },
+                "number": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "captureId",
+                "number"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "products": {
+            "items": {
+              "properties": {
+                "blurb": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "optionLabel": {
+                  "type": "string"
+                },
+                "sizes": {
+                  "items": {
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "long": {
+                        "format": "double",
+                        "type": "number"
+                      },
+                      "options": {
+                        "items": {
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "label": {
+                              "type": "string"
+                            },
+                            "price": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "label",
+                            "price"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "short": {
+                        "format": "double",
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "label",
+                      "long",
+                      "short",
+                      "options"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "blurb",
+                "optionLabel",
+                "sizes"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "sample": {
+            "type": "boolean"
+          },
+          "shippingSpeeds": {
+            "items": {
+              "properties": {
+                "arrivesFrom": {
+                  "type": "string"
+                },
+                "arrivesTo": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "price": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "note",
+                "price",
+                "arrivesFrom",
+                "arrivesTo"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "taxRate": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "available",
+          "countries",
+          "currency",
+          "photos",
+          "products",
+          "sample",
+          "shippingSpeeds",
+          "taxRate"
+        ],
+        "type": "object"
       },
       "GetAlbumInfoDto": {
         "properties": {
@@ -170853,6 +172328,58 @@
         ],
         "type": "string"
       },
+      "PrintAddressDto": {
+        "additionalProperties": false,
+        "properties": {
+          "city": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "country": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "line1": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "line2": {
+            "default": "",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "phone": {
+            "default": "",
+            "maxLength": 40,
+            "type": "string"
+          },
+          "postcode": {
+            "default": "",
+            "maxLength": 20,
+            "type": "string"
+          },
+          "region": {
+            "default": "",
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "required": [
+          "city",
+          "country",
+          "line1",
+          "name"
+        ],
+        "type": "object"
+      },
       "PrintBackResponseDto": {
         "properties": {
           "backAssetId": {
@@ -170898,6 +172425,1943 @@
         },
         "required": [
           "backAssetId"
+        ],
+        "type": "object"
+      },
+      "PrintBookDocumentDto": {
+        "additionalProperties": false,
+        "properties": {
+          "cover": {
+            "enum": [
+              "soft",
+              "hard"
+            ],
+            "type": "string"
+          },
+          "coverId": {
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "pages": {
+            "maximum": 120,
+            "minimum": 24,
+            "type": "integer"
+          },
+          "sizeId": {
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          },
+          "spreads": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "caption": {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                "id": {
+                  "maxLength": 40,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "layout": {
+                  "enum": [
+                    "hero",
+                    "one-one",
+                    "one-two",
+                    "one-three",
+                    "two-two",
+                    "text-one"
+                  ],
+                  "type": "string"
+                },
+                "photoIds": {
+                  "items": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                    "type": "string"
+                  },
+                  "maxItems": 4,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "id",
+                "layout",
+                "photoIds",
+                "caption"
+              ],
+              "type": "object"
+            },
+            "maxItems": 60,
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "required": [
+          "cover",
+          "coverId",
+          "pages",
+          "sizeId",
+          "spreads",
+          "title"
+        ],
+        "type": "object"
+      },
+      "PrintCalendarDocumentDto": {
+        "additionalProperties": false,
+        "properties": {
+          "months": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "borrowed": {
+                  "type": "boolean"
+                },
+                "month": {
+                  "maximum": 11,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "photoId": {
+                  "format": "uuid",
+                  "nullable": true,
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                  "type": "string"
+                },
+                "year": {
+                  "maximum": 2101,
+                  "minimum": 2000,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "month",
+                "year",
+                "photoId"
+              ],
+              "type": "object"
+            },
+            "maxItems": 12,
+            "minItems": 12,
+            "type": "array"
+          },
+          "region": {
+            "enum": [
+              "No holidays",
+              "Canada",
+              "Canada: Alberta",
+              "Canada: British Columbia",
+              "Canada: Ontario",
+              "Canada: Quebec",
+              "United States",
+              "United Kingdom: England and Wales",
+              "United Kingdom: Scotland",
+              "Ireland",
+              "Australia",
+              "New Zealand",
+              "Germany",
+              "France",
+              "Netherlands"
+            ],
+            "type": "string"
+          },
+          "sizeId": {
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          },
+          "start": {
+            "description": "The first month, 0 for January",
+            "maximum": 11,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "weekStart": {
+            "anyOf": [
+              {
+                "type": "number",
+                "enum": [
+                  0
+                ]
+              },
+              {
+                "type": "number",
+                "enum": [
+                  1
+                ]
+              }
+            ],
+            "description": "0 Sunday, 1 Monday"
+          },
+          "year": {
+            "maximum": 2100,
+            "minimum": 2000,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "months",
+          "region",
+          "sizeId",
+          "start",
+          "weekStart",
+          "year"
+        ],
+        "type": "object"
+      },
+      "PrintCatalogueResponseDto": {
+        "properties": {
+          "bookPages": {
+            "properties": {
+              "included": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "max": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "min": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "step": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "min",
+              "max",
+              "step",
+              "included"
+            ],
+            "type": "object"
+          },
+          "bookSizes": {
+            "items": {
+              "properties": {
+                "extraPagePrice": {
+                  "description": "Each page after the first 24",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "fullPagePixels": {
+                  "description": "The long edge a photo needs to fill one page without looking soft",
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "hardPrice": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "page": {
+                  "description": "One page, in centimetres",
+                  "properties": {
+                    "height": {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    "width": {
+                      "format": "double",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "width",
+                    "height"
+                  ],
+                  "type": "object"
+                },
+                "softPrice": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "softPrice",
+                "hardPrice",
+                "extraPagePrice",
+                "fullPagePixels",
+                "page"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "calendarSizes": {
+            "items": {
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "price": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "price"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "cloudLinked": {
+            "description": "Ordering needs this server linked to Frameleaf Cloud; designing does not",
+            "type": "boolean"
+          },
+          "countries": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "goodPpi": {
+            "description": "Pixels per inch, after the crop, below which a print looks soft",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "holidayRegions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "holidays": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "description": "Each region’s holidays by `MM-DD` (a province’s include its country’s); a region with none is empty",
+            "type": "object"
+          },
+          "layouts": {
+            "items": {
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "slots": {
+                  "description": "[x, y, width, height] in percent of the spread; the first is largest",
+                  "items": {
+                    "items": {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    "type": "array"
+                  },
+                  "type": "array"
+                },
+                "text": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "slots",
+                "text"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/PrintProductDto"
+            },
+            "type": "array"
+          },
+          "sample": {
+            "description": "True while products, prices, delivery, tax and fees are sample figures (FL-841)",
+            "type": "boolean"
+          },
+          "shippingSpeeds": {
+            "items": {
+              "$ref": "#/components/schemas/PrintShippingSpeedDto"
+            },
+            "type": "array"
+          },
+          "taxRate": {
+            "description": "Estimated tax rate, shown as an estimate until the address is confirmed",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "bookPages",
+          "bookSizes",
+          "calendarSizes",
+          "cloudLinked",
+          "countries",
+          "currency",
+          "goodPpi",
+          "holidayRegions",
+          "holidays",
+          "layouts",
+          "products",
+          "sample",
+          "shippingSpeeds",
+          "taxRate"
+        ],
+        "type": "object"
+      },
+      "PrintCropDto": {
+        "additionalProperties": false,
+        "properties": {
+          "fit": {
+            "description": "`fill` covers the paper, cropping the photo; `fit` shows the whole photo",
+            "enum": [
+              "fill",
+              "fit"
+            ],
+            "type": "string"
+          },
+          "turn": {
+            "anyOf": [
+              {
+                "type": "number",
+                "enum": [
+                  0
+                ]
+              },
+              {
+                "type": "number",
+                "enum": [
+                  90
+                ]
+              }
+            ],
+            "description": "90 turns the paper against the photo’s own orientation"
+          },
+          "x": {
+            "description": "The crop’s centre across, in percent of the photo",
+            "format": "double",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "number"
+          },
+          "y": {
+            "description": "The crop’s centre down, in percent of the photo",
+            "format": "double",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "fit",
+          "turn",
+          "x",
+          "y"
+        ],
+        "type": "object"
+      },
+      "PrintLineDto": {
+        "additionalProperties": false,
+        "properties": {
+          "assetId": {
+            "description": "The photo to print (not with projectId)",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "crop": {
+            "$ref": "#/components/schemas/PrintCropDto",
+            "description": "How the photo sits on the paper; fill, centred, when left out"
+          },
+          "optionId": {
+            "description": "The finish, edge, surface or frame; the product’s first when left out",
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          },
+          "productId": {
+            "description": "`prints`, `canvas`, `metal` or `framed` for a photo; ignored for a project",
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          },
+          "projectId": {
+            "description": "The book or calendar draft to print (not with assetId)",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "quantity": {
+            "description": "Copies",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "sizeId": {
+            "description": "The size; the product’s smallest when left out",
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "productId",
+          "quantity"
+        ],
+        "type": "object"
+      },
+      "PrintMarkupDto": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "enum": [
+              "percent",
+              "fixed"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "description": "Percent of the lab cost, or cents added to it",
+            "format": "double",
+            "maximum": 100000,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "type",
+          "value"
+        ],
+        "type": "object"
+      },
+      "PrintOrderCreateDto": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "$ref": "#/components/schemas/PrintAddressDto"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PrintLineDto"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          },
+          "paymentToken": {
+            "default": null,
+            "description": "The payment Frameleaf Cloud’s card form made; no card details reach this server. Sandbox: `sandbox-declined` is declined, `sandbox-unreachable` cannot reach Frameleaf Cloud",
+            "maxLength": 500,
+            "nullable": true,
+            "type": "string"
+          },
+          "speedId": {
+            "enum": [
+              "standard",
+              "express"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "address",
+          "items",
+          "speedId"
+        ],
+        "type": "object"
+      },
+      "PrintOrderItemDto": {
+        "properties": {
+          "assetId": {
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "crop": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PrintCropDto"
+              }
+            ],
+            "nullable": true
+          },
+          "detail": {
+            "type": "string"
+          },
+          "optionId": {
+            "nullable": true,
+            "type": "string"
+          },
+          "productId": {
+            "type": "string"
+          },
+          "projectId": {
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "quantity": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "sizeId": {
+            "nullable": true,
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "unitPrice": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "assetId",
+          "crop",
+          "detail",
+          "optionId",
+          "productId",
+          "projectId",
+          "quantity",
+          "sizeId",
+          "title",
+          "unitPrice"
+        ],
+        "type": "object"
+      },
+      "PrintOrderListResponseDto": {
+        "properties": {
+          "orders": {
+            "items": {
+              "$ref": "#/components/schemas/PrintOrderResponseDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "orders"
+        ],
+        "type": "object"
+      },
+      "PrintOrderNoteDto": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "text"
+        ],
+        "type": "object"
+      },
+      "PrintOrderResponseDto": {
+        "properties": {
+          "address": {
+            "$ref": "#/components/schemas/PrintAddressDto"
+          },
+          "arrivesFrom": {
+            "description": "YYYY-MM-DD, until delivered",
+            "nullable": true,
+            "type": "string"
+          },
+          "arrivesTo": {
+            "description": "YYYY-MM-DD, until delivered",
+            "nullable": true,
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "failure": {
+            "nullable": true,
+            "type": "string"
+          },
+          "fulfilment": {
+            "description": "`preparing` (making the print files), `submitted` (with the lab) or `failed` (see failure)",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PrintOrderItemDto"
+            },
+            "type": "array"
+          },
+          "number": {
+            "description": "The order number people see",
+            "type": "string"
+          },
+          "problem": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PrintOrderNoteDto"
+              }
+            ],
+            "nullable": true
+          },
+          "reprint": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PrintOrderNoteDto"
+              }
+            ],
+            "nullable": true
+          },
+          "speedId": {
+            "type": "string"
+          },
+          "status": {
+            "description": "`ordered`, `printing`, `shipped`, `delivered`, `problem` or `reprint`",
+            "type": "string"
+          },
+          "timeline": {
+            "items": {
+              "$ref": "#/components/schemas/PrintTimelineStepDto"
+            },
+            "type": "array"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/PrintTotalsDto"
+          },
+          "tracking": {
+            "nullable": true,
+            "properties": {
+              "note": {
+                "type": "string"
+              },
+              "number": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "number",
+              "note"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "address",
+          "arrivesFrom",
+          "arrivesTo",
+          "createdAt",
+          "currency",
+          "failure",
+          "fulfilment",
+          "id",
+          "items",
+          "number",
+          "problem",
+          "reprint",
+          "speedId",
+          "status",
+          "timeline",
+          "totals",
+          "tracking"
+        ],
+        "type": "object"
+      },
+      "PrintPriceListResponseDto": {
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "defaultMarkup": {
+            "$ref": "#/components/schemas/PrintMarkupDto"
+          },
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "markups": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PrintMarkupDto"
+            },
+            "type": "object"
+          },
+          "name": {
+            "type": "string"
+          },
+          "off": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rounding": {
+            "description": "`none`, `99`, `whole` or `five`",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/PrintPriceRowDto"
+            },
+            "type": "array"
+          },
+          "shootIds": {
+            "description": "Shoots selling with this list",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "currency",
+          "defaultMarkup",
+          "id",
+          "isDefault",
+          "markups",
+          "name",
+          "off",
+          "rounding",
+          "rows",
+          "shootIds",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "PrintPriceListSaveDto": {
+        "additionalProperties": false,
+        "properties": {
+          "defaultMarkup": {
+            "$ref": "#/components/schemas/PrintMarkupDto"
+          },
+          "isDefault": {
+            "default": false,
+            "description": "New shoots sell with the default list",
+            "type": "boolean"
+          },
+          "markups": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PrintMarkupDto"
+            },
+            "default": {},
+            "description": "Markups for single items",
+            "type": "object"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "off": {
+            "default": [],
+            "description": "Items (`product:size`) not sold",
+            "items": {
+              "maxLength": 60,
+              "type": "string"
+            },
+            "maxItems": 200,
+            "type": "array"
+          },
+          "rounding": {
+            "default": "none",
+            "description": "Rounds client prices up: none, to .99, whole or 5",
+            "enum": [
+              "99",
+              "none",
+              "whole",
+              "five"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "defaultMarkup",
+          "name"
+        ],
+        "type": "object"
+      },
+      "PrintPriceRowDto": {
+        "properties": {
+          "cost": {
+            "description": "Lab cost",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "custom": {
+            "description": "Has its own markup",
+            "type": "boolean"
+          },
+          "fee": {
+            "description": "Frameleaf’s fee",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "key": {
+            "description": "`product:size`",
+            "type": "string"
+          },
+          "markup": {
+            "$ref": "#/components/schemas/PrintMarkupDto"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "price": {
+            "description": "The client pays",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "product": {
+            "type": "string"
+          },
+          "productId": {
+            "type": "string"
+          },
+          "profit": {
+            "description": "You keep",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "size": {
+            "type": "string"
+          },
+          "sizeId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "cost",
+          "custom",
+          "fee",
+          "key",
+          "markup",
+          "on",
+          "price",
+          "product",
+          "productId",
+          "profit",
+          "size",
+          "sizeId"
+        ],
+        "type": "object"
+      },
+      "PrintProblemDto": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "description": "What arrived damaged or printed badly",
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "PrintProductDto": {
+        "properties": {
+          "available": {
+            "description": "Whether the lab can make it for the delivery country now",
+            "type": "boolean"
+          },
+          "blurb": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "optionLabel": {
+            "description": "What the options are: Finish, Edge, Surface or Frame",
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "properties": {
+                "add": {
+                  "description": "Added to the size’s price",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "add"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "sizes": {
+            "items": {
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "description": "\"10 × 15 cm\"",
+                  "type": "string"
+                },
+                "long": {
+                  "description": "Long edge, centimetres",
+                  "format": "double",
+                  "type": "number"
+                },
+                "price": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "short": {
+                  "description": "Short edge, centimetres",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "long",
+                "short",
+                "price"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "unavailableReason": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "available",
+          "blurb",
+          "id",
+          "name",
+          "optionLabel",
+          "options",
+          "sizes",
+          "unavailableReason"
+        ],
+        "type": "object"
+      },
+      "PrintProjectCreateDto": {
+        "additionalProperties": false,
+        "properties": {
+          "albumId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "assetIds": {
+            "description": "Chosen photos, or a trip’s photos",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 2000,
+            "minItems": 1,
+            "type": "array"
+          },
+          "cover": {
+            "enum": [
+              "soft",
+              "hard"
+            ],
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "book",
+              "calendar"
+            ],
+            "type": "string"
+          },
+          "memoryId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "pages": {
+            "maximum": 120,
+            "minimum": 24,
+            "type": "integer"
+          },
+          "region": {
+            "enum": [
+              "No holidays",
+              "Canada",
+              "Canada: Alberta",
+              "Canada: British Columbia",
+              "Canada: Ontario",
+              "Canada: Quebec",
+              "United States",
+              "United Kingdom: England and Wales",
+              "United Kingdom: Scotland",
+              "Ireland",
+              "Australia",
+              "New Zealand",
+              "Germany",
+              "France",
+              "Netherlands"
+            ],
+            "type": "string"
+          },
+          "sizeId": {
+            "description": "A book or calendar size; the first when left out",
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          },
+          "startMonth": {
+            "maximum": 11,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "weekStart": {
+            "anyOf": [
+              {
+                "type": "number",
+                "enum": [
+                  0
+                ]
+              },
+              {
+                "type": "number",
+                "enum": [
+                  1
+                ]
+              }
+            ]
+          },
+          "year": {
+            "description": "A calendar’s year; next year when left out",
+            "maximum": 2100,
+            "minimum": 2000,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "PrintProjectListQueryDto": {
+        "properties": {
+          "trashed": {
+            "description": "List the trash instead",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "PrintProjectListResponseDto": {
+        "properties": {
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/PrintProjectResponseDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "projects"
+        ],
+        "type": "object"
+      },
+      "PrintProjectResponseDto": {
+        "properties": {
+          "book": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PrintBookDocumentDto"
+              }
+            ],
+            "nullable": true
+          },
+          "calendar": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PrintCalendarDocumentDto"
+              }
+            ],
+            "nullable": true
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`book` or `calendar`",
+            "type": "string"
+          },
+          "left": {
+            "description": "Photos from the source that did not fit",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "price": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "productId": {
+            "description": "The book or calendar size",
+            "type": "string"
+          },
+          "revision": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "source": {
+            "description": "Where it started",
+            "properties": {
+              "id": {
+                "format": "uuid",
+                "nullable": true,
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "id",
+              "name"
+            ],
+            "type": "object"
+          },
+          "title": {
+            "type": "string"
+          },
+          "trashedAt": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/PrintProjectWarningDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "book",
+          "calendar",
+          "createdAt",
+          "currency",
+          "id",
+          "kind",
+          "left",
+          "price",
+          "productId",
+          "revision",
+          "source",
+          "title",
+          "trashedAt",
+          "updatedAt",
+          "warnings"
+        ],
+        "type": "object"
+      },
+      "PrintProjectUpdateDto": {
+        "additionalProperties": false,
+        "properties": {
+          "book": {
+            "$ref": "#/components/schemas/PrintBookDocumentDto"
+          },
+          "calendar": {
+            "$ref": "#/components/schemas/PrintCalendarDocumentDto"
+          },
+          "revision": {
+            "description": "The revision this edit was made on; a newer one answers 409",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "title"
+        ],
+        "type": "object"
+      },
+      "PrintProjectWarningDto": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "spreadId": {
+            "nullable": true,
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "spreadId",
+          "text",
+          "title"
+        ],
+        "type": "object"
+      },
+      "PrintQuoteDto": {
+        "additionalProperties": false,
+        "properties": {
+          "country": {
+            "description": "Delivery country, when known, for what the lab can make",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PrintLineDto"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          },
+          "speedId": {
+            "description": "Delivery speed; standard when left out",
+            "enum": [
+              "standard",
+              "express"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "PrintQuoteLineDto": {
+        "properties": {
+          "assetId": {
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "available": {
+            "description": "Whether the lab can make this product for the delivery country now",
+            "type": "boolean"
+          },
+          "detail": {
+            "description": "\"Finish: Lustre\" or \"28 × 21 cm, hard cover, 24 pages\"",
+            "type": "string"
+          },
+          "largestGoodSizeId": {
+            "description": "The largest size of this product that will look good",
+            "nullable": true,
+            "type": "string"
+          },
+          "lineTotal": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "optionId": {
+            "nullable": true,
+            "type": "string"
+          },
+          "ppi": {
+            "description": "Pixels per inch of the photo on paper, after the crop",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          },
+          "productId": {
+            "type": "string"
+          },
+          "projectId": {
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "quality": {
+            "description": "`good`, `low` (prints, but soft) or `unprintable`; `good` for a project",
+            "type": "string"
+          },
+          "quantity": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "sizeId": {
+            "nullable": true,
+            "type": "string"
+          },
+          "title": {
+            "description": "\"Print, 13 × 18 cm\" or \"Photo book: Summer in the Rockies\"",
+            "type": "string"
+          },
+          "unitPrice": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unprintableReason": {
+            "description": "Why it can’t be printed at all; it is left out of an order",
+            "nullable": true,
+            "type": "string"
+          },
+          "warning": {
+            "description": "The low-resolution warning, in words",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetId",
+          "available",
+          "detail",
+          "largestGoodSizeId",
+          "lineTotal",
+          "optionId",
+          "ppi",
+          "productId",
+          "projectId",
+          "quality",
+          "quantity",
+          "sizeId",
+          "title",
+          "unitPrice",
+          "unprintableReason",
+          "warning"
+        ],
+        "type": "object"
+      },
+      "PrintQuoteResponseDto": {
+        "properties": {
+          "arrivesFrom": {
+            "description": "YYYY-MM-DD",
+            "type": "string"
+          },
+          "arrivesTo": {
+            "description": "YYYY-MM-DD",
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/PrintQuoteLineDto"
+            },
+            "type": "array"
+          },
+          "taxEstimated": {
+            "type": "boolean"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/PrintTotalsDto",
+            "description": "Without the lines that can’t be printed or made"
+          }
+        },
+        "required": [
+          "arrivesFrom",
+          "arrivesTo",
+          "currency",
+          "lines",
+          "taxEstimated",
+          "totals"
+        ],
+        "type": "object"
+      },
+      "PrintShippingSpeedDto": {
+        "properties": {
+          "arrivesFrom": {
+            "description": "Earliest arrival for an order placed now (YYYY-MM-DD)",
+            "type": "string"
+          },
+          "arrivesTo": {
+            "description": "Latest arrival for an order placed now (YYYY-MM-DD)",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "price": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "arrivesFrom",
+          "arrivesTo",
+          "id",
+          "name",
+          "note",
+          "price"
+        ],
+        "type": "object"
+      },
+      "PrintStoreOrderDto": {
+        "properties": {
+          "client": {
+            "properties": {
+              "email": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "email"
+            ],
+            "type": "object"
+          },
+          "cost": {
+            "description": "Lab cost",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "earnings": {
+            "description": "You keep; cost + fee + earnings = total",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "fee": {
+            "description": "Frameleaf’s fee",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "fulfilment": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PrintStoreOrderLineDto"
+            },
+            "type": "array"
+          },
+          "number": {
+            "type": "string"
+          },
+          "shootId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "shootName": {
+            "type": "string"
+          },
+          "status": {
+            "description": "`ordered`, `printing`, `shipped`, `delivered`, `problem` or `reprint`",
+            "type": "string"
+          },
+          "total": {
+            "description": "The client pays, for the photos (delivery and tax are passed on at cost)",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "client",
+          "cost",
+          "createdAt",
+          "currency",
+          "earnings",
+          "fee",
+          "fulfilment",
+          "id",
+          "items",
+          "number",
+          "shootId",
+          "shootName",
+          "status",
+          "total"
+        ],
+        "type": "object"
+      },
+      "PrintStoreOrderLineDto": {
+        "properties": {
+          "captureId": {
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "quantity": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "unitCost": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unitFee": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unitPrice": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "captureId",
+          "detail",
+          "quantity",
+          "title",
+          "unitCost",
+          "unitFee",
+          "unitPrice"
+        ],
+        "type": "object"
+      },
+      "PrintStoreOrdersResponseDto": {
+        "properties": {
+          "orders": {
+            "items": {
+              "$ref": "#/components/schemas/PrintStoreOrderDto"
+            },
+            "type": "array"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/PrintStoreSummaryDto"
+          }
+        },
+        "required": [
+          "orders",
+          "summary"
+        ],
+        "type": "object"
+      },
+      "PrintStoreResponseDto": {
+        "properties": {
+          "cloudLinked": {
+            "type": "boolean"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "feeRate": {
+            "description": "Frameleaf’s fee, as a share of the markup",
+            "format": "double",
+            "type": "number"
+          },
+          "priceLists": {
+            "items": {
+              "$ref": "#/components/schemas/PrintPriceListResponseDto"
+            },
+            "type": "array"
+          },
+          "sample": {
+            "description": "True while lab costs and the fee are sample figures (FL-841)",
+            "type": "boolean"
+          },
+          "shoots": {
+            "items": {
+              "properties": {
+                "chosen": {
+                  "description": "Chosen for this shoot rather than following the default",
+                  "type": "boolean"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "priceListId": {
+                  "description": "The list in force (the default unless chosen); null sells no prints",
+                  "format": "uuid",
+                  "nullable": true,
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                  "type": "string"
+                },
+                "shootId": {
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "shootId",
+                "name",
+                "priceListId",
+                "chosen"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "cloudLinked",
+          "currency",
+          "enabled",
+          "feeRate",
+          "priceLists",
+          "sample",
+          "shoots"
+        ],
+        "type": "object"
+      },
+      "PrintStoreShootUpdateDto": {
+        "additionalProperties": false,
+        "properties": {
+          "priceListId": {
+            "description": "The price list this shoot sells with; null sells no prints",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "priceListId"
+        ],
+        "type": "object"
+      },
+      "PrintStoreSummaryDto": {
+        "properties": {
+          "cost": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "earnings": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "fee": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "orders": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "sales": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cost",
+          "earnings",
+          "fee",
+          "orders",
+          "sales"
+        ],
+        "type": "object"
+      },
+      "PrintStoreUpdateDto": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "description": "Sell prints from client galleries",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "PrintTimelineStepDto": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "id": {
+            "description": "`ordered`, `printing`, `shipped` or `delivered`",
+            "type": "string"
+          },
+          "state": {
+            "description": "`done`, `current` or `waiting`",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "id",
+          "state"
+        ],
+        "type": "object"
+      },
+      "PrintTotalsDto": {
+        "properties": {
+          "shipping": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "subtotal": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tax": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "shipping",
+          "subtotal",
+          "tax",
+          "total"
         ],
         "type": "object"
       },
