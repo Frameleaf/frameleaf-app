@@ -50,11 +50,27 @@
     void card.id;
     void tick().then(() => article?.focus({ preventScroll: true }));
   });
+  // When the card goes, focus stays in the viewer rather than falling to the page body.
+  $effect(() => () => {
+    const viewer = article?.closest<HTMLElement>('#immich-asset-viewer');
+    if (
+      viewer &&
+      (!document.activeElement || document.activeElement === document.body || article?.contains(document.activeElement))
+    ) {
+      queueMicrotask(() => {
+        if (document.activeElement === document.body || !document.activeElement) {
+          viewer.focus({ preventScroll: true });
+        }
+      });
+    }
+  });
 
   const PASSED = new Set(['ArrowLeft', 'ArrowRight', 'Escape', 'Tab']);
   /** The viewer's photo shortcuts never reach the photo under a card; browsing and closing do. */
   const guardKeys = (event: KeyboardEvent) => {
-    if (event.metaKey || event.ctrlKey || event.altKey || PASSED.has(event.key)) {
+    // FL-1936: shortcuts with Cmd, Ctrl or Alt stop here too (copy and the command palette would act on the
+    // photo under the card); the browser's own handling of the key is left alone.
+    if (PASSED.has(event.key)) {
       return;
     }
     if (slideshow && [' ', 's', 'S'].includes(event.key)) {

@@ -1957,6 +1957,7 @@
 
 <section
   id="immich-asset-viewer"
+  tabindex="-1"
   data-asset-id={cursor.current.id}
   class="fl-media-viewer fixed inset-s-0 top-0 grid size-full grid-cols-4 grid-rows-[auto_1fr] overflow-hidden"
   class:chrome-hidden={chromeHidden}
@@ -2434,6 +2435,10 @@
     z-index: 8;
   }
 
+  /* FL-1936: focusable only so focus can return here when a text card closes; the container draws no ring. */
+  #immich-asset-viewer:focus {
+    outline: none;
+  }
   #immich-asset-viewer {
     contain: layout;
     /* apple-style.css:366-370: a pure black canvas in both themes. */

@@ -84,5 +84,12 @@ describe('AlbumTextCardPage (FL-1936)', () => {
       await fireEvent.keyDown(document.body, { key });
     }
     expect(seen).toEqual([' ', 's']);
+
+    // copy and the command palette would act on the photo under the card
+    seen.length = 0;
+    await fireEvent.keyDown(document.body, { key: 'c', metaKey: true });
+    await fireEvent.keyDown(document.body, { key: 'c', ctrlKey: true });
+    await fireEvent.keyDown(document.body, { key: 'p', ctrlKey: true, shiftKey: true });
+    expect(seen).toEqual([]);
   });
 });
