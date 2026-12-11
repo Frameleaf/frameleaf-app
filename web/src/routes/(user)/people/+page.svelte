@@ -60,6 +60,7 @@
     mdiAccountSearchOutline,
     mdiEyeOffOutline,
     mdiEyeOutline,
+    mdiFamilyTree,
     mdiPencilOutline,
     mdiTagMultipleOutline,
   } from '@mdi/js';

@@ -15463,6 +15463,52 @@ export type FaceFolderExclusionPreviewResponseDto = {
     /** How many faces would be removed: found automatically, never confirmed and not on a named person */
     removableFaceCount: number;
 };
+export type FamilyTreeEdgeDto = {
+    /** A node id */
+    "from": string;
+    /** For `parent`: which parent `from` is to `to`: mother, father or parent. Unknown values may be added */
+    role?: string;
+    /** A node id */
+    to: string;
+    /** `parent` (`from` is the parent of `to`), `partner` or `sibling` (no direction). Other values may be added: ignore an unknown one */
+    "type": string;
+};
+export type FamilyTreeNodeDto = {
+    /** Date of birth, when known */
+    birthDate?: string | null;
+    /** How much of the date of birth is known: `month`, `year` or `about`; absent or null for the exact day. Other values may be added: treat an unknown one as approximate */
+    birthDatePrecision?: string | null;
+    /** Date of passing, when one is set */
+    deathDate?: string | null;
+    /** As birthDatePrecision, for the date of passing */
+    deathDatePrecision?: string | null;
+    /** The row the node is in, relative to the root: 0 is the root's generation, -1 their parents', 1 their children's */
+    generation: number;
+    /** Whether the person has a face thumbnail to show */
+    hasThumbnail?: boolean;
+    /** The node's id within this tree; what `edges` and `rootId` refer to */
+    id: string;
+    /** Whether the person is hidden; only ever true with withHidden */
+    isHidden?: boolean;
+    /** The person's name; empty when they have none yet */
+    name: string;
+    /** The library person this node is, to open them or show their face; absent when the node is not one */
+    personId?: string | null;
+    /** The person's last update, which is also the version of their thumbnail */
+    updatedAt?: string;
+};
+export type FamilyTreeResponseDto = {
+    /** The relationships between the nodes */
+    edges: FamilyTreeEdgeDto[];
+    /** Everyone in the tree, nearest to the root first */
+    nodes: FamilyTreeNodeDto[];
+    /** The node the tree starts from; null when there is no tree to show */
+    rootId: string | null;
+    /** The node that is the person linked to the caller's own account; null when they are not in the tree */
+    selfId: string | null;
+    /** More relatives exist further from the root than the tree goes: ask for more generations or another root */
+    truncated: boolean;
+};
 export type MergePersonDto = {
     /** Person IDs to merge */
     ids: string[];
@@ -25100,6 +25146,14 @@ export type FaceSearchDto = {
     /** Face ID */
     id: string;
     /** Also list faces the asset's owner hid (owner only) */
+    withHidden?: boolean;
+};
+export type FamilyTreeSearchDto = {
+    /** How many generations above and below the root to include */
+    generations?: number;
+    /** The person the tree starts from; one of the caller's own people. Without it: the person linked to the caller's own account, or else the person with the most relationships */
+    rootId?: string;
+    /** Include hidden people. Without it they are left out, with anyone only related through them */
     withHidden?: boolean;
 };
 export type FileProblemListQueryDto = {
@@ -39743,6 +39797,25 @@ export function deleteFaceFolderExclusion({ id }: {
     return oazapfts.ok(oazapfts.fetchText(`/people/face-exclusions/${encodeURIComponent(id)}`, {
         ...opts,
         method: "DELETE"
+    }));
+}
+/**
+ * Get the family tree
+ */
+export function getFamilyTree({ generations, rootId, withHidden }: {
+    generations?: number;
+    rootId?: string;
+    withHidden?: boolean;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FamilyTreeResponseDto;
+    }>(`/people/family-tree${QS.query(QS.explode({
+        generations,
+        rootId,
+        withHidden
+    }))}`, {
+        ...opts
     }));
 }
 /**

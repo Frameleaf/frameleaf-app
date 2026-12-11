@@ -148,7 +148,7 @@ export function layoutFamilyTree(
     }
   }
 
-  const generations = [...new Set(generationOf.values())].toSorted((a, b) => a - b);
+  const generations = [...new Set(generationOf.values())].sort((a, b) => a - b);
   const rowOf = new Map(generations.map((generation, index) => [generation, index]));
   const members: string[][] = generations.map(() => []);
   for (const [id, generation] of generationOf) {
@@ -321,7 +321,7 @@ export function layoutFamilyTree(
   for (const card of cards) {
     const parents = (parentsOf.get(card.id) ?? [])
       .flatMap((parent) => cardOf.get(parent) ?? [])
-      .toSorted((a, b) => a.row - b.row || a.x - b.x);
+      .sort((a, b) => a.row - b.row || a.x - b.x);
     if (parents.length === 0) {
       continue;
     }
@@ -428,16 +428,7 @@ export function familyTreeNeighbour(
 }
 
 export type FamilyTreeRelation =
-  | 'root'
-  | 'mother'
-  | 'father'
-  | 'parent'
-  | 'child'
-  | 'partner'
-  | 'sibling'
-  | 'grandparent'
-  | 'grandchild'
-  | 'family';
+  'root' | 'mother' | 'father' | 'parent' | 'child' | 'partner' | 'sibling' | 'grandparent' | 'grandchild' | 'family';
 
 /**
  * What each person is to the person the tree starts from, as far as the tree says it plainly: their parents (by

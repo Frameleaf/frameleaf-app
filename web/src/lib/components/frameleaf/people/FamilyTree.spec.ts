@@ -1,10 +1,10 @@
-import { getResizeObserverMock } from '$lib/__mocks__/resize-observer.mock';
-import { sdkMock } from '$lib/__mocks__/sdk.mock';
-import FamilyTree from '$lib/components/frameleaf/people/FamilyTree.svelte';
 import type { FamilyTreeResponseDto } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { init, register, waitLocale } from 'svelte-i18n';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getResizeObserverMock } from '$lib/__mocks__/resize-observer.mock';
+import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import FamilyTree from '$lib/components/frameleaf/people/FamilyTree.svelte';
 
 const id = (digit: number) => `00000000-0000-4000-a000-00000000000${digit}`;
 const [taylor, margaret, robert, jamie, emma, alex] = [1, 2, 3, 4, 5, 6].map((digit) => id(digit));
@@ -122,7 +122,11 @@ describe('FamilyTree (FL-981)', () => {
     expect(own.getAttribute('aria-current')).toBe('true');
     expect(card(/^Open Jamie/).classList.contains('root')).toBe(false);
     // no face yet: their initial
-    expect(card(/^Open Alex/).querySelector('.ft-face')?.textContent?.trim()).toBe('A');
+    expect(
+      card(/^Open Alex/)
+        .querySelector('.ft-face')
+        ?.textContent?.trim(),
+    ).toBe('A');
     expect(card(/^Open Emma/).querySelector('.ft-face')).toBeNull();
   });
 

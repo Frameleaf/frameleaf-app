@@ -228,9 +228,7 @@
     if (frameWidth === 0 || layout.width === 0) {
       return;
     }
-    const k = clampZoom(
-      Math.min(1, (frameWidth - 2 * EDGE) / layout.width, (frameHeight - 2 * EDGE) / layout.height),
-    );
+    const k = clampZoom(Math.min(1, (frameWidth - 2 * EDGE) / layout.width, (frameHeight - 2 * EDGE) / layout.height));
     view = { x: (frameWidth - layout.width * k) / 2, y: Math.max(EDGE, (frameHeight - layout.height * k) / 2), k };
   };
 
@@ -417,10 +415,7 @@
   // ------------------------------------------------------------------ print
 
   const beforePrint = () => {
-    printScale =
-      layout.width > 0
-        ? Math.min(1, PRINT_PAGE.width / layout.width, PRINT_PAGE.height / layout.height)
-        : 1;
+    printScale = layout.width > 0 ? Math.min(1, PRINT_PAGE.width / layout.width, PRINT_PAGE.height / layout.height) : 1;
   };
   const print = async () => {
     beforePrint();
@@ -431,7 +426,7 @@
   onMount(() => {
     // only while this page is open does printing mean "the tree alone"
     document.documentElement.classList.add(PRINT_CLASS);
-    globalThis.addEventListener('beforeprint', beforePrint);
+    addEventListener('beforeprint', beforePrint);
   });
   onDestroy(() => {
     globalThis.document?.documentElement.classList.remove(PRINT_CLASS);

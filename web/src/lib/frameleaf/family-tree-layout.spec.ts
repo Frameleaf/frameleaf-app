@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import {
   FAMILY_TREE_DESKTOP,
   FAMILY_TREE_PHONE,
@@ -9,9 +10,13 @@ import {
   type FamilyTreeLayoutNode,
   type FamilyTreeLayoutOptions,
 } from '$lib/frameleaf/family-tree-layout';
-import { describe, expect, it } from 'vitest';
 
-const parent = (from: string, to: string, role = 'parent'): FamilyTreeLayoutEdge => ({ type: 'parent', from, to, role });
+const parent = (from: string, to: string, role = 'parent'): FamilyTreeLayoutEdge => ({
+  type: 'parent',
+  from,
+  to,
+  role,
+});
 const partner = (from: string, to: string): FamilyTreeLayoutEdge => ({ type: 'partner', from, to });
 const sibling = (from: string, to: string): FamilyTreeLayoutEdge => ({ type: 'sibling', from, to });
 
@@ -93,6 +98,8 @@ const expectNoOverlap = (layout: FamilyTreeLayout, options: FamilyTreeLayoutOpti
   }
 };
 
+const byText = (a: string, b: string) => a.localeCompare(b);
+
 describe('layoutFamilyTree (FL-981)', () => {
   it('is empty for an empty tree', () => {
     expect(layoutFamilyTree([], [])).toEqual({ cards: [], rows: [], lines: [], width: 0, height: 0 });
@@ -128,11 +135,11 @@ describe('layoutFamilyTree (FL-981)', () => {
 
     // a line between each couple, at the height of the faces
     const partners = layout.lines.filter((line) => line.kind === 'partner').map((line) => line.d);
-    expect(partners.toSorted()).toEqual(
+    expect(partners.sort(byText)).toEqual(
       [
         `M${margaret.x + cardWidth} ${partnerLineY}H${robert.x}`,
         `M${taylor.x + cardWidth} ${taylor.y + partnerLineY}H${jamie.x}`,
-      ].toSorted(),
+      ].sort(byText),
     );
     // and one set of lines from each pair of parents down to their children
     const descents = layout.lines.filter((line) => line.kind === 'descent').map((line) => line.d);
@@ -149,7 +156,7 @@ describe('layoutFamilyTree (FL-981)', () => {
       [...sample.nodes, { id: 'taylor', generation: 3 }],
       [...sample.edges, partner('taylor', 'jamie'), parent('emma', 'margaret'), parent('nobody', 'taylor')],
     );
-    expect(layout.cards.map((card) => card.id).toSorted()).toEqual(sample.nodes.map((node) => node.id).toSorted());
+    expect(layout.cards.map((card) => card.id).sort(byText)).toEqual(sample.nodes.map((node) => node.id).sort(byText));
     // an upward "parent" is never drawn
     expect(layout.lines.filter((line) => line.kind === 'descent')).toHaveLength(2);
   });
