@@ -18731,6 +18731,8 @@
   "frameleaf_privacy_ways_passkey_password_frameleaf": "Passkey, Passwort und Frameleaf-Konto",
   "frameleaf_privacy_ways_password": "Nur Passwort",
   "frameleaf_privacy_ways_password_frameleaf": "Passwort und Frameleaf-Konto",
+  "frameleaf_privacy_ways_password_two_step": "Passwort und Zwei-Schritt-Code",
+  "frameleaf_privacy_ways_two_step": "{ways} · Zwei-Schritt-Anmeldung an",
   "frameleaf_pro_color_order": "Ähnlichste Farbe zuerst",
   "frameleaf_pro_count_capped": "Es gibt möglicherweise weitere Treffer. Grenze deine Suche ein, um sie zu sehen.",
   "frameleaf_pro_empty": "Sammle hier Dateien und Inspiration.",

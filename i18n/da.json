@@ -18725,6 +18725,8 @@
   "frameleaf_privacy_ways_passkey_password_frameleaf": "Adgangsnøgle, kodeord og Frameleaf-konto",
   "frameleaf_privacy_ways_password": "Kun kodeord",
   "frameleaf_privacy_ways_password_frameleaf": "Kodeord og Frameleaf-konto",
+  "frameleaf_privacy_ways_password_two_step": "Kodeord og totrinskode",
+  "frameleaf_privacy_ways_two_step": "{ways} · totrinsbekræftelse slået til",
   "frameleaf_pro_color_order": "Nærmeste farve først",
   "frameleaf_pro_count_capped": "Der kan være flere match. Indsnævr din søgning for at se dem.",
   "frameleaf_pro_empty": "Saml objekter og inspiration her.",

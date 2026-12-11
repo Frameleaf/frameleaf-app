@@ -18727,6 +18727,8 @@
   "frameleaf_privacy_ways_passkey_password_frameleaf": "Passkey, lösenord och Frameleaf-konto",
   "frameleaf_privacy_ways_password": "Endast lösenord",
   "frameleaf_privacy_ways_password_frameleaf": "Lösenord och Frameleaf-konto",
+  "frameleaf_privacy_ways_password_two_step": "Lösenord och tvåstegskod",
+  "frameleaf_privacy_ways_two_step": "{ways} · tvåstegsinloggning på",
   "frameleaf_pro_color_order": "Närmast färg först",
   "frameleaf_pro_count_capped": "Det kan finnas fler träffar. Begränsa sökningen för att se dem.",
   "frameleaf_pro_empty": "Samla objekt och inspiration här.",
