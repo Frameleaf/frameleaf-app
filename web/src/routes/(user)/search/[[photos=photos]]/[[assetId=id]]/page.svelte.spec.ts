@@ -15,7 +15,6 @@ import { flushSync, tick } from 'svelte';
 import { addMessages } from 'svelte-i18n';
 import en from '$i18n/en.json';
 import { discoveryUrl, emptyDiscoveryQuery } from '$lib/components/discovery/query';
-import { showLibraryLayout } from '$lib/components/frameleaf/LibraryLayoutSwitch.svelte';
 import { resetFilterEntityNameCache } from '$lib/frameleaf/filter-entity-names';
 import { librarySession } from '$lib/frameleaf/library-session.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -141,7 +140,7 @@ it('shows the next page on its way in the shape of the results above it', async 
   const { view } = librarySession.state;
   try {
     flushSync(() => {
-      showLibraryLayout(librarySession, 'browse');
+      librarySession.setLayout('browse');
       librarySession.patchView({ view: 'list' });
     });
     expect(screen.getByTestId('frameleaf-list-skeleton')).toBeInTheDocument();
@@ -149,7 +148,7 @@ it('shows the next page on its way in the shape of the results above it', async 
   } finally {
     flushSync(() => {
       librarySession.patchView({ view });
-      showLibraryLayout(librarySession, layout);
+      librarySession.setLayout(layout);
     });
   }
   pending.resolve(result(['second']));
