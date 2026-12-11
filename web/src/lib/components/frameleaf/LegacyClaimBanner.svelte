@@ -58,6 +58,7 @@
       toastManager.primary($t('frameleaf_legacy_cancelled', { values: { name } }));
     } catch (error) {
       handleError(error, getServerErrorMessage(error) ?? $t('frameleaf_legacy_cancel_failed'));
+      void loadLegacyContact().catch(() => {});
     } finally {
       cancelling = false;
     }

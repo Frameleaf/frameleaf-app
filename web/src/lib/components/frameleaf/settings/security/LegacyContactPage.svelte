@@ -265,6 +265,10 @@
       await work();
     } catch (error) {
       handleError(error, getServerErrorMessage(error) ?? $t('frameleaf_legacy_action_failed'));
+      // the nightly release may have moved the request on first; show where it stands now
+      void getLegacyContactsForMe()
+        .then((incoming) => (forMe = incoming ?? []))
+        .catch(() => {});
     } finally {
       busyOwnerId = null;
     }
