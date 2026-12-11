@@ -2,6 +2,7 @@
  * FL-1065 / FL-1067: print-ready files. A print is the photo cropped to the product's shape, in sRGB, as a JPEG at
  * quality 95, at the lab's pixels for the size. A book or calendar is one PDF. Originals are only ever read.
  */
+import { randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
@@ -115,10 +116,19 @@ async function boxImage(source: string, widthPt: number, heightPt: number, ppi: 
     .toBuffer();
 }
 
-/** A PDF streamed to `out` through a temporary file, so a half-written file is never seen. */
-async function newPdf(out: string, title: string, widthPt: number, heightPt: number) {
+/**
+ * Draws a PDF with `draw` and streams it to `out` through a uniquely named temporary file, so a half-written file is
+ * never seen; when drawing fails, the stream is closed and the temporary file removed.
+ */
+async function writePdf(
+  out: string,
+  title: string,
+  widthPt: number,
+  heightPt: number,
+  draw: (doc: PDFKit.PDFDocument) => Promise<void>,
+) {
   await mkdir(dirname(out), { recursive: true, mode: 0o700 });
-  const temporary = `${out}.${process.pid}.${Date.now()}.tmp`;
+  const temporary = `${out}.${randomUUID()}.tmp`;
   const doc = new PDFDocument({ size: [widthPt, heightPt], margin: 0, autoFirstPage: false, info: { Title: title } });
   const file = createWriteStream(temporary, { mode: 0o600 });
   const written = new Promise<void>((resolve, reject) => {
@@ -127,19 +137,19 @@ async function newPdf(out: string, title: string, widthPt: number, heightPt: num
     doc.on('error', reject);
   });
   doc.pipe(file);
-  doc.registerFont('sans', sans);
-  doc.registerFont('serif', serif);
-  const done = async () => {
+  try {
+    doc.registerFont('sans', sans);
+    doc.registerFont('serif', serif);
+    await draw(doc);
     doc.end();
-    try {
-      await written;
-      await rename(temporary, out);
-    } catch (error) {
-      await rm(temporary, { force: true });
-      throw error;
-    }
-  };
-  return { doc, done };
+    await written;
+    await rename(temporary, out);
+  } catch (error) {
+    doc.end();
+    await written.catch(() => {});
+    await rm(temporary, { force: true });
+    throw error;
+  }
 }
 
 /**
@@ -156,48 +166,47 @@ export async function renderBookPdf(
 ) {
   const pageW = size.page.width * POINTS_PER_CM;
   const pageH = size.page.height * POINTS_PER_CM;
-  const { doc, done } = await newPdf(out, book.title || 'Photo book', pageW, pageH);
+  await writePdf(out, book.title || 'Photo book', pageW, pageH, async (doc) => {
+    doc.addPage({ size: [pageW, pageH], margin: 0 });
+    const cover = book.coverId ? photos.get(book.coverId) : undefined;
+    if (cover) doc.image(await boxImage(cover, pageW, pageH * 0.78, ppi), 0, 0, { width: pageW, height: pageH * 0.78 });
+    doc
+      .font('serif')
+      .fontSize(Math.max(12, pageH * 0.05))
+      .fillColor('#1d1d1b')
+      .text(book.title || '', pageW * 0.08, pageH * 0.83, { width: pageW * 0.84, align: 'center' });
 
-  doc.addPage({ size: [pageW, pageH], margin: 0 });
-  const cover = book.coverId ? photos.get(book.coverId) : undefined;
-  if (cover) doc.image(await boxImage(cover, pageW, pageH * 0.78, ppi), 0, 0, { width: pageW, height: pageH * 0.78 });
-  doc
-    .font('serif')
-    .fontSize(Math.max(12, pageH * 0.05))
-    .fillColor('#1d1d1b')
-    .text(book.title || '', pageW * 0.08, pageH * 0.83, { width: pageW * 0.84, align: 'center' });
-
-  for (const spread of book.spreads) {
-    const layout = layoutById(spread.layout);
-    doc.addPage({ size: [pageW * 2, pageH], margin: 0 });
-    for (const [slot, id] of spread.photoIds.entries()) {
-      const box = layout.slots[slot];
-      const source = photos.get(id);
-      if (!box || !source) continue;
-      const [x, y, w, h] = [
-        (box[0] / 100) * pageW * 2,
-        (box[1] / 100) * pageH,
-        (box[2] / 100) * pageW * 2,
-        (box[3] / 100) * pageH,
-      ];
-      doc.image(await boxImage(source, w, h, ppi), x, y, { width: w, height: h });
+    for (const spread of book.spreads) {
+      const layout = layoutById(spread.layout);
+      doc.addPage({ size: [pageW * 2, pageH], margin: 0 });
+      for (const [slot, id] of spread.photoIds.entries()) {
+        const box = layout.slots[slot];
+        const source = photos.get(id);
+        if (!box || !source) continue;
+        const [x, y, w, h] = [
+          (box[0] / 100) * pageW * 2,
+          (box[1] / 100) * pageH,
+          (box[2] / 100) * pageW * 2,
+          (box[3] / 100) * pageH,
+        ];
+        doc.image(await boxImage(source, w, h, ppi), x, y, { width: w, height: h });
+      }
+      if (spread.caption) {
+        const inLeft = layout.text === true;
+        doc
+          .font('serif')
+          .fontSize(Math.max(9, pageH * 0.03))
+          .fillColor('#1d1d1b')
+          .text(spread.caption, inLeft ? pageW * 0.12 : pageW * 0.08, inLeft ? pageH * 0.4 : pageH * 0.95, {
+            width: inLeft ? pageW * 0.76 : pageW * 1.84,
+            align: inLeft ? 'left' : 'center',
+          });
+      }
     }
-    if (spread.caption) {
-      const inLeft = layout.text === true;
-      doc
-        .font('serif')
-        .fontSize(Math.max(9, pageH * 0.03))
-        .fillColor('#1d1d1b')
-        .text(spread.caption, inLeft ? pageW * 0.12 : pageW * 0.08, inLeft ? pageH * 0.4 : pageH * 0.95, {
-          width: inLeft ? pageW * 0.76 : pageW * 1.84,
-          align: inLeft ? 'left' : 'center',
-        });
-    }
-  }
-  // The pages the book has but no spread fills stay blank, so the page count is what was ordered.
-  for (let page = 2 * book.spreads.length; page < book.pages; page += 2)
-    doc.addPage({ size: [pageW * 2, pageH], margin: 0 });
-  await done();
+    // The pages the book has but no spread fills stay blank, so the page count is what was ordered.
+    for (let page = 2 * book.spreads.length; page < book.pages; page += 2)
+      doc.addPage({ size: [pageW * 2, pageH], margin: 0 });
+  });
 }
 
 /** A calendar as one PDF: a cover, then one page per month with its photo above the month's grid and holidays. */
@@ -211,47 +220,47 @@ export async function renderCalendarPdf(
 ) {
   const pageW = size.page.width * POINTS_PER_CM;
   const pageH = size.page.height * POINTS_PER_CM;
-  const { doc, done } = await newPdf(out, title || 'Calendar', pageW, pageH);
-  const holidays = holidaysFor(calendar.region);
-  const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  const days = calendar.weekStart === 1 ? [...weekdays.slice(1), weekdays[0]] : weekdays;
+  await writePdf(out, title || 'Calendar', pageW, pageH, async (doc) => {
+    const holidays = holidaysFor(calendar.region);
+    const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const days = calendar.weekStart === 1 ? [...weekdays.slice(1), weekdays[0]] : weekdays;
 
-  doc.addPage({ size: [pageW, pageH], margin: 0 });
-  const first = calendar.months[0]?.photoId ? photos.get(calendar.months[0].photoId) : undefined;
-  if (first) doc.image(await boxImage(first, pageW, pageH * 0.75, ppi), 0, 0, { width: pageW, height: pageH * 0.75 });
-  doc
-    .font('serif')
-    .fontSize(Math.max(12, pageH * 0.06))
-    .fillColor('#1d1d1b')
-    .text(title || String(calendar.year), 0, pageH * 0.82, { width: pageW, align: 'center' });
-
-  for (const entry of calendar.months) {
     doc.addPage({ size: [pageW, pageH], margin: 0 });
-    const photoH = pageH * 0.55;
-    const source = entry.photoId ? photos.get(entry.photoId) : undefined;
-    if (source) doc.image(await boxImage(source, pageW, photoH, ppi), 0, 0, { width: pageW, height: photoH });
-    const margin = pageW * 0.06;
+    const first = calendar.months[0]?.photoId ? photos.get(calendar.months[0].photoId) : undefined;
+    if (first) doc.image(await boxImage(first, pageW, pageH * 0.75, ppi), 0, 0, { width: pageW, height: pageH * 0.75 });
     doc
       .font('serif')
-      .fontSize(Math.max(10, pageH * 0.035))
+      .fontSize(Math.max(12, pageH * 0.06))
       .fillColor('#1d1d1b')
-      .text(`${MONTHS[entry.month]} ${entry.year}`, margin, photoH + pageH * 0.02, { width: pageW - 2 * margin });
-    const grid = monthGrid(entry.year, entry.month, calendar.weekStart);
-    const top = photoH + pageH * 0.09;
-    const cellW = (pageW - 2 * margin) / 7;
-    const cellH = (pageH - top - margin) / (grid.length + 1);
-    doc.font('sans').fontSize(Math.max(6, cellH * 0.3));
-    for (const [column, day] of days.entries())
-      doc.text(day, margin + column * cellW, top, { width: cellW, align: 'center' });
-    for (const [row, week] of grid.entries()) {
-      for (const [column, day] of week.entries()) {
-        if (day === null) continue;
-        const key = `${String(entry.month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-        doc
-          .fillColor(holidays[key] ? '#b3261e' : '#1d1d1b')
-          .text(String(day), margin + column * cellW, top + (row + 1) * cellH, { width: cellW, align: 'center' });
+      .text(title || String(calendar.year), 0, pageH * 0.82, { width: pageW, align: 'center' });
+
+    for (const entry of calendar.months) {
+      doc.addPage({ size: [pageW, pageH], margin: 0 });
+      const photoH = pageH * 0.55;
+      const source = entry.photoId ? photos.get(entry.photoId) : undefined;
+      if (source) doc.image(await boxImage(source, pageW, photoH, ppi), 0, 0, { width: pageW, height: photoH });
+      const margin = pageW * 0.06;
+      doc
+        .font('serif')
+        .fontSize(Math.max(10, pageH * 0.035))
+        .fillColor('#1d1d1b')
+        .text(`${MONTHS[entry.month]} ${entry.year}`, margin, photoH + pageH * 0.02, { width: pageW - 2 * margin });
+      const grid = monthGrid(entry.year, entry.month, calendar.weekStart);
+      const top = photoH + pageH * 0.09;
+      const cellW = (pageW - 2 * margin) / 7;
+      const cellH = (pageH - top - margin) / (grid.length + 1);
+      doc.font('sans').fontSize(Math.max(6, cellH * 0.3));
+      for (const [column, day] of days.entries())
+        doc.text(day, margin + column * cellW, top, { width: cellW, align: 'center' });
+      for (const [row, week] of grid.entries()) {
+        for (const [column, day] of week.entries()) {
+          if (day === null) continue;
+          const key = `${String(entry.month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+          doc
+            .fillColor(holidays[key] ? '#b3261e' : '#1d1d1b')
+            .text(String(day), margin + column * cellW, top + (row + 1) * cellH, { width: cellW, align: 'center' });
+        }
       }
     }
-  }
-  await done();
+  });
 }

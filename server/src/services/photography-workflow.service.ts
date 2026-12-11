@@ -1346,6 +1346,25 @@ export class PhotographyWorkflowService {
    */
   async printableCaptures(id: string, token: string | undefined) {
     const { row, recipient } = await this.guest(id, token);
+    return this.printable(row, recipient);
+  }
+  /**
+   * FL-1069: the same, checked again when a store order's files are made: an empty list when the gallery or the
+   * client's access is gone.
+   */
+  async printableCapturesFor(shootId: string, recipientId: string) {
+    const row = await this.repository.get(shootId);
+    if (!row) return [];
+    let recipient: Recipient;
+    try {
+      await this.repository.live(row);
+      recipient = this.requireRecipient(row, recipientId);
+    } catch {
+      return [];
+    }
+    return (await this.printable(row, recipient)).photos;
+  }
+  private async printable(row: WorkflowRow, recipient: Recipient) {
     const published = row.value.published?.photos ?? [];
     const captures = new Map(row.value.captures.map((capture) => [capture.id, capture]));
     const wanted = published.map((photo) => ({

@@ -120,7 +120,9 @@ describe(PrintStoreService.name, () => {
       return Promise.resolve({ order: stored as never, created: true });
     });
     prints.updateOrder.mockImplementation((_id, patch) => Promise.resolve({ ...stored, ...patch } as never));
-    prints.countRecentStoreOrders.mockResolvedValue(0);
+    prints.setPayment.mockImplementation((_id, payment, paymentId) =>
+      Promise.resolve({ ...stored, payment, paymentId: paymentId ?? null } as never),
+    );
     mocks.systemMetadata.get.mockResolvedValue({ cloudUserId: 'x' } as never);
   });
 
@@ -163,10 +165,18 @@ describe(PrintStoreService.name, () => {
       expect(parse([{ ...dto.items[0], quantity: GALLERY_MAX_COPIES + 1 }])).toBe(false);
     });
 
-    it('limits how many orders one client starts an hour', async () => {
-      prints.countRecentStoreOrders.mockResolvedValue(5);
-      await expect(sut.createOrder(SHOOT, TOKEN, dto)).rejects.toMatchObject({ status: 429 });
-      expect(prints.createOrder).not.toHaveBeenCalled();
+    it('counts and records a client’s order in one locked step, refusing past the hourly limit', async () => {
+      await sut.createOrder(SHOOT, TOKEN, dto);
+      // the repository counts and inserts under one advisory lock on studio, shoot and client
+      expect(prints.createOrder).toHaveBeenCalledWith(expect.objectContaining({ shootId: SHOOT }), {
+        recipientId: 'r',
+        max: 5,
+        since: expect.any(Date),
+      });
+      prints.createOrder.mockResolvedValue({ limited: true });
+      await expect(sut.createOrder(SHOOT, TOKEN, { ...dto, idempotencyKey: SHOOT })).rejects.toMatchObject({
+        status: 429,
+      });
     });
 
     it('declines an order with no payment token', async () => {

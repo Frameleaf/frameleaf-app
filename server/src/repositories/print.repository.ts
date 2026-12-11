@@ -4,7 +4,7 @@ import { InjectKysely } from 'nestjs-kysely';
 import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { AssetFileType, AssetStatus, AssetType, AssetVisibility, UserMetadataKey } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
-import { hiddenByOwnerRules, hiddenFromSession } from 'src/utils/database.js';
+import { hiddenByOwnerRules, hiddenFromOthers, hiddenFromSession } from 'src/utils/database.js';
 import { isLocked } from 'src/utils/locked.js';
 
 /**
@@ -166,36 +166,43 @@ export class PrintRepository {
 
   /* ---------- Orders ---------- */
 
-  /** Records an unpaid order; a repeat of the owner's idempotency key returns the order it made (`created` false). */
-  async createOrder(order: NewPrintOrder): Promise<{ order: PrintOrderRow; created: boolean }> {
+  /**
+   * Records an unpaid order; a repeat of the owner's idempotency key returns the order it made (`created` false).
+   * With `limit` (a gallery client's orders an hour), the client's orders are counted and the new one inserted under
+   * one lock on studio, shoot and client, so concurrent requests can't all pass the count.
+   */
+  async createOrder(
+    order: NewPrintOrder,
+    limit?: { recipientId: string; max: number; since: Date },
+  ): Promise<{ order: PrintOrderRow; created: boolean } | { limited: true }> {
+    if (!limit) return this.insertOrder(this.db, order);
+    return this.db.transaction().execute(async (tx) => {
+      await sql`SELECT pg_advisory_xact_lock(hashtext(${`print_store:${order.ownerId}:${order.shootId}:${limit.recipientId}`}))`.execute(
+        tx,
+      );
+      const { rows } = await sql<{ count: number; repeat: boolean }>`
+        SELECT count(*)::int AS count, bool_or("idempotencyKey" = ${order.idempotencyKey}::uuid) AS repeat FROM print_order
+        WHERE "ownerId" = ${order.ownerId}::uuid AND "shootId" = ${order.shootId}::uuid
+          AND client->>'recipientId' = ${limit.recipientId} AND "createdAt" >= ${limit.since}`.execute(tx);
+      if (!rows[0]?.repeat && (rows[0]?.count ?? 0) >= limit.max) return { limited: true as const };
+      return this.insertOrder(tx, order);
+    });
+  }
+
+  private async insertOrder(db: Kysely<DB>, order: NewPrintOrder): Promise<{ order: PrintOrderRow; created: boolean }> {
     const { rows } = await sql<PrintOrderRow>`
       INSERT INTO print_order ("ownerId", items, totals, currency, "speedId", address, "idempotencyKey", "shootId", client)
       VALUES (${order.ownerId}::uuid, ${json(order.items)}, ${json(order.totals)}, ${order.currency}, ${order.speedId},
         ${json(order.address)}, ${order.idempotencyKey}::uuid, ${order.shootId}::uuid,
         ${order.client ? json(order.client) : null})
       ON CONFLICT ("ownerId", "idempotencyKey") DO NOTHING
-      RETURNING *`.execute(this.db);
+      RETURNING *`.execute(db);
     if (rows[0]) return { order: rows[0], created: true };
     const existing = await sql<PrintOrderRow>`
       SELECT * FROM print_order WHERE "ownerId" = ${order.ownerId}::uuid AND "idempotencyKey" = ${order.idempotencyKey}::uuid`.execute(
-      this.db,
+      db,
     );
     return { order: existing.rows[0], created: false };
-  }
-
-  /** A gallery recipient's store orders since `since`, paid or not (for the per-client limit). */
-  async countRecentStoreOrders(
-    ownerId: string,
-    shootId: string,
-    recipientId: string,
-    exceptKey: string,
-    since: Date,
-  ): Promise<number> {
-    const { rows } = await sql<{ count: number }>`
-      SELECT count(*)::int AS count FROM print_order
-      WHERE "ownerId" = ${ownerId}::uuid AND "shootId" = ${shootId}::uuid AND client->>'recipientId' = ${recipientId}
-        AND "idempotencyKey" <> ${exceptKey}::uuid AND "createdAt" >= ${since}`.execute(this.db);
-    return rows[0]?.count ?? 0;
   }
 
   async getOrder(id: string): Promise<PrintOrderRow | undefined> {
@@ -233,6 +240,26 @@ export class PrintRepository {
       this.db,
     );
     return rows[0];
+  }
+
+  /**
+   * Sets an unpaid order's payment; undefined when it is already paid (another request won), so only one request
+   * goes on to make the order.
+   */
+  async setPayment(id: string, payment: 'paid' | 'declined' | 'failed', paymentId: string | null = null) {
+    const { rows } = await sql<PrintOrderRow>`
+      UPDATE print_order SET payment = ${payment}, "paymentId" = ${paymentId}, "updatedAt" = clock_timestamp()
+      WHERE id = ${id}::uuid AND payment <> 'paid' RETURNING *`.execute(this.db);
+    return rows[0] as PrintOrderRow | undefined;
+  }
+
+  /** Orders still waiting on their charge since before `before` (a crash between charging and recording it). */
+  async getPendingOrders(before: Date): Promise<PrintOrderRow[]> {
+    const { rows } = await sql<PrintOrderRow>`
+      SELECT * FROM print_order WHERE payment = 'pending' AND "createdAt" < ${before} ORDER BY "createdAt" LIMIT 1000`.execute(
+      this.db,
+    );
+    return rows;
   }
 
   /** Orders still being made into files, for a restart to pick up. */
@@ -466,6 +493,16 @@ export class PrintRepository {
       ORDER BY asset."localDateTime", asset.id
       LIMIT 5000`.execute(this.db);
     return rows;
+  }
+
+  /** The photos among `ids` matched by their owner's Locked rules, when that owner is not `viewerId`. */
+  async getHiddenFromOthers(ids: string[], viewerId: string): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    const { rows } = await sql<{ id: string }>`
+      SELECT asset.id FROM asset WHERE asset.id = ANY(${ids}::uuid[]) AND ${hiddenFromOthers(viewerId, 'asset')}`.execute(
+      this.db,
+    );
+    return new Set(rows.map(({ id }) => id));
   }
 
   /** The photos among `ids` this session may not see (hidden, Locked and not revealed, or another owner's rules). */

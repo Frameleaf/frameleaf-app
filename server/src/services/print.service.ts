@@ -54,6 +54,7 @@ import {
   PrintRepository,
 } from 'src/repositories/print.repository.js';
 import { BaseService } from 'src/services/base.service.js';
+import { PhotographyWorkflowService } from 'src/services/photography-workflow.service.js';
 import { asDateTimeString } from 'src/utils/date.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
 import { getHiddenContentQueryOptions, getOthersRulesQueryOptions } from 'src/utils/hidden-content.js';
@@ -140,6 +141,8 @@ const STATUS_NOTICE: Record<string, PrintNoticeKey | undefined> = {
 const PREVIEW_PPI = 150;
 const DAY_MS = 86_400_000;
 const LIST_SYNC_MS = 5 * 60_000;
+/** An order still `pending` this long after it was recorded lost its request mid-charge. */
+const PENDING_SETTLE_MS = 10 * 60_000;
 /** Statuses after which the lab has the files: ours are removed. */
 const FILES_DONE = new Set(['shipped', 'delivered', 'problem', 'reprint']);
 const exists = (file: string) =>
@@ -219,6 +222,8 @@ export const mapPrintOrder = (order: PrintOrderRow): PrintOrderResponse => {
 export class PrintService extends BaseService {
   @Inject(PrintRepository)
   private printRepository!: PrintRepository;
+  @Inject(PhotographyWorkflowService)
+  private workflow!: PhotographyWorkflowService;
 
   /** Swapped for the real lab and checkout once FL-841 / FL-1064 land; tests replace them. */
   lab: PrintLab = new SandboxPrintLab();
@@ -504,8 +509,19 @@ export class PrintService extends BaseService {
    * never listed and never made. ponytail: two repeats racing a pending charge both ask checkout, which must treat one
    * reference as one charge (the sandbox does); add a row lock if the real checkout can't.
    */
-  async placeOrder(input: NewPrintOrder, paymentToken: string | null): Promise<PrintOrderRow> {
-    const { order, created } = await this.printRepository.createOrder(input);
+  async placeOrder(
+    input: NewPrintOrder,
+    paymentToken: string | null,
+    limit?: { recipientId: string; max: number; since: Date },
+  ): Promise<PrintOrderRow> {
+    const recorded = await this.printRepository.createOrder(input, limit);
+    if ('limited' in recorded) {
+      throw new HttpException(
+        { message: 'Too many orders from this gallery just now. Try again later.', code: 'rate_limited' },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    const { order, created } = recorded;
     if (!created && (order.shootId !== input.shootId || order.client?.recipientId !== input.client?.recipientId)) {
       throw new ConflictException({ message: 'This idempotency key belongs to another order', code: 'idempotency' });
     }
@@ -522,7 +538,7 @@ export class PrintService extends BaseService {
       result = { outcome: 'unreachable' };
     }
     if (result.outcome === 'declined') {
-      await this.printRepository.updateOrder(order.id, { payment: 'declined' });
+      await this.printRepository.setPayment(order.id, 'declined');
       throw new HttpException(
         {
           message: 'Your card was declined. Nothing was charged. Check the card details, or try another card.',
@@ -532,15 +548,38 @@ export class PrintService extends BaseService {
       );
     }
     if (result.outcome === 'unreachable') {
-      await this.printRepository.updateOrder(order.id, { payment: 'failed' });
+      await this.printRepository.setPayment(order.id, 'failed');
       throw new ServiceUnavailableException({
         message: "We couldn't reach Frameleaf Cloud. Nothing was charged and your basket is kept.",
         code: 'unreachable',
       });
     }
-    const paid = (await this.printRepository.updateOrder(order.id, { payment: 'paid', paymentId: result.paymentId }))!;
+    return this.markPaid(order.id, result.paymentId);
+  }
+
+  /** Records a charge; only the request whose update wins queues the order's files. */
+  private async markPaid(id: string, paymentId: string): Promise<PrintOrderRow> {
+    const paid = await this.printRepository.setPayment(id, 'paid', paymentId);
+    if (!paid) return (await this.printRepository.getOrder(id))!;
     await this.jobRepository.queue({ name: JobName.PrintOrderRender, data: { id: paid.id } });
     return paid;
+  }
+
+  /**
+   * Orders left `pending` (a crash between the charge and recording it) are settled by asking checkout about the
+   * charge with the order's id: paid ones are made, the rest are marked failed.
+   */
+  async settlePendingOrders() {
+    for (const order of await this.printRepository.getPendingOrders(new Date(Date.now() - PENDING_SETTLE_MS))) {
+      let result: CheckoutResult | { outcome: 'none' };
+      try {
+        result = await this.cloudCheckout.lookup(order.id);
+      } catch {
+        continue;
+      }
+      if (result.outcome === 'paid') await this.markPaid(order.id, result.paymentId);
+      else if (result.outcome !== 'unreachable') await this.printRepository.setPayment(order.id, 'failed');
+    }
   }
 
   /** Refuses an order the lab can't deliver or make, or with lines that can't be printed. */
@@ -698,9 +737,20 @@ export class PrintService extends BaseService {
       // Checked again now: a photo may have been Locked, hidden away or trashed since it was ordered.
       const assetIds = [...new Set(items.flatMap((item) => (item.assetId ? [item.assetId] : [])))];
       const allowed = await this.printablePhotos(order, assetIds);
-      if (assetIds.some((assetId) => !allowed.has(assetId))) {
+      // A store order's photos must still be published in that gallery, for that client.
+      const published = order.shootId
+        ? new Set(
+            (await this.workflow.printableCapturesFor(order.shootId, order.client?.recipientId ?? '')).map(
+              (photo) => `${photo.captureId}:${photo.assetId}`,
+            ),
+          )
+        : null;
+      const stillPrintable = (item: PrintOrderItem) =>
+        !item.assetId ||
+        (allowed.has(item.assetId) && (!published || published.has(`${item.captureId}:${item.assetId}`)));
+      if (items.some((item) => !stillPrintable(item))) {
         failure =
-          'A photo in this order was locked or moved to the trash after it was ordered. Nothing was sent to the print lab.';
+          'A photo in this order was locked, hidden, unshared or moved to the trash after it was ordered. Nothing was sent to the print lab.';
         throw new Error('A photo is no longer printable');
       }
       for (const [index, item] of items.entries()) {
@@ -755,14 +805,22 @@ export class PrintService extends BaseService {
    */
   private async printablePhotos(order: Pick<PrintOrderRow, 'ownerId' | 'shootId'>, assetIds: string[]) {
     const facts = await this.printRepository.getAssetFacts(assetIds);
-    return new Set(
-      facts
-        .filter(
-          (fact) =>
-            !fact.trashed && (!fact.locked || (fact.ownerId === order.ownerId && !fact.partnerCopy && !order.shootId)),
-        )
-        .map((fact) => fact.id),
-    );
+    let ids = facts
+      .filter(
+        (fact) =>
+          !fact.trashed && (!fact.locked || (fact.ownerId === order.ownerId && !fact.partnerCopy && !order.shootId)),
+      )
+      .map((fact) => fact.id);
+    if (!order.shootId && ids.length > 0) {
+      // The same eligibility a quote checks, for the owner now: still theirs, or still shared with them (partner,
+      // album or item share), and not hidden by another owner's Locked rules. The owner's own Locked and hidden
+      // items stay printable for them (they act normally for their owner).
+      const owner = { user: { id: order.ownerId }, session: { hasElevatedPermission: true } } as AuthDto;
+      const granted = await this.checkAccess({ auth: owner, permission: Permission.AssetDownload, ids });
+      const hidden = await this.printRepository.getHiddenFromOthers(ids, order.ownerId);
+      ids = ids.filter((id) => granted.has(id) && !hidden.has(id));
+    }
+    return new Set(ids);
   }
 
   private async removeOrderFiles(order: Pick<PrintOrderRow, 'id' | 'ownerId'>) {
@@ -775,13 +833,19 @@ export class PrintService extends BaseService {
     return path.join(StorageCore.getFolderLocation(StorageFolder.Exports, ownerId), 'prints', 'projects');
   }
 
-  /** Removes a draft's preview PDFs, except `keep`. */
+  /**
+   * Removes a draft's preview PDFs except `keep`; with `keep`, another request's unfinished `.tmp` file is left alone.
+   * Without it (the draft is gone) everything of the draft's goes.
+   */
   private async removeProjectPreviews(ownerId: string, projectId: string, keep?: string) {
     const folder = this.projectFolder(ownerId);
     const names = await readdir(folder).catch(() => [] as string[]);
     await Promise.all(
       names
-        .filter((name) => name.startsWith(`${projectId}-`) && path.join(folder, name) !== keep)
+        .filter(
+          (name) =>
+            name.startsWith(`${projectId}-`) && (!keep || (name.endsWith('.pdf') && path.join(folder, name) !== keep)),
+        )
         .map((name) => rm(path.join(folder, name), { force: true })),
     );
   }
@@ -836,6 +900,7 @@ export class PrintService extends BaseService {
   /** Every night: where each order at the lab is, and the trash's 30 days. */
   @OnJob({ name: JobName.PrintOrderSync, queue: QueueName.BackgroundTask })
   async handleOrderSync(): Promise<JobStatus> {
+    await this.settlePendingOrders();
     for (const id of await this.printRepository.getOpenOrderIds()) {
       const order = await this.printRepository.getOrder(id);
       if (order) await this.syncOrder(order);
@@ -850,6 +915,7 @@ export class PrintService extends BaseService {
   /** Orders interrupted while their files were being made carry on after a restart. */
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
   async onBootstrap() {
+    await this.settlePendingOrders();
     const ids = await this.printRepository.getPreparingOrderIds();
     if (ids.length > 0) {
       await this.jobRepository.queueAll(ids.map((id) => ({ name: JobName.PrintOrderRender, data: { id } })));

@@ -72,7 +72,10 @@ export type CheckoutResult =
   { outcome: 'paid'; paymentId: string } | { outcome: 'declined' } | { outcome: 'unreachable' };
 export interface CloudCheckout {
   readonly name: string;
+  /** The same charge as `charge` made with this reference (one reference is one charge). */
   charge(request: CheckoutRequest): Promise<CheckoutResult>;
+  /** What became of the charge with this reference; `none` when no charge was made. */
+  lookup(reference: string): Promise<CheckoutResult | { outcome: 'none' }>;
 }
 
 const PO_BOX = /\b(p\.?\s*o\.?\s*box|post\s+office\s+box)\b/i;
@@ -149,6 +152,8 @@ export class SandboxPrintLab implements PrintLab {
 /** SANDBOX checkout: never charges anything. A `sandbox-…` token pays, except `sandbox-declined` and `sandbox-unreachable`, which fail as named; no token is declined. */
 export class SandboxCloudCheckout implements CloudCheckout {
   readonly name = 'sandbox';
+  /** ponytail: the sandbox's "ledger" lives in memory, so after a restart an unrecorded charge looks like none. */
+  private paid = new Map<string, string>();
 
   charge(request: CheckoutRequest): Promise<CheckoutResult> {
     // Only an explicit sandbox payment pays: no token (or any other) is declined.
@@ -156,6 +161,13 @@ export class SandboxCloudCheckout implements CloudCheckout {
       return Promise.resolve({ outcome: 'declined' });
     }
     if (request.paymentToken === 'sandbox-unreachable') return Promise.resolve({ outcome: 'unreachable' });
-    return Promise.resolve({ outcome: 'paid', paymentId: `sandbox-${digest(request.reference).slice(0, 16)}` });
+    const paymentId = `sandbox-${digest(request.reference).slice(0, 16)}`;
+    this.paid.set(request.reference, paymentId);
+    return Promise.resolve({ outcome: 'paid', paymentId });
+  }
+
+  lookup(reference: string): Promise<CheckoutResult | { outcome: 'none' }> {
+    const paymentId = this.paid.get(reference);
+    return Promise.resolve(paymentId ? { outcome: 'paid', paymentId } : { outcome: 'none' });
   }
 }
