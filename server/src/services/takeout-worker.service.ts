@@ -954,9 +954,10 @@ export class TakeoutWorkerService {
     }
 
     // FL-1047: a source's keywords become tags, on a photo this import created, or on one the library
-    // had when the owner asked for missing details to be filled in. Tags are only ever added.
-    const tags = item.metadata.tags ?? [];
-    if (tags.length > 0 && (resultKind === 'created' || (options.updateMatchedMetadata && !asset.locked))) {
+    // had when the owner asked for missing details to be filled in. Tags are only ever added. Never on a
+    // Locked photo: tag names show outside Locked, as album names would.
+    const tags = item.locked || asset.locked ? [] : (item.metadata.tags ?? []);
+    if (tags.length > 0 && (resultKind === 'created' || options.updateMatchedMetadata)) {
       const tagIds = (await this.tags.upsert(auth, { tags })).map(({ id }) => id);
       await this.tags.bulkTagAssets(auth, { assetIds: [asset.id], tagIds });
     }

@@ -603,11 +603,50 @@ describe('SmugMug source', () => {
     it('puts a hidden image in Locked only on a connection that asks for it', async () => {
       const asked = setup({ '/api/v2/image/IMGhide-0': hidden }, { lockPrivate: true });
       await expect(asked.source.details('IMGhide', signal)).resolves.toMatchObject({ locked: true });
-      const visible = setup(
-        { '/api/v2/image/IMGrome-0': answer('Image', image('IMGrome', 'rome.jpg')) },
-        { lockPrivate: true },
-      );
+      const visible = setup({ ...inGallery('Public', ['Public']) }, { lockPrivate: true });
       await expect(visible.source.details('IMGrome', signal)).resolves.toEqual({ tags: [], locked: false });
+    });
+
+    const inGallery = (albumPrivacy: string, folders: string[]): Routes => ({
+      '/api/v2/image/IMGrome-0': answer(
+        'Image',
+        image('IMGrome', 'rome.jpg', { Uris: { ImageAlbum: { Uri: '/api/v2/album/AKrome' } } }),
+      ),
+      '/api/v2/album/AKrome': answer('Album', {
+        Privacy: albumPrivacy,
+        Uris: { Node: { Uri: '/api/v2/node/NDrome' } },
+      }),
+      '/api/v2/node/NDrome!parents?start=1&count=100': answer('Node', [
+        { NodeID: 'ROOT1' },
+        ...folders.map((Privacy, index) => ({ NodeID: `FD${index}`, Privacy })),
+      ]),
+    });
+
+    it('puts an image of a gallery that is not Public, or under a folder that is not, in Locked', async () => {
+      for (const [album, folders] of [
+        ['Private', ['Public']],
+        ['Unlisted', ['Public']],
+        ['Public', ['Public', 'Private']],
+      ] as const) {
+        const { source } = setup(inGallery(album, [...folders]), { lockPrivate: true });
+        await expect(source.details('IMGrome', signal)).resolves.toMatchObject({ locked: true });
+      }
+    });
+
+    it('asks once per gallery, and fails a file whose gallery cannot be read rather than import it unlocked', async () => {
+      const { source, calls } = setup(inGallery('Private', []), { lockPrivate: true });
+      await source.details('IMGrome', signal);
+      await source.details('IMGrome', signal);
+      expect(calls.filter(({ url }) => url.includes('/album/'))).toHaveLength(1);
+
+      const lost = setup({ ...inGallery('Public', []), '/api/v2/album/AKrome': status(404) }, { lockPrivate: true });
+      await expect(lost.source.details('IMGrome', signal)).rejects.toThrow(RemoteSourceError);
+    });
+
+    it('reads no gallery when the connection does not ask for Locked', async () => {
+      const { source, calls } = setup(inGallery('Private', []));
+      await expect(source.details('IMGrome', signal)).resolves.toMatchObject({ locked: false });
+      expect(calls).toHaveLength(1);
     });
   });
 

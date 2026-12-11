@@ -224,6 +224,8 @@ export class SmugMugSource implements RemoteSource {
   #root?: Promise<{ nick: string; name: string; nodeId: string }>;
   /** Image records read for a download, so the keywords and hidden flag cost no second request. */
   #images = new Map<string, Json>();
+  /** Per gallery: whether it or a folder above it is not Public. */
+  #galleries = new Map<string, Promise<boolean>>();
 
   constructor(credentials: SmugMugCredentials, accountId: string, options: SmugMugOptions = {}) {
     const http = options.http ?? ((url, init) => fetch(url, init));
@@ -452,7 +454,53 @@ export class SmugMugSource implements RemoteSource {
 
   async details(remoteId: string, signal: AbortSignal): Promise<RemoteItemDetails> {
     const image = this.#images.get(remoteId) ?? (await this.image(remoteId, signal));
-    return { tags: smugmugKeywords(image), locked: this.#lockPrivate && image.Hidden === true };
+    this.#images.delete(remoteId);
+    const locked = this.#lockPrivate && (image.Hidden === true || (await this.galleryPrivate(image, signal)));
+    return { tags: smugmugKeywords(image), locked };
+  }
+
+  /**
+   * Whether the image's gallery, or any folder above it, is anything but Public (Unlisted or Private).
+   * Asked once per gallery. What cannot be read throws, so the file fails rather than coming in unlocked.
+   */
+  private galleryPrivate(image: Json, signal: AbortSignal): Promise<boolean> {
+    const albumUri = uriOf(isObject(image.Uris) ? image.Uris.ImageAlbum : undefined);
+    const albumKey = lastKey(albumUri, 'album');
+    if (!albumKey) {
+      return Promise.reject(new RemoteSourceError('SmugMug did not say which gallery this file is in'));
+    }
+    let answer = this.#galleries.get(albumKey);
+    if (!answer) {
+      answer = (async () => {
+        const body = await this.api(`/api/v2/album/${albumKey}`, signal);
+        const album = isObject(body?.Album) ? body.Album : null;
+        if (!album) {
+          throw new RemoteSourceError('SmugMug did not say whether this gallery is private');
+        }
+        if (text(album.Privacy) !== 'Public') {
+          return true;
+        }
+        const nodeId = lastKey(uriOf(isObject(album.Uris) ? album.Uris.Node : undefined), 'node');
+        if (!nodeId) {
+          return false;
+        }
+        for await (const page of this.pages(
+          `/api/v2/node/${nodeId}!parents?start=1&count=${PAGE_SIZE}`,
+          ['Node'],
+          signal,
+        )) {
+          // The account's own top folder has no Privacy of its own to go by.
+          if (page.some((node) => node.Privacy !== undefined && text(node.Privacy) !== 'Public')) {
+            return true;
+          }
+        }
+        return false;
+      })();
+      // A failure is not remembered: the next file asks again.
+      void answer.catch(() => this.#galleries.delete(albumKey));
+      this.#galleries.set(albumKey, answer);
+    }
+    return answer;
   }
 
   async open(
