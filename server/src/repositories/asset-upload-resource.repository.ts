@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { Kysely, Selectable, Transaction, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
+import type { AssetCompanionFile } from 'src/utils/asset-companion.js';
 import { AssetMediaStatus } from 'src/dtos/asset-media-response.dto.js';
 import { AssetFileType, AssetType, AssetVisibility, LibraryScope } from 'src/enum.js';
 import { AssetChecksumRepository } from 'src/repositories/asset-checksum.repository.js';
@@ -351,6 +352,8 @@ export class AssetUploadResourceRepository {
       rejectDuplicate?: boolean;
       quotaCharged?: boolean;
       sidecarPath?: string;
+      /** FL-1036: iPhone adjustment data and unedited original, recorded before the upload folder is swept. */
+      companions?: AssetCompanionFile[];
     } = {},
   ) {
     if (
@@ -424,6 +427,12 @@ export class AssetUploadResourceRepository {
       }
       if (options.sidecarPath) {
         await assets.upsertFile({ assetId, path: options.sidecarPath, type: AssetFileType.Sidecar }, tx);
+      }
+      for (const companion of options.companions ?? []) {
+        await sql`INSERT INTO asset_companion_file ("assetId", kind, path, checksum, size)
+          VALUES (${assetId}, ${companion.kind}, ${companion.path}, ${companion.checksum}, ${companion.size})
+          ON CONFLICT ("assetId", kind) DO UPDATE SET path = EXCLUDED.path, checksum = EXCLUDED.checksum,
+            size = EXCLUDED.size`.execute(tx);
       }
       await assets.upsertExif({
         exif: { assetId, fileSizeInByte: resource.offset },

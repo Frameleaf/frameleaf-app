@@ -69,6 +69,7 @@ describe(DownloadService.name, () => {
     mocks.partner.getAll.mockResolvedValue([]);
     mocks.downloadRepository.getSidecars.mockResolvedValue([]);
     mocks.downloadRepository.getAdditionalOriginals.mockReturnValue(makeStream([]));
+    mocks.downloadRepository.getCompanionFiles.mockResolvedValue([]);
   });
 
   describe('downloadArchive', () => {
@@ -108,6 +109,28 @@ describe(DownloadService.name, () => {
       } finally {
         await locked.cleanup();
       }
+    });
+
+    it('puts the iPhone edit companions of a photo beside it for its owner (FL-1036)', async () => {
+      const asset = AssetFactory.create({ originalFileName: 'IMG_1.HEIC', originalPath: '/upload/IMG_1.HEIC' });
+      const archive = { addFile: vitest.fn(), finalize: vitest.fn(), stream: new Readable() };
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
+      mocks.asset.getForOriginals.mockResolvedValue([asset]);
+      mocks.downloadRepository.getCompanionFiles.mockResolvedValue([
+        { assetId: asset.id, kind: 'ios-adjustment', path: '/upload/.resumable/x/companion-ios-adjustment.aae' },
+        { assetId: asset.id, kind: 'ios-unadjusted', path: '/upload/.resumable/x/companion-ios-unadjusted.heic' },
+      ] as never);
+      mocks.storage.realpath.mockImplementation((value) => Promise.resolve(value));
+      mocks.storage.createZipStream.mockReturnValue(archive);
+
+      await sut.downloadArchive(authStub.admin, { assetIds: [asset.id], includeSidecar: false });
+
+      expect(archive.addFile.mock.calls.map(([, name]) => name)).toEqual([
+        'IMG_1.HEIC',
+        'IMG_1.AAE',
+        'IMG_1_original.heic',
+      ]);
+      expect(mocks.downloadRepository.getCompanionFiles).toHaveBeenCalledWith([asset.id], authStub.admin.user.id);
     });
 
     it('a zip with an encrypted original contains the decrypted bytes (FL-721)', async () => {
@@ -890,6 +913,7 @@ it('reserves the portable manifest name and keeps original media names mapped to
   const manifest = { version: 1 as const, albums: [], tags: [], assets: [], bookmarks: [] };
   mocks.downloadRepository.getLibraryManifest.mockResolvedValue(manifest);
   mocks.downloadRepository.getAdditionalOriginals.mockReturnValue(makeStream([]));
+  mocks.downloadRepository.getCompanionFiles.mockResolvedValue([]);
   await sut.downloadArchive(authStub.admin, {
     assetIds: [asset.id],
     includeLibraryMetadata: true,
@@ -956,6 +980,7 @@ describe('FL-826 download formats', () => {
     mocks.partner.getAll.mockResolvedValue([]);
     mocks.downloadRepository.getSidecars.mockResolvedValue([]);
     mocks.downloadRepository.getAdditionalOriginals.mockReturnValue(makeStream([]));
+    mocks.downloadRepository.getCompanionFiles.mockResolvedValue([]);
     mocks.storage.realpath.mockImplementation((path) => Promise.resolve(path));
     mocks.user.getMetadata.mockResolvedValue([]);
     mocks.media.renderDownloadJpeg.mockImplementation((input: string, output: string, maxEdge: number | null) =>

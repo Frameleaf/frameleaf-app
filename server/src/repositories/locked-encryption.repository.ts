@@ -114,6 +114,11 @@ export class LockedEncryptionRepository {
         and not exists (select 1 from public.asset_lock l where l."assetId" = a.id)
         and not exists (select 1 from public.asset_origin o where o."assetId" = a.id)
       union
+      select c.path, false from public.asset_companion_file c join public.asset a on a.id = c."assetId"
+      where a."ownerId" = ${asUuid(ownerId)} and a."libraryId" is null
+        and not exists (select 1 from public.asset_lock l where l."assetId" = a.id)
+        and not exists (select 1 from public.asset_origin o where o."assetId" = a.id)
+      union
       select kept.path, true from public.asset_health h join public.asset a on a.id = h."assetId"
       cross join lateral (
         select h.evidence->>'retainedPath'

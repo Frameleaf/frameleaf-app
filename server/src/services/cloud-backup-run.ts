@@ -406,6 +406,16 @@ export class CloudBackupRunner {
         tree: treeKey(fileTreePath(file.path)),
         recorded: null,
       })),
+      // FL-1036: the owner's own edit history and unedited original, never REGENERATED.
+      // ponytail: backed up only; restoring them (Cloud and Buddy Backup) is not built yet.
+      ...(asset.companions ?? []).map((companion) => ({
+        assetId: asset.id,
+        ownerId: asset.ownerId,
+        role: `companion-${companion.kind}`,
+        path: companion.path,
+        tree: treeKey(fileTreePath(companion.path)),
+        recorded: null,
+      })),
     ];
     if (own.length > 1) {
       own.sort(compareAssetFiles);

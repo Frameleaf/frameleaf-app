@@ -13,6 +13,7 @@ import { ApiKeyController } from 'src/controllers/api-key.controller.js';
 import { AppController } from 'src/controllers/app.controller.js';
 import { ArchiveOperationController } from 'src/controllers/archive-operation.controller.js';
 import { AssetAnnotationController } from 'src/controllers/asset-annotation.controller.js';
+import { AssetCompanionController } from 'src/controllers/asset-companion.controller.js';
 import { AssetDevelopController } from 'src/controllers/asset-develop.controller.js';
 import { AssetFilesController } from 'src/controllers/asset-file.controller.js';
 import { AssetLedgerAdminController, AssetLedgerController } from 'src/controllers/asset-ledger.controller.js';
@@ -287,6 +288,7 @@ export const controllers = [
   AppController,
   ArchiveOperationController,
   AssetController,
+  AssetCompanionController,
   AssetDevelopController,
   AssetFilesController,
   AssetMediaController,

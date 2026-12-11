@@ -15,6 +15,7 @@ import { ApiKeyService } from 'src/services/api-key.service.js';
 import { ApiService } from 'src/services/api.service.js';
 import { ArchiveOperationService } from 'src/services/archive-operation.service.js';
 import { AssetAnnotationService } from 'src/services/asset-annotation.service.js';
+import { AssetCompanionService } from 'src/services/asset-companion.service.js';
 import { AssetDevelopService } from 'src/services/asset-develop.service.js';
 import { AssetFileService } from 'src/services/asset-file.service.js';
 import { AssetLedgerService } from 'src/services/asset-ledger.service.js';
@@ -368,6 +369,7 @@ export const services = [
   AssistantActionService,
   AlbumSuggestionService,
   ApiService,
+  AssetCompanionService,
   AssetDevelopService,
   AssetFileService,
   AssetMediaService,

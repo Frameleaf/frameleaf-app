@@ -62,6 +62,25 @@ export class DownloadRepository {
     return original !== undefined;
   }
 
+  /** FL-1036: the iPhone companions of `ownerId`'s own assets among `ids`. */
+  async getCompanionFiles(ids: string[], ownerId: string) {
+    const { rows } = await sql<{
+      assetId: string;
+      kind: string;
+      path: string;
+      checksum: Buffer;
+      size: string;
+      createdAt: Date;
+      originalFileName: string;
+    }>`
+      SELECT c."assetId", c.kind, c.path, c.checksum, c.size::text AS size, c."createdAt", a."originalFileName"
+      FROM public.asset_companion_file c
+      JOIN public.asset a ON a.id = c."assetId"
+      WHERE c."assetId" = ANY(${ids}::uuid[]) AND a."ownerId" = ${ownerId}::uuid
+      ORDER BY c."assetId", c.kind`.execute(this.db);
+    return rows;
+  }
+
   getAdditionalOriginals(ids: string[]) {
     return this.db
       .selectFrom('asset_original')

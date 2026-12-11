@@ -155,6 +155,8 @@ const inside = (directory: string, path: string) => {
   return !child || (!child.startsWith(`..${sep}`) && child !== '..' && !child.startsWith(sep));
 };
 
+// FL-1036: iPhone companions are the owner's own edit history and unedited original, so never behind includeDerived.
+// ponytail: captured as dependencies only; Buddy restore does not put them back yet.
 const dependencyPaths = sql<{ path: string }>`SELECT path FROM public.studio_project_import
   UNION SELECT path FROM public.studio_generated_resource
   UNION SELECT path FROM public.asset_develop_artifact
@@ -167,7 +169,8 @@ const dependencyPaths = sql<{ path: string }>`SELECT path FROM public.studio_pro
   UNION SELECT f->>'path' AS path FROM public.video_edit_version, jsonb_array_elements(files) f
   UNION SELECT "outputPath" AS path FROM public.studio_export_version WHERE "outputPath" IS NOT NULL AND "outputRemovedAt" IS NULL
   UNION SELECT "resultPath" AS path FROM public.asset_restoration WHERE "resultPath" IS NOT NULL
-  UNION SELECT "resultPreviewPath" AS path FROM public.asset_restoration WHERE "resultPreviewPath" IS NOT NULL`;
+  UNION SELECT "resultPreviewPath" AS path FROM public.asset_restoration WHERE "resultPreviewPath" IS NOT NULL
+  UNION SELECT path FROM public.asset_companion_file`;
 
 @Injectable()
 export class BuddyBackupCaptureService {

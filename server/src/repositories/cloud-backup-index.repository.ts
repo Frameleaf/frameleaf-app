@@ -49,6 +49,8 @@ export type CloudBackupAsset = {
     type: AssetFileType;
     path: string;
   }>;
+  /** FL-1036: iPhone adjustment data and unedited original (`asset_companion_file`). */
+  companions?: Array<{ kind: string; path: string }>;
 };
 const MANIFEST_COLUMNS = ['id', 'bucket', 'key', 'operationId', 'status', 'createdAt'] as const;
 /** Originals recorded per insert when a backup completes. */
@@ -918,6 +920,9 @@ export class CloudBackupIndexRepository {
       .orderBy('type')
       .orderBy('path')
       .execute();
+    const companions = await sql<{ assetId: string; kind: string; path: string }>`
+      select "assetId", kind, path from public.asset_companion_file
+      where "assetId" = any(${ids}::uuid[]) order by "assetId", kind`.execute(this.db);
     return assets.map((asset) => {
       const checksum = checksumOf.get(asset.id);
       return {
@@ -931,6 +936,9 @@ export class CloudBackupIndexRepository {
         files: files
           .filter(({ assetId }) => assetId === asset.id)
           .map(({ type, path }) => ({ type: type as AssetFileType, path })),
+        companions: companions.rows
+          .filter(({ assetId }) => assetId === asset.id)
+          .map(({ kind, path }) => ({ kind, path })),
       };
     });
   }

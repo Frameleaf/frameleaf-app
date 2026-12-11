@@ -2613,6 +2613,9 @@ export class AssetRepository {
       .select(['previewBeforePath', 'previewAfterPath', 'resultPath', 'resultPreviewPath'])
       .where('assetId', '=', asUuid(id))
       .execute();
+    // FL-1036: iPhone companions go with the asset (ON DELETE CASCADE), so their files are read here too
+    const companions = await sql<{ path: string }>`
+      SELECT path FROM asset_companion_file WHERE "assetId" = ${asUuid(id)}`.execute(tx);
     const developPaths = await this.getReleasableDevelopPaths(id, tx);
     const videoEditPaths = await this.getReleasableVideoEditPaths([id], tx);
     const studioHdrPaths = await this.getStudioHdrIntermediatePaths([id], tx);
@@ -2638,6 +2641,7 @@ export class AssetRepository {
         restoration.resultPreviewPath,
       ]),
       ...posters.flatMap(({ posterPath, captions }) => [posterPath, ...captions.map(({ path }) => path)]),
+      ...companions.rows.map(({ path }) => path),
     ].filter((path): path is string => !!path);
     return {
       ...row,
