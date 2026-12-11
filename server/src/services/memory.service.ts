@@ -9,7 +9,7 @@ import type { BirthdaySubject, MemoryCurationFilter, MemoryShowLessRow } from 's
 import type { JobOf } from 'src/types.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { Memory, MemoryExport } from 'src/database.js';
-import { OnJob } from 'src/decorators.js';
+import { OnEvent, OnJob } from 'src/decorators.js';
 import { BulkIdResponseDto, BulkIdsDto } from 'src/dtos/asset-ids.response.dto.js';
 import {
   MemoryCreateDto,
@@ -29,6 +29,8 @@ import {
 import {
   AssetVisibility,
   DatabaseLock,
+  FrameleafEnvironment,
+  FrameleafWorker,
   JobName,
   JobStatus,
   MemoryExportFormat,
@@ -201,6 +203,29 @@ const rememberAsNow = (
   return true;
 };
 
+const ON_THIS_DAY_TICK_MS = 60 * 1000;
+const ON_THIS_DAY_LATE_MS = 15 * 60 * 1000;
+
+/**
+ * FL-873: the owner's calendar day (yyyy-MM-dd) whose `pushTime` (HH:mm in `zone`, or the server's zone)
+ * falls in `(since, now]`, if one does.
+ */
+export const onThisDayPushDay = (pushTime: string, zone: string, since: Date, now: Date): string | undefined => {
+  const local = DateTime.fromJSDate(now, zone ? { zone } : undefined);
+  const [hour, minute] = pushTime.split(':').map(Number);
+  if (!local.isValid || !Number.isSafeInteger(hour) || !Number.isSafeInteger(minute)) {
+    return undefined;
+  }
+  // yesterday's time too: a check that straddles midnight still finds 23:59
+  for (const day of [local, local.minus({ days: 1 })]) {
+    const at = day.set({ hour, minute, second: 0, millisecond: 0 });
+    if (at.toMillis() > since.getTime() && at.toMillis() <= now.getTime()) {
+      return at.toISODate() ?? undefined;
+    }
+  }
+  return undefined;
+};
+
 @Injectable()
 export class MemoryService extends BaseService {
   /** FL-194: highlight videos, rendered through Studio's render pipeline. */
@@ -209,6 +234,10 @@ export class MemoryService extends BaseService {
 
   @Inject(LockedEncryptionService)
   private lockedEncryption!: LockedEncryptionService;
+
+  private onThisDayTimer?: NodeJS.Timeout;
+  private onThisDayChecked = new Date();
+  private onThisDayLock = false;
 
   @OnJob({ name: JobName.MemoryGenerate, queue: QueueName.BackgroundTask })
   async onMemoriesCreate() {
@@ -265,38 +294,65 @@ export class MemoryService extends BaseService {
       await this.createPetStories(users);
       await this.createPersonRecaps(users);
     });
+  }
 
-    await this.announceNewMemories();
+  @OnEvent({ name: 'ConfigInit', workers: [FrameleafWorker.Microservices] })
+  onConfigInit() {
+    // E2E servers send nothing on a timer
+    if (this.configRepository.getEnv().environment === FrameleafEnvironment.Testing) {
+      return;
+    }
+    clearInterval(this.onThisDayTimer);
+    this.onThisDayTimer = setInterval(() => {
+      this.announceOnThisDay().catch((error: unknown) =>
+        this.logger.warn(`Could not send On this day notifications: ${error}`),
+      );
+    }, ON_THIS_DAY_TICK_MS);
+  }
+
+  @OnEvent({ name: 'AppShutdown' })
+  onShutdown() {
+    clearInterval(this.onThisDayTimer);
   }
 
   /**
-   * FL-228: one push per owner whose memories became visible since the last nightly run. Their items
-   * are offered as the preview; the push service drops Locked and sensitive ones. Never fails the run.
+   * FL-873: one On this day push per owner a day, at the time they chose on their own clock, with the day's
+   * best photo offered as the preview (the push service drops the ones their Locked rules hide). It replaces
+   * the "new memories are ready" push after the nightly run. A day with no On this day memory sends nothing.
+   * Each call covers the time since the last one, so a chosen time is crossed once a day.
    */
-  private async announceNewMemories() {
-    const now = new Date();
-    try {
-      const summaries = await this.memoryRepository.getNewlyVisibleSummaries(
-        new Date(now.getTime() - 24 * 60 * 60 * 1000),
-        now,
-      );
-      for (const { ownerId, count, assetIds } of summaries) {
-        await this.eventRepository.emit('PushNotify', {
-          type: PushEventType.Memories,
-          userIds: [ownerId],
-          title: 'Memories',
-          body: count === 1 ? 'A new memory is ready' : `${count} new memories are ready`,
-          systemTemplate:
-            count === 1
-              ? { version: 1, key: 'memories-one', args: {} }
-              : { version: 1, key: 'memories-many', args: { count } },
-          data: { count },
-          assetIds,
-          dedupeKey: `memories/${ownerId}/${now.toISOString().slice(0, 10)}`,
-        });
+  async announceOnThisDay(now = new Date()) {
+    this.onThisDayLock ||= await this.databaseRepository.tryLock(DatabaseLock.OnThisDayPush);
+    if (!this.onThisDayLock) {
+      return;
+    }
+    // after a pause (the server slept) only the last few minutes count: a morning push never arrives at night
+    const since = new Date(Math.max(this.onThisDayChecked.getTime(), now.getTime() - ON_THIS_DAY_LATE_MS));
+    this.onThisDayChecked = now;
+    for (const { id: ownerId } of await this.userRepository.getList({ withDeleted: false })) {
+      const { memories } = getPreferences(await this.userRepository.getMetadata(ownerId));
+      const day = memories.enabled && onThisDayPushDay(memories.pushTime, memories.pushTimeZone, since, now);
+      if (!day) {
+        continue;
       }
-    } catch (error) {
-      this.logger.warn(`Could not announce new memories: ${error}`);
+      const items = await this.memoryRepository.getOnThisDayItems(ownerId, now);
+      const years = items.length > 0 ? Number(day.slice(0, 4)) - new Date(items[0].localDateTime).getUTCFullYear() : 0;
+      if (years < 1) {
+        continue;
+      }
+      await this.eventRepository.emit('PushNotify', {
+        type: PushEventType.Memories,
+        userIds: [ownerId],
+        title: 'On this day',
+        body: years === 1 ? 'One year ago today' : `${years} years ago today`,
+        systemTemplate:
+          years === 1
+            ? { version: 1, key: 'memories-on-this-day-one', args: {} }
+            : { version: 1, key: 'memories-on-this-day', args: { years } },
+        data: { kind: 'on-this-day', years },
+        assetIds: items.map(({ id }) => id),
+        dedupeKey: `memories/${ownerId}/${day}`,
+      });
     }
   }
 

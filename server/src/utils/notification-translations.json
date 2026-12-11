@@ -74,6 +74,14 @@
         "title": "Souvenirs",
         "body": "{count} nouveaux souvenirs sont prêts"
       },
+      "memories-on-this-day-one": {
+        "title": "Ce jour-là",
+        "body": "Il y a un an aujourd’hui"
+      },
+      "memories-on-this-day": {
+        "title": "Ce jour-là",
+        "body": "Il y a {years} ans aujourd’hui"
+      },
       "partner-added": {
         "title": "Accès modifié",
         "body": "{senderName} a partagé sa bibliothèque avec vous"
@@ -486,6 +494,14 @@
       "memories-many": {
         "title": "Recuerdos",
         "body": "{count} recuerdos nuevos están listos"
+      },
+      "memories-on-this-day-one": {
+        "title": "Tal día como hoy",
+        "body": "Hace un año hoy"
+      },
+      "memories-on-this-day": {
+        "title": "Tal día como hoy",
+        "body": "Hace {years} años hoy"
       },
       "partner-added": {
         "title": "Acceso modificado",
@@ -900,6 +916,14 @@
         "title": "Erinnerungen",
         "body": "{count} neue Erinnerungen sind bereit"
       },
+      "memories-on-this-day-one": {
+        "title": "An diesem Tag",
+        "body": "Heute vor einem Jahr"
+      },
+      "memories-on-this-day": {
+        "title": "An diesem Tag",
+        "body": "Heute vor {years} Jahren"
+      },
       "partner-added": {
         "title": "Zugriff geändert",
         "body": "{senderName} hat die Bibliothek mit dir geteilt"
@@ -1312,6 +1336,14 @@
       "memories-many": {
         "title": "Ricordi",
         "body": "{count} nuovi ricordi sono pronti"
+      },
+      "memories-on-this-day-one": {
+        "title": "In questo giorno",
+        "body": "Un anno fa oggi"
+      },
+      "memories-on-this-day": {
+        "title": "In questo giorno",
+        "body": "{years} anni fa oggi"
       },
       "partner-added": {
         "title": "Accesso modificato",
@@ -1726,6 +1758,14 @@
         "title": "Memórias",
         "body": "{count} novas memórias estão prontas"
       },
+      "memories-on-this-day-one": {
+        "title": "Neste dia",
+        "body": "Há um ano, hoje"
+      },
+      "memories-on-this-day": {
+        "title": "Neste dia",
+        "body": "Há {years} anos, hoje"
+      },
       "partner-added": {
         "title": "Acesso alterado",
         "body": "{senderName} partilhou a sua biblioteca consigo"
@@ -2138,6 +2178,14 @@
       "memories-many": {
         "title": "Herinneringen",
         "body": "{count} nieuwe herinneringen staan klaar"
+      },
+      "memories-on-this-day-one": {
+        "title": "Op deze dag",
+        "body": "Vandaag een jaar geleden"
+      },
+      "memories-on-this-day": {
+        "title": "Op deze dag",
+        "body": "Vandaag {years} jaar geleden"
       },
       "partner-added": {
         "title": "Toegang gewijzigd",
@@ -2552,6 +2600,14 @@
         "title": "Wspomnienia",
         "body": "Nowe wspomnienia są gotowe: {count}"
       },
+      "memories-on-this-day-one": {
+        "title": "Tego dnia",
+        "body": "Dziś mija rok"
+      },
+      "memories-on-this-day": {
+        "title": "Tego dnia",
+        "body": "Tego dnia {years} lat temu"
+      },
       "partner-added": {
         "title": "Zmieniono dostęp",
         "body": "{senderName} udostępnia Ci swoją bibliotekę"
@@ -2964,6 +3020,14 @@
       "memories-many": {
         "title": "Minnen",
         "body": "{count} nya minnen är klara"
+      },
+      "memories-on-this-day-one": {
+        "title": "Den här dagen",
+        "body": "I dag för ett år sedan"
+      },
+      "memories-on-this-day": {
+        "title": "Den här dagen",
+        "body": "I dag för {years} år sedan"
       },
       "partner-added": {
         "title": "Åtkomsten ändrades",
@@ -3378,6 +3442,14 @@
         "title": "Minder",
         "body": "{count} nye minder er klar"
       },
+      "memories-on-this-day-one": {
+        "title": "På denne dag",
+        "body": "I dag for et år siden"
+      },
+      "memories-on-this-day": {
+        "title": "På denne dag",
+        "body": "I dag for {years} år siden"
+      },
       "partner-added": {
         "title": "Adgang ændret",
         "body": "{senderName} delte sit bibliotek med dig"
@@ -3790,6 +3862,14 @@
       "memories-many": {
         "title": "Minner",
         "body": "{count} nye minner er klare"
+      },
+      "memories-on-this-day-one": {
+        "title": "På denne dagen",
+        "body": "I dag for ett år siden"
+      },
+      "memories-on-this-day": {
+        "title": "På denne dagen",
+        "body": "I dag for {years} år siden"
       },
       "partner-added": {
         "title": "Tilgangen er endret",

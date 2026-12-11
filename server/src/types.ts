@@ -1917,6 +1917,10 @@ export type UserPreferences = {
     occasions: boolean;
     /** FL-880: a region from `OCCASION_REGIONS`, or `auto` to follow the account's locale */
     occasionRegion: string;
+    /** FL-873: when the On this day notification arrives, HH:mm on the owner's clock */
+    pushTime: string;
+    /** FL-873: the owner's IANA time zone for `pushTime`; empty follows the server's */
+    pushTimeZone: string;
   };
   people: {
     enabled: boolean;

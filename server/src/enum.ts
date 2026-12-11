@@ -2780,6 +2780,8 @@ export enum DatabaseLock {
   DesktopTranscode = 989,
   /** FL-1827: held for the life of the process by the one worker that runs the Best Photos scan. */
   BestPhotosScan = 990,
+  /** FL-873: held for the life of the process by the one worker that sends On this day notifications. */
+  OnThisDayPush = 991,
 }
 
 export enum MaintenanceAction {

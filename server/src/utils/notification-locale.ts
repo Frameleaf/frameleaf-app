@@ -25,6 +25,9 @@ const argumentsOf = {
   'reconciliation-missing-many': z.object({ count }).strict(),
   'memories-one': z.object({}).strict(),
   'memories-many': z.object({ count }).strict(),
+  // FL-873
+  'memories-on-this-day-one': z.object({}).strict(),
+  'memories-on-this-day': z.object({ years: count }).strict(),
   'partner-added': z.object({ senderName: name }).strict(),
   'partner-removed': z.object({ senderName: name }).strict(),
   'album-role-editor': z.object({ albumName: name }).strict(),
@@ -156,6 +159,8 @@ export const NOTIFICATION_CATALOGS: NotificationCatalogs = {
       },
       'memories-one': { title: 'Memories', body: 'A new memory is ready' },
       'memories-many': { title: 'Memories', body: '{count} new memories are ready' },
+      'memories-on-this-day-one': { title: 'On this day', body: 'One year ago today' },
+      'memories-on-this-day': { title: 'On this day', body: '{years} years ago today' },
       'partner-added': { title: 'Access changed', body: '{senderName} shared their library with you' },
       'partner-removed': { title: 'Access changed', body: '{senderName} stopped sharing their library with you' },
       'album-role-editor': { title: 'Access changed', body: 'Your role in {albumName} is now editor' },
