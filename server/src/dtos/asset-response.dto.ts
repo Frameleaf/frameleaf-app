@@ -271,10 +271,7 @@ const mapImageRenditions = (entity: MaybeDehydrated<MapAsset>) => {
         file.type === type &&
         file.isEdited === entity.isEdited &&
         !!file.path &&
-        (!hdr ||
-          (process.env.FRAMELEAF_HDR_IMAGES === 'experimental' &&
-            !!file.renditionIdentity &&
-            /^[a-f0-9]{64}$/.test(file.renditionIdentity))),
+        (!hdr || (!!file.renditionIdentity && /^[a-f0-9]{64}$/.test(file.renditionIdentity))),
     );
   return {
     sdrPreview: available(AssetFileType.Preview),

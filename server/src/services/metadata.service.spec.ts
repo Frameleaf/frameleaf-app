@@ -277,7 +277,6 @@ describe(MetadataService.name, () => {
 
   describe('handleQueueMetadataExtraction', () => {
     it('includes uninspected older images only behind the HDR processing gate', async () => {
-      vi.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
       try {
         mocks.assetJob.selectionForMetadataExtraction.mockReturnValue({ selected: [] } as never);
         await sut.handleQueueMetadataExtraction({ force: false });
@@ -291,7 +290,7 @@ describe(MetadataService.name, () => {
       mocks.assetJob.selectionForMetadataExtraction.mockReturnValue({ selected: [asset] } as never);
 
       await expect(sut.handleQueueMetadataExtraction({ force: false })).resolves.toBe(JobStatus.Success);
-      expect(mocks.assetJob.selectionForMetadataExtraction).toHaveBeenCalledWith(false);
+      expect(mocks.assetJob.selectionForMetadataExtraction).toHaveBeenCalledWith(false, true);
       expect(mocks.job.queueSelection).toHaveBeenCalledWith(
         JobName.AssetExtractMetadata,
         mocks.assetJob.selectionForMetadataExtraction.mock.results[0].value,
@@ -303,7 +302,7 @@ describe(MetadataService.name, () => {
       mocks.assetJob.selectionForMetadataExtraction.mockReturnValue({ selected: [asset] } as never);
 
       await expect(sut.handleQueueMetadataExtraction({ force: true })).resolves.toBe(JobStatus.Success);
-      expect(mocks.assetJob.selectionForMetadataExtraction).toHaveBeenCalledWith(true);
+      expect(mocks.assetJob.selectionForMetadataExtraction).toHaveBeenCalledWith(true, true);
       expect(mocks.job.queueSelection).toHaveBeenCalledWith(
         JobName.AssetExtractMetadata,
         mocks.assetJob.selectionForMetadataExtraction.mock.results[0].value,

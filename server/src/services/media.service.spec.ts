@@ -126,7 +126,6 @@ describe(MediaService.name, () => {
 
   describe('durable thumbnail selection', () => {
     it('includes missing original HDR renditions only behind the HDR processing gate', async () => {
-      vi.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
       try {
         const query = { where: vi.fn() };
         query.where.mockReturnValue(query);
@@ -150,7 +149,11 @@ describe(MediaService.name, () => {
         mocks.assetJob.selectionForThumbnailJob.mockReturnValue(query as never);
         mocks.person.selectionForThumbnails.mockReturnValue(query as never);
         await sut.handleQueueGenerateThumbnails({ force });
-        expect(mocks.assetJob.selectionForThumbnailJob).toHaveBeenCalledWith({ force, fullsizeEnabled: false });
+        expect(mocks.assetJob.selectionForThumbnailJob).toHaveBeenCalledWith({
+          force,
+          fullsizeEnabled: false,
+          hdrBackfill: true,
+        });
         expect(mocks.job.queueSelection).toHaveBeenCalledWith(JobName.AssetGenerateThumbnails, query);
         expect(mocks.job.queueSelection).toHaveBeenCalledWith(JobName.AssetEditThumbnailGeneration, query);
         expect(mocks.assetJob.streamForThumbnailJob).not.toHaveBeenCalled();
@@ -425,7 +428,6 @@ describe(MediaService.name, () => {
     });
 
     it('publishes HDR and SDR renditions together while feeding thumbhash from the authored SDR base', async () => {
-      vi.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
       try {
         const contentChecksum = Buffer.alloc(32, 2);
         mocks.crypto.hashFile.mockResolvedValue(contentChecksum);
@@ -495,7 +497,6 @@ describe(MediaService.name, () => {
     it.each([ChecksumAlgorithm.sha1File, ChecksumAlgorithm.sha256File])(
       'uses the stored %s content checksum rather than accepting changed original bytes',
       async (checksumAlgorithm) => {
-        vi.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
         try {
           const checksum = Buffer.alloc(checksumAlgorithm === ChecksumAlgorithm.sha1File ? 20 : 32, 1);
           const asset = AssetFactory.from({ checksum, checksumAlgorithm })
@@ -523,7 +524,6 @@ describe(MediaService.name, () => {
     );
 
     it('retains the previous rendition set when required HDR generation fails', async () => {
-      vi.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
       try {
         const asset = AssetFactory.from()
           .exif({

@@ -121,8 +121,6 @@ export function stillRecipe(claim) {
     assert.equal(photo.height, graph?.metadata?.height, 'STILL_CONTRACT_CHANGED');
     assert.equal(photo.outputIntent, graph?.metadata?.colorManagement?.workingRange ?? 'sdr', 'STILL_CONTRACT_CHANGED');
     assert.equal(photo.frame, range?.inPoint ?? 0, 'STILL_CONTRACT_CHANGED');
-    if (photo.dynamicRange === 'hdr')
-      assert.equal(process.env.FRAMELEAF_HDR_IMAGES, 'experimental', 'HDR_IMAGE_PROCESSING_DISABLED');
     assert.ok(!claim.snapshot.smoothMotion || claim.snapshot.smoothMotion === 'none', 'SMOOTH_MOTION_UNSUPPORTED');
     assert.equal(claim.snapshot.contract.audio, null, 'AUDIO_UNSUPPORTED');
     const { tryParseRational } = require('../../server/dist/utils/rational-time.js');

@@ -130,6 +130,7 @@ describe(AssetDevelopService.name, () => {
       get: vi.fn(),
       getCurrent: vi.fn(),
       create: vi.fn(),
+      updateRecipe: vi.fn(),
       update: vi
         .fn()
         .mockImplementation((id: string, patch: Partial<AssetDevelopRevision>) =>
@@ -825,7 +826,6 @@ describe(AssetDevelopService.name, () => {
       await expect(stat(outputPath)).rejects.toMatchObject({ code: 'ENOENT' });
     });
     it('returns the published HDR JPEG without another encode and labels it as a still', async () => {
-      vi.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
       developRepository.get.mockResolvedValue(published());
       const file = await sut.getFile(authStub.user1, asset.id, 'rev', AssetDevelopFileKind.Master, 'sdr', 'hdr-jpeg');
       expect(file).toMatchObject({ path: '/data/hdr.jpg', contentType: 'image/jpeg' });
@@ -850,7 +850,6 @@ describe(AssetDevelopService.name, () => {
       ).rejects.toThrow('HDR HEIC export is unavailable');
     });
     it('exports an independently encoded HDR HEIC still through the admitted worker and releases its copy', async () => {
-      vi.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
       developRepository.get.mockResolvedValue(published());
       mocks.media.getHdrCodecCapabilities.mockResolvedValue({ heicPqEncoder: true } as never);
       mocks.media.generateHdrRenditions.mockImplementation(async (_input, outputs) => {
@@ -883,7 +882,6 @@ describe(AssetDevelopService.name, () => {
       vi.unstubAllEnvs();
     });
     it.each(['cancel', 'changed', 'revoked'])('removes the HEIC attempt when %s prevents delivery', async (failure) => {
-      vi.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
       developRepository.get.mockResolvedValue(published());
       mocks.media.getHdrCodecCapabilities.mockResolvedValue({ heicPqEncoder: true } as never);
       const controller = new AbortController();
@@ -914,12 +912,11 @@ describe(AssetDevelopService.name, () => {
       await expect(stat(output)).rejects.toMatchObject({ code: 'ENOENT' });
       vi.unstubAllEnvs();
     });
-    it('requires a master and refuses disabled HDR output', async () => {
-      developRepository.get.mockResolvedValue(published());
+    it('requires a master, and an HDR master for HDR output', async () => {
+      developRepository.get.mockResolvedValue({ ...published(), hdrMasterPath: null });
       await expect(
         sut.getFile(authStub.user1, asset.id, 'rev', AssetDevelopFileKind.Preview, 'sdr', 'sdr-jpeg'),
       ).rejects.toThrow('Still exports require the full-resolution master');
-      vi.stubEnv('FRAMELEAF_HDR_IMAGES', '');
       await expect(
         sut.getFile(authStub.user1, asset.id, 'rev', AssetDevelopFileKind.Master, 'sdr', 'hdr-jpeg'),
       ).rejects.toThrow('HDR rendition is unavailable');
@@ -944,7 +941,7 @@ describe(AssetDevelopService.name, () => {
 
   describe('preview', () => {
     it.each([true, false])(
-      'refuses silent HDR flattening even when reconstruction is available: %s',
+      'carries an SDR recipe on an HDR photo to the HDR renderer and never the SDR decoder: %s',
       async (available) => {
         mocks.media.inspectImageEncoding.mockResolvedValue({
           dynamicRange: 'hdr',
@@ -957,7 +954,7 @@ describe(AssetDevelopService.name, () => {
             recipe: defaultDevelopRecipe(),
             size: 640,
           }),
-        ).rejects.toThrow('HDR-preserving Develop rendering is not available');
+        ).rejects.toThrow('HDR renderer');
         expect(mocks.media.decodeImage).not.toHaveBeenCalled();
         expect(mocks.media.encodeDevelopOutput).not.toHaveBeenCalled();
         expect(mocks.storage.rename).not.toHaveBeenCalled();
@@ -1033,7 +1030,6 @@ describe(AssetDevelopService.name, () => {
     );
     const recipe = { version, exposure: 1 };
     it('rejects an unavailable historical renderer before saving or publishing', async () => {
-      vi.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
       try {
         mocks.media.getHdrCodecCapabilities.mockResolvedValue({
           libheif: '1.23.3',
@@ -1054,23 +1050,18 @@ describe(AssetDevelopService.name, () => {
         vi.unstubAllEnvs();
       }
     });
-    it('refuses rendering while disabled before creating history or media', async () => {
-      vi.stubEnv('FRAMELEAF_HDR_IMAGES', '');
-      try {
-        await expect(sut.save(authStub.user1, asset.id, { recipe, render: true })).rejects.toBeInstanceOf(
-          BadRequestException,
-        );
-        expect(developRepository.create).not.toHaveBeenCalled();
-        await expect(sut.preview(authStub.user1, asset.id, { recipe, size: 256 })).rejects.toBeInstanceOf(
-          BadRequestException,
-        );
-        expect(mocks.media.generateHdrRenditions).not.toHaveBeenCalled();
-      } finally {
-        vi.unstubAllEnvs();
-      }
+    it('refuses HDR rendering without the installed HDR renderer, before creating history or media', async () => {
+      mocks.media.getHdrCodecCapabilities.mockResolvedValue(null);
+      await expect(sut.save(authStub.user1, asset.id, { recipe, render: true })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(developRepository.create).not.toHaveBeenCalled();
+      await expect(sut.preview(authStub.user1, asset.id, { recipe, size: 256 })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(mocks.media.generateHdrRenditions).not.toHaveBeenCalled();
     });
     it('publishes HDR and compatible SDR together without legacy pixel decoding or motion changes', async () => {
-      vi.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
       try {
         const revision = revisionStub({
           assetId: asset.id,
@@ -1136,7 +1127,6 @@ describe(AssetDevelopService.name, () => {
       }
     });
     it('never adopts a failed four-output set or deletes previous working files', async () => {
-      vi.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
       try {
         const revision = revisionStub({
           assetId: asset.id,
@@ -1168,7 +1158,6 @@ describe(AssetDevelopService.name, () => {
       }
     });
     it('aborts the isolated HDR call on a shared-row cancellation without publication', async () => {
-      vi.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
       try {
         const revision = revisionStub({
           assetId: asset.id,
@@ -1192,7 +1181,6 @@ describe(AssetDevelopService.name, () => {
       }
     });
     it('rejects a changed normalized fill before the worker consumes it', async () => {
-      vi.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
       try {
         const fill = 'e'.repeat(64);
         developRepository.getArtifacts.mockImplementation((_assetId: string, ids: string[]) =>
@@ -1219,7 +1207,6 @@ describe(AssetDevelopService.name, () => {
       }
     });
     it('retains HDR preview bytes only until the response has been read and defaults to SDR', async () => {
-      vi.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
       try {
         mocks.media.generateHdrRenditions.mockResolvedValue([]);
         mocks.storage.readFile.mockResolvedValue(Buffer.from('server-authoritative-preview'));

@@ -233,10 +233,8 @@
       !sharedLink
       ? ([
           'sdr-jpeg',
-          ...(asset.imageEncoding?.reconstructionAvailable &&
-          asset.imageEncoding.dynamicRange === 'hdr' &&
-          featureFlagsManager.value.imageCapabilities?.experimentalEnabled
-            ? featureFlagsManager.value.imageCapabilities.export.filter(
+          ...(asset.imageEncoding?.reconstructionAvailable && asset.imageEncoding.dynamicRange === 'hdr'
+            ? (featureFlagsManager.value.imageCapabilities?.export ?? []).filter(
                 (format) => format === 'hdr-jpeg' || format === 'hdr-heic',
               )
             : []),

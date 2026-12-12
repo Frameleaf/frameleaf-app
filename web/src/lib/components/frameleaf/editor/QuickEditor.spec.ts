@@ -30,7 +30,7 @@ vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 const toast = vi.hoisted(() => ({ undo: vi.fn() }));
 vi.mock('$lib/frameleaf/toast', () => ({ TOAST_ACTION_TIMEOUT_MS: 8000, toastUndo: toast.undo }));
 const features = vi.hoisted(() => ({
-  value: { imageCapabilities: { experimentalEnabled: true, export: [] as string[] } },
+  value: { imageCapabilities: { export: [] as string[] } },
 }));
 vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({ featureFlagsManager: features }));
 
@@ -112,7 +112,7 @@ describe('QuickEditor', () => {
   });
 
   beforeEach(() => {
-    features.value.imageCapabilities = { experimentalEnabled: true, export: [] };
+    features.value.imageCapabilities = { export: [] };
     sessionStorage.clear();
     vi.mocked(saveAssetDevelop).mockReset();
     vi.mocked(getAssetDevelop).mockResolvedValue({ assetId: photo.id, currentRevisionId: null, revisions: [] });

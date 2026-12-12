@@ -2103,7 +2103,6 @@
 <StudioExportDialog
   bind:open={videoExportOpen}
   sequenceName={project.name}
-  hdrEnabled={featureFlagsManager.value.imageCapabilities?.experimentalEnabled === true}
   outputIntent={(project.graph as { metadata?: { colorManagement?: { workingRange?: string } } } | null)?.metadata
     ?.colorManagement?.workingRange === 'hdr'
     ? 'hdr'

@@ -16,7 +16,7 @@ import ViewerMoreMenu from './ViewerMoreMenu.svelte';
 const features = vi.hoisted(() => ({
   value: {
     smartSearch: false,
-    imageCapabilities: { experimentalEnabled: true, export: ['sdr-jpeg', 'hdr-jpeg', 'hdr-heic'] },
+    imageCapabilities: { export: ['sdr-jpeg', 'hdr-jpeg', 'hdr-heic'] },
   },
 }));
 vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({ featureFlagsManager: features }));

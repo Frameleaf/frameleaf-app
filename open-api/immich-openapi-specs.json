@@ -100692,8 +100692,7 @@
               "not-requested",
               "pending",
               "rendered",
-              "failed",
-              "disabled"
+              "failed"
             ],
             "type": "string"
           },
@@ -132127,7 +132126,10 @@
             "type": "array"
           },
           "experimentalEnabled": {
-            "description": "Whether the administrator enabled experimental HDR processing and delivery",
+            "description": "Deprecated: always true, because HDR is live. Kept so app builds that still require it can decode the response.",
+            "enum": [
+              true
+            ],
             "type": "boolean"
           },
           "export": {

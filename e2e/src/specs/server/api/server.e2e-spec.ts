@@ -176,7 +176,7 @@ describe('/server', () => {
         // FL-1265: depends on the runner's processors
         jobCapacity: { fromEnvironment: false, value: expect.any(Number) },
         imageCapabilities: {
-          experimentalEnabled: false,
+          experimentalEnabled: true,
           qualified: false,
           renderer: 'frameleaf-develop-hdr/4',
           codecs: { libheif: expect.any(String), libultrahdr: expect.any(String) },

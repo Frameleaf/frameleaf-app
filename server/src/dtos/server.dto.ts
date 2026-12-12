@@ -343,8 +343,10 @@ const ServerConfigSchema = z
 const ImageCapabilitiesSchema = z
   .object({
     experimentalEnabled: z
-      .boolean()
-      .describe('Whether the administrator enabled experimental HDR processing and delivery'),
+      .literal(true)
+      .describe(
+        'Deprecated: always true, because HDR is live. Kept so app builds that still require it can decode the response.',
+      ),
     qualified: z
       .boolean()
       .describe('Whether the exact build passed the real-media and physical-display acceptance gates'),

@@ -456,11 +456,6 @@ export class StudioExportService {
         throw new BadRequestException('Still exports do not support subtitle or audio settings');
       if (dto.resolution !== 'original' || dto.smoothMotion || (dto.quality !== undefined && dto.quality !== 'high'))
         throw new BadRequestException('Still exports use original document dimensions, high quality and no motion');
-      if (dto.format !== 'sdr-jpeg' && process.env.FRAMELEAF_HDR_IMAGES !== 'experimental')
-        throw new ConflictException({
-          code: 'studio_export_hdr_unavailable',
-          message: 'HDR still export is unavailable',
-        });
     } else if (dto.resolution === 'original') {
       throw new BadRequestException('Original document dimensions are available for still exports');
     }

@@ -872,7 +872,7 @@ const AssetDevelopRevisionResponseSchema = z
     attempts: z.int().min(0).describe('Render attempts so far; one automatic retry follows a first failure'),
     isCurrent: z.boolean().describe('True for the version the asset currently shows'),
     outputDynamicRange: z.enum(['hdr', 'sdr', 'unknown']).optional(),
-    hdrRenderStatus: z.enum(['not-requested', 'pending', 'rendered', 'failed', 'disabled']).optional(),
+    hdrRenderStatus: z.enum(['not-requested', 'pending', 'rendered', 'failed']).optional(),
     hasHdrMaster: z.boolean().optional(),
     hasHdrPreview: z.boolean().optional(),
     hasMaster: z.boolean().describe('True once the edited master file exists'),

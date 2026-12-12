@@ -56,6 +56,15 @@ maps. The historical description is in
 | -------------------------- | ---------------------------------------------------------------- | --------------------------------------- |
 | apple-gain-map-ramp.heic   | f333140335975b0f8ff84c204c4f5a157d6e2e1b5e7b3399776ab16294488abb | maximum RGB error < 0.015, RMS < 0.0075 |
 | apple-gain-map-colors.heic | 24a4cc541bc41034056a981f1c2814482cc09c1b2c43b61c51bcf65082fe877b | maximum RGB error < 0.05, RMS < 0.025   |
+| apple-gain-map-iphone-ios17.heic | c690fa4ecc6ae71ee9a926de869a95835a5d41e764ccbc200647e2fb9d0800cc | maximum RGB error < 0.45, RMS < 0.04 |
+
+`apple-gain-map-iphone-ios17.heic` is a real iPhone HDR photo (iOS 17.6.1; 1512 × 850
+primary, 756 × 426 gain map with a clean-aperture crop). Source: upstream
+`johncf/apple-hdr-heic` at commit `e64716c29abc91a3b40543d7c47fb0f526608982`, MIT licence.
+Its ImageIO reference (`apple-gain-map-iphone-ios17-reference.json`, macOS 27.2) was
+generated with `generate-apple-reference.swift`. Measured error: mean 0.0076, RMS 0.032,
+p99 0.147, maximum 0.425 (at bright highlight edges). This is a regression guard on real
+camera data, not proof of exact ImageIO parity. It does not qualify HDR display output.
 
 Both ramp fixtures are 1024 × 32 with all 256 map codes. The color fixture has
 Display P3 red, green, blue and gray rows. Errors are in linear BT.2020 units

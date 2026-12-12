@@ -21059,7 +21059,7 @@ export type ImageCapabilitiesDto = {
     };
     /** Available source decoders; availability alone does not establish qualification */
     decode: string[];
-    /** Whether the administrator enabled experimental HDR processing and delivery */
+    /** Deprecated: always true, because HDR is live. Kept so app builds that still require it can decode the response. */
     experimentalEnabled: boolean;
     /** Available encoded still output formats, independently of input formats */
     "export": string[];
@@ -51675,8 +51675,7 @@ export enum HdrRenderStatus {
     NotRequested = "not-requested",
     Pending = "pending",
     Rendered = "rendered",
-    Failed = "failed",
-    Disabled = "disabled"
+    Failed = "failed"
 }
 export enum AssetDevelopRevisionKind {
     Recipe = "recipe",

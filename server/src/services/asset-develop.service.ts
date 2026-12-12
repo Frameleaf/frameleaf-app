@@ -120,6 +120,7 @@ import {
   renderDevelopProjection,
   renderHdrDevelopProjection,
 } from 'src/utils/develop-envelope.js';
+import { hdrRecipeFor } from 'src/utils/develop-hdr-upgrade.js';
 import { NATIVE_HISTORY_RENDERER_VERSION, nativeHistoryForRecipe } from 'src/utils/develop-import/native-history.js';
 import {
   DEVELOP_RENDERER_VERSION,
@@ -284,7 +285,8 @@ export class AssetDevelopService {
   async save(auth: AuthDto, assetId: string, dto: AssetDevelopSaveDto): Promise<AssetDevelopRevisionResponseDto> {
     await requireAccess(this.accessRepository, { auth, permission: Permission.AssetEditCreate, ids: [assetId] });
     const asset = await this.requireEditableStill(assetId);
-    const recipe = developEnvelope(dto.recipe);
+    const hdrSource = await this.isHdrSource(asset);
+    const recipe = hdrRecipeFor(developEnvelope(dto.recipe), hdrSource);
     if (recipe.version === 2 && recipe.sensorCanvas)
       throw new BadRequestException('The mask drawing canvas is for previews only');
     if (dto.render && [3, 4, 5, 6].includes(recipe.version))
@@ -301,6 +303,7 @@ export class AssetDevelopService {
       sourceRevisionId: dto.sourceRevisionId,
       expectedCurrentRevisionId: dto.expectedCurrentRevisionId,
       replaceRecipe: dto.replaceRecipe,
+      hdrSource,
       requireRenderable: dto.render,
       label: dto.label ?? null,
       status: AssetDevelopRevisionStatus.Saved,
@@ -314,7 +317,7 @@ export class AssetDevelopService {
 
   async createImportedVersion(assetId: string, recipe: AssetDevelopRecipe, checksum: string, software: string) {
     const asset = await this.requireEditableStill(assetId);
-    const envelope = developEnvelope(recipe);
+    const envelope = hdrRecipeFor(developEnvelope(recipe), await this.isHdrSource(asset));
     const revision = await this.assetDevelopRepository.create({
       assetId,
       ownerId: asset.ownerId,
@@ -334,12 +337,13 @@ export class AssetDevelopService {
     await requireAccess(this.accessRepository, { auth, permission: Permission.AssetEditCreate, ids: [assetId] });
     const asset = await this.requireEditableStill(assetId);
     if (asset.ownerId !== auth.user.id) throw new ForbiddenException('Photo is unavailable');
+    const styled = hdrRecipeFor(recipe, await this.isHdrSource(asset));
     const revision = await this.assetDevelopRepository.create({
       assetId,
       ownerId: auth.user.id,
       styleBatchId: batchId,
-      recipe,
-      recipeVersion: recipe.version,
+      recipe: styled,
+      recipeVersion: styled.version,
       requireRenderable: true,
       label: 'My style',
       status: AssetDevelopRevisionStatus.Saved,
@@ -489,7 +493,9 @@ export class AssetDevelopService {
     signal?: AbortSignal,
   ): Promise<{ buffer: Buffer; contentType: string; histogram?: HdrHistogram }> {
     const { image } = await this.getConfig();
-    const recipe = assertRenderableDevelopRecipe(dto.recipe);
+    const recipe = assertRenderableDevelopRecipe(
+      hdrRecipeFor(developEnvelope(dto.recipe), await this.isHdrSource(source)),
+    );
     // Preserve discriminated-union narrowing for the HDR renderer.
     // eslint-disable-next-line unicorn/prefer-includes-over-repeated-comparisons
     if (recipe.version === 3 || recipe.version === 4 || recipe.version === 5 || recipe.version === 6)
@@ -554,12 +560,10 @@ export class AssetDevelopService {
       dynamicRange = format === 'sdr-jpeg' ? 'sdr' : 'hdr';
     }
     const revision = await this.requireRevision(assetId, revisionId);
-    const hdrEnabled = process.env.FRAMELEAF_HDR_IMAGES === 'experimental';
     const hdrPath = kind === AssetDevelopFileKind.Master ? revision.hdrMasterPath : revision.hdrPreviewPath;
-    if (dynamicRange === 'hdr' && (!hdrEnabled || !hdrPath))
-      throw new NotFoundException('HDR rendition is unavailable');
+    if (dynamicRange === 'hdr' && !hdrPath) throw new NotFoundException('HDR rendition is unavailable');
     const filePath =
-      hdrEnabled && dynamicRange !== 'sdr' && hdrPath
+      dynamicRange !== 'sdr' && hdrPath
         ? hdrPath
         : kind === AssetDevelopFileKind.Master
           ? revision.masterPath
@@ -714,6 +718,25 @@ export class AssetDevelopService {
       return JobStatus.Failed;
     }
 
+    // An SDR or darktable recipe on an HDR photo is carried to HDR (or refused) before it renders, and the stored
+    // version follows, so the record and the render agree.
+    if (existing.kind === AssetDevelopRevisionKind.Recipe && (await this.isHdrSource(source))) {
+      let carried: AssetDevelopRecipe;
+      try {
+        carried = hdrRecipeFor(existing.recipe, true);
+      } catch (error) {
+        // A refused carry-over is a failed version, not one left pending forever.
+        const message = error instanceof Error ? error.message : 'This recipe cannot be rendered for an HDR photo';
+        await this.assetDevelopRepository.update(id, { status: AssetDevelopRevisionStatus.Failed, error: message });
+        await run?.fail(message, 'hdr_recipe_refused', { retry: false });
+        return JobStatus.Failed;
+      }
+      if (carried !== existing.recipe) {
+        await this.assetDevelopRepository.updateRecipe(id, carried, carried.version);
+        existing.recipe = carried;
+        existing.recipeVersion = carried.version;
+      }
+    }
     // FL-721: wait for the Locked key before the attempt starts (a deferral, never a failed version)
     await assertPlainCopyPossible(source.originalPath);
     const revision = await this.assetDevelopRepository.beginAttempt(
@@ -2374,6 +2397,21 @@ export class AssetDevelopService {
     return this.toRevisionDto(queued ?? revision);
   }
 
+  /** Whether a still is HDR: the stored encoding when known, else read from the original. RAW is never HDR here. */
+  private async isHdrSource(asset: {
+    originalPath: string;
+    originalFileName: string;
+    exifInfo?: { imageEncoding?: { dynamicRange: string } | null } | null;
+  }) {
+    if (mimeTypes.isRaw(asset.originalFileName)) return false;
+    const stored = asset.exifInfo?.imageEncoding;
+    const encoding =
+      !stored || stored.dynamicRange === 'unknown'
+        ? await this.mediaRepository.inspectImageEncoding(asset.originalPath)
+        : stored;
+    return encoding?.dynamicRange === 'hdr';
+  }
+
   private async requireEditableStill(assetId: string) {
     const asset = await this.assetRepository.getById(assetId, { exifInfo: true });
     if (!asset) {
@@ -2448,14 +2486,9 @@ export class AssetDevelopService {
     const isRaw = mimeTypes.isRaw(source.originalFileName);
     if (!isRaw) {
       const encoding = await this.mediaRepository.inspectImageEncoding(source.originalPath);
-      if (encoding.dynamicRange === 'hdr') {
-        // The historical SDR renderer must never be reused for a new HDR-preserving result.
-        throw new BadRequestException({
-          code: 'develop_hdr_render_unavailable',
-          message:
-            'This source contains HDR. HDR-preserving Develop rendering is not available yet; the previous version and original remain unchanged.',
-        });
-      }
+      // Every HDR photo is carried to an HDR recipe before any render, so reaching here is a bug. Failing is what keeps
+      // the SDR renderer from flattening an HDR photo without saying so.
+      if (encoding.dynamicRange === 'hdr') throw new Error('HDR source reached the SDR develop renderer');
     }
     const colorspace = this.isSRGB(source.exifInfo) ? Colorspace.Srgb : image.colorspace;
     // Camera JPEGs are preview evidence, never develop source. LibRaw applies orientation once.
@@ -2694,11 +2727,6 @@ export class AssetDevelopService {
   }
 
   private async requireHdrRenderer(recipe: HdrAssetDevelopRecipe) {
-    if (process.env.FRAMELEAF_HDR_IMAGES !== 'experimental')
-      throw new BadRequestException({
-        message: 'HDR-preserving editing is not enabled on this server',
-        code: 'develop_hdr_render_unavailable',
-      });
     const codec = await this.mediaRepository.getHdrCodecCapabilities();
     if (!codec || (codec.renderer ?? 'frameleaf-develop-hdr/1') !== recipe.renderer)
       throw new BadRequestException({
@@ -3099,20 +3127,12 @@ export class AssetDevelopService {
       hdrRenderStatus: [3, 4, 5, 6].includes(revision.recipeVersion)
         ? hasPublishedDevelopRendition(revision) && revision.hdrMasterPath
           ? 'rendered'
-          : process.env.FRAMELEAF_HDR_IMAGES === 'experimental'
-            ? revision.status === AssetDevelopRevisionStatus.Failed
-              ? 'failed'
-              : 'pending'
-            : 'disabled'
+          : revision.status === AssetDevelopRevisionStatus.Failed
+            ? 'failed'
+            : 'pending'
         : 'not-requested',
-      hasHdrMaster:
-        process.env.FRAMELEAF_HDR_IMAGES === 'experimental' &&
-        hasPublishedDevelopRendition(revision) &&
-        !!revision.hdrMasterPath,
-      hasHdrPreview:
-        process.env.FRAMELEAF_HDR_IMAGES === 'experimental' &&
-        hasPublishedDevelopRendition(revision) &&
-        !!revision.hdrPreviewPath,
+      hasHdrMaster: hasPublishedDevelopRendition(revision) && !!revision.hdrMasterPath,
+      hasHdrPreview: hasPublishedDevelopRendition(revision) && !!revision.hdrPreviewPath,
       hasMaster: hasPublishedDevelopRendition(revision) && !!revision.masterPath,
       hasPreview: hasPublishedDevelopRendition(revision) && !!revision.previewPath,
       createdAt: asDateTimeString(revision.createdAt),
