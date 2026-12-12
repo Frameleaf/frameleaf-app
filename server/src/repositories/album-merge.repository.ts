@@ -9,6 +9,7 @@ import {
   type AlbumChangeRow,
 } from 'src/repositories/album-change-run.repository.js';
 import { DB } from 'src/schema/index.js';
+import { reconcileSubAlbumAccess } from 'src/utils/album-subtree.js';
 import { showBoardsItemsInPhotos } from 'src/utils/library-scope.js';
 
 /** The kinds of change a merge records, in the order a merge makes them. Undo walks them backwards. */
@@ -390,6 +391,7 @@ export class AlbumMergeRepository {
   /** Drops the Locked flag on a winner that was locked when the other album was not. */
   async setLocked(albumId: string, isLocked: boolean): Promise<void> {
     await this.db.updateTable('album').set({ isLocked }).where('id', '=', albumId).execute();
+    await reconcileSubAlbumAccess(this.db, albumId);
   }
 
   async softDelete(albumId: string): Promise<Date> {
@@ -399,6 +401,8 @@ export class AlbumMergeRepository {
       .where('id', '=', albumId)
       .returning('deletedAt')
       .executeTakeFirstOrThrow();
+    // FL-2068: a deleted album passes nothing on to what is below it
+    await reconcileSubAlbumAccess(this.db, albumId);
     return deletedAt as Date;
   }
 
@@ -660,6 +664,7 @@ export class AlbumMergeRepository {
           skipped.push(name);
         }
       } else {
+        await reconcileSubAlbumAccess(this.db, change.albumId);
         reversed += 1;
       }
     }
@@ -688,6 +693,7 @@ export class AlbumMergeRepository {
       await sql`UPDATE album_user SET "createId" = immich_uuid_v7() WHERE "albumId" = ${change.albumId}::uuid`.execute(
         this.db,
       );
+      await reconcileSubAlbumAccess(this.db, change.albumId);
       reversed += 1;
     }
     return { reversed, skipped: [] };

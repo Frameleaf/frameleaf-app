@@ -170,15 +170,18 @@ export const handleUpdateUserAlbumRole = async ({
   albumId,
   userId,
   role,
+  includeSubAlbums,
 }: {
   albumId: string;
   userId: string;
   role: AlbumUserRole;
+  /** FL-2068: left out, the share keeps covering what it covered. */
+  includeSubAlbums?: boolean;
 }) => {
   const $t = await getFormatter();
 
   try {
-    await updateAlbumUser({ id: albumId, userId, updateAlbumUserDto: { role } });
+    await updateAlbumUser({ id: albumId, userId, updateAlbumUserDto: { role, includeSubAlbums } });
     eventManager.emit('AlbumUserUpdate', { albumId, userId, role });
   } catch (error) {
     handleError(error, $t('errors.unable_to_change_album_user_role'));
@@ -205,11 +208,21 @@ export const handleAddUsersToAlbum = async (album: AlbumResponseDto, users: User
  * the role with each member. The grant is the album membership the server stores — never a
  * local recipient list.
  */
-export const handleInviteAlbumUsers = async (album: AlbumResponseDto, albumUsers: AlbumUserCreateDto[]) => {
+export const handleInviteAlbumUsers = async (
+  album: AlbumResponseDto,
+  albumUsers: AlbumUserCreateDto[],
+  options?: { includeSubAlbums?: boolean },
+) => {
   const $t = await getFormatter();
 
   try {
-    await addUsersToAlbum({ id: album.id, addUsersDto: { albumUsers } });
+    await addUsersToAlbum({
+      id: album.id,
+      addUsersDto: {
+        albumUsers,
+        ...(options?.includeSubAlbums && { includeSubAlbums: true }),
+      },
+    });
     eventManager.emit('AlbumShare');
     return true;
   } catch (error) {

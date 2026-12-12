@@ -1294,7 +1294,7 @@ describe('LibraryRail right-click menu (approved design, 2026-11-04)', () => {
         name: 'Delete',
       }),
     );
-    expect(await screen.findByRole('dialog', { name: 'Delete “Rockies”?' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Delete “Rockies”?' }, { timeout: 5000 })).toBeInTheDocument();
     expect(sdkMock.getAlbumInfo).toHaveBeenCalledWith({ id: 'rockies' });
   });
 

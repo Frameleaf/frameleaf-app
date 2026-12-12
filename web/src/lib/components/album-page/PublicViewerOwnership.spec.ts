@@ -1,4 +1,4 @@
-import { SharedLinkType } from '@frameleaf/sdk';
+import { AlbumKind, AssetOrder, SharedLinkType } from '@frameleaf/sdk';
 import { toastManager } from '@frameleaf/ui';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
@@ -55,6 +55,29 @@ it('follows replacement album metadata and timeline options', async () => {
   await view.rerender({ sharedLink: second });
   expect(screen.getByTestId('album-id')).toHaveTextContent(second.album!.id);
   expect(screen.getByTestId('public-title')).toHaveTextContent(second.album!.albumName);
+});
+
+it('opens a sub-album the link covers, where uploads are not offered because they go to the linked album (FL-2068)', async () => {
+  const link = albumLink();
+  const day = {
+    id: 'day',
+    parentId: link.album!.id,
+    albumName: 'Day 1',
+    description: null,
+    kind: AlbumKind.Album,
+    albumThumbnailAssetId: null,
+    assetCount: 2,
+    order: AssetOrder.Desc,
+    isCustomOrder: false,
+  };
+  render(AlbumViewer, { sharedLink: { ...link, includeSubAlbums: true, subAlbums: [day] } });
+  expect(screen.getByTestId('upload-offered')).toHaveTextContent('true');
+  await fireEvent.click(screen.getByRole('button', { name: /Day 1/ }));
+  expect(screen.getByTestId('album-id')).toHaveTextContent('day');
+  expect(screen.getByTestId('public-title')).toHaveTextContent('Day 1');
+  expect(screen.getByTestId('upload-offered')).toHaveTextContent('false');
+  await fireEvent.click(screen.getByRole('button', { name: link.album!.albumName }));
+  expect(screen.getByTestId('album-id')).toHaveTextContent(link.album!.id);
 });
 
 it.each(['current', 'replace', 'close', 'session'])(

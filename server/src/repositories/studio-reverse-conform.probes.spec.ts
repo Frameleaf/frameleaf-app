@@ -8,19 +8,20 @@ describe('reverse probe process ownership', () => {
   let folder: string;
   const repository = new StudioReverseConformRepository();
 
-  beforeEach(async () => {
+  beforeAll(async () => {
     folder = await mkdtemp(join(tmpdir(), 'frameleaf-reverse-probe-'));
     const executable = join(folder, 'ffprobe');
     await writeFile(
       executable,
       String.raw`#!${process.execPath}
 const fs = require('node:fs');
+const path = require('node:path');
 const args = process.argv.slice(2);
 const input = args.at(-1);
 fs.writeFileSync(${JSON.stringify(join(folder, 'arguments.json'))}, JSON.stringify(args));
-if (input.endsWith('/blocked')) {
+if (path.basename(input).startsWith('blocked-')) {
   process.on('SIGTERM', () => {});
-  fs.writeFileSync(${JSON.stringify(join(folder, 'child.pid'))}, String(process.pid));
+  fs.writeFileSync(input + '.pid', String(process.pid));
   setInterval(() => {}, 1000);
 } else if (input.endsWith('/fail')) {
   process.stderr.write('controlled reverse probe failure');
@@ -36,7 +37,7 @@ if (input.endsWith('/blocked')) {
     vi.stubEnv('PATH', `${folder}:${process.env.PATH}`);
   });
 
-  afterEach(async () => {
+  afterAll(async () => {
     vi.unstubAllEnvs();
     await rm(folder, { recursive: true, force: true });
   });
@@ -72,12 +73,12 @@ if (input.endsWith('/blocked')) {
     ).rejects.toThrow('controlled reverse probe failure');
   });
 
-  it.each(['geometry', 'preview', 'source-packets'] as const)(
+  it.concurrent.each(['geometry', 'preview', 'source-packets'] as const)(
     'waits for a resistant %s probe to close before rejecting cancellation',
     async (kind) => {
       const abort = new AbortController();
       const reason = new Error('reverse probe cancelled');
-      const input = join(folder, 'blocked');
+      const input = join(folder, `blocked-${kind}`);
       const outcome = (
         kind === 'geometry'
           ? repository.probeGeometry(input, 2, abort.signal)
@@ -88,7 +89,7 @@ if (input.endsWith('/blocked')) {
       let pid: number | undefined;
       try {
         await vi.waitFor(async () => {
-          pid = Number(await readFile(join(folder, 'child.pid'), 'utf8'));
+          pid = Number(await readFile(`${input}.pid`, 'utf8'));
           expect(pid).toBeGreaterThan(0);
         });
         abort.abort(reason);

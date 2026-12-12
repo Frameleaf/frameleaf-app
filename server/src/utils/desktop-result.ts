@@ -1,12 +1,8 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { parseBoundClipResult } from 'src/utils/clip-embedding.js';
 import { parseBoundDescriptionResult } from 'src/utils/description-result.js';
-import { type DesktopModelCatalogue, parseDesktopModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
+import { loadDesktopModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
 import { parseBoundFaceResult } from 'src/utils/face-result.js';
 import { parseBoundOcrResult } from 'src/utils/ocr-result.js';
-
-let catalogue: DesktopModelCatalogue | undefined;
 
 /**
  * Whether a desktop's result has the shape its task's model returns, checked with the parsers the server
@@ -19,9 +15,7 @@ export const assertDesktopResult = (task: { modelKey: string }, result: unknown)
     else if (task.modelKey.startsWith('ocr:')) parseBoundOcrResult(result);
     else if (task.modelKey.startsWith('description:')) parseBoundDescriptionResult(result);
     else {
-      catalogue ??= parseDesktopModelCatalogue(
-        JSON.parse(readFileSync(join(import.meta.dirname, '../../resources/desktop/model-catalogue.json'), 'utf8')),
-      );
+      const catalogue = loadDesktopModelCatalogue();
       const profile = catalogue.profiles.find((item) => item.modelKey === task.modelKey);
       if (!profile) throw new Error('unknown model');
       parseBoundClipResult(result, profile);

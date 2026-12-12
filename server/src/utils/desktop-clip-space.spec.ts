@@ -5,15 +5,16 @@ import { findDesktopClipSpace, parseDesktopClipSpaces } from 'src/utils/desktop-
 import { parseDesktopModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
 import { canonicalJson } from 'src/utils/object.js';
 
-const models = () =>
-  parseDesktopModelCatalogue(
-    JSON.parse(readFileSync(join(process.cwd(), 'resources/desktop/model-catalogue.json'), 'utf8')),
-  );
-const raw = (): {
+const cachedModels = parseDesktopModelCatalogue(
+  JSON.parse(readFileSync(join(process.cwd(), 'resources/desktop/model-catalogue.json'), 'utf8')),
+);
+const cachedRaw = JSON.parse(readFileSync(join(process.cwd(), 'resources/desktop/model-spaces.json'), 'utf8')) as {
   schemaVersion: number;
   epoch: number;
   spaces: { spaceKey: string; visualModelKey: string; textModelKeys: string[] }[];
-} => JSON.parse(readFileSync(join(process.cwd(), 'resources/desktop/model-spaces.json'), 'utf8'));
+};
+const models = () => cachedModels;
+const raw = () => structuredClone(cachedRaw);
 const key = (space: { visualModelKey: string; textModelKeys: string[] }) =>
   `clip-space:${createHash('sha256')
     .update(canonicalJson({ visualModelKey: space.visualModelKey, textModelKeys: [...space.textModelKeys].sort() }))
@@ -94,7 +95,7 @@ it('refuses unknown producers, wrong roles, changed membership, duplicate spaces
   // the whole catalogue is validated again for every change
 }, 60_000);
 it('keeps logical embedding identity separate from runtime/provider qualification', () => {
-  const catalogue = models();
+  const catalogue = structuredClone(models());
   const variant = structuredClone(catalogue.profiles[0]);
   variant.spec.provider = 'CUDAExecutionProvider';
   catalogue.profiles.push(variant);
@@ -104,7 +105,7 @@ it('keeps logical embedding identity separate from runtime/provider qualificatio
 });
 
 it('does not pair matching names and dimensions when their approved artifact bytes differ', () => {
-  const catalogue = models();
+  const catalogue = structuredClone(models());
   const spaces = raw();
   const visual = catalogue.profiles.find((p) => p.modelKey === spaces.spaces[0].visualModelKey)!;
   visual.spec.models[0].artifacts['visual/model.onnx'] = '0'.repeat(64);

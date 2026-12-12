@@ -66,7 +66,8 @@ type EventMap = {
   ];
   /** FL-90: a member left, or was taken out of, an album or shared space; their access ended. */
   /** `removedById` is `userId` when the member left by themselves. */
-  AlbumUserRemove: [{ albumId: string; userId: string; removedById: string }];
+  /** `viaParent`: a sub-album's access ended with a share of an album above (FL-2068), so nobody is told about it on its own. */
+  AlbumUserRemove: [{ albumId: string; userId: string; removedById: string; viaParent?: boolean }];
 
   // cluster group events
   ClusterGroupRequest: [{ clusterGroupId: string; userId: string; senderName: string }];

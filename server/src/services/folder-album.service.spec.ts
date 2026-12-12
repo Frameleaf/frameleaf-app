@@ -190,7 +190,7 @@ const fakeWorld = (mocks: ServiceMocks, importPaths: string[]) => {
   });
   mocks.album.reparent.mockImplementation((id, parentId) => {
     albums.get(id)!.parentId = parentId;
-    return Promise.resolve();
+    return Promise.resolve([]);
   });
   mocks.album.getFolderPhotosToAdd.mockImplementation((_libraryId, folders) => {
     const pairs: { albumId: string; assetId: string }[] = [];
