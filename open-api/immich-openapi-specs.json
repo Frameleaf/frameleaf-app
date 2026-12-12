@@ -185891,6 +185891,12 @@
       },
       "SidebarResponse": {
         "properties": {
+          "albumsCount": {
+            "description": "How many top-level albums the web sidebar lists: 0 lists none, -1 every one",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
           "allAlbums": {
             "description": "Whether the web sidebar shows All albums",
             "type": "boolean"
@@ -185903,6 +185909,14 @@
             "description": "Whether the web sidebar shows Archive",
             "type": "boolean"
           },
+          "automations": {
+            "description": "Whether the web sidebar shows Automations",
+            "type": "boolean"
+          },
+          "create": {
+            "description": "Whether the web sidebar shows Create",
+            "type": "boolean"
+          },
           "documents": {
             "description": "Whether the web sidebar shows Documents",
             "type": "boolean"
@@ -185913,6 +185927,10 @@
           },
           "favorites": {
             "description": "Whether the web sidebar shows Favorites",
+            "type": "boolean"
+          },
+          "feed": {
+            "description": "Whether the web sidebar shows Family feed",
             "type": "boolean"
           },
           "libraryCare": {
@@ -185937,12 +185955,29 @@
             "minimum": -9007199254740991,
             "type": "integer"
           },
+          "sectionOrder": {
+            "description": "The order of the web sidebar sections",
+            "items": {
+              "$ref": "#/components/schemas/SidebarSection"
+            },
+            "type": "array"
+          },
           "sharedSpaces": {
             "description": "Whether the web sidebar shows shared spaces and partner libraries",
             "type": "boolean"
           },
+          "spacesCount": {
+            "description": "How many shared spaces the web sidebar lists: -1 lists every one",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
           "support": {
             "description": "Whether the web sidebar shows the support entry",
+            "type": "boolean"
+          },
+          "tidy": {
+            "description": "Whether the web sidebar shows Tidy",
             "type": "boolean"
           },
           "trash": {
@@ -185951,25 +185986,47 @@
           }
         },
         "required": [
+          "albumsCount",
           "allAlbums",
           "allShared",
           "archive",
+          "automations",
+          "create",
           "documents",
           "explore",
           "favorites",
+          "feed",
           "libraryCare",
           "locked",
           "places",
           "recentAlbums",
           "recentAlbumsCount",
+          "sectionOrder",
           "sharedSpaces",
+          "spacesCount",
           "support",
+          "tidy",
           "trash"
         ],
         "type": "object"
       },
+      "SidebarSection": {
+        "description": "A section of the web sidebar",
+        "enum": [
+          "shared",
+          "explore",
+          "albums"
+        ],
+        "type": "string"
+      },
       "SidebarUpdate": {
         "properties": {
+          "albumsCount": {
+            "description": "How many top-level albums the web sidebar lists: 0 lists none, -1 every one",
+            "maximum": 1000,
+            "minimum": -1,
+            "type": "integer"
+          },
           "allAlbums": {
             "description": "Whether the web sidebar shows All albums",
             "type": "boolean"
@@ -185982,6 +186039,14 @@
             "description": "Whether the web sidebar shows Archive",
             "type": "boolean"
           },
+          "automations": {
+            "description": "Whether the web sidebar shows Automations",
+            "type": "boolean"
+          },
+          "create": {
+            "description": "Whether the web sidebar shows Create",
+            "type": "boolean"
+          },
           "documents": {
             "description": "Whether the web sidebar shows Documents",
             "type": "boolean"
@@ -185992,6 +186057,10 @@
           },
           "favorites": {
             "description": "Whether the web sidebar shows Favorites",
+            "type": "boolean"
+          },
+          "feed": {
+            "description": "Whether the web sidebar shows Family feed",
             "type": "boolean"
           },
           "libraryCare": {
@@ -186016,12 +186085,29 @@
             "minimum": 1,
             "type": "integer"
           },
+          "sectionOrder": {
+            "description": "The order of the web sidebar sections",
+            "items": {
+              "$ref": "#/components/schemas/SidebarSection"
+            },
+            "type": "array"
+          },
           "sharedSpaces": {
             "description": "Whether the web sidebar shows shared spaces and partner libraries",
             "type": "boolean"
           },
+          "spacesCount": {
+            "description": "How many shared spaces the web sidebar lists: -1 lists every one",
+            "maximum": 1000,
+            "minimum": -1,
+            "type": "integer"
+          },
           "support": {
             "description": "Whether the web sidebar shows the support entry",
+            "type": "boolean"
+          },
+          "tidy": {
+            "description": "Whether the web sidebar shows Tidy",
             "type": "boolean"
           },
           "trash": {

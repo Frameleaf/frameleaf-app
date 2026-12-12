@@ -3,7 +3,7 @@ import { get, isEqual, isNil, set } from 'lodash-es';
 import { createHash } from 'node:crypto';
 import { SAVED_SEARCH_MAX_COUNT, type UserPreferencesUpdateDto } from 'src/dtos/user-preferences.dto.js';
 import { AssetOrder, UserMetadataKey } from 'src/enum.js';
-import { DeepPartial, SavedSearch, UserMetadataItem, UserPreferences } from 'src/types.js';
+import { DeepPartial, SIDEBAR_SECTIONS, SavedSearch, UserMetadataItem, UserPreferences } from 'src/types.js';
 import { DecimalSize } from 'src/utils/bytes.js';
 import { emptySuppressionPreferences } from 'src/utils/hidden-content.js';
 import { getKeysDeep } from 'src/utils/misc.js';
@@ -283,7 +283,7 @@ const getDefaultPreferences = (): FrameleafUserPreferences => {
       enabled: true,
       sidebarWeb: true,
     },
-    // FL-1886: the usual sidebar shows everything
+    // FL-1886: the usual sidebar. FL-2069: Library care and Automations are in Settings unless turned on here
     sidebar: {
       favorites: true,
       archive: true,
@@ -291,7 +291,7 @@ const getDefaultPreferences = (): FrameleafUserPreferences => {
       explore: true,
       places: true,
       documents: true,
-      libraryCare: true,
+      libraryCare: false,
       trash: true,
       support: true,
       allAlbums: true,
@@ -299,6 +299,13 @@ const getDefaultPreferences = (): FrameleafUserPreferences => {
       sharedSpaces: true,
       recentAlbums: true,
       recentAlbumsCount: 5,
+      tidy: true,
+      create: true,
+      automations: false,
+      feed: true,
+      albumsCount: 10,
+      spacesCount: 5,
+      sectionOrder: [...SIDEBAR_SECTIONS],
     },
     lockedPin: {
       relockMinutes: LOCKED_RELOCK_MINUTES_DEFAULT,
@@ -317,6 +324,10 @@ export const getPreferences = (metadata: UserMetadataItem[]): FrameleafUserPrefe
   const partial = item?.value || {};
   for (const property of getKeysDeep(partial)) {
     set(preferences, property, get(partial, property));
+  }
+  // FL-2069: turning All albums off used to take the album list with it; keep it away until the person picks a number
+  if (!preferences.sidebar.allAlbums && get(partial, 'sidebar.albumsCount') === undefined) {
+    preferences.sidebar.albumsCount = 0;
   }
 
   return preferences;
@@ -361,6 +372,10 @@ export const getPreferencesPartial = (newPreferences: UserPreferences) => {
     }
 
     set(partial, property, newValue);
+  }
+  // FL-2069: without All albums, a missing count reads as none (`getPreferences`), so the usual count is kept too
+  if (partial.sidebar?.allAlbums === false) {
+    partial.sidebar.albumsCount = newPreferences.sidebar.albumsCount;
   }
 
   return partial;

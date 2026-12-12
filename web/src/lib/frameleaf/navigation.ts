@@ -1,3 +1,4 @@
+import { SidebarSection } from '@frameleaf/sdk';
 import {
   mdiAccountMultipleOutline,
   mdiAccountOutline,
@@ -196,19 +197,21 @@ export const currentPrimaryDestination = (pathname: string, proContext = false):
  * requirements ("Navigation rail") and from `design/frameleaf/template/src/LibraryRail.jsx`:
  *
  *   Library, Favorites, Recently added, Best Photos, Archive, Locked
- *   Explore: Explore, People & pets, Places & map, Memories, Tidy, Documents, Tags, Folders
- *   Albums (+ New album): All albums, each collection with its albums, All shared, Shared links
- *   Shared spaces (+ New shared space)
- *   Library care, Automations, Trash, Settings, Support
+ *   Shared (+ New shared space): each shared space, Family feed, All shared, Shared links
+ *   Explore: Explore, People & pets, Places & map, Memories, Tidy, Create, Documents, Tags, Folders
+ *   Albums (+ New album): Pinned, Recent, Your albums (All albums and the first of them)
+ *   Trash, Settings, Support
+ *
+ * FL-2069 (approved 2026-12-12): everything shared is in one section, above Explore so it stays on
+ * screen. An account can put the three named sections in another order and choose how many albums and
+ * spaces they list. Library care and Automations are in Settings' own list; an account can add them to the
+ * foot of the rail. Support leaves once the server or the person has a licence.
  *
  * FL-1806 (approved 2026-11-26): the rail has no Tools section. Clients is always in the top bar
  * and RAW support opens from Clients. "People & pets" opens
- * People and "Places & map" opens Places (Pets and the Map are one click from each). Library
- * care and Trash are places: they open beside this rail, not inside Settings. Import is back in
+ * People and "Places & map" opens Places (Pets and the Map are one click from each). Trash is a
+ * place: it opens beside this rail, not inside Settings. Import is back in
  * Settings (FL-1886), and an account can take any entry but Library and Settings out of its rail.
- *
- * FL-1969: Workflows became Automations, a page of its own reached from the rail beside Library care.
- * It has no sidebar choice of its own yet, so it always shows.
  *
  * Each labelled section folds away from its heading, remembered per device
  * (`RAIL_CLOSED_SECTIONS_KEY`); the icon-only rail always shows everything.
@@ -262,7 +265,7 @@ export interface RailDestination {
   exact?: boolean;
 }
 
-export type RailSectionId = 'library' | 'albums' | 'spaces' | 'explore' | 'footer';
+export type RailSectionId = 'library' | 'albums' | 'shared' | 'explore' | 'footer';
 
 export interface RailSection {
   id: RailSectionId;
@@ -324,12 +327,30 @@ export const SIDEBAR_PLACES = Object.freeze([
   'locked',
   'explore',
   'places',
+  'tidy',
+  'create',
   'documents',
   'libraryCare',
+  'automations',
   'trash',
   'support',
 ] as const satisfies readonly RailDestinationId[]);
-const SIDEBAR_SWITCHES = [...SIDEBAR_PLACES, 'allAlbums', 'allShared'] as const;
+const SIDEBAR_SWITCHES = [...SIDEBAR_PLACES, 'allAlbums', 'allShared', 'feed'] as const;
+/** FL-2069: pages Settings lists, so the rail shows them only for an account that asked for them. */
+export const SETTINGS_PLACES: readonly RailDestinationId[] = Object.freeze(['libraryCare', 'automations']);
+
+/** The usual sidebar's counts (FL-2069). -1 lists every one. */
+export const SIDEBAR_ALL = -1;
+export const USUAL_SIDEBAR = Object.freeze({
+  recentAlbumsCount: 5,
+  albumsCount: 10,
+  spacesCount: 5,
+  sectionOrder: [SidebarSection.Shared, SidebarSection.Explore, SidebarSection.Albums],
+});
+
+/** The first `count` rows (every one for `SIDEBAR_ALL`), always with those `keep` picks: the open album or space. */
+export const capRows = <T>(rows: readonly T[], count: number, keep: (row: T) => boolean): readonly T[] =>
+  count === SIDEBAR_ALL ? rows : rows.filter((row, index) => index < count || keep(row));
 
 /** The rail entries an account's sidebar choices hide. Display choices only: every page still opens by its address. */
 export const hiddenRailDestinations = (
@@ -337,18 +358,19 @@ export const hiddenRailDestinations = (
   bestPhotos = true,
 ): Set<RailDestinationId> =>
   new Set<RailDestinationId>([
-    ...SIDEBAR_SWITCHES.filter((id) => sidebar?.[id] === false),
+    ...SIDEBAR_SWITCHES.filter((id) => !(sidebar?.[id] ?? !SETTINGS_PLACES.includes(id))),
     ...(bestPhotos ? [] : (['bestPhotos'] as const)),
   ]);
 
 /**
  * `hidden`: entries the account took out of its own sidebar (`hiddenRailDestinations`). The command palette
  * passes none, so a hidden page is still found by searching. A labelled section left with nothing is dropped,
- * except Shared spaces, whose entries the rail adds itself.
+ * except Shared, whose spaces the rail adds itself. `order` is the account's order of the named sections.
  */
 export const buildRailSections = (
   capabilities: RailCapabilities,
   hidden: ReadonlySet<RailDestinationId> = new Set(),
+  order: readonly SidebarSection[] = USUAL_SIDEBAR.sectionOrder,
 ): RailSection[] => {
   const keep = (available: boolean, value: RailDestination) => (available ? [value] : []);
 
@@ -368,6 +390,22 @@ export const buildRailSections = (
         // The one Locked view (FL-34): every item its owner locked, whatever locked it, behind
         // the PIN. Locking is metadata; nothing is relocated.
         destination('locked', 'frameleaf_locked', mdiShieldLockOutline, Route.locked()),
+      ],
+    },
+    {
+      id: 'shared',
+      labelKey: 'shared',
+      // The rail lists each shared space above these.
+      destinations: [
+        destination('feed', 'frameleaf_feed_title', mdiHomeHeart, Route.feed()),
+        // FL-1809: everything shared with you (spaces, partners, albums).
+        destination('allShared', 'frameleaf_rail_all_shared', mdiAccountMultipleOutline, Route.sharing(), {
+          exact: true,
+        }),
+        ...keep(
+          capabilities.sharedLinks,
+          destination('sharedLinks', 'shared_links', mdiLinkVariant, Route.sharedLinks()),
+        ),
       ],
     },
     {
@@ -406,23 +444,7 @@ export const buildRailSections = (
     {
       id: 'albums',
       labelKey: 'albums',
-      destinations: [
-        destination('allAlbums', 'all_albums', mdiImageAlbum, Route.albums(), { exact: true }),
-        // FL-1809: everything shared with you (spaces, partners, albums) had no way in from the rail.
-        destination('allShared', 'frameleaf_rail_all_shared', mdiAccountMultipleOutline, Route.sharing(), {
-          exact: true,
-        }),
-        ...keep(
-          capabilities.sharedLinks,
-          destination('sharedLinks', 'shared_links', mdiLinkVariant, Route.sharedLinks()),
-        ),
-      ],
-    },
-    {
-      id: 'spaces',
-      labelKey: 'frameleaf_shared_spaces',
-      // FL-861: Family feed heads the shared spaces section; the rail fills each space beneath it.
-      destinations: [destination('feed', 'frameleaf_feed_title', mdiHomeHeart, Route.feed())],
+      destinations: [destination('allAlbums', 'all_albums', mdiImageAlbum, Route.albums(), { exact: true })],
     },
     {
       id: 'footer',
@@ -436,9 +458,10 @@ export const buildRailSections = (
       ],
     },
   ];
-  return sections
+  const ordered = [...new Set([...order, ...USUAL_SIDEBAR.sectionOrder])];
+  return [sections[0], ...ordered.flatMap((id) => sections.filter((section) => section.id === id)), sections.at(-1)!]
     .map((section) => ({ ...section, destinations: section.destinations.filter(({ id }) => !hidden.has(id)) }))
-    .filter((section) => section.destinations.length > 0 || section.id === 'spaces');
+    .filter((section) => section.destinations.length > 0 || section.id === 'shared');
 };
 
 const ALSO_CURRENT: Partial<Record<RailDestinationId, string[]>> = {
@@ -506,7 +529,7 @@ export const isDestinationCurrent = (current: string | URL, destination: RailDes
 /* -------------------------------------------------------------------------- */
 
 /** The sections whose heading folds them away (`heading()` in LibraryRail.jsx). */
-export const FOLDABLE_RAIL_SECTIONS: readonly RailSectionId[] = Object.freeze(['explore', 'albums', 'spaces']);
+export const FOLDABLE_RAIL_SECTIONS: readonly RailSectionId[] = Object.freeze(['shared', 'explore', 'albums']);
 
 /** The prototype's per-device key (`CLOSED_KEY` in LibraryRail.jsx). */
 export const RAIL_CLOSED_SECTIONS_KEY = 'frameleaf.rail.closedSections';
@@ -546,7 +569,7 @@ export const toggleRailSection = (
 /* Phone tab bar (September 24, second pass #7)                                */
 /* -------------------------------------------------------------------------- */
 
-export type TabBarId = 'library' | 'memories' | 'albums' | 'search';
+export type TabBarId = 'library' | 'memories' | 'albums' | 'shared' | 'search';
 
 /**
  * Studio, Clients and the settings screens have no tab bar (`!["studio", "admin", "review",
@@ -559,7 +582,7 @@ export const showsTabBar = (pathname: string): boolean =>
 
 /**
  * The tab that is current, as App.jsx's tab bar decides it: Memories on its screen, Albums on the
- * collections index (every album and every shared space), Search on its page, and Library on the
+ * albums index, Shared on the page of everything shared (FL-2069), Search on its page, and Library on the
  * prototype's "library" screen — the library itself and every named collection, album or space
  * opened from it, but not People, Explore or the other screens the ☰ drawer reaches.
  */
@@ -567,8 +590,11 @@ export const currentTab = (pathname: string): TabBarId | null => {
   if (isWithin(pathname, pathOf(Route.memories()))) {
     return 'memories';
   }
-  if (LIBRARY_INDEX_ROOTS.has(pathname)) {
+  if (pathname === pathOf(Route.albums())) {
     return 'albums';
+  }
+  if (pathname === pathOf(Route.sharing())) {
+    return 'shared';
   }
   if (isWithin(pathname, pathOf(Route.search()))) {
     return 'search';

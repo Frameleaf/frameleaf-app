@@ -1898,6 +1898,10 @@ export type IntegrityCheckHistoryEntry = {
   encrypted?: number;
 };
 
+/** FL-2069: the Library sidebar's sections whose order a person chooses. */
+export const SIDEBAR_SECTIONS = ['shared', 'explore', 'albums'] as const;
+export type SidebarSection = (typeof SIDEBAR_SECTIONS)[number];
+
 export type UserPreferences = {
   develop?: { importXmpEdits: boolean };
   /** FL-329: origin-rendered system text; device overrides are scoped to signed-in sessions. */
@@ -2068,6 +2072,16 @@ export type UserPreferences = {
     sharedSpaces: boolean;
     recentAlbums: boolean;
     recentAlbumsCount: number;
+    /** FL-2069 */
+    tidy: boolean;
+    create: boolean;
+    automations: boolean;
+    feed: boolean;
+    /** Top-level albums listed: 0 lists none, -1 every one. */
+    albumsCount: number;
+    /** Shared spaces listed while `sharedSpaces` is on: -1 lists every one. */
+    spacesCount: number;
+    sectionOrder: SidebarSection[];
   };
   /** FL-517: how long Locked photos stay open after the PIN unlocks them (5, 15 or 60 minutes). */
   lockedPin: {

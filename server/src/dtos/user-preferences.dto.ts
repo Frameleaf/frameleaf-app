@@ -3,6 +3,7 @@ import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
 import { HistoryBuilder } from 'src/decorators.js';
 import { AssetOrderSchema, DownloadFormatSchema, UserAvatarColorSchema } from 'src/enum.js';
+import { SIDEBAR_SECTIONS } from 'src/types.js';
 import { DUPLICATE_KEEP_RULES } from 'src/utils/duplicate-keep-rules.js';
 import { NotificationLocalePreferencesSchema } from 'src/utils/notification-locale.js';
 import { OCCASION_REGION_SETTINGS } from 'src/utils/occasions.js';
@@ -385,6 +386,12 @@ const BestPhotosUpdateSchema = z
   })
   .optional()
   .meta({ id: 'BestPhotosUpdate' });
+/** FL-2069 */
+const SidebarSectionSchema = z
+  .enum(SIDEBAR_SECTIONS)
+  .describe('A section of the web sidebar')
+  .meta({ id: 'SidebarSection' });
+
 const SidebarUpdateSchema = z
   .object({
     favorites: z.boolean().optional().describe('Whether the web sidebar shows Favorites'),
@@ -406,6 +413,30 @@ const SidebarUpdateSchema = z
       .max(10)
       .optional()
       .describe('How many recently opened albums the web sidebar lists'),
+    tidy: z.boolean().optional().describe('Whether the web sidebar shows Tidy'),
+    create: z.boolean().optional().describe('Whether the web sidebar shows Create'),
+    automations: z.boolean().optional().describe('Whether the web sidebar shows Automations'),
+    feed: z.boolean().optional().describe('Whether the web sidebar shows Family feed'),
+    albumsCount: z
+      .int()
+      .min(-1)
+      .max(1000)
+      .optional()
+      .describe('How many top-level albums the web sidebar lists: 0 lists none, -1 every one'),
+    spacesCount: z
+      .int()
+      .min(-1)
+      .max(1000)
+      .optional()
+      .describe('How many shared spaces the web sidebar lists: -1 lists every one'),
+    sectionOrder: z
+      .array(SidebarSectionSchema)
+      .refine(
+        (order) => order.length === SIDEBAR_SECTIONS.length && new Set(order).size === order.length,
+        'Each section must be named once',
+      )
+      .optional()
+      .describe('The order of the web sidebar sections'),
   })
   .optional()
   .meta({ id: 'SidebarUpdate' });
@@ -775,6 +806,13 @@ const SidebarResponseSchema = z
     sharedSpaces: z.boolean().describe('Whether the web sidebar shows shared spaces and partner libraries'),
     recentAlbums: z.boolean().describe('Whether the web sidebar shows recently opened albums'),
     recentAlbumsCount: z.int().describe('How many recently opened albums the web sidebar lists'),
+    tidy: z.boolean().describe('Whether the web sidebar shows Tidy'),
+    create: z.boolean().describe('Whether the web sidebar shows Create'),
+    automations: z.boolean().describe('Whether the web sidebar shows Automations'),
+    feed: z.boolean().describe('Whether the web sidebar shows Family feed'),
+    albumsCount: z.int().describe('How many top-level albums the web sidebar lists: 0 lists none, -1 every one'),
+    spacesCount: z.int().describe('How many shared spaces the web sidebar lists: -1 lists every one'),
+    sectionOrder: z.array(SidebarSectionSchema).describe('The order of the web sidebar sections'),
   })
   .meta({ id: 'SidebarResponse' });
 

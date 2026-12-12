@@ -62,13 +62,12 @@ test.describe('Frameleaf shell navigation (FL-30)', () => {
           href: link.getAttribute('href') ?? '',
         })),
       );
-    // The Albums and Shared spaces "+" open the create dialog; they are not destinations.
+    // The Albums and Shared "+" open the create dialog; they are not destinations.
     const destinations = links.filter(({ name }) => !['New album', 'New shared space'].includes(name));
     const names = destinations.map(({ name }) => name);
     expect(new Set(names).size, 'no destination is listed twice').toBe(names.length);
-    // FL-1806 (approved 2026-11-26): Library, Explore, Albums, Shared spaces, then Library care, Trash,
-    // Settings and Support. No Tools section: Clients is in the top bar.
-    // FL-1969: Automations (formerly Workflows) follows Library care.
+    // FL-2069 (approved 2026-12-12): Library, Shared, Explore, Albums, then Trash, Settings and Support.
+    // Library care and Automations are in Settings. No Tools section: Clients is in the top bar.
     // FL-1886: Import is in Settings, not on the rail.
     // FL-971: Tidy (the daily Rewind and cleanup piles) follows Memories in Explore.
     expect(names).toEqual([
@@ -78,6 +77,9 @@ test.describe('Frameleaf shell navigation (FL-30)', () => {
       'Best Photos',
       'Archive',
       'Locked',
+      'Family feed',
+      'All shared',
+      'Shared links',
       'Explore',
       'People & pets',
       'Places & map',
@@ -88,11 +90,6 @@ test.describe('Frameleaf shell navigation (FL-30)', () => {
       'Tags',
       'Folders',
       'All albums',
-      'All shared',
-      'Shared links',
-      'Family',
-      'Library care',
-      'Automations',
       'Trash',
       'Settings',
       'Support Frameleaf',
@@ -113,7 +110,7 @@ test.describe('Frameleaf shell navigation (FL-30)', () => {
           await expect(page.getByTestId('library-locked-gate')).toBeVisible();
         } else if (name === 'Settings' || name === 'Support Frameleaf') {
           // Settings brings its own navigation in place of the library rail; Back returns to the rail.
-          // Library care and Trash are places: they keep the rail and are current in it.
+          // Trash is a place: it keeps the rail and is current in it.
           await expect(page.getByRole('navigation', { name: 'Settings navigation' })).toBeVisible();
           await page.goBack();
           await page.waitForURL(at(previous));
@@ -223,11 +220,17 @@ test.describe('Frameleaf shell navigation (FL-30)', () => {
       await expect(railLink(page, name), name).toBeVisible();
     }
 
-    // App.jsx `fl-tabbar`: Library, Memories, Albums, Search on a phone.
+    // App.jsx `fl-tabbar`: Library, Memories, Albums, Shared (FL-2069), Search on a phone.
     await page.setViewportSize({ width: 390, height: 844 });
     const tabs = page.getByRole('navigation', { name: 'Sections' });
     await expect(tabs).toBeVisible();
-    await expect(tabs.locator(':scope > a, :scope > button')).toHaveText(['Library', 'Memories', 'Albums', 'Search']);
+    await expect(tabs.locator(':scope > a, :scope > button')).toHaveText([
+      'Library',
+      'Memories',
+      'Albums',
+      'Shared',
+      'Search',
+    ]);
   });
 
   test("lets an administrator hide a default destination from an account's rail", async ({ context, page }) => {
@@ -260,7 +263,7 @@ test.describe('Frameleaf shell navigation (FL-30)', () => {
     }
   });
 
-  test('keeps the repair utilities in Library care, not in the rail', async ({ context, page }) => {
+  test('keeps the repair utilities in Settings › Library care, not in the rail', async ({ context, page }) => {
     await utils.setAuthCookies(context, admin.accessToken);
     await page.goto('/photos');
 
@@ -268,7 +271,11 @@ test.describe('Frameleaf shell navigation (FL-30)', () => {
       await expect(rail(page).getByRole('link', { name })).toHaveCount(0);
     }
 
-    await railLink(page, 'Library care').click();
+    await railLink(page, 'Settings').click();
+    await page
+      .getByRole('navigation', { name: 'Settings navigation' })
+      .getByRole('button', { name: 'Library care', exact: true })
+      .click();
     await page.waitForURL((url) => url.pathname === '/user-settings' && url.searchParams.get('area') === 'care');
     await expect(errorTitle(page)).toHaveCount(0);
     // FL-366: the Library care landing lists Duplicates and Things to fix (Live Photos to reconnect).

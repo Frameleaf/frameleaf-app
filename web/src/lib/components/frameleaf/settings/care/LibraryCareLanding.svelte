@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { careAttention } from '$lib/frameleaf/care-attention.svelte';
   /**
    * Library care (FL-366, after the approved prototype `settings-v2/care/landing.jsx`): opens on the
    * answer to "is my library all right?", then the four pages with their own state, then the tools.
@@ -300,6 +301,12 @@
   const toFix = $derived(missing + damaged + wrongDates);
   const stray = $derived(integrity?.stray ?? 0);
   const attention = $derived(missing + damaged + stray);
+  // FL-2069: the sidebar's count on Settings follows what this page just read.
+  $effect(() => {
+    if (loaded && (integrity || (summary && !isAdmin))) {
+      careAttention.set(attention);
+    }
+  });
   const lookAlikes = $derived(queues?.duplicates ?? 0);
   const waiting = $derived(queues?.enrichmentPending ?? 0);
 

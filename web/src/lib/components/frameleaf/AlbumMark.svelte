@@ -2,6 +2,8 @@
   import AlbumIcon from '$lib/components/frameleaf/AlbumIcon.svelte';
   import { defaultIconFor } from '$lib/frameleaf/album-directory';
   import { albumColorSpec } from '$lib/frameleaf/album-tree';
+  import { Icon } from '@frameleaf/ui';
+  import { mdiAccountGroupOutline } from '@mdi/js';
 
   /**
    * An album's or collection's own icon in its own colour (prototype `CollectionMark`), or the plain
@@ -32,7 +34,12 @@
   style={spec ? `--mark-light: ${spec.light}; --mark-dark: ${spec.dark};` : undefined}
   aria-hidden="true"
 >
-  <AlbumIcon {name} {size} />
+  {#if !icon && kind === 'space'}
+    <!-- Drawn at once: the catalogue's geometry is only read for an icon somebody chose. -->
+    <Icon icon={mdiAccountGroupOutline} size={String(size)} aria-hidden={true} />
+  {:else}
+    <AlbumIcon {name} {size} />
+  {/if}
 </span>
 
 <style>

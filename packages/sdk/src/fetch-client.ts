@@ -4777,18 +4777,26 @@ export type SharedLinksResponse = {
     sidebarWeb: boolean;
 };
 export type SidebarResponse = {
+    /** How many top-level albums the web sidebar lists: 0 lists none, -1 every one */
+    albumsCount: number;
     /** Whether the web sidebar shows All albums */
     allAlbums: boolean;
     /** Whether the web sidebar shows All shared */
     allShared: boolean;
     /** Whether the web sidebar shows Archive */
     archive: boolean;
+    /** Whether the web sidebar shows Automations */
+    automations: boolean;
+    /** Whether the web sidebar shows Create */
+    create: boolean;
     /** Whether the web sidebar shows Documents */
     documents: boolean;
     /** Whether the web sidebar shows Explore */
     explore: boolean;
     /** Whether the web sidebar shows Favorites */
     favorites: boolean;
+    /** Whether the web sidebar shows Family feed */
+    feed: boolean;
     /** Whether the web sidebar shows Library care */
     libraryCare: boolean;
     /** Whether the web sidebar shows Locked */
@@ -4799,10 +4807,16 @@ export type SidebarResponse = {
     recentAlbums: boolean;
     /** How many recently opened albums the web sidebar lists */
     recentAlbumsCount: number;
+    /** The order of the web sidebar sections */
+    sectionOrder: SidebarSection[];
     /** Whether the web sidebar shows shared spaces and partner libraries */
     sharedSpaces: boolean;
+    /** How many shared spaces the web sidebar lists: -1 lists every one */
+    spacesCount: number;
     /** Whether the web sidebar shows the support entry */
     support: boolean;
+    /** Whether the web sidebar shows Tidy */
+    tidy: boolean;
     /** Whether the web sidebar shows Trash */
     trash: boolean;
 };
@@ -5058,18 +5072,26 @@ export type SharedLinksUpdate = {
     sidebarWeb?: boolean;
 };
 export type SidebarUpdate = {
+    /** How many top-level albums the web sidebar lists: 0 lists none, -1 every one */
+    albumsCount?: number;
     /** Whether the web sidebar shows All albums */
     allAlbums?: boolean;
     /** Whether the web sidebar shows All shared */
     allShared?: boolean;
     /** Whether the web sidebar shows Archive */
     archive?: boolean;
+    /** Whether the web sidebar shows Automations */
+    automations?: boolean;
+    /** Whether the web sidebar shows Create */
+    create?: boolean;
     /** Whether the web sidebar shows Documents */
     documents?: boolean;
     /** Whether the web sidebar shows Explore */
     explore?: boolean;
     /** Whether the web sidebar shows Favorites */
     favorites?: boolean;
+    /** Whether the web sidebar shows Family feed */
+    feed?: boolean;
     /** Whether the web sidebar shows Library care */
     libraryCare?: boolean;
     /** Whether the web sidebar shows Locked */
@@ -5080,10 +5102,16 @@ export type SidebarUpdate = {
     recentAlbums?: boolean;
     /** How many recently opened albums the web sidebar lists */
     recentAlbumsCount?: number;
+    /** The order of the web sidebar sections */
+    sectionOrder?: SidebarSection[];
     /** Whether the web sidebar shows shared spaces and partner libraries */
     sharedSpaces?: boolean;
+    /** How many shared spaces the web sidebar lists: -1 lists every one */
+    spacesCount?: number;
     /** Whether the web sidebar shows the support entry */
     support?: boolean;
+    /** Whether the web sidebar shows Tidy */
+    tidy?: boolean;
     /** Whether the web sidebar shows Trash */
     trash?: boolean;
 };
@@ -50804,6 +50832,11 @@ export enum DisplayHourCycle {
 export enum SuppressionScope {
     Owned = "owned",
     Visible = "visible"
+}
+export enum SidebarSection {
+    Shared = "shared",
+    Explore = "explore",
+    Albums = "albums"
 }
 export enum DownloadFormat {
     Original = "original",

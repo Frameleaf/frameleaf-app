@@ -1,7 +1,12 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildRailSections, defaultRailCapabilities, SIDEBAR_PLACES } from '$lib/frameleaf/navigation';
+import {
+  buildRailSections,
+  defaultRailCapabilities,
+  hiddenRailDestinations,
+  SIDEBAR_PLACES,
+} from '$lib/frameleaf/navigation';
 import en from '../../../../../i18n/en.json';
 import FeatureSettings from './FeatureSettings.svelte';
 
@@ -59,9 +64,15 @@ const values = (overrides: Record<string, unknown> = {}) => ({
   'bestPhotos.enabled': true,
   'bestPhotos.sidebarWeb': true,
   ...Object.fromEntries(
-    [...SIDEBAR_PLACES, 'allAlbums', 'allShared', 'sharedSpaces', 'recentAlbums'].map((id) => [`sidebar.${id}`, true]),
+    [...SIDEBAR_PLACES, 'allAlbums', 'allShared', 'sharedSpaces', 'recentAlbums', 'feed'].map((id) => [
+      `sidebar.${id}`,
+      !['libraryCare', 'automations'].includes(id),
+    ]),
   ),
   'sidebar.recentAlbumsCount': 5,
+  'sidebar.albumsCount': 10,
+  'sidebar.spacesCount': 5,
+  'sidebar.sectionOrder': ['shared', 'explore', 'albums'],
   ...overrides,
 });
 
@@ -143,18 +154,21 @@ describe('FeatureSettings: Tools & sidebar (ACCOUNT-P4)', () => {
       .getAllByRole('listitem')
       .map((item) => item.textContent?.trim());
     // People is in the sidebar but turned off, and Pets is out of it, so People & pets is not there
-    const rail = buildRailSections({
-      ...defaultRailCapabilities(),
-      search: true,
-      map: true,
-      trash: true,
-      tags: true,
-      folders: true,
-    })
+    const rail = buildRailSections(
+      {
+        ...defaultRailCapabilities(),
+        search: true,
+        map: true,
+        trash: true,
+        tags: true,
+        folders: true,
+      },
+      hiddenRailDestinations(undefined),
+    )
       .filter(({ destinations }) => destinations.length > 0)
       .flatMap(({ destinations }) => destinations.map((d) => (en as unknown as Record<string, string>)[d.labelKey]));
-    // One line stands for the person's pinned albums, recent albums and shared spaces (FL-1886)
-    const own = ['Pinned albums', 'Recent albums', 'Shared spaces'];
+    // One line stands for the person's pinned albums, recent albums, own albums and shared spaces (FL-1886)
+    const own = ['Pinned albums', 'Recent albums', 'Shared spaces', 'Your first 10 albums'];
     expect(items.filter((item) => !own.includes(item!))).toEqual(rail);
     expect(items).toEqual(expect.arrayContaining(own));
     expect(items).not.toContain('People & pets');
@@ -195,17 +209,47 @@ describe('FeatureSettings: Tools & sidebar (ACCOUNT-P4)', () => {
       expect(items).not.toContain(gone);
     }
     expect(items).toEqual(expect.arrayContaining(['Library', 'Archive', 'Pinned albums', 'All shared', 'Settings']));
-    // Best Photos is off, so its sidebar switch is held; the count choice goes with Recent albums
+    // Best Photos is off, so its sidebar switch is held; Recent albums reads None
     expect(screen.getByRole('switch', { name: 'Show Best Photos in sidebar' })).toBeDisabled();
-    expect(screen.queryByRole('group', { name: 'How many recent albums' })).toBeNull();
+    expect(
+      within(screen.getByRole('group', { name: 'How many recent albums' })).getByRole('button', { name: 'None' }),
+    ).toHaveAttribute('aria-pressed', 'true');
 
     await fireEvent.click(screen.getByRole('button', { name: 'Back to the usual sidebar' }));
     for (const key of ['sidebar.favorites', 'sidebar.support', 'sidebar.recentAlbums', 'sidebar.allAlbums']) {
       expect(tools.set).toHaveBeenCalledWith(key, true);
     }
     expect(tools.set).toHaveBeenCalledWith('sidebar.recentAlbumsCount', 5);
+    // FL-2069: the usual sidebar leaves Library care and Automations in Settings
+    expect(tools.set).toHaveBeenCalledWith('sidebar.libraryCare', false);
+    expect(tools.set).toHaveBeenCalledWith('sidebar.sectionOrder', ['shared', 'explore', 'albums']);
     // The tools are not part of the usual sidebar's switches
     expect(tools.set).not.toHaveBeenCalledWith('bestPhotos.enabled', expect.anything());
+  });
+
+  it('sets how many albums and spaces are listed and the order of the sections (FL-2069)', async () => {
+    tools.draft = values({ 'sidebar.sharedSpaces': false, 'sidebar.albumsCount': -1 });
+    render(FeatureSettings);
+    const preview = screen.getByRole('complementary', { name: 'Your sidebar' });
+    expect(within(preview).getByText('Every one of your albums')).toBeInTheDocument();
+    const group = (name: string) => within(screen.getByRole('group', { name }));
+    expect(group('How many of your albums').getByRole('button', { name: 'All' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+
+    await fireEvent.click(group('How many of your albums').getByRole('button', { name: '25' }));
+    expect(tools.set).toHaveBeenCalledWith('sidebar.albumsCount', 25);
+    await fireEvent.click(group('How many shared spaces').getByRole('button', { name: 'All' }));
+    expect(tools.set).toHaveBeenCalledWith('sidebar.sharedSpaces', true);
+    expect(tools.set).toHaveBeenCalledWith('sidebar.spacesCount', -1);
+    await fireEvent.click(group('How many recent albums').getByRole('button', { name: 'None' }));
+    expect(tools.set).toHaveBeenCalledWith('sidebar.recentAlbums', false);
+
+    expect(screen.getByRole('button', { name: 'Move Shared up' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Move Albums down' })).toBeDisabled();
+    await fireEvent.click(screen.getByRole('button', { name: 'Move Albums up' }));
+    expect(tools.set).toHaveBeenCalledWith('sidebar.sectionOrder', ['shared', 'albums', 'explore']);
   });
 
   it('keeps People & pets in the sidebar, as added, while Pets alone is in it', () => {

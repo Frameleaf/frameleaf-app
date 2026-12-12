@@ -804,7 +804,7 @@ export const monthSpan = (earliest: string | undefined, latest: string | undefin
 export const defaultIconFor = (kind: AlbumKind | string | undefined): string => {
   switch (kind) {
     case AlbumKind.Space: {
-      return 'mdiAccountMultipleOutline';
+      return 'mdiAccountGroupOutline';
     }
     case AlbumKind.Collection: {
       return 'mdiFolderMultipleOutline';

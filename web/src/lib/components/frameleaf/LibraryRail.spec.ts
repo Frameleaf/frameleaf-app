@@ -6,13 +6,15 @@ import {
   MediaSubscriptionState,
   type AlbumRailItemDto,
   type AlbumResponseDto,
+  type UserPreferencesResponseDto,
 } from '@frameleaf/sdk';
-import { mdiCameraBurst, mdiFolderOutline, mdiHeartOutline } from '@mdi/js';
+import { mdiAccountGroupOutline, mdiCameraBurst, mdiFolderOutline, mdiHeartOutline } from '@mdi/js';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { emptyDiscoveryQuery } from '$lib/components/discovery/query';
 import { boardsCollectionUi } from '$lib/frameleaf/boards-collection-ui.svelte';
+import { careAttention } from '$lib/frameleaf/care-attention.svelte';
 import { creatorsStore } from '$lib/frameleaf/creators-store.svelte';
 import { helpPanel } from '$lib/frameleaf/help-panel.svelte';
 import { resetIconCatalogueCache } from '$lib/frameleaf/icon-catalogue';
@@ -89,6 +91,14 @@ const serve = (hierarchy: HierarchyFixture | unknown) => {
 const pin = (pinned: string[], pinnedCustomOrder = false) => {
   const preferences = preferencesFactory.build();
   authManager.setPreferences({ ...preferences, albums: { ...preferences.albums, pinned, pinnedCustomOrder } });
+};
+/** FL-2069: the account's own sidebar choices. */
+const sidebar = (choices: Partial<UserPreferencesResponseDto['sidebar']>) => {
+  const preferences = preferencesFactory.build();
+  authManager.setPreferences({
+    ...preferences,
+    sidebar: { ...preferences.sidebar, ...choices } as UserPreferencesResponseDto['sidebar'],
+  });
 };
 const albumsSection = () => {
   const id = screen.getByRole('button', { name: 'Albums' }).getAttribute('aria-controls')!;
@@ -213,7 +223,9 @@ describe('LibraryRail', () => {
       ]) {
         // a pinned album has its pinned row and its row in the tree
         for (const link of await screen.findAllByRole('link', { name })) {
-          await waitFor(() => expect(link.querySelector('path')).toHaveAttribute('d', expected));
+          // FL-2069: a space nobody gave an icon shows people, not a folder.
+          const shape = id === 'space' && icon === null ? mdiAccountGroupOutline : expected;
+          await waitFor(() => expect(link.querySelector('path')).toHaveAttribute('d', shape));
           // Every node, a shared space too, opens in the album (library) view.
           expect(link).toHaveAttribute('href', Route.viewAlbum({ id }));
           expect(link.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
@@ -371,10 +383,10 @@ describe('LibraryRail', () => {
     expect(sdkMock.getAlbumRail).toHaveBeenCalledTimes(2);
   });
 
-  it('lists the sections Explore, Albums, Shared spaces, with no Tools section (FL-1806)', () => {
+  it('lists the sections Shared, Explore, Albums, with no Tools section (FL-1806)', () => {
     render(LibraryRail);
 
-    expect(headings()).toEqual(['Explore', 'Albums', 'Shared spaces']);
+    expect(headings()).toEqual(['Shared', 'Explore', 'Albums']);
   });
 
   it('is the "Library navigation" landmark, as LibraryRail.jsx names it, not a second "Primary"', () => {
@@ -384,7 +396,7 @@ describe('LibraryRail', () => {
     expect(screen.queryByRole('navigation', { name: 'Primary' })).toBeNull();
   });
 
-  it('lists saved searches in Albums, after the pinned albums and before Shared links', async () => {
+  it('lists saved searches in Albums, after the albums', async () => {
     const preferences = preferencesFactory.build({ sharedLinks: { enabled: true, sidebarWeb: true } } as never);
     authManager.setPreferences({ ...preferences, albums: { ...preferences.albums, pinned: ['album-1'] } });
     serve({
@@ -401,7 +413,7 @@ describe('LibraryRail', () => {
     await section.findAllByRole('link', { name: 'Porto' });
     await section.findByRole('link', { name: 'Lisbon' });
     const names = section.getAllByRole('link').map((link) => link.textContent?.trim());
-    expect(names).toEqual(['Porto', 'All albums', 'Porto', 'Lisbon', 'All shared', 'Shared links']);
+    expect(names).toEqual(['Porto', 'All albums', 'Porto', 'Lisbon']);
     sdkMock.getMyPreferences.mockResolvedValue({ savedSearches: [], revision: 'r2' } as never);
     await savedSearchesStore.load(true);
   });
@@ -494,7 +506,8 @@ describe('LibraryRail', () => {
     expect(screen.getByRole('link', { name: 'All albums' })).toHaveAttribute('href', Route.albums());
   });
 
-  it('opens Library care at the Library care hub', () => {
+  it('opens Library care at the Library care hub, for an account that added it (FL-2069)', () => {
+    sidebar({ libraryCare: true });
     render(LibraryRail);
 
     expect(screen.getByRole('link', { name: 'Library care' })).toHaveAttribute('href', Route.libraryCare());
@@ -524,7 +537,7 @@ describe('LibraryRail', () => {
     await waitFor(() => expect(container.querySelector('.fl-rail-title')).toBeNull());
   });
 
-  it('keeps Library care, Automations, Trash, Settings and Support in the footer, after the list that scrolls', () => {
+  it('keeps Trash, Settings and Support in the footer, after the list that scrolls', () => {
     const { container } = render(LibraryRail);
     const list = container.querySelector<HTMLElement>('.fl-sidebar-list')!;
     const footer = container.querySelector<HTMLElement>('.fl-rail-footer')!;
@@ -533,20 +546,55 @@ describe('LibraryRail', () => {
       within(footer)
         .getAllByRole('link')
         .map((link) => link.textContent?.trim()),
-    ).toEqual(['Library care', 'Automations', 'Trash', 'Settings', 'Support Frameleaf']);
+    ).toEqual(['Trash', 'Settings', 'Support Frameleaf']);
     expect(list).not.toContainElement(footer);
     expect(within(list).queryByRole('link', { name: 'Settings' })).toBeNull();
     // Reading and tab order stay list first, footer last.
     expect(list.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('thanks a supporter in place of "Support Frameleaf" once the server or the person has a key', () => {
+  it('has no support entry once the server or the person has a licence (FL-2069)', () => {
     authManager.isPurchased = true;
     const { container } = render(LibraryRail);
     const footer = container.querySelector<HTMLElement>('.fl-rail-footer')!;
 
-    expect(within(footer).getByRole('link', { name: 'Thanks for supporting' })).toHaveAttribute('href', Route.buy());
-    expect(within(footer).queryByRole('link', { name: 'Support Frameleaf' })).toBeNull();
+    expect(within(footer).queryByRole('link', { name: /support/i })).toBeNull();
+    expect(within(footer).getByRole('link', { name: 'Settings' })).toBeInTheDocument();
+  });
+
+  it('counts what Library care found on Settings, unless Library care is in the sidebar (FL-2069)', async () => {
+    authManager.setUser(userAdminFactory.build({ isAdmin: true }));
+    sdkMock.getIntegrityOverview.mockResolvedValue({ missing: 1, damaged: 2, stray: 0 } as never);
+    careAttention.set(0);
+    const { unmount } = render(LibraryRail);
+    careAttention.set(3);
+    expect(
+      await screen.findByRole('link', { name: /Settings.*Library care: 3 things need a look/ }),
+    ).toBeInTheDocument();
+    unmount();
+
+    sidebar({ libraryCare: true });
+    render(LibraryRail);
+    expect(screen.getByRole('link', { name: 'Settings' })).toBeInTheDocument();
+  });
+
+  it('lists the spaces in Shared, as many as the account chose and always the open one (FL-2069)', async () => {
+    const space = (id: string) => ({
+      album: albumFactory.build({ id, albumName: `Space ${id}`, kind: AlbumKind.Space, parentId: null }),
+      children: [],
+    });
+    serve({ roots: ['1', '2', '3', '4', '5', '6', '7'].map((id) => space(id)) });
+    app.page.url = new URL('http://localhost/albums/7');
+    const { unmount } = render(LibraryRail);
+    await screen.findByRole('link', { name: 'Space 1' });
+    const spaces = () => screen.queryAllByRole('link', { name: /^Space / }).map((link) => link.textContent?.trim());
+    expect(spaces()).toEqual(['Space 1', 'Space 2', 'Space 3', 'Space 4', 'Space 5', 'Space 7']);
+    unmount();
+
+    sidebar({ sharedSpaces: false });
+    render(LibraryRail);
+    expect(spaces()).toEqual([]);
+    expect(screen.getByRole('link', { name: 'All shared' })).toBeInTheDocument();
   });
 
   it('lists no partner library under Shared spaces, and no "All shared spaces" entry', async () => {
@@ -818,9 +866,34 @@ describe('LibraryRail pinned and recent albums (FL-1836)', () => {
 
   // The tree went missing when Pinned and Recent arrived (FL-1836); the owner wants both.
   const treeRows = () =>
-    names(within(albumsSection().getByRole('group', { name: 'All albums' })).queryAllByRole('link'));
+    names(within(albumsSection().getByRole('group', { name: 'Your albums' })).queryAllByRole('link'));
 
-  it('keeps the whole album tree under All albums, nested, below Pinned and Recent', async () => {
+  it('lists the first ten albums and the open one, and every one when asked (FL-2069)', async () => {
+    serve({ roots: Array.from({ length: 14 }, (_, index) => album(`a${index}`, `Album ${index}`)) });
+    app.page.url = new URL('http://localhost/albums/a13');
+    const { unmount } = render(LibraryRail);
+    await albumsSection().findByRole('link', { name: 'Album 0' });
+    expect(treeRows()).toHaveLength(11);
+    expect(treeRows().at(-1)).toBe('Album 13');
+    await fireEvent.click(screen.getByRole('button', { name: 'Show all 14' }));
+    expect(treeRows()).toHaveLength(14);
+    await fireEvent.click(screen.getByRole('button', { name: 'Show fewer' }));
+    expect(treeRows()).toHaveLength(11);
+    unmount();
+
+    sidebar({ albumsCount: -1 });
+    const all = render(LibraryRail);
+    expect(treeRows()).toHaveLength(14);
+    expect(screen.queryByRole('button', { name: /^Show / })).toBeNull();
+    all.unmount();
+
+    sidebar({ albumsCount: 0 });
+    render(LibraryRail);
+    expect(screen.queryByRole('group', { name: 'Your albums' })).toBeNull();
+    expect(albumsSection().getByRole('link', { name: 'All albums' })).toBeInTheDocument();
+  });
+
+  it('keeps the album tree under All albums, nested, below Pinned and Recent', async () => {
     serve({
       roots: [
         {
@@ -839,7 +912,7 @@ describe('LibraryRail pinned and recent albums (FL-1836)', () => {
     expect(treeRows()).toEqual(['Trips', 'Trip 2', 'Other']);
     // All albums heads the tree, after the pins
     expect(names(albumsSection().getAllByRole('link')).slice(0, 3)).toEqual(['Trip 2', 'All albums', 'Trips']);
-    const other = within(albumsSection().getByRole('group', { name: 'All albums' })).getByRole('link', {
+    const other = within(albumsSection().getByRole('group', { name: 'Your albums' })).getByRole('link', {
       name: 'Other',
     });
     expect(other).toHaveAttribute('draggable', 'true');
@@ -912,7 +985,7 @@ describe('LibraryRail pinned and recent albums (FL-1836)', () => {
     render(LibraryRail);
     await shortcut('Other');
     const row = () =>
-      within(albumsSection().getByRole('group', { name: 'All albums' })).getByRole('link', { name: 'Other' });
+      within(albumsSection().getByRole('group', { name: 'Your albums' })).getByRole('link', { name: 'Other' });
     await fireEvent.contextMenu(row(), { clientX: 20, clientY: 20 });
     await fireEvent.click(
       within(await screen.findByRole('menu', { name: 'Actions for Other' })).getByRole('menuitem', { name: 'Rename' }),
@@ -1061,10 +1134,14 @@ describe('LibraryRail pinned and recent albums (FL-1836)', () => {
     expect(albumsSection().queryByRole('heading', { name: 'Pinned' })).toBeNull();
   });
 
-  it('shows neither sub-heading with nothing pinned or opened', async () => {
+  it('shows neither Pinned nor Recent with nothing pinned or opened', async () => {
     render(LibraryRail);
     await waitFor(() => expect(sdkMock.getAlbumRail).toHaveBeenCalled());
-    expect(albumsSection().queryAllByRole('heading', { level: 3 })).toHaveLength(0);
+    expect(
+      albumsSection()
+        .queryAllByRole('heading', { level: 3 })
+        .map((heading) => heading.textContent),
+    ).toEqual(['Your albums']);
     expect(albumsSection().getByRole('link', { name: 'All albums' })).toBeInTheDocument();
   });
 

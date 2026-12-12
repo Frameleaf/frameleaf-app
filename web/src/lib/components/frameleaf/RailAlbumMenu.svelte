@@ -56,7 +56,7 @@
 
   let { albums, fullAlbums, onRename, onRefresh }: Props = $props();
 
-  type Target = { album: AlbumRailItemDto } | { section: 'albums' | 'spaces' };
+  type Target = { album: AlbumRailItemDto } | { section: 'albums' | 'shared' };
   /** The full albums once read, for the dialogs and for what only they tell (a partner copy cannot merge). */
   let full = $state<AlbumResponseDto[] | null>(null);
   let fullRequest: Promise<AlbumResponseDto[]> | null = null;
@@ -144,7 +144,7 @@
     });
     return true;
   };
-  export const openHeading = (section: 'albums' | 'spaces', point: { x: number; y: number }) => {
+  export const openHeading = (section: 'albums' | 'shared', point: { x: number; y: number }) => {
     target = { section };
     at = point;
     used = true;
@@ -281,7 +281,7 @@
         'frameleaf_albums_create_collection',
       )}
     </MenuItem>
-  {:else if target?.section === 'spaces'}
+  {:else if target?.section === 'shared'}
     <MenuItem onSelect={() => run((loaded) => loaded.create(AlbumKind.Space))}>
       <Icon icon={mdiFolderPlusOutline} size="18" aria-hidden={true} />{$t('frameleaf_albums_create_space')}
     </MenuItem>

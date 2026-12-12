@@ -42,7 +42,7 @@ const railLink = (page: Page, name: string) =>
 test.describe('Sidebar options (FL-1886)', () => {
   test('the usual sidebar shows every entry', async ({ context, page }) => {
     await setup(context);
-    await page.goto('/user-settings?area=care');
+    await page.goto('/user-settings?area=trash&section=contents');
 
     for (const name of ['Library', 'Favorites', 'Best Photos', 'Archive', 'All albums', 'All shared', 'Settings']) {
       await expect(railLink(page, name)).toBeVisible();
@@ -67,9 +67,16 @@ test.describe('Sidebar options (FL-1886)', () => {
         sharedSpaces: false,
         recentAlbums: false,
         recentAlbumsCount: 3,
+        tidy: true,
+        create: true,
+        automations: false,
+        feed: true,
+        albumsCount: 0,
+        spacesCount: 5,
+        sectionOrder: ['shared', 'explore', 'albums'],
       },
     });
-    await page.goto('/user-settings?area=care');
+    await page.goto('/user-settings?area=trash&section=contents');
 
     for (const name of ['Library', 'Locked', 'Places & map', 'Library care', 'Trash', 'Settings']) {
       await expect(railLink(page, name)).toBeVisible();
@@ -77,9 +84,7 @@ test.describe('Sidebar options (FL-1886)', () => {
     for (const name of ['Favorites', 'Best Photos', 'Archive', 'Documents', 'All albums', 'All shared']) {
       await expect(railLink(page, name)).toHaveCount(0);
     }
-    await expect(
-      page.getByTestId('sidebar-parent').getByRole('link', { name: /Support Frameleaf|Thanks/ }),
-    ).toHaveCount(0);
+    await expect(page.getByTestId('sidebar-parent').getByRole('link', { name: 'Support Frameleaf' })).toHaveCount(0);
     // A page taken out of the sidebar still opens by its address.
     await page.goto('/favorites');
     await expect(page).toHaveURL(/\/favorites/);
@@ -94,7 +99,7 @@ test.describe('Sidebar options (FL-1886)', () => {
 
     const places = page.getByRole('region', { name: 'Other places in your sidebar' });
     const preview = page.getByRole('complementary', { name: 'Your sidebar' });
-    await expect(places.getByRole('switch')).toHaveCount(9);
+    await expect(places.getByRole('switch')).toHaveCount(12);
     await expect(preview.getByText('Favorites', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Back to the usual sidebar' })).toHaveCount(0);
 
@@ -106,14 +111,18 @@ test.describe('Sidebar options (FL-1886)', () => {
     await expect(page.getByRole('switch', { name: 'Show Best Photos in sidebar' })).toBeDisabled();
     await expect(preview.getByText('Best Photos', { exact: true })).toHaveCount(0);
 
-    // Recent albums: the count goes with the switch.
-    const albums = page.getByRole('region', { name: 'Albums in your sidebar' });
-    await expect(albums.getByRole('group', { name: 'How many recent albums' })).toBeVisible();
-    await albums.getByRole('switch', { name: 'Show Recent albums in sidebar' }).click();
-    await expect(albums.getByRole('group', { name: 'How many recent albums' })).toHaveCount(0);
+    // Recent albums: None takes them out (FL-2069).
+    const recent = page.getByRole('group', { name: 'How many recent albums' });
+    await recent.getByRole('button', { name: 'None' }).click();
+    await expect(preview.getByText('Recent albums', { exact: true })).toHaveCount(0);
+
+    // The sections move with their arrows.
+    await page.getByRole('button', { name: 'Move Albums up' }).click();
+    await expect(preview.getByRole('heading', { level: 3 })).toHaveText(['Shared', 'Albums', 'Explore']);
 
     await page.getByRole('button', { name: 'Back to the usual sidebar' }).click();
     await expect(preview.getByText('Favorites', { exact: true })).toBeVisible();
-    await expect(albums.getByRole('group', { name: 'How many recent albums' })).toBeVisible();
+    await expect(preview.getByText('Recent albums', { exact: true })).toBeVisible();
+    await expect(preview.getByRole('heading', { level: 3 })).toHaveText(['Shared', 'Explore', 'Albums']);
   });
 });

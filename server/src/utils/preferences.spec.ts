@@ -488,6 +488,30 @@ describe('navigation defaults (FL-30 / FL-146)', () => {
     );
   });
 
+  it('FL-2069: keeps Library care and Automations in Settings unless turned on', () => {
+    expect(getPreferences([]).sidebar).toMatchObject({
+      libraryCare: false,
+      automations: false,
+      albumsCount: 10,
+      spacesCount: 5,
+      sectionOrder: ['shared', 'explore', 'albums'],
+    });
+    const preferences = getPreferences(
+      stored({ sidebar: { libraryCare: true, sectionOrder: ['albums', 'shared', 'explore'] } }),
+    );
+    expect(preferences.sidebar.libraryCare).toBe(true);
+    expect(preferences.sidebar.sectionOrder).toEqual(['albums', 'shared', 'explore']);
+  });
+
+  it('FL-2069: an account that had turned All albums off gets no album list until it picks one', () => {
+    const preferences = getPreferences(stored({ sidebar: { allAlbums: false } }));
+    expect(preferences.sidebar.albumsCount).toBe(0);
+    preferences.sidebar.albumsCount = 10;
+    const partial = getPreferencesPartial(preferences);
+    expect(partial).toEqual({ sidebar: { allAlbums: false, albumsCount: 10 } });
+    expect(getPreferences(stored(partial)).sidebar.albumsCount).toBe(10);
+  });
+
   it('keeps an entry an account or administrator hid', () => {
     const hidden = getPreferences(stored({ people: { sidebarWeb: false }, tags: { enabled: false } }));
     expect(hidden.people.sidebarWeb).toBe(false);

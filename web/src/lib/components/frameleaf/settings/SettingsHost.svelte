@@ -78,6 +78,7 @@
     isPlainArea,
     defaultSettingsArea,
     isPlaceArea,
+    navAreaOf,
     isScreenArea,
     PAGE_DESCRIPTIONS,
     resolveSettingsArea,
@@ -139,6 +140,7 @@
     mdiShieldCheckOutline,
     mdiShieldLockOutline,
     mdiTools,
+    mdiRobotOutline,
   } from '@mdi/js';
   import { tick, untrack, type Snippet } from 'svelte';
   import { t, type Translations } from 'svelte-i18n';
@@ -355,20 +357,12 @@
    * of Backup (design review finding 66) and a repair tool opened from Library care stays there.
    */
   const area = $derived(careTool ? 'care' : presentedArea(addressArea, selected?.key));
-  /** FL-1806: Library care and Trash are places beside the library rail, not Settings. */
-  const place = $derived(isPlaceArea(area, page.url.searchParams.get('section')));
-  /** FL-1886: Import's tools kept under Utilities (iCloud Photos, the phone apps) show as part of Import. */
-  const navArea = $derived(
-    area === 'utilities' && isImportTool(page.url.searchParams.get('section')) ? 'backup' : area,
-  );
-  /** FL-1808: iCloud Photos and the phone apps belong to Import; the other tools to Library care. */
-  const placeTitle = $derived(
-    area === 'utilities' && isImportTool(page.url.searchParams.get('section'))
-      ? areaCopy.backup.title
-      : areaCopy[area].title,
-  );
-  /** The Settings list holds preferences only. */
-  const navAreas = $derived(visibleAreas.filter((item) => !isPlaceArea(item.id)));
+  /** FL-1806: Trash is a place beside the library rail, not Settings. */
+  const place = $derived(isPlaceArea(area));
+  /** FL-1886, FL-2069: Utilities' tools show as part of Import (iCloud Photos, the phone apps) or Library care. */
+  const navArea = $derived(navAreaOf(area, page.url.searchParams.get('section')));
+  /** The Settings list: no row for Utilities, whose tools belong to other rows, nor for Trash. */
+  const navAreas = $derived(visibleAreas.filter((item) => item.id !== 'utilities' && !isPlaceArea(item.id)));
   const sectionLanding = $derived(SECTION_LANDINGS[area]);
   const plainLanding = $derived(PLAIN_LANDINGS[area]);
   const backupPage = $derived(
@@ -898,6 +892,13 @@
                   {/each}
                 </div>
               {/if}
+              <!-- FL-2069: Automations is a page of its own, listed under Library care. -->
+              {#if item.id === 'care'}
+                <a class="area" href={Route.automations()} title={$t('automation_title')}>
+                  <span class="tile"><Icon icon={mdiRobotOutline} size="16" aria-hidden /></span>
+                  <span>{$t('automation_title')}</span>
+                </a>
+              {/if}
             {/each}
           </div>
         {/each}
@@ -927,7 +928,7 @@
         <Icon icon={mdiServerOutline} size="1rem" aria-hidden />
         {serverName}
         <span class="cc-context-divider">/</span>
-        {place ? placeTitle : $t('settings')}
+        {place ? areaCopy[area].title : $t('settings')}
       </span>
       {#if scoped}
         <label class="cc-account-scope">
@@ -1270,6 +1271,7 @@
   .area {
     position: relative;
     display: flex;
+    text-decoration: none;
     align-items: center;
     gap: var(--fl-space-2);
     /* command-center.css: an inset rounded row, 10px in from each side of the rail. */
