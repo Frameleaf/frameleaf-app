@@ -21,6 +21,7 @@
   import Toggle from '$lib/components/frameleaf/Toggle.svelte';
   import { emptyDiscoveryQuery, parseDiscoveryQueryText } from '$lib/components/discovery/query';
   import {
+    automationShareUserIds,
     automationSummary,
     availableTemplates,
     libraryRunConfirmation,
@@ -29,6 +30,7 @@
   } from '$lib/frameleaf/automations';
   import '$lib/frameleaf/automations.css';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
+  import { resolveWorkflowReferences } from '$lib/frameleaf/workflow-references';
   import { workflowFromSearch } from '$lib/frameleaf/workflow-source';
   import {
     draftFromWorkflow,
@@ -111,6 +113,19 @@
     }
   };
   onMount(() => void load());
+
+  /** Who the automations share with, by id, for their summaries. */
+  let userNames = $state<Record<string, string>>({});
+  $effect(() => {
+    const ids = workflows.flatMap((workflow) =>
+      automationShareUserIds(draftFromWorkflow(workflow), pluginManager.methods),
+    );
+    if (ids.length > 0) {
+      void resolveWorkflowReferences('UserId', ids).then((people) => {
+        userNames = Object.fromEntries(people.map(({ id, label }) => [id, label]));
+      });
+    }
+  });
 
   /** Kit 3 refuses `noScroll`/`keepFocus` (and deprecates `replaceState`); `reset: false` keeps scroll and focus. */
   const navigate = (params?: Parameters<typeof Route.automations>[0], replace = false) =>
@@ -487,7 +502,13 @@
               <button type="button" class="open" onclick={() => open(workflow)}>
                 <strong>{name}</strong>
                 <span class="au-muted">
-                  {automationSummary(draftFromWorkflow(workflow), pluginManager.methods, $t, $locale ?? undefined)}
+                  {automationSummary(
+                    draftFromWorkflow(workflow),
+                    pluginManager.methods,
+                    $t,
+                    $locale ?? undefined,
+                    userNames,
+                  )}
                 </span>
                 <!-- On or off is the switch's to say; the line only appears when something needs fixing -->
                 {#if workflow.issues.length > 0}

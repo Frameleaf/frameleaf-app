@@ -1694,6 +1694,8 @@
   "automation_summary_branches": "segue caminhos condicionais",
   "automation_summary_matches": "e cumpre {count, plural, one {# condição} other {# condições}}",
   "automation_summary_no_actions": "ainda não faz nada",
+  "automation_summary_share_with": "partilha com {names}",
+  "automation_summary_share_with_people": "{count, plural, =0 {partilha com as pessoas que escolher} one {partilha com # pessoa} other {partilha com # pessoas}}",
   "automation_summary_unavailable_action": "uma ação que não está disponível",
   "automation_summary_when": "Quando {trigger}",
   "automation_summary_when_generic": "Quando esta automatização é executada",

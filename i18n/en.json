@@ -1646,6 +1646,8 @@
   "automation_summary_branches": "follows branches",
   "automation_summary_matches": "and it matches {count, plural, one {# condition} other {# conditions}}",
   "automation_summary_no_actions": "do nothing yet",
+  "automation_summary_share_with": "share with {names}",
+  "automation_summary_share_with_people": "{count, plural, =0 {share with people you choose} one {share with # person} other {share with # people}}",
   "automation_summary_unavailable_action": "an action that is not available",
   "automation_summary_when": "When {trigger}",
   "automation_summary_when_generic": "When this automation runs",

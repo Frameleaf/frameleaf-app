@@ -172,6 +172,23 @@ test.describe('search palette', () => {
     await expect(reopened.getByRole('button', { name: 'Advanced filters' })).toHaveAttribute('aria-pressed', 'true');
   });
 
+  // FL-2071: the glass must not become the containing block of a picker's fixed list.
+  test("an Advanced filter's list opens under its field and an option can be clicked", async ({ page }) => {
+    const palette = await openPalette(page);
+    await palette.getByRole('button', { name: 'Advanced filters' }).click();
+    const field = palette.getByRole('combobox', { name: 'Country' });
+    await field.click();
+    const option = palette.getByRole('option', { name: 'Any country' });
+    const list = palette.getByRole('listbox').filter({ has: page.getByRole('option', { name: 'Any country' }) });
+    await expect(async () => {
+      const [listBox, fieldBox] = [await list.boundingBox(), await field.boundingBox()];
+      expect(Math.abs(listBox!.x - fieldBox!.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(listBox!.y - (fieldBox!.y + fieldBox!.height))).toBeLessThanOrEqual(1);
+    }).toPass({ timeout: 5000 });
+    await option.click();
+    await expect(option).toBeHidden();
+  });
+
   test('">" hands off to the command palette and Enter shows all results', async ({ page }) => {
     let palette = await openPalette(page);
     await palette.getByRole('combobox', { name: 'Search query' }).pressSequentially('>');

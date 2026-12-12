@@ -496,7 +496,7 @@
   :where(.frameleaf .fl-sheet, .fl-scope .fl-sheet, .frameleaf.fl-sheet) {
     animation:
       fl-fade-in var(--fl-duration-fade) var(--fl-ease) both,
-      fl-sheet-in var(--fl-duration-sheet) var(--fl-spring) both;
+      fl-sheet-in var(--fl-duration-sheet) var(--fl-spring) backwards;
   }
 
   :where(.frameleaf .fl-sheet.fl-leaving, .fl-scope .fl-sheet.fl-leaving, .frameleaf.fl-sheet.fl-leaving) {

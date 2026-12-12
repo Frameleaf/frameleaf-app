@@ -311,7 +311,7 @@
     box-shadow: var(--fl-shadow-4);
     animation:
       fl-fade-in var(--fl-duration-fade) var(--fl-ease) both,
-      fl-sheet-in var(--fl-duration-sheet) var(--fl-spring) both;
+      fl-sheet-in var(--fl-duration-sheet) var(--fl-spring) backwards;
   }
   .locked-dialog::backdrop {
     background: var(--fl-scrim);

@@ -1694,6 +1694,8 @@
   "automation_summary_branches": "folgt Verzweigungen",
   "automation_summary_matches": "und {count, plural, one {# Bedingung trifft} other {# Bedingungen treffen}} zu",
   "automation_summary_no_actions": "tut noch nichts",
+  "automation_summary_share_with": "teilt mit {names}",
+  "automation_summary_share_with_people": "{count, plural, =0 {teilt mit Personen deiner Wahl} one {teilt mit # Person} other {teilt mit # Personen}}",
   "automation_summary_unavailable_action": "eine Aktion, die nicht verfügbar ist",
   "automation_summary_when": "Auslöser: {trigger}",
   "automation_summary_when_generic": "Wenn diese Automatisierung läuft",

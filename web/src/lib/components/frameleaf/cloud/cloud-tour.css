@@ -19,7 +19,7 @@
   box-shadow: var(--fl-shadow-4);
   animation:
     fl-fade-in var(--fl-duration-fade) var(--fl-ease) both,
-    fl-sheet-in var(--fl-duration-sheet) var(--fl-spring) both;
+    fl-sheet-in var(--fl-duration-sheet) var(--fl-spring) backwards;
 }
 /*
  * The shared scrim. The fallbacks repeat the token values for engines where ::backdrop does not
