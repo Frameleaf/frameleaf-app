@@ -385,17 +385,18 @@
     display: flex;
     flex: 0 1 11px;
     align-items: flex-end;
+    justify-content: center;
     width: 11px;
     min-width: 0;
     min-height: 0;
     height: 100%;
-    padding: 0 1px;
+    padding: 0;
     border: none;
     background: transparent;
     cursor: pointer;
   }
   .fl-quick-bars span {
-    width: 100%;
+    width: calc(100% - 2px);
     border-radius: var(--fl-radius-xs) var(--fl-radius-xs) 0 0;
     background: var(--fl-muted);
     opacity: 0.55;
