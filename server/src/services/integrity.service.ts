@@ -458,7 +458,7 @@ export class IntegrityService extends BaseService {
   }
 
   @OnJob({ name: JobName.IntegrityUntrackedFilesQueueAll, queue: QueueName.IntegrityCheck })
-  async handleUntrackedFilesQueueAll({ refreshOnly }: IIntegrityJob = {}): Promise<JobStatus> {
+  async handleUntrackedFilesQueueAll({ refreshOnly, manual }: IIntegrityJob = {}): Promise<JobStatus> {
     await this.queueRefreshAllUntrackedFiles();
 
     if (refreshOnly) {
@@ -502,6 +502,7 @@ export class IntegrityService extends BaseService {
           type: batchType,
           paths: batchPaths,
           runId,
+          ...(manual && { manual }),
         },
       });
 
@@ -523,7 +524,7 @@ export class IntegrityService extends BaseService {
     return status;
   }
 
-  private async checkUntrackedFiles({ paths }: Omit<IIntegrityUntrackedFilesJob, 'runId'>): Promise<JobStatus> {
+  private async checkUntrackedFiles({ paths, manual }: Omit<IIntegrityUntrackedFilesJob, 'runId'>): Promise<JobStatus> {
     this.logger.log(`Processing batch of ${paths.length} files to check if they are untracked.`);
 
     // Every owner of a file on disk — originals, sidecars, thumbnails, video frames, develop versions,
@@ -537,7 +538,7 @@ export class IntegrityService extends BaseService {
       // FL-1532: photos among them are read once and put back by themselves. Whatever is in a library
       // after that is no longer a finding.
       const placed: string[] = [];
-      await this.eventRepository.emit('IntegrityUntrackedFound', { paths: [...untrackedFiles], placed });
+      await this.eventRepository.emit('IntegrityUntrackedFound', { paths: [...untrackedFiles], placed, manual });
       for (const path of placed) {
         untrackedFiles.delete(path);
       }

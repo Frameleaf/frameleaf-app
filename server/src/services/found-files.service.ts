@@ -131,7 +131,7 @@ export class FoundFilesService {
   }
 
   @OnEvent({ name: 'IntegrityUntrackedFound', workers: [FrameleafWorker.Microservices] })
-  async onUntrackedFound({ paths, placed }: ArgOf<'IntegrityUntrackedFound'>): Promise<void> {
+  async onUntrackedFound({ paths, placed, manual }: ArgOf<'IntegrityUntrackedFound'>): Promise<void> {
     const roots = [StorageFolder.Upload, StorageFolder.Library].map((folder) => StorageCore.getBaseFolder(folder));
     const originals = paths.filter((path) => mimeTypes.isAsset(path) && roots.some((root) => isPathWithin(root, path)));
     const settings = await this.mediaHealthService.careSettings();
@@ -152,7 +152,7 @@ export class FoundFilesService {
     const counts: Record<Sorted, number> = { back: 0, added: 0, spare: 0, needs: 0, skipped: 0 };
     for (const path of originals) {
       try {
-        const outcome = await this.sort(path, known.get(path), owners, added, settings.putBackFoundFiles);
+        const outcome = await this.sort(path, known.get(path), owners, added, settings.putBackFoundFiles, !!manual);
         counts[outcome]++;
         if (outcome === 'back' || outcome === 'added') {
           placed.push(path);
@@ -187,6 +187,7 @@ export class FoundFilesService {
     owners: Owner[],
     added: Map<string, number>,
     putBack: boolean,
+    manual: boolean,
   ): Promise<Sorted> {
     if (await isLockedPath(path)) {
       // FL-721: a sealed Locked file is never brought back as a new photo of its ciphertext
@@ -211,7 +212,8 @@ export class FoundFilesService {
       unchanged && !readBySearch
         ? [...known.steps]
         : [
-            { step: 'found', at: at() },
+            // FL-2054: which check found it, so its story does not call a Check now the nightly check
+            { step: 'found', at: at(), facts: { by: manual ? 'check-now' : 'schedule' } },
             ...(readBySearch
               ? [{ step: 'read', at: new Date(known.sortedAt).toISOString(), outcome: 'ok' } satisfies FoundFileStep]
               : []),
@@ -475,6 +477,8 @@ export class FoundFilesService {
    * Undo what was done by itself. A file that went back under a missing photo: the photo points where
    * it did before, and is missing again. A file that was added: the photo leaves the library. Either
    * way the file stays on the drive, untouched, and is not sorted again while it is the same file.
+   * FL-2054: an added photo's file the storage template has moved since is left where it is now; the
+   * file's row moves with it, and the answer names that place.
    */
   async undo(auth: AuthDto, id: string): Promise<FoundFileDetailResponseDto> {
     const file = await this.find(id);
@@ -505,7 +509,10 @@ export class FoundFilesService {
           sizeInBytes: stat.size,
           modifiedAt: stat.mtime,
           outcome: 'left',
-          steps: [...file.steps, { step: 'undone', at: now(), facts: { was: 'added' } }],
+          steps: [
+            ...file.steps,
+            { step: 'undone', at: now(), facts: { was: 'added', foundAt: file.path, movedTo: asset.originalPath } },
+          ],
         });
         movedTo = asset.originalPath;
       }
@@ -517,12 +524,18 @@ export class FoundFilesService {
     } else {
       throw new BadRequestException('Nothing was done with this file that can be undone');
     }
-    await this.foundFileRepository.upsert({
-      ...this.remembered(file),
-      outcome: 'left',
-      reason: null,
-      steps: [...file.steps, { step: 'undone', at: now(), facts: { was: file.outcome } }],
-    });
+    if (movedTo) {
+      // FL-2054: the file is no longer where it was found, so that row is gone: one file, one row, and the
+      // count stays right. A second row for the old path would be a file nobody can sort again.
+      await this.foundFileRepository.delete(file.id);
+    } else {
+      await this.foundFileRepository.upsert({
+        ...this.remembered(file),
+        outcome: 'left',
+        reason: null,
+        steps: [...file.steps, { step: 'undone', at: now(), facts: { was: file.outcome } }],
+      });
+    }
     // the answer is the file that is left on the drive, which is the one that can be sorted again
     const [moved] = movedTo ? await this.foundFileRepository.getByPaths([movedTo]) : [];
     return this.get(auth, moved?.id ?? id);
