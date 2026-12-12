@@ -1694,6 +1694,8 @@
   "automation_summary_branches": "følger forgreninger",
   "automation_summary_matches": "og den oppfyller {count, plural, one {# betingelse} other {# betingelser}}",
   "automation_summary_no_actions": "gjør ingenting ennå",
+  "automation_summary_share_with": "deler med {names}",
+  "automation_summary_share_with_people": "{count, plural, =0 {deler med personer du velger} one {deler med # person} other {deler med # personer}}",
   "automation_summary_unavailable_action": "en handling som ikke er tilgjengelig",
   "automation_summary_when": "Når {trigger}",
   "automation_summary_when_generic": "Når denne automatiseringen kjøres",

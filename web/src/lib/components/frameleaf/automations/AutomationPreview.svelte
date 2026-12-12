@@ -6,7 +6,8 @@
    * preview says so and never stops a save.
    */
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
-  import { automationSummary, changesLibraryPhotos } from '$lib/frameleaf/automations';
+  import { automationShareUserIds, automationSummary, changesLibraryPhotos } from '$lib/frameleaf/automations';
+  import { resolveWorkflowReferences } from '$lib/frameleaf/workflow-references';
   import { draftToCreateDto, type WorkflowDraft } from '$lib/frameleaf/workflows';
   import { Route } from '$lib/route';
   import { getAssetMediaUrl } from '$lib/utils';
@@ -17,7 +18,7 @@
     type PluginMethodResponseDto,
     type WorkflowPreviewResponseDto,
   } from '@frameleaf/sdk';
-  import { t } from 'svelte-i18n';
+  import { locale, t } from 'svelte-i18n';
 
   let {
     draft,
@@ -112,7 +113,18 @@
     };
   });
 
-  const summary = $derived(automationSummary(draft, methods, $t));
+  /** Who the automation shares with, by id, for the summary. */
+  let userNames = $state<Record<string, string>>({});
+  // joined, so an edit that leaves the people alone looks nobody up again
+  const shareIds = $derived(automationShareUserIds(draft, methods).join(','));
+  $effect(() => {
+    if (shareIds) {
+      void resolveWorkflowReferences('UserId', shareIds.split(',')).then((people) => {
+        userNames = Object.fromEntries(people.map(({ id, label }) => [id, label]));
+      });
+    }
+  });
+  const summary = $derived(automationSummary(draft, methods, $t, $locale ?? undefined, userNames));
   const changes = $derived(changesLibraryPhotos(draft, methods));
   /** A step the preview could not check may change the count when it runs (FL-729). */
   const unchecked = $derived(result?.steps.some((step) => step.result === WorkflowPreviewStepResult.Unchecked));

@@ -1694,6 +1694,8 @@
   "automation_summary_branches": "podąża ścieżkami warunkowymi",
   "automation_summary_matches": "i spełnia {count, plural, one {# warunek} few {# warunki} many {# warunków} other {# warunku}}",
   "automation_summary_no_actions": "na razie nic nie robi",
+  "automation_summary_share_with": "udostępnia tym osobom: {names}",
+  "automation_summary_share_with_people": "{count, plural, =0 {udostępnia wybranym osobom} one {udostępnia # osobie} few {udostępnia # osobom} many {udostępnia # osobom} other {udostępnia # osoby}}",
   "automation_summary_unavailable_action": "działanie, które jest niedostępne",
   "automation_summary_when": "Gdy {trigger}",
   "automation_summary_when_generic": "Gdy ta automatyzacja się uruchamia",
