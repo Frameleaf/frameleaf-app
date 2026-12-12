@@ -1071,12 +1071,24 @@ describe(AssetDevelopService.name, () => {
     },
   );
 
-  it('renders an original too large for the HDR codec to inspect as an ordinary photo', async () => {
-    mocks.media.inspectImageEncoding.mockRejectedValue(new SharpResourceLimitError('HDR encoded input is too large'));
-    mocks.media.encodeDevelopOutput.mockResolvedValue(Buffer.from('jpeg-bytes'));
-    await sut.preview(authStub.user1, asset.id, { recipe: defaultDevelopRecipe(), size: 640 });
-    expect(mocks.media.decodeImage).toHaveBeenCalled();
-  });
+  it.each([
+    ['scan.tif', true],
+    ['IMG_0001.HEIC', false],
+    ['pano.jpg', false],
+  ])(
+    'an original too large for the HDR codec to inspect renders as SDR only when it cannot be HDR: %s',
+    async (name, renders) => {
+      mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue({
+        ...getForGenerateThumbnail(asset),
+        originalFileName: name,
+      });
+      mocks.media.inspectImageEncoding.mockRejectedValue(new SharpResourceLimitError('HDR encoded input is too large'));
+      mocks.media.encodeDevelopOutput.mockResolvedValue(Buffer.from('jpeg-bytes'));
+      const preview = sut.preview(authStub.user1, asset.id, { recipe: defaultDevelopRecipe(), size: 640 });
+      await (renders ? preview : expect(preview).rejects.toBeInstanceOf(SharpResourceLimitError));
+      expect(mocks.media.decodeImage).toHaveBeenCalledTimes(renders ? 1 : 0);
+    },
+  );
 
   describe.each([3, 4, 5, 6])('HDR version %s', (version) => {
     beforeEach(() =>

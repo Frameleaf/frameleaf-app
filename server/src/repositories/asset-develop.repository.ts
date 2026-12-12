@@ -746,12 +746,16 @@ export class AssetDevelopRepository {
     `.execute(this.db);
     return rows[0];
   }
-  /** Fails a version that never started rendering, in one statement, so a cancel that lands meanwhile is kept. */
+  /**
+   * Fails a version that is waiting for its render, in one statement: a cancel that lands meanwhile is kept, and a
+   * version that has since finished or failed is left as it is.
+   */
   async failUnlessCancelled(id: string, error: string): Promise<boolean> {
     const { rows } = await sql`
       UPDATE ${TABLE}
       SET status = ${AssetDevelopRevisionStatus.Failed}, error = ${error}, "updatedAt" = now()
       WHERE id = ${id}::uuid AND NOT "cancelRequested"
+        AND status IN (${AssetDevelopRevisionStatus.Queued}, ${AssetDevelopRevisionStatus.Rendering})
       RETURNING id
     `.execute(this.db);
     return rows.length > 0;

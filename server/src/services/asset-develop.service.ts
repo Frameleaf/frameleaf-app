@@ -2503,9 +2503,11 @@ export class AssetDevelopService {
     }
     const isRaw = mimeTypes.isRaw(source.originalFileName);
     if (!isRaw) {
-      // An original too large for the HDR codec to read (a big TIFF) is not one of its formats: it renders as SDR.
+      // An original too large for the HDR codec to read renders as SDR when it is not one of the codec's formats
+      // (a big TIFF). A JPEG, HEIC or AVIF that large may be HDR and nothing here can tell: it is refused.
       const encoding = await this.mediaRepository.inspectImageEncoding(source.originalPath).catch((error) => {
-        if (error instanceof SharpResourceLimitError) return;
+        if (error instanceof SharpResourceLimitError && !/\.(jpe?g|hei[cf]|hif|avif)$/i.test(source.originalFileName))
+          return;
         throw error;
       });
       // Every HDR photo is carried to an HDR recipe before any render, so reaching here is a bug. Failing is what keeps
