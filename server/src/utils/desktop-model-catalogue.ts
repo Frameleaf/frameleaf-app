@@ -370,23 +370,19 @@ export const parseDesktopModelCatalogue = (value: unknown): DesktopModelCatalogu
   }
 };
 
-let cachedRawCatalogue: string | undefined;
 let releasedCatalogueJson: { profiles: Record<string, unknown>[] } | undefined;
 let releasedCatalogue: DesktopModelCatalogue | undefined;
 
 export const loadDesktopModelCatalogueJson = (): { profiles: Record<string, unknown>[] } => {
-  const raw = readFileSync(join(import.meta.dirname, '../../resources/desktop/model-catalogue.json'), 'utf8');
-  if (raw !== cachedRawCatalogue || !releasedCatalogueJson) {
-    cachedRawCatalogue = raw;
+  if (!releasedCatalogueJson) {
+    const raw = readFileSync(join(import.meta.dirname, '../../resources/desktop/model-catalogue.json'), 'utf8');
     releasedCatalogueJson = hydrateDesktopModelCatalogue(JSON.parse(raw)) as { profiles: Record<string, unknown>[] };
-    releasedCatalogue = undefined;
   }
   return releasedCatalogueJson;
 };
 
 export const loadDesktopModelCatalogue = (): DesktopModelCatalogue => {
-  const json = loadDesktopModelCatalogueJson();
-  releasedCatalogue ??= parseDesktopModelCatalogue(json);
+  releasedCatalogue ??= parseDesktopModelCatalogue(loadDesktopModelCatalogueJson());
   return releasedCatalogue;
 };
 export const matchDesktopModelProfile = (

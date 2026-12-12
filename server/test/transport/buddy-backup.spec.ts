@@ -327,7 +327,13 @@ it('backs up and restores two real apps bidirectionally without exposing hosted 
     const items: Array<{ missing: Item; current: Item; member: Item; emptyAlbum: string; album: string }> = [];
     const snapshotIds: string[] = [];
     const sentinels: string[] = [];
-    await Promise.all(
+    const settleAll = async (tasks: Array<Promise<unknown>>): Promise<void> => {
+      const results = await Promise.allSettled(tasks);
+      for (const result of results) {
+        if (result.status === 'rejected') throw result.reason;
+      }
+    };
+    await settleAll(
       BUDDY_SIDES.map(async (side, index) => {
         const url = `http://127.0.0.1:${side === 'a' ? 3285 : 3286}`;
         const db = postgres(`postgres://postgres:postgres@127.0.0.1:${side === 'a' ? 5535 : 5536}/frameleaf`, {
@@ -495,18 +501,19 @@ it('backs up and restores two real apps bidirectionally without exposing hosted 
     }
     expect(pair.vaults[0].vaultId === pair.vaults[1].vaultId).toBe(false);
     expect(pair.vaults[0].sourceKey.x === pair.vaults[1].sourceKey.x).toBe(false);
-    await Promise.all(
+    await settleAll(
       apps.map(async (app, index) => {
         const saved = await status(app);
         expect(saved.pairing).toEqual(pair);
         const kit = BuddyKitSchema.parse(await json(app, `${adminRoute}/key`, 'POST', app.admin.token, undefined, 201));
         kits[index] = kit;
         sentinels.push(...Object.values(kit.keys));
-        const [, transport] = await Promise.all([
+        await settleAll([
           json(app, `${adminRoute}/key/verify`, 'POST', app.admin.token, kit, 201),
-          startBuddyTransport(root, app.side, saved.instanceId, () => report.phase),
+          startBuddyTransport(root, app.side, saved.instanceId, () => report.phase).then((transport) => {
+            transports[index] = transport;
+          }),
         ]);
-        transports[index] = transport;
       }),
     );
     if (actual) {
@@ -1190,13 +1197,19 @@ it('backs up and restores two real apps bidirectionally without exposing hosted 
     report.privacy = 'both-hosted-snapshots-and-normal-photo-routes-refused; own-content-positive';
   } finally {
     // Persist the observations that failed acceptance too; success-only evidence hid the causal error.
-    report.transport = transports.filter(Boolean).map((transport, index) => ({
-      destination: BUDDY_SIDES[index],
-      ...transport.metrics,
-      failures: [...transport.failures],
-      diagnostics: [...transport.diagnostics],
-      deliberateOutages: [...transport.outages],
-    }));
+    report.transport = transports.flatMap((transport, index) =>
+      transport
+        ? [
+            {
+              destination: BUDDY_SIDES[index],
+              ...transport.metrics,
+              failures: [...transport.failures],
+              diagnostics: [...transport.diagnostics],
+              deliberateOutages: [...transport.outages],
+            },
+          ]
+        : [],
+    );
     report.durationMs = Date.now() - started;
     try {
       await writeFile(join(root, 'evidence', 'buddy.json'), JSON.stringify(report, null, 2));

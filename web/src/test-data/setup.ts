@@ -142,10 +142,8 @@ HTMLSelectElement.prototype.querySelectorAll = function (this: HTMLSelectElement
 } as typeof HTMLSelectElement.prototype.querySelectorAll;
 
 // FL-1802: lists kept for the session (the tags, the filter panel's vocabularies) never carry from one
-// test to the next. Imported lazily on first test, not at the top, so a spec's own module mocks are
-// in place first, then reused for the rest of the file.
-let resetSessionCachesFn: (() => void) | undefined;
+// test to the next. Imported here, not at the top, so a spec's own module mocks are in place first.
 beforeEach(async () => {
-  resetSessionCachesFn ??= (await import('$lib/frameleaf/session-cache')).resetSessionCaches;
-  resetSessionCachesFn();
+  const { resetSessionCaches } = await import('$lib/frameleaf/session-cache');
+  resetSessionCaches();
 });

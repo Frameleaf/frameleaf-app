@@ -314,7 +314,7 @@ const required = {
     "server-unit-tests",
     /test "\$RESULT" = success/,
   ],
-  "Test Web": ["test.yml", "web-unit-tests", /ci-unit/],
+  "Test Web": ["test.yml", "web-unit-tests", /test "\$RESULT" = success/],
   "Lint Web": ["test.yml", "web-lint", /test "\$RESULT" = success/],
   "Medium Tests (Server)": [
     "test.yml",
@@ -434,6 +434,7 @@ test("all nine protected checks execute on Frameleaf main PRs", () => {
         "server-medium-tests": "server-medium-core-tests",
         "server-unit-tests": "server-unit-lanes",
         "web-lint": "web-lint-shards",
+        "web-unit-tests": "web-unit-lanes",
       }[id],
       `${name} must execute directly or aggregate every isolated shard`,
     );
@@ -2034,7 +2035,16 @@ test("media fixture source is immutable and the owned archive cannot publish", (
     assert.ok(retrieve > 0, `${file}:${id} must retrieve the frozen source`);
     assert.equal(steps[retrieve].run, "bash scripts/checkout-test-assets.sh");
     assert.equal(steps[retrieve]["working-directory"], ".");
-    assert.equal(steps[retrieve].if, undefined);
+    if (file === "test.yml" && id === "e2e-tests-server-cli") {
+      // Only suites that touch e2e/test-assets (or import e2e/src/utils.ts) retrieve the frozen
+      // fixture archive; buddy and transport do not consume frozen media fixtures.
+      assert.equal(
+        steps[retrieve].if,
+        "${{ !cancelled() && (startsWith(matrix.suite, 'api-') || matrix.suite == 'maintenance' || matrix.suite == 'accounting' || matrix.suite == 'cloud') }}",
+      );
+    } else {
+      assert.equal(steps[retrieve].if, undefined);
+    }
     assert.equal(steps[retrieve]["continue-on-error"], undefined);
     assert.ok(
       steps
@@ -2766,6 +2776,7 @@ test("FL-1764: heavy Test jobs wait for every fast check, and main is tested onl
   const aggregated = {
     "server-unit-lanes": "server-unit-tests",
     "web-lint-shards": "web-lint",
+    "web-unit-lanes": "web-unit-tests",
   };
   const fast = Object.entries(w.jobs)
     .filter(

@@ -1000,11 +1000,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Retrieve frozen media fixtures
-        if: ${{ !cancelled() && (startsWith(matrix.suite, 'api-') || matrix.suite == 'maintenance' || matrix.suite == 'accounting') }}
+        if: ${{ !cancelled() && (startsWith(matrix.suite, 'api-') || matrix.suite == 'maintenance' || matrix.suite == 'accounting' || matrix.suite == 'cloud') }}
         working-directory: .
         run: bash scripts/checkout-test-assets.sh
       - name: Ensure empty test-assets mount directory for suites without frozen fixtures
-        if: ${{ !cancelled() && (matrix.suite == 'transport' || matrix.suite == 'cloud') }}
+        if: ${{ !cancelled() && matrix.suite == 'transport' }}
         working-directory: .
         run: mkdir -p e2e/test-assets
       - name: Setup pnpm

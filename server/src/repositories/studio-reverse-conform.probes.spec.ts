@@ -15,10 +15,11 @@ describe('reverse probe process ownership', () => {
       executable,
       String.raw`#!${process.execPath}
 const fs = require('node:fs');
+const path = require('node:path');
 const args = process.argv.slice(2);
 const input = args.at(-1);
 fs.writeFileSync(${JSON.stringify(join(folder, 'arguments.json'))}, JSON.stringify(args));
-if (input.includes('/blocked-')) {
+if (path.basename(input).startsWith('blocked-')) {
   process.on('SIGTERM', () => {});
   fs.writeFileSync(input + '.pid', String(process.pid));
   setInterval(() => {}, 1000);

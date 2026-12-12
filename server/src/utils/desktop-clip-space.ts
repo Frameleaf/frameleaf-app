@@ -76,9 +76,10 @@ export const loadDesktopClipSpaces = (): DesktopClipSpaces => {
   const raw = readFileSync(join(import.meta.dirname, '../../resources/desktop/model-spaces.json'), 'utf8');
   const catalogue = loadDesktopModelCatalogue();
   if (raw !== cachedRawSpaces || catalogue !== cachedSpacesCatalogue || !releasedClipSpaces) {
+    const parsed = parseDesktopClipSpaces(JSON.parse(raw), catalogue);
     cachedRawSpaces = raw;
     cachedSpacesCatalogue = catalogue;
-    releasedClipSpaces = parseDesktopClipSpaces(JSON.parse(raw), catalogue);
+    releasedClipSpaces = parsed;
   }
   return releasedClipSpaces;
 };
