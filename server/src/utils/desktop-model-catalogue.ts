@@ -290,6 +290,47 @@ const profile = z
       invalid();
     }
   });
+const fixturesSchema = z.record(digest, z.string().min(1).max(22_369_624)).superRefine((value, context) => {
+  for (const [hash, encoded] of Object.entries(value)) {
+    const bytes = Buffer.from(encoded, 'base64');
+    if (bytes.length === 0 || bytes.length > 16 * 1024 * 1024 || bytes.toString('base64') !== encoded || sha(bytes) !== hash) {
+      context.addIssue({ code: 'custom', message: 'desktop_model_fixture_invalid' });
+      return;
+    }
+  }
+});
+
+/**
+ * Resolves a top-level `fixtures` map (keyed by `spec.fixtureSha256`) onto profiles that omit
+ * inline `fixtureBase64`, so on-disk catalogues avoid repeating multi-megabyte fixtures while
+ * every parsed profile and HTTP response carries inline `fixtureBase64`.
+ */
+export const hydrateDesktopModelCatalogue = (value: unknown): unknown => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const raw = value as Record<string, unknown>;
+  if (!Object.hasOwn(raw, 'fixtures')) return value;
+  const fixtures = fixturesSchema.parse(raw.fixtures);
+  const { fixtures: _omitted, ...rest } = raw;
+  if (!Array.isArray(rest.profiles)) return rest;
+  return {
+    ...rest,
+    profiles: rest.profiles.map((entry) => {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry;
+      const item = entry as Record<string, unknown>;
+      if (Object.hasOwn(item, 'fixtureBase64')) return item;
+      const itemSpec = item.spec;
+      const hash =
+        itemSpec && typeof itemSpec === 'object' && !Array.isArray(itemSpec)
+          ? (itemSpec as Record<string, unknown>).fixtureSha256
+          : undefined;
+      if (typeof hash === 'string' && Object.hasOwn(fixtures, hash)) {
+        return { ...item, fixtureBase64: fixtures[hash] };
+      }
+      return item;
+    }),
+  };
+};
+
 const catalogueSchema = z
   .strictObject({
     schemaVersion: z.literal(1),
@@ -305,7 +346,8 @@ export type DesktopModelCatalogue = z.infer<typeof catalogueSchema>;
 export type DesktopModelProfile = z.infer<typeof profile>;
 
 /** Validates release-owned catalogue data; parsing arbitrary data does not authorize a model grant. */
-export const parseDesktopModelCatalogue = (value: unknown): DesktopModelCatalogue => catalogueSchema.parse(value);
+export const parseDesktopModelCatalogue = (value: unknown): DesktopModelCatalogue =>
+  catalogueSchema.parse(hydrateDesktopModelCatalogue(value));
 export const matchDesktopModelProfile = (
   catalogue: DesktopModelCatalogue,
   modelName: string,

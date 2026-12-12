@@ -10,12 +10,13 @@ import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MachineLearningRepository, type MlSelection } from 'src/repositories/machine-learning.repository.js';
 import { DesktopMlService } from 'src/services/desktop-ml.service.js';
 import { SmartInfoService } from 'src/services/smart-info.service.js';
+import { parseDesktopModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
 import { desktopSourceSnapshot } from 'test/desktop-source-authority.js';
 import { mlDestinationStub } from 'test/fixtures/ml-destination.stub.js';
 import { newTestService } from 'test/utils.js';
 
-const catalogue = JSON.parse(
-  readFileSync(new URL('../../resources/desktop/model-catalogue.json', import.meta.url), 'utf8'),
+const catalogue = parseDesktopModelCatalogue(
+  JSON.parse(readFileSync(new URL('../../resources/desktop/model-catalogue.json', import.meta.url), 'utf8')),
 );
 const profile = catalogue.profiles[0];
 const space = JSON.parse(readFileSync(new URL('../../resources/desktop/model-spaces.json', import.meta.url), 'utf8'))
