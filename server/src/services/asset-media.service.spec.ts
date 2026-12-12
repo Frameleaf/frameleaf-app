@@ -2449,9 +2449,11 @@ describe(AssetMediaService.name, () => {
       await expect(sut.downloadOriginal(AuthFactory.create(), asset.id, { format: 'hdr-jpeg' })).rejects.toBeDefined();
       expect(mocks.crypto.hashFile).not.toHaveBeenCalled();
       mocks.storage.stat.mockResolvedValue({ size: 1024 } as never);
-      const result = await sut.downloadOriginal(AuthFactory.create(), asset.id, { format: 'hdr-jpeg' });
+      // the hash follows the request, so it stops when the client goes away
+      const request = new AbortController();
+      const result = await sut.downloadOriginal(AuthFactory.create(), asset.id, { format: 'hdr-jpeg' }, request.signal);
       try {
-        expect(mocks.crypto.hashFile).toHaveBeenCalledWith(asset.originalPath, 'sha256', undefined);
+        expect(mocks.crypto.hashFile).toHaveBeenCalledWith(asset.originalPath, 'sha256', request.signal);
         expect(mocks.media.exportPhotoStill.mock.calls[0][3]).toEqual(content);
       } finally {
         await result.release?.();

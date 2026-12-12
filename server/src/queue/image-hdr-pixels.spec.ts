@@ -33,11 +33,15 @@ describe('HDR area resize', () => {
   it('rejects malformed surfaces and combined buffer budgets', () => {
     expect(() => resizeHdrImage(image(), 1, 20)).toThrow('budget');
     expect(() => resizeHdrImage({ ...image(), data: Buffer.alloc(4) }, 1, 1024 ** 3)).toThrow('surface');
+    expect(() => resizeHdrImage({ ...image(), data: Buffer.alloc(4) }, 1, 1024 ** 3)).toThrow(SharpResourceLimitError);
+    expect(() => resizeHdrImage(image(), 1, 20)).toThrow(SharpResourceLimitError);
     expect(() => resizeHdrImage(image(), NaN, 1024 ** 3)).toThrow('dimensions');
   });
   it('does not upscale or copy a full-resolution rendition', () => {
     const source = image();
     expect(resizeHdrImage(source, 8, 1024 ** 3)).toBe(source);
+    // its own size is no resize either
+    expect(resizeHdrImage(source, 2, 1024 ** 3)).toBe(source);
   });
 });
 

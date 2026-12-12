@@ -329,6 +329,11 @@ describe(AssetDevelopService.name, () => {
       developRepository.create.mockImplementation((input) => Promise.resolve(revisionStub({ recipe: input.recipe })));
       await sut.save(authStub.user1, asset.id, { recipe: defaultDevelopRecipe(), render: false });
       expect(mocks.media.inspectImageEncoding).toHaveBeenCalledTimes(1);
+      mocks.media.encodeDevelopOutput.mockResolvedValue(Buffer.from('jpeg-bytes'));
+      await sut.preview(authStub.user1, asset.id, { recipe: defaultDevelopRecipe(), size: 640 });
+      // the preview was decoded from a plain copy, never from the sealed file
+      expect(mocks.media.decodeImage).toHaveBeenCalledTimes(1);
+      expect(mocks.media.decodeImage.mock.calls[0][0]).not.toBe(sealed);
     } finally {
       lockedKeys.clear();
       clearLockedKeyOwners();

@@ -257,7 +257,8 @@ HDR processing and delivery are live on every server with the HDR codec installe
 there is no administrator gate. `imageCapabilities.qualified` is `true` when the HDR codec is installed: HDR
 passed acceptance against a real iPhone gain-map HEIC sample (see
 `server/test/native/fixtures/README.md`) and on a physical HDR display
-(2026-12-12). It is `false` only on a server without the HDR codec.
+(2026-12-12). It is `false` on a server without the HDR codec, and for up to 30 seconds after a codec check
+that did not answer in time.
 New HDR and SDR renditions publish together through the existing job lease;
 failed regeneration retains the prior set. No original or Live Photo motion is
 rewritten.
