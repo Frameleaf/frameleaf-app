@@ -97,7 +97,7 @@
     body={$t('frameleaf_clients_invoice_unavailable_body')}
   />
 {:else}
-  <main class="invoice" style:--studio={invoice?.studio.color}>
+  <main class="invoice frameleaf" data-theme="light" style:--studio={invoice?.studio.color}>
     <div class="inner">
       {#if invoice}
         <header><span aria-hidden="true">{invoice.studio.name.slice(0, 1)}</span>{invoice.studio.name}</header>
