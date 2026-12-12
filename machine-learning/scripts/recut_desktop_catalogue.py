@@ -126,7 +126,8 @@ def main() -> int:
             folder = work / f"profile-{index}"
             folder.mkdir(exist_ok=True)
             (folder / "spec.json").write_text(json.dumps(spec))
-            (folder / spec["fixtureFile"]).write_bytes(base64.b64decode(source["fixtureBase64"]))
+            fixture_b64 = source.get("fixtureBase64") or catalogue.get("fixtures", {})[spec["fixtureSha256"]]
+            (folder / spec["fixtureFile"]).write_bytes(base64.b64decode(fixture_b64))
             report_path = folder / "report.json"
             report_path.unlink(missing_ok=True)
             qualification = ["frameleaf_ml.native_qualification", "--spec", str(folder / "spec.json")]

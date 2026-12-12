@@ -33,6 +33,7 @@ import { findDesktopClipSpace, parseDesktopClipSpaces } from 'src/utils/desktop-
 import {
   type DesktopModelProfile,
   createDesktopModelChallenge,
+  hydrateDesktopModelCatalogue,
   parseDesktopModelCatalogue,
 } from 'src/utils/desktop-model-catalogue.js';
 import { equivalentDesktopModelKeys } from 'src/utils/desktop-model-equivalents.js';
@@ -55,9 +56,9 @@ const parse = <T>(schema: z.ZodType<T>, payload: string): T => {
 @Injectable()
 export class DesktopQualificationService {
   private logger = LoggingRepository.create(DesktopQualificationService.name);
-  private catalogueJson: { profiles: Record<string, unknown>[] } = JSON.parse(
-    readFileSync(join(import.meta.dirname, '../../resources/desktop/model-catalogue.json'), 'utf8'),
-  );
+  private catalogueJson = hydrateDesktopModelCatalogue(
+    JSON.parse(readFileSync(join(import.meta.dirname, '../../resources/desktop/model-catalogue.json'), 'utf8')),
+  ) as { profiles: Record<string, unknown>[] };
   private catalogue = parseDesktopModelCatalogue(this.catalogueJson);
   private spaces = parseDesktopClipSpaces(
     JSON.parse(readFileSync(join(import.meta.dirname, '../../resources/desktop/model-spaces.json'), 'utf8')),
