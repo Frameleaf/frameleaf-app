@@ -71,7 +71,8 @@ export type StudioHostEvent =
   | { type: 'engine-disposed' }
   | { type: 'connectivity'; online: boolean }
   | { type: 'access-lost' }
-  | { type: 'fatal'; detail?: string }
+  /** `insecurePage`: opened over plain http, where browsers withhold parts of what the editor uses. */
+  | { type: 'fatal'; detail?: string; insecurePage?: boolean }
   | { type: 'dirty'; dirty: boolean }
   | { type: 'retry' };
 
@@ -243,7 +244,7 @@ export const reduceStudioHost = (state: StudioHostState, event: StudioHostEvent)
         phase: 'error',
         unavailableReason: null,
         mounted: false,
-        messageKey: 'frameleaf_studio_error_body',
+        messageKey: event.insecurePage ? 'frameleaf_studio_error_http_body' : 'frameleaf_studio_error_body',
         detail: event.detail ?? null,
         dirty: false,
       };

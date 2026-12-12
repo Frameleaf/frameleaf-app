@@ -578,6 +578,11 @@
 
   const appTheme = $derived(themeManager.value === AppTheme.Dark ? 'dark' : 'light');
 
+  // FL-2063: a page opened over plain http, where browsers withhold WebGPU and the microphone.
+  const insecurePage = 'isSecureContext' in globalThis && !isSecureContext;
+  const withoutWebGpuKey: Translations = insecurePage
+    ? 'frameleaf_studio_local_preview_http'
+    : 'frameleaf_studio_local_preview_without_webgpu';
   // Kept apart from the context: it is rebuilt on every preview change, and these only change with the
   // theme or the language (a style read and a few hundred translations each time otherwise).
   const themeTokens = $derived(readStudioThemeTokens(appTheme, root ?? null));
@@ -591,7 +596,7 @@
     previewUnavailable: $t('frameleaf_studio_preview_unavailable'),
     previewToneMapped: $t('frameleaf_studio_preview_tone_mapped'),
     previewNoWorker: $t('frameleaf_studio_server_preview_no_worker'),
-    previewWithoutWebGpu: $t('frameleaf_studio_local_preview_without_webgpu'),
+    previewWithoutWebGpu: $t(withoutWebGpuKey),
     editSuperseded: $t('frameleaf_studio_edit_superseded'),
     // The adapter fills these in; the host keeps them as markers.
     importNotKept: $t('frameleaf_studio_import_not_kept', { values: { file: '{file}', reason: '{reason}' } }),
@@ -677,6 +682,16 @@
     return done;
   };
 
+  /** The screen says what to do next; the console keeps the error itself, for whoever has to find the cause. */
+  const stopped = (error: unknown) => {
+    console.error('Studio stopped working', error);
+    dispatch({
+      type: 'fatal',
+      detail: error instanceof Error ? error.message : String(error),
+      insecurePage,
+    });
+  };
+
   const startMount = async (token: number) => {
     if (disposing) {
       await disposing;
@@ -709,7 +724,7 @@
             return;
           }
           services.reportFatal(error);
-          dispatch({ type: 'fatal', detail: error instanceof Error ? error.message : String(error) });
+          stopped(error);
         },
       });
       if (token !== mountToken) {
@@ -724,7 +739,7 @@
       if (token !== mountToken) {
         return;
       }
-      dispatch({ type: 'fatal', detail: error instanceof Error ? error.message : String(error) });
+      stopped(error);
     }
   };
 
@@ -1187,7 +1202,7 @@
       out:bannerOut
     >
       <Icon icon={mdiAlertCircleOutline} size={ICON_SIZE.md} />
-      <span>{$t('frameleaf_studio_local_preview_without_webgpu')}</span>
+      <span>{$t(withoutWebGpuKey)}</span>
     </div>
   {/if}
 
