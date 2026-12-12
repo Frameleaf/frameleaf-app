@@ -20,6 +20,11 @@ export const RAW_RUNG_STEP = 'RawSensorRender';
  * the original changes; a full rerun tries it again.
  */
 export const NO_PICTURE_STEP = 'NoPicture';
+/**
+ * Not a job either: this original (its checksum is `lastError`) is HDR, but its HDR copies could not be made. It keeps
+ * its ordinary thumbnails, and catching up leaves the HDR copies out until the original changes or a full rerun.
+ */
+export const HDR_RENDITION_STEP = 'HdrRendition';
 
 export const isProcessingFailureStep = (name: string): name is (typeof processingFailureSteps)[number] =>
   (processingFailureSteps as readonly string[]).includes(name);

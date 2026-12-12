@@ -73,7 +73,7 @@ import {
   queueExecution,
 } from 'src/queue/context.js';
 import { deferJobUntilDependency } from 'src/queue/dependency.js';
-import { processingSetAsideOverride } from 'src/queue/processing-failure.js';
+import { processingFailureCause, processingSetAsideOverride } from 'src/queue/processing-failure.js';
 import { SharpOperationError } from 'src/queue/sharp-pool.js';
 import { assertPublicationSource } from 'src/queue/transaction.js';
 import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
@@ -1031,7 +1031,7 @@ export class MediaService extends BaseService {
       asset.exifInfo.imageEncoding?.dynamicRange === 'hdr' &&
       asset.exifInfo.imageEncoding.reconstructionAvailable
     ) {
-      hdrFiles = [AssetFileType.HdrPreview, AssetFileType.HdrFullSize].map((fileType) =>
+      const made: UpsertFileOptions[] = [AssetFileType.HdrPreview, AssetFileType.HdrFullSize].map((fileType) =>
         this.getImageFile(asset, {
           fileType,
           format: ImageFormat.Jpeg,
@@ -1040,31 +1040,43 @@ export class MediaService extends BaseService {
           isTransparent: false,
         }),
       );
-      for (const file of hdrFiles) assertOriginalPreserved({ originalPath: asset.originalPath, outputPath: file.path });
+      for (const file of made) assertOriginalPreserved({ originalPath: asset.originalPath, outputPath: file.path });
       const contentChecksum =
         asset.checksumAlgorithm === ChecksumAlgorithm.sha1Path
           ? await this.cryptoRepository.hashFile(asset.originalPath, 'sha256')
           : asset.checksum;
-      const outputs = await this.mediaRepository.generateHdrRenditions(
-        asset.originalPath,
-        [{ path: hdrFiles[0].path, size: image.preview.size }, { path: hdrFiles[1].path }],
-        undefined,
-        undefined,
-        contentChecksum,
-      );
-      for (let index = 0; index < hdrFiles.length; index++) {
-        const output = outputs[index];
-        hdrFiles[index].renditionIdentity = imageRenditionIdentity({
-          sourceChecksum: contentChecksum,
-          editRevision: 0,
-          rendererVersion: HDR_RENDITION_RENDERER_VERSION,
-          width: output.width,
-          height: output.height,
-          gamut: output.gamut,
-          dynamicRange: 'hdr',
-        });
+      try {
+        const outputs = await this.mediaRepository.generateHdrRenditions(
+          asset.originalPath,
+          [{ path: made[0].path, size: image.preview.size }, { path: made[1].path }],
+          undefined,
+          undefined,
+          contentChecksum,
+        );
+        for (let index = 0; index < made.length; index++) {
+          const output = outputs[index];
+          made[index].renditionIdentity = imageRenditionIdentity({
+            sourceChecksum: contentChecksum,
+            editRevision: 0,
+            rendererVersion: HDR_RENDITION_RENDERER_VERSION,
+            width: output.width,
+            height: output.height,
+            gamut: output.gamut,
+            dynamicRange: 'hdr',
+          });
+        }
+        hdrFiles = made;
+        hdrMaster = made[1].path;
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        const cause = processingFailureCause(reason);
+        // Changed bytes, a crash or a timeout may pass on another try; the job fails and is tried again.
+        if (reason === 'IMAGE_SOURCE_CHANGED' || cause === 'crashed' || cause === 'timed-out') throw error;
+        // The HDR copies cannot be made from this original. It still gets its ordinary thumbnails, from the
+        // original, and catching up leaves the HDR copies out until the original changes.
+        this.logger.warn(`No HDR copies for asset ${asset.id} (${reason}); making its ordinary thumbnails`);
+        await publishJobResult(() => this.assetJobRepository.setHdrRenditionGivenUp(asset.id, asset.checksum));
       }
-      hdrMaster = hdrFiles[1].path;
     }
 
     const { info, thumbhash, convertFullsize, isTransparent } = await this.extractOriginalImage(

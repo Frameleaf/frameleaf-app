@@ -343,7 +343,7 @@ const ServerConfigSchema = z
 const ImageCapabilitiesSchema = z
   .object({
     experimentalEnabled: z
-      .literal(true)
+      .boolean()
       .describe(
         'Deprecated: always true, because HDR is live. Kept so app builds that still require it can decode the response.',
       ),

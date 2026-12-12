@@ -89,6 +89,7 @@ describe(MediaService.name, () => {
     ({ sut, mocks } = newTestService(MediaService));
     // a file with no picture is recorded as such, so catch-up does not queue it again (FL-1777)
     mocks.assetJob.setNoPicture.mockResolvedValue();
+    mocks.assetJob.setHdrRenditionGivenUp.mockResolvedValue();
     // Keep the child batch orchestration real while stubbing its native I/O. The pool tests exercise IPC.
     let decodeFailure: unknown;
     const operations = Object.assign(new SharpOperations(), {
@@ -523,25 +524,36 @@ describe(MediaService.name, () => {
       },
     );
 
-    it('retains the previous rendition set when required HDR generation fails', async () => {
-      try {
-        const asset = AssetFactory.from()
-          .exif({
-            imageEncoding: {
-              dynamicRange: 'hdr',
-              gainMap: 'iso-21496',
-              reconstructionAvailable: true,
-            },
-          })
-          .build();
-        mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(getForGenerateThumbnail(asset));
-        mocks.media.generateHdrRenditions.mockRejectedValue(new Error('INVALID_GAIN_MAP'));
-        await expect(sut.handleGenerateThumbnails({ id: asset.id })).rejects.toThrow('INVALID_GAIN_MAP');
-        expect(mocks.asset.upsertFiles).not.toHaveBeenCalled();
-        expect(mocks.asset.deleteFiles).not.toHaveBeenCalled();
-      } finally {
-        vi.unstubAllEnvs();
-      }
+    it('still makes the ordinary thumbnails when the HDR copies cannot be made, and stops retrying them', async () => {
+      const asset = AssetFactory.from()
+        .exif({ imageEncoding: { dynamicRange: 'hdr', gainMap: 'iso-21496', reconstructionAvailable: true } })
+        .build();
+      mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(getForGenerateThumbnail(asset));
+      mocks.media.generateHdrRenditions.mockRejectedValue(new Error('INVALID_GAIN_MAP'));
+      mocks.media.generateImageThumbnails.mockResolvedValue({
+        info: rawInfo,
+        thumbhash: Buffer.from('hash'),
+        isTransparent: false,
+      });
+
+      await sut.handleGenerateThumbnails({ id: asset.id });
+
+      expect(mocks.assetJob.setHdrRenditionGivenUp).toHaveBeenCalledWith(asset.id, asset.checksum);
+      const files = mocks.asset.upsertFiles.mock.calls[0][0].map((file) => file.type);
+      expect(files).toEqual(expect.arrayContaining([AssetFileType.Preview, AssetFileType.Thumbnail]));
+      expect(files).not.toContain(AssetFileType.HdrPreview);
+      expect(files).not.toContain(AssetFileType.HdrFullSize);
+    });
+
+    it('fails the job, to be tried again, when HDR generation times out', async () => {
+      const asset = AssetFactory.from()
+        .exif({ imageEncoding: { dynamicRange: 'hdr', gainMap: 'iso-21496', reconstructionAvailable: true } })
+        .build();
+      mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(getForGenerateThumbnail(asset));
+      mocks.media.generateHdrRenditions.mockRejectedValue(new Error('Sharp operation timed out'));
+      await expect(sut.handleGenerateThumbnails({ id: asset.id })).rejects.toThrow('timed out');
+      expect(mocks.assetJob.setHdrRenditionGivenUp).not.toHaveBeenCalled();
+      expect(mocks.asset.upsertFiles).not.toHaveBeenCalled();
     });
 
     it('submits one image batch without returning decoded pixels to the service', async () => {

@@ -409,6 +409,21 @@ describe(AssetJobRepository.name, () => {
         .where('asset.id', 'in', ids)
         .execute(),
     ).toEqual([{ id: assets[0].id, isEdited: false }]);
+
+    // HDR copies that could not be made are left out, until the original changes
+    await sut.setHdrRenditionGivenUp(assets[0].id, assets[0].checksum);
+    const backfill = () =>
+      sut
+        .selectionForThumbnailJob({ force: false, fullsizeEnabled: false, hdrBackfill: true })
+        .where('asset.id', 'in', ids)
+        .execute();
+    expect(await backfill()).toEqual([]);
+    await ctx.database
+      .updateTable('asset')
+      .set({ checksum: Buffer.alloc(20, 7) })
+      .where('id', '=', assets[0].id)
+      .execute();
+    expect(await backfill()).toEqual([{ id: assets[0].id, isEdited: false }]);
   });
 
   it('backfills full-size images for upper-case file extensions too', async () => {

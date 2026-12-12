@@ -18,7 +18,12 @@ import {
   QueueName,
   UserMetadataKey,
 } from 'src/enum.js';
-import { NO_PICTURE_STEP, RAW_RUNG_STEP, processingFailureSteps } from 'src/queue/processing-failure.js';
+import {
+  HDR_RENDITION_STEP,
+  NO_PICTURE_STEP,
+  RAW_RUNG_STEP,
+  processingFailureSteps,
+} from 'src/queue/processing-failure.js';
 import { publicationDatabase } from 'src/queue/transaction.js';
 import { DB } from 'src/schema/index.js';
 import {
@@ -145,6 +150,13 @@ const pictureNotGivenUp = sql<boolean>`not exists (
     select 1 from public.asset_processing_failure none
     where none."assetId" = asset.id and none.step = ${sql.lit(NO_PICTURE_STEP)}
       and none."lastError" = encode(asset.checksum, 'hex')
+  )`;
+
+/** An original whose HDR copies could not be made (`setHdrRenditionGivenUp`), until the original changes. */
+const hdrRenditionNotGivenUp = sql<boolean>`not exists (
+    select 1 from public.asset_processing_failure hdr
+    where hdr."assetId" = asset.id and hdr.step = ${sql.lit(HDR_RENDITION_STEP)}
+      and hdr."lastError" = encode(asset.checksum, 'hex')
   )`;
 
 /** A partner copy whose live source has no thumbnail yet: the source's job hands its files over. */
@@ -280,10 +292,19 @@ export class AssetJobRepository {
 
   /** Record that this original has no picture to render (`NO_PICTURE_STEP`); catching up leaves it alone. */
   async setNoPicture(assetId: string, checksum: Buffer): Promise<void> {
+    await this.setGivenUp(assetId, NO_PICTURE_STEP, checksum);
+  }
+
+  /** Record that this original's HDR copies cannot be made (`HDR_RENDITION_STEP`); catching up leaves them out. */
+  async setHdrRenditionGivenUp(assetId: string, checksum: Buffer): Promise<void> {
+    await this.setGivenUp(assetId, HDR_RENDITION_STEP, checksum);
+  }
+
+  private async setGivenUp(assetId: string, step: string, checksum: Buffer): Promise<void> {
     const lastError = checksum.toString('hex');
     await this.db
       .insertInto('asset_processing_failure')
-      .values({ assetId, step: NO_PICTURE_STEP, attempts: 1, lastError, lastFailedAt: new Date() })
+      .values({ assetId, step, attempts: 1, lastError, lastFailedAt: new Date() })
       .onConflict((oc) => oc.columns(['assetId', 'step']).doUpdateSet({ lastError, lastFailedAt: new Date() }))
       .execute();
   }
@@ -563,6 +584,7 @@ export class AssetJobRepository {
                 and([
                   eb('asset.type', '=', sql.lit(AssetType.Image)),
                   eb('asset.isEdited', '=', false),
+                  hdrRenditionNotGivenUp,
                   exists(
                     selectFrom('asset_exif')
                       .whereRef('assetId', '=', 'asset.id')
