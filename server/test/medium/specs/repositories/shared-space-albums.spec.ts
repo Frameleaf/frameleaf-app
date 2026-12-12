@@ -204,7 +204,8 @@ describe('albums in a shared space (FL-2070)', () => {
     await members.acceptInvite({ albumId: space, userId: late.id });
     await expect(roleIn(trip)).resolves.toBeUndefined();
 
-    await albums.restoreAll(owner.id);
+    const changes = await albums.restoreAll(owner.id);
+    expect(changes).toContainEqual({ albumId: trip, userId: late.id, role: Viewer });
     await expect(roleIn(trip, friend.id)).resolves.toBe(Viewer);
     await expect(roleIn(trip, late.id)).resolves.toBe(Viewer);
   });

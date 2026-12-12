@@ -566,9 +566,10 @@ export class UserAdminService extends BaseService {
 
   async restore(auth: AuthDto, id: string): Promise<UserAdminResponseDto> {
     await this.findOrFail(id, { withDeleted: true });
-    await this.albumRepository.restoreAll(id);
+    const subAlbums = await this.albumRepository.restoreAll(id);
     const user = await this.userRepository.restore(id);
     await this.eventRepository.emit('UserRestore', user);
+    await this.announceSubAlbumAccess(auth, subAlbums);
     await this.recordAdminEvents([accountEvent(auth, user, AdminAuditAction.AccountRestored)]);
     return this.mapAdmin(user);
   }

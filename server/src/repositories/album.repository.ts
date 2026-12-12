@@ -776,8 +776,9 @@ export class AlbumRepository {
       .execute();
     return rows.map((r) => r.id);
   }
-  async restoreAll(userId: string): Promise<void> {
-    await this.db.transaction().execute(async (tx) => {
+  /** FL-2070: also returns whose access to shared albums changed, to tell their open pages. */
+  async restoreAll(userId: string): Promise<SubAlbumAccessChange[]> {
+    return this.db.transaction().execute(async (tx) => {
       await lockAlbumHierarchy(tx);
       const restored = await tx
         .updateTable('album')
@@ -801,7 +802,11 @@ export class AlbumRepository {
       const ids = restored.map(({ id }) => id);
       // the albums in a restored space, and a restored album that is in somebody's space
       const toReconcile = new Set([...ids, ...(await this.getAlbumIdsInSpaces(tx, ids))]);
-      for (const id of toReconcile) await reconcileSubAlbumAccess(tx, id);
+      const changes: SubAlbumAccessChange[] = [];
+      for (const id of toReconcile) {
+        changes.push(...(await reconcileSubAlbumAccess(tx, id)));
+      }
+      return changes;
     });
   }
   async softDeleteAll(userId: string): Promise<void> {
