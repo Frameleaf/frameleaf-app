@@ -239,6 +239,13 @@ describe(AssetDevelopService.name, () => {
     expect((await sut.get(authStub.user1, asset.id)).revisions[0].recipe).toEqual(recipe);
   });
 
+  it('saves a draft on an original too large for the HDR codec to inspect, as an ordinary edit', async () => {
+    mocks.media.inspectImageEncoding.mockRejectedValue(new SharpResourceLimitError('HDR encoded input is too large'));
+    developRepository.create.mockImplementation((input) => Promise.resolve(revisionStub({ recipe: input.recipe })));
+    const saved = await sut.save(authStub.user1, asset.id, { recipe: defaultDevelopRecipe(), render: false });
+    expect(saved.recipe).toMatchObject({ version: 1 });
+  });
+
   it.each([
     { version: 2, future: { operation: 'remove' } },
     { ...defaultDevelopRecipe(), future: { operation: 'remove' } },
