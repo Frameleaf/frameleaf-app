@@ -1,10 +1,12 @@
+import { encryptFile, generateKeyPair } from '@frameleaf/locked-crypto';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { stat, writeFile } from 'node:fs/promises';
+import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
 import type { Mock } from 'vitest';
+import { StorageCore } from 'src/cores/storage.core.js';
 import {
   AssetDevelopArtifactKind,
   AssetDevelopFileKind,
@@ -39,6 +41,13 @@ import {
 import { importDarktable } from 'src/utils/develop-import/darktable.js';
 import { readDevelopXmp } from 'src/utils/develop-import/xmp.js';
 import { defaultDevelopRecipe } from 'src/utils/develop-recipe.js';
+import { lockedKeys } from 'src/utils/locked-key-holder.js';
+import {
+  LockedKeyUnavailableError,
+  clearLockedKeyOwners,
+  clearLockedPathCache,
+  resetLockedTmpCheck,
+} from 'src/utils/locked-read.js';
 import { MEDIA_OPERATION_AUTO_RETRY_DELAY_MS } from 'src/utils/media-operation.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
@@ -265,6 +274,68 @@ describe(AssetDevelopService.name, () => {
       render: false,
     });
     expect(developRepository.create.mock.calls[1][0]).toMatchObject({ hdrSource: true, recipeVersion: 6 });
+  });
+
+  it('refuses a save and a preview of a Locked original whose key the viewer is not allowed, though it is loaded', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'develop-locked-'));
+    vi.stubEnv('FRAMELEAF_LOCKED_TMP', path.join(dir, 'shm'));
+    vi.stubEnv('FRAMELEAF_LOCKED_TMP_ALLOW_DISK', 'true');
+    resetLockedTmpCheck();
+    clearLockedPathCache();
+    clearLockedKeyOwners();
+    StorageCore.setMediaLocation(dir);
+    const someoneElse = '00000000-0000-4000-8000-0000000000ee';
+    const keys = generateKeyPair();
+    const sealed = path.join(dir, 'IMG_0001.jpg');
+    writeFileSync(`${sealed}.src`, Buffer.alloc(4096, 1));
+    await encryptFile(`${sealed}.src`, sealed, [{ publicKey: keys.publicKey }], {
+      assetId: asset.id,
+      kind: 'original',
+      originalFileName: 'IMG_0001.jpg',
+      mime: 'image/jpeg',
+    });
+    await mkdir(path.join(dir, 'locked-keys'));
+    writeFileSync(
+      path.join(dir, 'locked-keys', `${someoneElse}.json`),
+      JSON.stringify({
+        format: 'frameleaf-locked-key/1',
+        userId: someoneElse,
+        publicKey: keys.publicKey.toString('base64'),
+      }),
+    );
+    // the key is in memory, as it is while its owner is signed in, but not for this viewer
+    lockedKeys.load(someoneElse, keys.publicKey, Buffer.from(keys.privateKey), null);
+    try {
+      mocks.asset.getById.mockResolvedValue({ ...asset, originalPath: sealed } as never);
+      mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue({
+        ...getForGenerateThumbnail(asset),
+        originalPath: sealed,
+      });
+      await expect(
+        sut.save(authStub.user1, asset.id, { recipe: defaultDevelopRecipe(), render: false }),
+      ).rejects.toBeInstanceOf(LockedKeyUnavailableError);
+      await expect(
+        sut.preview(authStub.user1, asset.id, { recipe: defaultDevelopRecipe(), size: 640 }),
+      ).rejects.toBeInstanceOf(LockedKeyUnavailableError);
+      expect(mocks.media.inspectImageEncoding).not.toHaveBeenCalled();
+      expect(developRepository.create).not.toHaveBeenCalled();
+      // once the owner lets this viewer use the key, the same request reads the photo
+      lockedKeys.grant(authStub.user1.user.id, someoneElse);
+      mocks.media.inspectImageEncoding.mockResolvedValue({
+        dynamicRange: 'sdr',
+        gainMap: 'none',
+        reconstructionAvailable: false,
+      });
+      developRepository.create.mockImplementation((input) => Promise.resolve(revisionStub({ recipe: input.recipe })));
+      await sut.save(authStub.user1, asset.id, { recipe: defaultDevelopRecipe(), render: false });
+      expect(mocks.media.inspectImageEncoding).toHaveBeenCalledTimes(1);
+    } finally {
+      lockedKeys.clear();
+      clearLockedKeyOwners();
+      clearLockedPathCache();
+      vi.unstubAllEnvs();
+      resetLockedTmpCheck();
+    }
   });
 
   it('saves a draft on an original too large for the HDR codec to inspect, as an ordinary edit', async () => {
