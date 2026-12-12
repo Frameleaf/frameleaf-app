@@ -19,19 +19,16 @@ describe('hdrRecipeFor', () => {
     });
   });
 
-  it('drops the motion keyframe and Redact, and keeps the other Clean Up operations', () => {
-    const upgraded = hdrRecipeFor(
-      sdr({
-        keyFrame: { timeMs: 500 },
-        cleanup: [
-          { id: 'a', method: AssetDevelopCleanupMethod.Redact, region },
-          { id: 'b', method: AssetDevelopCleanupMethod.Pixelate, region },
-        ],
-      }),
-      true,
-    );
-    expect(upgraded).not.toHaveProperty('keyFrame');
-    expect((upgraded as unknown as { cleanup: { id: string }[] }).cleanup.map((operation) => operation.id)).toEqual([
+  it('refuses Redact on an HDR photo, and an imported sidecar drops it and keeps the other Clean Up operations', () => {
+    const recipe = sdr({
+      cleanup: [
+        { id: 'a', method: AssetDevelopCleanupMethod.Redact, region },
+        { id: 'b', method: AssetDevelopCleanupMethod.Pixelate, region },
+      ],
+    });
+    expect(() => hdrRecipeFor(recipe, true)).toThrow('Redact is not available for HDR versions yet');
+    const imported = hdrRecipeFor(recipe, true, { dropRedact: true });
+    expect((imported as unknown as { cleanup: { id: string }[] }).cleanup.map((operation) => operation.id)).toEqual([
       'b',
     ]);
   });
@@ -63,6 +60,26 @@ describe('hdrRecipeFor', () => {
 
   it('leaves a recipe that is already HDR alone', () => {
     const recipe = hdrRecipeFor(sdr(), true);
+    expect(hdrRecipeFor(recipe, true)).toBe(recipe);
+  });
+
+  it('keeps a partial recipe partial, so a save over a source version keeps what it omits', () => {
+    const upgraded = hdrRecipeFor(developEnvelope({ version: 1, exposure: 0.3 } as never), true);
+    expect(upgraded).toEqual({
+      version: 6,
+      renderer: 'frameleaf-develop-hdr/4',
+      hdr: { version: 4, intent: 'preserve', referenceWhite: 203, sdrToneMapper: 'libultrahdr/2.0.2-frameleaf.4' },
+      exposure: 0.3,
+    });
+  });
+
+  it('refuses a field the HDR renderer does not know rather than dropping it', () => {
+    const recipe = developEnvelope({ version: 1, exposure: 0.3, futureField: { a: 1 } } as never);
+    expect(() => hdrRecipeFor(recipe, true)).toThrow('cannot be carried to HDR');
+  });
+
+  it('leaves a recipe with a motion key frame alone: its source is the clip, not the HDR still', () => {
+    const recipe = sdr({ keyFrame: { timeMs: 500 } });
     expect(hdrRecipeFor(recipe, true)).toBe(recipe);
   });
 });

@@ -47,6 +47,7 @@ import {
 } from 'src/utils/database.js';
 import { faceFolderExcluded, inFaceFolder } from 'src/utils/face-folder-exclusion.js';
 import { getHiddenContentQueryOptions, getOthersRulesQueryOptions } from 'src/utils/hidden-content.js';
+import { HDR_RENDITION_RENDERER_VERSION } from 'src/utils/image-rendition.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { effectiveVisibility, getLockedOwnerId, isLocked, isNotLocked, notLockedOrOwnedBy } from 'src/utils/locked.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
@@ -164,11 +165,11 @@ const appleGainMapUnreadByOlderDecoder = sql<boolean>`exists (
       and seen."lastError" = encode(asset.checksum, 'hex')
   )`;
 
-/** An original whose HDR copies could not be made (`setHdrRenditionGivenUp`), until the original changes. */
+/** An original whose HDR copies could not be made (`setHdrRenditionGivenUp`), until it or the renderer changes. */
 const hdrRenditionNotGivenUp = sql<boolean>`not exists (
     select 1 from public.asset_processing_failure hdr
     where hdr."assetId" = asset.id and hdr.step = ${sql.lit(HDR_RENDITION_STEP)}
-      and hdr."lastError" = encode(asset.checksum, 'hex')
+      and hdr."lastError" = encode(asset.checksum, 'hex') || ${sql.lit(':' + HDR_RENDITION_RENDERER_VERSION)}
   )`;
 
 /** A partner copy whose live source has no thumbnail yet: the source's job hands its files over. */
@@ -233,9 +234,9 @@ export class AssetJobRepository {
   ) {
     const selection = {
       [JobName.AssetExtractMetadata]: () =>
-        this.selectionForMetadataExtraction(false, false, true).where(originalNotMissing),
+        this.selectionForMetadataExtraction(false, true, true).where(originalNotMissing),
       [JobName.AssetGenerateThumbnails]: () =>
-        this.selectionForThumbnailJob({ force: false, fullsizeEnabled: options.fullsizeEnabled }),
+        this.selectionForThumbnailJob({ force: false, fullsizeEnabled: options.fullsizeEnabled, hdrBackfill: true }),
       [JobName.AssetEncodeVideo]: () =>
         this.selectionForVideoConversion(false)
           .innerJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
@@ -309,7 +310,7 @@ export class AssetJobRepository {
 
   /** Record that this original's HDR copies cannot be made (`HDR_RENDITION_STEP`); catching up leaves them out. */
   async setHdrRenditionGivenUp(assetId: string, checksum: Buffer): Promise<void> {
-    await this.setGivenUp(assetId, HDR_RENDITION_STEP, checksum);
+    await this.setGivenUp(assetId, HDR_RENDITION_STEP, checksum, `:${HDR_RENDITION_RENDERER_VERSION}`);
   }
 
   /** Record that this decoder inspected the original and still cannot read its Apple gain map. */
@@ -317,8 +318,8 @@ export class AssetJobRepository {
     await this.setGivenUp(assetId, HDR_INSPECTION_STEP, checksum);
   }
 
-  private async setGivenUp(assetId: string, step: string, checksum: Buffer): Promise<void> {
-    const lastError = checksum.toString('hex');
+  private async setGivenUp(assetId: string, step: string, checksum: Buffer, suffix = ''): Promise<void> {
+    const lastError = checksum.toString('hex') + suffix;
     await this.db
       .insertInto('asset_processing_failure')
       .values({ assetId, step, attempts: 1, lastError, lastFailedAt: new Date() })

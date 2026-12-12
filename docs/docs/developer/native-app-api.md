@@ -263,15 +263,22 @@ failed regeneration retains the prior set. No original or Live Photo motion is
 rewritten.
 
 An SDR recipe (version 1) on an HDR photo is carried to version 6 when it is
-saved, previewed, imported or rendered. Its edits carry over. The motion keyframe
-and Redact Clean Up operations are dropped, because the HDR renderer has neither;
-the recipe the server returns is the carried one, so clients should replace their
-copy with it. A
+saved, previewed, imported or rendered. Its edits carry over, and only the fields
+the recipe names are carried, so a partial recipe stays partial. The recipe the
+server returns is the carried one, so clients should replace their copy with it.
+A recipe with a motion key frame stays version 1: its source is a frame of the
+clip, not the HDR still. Redact Clean Up fails with `400` and
+`Redact is not available for HDR versions yet`; a sidecar import drops Redact and
+keeps the rest. A
 darktable recipe (version 2) is SDR-only and has no HDR twin. On an HDR photo it
 fails with `400` and the message `Darktable recipes are SDR; this HDR photo needs a current develop recipe`,
 and nothing is flattened. Native clients keep their unsaved recipe and show that message.
+A darktable history imported from a sidecar renders RAW originals only, and an HDR
+photo is never RAW. On an HDR photo the history is kept with the imported version
+under `imported.darktable.unrendered`, is not applied, and the version is named
+`From darktable (kept, not applied: HDR photo)`.
 
-## HDR-preserving Develop revisions (experimental)
+## HDR-preserving Develop revisions
 
 New edits use recipe version 6, renderer `frameleaf-develop-hdr/4`, and policy
 `hdr: {version: 4, intent: "preserve", referenceWhite: 203, sdrToneMapper: "libultrahdr/2.0.2-frameleaf.4"}`.
@@ -303,8 +310,7 @@ keeps the last accepted set available during failure or cancellation.
 
 Revision responses add `outputDynamicRange`, `hdrRenderStatus`, `hasHdrMaster`,
 and `hasHdrPreview`. Availability remains capability-gated; saved HDR pixels
-do not prove the current display can show HDR. The experimental gate is not
-camera-media or physical-display qualification. Still-only Live Photo saves
+do not prove the current display can show HDR. Still-only Live Photo saves
 retain original motion and pairing.
 
 ### Explicit still exports
@@ -393,7 +399,7 @@ and `hdr-heic`, with `resolution=original`, `color=preserve`, and high quality.
 An absent range selects frame zero; an explicit range must select exactly one
 main-timeline frame. Video mastering, subtitle settings, and Smooth motion do
 not apply to still output. HDR formats require an explicitly HDR document and
-the experimental server gate. Unknown document intent retains the existing SDR
+a server that lists the format in `imageCapabilities.export`. Unknown document intent retains the existing SDR
 intent. A still export does not create or replace Live Photo motion.
 
 Still outputs and individual image inputs are limited to 48 million pixels,
@@ -436,6 +442,16 @@ unchanged. After inspection, the existing missing-thumbnail queue selects
 reconstructable HDR sources missing either original HDR rendition. Edited sources
 are excluded from this additional selection, and historical Develop revisions
 are not rerendered. Hidden sources retain their existing thumbnail exclusion.
+
+Servers before 1.3.12 recorded every real iPhone gain-map photo as HDR that cannot
+be reconstructed (`fallbackReason: apple-gain-map-interpretation-unqualified`). The
+missing-metadata queue inspects each of those once more; one the current decoder
+still cannot read is recorded and left alone until its original changes.
+
+A source whose HDR renditions cannot be made (an unusable gain map, an unsupported
+layout) still gets its ordinary thumbnails from the original. It is recorded and
+left out of the HDR selection until its original changes or a full rerun. Changed
+bytes, a crash or a timeout fail the job, which is retried as usual.
 
 Both selections use the existing durable queue manifest, concurrency, retries,
 leases and cancellation. Generated files belong to an attempt; previous SDR/HDR

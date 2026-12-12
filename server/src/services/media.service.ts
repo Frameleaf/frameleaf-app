@@ -73,7 +73,7 @@ import {
   queueExecution,
 } from 'src/queue/context.js';
 import { deferJobUntilDependency } from 'src/queue/dependency.js';
-import { processingFailureCause, processingSetAsideOverride } from 'src/queue/processing-failure.js';
+import { processingSetAsideOverride } from 'src/queue/processing-failure.js';
 import { SharpOperationError } from 'src/queue/sharp-pool.js';
 import { assertPublicationSource } from 'src/queue/transaction.js';
 import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
@@ -1069,9 +1069,9 @@ export class MediaService extends BaseService {
         hdrMaster = made[1].path;
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
-        const cause = processingFailureCause(reason);
-        // Changed bytes, a crash or a timeout may pass on another try; the job fails and is tried again.
-        if (reason === 'IMAGE_SOURCE_CHANGED' || cause === 'crashed' || cause === 'timed-out') throw error;
+        // Only the HDR codec's own verdict on the file (an UPPER_SNAKE code) is final. Changed bytes, a full drive,
+        // a busy or crashed worker and a timeout may pass on another try: the job fails and is tried again.
+        if (!/^[A-Z][A-Z0-9_]+$/.test(reason) || reason === 'IMAGE_SOURCE_CHANGED') throw error;
         // The HDR copies cannot be made from this original. It still gets its ordinary thumbnails, from the
         // original, and catching up leaves the HDR copies out until the original changes.
         this.logger.warn(`No HDR copies for asset ${asset.id} (${reason}); making its ordinary thumbnails`);

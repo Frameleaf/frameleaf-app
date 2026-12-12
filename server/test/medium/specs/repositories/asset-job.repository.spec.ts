@@ -143,7 +143,12 @@ describe(AssetJobRepository.name, () => {
       await ctx.newJobStatus({ assetId: asset.id, metadataExtractedAt: new Date(), facesRecognizedAt: null });
     }
     for (const asset of [thumbnail, ml, video, playable]) {
-      await ctx.newExif({ assetId: asset.id, exifImageWidth: 100 });
+      await ctx.newExif({
+        assetId: asset.id,
+        exifImageWidth: 100,
+        // already inspected: a photo never inspected is picked up for its encoding
+        imageEncoding: { dynamicRange: 'sdr', gainMap: 'none', reconstructionAvailable: false },
+      });
     }
     await ctx.get(AssetRepository).upsertJobStatus({
       assetId: playable.id,

@@ -317,7 +317,7 @@ export class AssetDevelopService {
 
   async createImportedVersion(assetId: string, recipe: AssetDevelopRecipe, checksum: string, software: string) {
     const asset = await this.requireEditableStill(assetId);
-    const envelope = hdrRecipeFor(developEnvelope(recipe), await this.isHdrSource(asset));
+    const envelope = hdrRecipeFor(developEnvelope(recipe), await this.isHdrSource(asset), { dropRedact: true });
     const revision = await this.assetDevelopRepository.create({
       assetId,
       ownerId: asset.ownerId,
@@ -2411,7 +2411,8 @@ export class AssetDevelopService {
     const stored = asset.exifInfo?.imageEncoding;
     const encoding =
       !stored || stored.dynamicRange === 'unknown'
-        ? await this.mediaRepository.inspectImageEncoding(asset.originalPath)
+        ? // a Locked original is sealed on disk: inspect a plain copy, as the render does
+          await withPlainCopy(asset.originalPath, (path) => this.mediaRepository.inspectImageEncoding(path))
         : stored;
     return encoding?.dynamicRange === 'hdr';
   }

@@ -543,18 +543,23 @@ describe(MediaService.name, () => {
       expect(files).toEqual(expect.arrayContaining([AssetFileType.Preview, AssetFileType.Thumbnail]));
       expect(files).not.toContain(AssetFileType.HdrPreview);
       expect(files).not.toContain(AssetFileType.HdrFullSize);
+      // made from the original, not from an HDR master that was never written
+      expect(mocks.media.generateImageThumbnails.mock.calls[0][0]).toBe(asset.originalPath);
     });
 
-    it('fails the job, to be tried again, when HDR generation times out', async () => {
-      const asset = AssetFactory.from()
-        .exif({ imageEncoding: { dynamicRange: 'hdr', gainMap: 'iso-21496', reconstructionAvailable: true } })
-        .build();
-      mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(getForGenerateThumbnail(asset));
-      mocks.media.generateHdrRenditions.mockRejectedValue(new Error('Sharp operation timed out'));
-      await expect(sut.handleGenerateThumbnails({ id: asset.id })).rejects.toThrow('timed out');
-      expect(mocks.assetJob.setHdrRenditionGivenUp).not.toHaveBeenCalled();
-      expect(mocks.asset.upsertFiles).not.toHaveBeenCalled();
-    });
+    it.each(['Sharp operation timed out', 'ENOSPC: no space left on device, write', 'IMAGE_SOURCE_CHANGED'])(
+      'fails the job, to be tried again, when HDR generation stops with "%s"',
+      async (reason) => {
+        const asset = AssetFactory.from()
+          .exif({ imageEncoding: { dynamicRange: 'hdr', gainMap: 'iso-21496', reconstructionAvailable: true } })
+          .build();
+        mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(getForGenerateThumbnail(asset));
+        mocks.media.generateHdrRenditions.mockRejectedValue(new Error(reason));
+        await expect(sut.handleGenerateThumbnails({ id: asset.id })).rejects.toThrow(reason);
+        expect(mocks.assetJob.setHdrRenditionGivenUp).not.toHaveBeenCalled();
+        expect(mocks.asset.upsertFiles).not.toHaveBeenCalled();
+      },
+    );
 
     it('submits one image batch without returning decoded pixels to the service', async () => {
       const asset = AssetFactory.from()

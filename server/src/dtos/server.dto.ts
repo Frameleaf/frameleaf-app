@@ -345,7 +345,7 @@ const ImageCapabilitiesSchema = z
     experimentalEnabled: z
       .boolean()
       .describe(
-        'Deprecated: always true, because HDR is live. Kept so app builds that still require it can decode the response.',
+        'Deprecated: the same value as qualified. Kept so app builds that still require it can decode the response.',
       ),
     qualified: z
       .boolean()

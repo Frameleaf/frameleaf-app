@@ -472,7 +472,7 @@ describe(ServerService.name, () => {
     it('should respond the server features', async () => {
       await expect(sut.getFeatures()).resolves.toEqual({
         imageCapabilities: {
-          experimentalEnabled: true,
+          experimentalEnabled: false,
           qualified: false,
           renderer: null,
           codecs: {},
