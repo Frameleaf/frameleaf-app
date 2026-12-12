@@ -574,44 +574,47 @@
                   </li>
                 {/each}
               </ul>
-              {#if descendantCount > 0}
-                <div class="sub-albums-toggle">
-                  <span>
-                    <strong>{$t('frameleaf_album_share_include_sub_albums')}</strong>
-                    <small id="{dialogIds}-sub-albums-hint">
-                      {$t('frameleaf_album_share_include_sub_albums_description')}
-                    </small>
-                  </span>
-                  <Toggle
-                    label={$t('frameleaf_album_share_include_sub_albums')}
-                    bind:checked={includeSubAlbums}
-                    disabled={busy}
-                    onLabel={$t('enabled')}
-                    offLabel={$t('disabled')}
-                    describedBy="{dialogIds}-sub-albums-hint"
-                  />
+              <!-- Nobody left to invite: the switch, role and button would act on no one. -->
+              {#if available.length > 0}
+                {#if descendantCount > 0}
+                  <div class="sub-albums-toggle">
+                    <span>
+                      <strong>{$t('frameleaf_album_share_include_sub_albums')}</strong>
+                      <small id="{dialogIds}-sub-albums-hint">
+                        {$t('frameleaf_album_share_include_sub_albums_description')}
+                      </small>
+                    </span>
+                    <Toggle
+                      label={$t('frameleaf_album_share_include_sub_albums')}
+                      bind:checked={includeSubAlbums}
+                      disabled={busy}
+                      onLabel={$t('enabled')}
+                      offLabel={$t('disabled')}
+                      describedBy="{dialogIds}-sub-albums-hint"
+                    />
+                  </div>
+                {/if}
+                <div class="invite-row">
+                  <label>
+                    {$t('role')}
+                    <select bind:value={inviteRole} disabled={busy}>
+                      <option value={AlbumUserRole.Editor}>{$t('frameleaf_album_role_editor')}</option>
+                      <option value={AlbumUserRole.Viewer}>{$t('frameleaf_album_role_viewer')}</option>
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    class="primary fl-control"
+                    disabled={busy || chosen.length === 0}
+                    onclick={() => void invite()}
+                  >
+                    <span aria-hidden="true"><Icon icon={mdiAccountPlusOutline} size={ICON_SIZE.lg} /></span>
+                    {chosen.length > 1
+                      ? $t('frameleaf_album_share_invite_count', { values: { count: chosen.length } })
+                      : $t('frameleaf_album_share_invite')}
+                  </button>
                 </div>
               {/if}
-              <div class="invite-row">
-                <label>
-                  {$t('role')}
-                  <select bind:value={inviteRole} disabled={busy}>
-                    <option value={AlbumUserRole.Editor}>{$t('frameleaf_album_role_editor')}</option>
-                    <option value={AlbumUserRole.Viewer}>{$t('frameleaf_album_role_viewer')}</option>
-                  </select>
-                </label>
-                <button
-                  type="button"
-                  class="primary fl-control"
-                  disabled={busy || chosen.length === 0}
-                  onclick={() => void invite()}
-                >
-                  <span aria-hidden="true"><Icon icon={mdiAccountPlusOutline} size={ICON_SIZE.lg} /></span>
-                  {chosen.length > 1
-                    ? $t('frameleaf_album_share_invite_count', { values: { count: chosen.length } })
-                    : $t('frameleaf_album_share_invite')}
-                </button>
-              </div>
             </div>
           {/if}
         </section>

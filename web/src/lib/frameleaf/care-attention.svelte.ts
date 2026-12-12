@@ -45,6 +45,10 @@ class CareAttention {
       }
     } catch {
       // Only a hint: the last number stays, and Library care itself says what went wrong.
+      // Not fresh, so the next page tries again.
+      if (request === this.#request) {
+        this.#readAt = 0;
+      }
     }
   }
 

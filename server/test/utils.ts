@@ -529,6 +529,9 @@ export const getMocks = () => {
   mocks.clusterGroup.create.mockResolvedValue(ClusterGroupFactory.create());
 
   // no album is filled by smart album rules, and no classification rule exists, unless a test says so (FL-60)
+  // deleting an album or an account's albums changes nobody's sub-album access unless a test says so
+  mocks.album.deleteCollection.mockResolvedValue([]);
+  mocks.album.softDeleteAll.mockResolvedValue([]);
   mocks.albumSummary.getByIds.mockResolvedValue([]);
   mocks.albumSummary.getChangedAt.mockResolvedValue([]);
   // FL-838: albums are not folder albums unless a test says so

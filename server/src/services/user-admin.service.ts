@@ -537,7 +537,7 @@ export class UserAdminService extends BaseService {
       throw new BadRequestException('The email typed does not match this account');
     }
 
-    await this.albumRepository.softDeleteAll(id);
+    await this.announceSubAlbumAccess(auth, await this.albumRepository.softDeleteAll(id));
 
     const status = force ? UserStatus.Removing : UserStatus.Deleted;
     const user = await this.userRepository.update(id, { status, deletedAt: new Date() });
