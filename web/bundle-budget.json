@@ -813,11 +813,11 @@
       "routes": {}
     },
     {
-      "date": "2026-12-12",
-      "reason": "FL-2069: one Shared section in the sidebar, with more to choose in it",
-      "raised": 1,
-      "bytes": 13260,
       "added": 0,
+      "bytes": 13260,
+      "date": "2026-12-12",
+      "raised": 1,
+      "reason": "FL-2069: one Shared section in the sidebar, with more to choose in it",
       "removed": 0,
       "routes": {
         "/(user)/feed": 13260
