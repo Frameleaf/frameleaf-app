@@ -21,6 +21,7 @@
   import {
     buildDateChart,
     loadChartMonths,
+    QUICK_FILTER_LIMIT,
     QUICK_FILTERS,
     yearRange,
     type ChartBar,
@@ -45,12 +46,14 @@
     destination?: DiscoveryDestination;
     /** The timeline's own months. */
     months: readonly ChartMonth[];
+    /** Whether those months are still being read; the chart keeps what it had until they are. */
+    loading?: boolean;
     /** What to ask for the chart's months when the timeline's are narrowed by a date or not by capture date. */
     monthsQuery?: TimelineManagerOptions | null;
     onApply: (next: DiscoveryQuery) => void;
   };
 
-  let { query, destination, months, monthsQuery = null, onApply }: Props = $props();
+  let { query, destination, months, loading = false, monthsQuery = null, onApply }: Props = $props();
 
   onMount(() => {
     void savedSearchesStore.load();
@@ -94,13 +97,23 @@
   };
 
   const isSearchOn = (saved: DiscoveryQuery) =>
-    !saved.text.trim() && isEqual(saved.filter, query.filter) && saved.imageEnrichment === query.imageEnrichment;
+    !saved.text.trim() &&
+    isEqual(saved.filter, query.filter) &&
+    saved.imageEnrichment === query.imageEnrichment &&
+    saved.queryAssetId === query.queryAssetId &&
+    saved.spaceId === query.spaceId;
   const toggleSearch = (saved: DiscoveryQuery) => onApply(isSearchOn(saved) ? withoutDiscoveryFilters(query) : saved);
 
-  const choose = (id: string) =>
-    libraryView.set({
-      quickFilterButtons: chosen.includes(id) ? chosen.filter((item) => item !== id) : [...chosen, id],
-    });
+  const choose = (id: string) => {
+    if (chosen.includes(id)) {
+      libraryView.set({ quickFilterButtons: chosen.filter((item) => item !== id) });
+      return;
+    }
+    // Ids only a newer client knows are kept, and are the first to go at the server's limit.
+    const isKnown = (item: string) => QUICK_FILTERS.some((filter) => filter.id === item);
+    const next = [...chosen.filter((item) => !isKnown(item)), ...chosen.filter((item) => isKnown(item)), id];
+    libraryView.set({ quickFilterButtons: next.slice(-QUICK_FILTER_LIMIT) });
+  };
   const pin = async (name: string, pinned: boolean) => {
     if (!(await savedSearchesStore.pin(name, pinned))) {
       toastManager.warning($t('frameleaf_library_view_save_failed'));
@@ -133,7 +146,7 @@
   /** The months last known in full, so the chart stays put while the narrowed page loads. */
   let known = $state.raw<readonly ChartMonth[]>([]);
   $effect(() => {
-    if (request ? asked : months.length > 0) {
+    if (request ? asked : !loading) {
       known = request ? asked! : months;
     }
   });

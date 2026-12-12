@@ -86,6 +86,32 @@ describe('QuickFilters', () => {
     expect(onApply).toHaveBeenLastCalledWith(withFilter({}));
   });
 
+  it('keeps the chart while the timeline loads, and empties it when nothing is left', async () => {
+    const { rerender } = render(QuickFilters, { query: emptyDiscoveryQuery(), months, onApply: vi.fn() });
+    await rerender({ months: [], loading: true });
+    expect(bars()).toHaveLength(2);
+    await rerender({ loading: false });
+    expect(screen.queryByRole('group', { name: 'frameleaf_quick_filters_years' })).not.toBeInTheDocument();
+  });
+
+  it('opens a pinned similar-photo search even when its filters are already on', async () => {
+    const saved = { ...withFilter({ rating: { gte: 4 } }), queryAssetId: '11111111-1111-4111-8111-111111111111' };
+    savedSearchesStore.list = [{ name: 'Like this', query: saved as unknown as Record<string, unknown>, pinned: true }];
+    const onApply = vi.fn();
+    render(QuickFilters, { query: withFilter({ rating: { gte: 4 } }), months, onApply });
+    await fireEvent.click(screen.getByRole('button', { name: 'Like this', pressed: false }));
+    expect(onApply).toHaveBeenLastCalledWith(saved);
+  });
+
+  it('never sends more buttons than the server keeps', async () => {
+    const unknown = Array.from({ length: 49 }, (_, index) => `later-${index}`);
+    libraryView.set({ quickFilterButtons: ['favorites', ...unknown] });
+    render(QuickFilters, { query: emptyDiscoveryQuery(), months, onApply: vi.fn() });
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_quick_filters_choose' }));
+    await fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'frameleaf_quick_filters_videos' }));
+    expect(libraryView.value.quickFilterButtons).toEqual([...unknown.slice(1), 'favorites', 'videos']);
+  });
+
   it('chooses the buttons and pins a saved search', async () => {
     const saved = withFilter({ city: { eq: 'Banff' } });
     savedSearchesStore.list = [{ name: 'Banff', query: saved as unknown as Record<string, unknown>, pinned: true }];

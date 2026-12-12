@@ -426,9 +426,12 @@
   const applyFilterPanelQuery = (query: DiscoveryQuery) => {
     session.setQuery(query);
   };
-  /** A pinned saved search with words in it cannot run on a library page, so it opens as a search. */
+  /** A pinned search with words, a similar photo or a shared space in it cannot run here, so it opens as a search. */
   const applyQuickFilter = (query: DiscoveryQuery) => {
-    if (timelineQueryOptions(query, options ?? {}).unapplied.length > 0) {
+    const hasOtherContext =
+      (query.queryAssetId && query.queryAssetId !== session.query.queryAssetId) ||
+      (query.spaceId && query.spaceId !== session.query.spaceId);
+    if (hasOtherContext || timelineQueryOptions(query, options ?? {}).unapplied.length > 0) {
       void goto(discoveryUrl(query));
       return;
     }
@@ -2198,6 +2201,7 @@
                   query={session.query}
                   {destination}
                   months={timelineManager?.scrubberMonths ?? []}
+                  loading={!timelineManager?.isInitialized}
                   monthsQuery={quickFilterMonths}
                   onApply={applyQuickFilter}
                 />

@@ -26,6 +26,9 @@ export type QuickFilter = {
   condition?: SearchFilter;
 };
 
+/** The most button ids the server keeps (`libraryView.quickFilterButtons`). */
+export const QUICK_FILTER_LIMIT = 50;
+
 /** Every button on offer, in the order the row draws them. */
 export const QUICK_FILTERS: readonly QuickFilter[] = [
   {
