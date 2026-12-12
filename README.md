@@ -192,7 +192,7 @@ A free workspace for references, mood boards and design files, on the same serve
 <table>
   <tr>
     <td width="50%"><img src="https://frameleaf.app/web/boards.webp" alt="Boards with nested collections"><br><sub><b>Collections</b> — as deep as the project</sub></td>
-    <td width="50%"><img src="https://frameleaf.app/web/boards-annotate.webp" alt="Annotating a design in Boards"><br><sub><b>Annotations</b> — drawn over the picture, not into it</sub></td>
+    <td width="50%"><img src="https://frameleaf.app/web/boards-annotate.webp?v=2026-12-12b" alt="Annotating a design in Boards"><br><sub><b>Annotations</b> — drawn over the picture, not into it</sub></td>
   </tr>
 </table>
 
