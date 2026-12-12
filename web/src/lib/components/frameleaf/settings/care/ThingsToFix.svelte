@@ -27,7 +27,7 @@
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
   import TextLink from '$lib/components/frameleaf/settings/kit/TextLink.svelte';
-  import { photoCount } from '$lib/frameleaf/date-doctor';
+  import { wrongDatesCount } from '$lib/frameleaf/date-doctor';
   import { processingFailureCounts } from '$lib/frameleaf/processing-failures';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
@@ -37,7 +37,6 @@
   import {
     FileProblemTab,
     getAttention,
-    getDateDoctorFindings,
     getFileProblems,
     getIntegrityOverview,
     getLivePhotoCandidates,
@@ -81,14 +80,6 @@
   let processing = $state<{ count: number; setAside: number }>();
   /** FL-943: photos the Date & Time Doctor thinks have the wrong date or zone; undefined when it can't be read. */
   let wrongDates = $state<number>();
-
-  const wrongDatesCount = async () => {
-    try {
-      return photoCount((await getDateDoctorFindings()).groups.flatMap((group) => group.findings));
-    } catch {
-      return undefined;
-    }
-  };
 
   /** FL-520: the one source of findings, or nothing when it cannot be read. */
   const overviewOf = async () => {

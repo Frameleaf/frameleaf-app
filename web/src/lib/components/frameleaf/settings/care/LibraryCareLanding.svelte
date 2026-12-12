@@ -25,6 +25,7 @@
   import Said from '$lib/components/frameleaf/settings/kit/Said.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import { backupWhen } from '$lib/frameleaf/backup-overview';
+  import { wrongDatesCount } from '$lib/frameleaf/date-doctor';
   import { processingFailureCounts } from '$lib/frameleaf/processing-failures';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { formatBytes } from '$lib/frameleaf/format-bytes';
@@ -223,6 +224,20 @@
     };
   });
 
+  /** FL-2053: the reader's photos the Date & Time Doctor found, which Things to fix also lists. */
+  let wrongDates = $state(0);
+  $effect(() => {
+    let current = true;
+    void wrongDatesCount().then((count) => {
+      if (current) {
+        wrongDates = count ?? 0;
+      }
+    });
+    return () => {
+      current = false;
+    };
+  });
+
   /** FL-1300: Magic Albums cleanup lives here once the banner on Albums is gone. */
   let cleanup = $state<AlbumCleanupStatusResponseDto>();
   let lastRun = $state<AlbumChangeRunResponseDto | null>(null);
@@ -282,6 +297,7 @@
   const damaged = $derived(
     integrity ? integrity.damaged : (queues?.damagedConfirmed ?? 0) + (queues?.damagedSuspected ?? 0),
   );
+  const toFix = $derived(missing + damaged + wrongDates);
   const stray = $derived(integrity?.stray ?? 0);
   const attention = $derived(missing + damaged + stray);
   const lookAlikes = $derived(queues?.duplicates ?? 0);
@@ -386,8 +402,8 @@
   );
 
   /**
-   * FL-1338: a member's own damaged and missing files are on Damaged and missing files (Needs you). Things to fix
-   * and File checks are an administrator's pages, so a member never opens them.
+   * FL-1338: a member's own damaged and missing files are on Damaged and missing files (Needs you). File checks is
+   * an administrator's page, so a member never opens it; Things to fix is every account's (FL-2053).
    */
   const memberFiles = commandCenterUrl('care', 'files', { tab: FileProblemTab.Needs });
 
@@ -697,11 +713,11 @@
         name={$t('frameleaf_carehome_row_fix')}
         detail={$t('frameleaf_carehome_row_fix_detail')}
         status={loaded
-          ? missing + damaged > 0
-            ? $t('frameleaf_carehome_row_fix_waiting', { values: { count: missing + damaged } })
+          ? toFix > 0
+            ? $t('frameleaf_carehome_row_fix_waiting', { values: { count: toFix } })
             : $t('frameleaf_carehome_row_fix_none')
           : undefined}
-        tone={missing + damaged > 0 ? 'warn' : 'good'}
+        tone={toFix > 0 ? 'warn' : 'good'}
         note={$t('frameleaf_carehome_row_fix_note')}
       >
         {#snippet action()}

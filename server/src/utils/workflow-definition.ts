@@ -9,6 +9,7 @@ import {
   type WorkflowDefinitionPath,
   type WorkflowDefinitionStep,
 } from 'src/schema/tables/workflow-definition.table.js';
+import { cameraName } from 'src/utils/analytics.js';
 import {
   type WorkflowSchedule,
   WorkflowScheduleSchema,
@@ -305,8 +306,7 @@ export const builtInValues = (photo: ValuePhoto, people: string[], album?: strin
     country: country ?? '',
     people: joined,
     person: joined,
-    // a model that already starts with the make ("Canon Canon EOS R6") is written once
-    camera: make && model?.startsWith(make) ? model : [make, model].filter(Boolean).join(' '),
+    camera: cameraName(make, model) ?? make ?? '',
     ...(album !== undefined && { album }),
   };
 };

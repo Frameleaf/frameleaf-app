@@ -534,14 +534,18 @@ export const fixedBuckets = <K extends string>(keys: readonly K[], rows: Array<{
   return keys.map((key) => ({ key, count: totals.get(key)! }));
 };
 
-/** A camera label from EXIF make and model, without repeating the make ("Canon Canon EOS R6"). */
-export const cameraName = (make: string | null, model: string | null) => {
+/**
+ * A camera label from EXIF make and model, without repeating the make ("Canon Canon EOS R6"), or the brand of a
+ * longer make ("NIKON CORPORATION" + "NIKON D80" is "NIKON D80"). Null without a model.
+ */
+export const cameraName = (make: string | null | undefined, model: string | null | undefined) => {
   const cleanMake = make?.trim() || '';
   const cleanModel = model?.trim() || '';
   if (!cleanModel) {
     return null;
   }
-  if (!cleanMake || cleanModel.toLowerCase().startsWith(cleanMake.toLowerCase())) {
+  const brand = cleanMake.split(/[\s,]+/, 1)[0].toLowerCase();
+  if (!cleanMake || cleanModel.toLowerCase().startsWith(brand)) {
     return cleanModel;
   }
   return `${cleanMake} ${cleanModel}`;
