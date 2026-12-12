@@ -547,9 +547,10 @@ export async function renderCompose(
   const application = ApplicationConfig.parse(config ?? { environment: {}, settings: null });
   const ram = memory ?? (await hostMemory());
   const environment: Record<string, string> = {
-    // The image worker's memory budget, sized like the server's own default: 2 GiB holds a 24-megapixel HDR photo
-    // for an edit; a host under 8 GB keeps 1 GiB. The administrator's own value wins.
-    FRAMELEAF_SHARP_MAX_BUFFER_BYTES: String((ram >= 8 * GB ? 2 : 1) * GB),
+    // The image worker's memory budget, sized like the server's own default: 3 GiB holds a 24-megapixel HDR photo
+    // for an edit or an export; a host under 8 GB (it reports a little less, so 7) keeps 1 GiB. The administrator's
+    // own value wins.
+    FRAMELEAF_SHARP_MAX_BUFFER_BYTES: String((ram >= 7 * GB ? 3 : 1) * GB),
     ...application.environment,
     DB_HOSTNAME: 'database',
     DB_PORT: '5432',

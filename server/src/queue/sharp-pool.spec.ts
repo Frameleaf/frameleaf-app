@@ -332,8 +332,8 @@ describe('bounded native image process pool', () => {
 
 describe('Sharp resource configuration', () => {
   it("permits an explicit combined HDR surface budget; the default follows the server's memory", () => {
-    expect(automaticSharpMaxBytes(16 * 1024 ** 3)).toBe(2 * 1024 ** 3);
-    expect(automaticSharpMaxBytes(8 * 1024 ** 3)).toBe(2 * 1024 ** 3);
+    expect(automaticSharpMaxBytes(16 * 1024 ** 3)).toBe(3 * 1024 ** 3);
+    expect(automaticSharpMaxBytes(7.7 * 1024 ** 3)).toBe(3 * 1024 ** 3);
     expect(automaticSharpMaxBytes(4 * 1024 ** 3)).toBe(1024 ** 3);
     expect(sharpConfiguration({}).maxBytes).toBe(automaticSharpMaxBytes());
     expect(sharpConfiguration({ FRAMELEAF_SHARP_MAX_BUFFER_BYTES: String(4 * 1024 ** 3) }).maxBytes).toBe(

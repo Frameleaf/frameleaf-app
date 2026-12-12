@@ -157,7 +157,7 @@ test('the database service carries the tuning at install and is re-tuned on Star
 
     // The image worker's memory budget follows host RAM too; the administrator's own value wins
     const budget = async () => (await read()).services['frameleaf-server'].environment.FRAMELEAF_SHARP_MAX_BUFFER_BYTES;
-    assert.equal(await budget(), String(2 * GiB));
+    assert.equal(await budget(), String(3 * GiB));
     await renderCompose(release, installation, 'pw', stack, undefined, 'cpu', 4 * GiB);
     assert.equal(await budget(), String(GiB));
     await renderCompose(release, installation, 'pw', stack, {

@@ -9,10 +9,11 @@ export const automaticSharpWorkers = (cpus = availableParallelism(), memory = co
   Math.min(8, Math.max(2, Math.min(Math.floor(cpus / 2), Math.floor(memory / (4 * 1024 ** 3)))));
 
 /**
- * Default surface budget of one image child: 2 GiB, which holds a 24-megapixel gain-map photo for an HDR edit, on a
- * server with 8 GiB or more; 1 GiB on a smaller one, where two children at 2 GiB could exhaust it.
+ * Default surface budget of one image child: 3 GiB, which holds a 24-megapixel gain-map photo for an HDR edit or an
+ * exact-size export, on a server with 8 GB or more; 1 GiB on a smaller one, where two children at 3 GiB could
+ * exhaust it. An 8 GB machine reports a little under 8 GiB, so the line is drawn at 7.
  */
-export const automaticSharpMaxBytes = (memory = containerMemory()) => (memory >= 8 * 1024 ** 3 ? 2 : 1) * 1024 ** 3;
+export const automaticSharpMaxBytes = (memory = containerMemory()) => (memory >= 7 * 1024 ** 3 ? 3 : 1) * 1024 ** 3;
 
 const containerMemory = () => {
   const limit = process.constrainedMemory?.() ?? 0;
