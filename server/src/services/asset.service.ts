@@ -1557,6 +1557,16 @@ export class AssetService extends BaseService {
       }
     });
 
+    // FL-2057: a removed library's last item finishes the library, rather than waiting for a night that may not check
+    if (asset.libraryId) {
+      const libraryId = asset.libraryId;
+      await this.afterAssetRemoval(id, 'finish removing its library', async () => {
+        if (await this.libraryRepository.deleteIfRemovedAndEmpty(libraryId)) {
+          this.logger.log(`Deleted library ${libraryId}: its last item is gone`);
+        }
+      });
+    }
+
     if (!queued) {
       await this.afterAssetRemoval(id, 'announce the deletion', () =>
         this.eventRepository.emit('AssetDelete', { assetId: id, userId: asset.ownerId }),

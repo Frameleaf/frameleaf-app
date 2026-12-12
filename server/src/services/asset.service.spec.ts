@@ -2932,6 +2932,15 @@ describe(AssetService.name, () => {
       });
     });
 
+    it('finishes removing a removed library when its last item goes (FL-2057)', async () => {
+      const asset = AssetFactory.from({ libraryId: 'library-id' }).build();
+      mocks.assetJob.getForAssetDeletion.mockResolvedValue(getForAssetDeletion(asset));
+
+      await sut.handleAssetDeletion({ id: asset.id, deleteOnDisk: false });
+
+      expect(mocks.library.deleteIfRemovedAndEmpty).toHaveBeenCalledWith('library-id');
+    });
+
     it('hands a shared file over to the next primary and queues its storage move', async () => {
       const asset = AssetFactory.from({ physicalOriginalFileId: 'physical-file-id' }).build();
       mocks.assetJob.getForAssetDeletion.mockResolvedValue(getForAssetDeletion(asset));
