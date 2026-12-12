@@ -64,6 +64,7 @@
   import { debounce } from 'lodash-es';
   import { Icon, toastManager } from '@frameleaf/ui';
   import {
+    mdiAccountGroupOutline,
     mdiAccountMultipleOutline,
     mdiAccountPlusOutline,
     mdiArrowDown,
@@ -838,6 +839,11 @@
       <MenuItem onSelect={() => actions?.share(album)}>
         <Icon icon={owner ? mdiAccountPlusOutline : mdiAccountMultipleOutline} size="18" aria-hidden={true} />
         {owner ? $t('frameleaf_boards_share_menu') : $t('frameleaf_albums_members')}
+      </MenuItem>
+    {/if}
+    {#if owner && !isSpace(album) && !album.isLocked}
+      <MenuItem onSelect={() => actions?.addToSpace(album)}>
+        <Icon icon={mdiAccountGroupOutline} size="18" aria-hidden={true} />{$t('frameleaf_spaces_album_to_menu')}
       </MenuItem>
     {/if}
     <MenuItem disabled={album.assetCount === 0 && !album.statsPending} onSelect={() => handleDownloadAlbum(album)}>

@@ -12,6 +12,7 @@
   import { AlbumKind, getAlbumInfo, type AlbumRailItemDto, type AlbumResponseDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
+    mdiAccountGroupOutline,
     mdiAccountMultipleOutline,
     mdiAccountPlusOutline,
     mdiAccountSwitchOutline,
@@ -257,6 +258,11 @@
       <MenuItem onSelect={() => runFor(album.id, (loaded, album) => loaded.share(album))}>
         <Icon icon={owner ? mdiAccountPlusOutline : mdiAccountMultipleOutline} size="18" aria-hidden={true} />
         {owner ? $t('frameleaf_boards_share_menu') : $t('frameleaf_albums_members')}
+      </MenuItem>
+    {/if}
+    {#if owner && !space && !album.isLocked}
+      <MenuItem onSelect={() => runFor(album.id, (loaded, album) => loaded.addToSpace(album))}>
+        <Icon icon={mdiAccountGroupOutline} size="18" aria-hidden={true} />{$t('frameleaf_spaces_album_to_menu')}
       </MenuItem>
     {/if}
     <div class="menu-separator" role="separator"></div>

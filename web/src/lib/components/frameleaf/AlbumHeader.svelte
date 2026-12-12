@@ -20,6 +20,8 @@
   import AlbumInlineEdit from '$lib/components/frameleaf/AlbumInlineEdit.svelte';
   import AlbumOptionsDialog from '$lib/components/frameleaf/AlbumOptionsDialog.svelte';
   import AlbumShareDialog from '$lib/components/frameleaf/AlbumShareDialog.svelte';
+  import SharedSpaceAlbums from '$lib/components/frameleaf/SharedSpaceAlbums.svelte';
+  import SpaceAlbumsDialog from '$lib/components/frameleaf/SpaceAlbumsDialog.svelte';
   import SharedSpaceAddMatching from '$lib/components/frameleaf/SharedSpaceAddMatching.svelte';
   import AlbumAvatarStack from '$lib/components/frameleaf/AlbumAvatarStack.svelte';
   import MakeMovieSheet from '$lib/components/frameleaf/MakeMovieSheet.svelte';
@@ -71,6 +73,7 @@
     getWorkflowCapabilities,
     AlbumUserRole,
     getAlbumMapMarkers,
+    getSharedSpaceAlbums,
     createClassificationRule,
     getClassificationRule,
     type ClassificationRuleCreateDto,
@@ -78,11 +81,13 @@
     type AlbumResponseDto,
     type CreateAlbumDto,
     type MapMarkerResponseDto,
+    type SharedSpaceAlbumResponseDto,
   } from '@frameleaf/sdk';
   import { Icon, toastManager } from '@frameleaf/ui';
   import {
     mdiAccountCircleOutline,
     mdiAccountClockOutline,
+    mdiAccountGroupOutline,
     mdiAccountMultipleOutline,
     mdiAccountPlusOutline,
     mdiAccountSwitchOutline,
@@ -98,6 +103,7 @@
     mdiFolderCogOutline,
     mdiFolderMoveOutline,
     mdiFolderMultipleOutline,
+    mdiImageAlbum,
     mdiImageMultipleOutline,
     mdiTextBoxPlusOutline,
     mdiImageOutline,
@@ -342,6 +348,28 @@
    */
   const canAddMatching = $derived(editor && album.kind === AlbumKind.Space);
   let addMatchingOpen = $state(false);
+  /** FL-2070: the whole albums in this space, and the dialog that adds more. Read again when the space is. */
+  let spaceAlbums = $state<SharedSpaceAlbumResponseDto[]>([]);
+  let addAlbumsOpen = $state(false);
+  let toSpaceOpen = $state(false);
+  const isSpace = $derived(album.kind === AlbumKind.Space);
+  const addLabel = $derived(isSpace ? $t('add') : $t('add_photos'));
+  const canAddToSpace = $derived(owner && !boards && album.kind !== AlbumKind.Space && !album.isLocked);
+  const loadSpaceAlbums = async (id: string) => {
+    try {
+      const { albums } = await getSharedSpaceAlbums({ id });
+      if (album.id === id) {
+        spaceAlbums = albums;
+      }
+    } catch (error) {
+      handleError(error, $t('errors.frameleaf_unable_to_load_albums'));
+    }
+  };
+  $effect(() => {
+    if (album.kind === AlbumKind.Space) {
+      void loadSpaceAlbums(album.id);
+    }
+  });
   /** Another collection, opened in Boards whatever its own scope (a "both" collection would open in Library). */
   const albumHref = (id: string) =>
     workspaceHref(Route.viewAlbum({ id }), boards ? LibraryViewScope.Design : undefined, page.url.origin);
@@ -438,7 +466,7 @@
   const canCreateChild = $derived(editor && !boards && album.kind !== AlbumKind.Space);
   /** The "…" menu's groups (FL-1812); a heading is drawn only over at least one item. */
   const canAutomate = $derived(editor && !rule && !album.isSmart && !isCollection && automationAvailable);
-  const organiseGroup = $derived(canCreateChild || canAutomate || !!rule);
+  const organiseGroup = $derived(canCreateChild || canAddToSpace || canAutomate || !!rule);
   const settingsGroup = $derived(editor || canShowOwnerBadges || !!rule);
   const keepOfflineOffered = $derived(
     (desktopOffline || localDesktopOffline) &&
@@ -898,13 +926,20 @@
     {:else if editor && !album.isSmart && !boards}
       <!-- CollectionHeader.jsx:1373: Add photos is the header's primary menu. -->
       <div class="primary-menu">
-        <Menu label={$t('add_photos')} align="start">
+        <Menu label={addLabel} align="start">
           {#snippet trigger()}
-            <span class="trigger-content"><Icon icon={mdiPlus} size="18" />{$t('add_photos')}</span>
+            <span class="trigger-content"><Icon icon={mdiPlus} size="18" />{addLabel}</span>
           {/snippet}
+          {#if isSpace}
+            <!-- FL-2070: the whole album, not a copy of its photos. -->
+            <MenuItem onSelect={() => (addAlbumsOpen = true)}>
+              <Icon icon={mdiImageAlbum} size="18" />
+              {$t('frameleaf_spaces_albums_add_menu')}
+            </MenuItem>
+          {/if}
           <MenuItem onSelect={() => onAddPhotos?.()}>
             <Icon icon={mdiImageMultipleOutline} size="18" />
-            {$t('frameleaf_album_select_from_library')}
+            {isSpace ? $t('frameleaf_spaces_add_photos') : $t('frameleaf_album_select_from_library')}
           </MenuItem>
           <MenuItem onSelect={() => void upload()}>
             <Icon icon={mdiUpload} size="18" />
@@ -1141,6 +1176,12 @@
                 {$t('frameleaf_albums_create_album')}
               </MenuItem>
             {/if}
+            {#if canAddToSpace}
+              <MenuItem onSelect={() => (toSpaceOpen = true)}>
+                <Icon icon={mdiAccountGroupOutline} size="18" />
+                {$t('frameleaf_spaces_album_to_menu')}
+              </MenuItem>
+            {/if}
             {#if canAutomate}
               <MenuItem
                 onSelect={() =>
@@ -1245,6 +1286,21 @@
 
   <p class="status" role="status" aria-live="polite">{status}</p>
 
+  {#if album.kind === AlbumKind.Space}
+    <div class:strip={spaceAlbums.length > 0}>
+      <SharedSpaceAlbums
+        space={album}
+        albums={spaceAlbums}
+        library={albums}
+        bind:addOpen={addAlbumsOpen}
+        onChanged={async () => {
+          await loadSpaceAlbums(album.id);
+          await onRefresh();
+        }}
+      />
+    </div>
+  {/if}
+
   <!-- FL-707 item 11: no empty "Albums 0 albums + New album" block; New album is in the … menu. -->
   {#if album.kind !== AlbumKind.Space && childAlbums.length > 0}
     <!-- FL-1960 (B18): "Albums inside" on an album, as "3 albums inside" on the Albums page; a collection says "Albums". -->
@@ -1307,6 +1363,10 @@
     previewIds: album.albumThumbnailAssetId ? [album.albumThumbnailAssetId] : [],
   }}
 />
+
+{#if canAddToSpace}
+  <SpaceAlbumsDialog {album} bind:open={toSpaceOpen} onChanged={onRefresh} />
+{/if}
 
 {#if canAddMatching}
   <SharedSpaceAddMatching space={album} {albums} bind:open={addMatchingOpen} />
