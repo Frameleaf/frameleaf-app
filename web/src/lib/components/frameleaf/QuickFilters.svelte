@@ -51,9 +51,11 @@
     /** What to ask for the chart's months when the timeline's are narrowed by a date or not by capture date. */
     monthsQuery?: TimelineManagerOptions | null;
     onApply: (next: DiscoveryQuery) => void;
+    /** A pinned search: the page applies it, or opens it as a search. */
+    onOpenSearch: (saved: DiscoveryQuery) => void;
   };
 
-  let { query, destination, months, loading = false, monthsQuery = null, onApply }: Props = $props();
+  let { query, destination, months, loading = false, monthsQuery = null, onApply, onOpenSearch }: Props = $props();
 
   onMount(() => {
     void savedSearchesStore.load();
@@ -96,13 +98,15 @@
     onApply(next);
   };
 
+  // Words, a similar photo and a shared space are never applied here, so such a search is never on.
   const isSearchOn = (saved: DiscoveryQuery) =>
     !saved.text.trim() &&
     isEqual(saved.filter, query.filter) &&
     saved.imageEnrichment === query.imageEnrichment &&
-    saved.queryAssetId === query.queryAssetId &&
-    saved.spaceId === query.spaceId;
-  const toggleSearch = (saved: DiscoveryQuery) => onApply(isSearchOn(saved) ? withoutDiscoveryFilters(query) : saved);
+    !saved.queryAssetId &&
+    !saved.spaceId;
+  const toggleSearch = (saved: DiscoveryQuery) =>
+    isSearchOn(saved) ? onApply(withoutDiscoveryFilters(query)) : onOpenSearch(saved);
 
   const choose = (id: string) => {
     if (chosen.includes(id)) {

@@ -29,7 +29,12 @@ describe('QuickFilters', () => {
 
   it('sets and clears its one condition and leaves the others alone', async () => {
     const onApply = vi.fn();
-    const { rerender } = render(QuickFilters, { query: withFilter({ rating: { gte: 4 } }), months, onApply });
+    const { rerender } = render(QuickFilters, {
+      query: withFilter({ rating: { gte: 4 } }),
+      months,
+      onApply,
+      onOpenSearch: vi.fn(),
+    });
     await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_quick_filters_favorites' }));
     expect(onApply).toHaveBeenLastCalledWith(withFilter({ rating: { gte: 4 }, isFavorite: { eq: true } }));
 
@@ -39,13 +44,18 @@ describe('QuickFilters', () => {
   });
 
   it('opens the assistant from Ask, and has no Ask while the assistant is off', async () => {
-    const { unmount } = render(QuickFilters, { query: emptyDiscoveryQuery(), months, onApply: vi.fn() });
+    const { unmount } = render(QuickFilters, {
+      query: emptyDiscoveryQuery(),
+      months,
+      onApply: vi.fn(),
+      onOpenSearch: vi.fn(),
+    });
     await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_quick_filters_ask' }));
     expect(goto).toHaveBeenCalledWith('/search?assistant=1');
     unmount();
 
     flags.value = { search: true, assistant: false };
-    render(QuickFilters, { query: emptyDiscoveryQuery(), months, onApply: vi.fn() });
+    render(QuickFilters, { query: emptyDiscoveryQuery(), months, onApply: vi.fn(), onOpenSearch: vi.fn() });
     expect(screen.queryByRole('button', { name: 'frameleaf_quick_filters_ask' })).not.toBeInTheDocument();
   });
 
@@ -55,6 +65,7 @@ describe('QuickFilters', () => {
       destination: { kind: 'favorites' },
       months,
       onApply: vi.fn(),
+      onOpenSearch: vi.fn(),
     });
     expect(screen.queryByRole('button', { name: 'frameleaf_quick_filters_favorites' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'frameleaf_quick_filters_videos' })).toBeInTheDocument();
@@ -67,7 +78,7 @@ describe('QuickFilters', () => {
       { timeBucket: '2026-02-01', count: 40 },
     ]);
     const onApply = vi.fn();
-    const { rerender } = render(QuickFilters, { query: emptyDiscoveryQuery(), months, onApply });
+    const { rerender } = render(QuickFilters, { query: emptyDiscoveryQuery(), months, onApply, onOpenSearch: vi.fn() });
     await fireEvent.click(bars()[0]);
     expect(onApply).toHaveBeenLastCalledWith(withFilter({ takenAt: { gte: '2025-01-01', lte: '2025-12-31' } }));
 
@@ -87,26 +98,31 @@ describe('QuickFilters', () => {
   });
 
   it('keeps the chart while the timeline loads, and empties it when nothing is left', async () => {
-    const { rerender } = render(QuickFilters, { query: emptyDiscoveryQuery(), months, onApply: vi.fn() });
+    const { rerender } = render(QuickFilters, {
+      query: emptyDiscoveryQuery(),
+      months,
+      onApply: vi.fn(),
+      onOpenSearch: vi.fn(),
+    });
     await rerender({ months: [], loading: true });
     expect(bars()).toHaveLength(2);
     await rerender({ loading: false });
     expect(screen.queryByRole('group', { name: 'frameleaf_quick_filters_years' })).not.toBeInTheDocument();
   });
 
-  it('opens a pinned similar-photo search even when its filters are already on', async () => {
+  it('opens a pinned similar-photo search even when its filters and photo are already in the query', async () => {
     const saved = { ...withFilter({ rating: { gte: 4 } }), queryAssetId: '11111111-1111-4111-8111-111111111111' };
     savedSearchesStore.list = [{ name: 'Like this', query: saved as unknown as Record<string, unknown>, pinned: true }];
-    const onApply = vi.fn();
-    render(QuickFilters, { query: withFilter({ rating: { gte: 4 } }), months, onApply });
+    const onOpenSearch = vi.fn();
+    render(QuickFilters, { query: saved, months, onApply: vi.fn(), onOpenSearch });
     await fireEvent.click(screen.getByRole('button', { name: 'Like this', pressed: false }));
-    expect(onApply).toHaveBeenLastCalledWith(saved);
+    expect(onOpenSearch).toHaveBeenLastCalledWith(saved);
   });
 
   it('never sends more buttons than the server keeps', async () => {
     const unknown = Array.from({ length: 49 }, (_, index) => `later-${index}`);
     libraryView.set({ quickFilterButtons: ['favorites', ...unknown] });
-    render(QuickFilters, { query: emptyDiscoveryQuery(), months, onApply: vi.fn() });
+    render(QuickFilters, { query: emptyDiscoveryQuery(), months, onApply: vi.fn(), onOpenSearch: vi.fn() });
     await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_quick_filters_choose' }));
     await fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'frameleaf_quick_filters_videos' }));
     expect(libraryView.value.quickFilterButtons).toEqual([...unknown.slice(1), 'favorites', 'videos']);
@@ -116,10 +132,10 @@ describe('QuickFilters', () => {
     const saved = withFilter({ city: { eq: 'Banff' } });
     savedSearchesStore.list = [{ name: 'Banff', query: saved as unknown as Record<string, unknown>, pinned: true }];
     const pin = vi.spyOn(savedSearchesStore, 'pin').mockResolvedValue(true);
-    const onApply = vi.fn();
-    render(QuickFilters, { query: emptyDiscoveryQuery(), months, onApply });
+    const onOpenSearch = vi.fn();
+    render(QuickFilters, { query: emptyDiscoveryQuery(), months, onApply: vi.fn(), onOpenSearch });
     await fireEvent.click(screen.getByRole('button', { name: 'Banff' }));
-    expect(onApply).toHaveBeenLastCalledWith(saved);
+    expect(onOpenSearch).toHaveBeenLastCalledWith(saved);
 
     await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_quick_filters_choose' }));
     await fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'frameleaf_quick_filters_videos' }));

@@ -427,11 +427,8 @@
     session.setQuery(query);
   };
   /** A pinned search with words, a similar photo or a shared space in it cannot run here, so it opens as a search. */
-  const applyQuickFilter = (query: DiscoveryQuery) => {
-    const hasOtherContext =
-      (query.queryAssetId && query.queryAssetId !== session.query.queryAssetId) ||
-      (query.spaceId && query.spaceId !== session.query.spaceId);
-    if (hasOtherContext || timelineQueryOptions(query, options ?? {}).unapplied.length > 0) {
+  const openPinnedSearch = (query: DiscoveryQuery) => {
+    if (query.queryAssetId || query.spaceId || timelineQueryOptions(query, options ?? {}).unapplied.length > 0) {
       void goto(discoveryUrl(query));
       return;
     }
@@ -2203,7 +2200,8 @@
                   months={timelineManager?.scrubberMonths ?? []}
                   loading={!timelineManager?.isInitialized}
                   monthsQuery={quickFilterMonths}
-                  onApply={applyQuickFilter}
+                  onApply={applyFilterPanelQuery}
+                  onOpenSearch={openPinnedSearch}
                 />
               {/if}
               <div class="fl-library-toolbar" bind:this={toolbarStrip}>
