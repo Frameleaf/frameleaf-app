@@ -14,7 +14,7 @@
     "/(user)/documents/[[photos=photos]]/[[assetId=id]]": 820805,
     "/(user)/explore": 706572,
     "/(user)/favorites/[[photos=photos]]/[[assetId=id]]": 935725,
-    "/(user)/feed": 645813,
+    "/(user)/feed": 659073,
     "/(user)/folders/[[photos=photos]]/[[assetId=id]]": 835224,
     "/(user)/locked/[[photos=photos]]/[[assetId=id]]": 936853,
     "/(user)/map/[[photos=photos]]/[[assetId=id]]": 1017810,
@@ -811,6 +811,17 @@
       "reason": "FL-1002: Birds and wildlife results page",
       "removed": 0,
       "routes": {}
+    },
+    {
+      "date": "2026-12-12",
+      "reason": "FL-2069: one Shared section in the sidebar, with more to choose in it",
+      "raised": 1,
+      "bytes": 13260,
+      "added": 0,
+      "removed": 0,
+      "routes": {
+        "/(user)/feed": 13260
+      }
     }
   ]
 }
