@@ -718,6 +718,21 @@ describe('Buddy production run controls and checkpoints', () => {
     expect(await repository.state()).toMatchObject({ run: { id: operation.id, state: 'complete' } });
   });
 
+  it('honors a bounded Retry-After header from a rate-limited peer when requeueing', async () => {
+    const { worker, operation, fetch, operations, repository } = fixture;
+    fetch.mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'retry-after': '5' } }));
+    await worker.run(operation, 'first-claim');
+    expect(operations.requeue).toHaveBeenCalledExactlyOnceWith(
+      operation.id,
+      'first-claim',
+      { delayMs: 5000, returnAttempt: true },
+      expect.any(Function),
+    );
+    expect(await repository.state()).toMatchObject({
+      run: { id: operation.id, state: 'waiting-peer' },
+    });
+  });
+
   it('does not overwrite a replacement worker status when its rate-limited-peer settlement loses the claim', async () => {
     const { worker, operation, fetch, operations, repository, capturePath, captureBytes, release, state } = fixture;
     operations.requeue.mockResolvedValue(false);

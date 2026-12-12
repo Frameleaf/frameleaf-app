@@ -81,6 +81,7 @@ export const startBuddyTransport = async (root: string, side: BuddySide, instanc
   // A bounded conformance outage is explicit HTTP unavailability, never a hidden forwarding error.
   let unavailable = false;
   let unavailableStatus: 429 | 503 = 503;
+  let unavailableRetryAfterSeconds: number | undefined;
   const outages: Array<{ timestamp: string; method: string; category: string; status: number }> = [];
   const [ca, certificate, key] = await Promise.all([
     readFile(join(root, 'tls', 'ca.crt'), 'utf8'),
@@ -103,7 +104,13 @@ export const startBuddyTransport = async (root: string, side: BuddySide, instanc
         status: unavailableStatus,
       });
       request.resume();
-      response.writeHead(unavailableStatus, { 'content-length': '0', connection: 'close' });
+      response.writeHead(unavailableStatus, {
+        'content-length': '0',
+        connection: 'close',
+        ...(unavailableStatus === 429 && unavailableRetryAfterSeconds !== undefined
+          ? { 'retry-after': String(unavailableRetryAfterSeconds) }
+          : {}),
+      });
       response.end();
       return;
     }
@@ -299,8 +306,9 @@ export const startBuddyTransport = async (root: string, side: BuddySide, instanc
     failures,
     diagnostics,
     outages,
-    setUnavailable: (value: boolean, status: 429 | 503 = 503) => {
+    setUnavailable: (value: boolean, status: 429 | 503 = 503, retryAfterSeconds?: number) => {
       unavailableStatus = status;
+      unavailableRetryAfterSeconds = retryAfterSeconds;
       unavailable = value;
     },
     refresh,
