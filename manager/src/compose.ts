@@ -15,13 +15,17 @@ import { importsFolder } from './mounts.js';
 import { sameFiles } from './folders.js';
 
 export type Acceleration = 'cpu' | 'cuda' | 'rocm' | 'openvino';
+/** A card bound to the loaded NVIDIA driver. Docker's nvidia runtime alone proves neither, and reserving a GPU then stops the stack from starting. */
+async function hasNvidiaCard(sys: string): Promise<boolean> {
+  return (await readdir(join(sys, 'bus/pci/drivers/nvidia')).catch(() => []))
+    .some((node) => /^[a-f0-9]{4}:[a-f0-9]{2}:[a-f0-9]{2}\.[0-7]$/i.test(node));
+}
 /** Match hwaccel.transcoding.yml; video acceleration does not require an ML variant or AMD's KFD. */
 export async function detectTranscoding(
   sys = '/sys',
   runtimes = () => command('docker', ['info', '--format', '{{json .Runtimes}}'], { timeout: 10_000 }),
 ): Promise<Record<string, unknown>> {
-  const nvidia = (await readdir(join(sys, 'bus/pci/drivers/nvidia')).catch(() => []))
-    .some((node) => /^[a-f0-9]{4}:[a-f0-9]{2}:[a-f0-9]{2}\.[0-7]$/i.test(node));
+  const nvidia = await hasNvidiaCard(sys);
   const docker = nvidia ? await runtimes().then((value) => JSON.parse(value || '{}') ?? {}, () => ({})) : {};
   if (nvidia && Object.hasOwn(docker, 'nvidia')) return {
     deploy: { resources: { reservations: { devices: [{ driver: 'nvidia', count: 1, capabilities: ['gpu', 'compute', 'video'] }] } } },
@@ -47,9 +51,13 @@ export async function configureUnraidCompose(directory: string, hardware?: Recor
   // Saved projects from earlier releases still disable it; resumes and restarts reuse compose.json.
   const lan = compose.services['frameleaf-lan-discovery'];
   if (lan) lan.healthcheck = LAN_DISCOVERY_HEALTHCHECK;
+  const detected: any = hardware ?? await detectTranscoding();
+  // Without the reservation the saved CUDA image starts and runs on the processor, until the next update or settings change.
+  const mlReservations = compose.services['frameleaf-machine-learning']?.deploy?.resources?.reservations;
+  if (mlReservations?.devices && !detected.deploy && process.env.MANAGER_ML_ACCELERATION !== 'cuda')
+    mlReservations.devices = mlReservations.devices.filter((device: any) => device.driver !== 'nvidia');
   const server = compose.services['frameleaf-server'];
   if (server) {
-    const detected: any = hardware ?? await detectTranscoding();
     server.devices = [...(server.devices ?? []).filter((device: any) =>
       (typeof device === 'string' ? device.split(':')[0] : device.source) !== '/dev/dri'), ...(detected.devices ?? [])];
     const reservations = server.deploy?.resources?.reservations;
@@ -162,7 +170,7 @@ const ACCELERATION_SERVICE: Record<Exclude<Acceleration, 'cpu'>, Record<string, 
   openvino: { device_cgroup_rules: ['c 189:* rmw'], devices: ['/dev/dri:/dev/dri'] },
 };
 /**
- * Picks the ML variant for this host: NVIDIA (Docker has the nvidia runtime), then AMD (render node + ROCm
+ * Picks the ML variant for this host: NVIDIA (a card on the loaded driver + Docker's nvidia runtime), then AMD (render node + ROCm
  * kfd), then Intel (render node). Docker mounts host sysfs read-only in every container, so Manager needs
  * no /dev mapping to detect. Unraid also passes visible DRI devices to the server for video acceleration. The ROCm and OpenVINO images
  * are amd64 only; the CUDA image is also built for arm64 (FL-997: Grace and arm64 servers with an NVIDIA GPU), but not
@@ -177,9 +185,12 @@ export async function detectAcceleration(
   const forced = process.env.MANAGER_ML_ACCELERATION;
   if (forced === 'cpu' || forced === 'cuda' || forced === 'rocm' || forced === 'openvino') return forced;
   if (arch !== 'x64' && arch !== 'arm64') return 'cpu';
-  const docker = await runtimes().then((r) => JSON.parse(r || '{}') ?? {}, () => ({}));
-  if (arch === 'arm64') return Object.hasOwn(docker, 'nvidia') && !(await isTegra(sys)) ? 'cuda' : 'cpu';
-  if (Object.hasOwn(docker, 'nvidia')) return 'cuda';
+  // WSL 2 reaches the card through dxg, with no NVIDIA driver in sysfs: there the runtime is all there is to go on.
+  const card = (await hasNvidiaCard(sys)) || (await access(join(sys, 'class/misc/dxg')).then(() => true, () => false));
+  const docker = card ? await runtimes().then((r) => JSON.parse(r || '{}') ?? {}, () => ({})) : {};
+  const nvidia = Object.hasOwn(docker, 'nvidia');
+  if (arch === 'arm64') return nvidia && !(await isTegra(sys)) ? 'cuda' : 'cpu';
+  if (nvidia) return 'cuda';
   const nodes = (await readdir(join(sys, 'class/drm')).catch(() => [])).filter((n) => n.startsWith('renderD'));
   const vendors = await Promise.all(
     nodes.map((n) => readFile(join(sys, 'class/drm', n, 'device/vendor'), 'utf8').then((v) => v.trim(), () => '')),
