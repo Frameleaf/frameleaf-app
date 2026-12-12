@@ -2,6 +2,8 @@ import type { CloudConsentFeature, CloudFeature } from '$lib/frameleaf/cloud-rul
 
 export type GetCloudOptions = {
   onDone?: () => void;
+  /** The sheet is gone, finished or not; after a finished set-up it follows `onDone`. */
+  onClosed?: () => void;
   topUpUrl?: string | null;
   /** How much AI credit the job needs held, when a refusal said so. Then a smaller balance isn't enough. */
   creditNeeded?: number | null;
@@ -30,13 +32,16 @@ export class GetCloudManager {
   }
 
   open(feature: CloudFeature | null = null, options: GetCloudOptions = {}) {
+    const replaced = this.#request;
     this.#request = {
       feature,
       onDone: options.onDone,
+      ...(options.onClosed && { onClosed: options.onClosed }),
       topUpUrl: options.topUpUrl ?? null,
       ...(options.creditNeeded && { creditNeeded: options.creditNeeded }),
       ...(options.consentFeature && { consentFeature: options.consentFeature }),
     };
+    replaced?.onClosed?.();
   }
 
   /** The sheet set Cloud up: everything that read Cloud's state before it did should read it again. */
@@ -45,7 +50,9 @@ export class GetCloudManager {
   }
 
   close() {
+    const closed = this.#request;
     this.#request = null;
+    closed?.onClosed?.();
   }
 }
 

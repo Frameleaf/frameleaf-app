@@ -250,6 +250,12 @@ export const CLOUD_CAPTION_ENGINE_STRINGS = {
     engine: 'transcript.cloud.batchTitle',
     values: ['count'],
   },
+  // The menu item needs two clips or more; the list it opens can be down to one by then.
+  cloudCaptionsBatchTitleOne: {
+    host: 'frameleaf_studio_cloud_captions_batch_list_title_one',
+    engine: 'transcript.cloud.batchTitle_one',
+    values: ['count'],
+  },
   cloudCaptionsBatchNote: { host: 'frameleaf_studio_cloud_captions_batch_note', engine: 'transcript.cloud.batchNote' },
   cloudCaptionsBatchReview: {
     host: 'frameleaf_studio_cloud_captions_batch_review',

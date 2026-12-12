@@ -774,6 +774,7 @@ function installMediaRelink(state: Session) {
   })
   registerCloudCaptionHost({
     start: (request) => void cloudCaptions.start(request),
+    batchCount: cloudCaptions.batchCount,
     // FL-1429: several selected clips, each priced and confirmed on its own by the host.
     openBatch: (clipIds) =>
       openCloudCaptionBatch({
