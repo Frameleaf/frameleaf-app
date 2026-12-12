@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
-import { join, resolve, relative } from 'node:path';
+import { basename, join, resolve, relative } from 'node:path';
 import { Refusal, digest, type Installation, type Mount, type Operation } from './contracts.js';
 import { command, overlap, type Docker } from './docker.js';
 import { inside, overlaps, sameFiles } from './folders.js';
@@ -12,6 +12,7 @@ import type { Store } from './store.js';
 import type { Fencing } from './fencing.js';
 import { filesystemMounts, type PostgresStorage, type FilesystemMount } from './postgres-storage.js';
 import {
+  FOLDER_MARKER,
   THUMBNAIL_TARGET,
   assertMountSources,
   assertMounts,
@@ -700,6 +701,8 @@ export class LibraryMove {
     for await (const line of manifestLines(join(this.state(review.id), 'manifest.json'))) {
       const entry = JSON.parse(line) as Entry;
       if (entry.directory || entry.link !== undefined || (!moved && thumbnails && (entry.path === 'thumbs' || entry.path.startsWith('thumbs/')))) continue;
+      // FL-2066: the server rewrites its marker in every storage folder at start, so it no longer matches the copy.
+      if (basename(entry.path) === FOLDER_MARKER) continue;
       if (files.length < 64) files.push(entry);
       if (/(^|\/)upload\//.test(entry.path)) upload ??= entry;
       if (/(^|\/)thumbs\//.test(entry.path)) thumbnail ??= entry;
