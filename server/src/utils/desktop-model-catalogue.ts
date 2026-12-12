@@ -293,7 +293,12 @@ const profile = z
 const fixturesSchema = z.record(digest, z.string().min(1).max(22_369_624)).superRefine((value, context) => {
   for (const [hash, encoded] of Object.entries(value)) {
     const bytes = Buffer.from(encoded, 'base64');
-    if (bytes.length === 0 || bytes.length > 16 * 1024 * 1024 || bytes.toString('base64') !== encoded || sha(bytes) !== hash) {
+    if (
+      bytes.length === 0 ||
+      bytes.length > 16 * 1024 * 1024 ||
+      bytes.toString('base64') !== encoded ||
+      sha(bytes) !== hash
+    ) {
       context.addIssue({ code: 'custom', message: 'desktop_model_fixture_invalid' });
       return;
     }
