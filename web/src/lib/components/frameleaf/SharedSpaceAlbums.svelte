@@ -124,7 +124,7 @@
           {/if}
           {#if album.canUnlink || isMine(album)}
             <div class="menu">
-              <Menu label={$t('frameleaf_albums_actions_for', { values: { name: nameOf(album) } })} align="end">
+              <Menu label={$t('frameleaf_albums_actions_for', { values: { name: nameOf(album) } })} align="start">
                 {#snippet trigger()}<Icon icon={mdiDotsHorizontal} size="18" />{/snippet}
                 {#if isMine(album) && album.includeSubAlbums === null}
                   <MenuItem disabled={busy} onSelect={() => void share(album, isCollection(album))}>

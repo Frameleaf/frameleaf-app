@@ -139,11 +139,20 @@ export const albumIdsInside = (
   albums: Pick<AlbumResponseDto, 'id' | 'parentId' | 'isLocked'>[],
   albumId: string,
 ): string[] => {
-  const ids = [albumId];
-  for (const id of ids) {
-    ids.push(...albums.filter((album) => album.parentId === id && !album.isLocked).map((album) => album.id));
+  const ids = new Set<string>();
+  let level = [albumId];
+  while (level.length > 0) {
+    level = albums
+      .filter(
+        ({ id, parentId, isLocked }) =>
+          !!parentId && level.includes(parentId) && !isLocked && id !== albumId && !ids.has(id),
+      )
+      .map(({ id }) => id);
+    for (const id of level) {
+      ids.add(id);
+    }
   }
-  return ids.slice(1);
+  return [...ids];
 };
 
 /** Whether the "new since your last visit" banner has anything to say. */

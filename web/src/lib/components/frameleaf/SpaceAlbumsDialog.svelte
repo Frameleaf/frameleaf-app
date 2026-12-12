@@ -59,7 +59,7 @@
             item.libraryScope !== LibraryScope.Design &&
             isOwner(item, currentUserId),
       )
-      .toSorted((a, b) => nameOf(a).localeCompare(nameOf(b), $locale ?? undefined, { numeric: true })),
+      .sort((a, b) => nameOf(a).localeCompare(nameOf(b), $locale ?? undefined, { numeric: true })),
   );
   const wanted = $derived(words.trim().toLowerCase());
   const shown = $derived(rows.filter((item) => nameOf(item).toLowerCase().includes(wanted)));
