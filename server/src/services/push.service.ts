@@ -597,8 +597,8 @@ export class PushService {
 
   /** A member was taken out of an album or shared space: their access ended. Leaving by oneself is silent. */
   @OnEvent({ name: 'AlbumUserRemove' })
-  async onAlbumUserRemove({ albumId, userId, removedById }: ArgOf<'AlbumUserRemove'>) {
-    if (removedById === userId || !(await this.canDeliver())) {
+  async onAlbumUserRemove({ albumId, userId, removedById, viaParent }: ArgOf<'AlbumUserRemove'>) {
+    if (viaParent || removedById === userId || !(await this.canDeliver())) {
       return;
     }
     const album = await this.albumInfo(albumId);

@@ -99,6 +99,7 @@ describe(TakeoutWorkerService.name, () => {
   let assets: Record<string, any>;
   let albums: Record<string, any>;
   let livePhoto: Record<string, any>;
+  let tags: Record<string, any>;
   let users: Record<string, any>;
   let importRoots: string[];
   let pending: TakeoutItem[][];
@@ -189,6 +190,7 @@ describe(TakeoutWorkerService.name, () => {
       delete: vi.fn(),
     };
     livePhoto = { relinkOne: vi.fn().mockResolvedValue({ success: true }) };
+    tags = { upsert: vi.fn().mockResolvedValue([{ id: 'tag-1' }]), bulkTagAssets: vi.fn() };
     users = { get: vi.fn().mockResolvedValue({ ...authStub.user1.user }) };
     const logger = { setContext: vi.fn(), log: vi.fn(), warn: vi.fn(), error: vi.fn() };
 
@@ -203,6 +205,8 @@ describe(TakeoutWorkerService.name, () => {
       albums as never,
       livePhoto as never,
       { getEnv: () => ({ storage: { importRoots } }) } as never,
+      {} as never,
+      tags as never,
       {} as never,
     );
   });

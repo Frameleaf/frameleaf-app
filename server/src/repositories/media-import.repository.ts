@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Kysely, RawBuilder, Selectable, Transaction, sql } from 'kysely';
+import { Kysely, RawBuilder, Selectable, SqlBool, Transaction, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -108,6 +108,29 @@ const hash = (value: unknown) => createHash('sha256').update(canonicalJson(value
 const reach = (history: MediaHistory): MediaHistory =>
   history.mode === 'recent' ? { mode: 'recent', count: history.count ?? MEDIA_RECENT_COUNT } : history;
 const CREATOR_ITEMS_PAGE = 50;
+export type MediaDownloadShow = 'running' | 'waiting' | 'needs' | 'saved';
+export type MediaDownloadCounts = Record<MediaDownloadShow | 'all', number>;
+/** A download stopped short and waiting for its owner. */
+const needsOwner = sql`('failed', 'partial', 'paused')`;
+const activeStates = sql`('inspecting', 'queued', 'downloading', 'assembling', 'importing')`;
+/**
+ * FL-1745: the owner's "Pause all". It is kept with the account's preferences (`boards.downloadsPaused`), so it
+ * outlives a restart; it is not `user.uploadsPaused` and not the unfinished-uploads cap, and it refuses nothing.
+ */
+const downloadsPausedFor = (ownerId: RawBuilder<unknown>) => sql<SqlBool>`exists (
+  select 1 from user_metadata
+  where "userId" = ${ownerId} and key = ${UserMetadataKey.Preferences}
+    and value -> 'boards' ->> 'downloadsPaused' = 'true'
+)`;
+/**
+ * FL-1745: a download (asked for with a key, or made by a subscription; never a preview) that has no collection:
+ * the owner took it off the list, or its collection was deleted. It is never listed or tried again: a retry
+ * without a collection would inspect the site afresh.
+ */
+const removedDownload = sql<SqlBool>`(media_import."albumId" is null
+  and (media_import."idempotencyKey" is not null or media_import.authorization = ${Permission.MediaSubscriptionWrite}))`;
+const isRemovedDownload = (row: Pick<MediaImport, 'albumId' | 'idempotencyKey' | 'authorization'>) =>
+  !row.albumId && (row.idempotencyKey !== null || row.authorization === Permission.MediaSubscriptionWrite);
 
 /** One item cannot be published; the rest of its import carries on. */
 export class MediaItemConflict extends ConflictException {}
@@ -273,13 +296,14 @@ export class MediaImportRepository {
     authorization: MediaImport['authorization'] = Permission.MediaImportCreate,
   ) {
     return this.db.transaction().execute(async (tx) => {
-      // The owner row serializes the count with the insert, as assertActor does for create.
+      // Serialize the active-import count with the insert without blocking unrelated owner quota or ML work.
+      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`media-import-inspect:${ownerId}`}, 0))`.execute(tx);
       const owner = await tx
         .selectFrom('user')
         .select('id')
         .where('id', '=', ownerId)
         .where('deletedAt', 'is', null)
-        .forUpdate()
+        .forKeyShare()
         .executeTakeFirst();
       if (!owner) throw new NotFoundException('Media import unavailable');
       const pending = await tx
@@ -339,12 +363,115 @@ export class MediaImportRepository {
       .selectFrom('media_import')
       .selectAll()
       .where('ownerId', '=', ownerId)
+      .where(sql<SqlBool>`not ${removedDownload}`)
       .orderBy('createdAt', 'desc')
       .limit(100)
       .execute();
   }
   items(importId: string) {
     return this.db.selectFrom('media_import_item').selectAll().where('importId', '=', importId).orderBy('id').execute();
+  }
+  /**
+   * FL-1745: one page of the owner's downloads, newest first, and one row more to say whether another page
+   * follows. A preview, and a download taken off the list, has no collection and is left out. The page starts
+   * after the row the cursor names, read by its own time so two downloads of one instant are never skipped.
+   */
+  downloads(ownerId: string, options: { show?: MediaDownloadShow; cursor?: string; limit: number }) {
+    const file = (state: RawBuilder<unknown>) =>
+      sql`exists (select 1 from media_import_item item where item."importId" = media_import.id and item.state ${state})`;
+    const shown: Record<MediaDownloadShow, RawBuilder<SqlBool>> = {
+      saved: sql<SqlBool>`${file(sql`= 'saved'`)}`,
+      running: sql<SqlBool>`(media_import.state in ${activeStates} and ${file(sql`in ('downloading', 'assembling', 'importing')`)})`,
+      waiting: sql<SqlBool>`(media_import.state in ${activeStates} and ${file(sql`= 'discovered'`)})`,
+      needs: sql<SqlBool>`(media_import.state in ${needsOwner} or (media_import.state in ${activeStates} and ${file(sql`= 'failed'`)}))`,
+    };
+    let query = this.db
+      .selectFrom('media_import')
+      .selectAll()
+      .where('ownerId', '=', ownerId)
+      .where('albumId', 'is not', null);
+    if (options.cursor)
+      query = query.where(
+        sql<SqlBool>`(media_import."createdAt", media_import.id) < (
+          select anchor."createdAt", anchor.id from media_import anchor
+          where anchor.id = ${options.cursor}::uuid and anchor."ownerId" = ${ownerId}::uuid)`,
+      );
+    if (options.show) query = query.where(shown[options.show]);
+    return query
+      .orderBy('createdAt', 'desc')
+      .orderBy('id', 'desc')
+      .limit(options.limit + 1)
+      .execute();
+  }
+  /**
+   * FL-1745: how many files stand in each list, over every download of the owner. A download that stopped
+   * before it found any file still needs its owner, and counts as one.
+   */
+  async downloadCounts(ownerId: string): Promise<MediaDownloadCounts> {
+    const {
+      rows: [counts],
+    } = await sql<MediaDownloadCounts>`
+      select count(item.id)::int as "all",
+        count(item.id) filter (where item.state = 'saved')::int as saved,
+        count(item.id) filter (
+          where parent.state in ${activeStates} and item.state in ('downloading', 'assembling', 'importing')
+        )::int as running,
+        count(item.id) filter (where parent.state in ${activeStates} and item.state = 'discovered')::int as waiting,
+        (
+          count(item.id) filter (
+            where (parent.state in ${activeStates} and item.state = 'failed')
+              or (parent.state in ${needsOwner} and item.state not in ('saved', 'skipped'))
+          ) + count(distinct parent.id) filter (where parent.state in ${needsOwner} and item.id is null)
+        )::int as needs
+      from media_import parent
+      left join media_import_item item on item."importId" = parent.id
+      where parent."ownerId" = ${ownerId}::uuid and parent."albumId" is not null`.execute(this.db);
+    return counts;
+  }
+  async downloadsPaused(ownerId: string, db: Kysely<DB> = this.db) {
+    const { rows } = await sql<{
+      paused: boolean;
+    }>`select ${downloadsPausedFor(sql`${ownerId}::uuid`)} as paused`.execute(db);
+    return rows[0].paused;
+  }
+  /** FL-1745: under the lock a preferences save takes, so neither write loses the other's. */
+  async pauseDownloads(ownerId: string, paused: boolean) {
+    await this.db.transaction().execute(async (tx) => {
+      await sql`select pg_advisory_xact_lock(-2, hashtext(${ownerId})::int)`.execute(tx);
+      await (
+        paused
+          ? sql`insert into user_metadata ("userId", key, value)
+            values (${ownerId}::uuid, ${UserMetadataKey.Preferences}, '{"boards":{"downloadsPaused":true}}'::jsonb)
+            on conflict ("userId", key) do update set value = jsonb_set(
+              case when jsonb_typeof(user_metadata.value -> 'boards') = 'object' then user_metadata.value
+                else jsonb_set(user_metadata.value, '{boards}', '{}'::jsonb) end,
+              '{boards,downloadsPaused}', 'true'::jsonb)`
+          : sql`update user_metadata set value = jsonb_set(value, '{boards,downloadsPaused}', 'false'::jsonb)
+            where "userId" = ${ownerId}::uuid and key = ${UserMetadataKey.Preferences}
+              and value -> 'boards' ->> 'downloadsPaused' = 'true'`
+      ).execute(tx);
+    });
+  }
+  /**
+   * FL-1745: takes a download that is not running off the owner's list. Nothing saved is touched, and its files'
+   * receipts stay (they are what keeps a subscription from saving a post twice, and a removed item from coming
+   * back). The download lets go of its collection, which is what the list is read by; the same happens by
+   * itself when a collection is deleted.
+   */
+  async remove(ownerId: string, id: string) {
+    await this.db.transaction().execute(async (tx) => {
+      const row = await tx
+        .selectFrom('media_import')
+        .select(['id', 'state'])
+        .where('id', '=', id)
+        .where('ownerId', '=', ownerId)
+        .forUpdate()
+        .executeTakeFirst();
+      if (!row) throw new NotFoundException('Media import unavailable');
+      if ((active as readonly string[]).includes(row.state))
+        throw new ConflictException('Stop this download before removing it');
+      await tx.updateTable('media_import').set({ albumId: null, updatedAt: new Date() }).where('id', '=', id).execute();
+    });
   }
   async create(auth: AuthDto, dto: MediaImportCreateDto) {
     return this.db.transaction().execute(async (tx) => {
@@ -442,6 +569,8 @@ export class MediaImportRepository {
       if (row.retryKeys.includes(key)) return row;
       if (!['partial', 'failed', 'paused', 'cancelled'].includes(row.state))
         throw new ConflictException('This import is not ready to retry');
+      // FL-1745: taken off the list, or its collection deleted; trying again would inspect the site afresh
+      if (isRemovedDownload(row)) throw new ConflictException('This download was removed');
       const connection = row.connectionId
         ? await this.connection(ownerId, row.connectionId, tx)
         : await this.siteConnectionFor(ownerId, row.urls, tx);
@@ -478,14 +607,21 @@ export class MediaImportRepository {
     });
   }
   async recoverable() {
-    return this.db
-      .selectFrom('media_import')
-      .selectAll()
-      .where('state', 'in', active)
-      .where('availableAt', '<=', new Date())
-      .orderBy('createdAt')
-      .limit(100)
-      .execute();
+    return (
+      this.db
+        .selectFrom('media_import')
+        .selectAll()
+        .where('state', 'in', active)
+        .where('availableAt', '<=', new Date())
+        // FL-1745: a paused owner's downloads wait without taking the places of everyone else's; a preview still runs
+        .where(
+          sql<SqlBool>`not (("albumId" is not null or "subscriptionId" is not null)
+          and ${downloadsPausedFor(sql.ref('media_import.ownerId'))})`,
+        )
+        .orderBy('createdAt')
+        .limit(100)
+        .execute()
+    );
   }
   async metrics() {
     const {
@@ -551,7 +687,7 @@ export class MediaImportRepository {
       .where('id', '=', authority.ownerId)
       .where('deletedAt', 'is', null)
       .where('status', '=', UserStatus.Active)
-      .forUpdate()
+      .forNoKeyUpdate()
       .executeTakeFirst();
     if (!user || user.uploadsPaused) throw new ForbiddenException('Media imports are paused for this account');
     const row = await db
@@ -1569,6 +1705,8 @@ export class MediaImportRepository {
         .selectAll()
         .where('status', '=', 'active')
         .where('nextCheckAt', '<=', new Date())
+        // FL-1745: no check starts for an owner who paused all; it is due the moment they carry on
+        .where(sql<SqlBool>`not ${downloadsPausedFor(sql.ref('media_subscription.ownerId'))}`)
         .orderBy('nextCheckAt')
         .forUpdate()
         .skipLocked()

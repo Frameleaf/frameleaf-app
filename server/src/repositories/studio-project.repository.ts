@@ -230,6 +230,8 @@ export type StudioLeaseAcquire = {
   leaseMs: number;
   /** Take a live lease away from another client. The service allows it for the owner only. */
   takeover: boolean;
+  /** With `takeover`: only while the lease still runs until this time, to the millisecond (FL-2060). */
+  expectedExpiresAt?: Date;
 };
 export type StudioCommentCreate = {
   projectId: string;
@@ -1108,6 +1110,14 @@ export class StudioProjectRepository {
         })
         .where('id', '=', projectId)
         .where('ownerId', '=', options.userId);
+      if (options.takeover && options.expectedExpiresAt) {
+        // The lease the client decided to take, and no other: a renewal or another take over meanwhile
+        // sets a new expiry. The client was told it to the millisecond, rounded or cut, hence ±1 ms.
+        const expected = options.expectedExpiresAt.getTime();
+        query = query
+          .where('leaseExpiresAt', '>', new Date(expected - 1))
+          .where('leaseExpiresAt', '<', new Date(expected + 1));
+      }
       if (!options.takeover) {
         query = query.where((eb) =>
           eb.or([

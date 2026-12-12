@@ -139,7 +139,7 @@ export const getKyselyConfig = (
         /\bdesktop_(?:ml_(?:task|attempt)|worker_(?:session|challenge))\b/u.test(event.query.sql) ||
         /\b(?:insert\s+into|update)\s+(?:public\.)?"?job(?:_run_item)?"?(?![\w"])/iu.test(event.query.sql) ||
         /\b(?:password|pinCode|passwordLinkHash)\b/iu.test(event.query.sql);
-      // eslint-disable-next-line import-x/no-named-as-default-member -- postgres exposes this class on its default ESM export.
+
       const sqlState = event.error instanceof postgres.PostgresError ? event.error.code : undefined;
       console.error('Query failed :', {
         durationMs: event.queryDurationMillis,
@@ -153,6 +153,18 @@ export const getKyselyConfig = (
 const uniqueIds = (ids: string[]) => [...new Set(ids)];
 export const asUuid = (id: string | Expression<string>) => sql<string>`${id}::uuid`;
 export const anyUuid = (ids: string[]) => sql<string>`any(${`{${ids}}`}::uuid[])`;
+/**
+ * FL-2046: one lock order for an asset and its exif row. Metadata extraction holds the asset row and then writes
+ * `asset_exif`; a transaction that wrote `asset_exif` first and the asset row after deadlocked with it. A writer
+ * inside a transaction takes its asset rows here, in id order (so two bulk edits never cross), before any exif row.
+ * One statement however many ids; outside a transaction each statement commits alone, so there is nothing to order.
+ */
+export const lockAssetRowsForExif = async (db: Kysely<DB>, ids: string[]): Promise<void> => {
+  if (!db.isTransaction || ids.length === 0) {
+    return;
+  }
+  await sql`SELECT id FROM asset WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR NO KEY UPDATE`.execute(db);
+};
 export const unnest = (array: string[]) => sql<Record<string, string>>`unnest(array[${sql.join(array)}]::text[])`;
 export const removeUndefinedKeys = <T extends object>(update: T, template: unknown) => {
   for (const key in update) {
@@ -1820,7 +1832,7 @@ type VectorIndexQueryOptions = {
 export function vectorIndexQuery({ table, indexName }: VectorIndexQueryOptions): string {
   if (!/^[a-z_][a-z0-9_]*$/.test(table) || !/^[a-z_][a-z0-9_]*$/.test(indexName))
     throw new Error('Invalid vector index identifier');
-  return `CREATE INDEX IF NOT EXISTS "${indexName}" ON public."${table}" USING hnsw (embedding vector_cosine_ops) WITH (ef_construction = 300, m = 16)`;
+  return `CREATE INDEX IF NOT EXISTS "${indexName}" ON public."${table}" USING hnsw (embedding vector_cosine_ops) WITH (ef_construction = 128, m = 16)`;
 }
 export const updateLockedColumns = <
   T extends Record<string, unknown> & {
@@ -1836,12 +1848,12 @@ export const nsfwAssetIdExists = (assetId: Expression<unknown>) => sql<boolean>`
   select 1 from public.asset as nsfw_asset
   where nsfw_asset.id = ${assetId} and nsfw_asset.is_nsfw = true
 )`;
-const nsfwAssetExists = (assetAlias = 'asset') => nsfwAssetIdExists(sql.ref(`${assetAlias}.id`));
+const nsfwAssetExists = (assetAlias = 'asset') => sql<boolean>`${sql.ref(`${assetAlias}.is_nsfw`)} is true`;
 export function withNsfwAssets<O>(qb: SelectQueryBuilder<DB, any, O>, assetAlias = 'asset') {
   return qb.where(nsfwAssetExists(assetAlias));
 }
 export function withoutNsfwAssets<O>(qb: SelectQueryBuilder<DB, any, O>, assetAlias = 'asset') {
-  return qb.where(sql<boolean>`not ${nsfwAssetExists(assetAlias)}`);
+  return qb.where(sql<boolean>`not (${nsfwAssetExists(assetAlias)})`);
 }
 const nsfwOnlyFilter: HiddenContentFilter = {
   userId: '',
@@ -1856,34 +1868,58 @@ export const getHiddenContentFilter = (options?: HiddenContentQueryOptions): Hid
 };
 const scopedToOwner = (filter: HiddenContentFilter, assetAlias: string) =>
   filter.scope === 'owned' ? sql<boolean>`${sql.ref(`${assetAlias}.ownerId`)} = ${asUuid(filter.userId)}` : sql`true`;
-const hiddenContentAssetExists = (filter: HiddenContentFilter, assetAlias = 'asset') => {
-  const predicates: ReturnType<typeof sql>[] = [];
+const maybeScopedToOwner = (
+  filter: HiddenContentFilter,
+  assetAlias: string,
+  predicate: RawBuilder<boolean>,
+): RawBuilder<boolean> =>
+  filter.scope === 'owned'
+    ? sql<boolean>`(${sql.ref(`${assetAlias}.ownerId`)} = ${asUuid(filter.userId)} and ${predicate})`
+    : predicate;
+const hiddenContentAssetPredicates = (filter: HiddenContentFilter, assetAlias = 'asset') => {
+  const predicates: RawBuilder<boolean>[] = [];
   if (filter.includeNsfw) {
     predicates.push(nsfwAssetExists(assetAlias));
   }
   if (filter.tagIds.length > 0) {
-    predicates.push(sql<boolean>`(${scopedToOwner(filter, assetAlias)} and exists (
+    predicates.push(
+      maybeScopedToOwner(
+        filter,
+        assetAlias,
+        sql<boolean>`exists (
       select 1
       from tag_asset
       inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
       where tag_asset."assetId" = ${sql.ref(`${assetAlias}.id`)}
         and tag_closure.id_ancestor = ${anyUuid(filter.tagIds)}
-    ))`);
+    )`,
+      ),
+    );
   }
   if (filter.personIds.length > 0) {
-    predicates.push(sql<boolean>`(${scopedToOwner(filter, assetAlias)} and exists (
+    predicates.push(
+      maybeScopedToOwner(
+        filter,
+        assetAlias,
+        sql<boolean>`exists (
       select 1
       from asset_face
       where asset_face."assetId" = ${sql.ref(`${assetAlias}.id`)}
         and asset_face."personGroupId" = ${anyUuid(filter.personIds)}
         and asset_face."deletedAt" is null
         and asset_face."isVisible" is true
-    ))`);
+    )`,
+      ),
+    );
   }
   if (filter.petIds.length > 0) {
     // FL-58: only the owner's own confirmed observations of their own pets; a rejected observation
     // or a model proposal (pet_detection/pet_candidate) never suppresses anything
-    predicates.push(sql<boolean>`(${scopedToOwner(filter, assetAlias)} and exists (
+    predicates.push(
+      maybeScopedToOwner(
+        filter,
+        assetAlias,
+        sql<boolean>`exists (
       select 1
       from pet_observation
       inner join pet on pet.id = pet_observation."petId"
@@ -1891,8 +1927,14 @@ const hiddenContentAssetExists = (filter: HiddenContentFilter, assetAlias = 'ass
         and pet_observation."petId" = ${anyUuid(filter.petIds)}
         and pet_observation.state = ${PetObservationState.Confirmed}
         and pet."ownerId" = ${asUuid(filter.userId)}
-    ))`);
+    )`,
+      ),
+    );
   }
+  return predicates;
+};
+const hiddenContentAssetExists = (filter: HiddenContentFilter, assetAlias = 'asset') => {
+  const predicates = hiddenContentAssetPredicates(filter, assetAlias);
   return predicates.length === 0 ? sql<boolean>`false` : sql<boolean>`(${sql.join(predicates, sql` or `)})`;
 };
 const hiddenAssetIdExistsWhere = (assetId: Expression<unknown>, predicate: RawBuilder<boolean>) => sql<boolean>`exists (
@@ -1926,7 +1968,7 @@ const ownerRuleIds = (key: 'tagIds' | 'personIds' | 'petIds') =>
  * `hiddenContentAssetExists` makes for the owner's own session — read from the owner's stored
  * preferences.
  */
-const matchesOwnerRules = (assetId: Expression<unknown>, ownerId: Expression<unknown>) => sql<boolean>`exists (
+export const matchesOwnerRules = (assetId: Expression<unknown>, ownerId: Expression<unknown>) => sql<boolean>`exists (
     select 1
     from user_metadata as owner_rules
     where owner_rules."userId" = ${ownerId}
@@ -2132,7 +2174,14 @@ export function withoutHiddenContent<QDB, TB extends keyof QDB, O>(
   filter: HiddenContentFilter,
   assetAlias = 'asset',
 ) {
-  return qb.where(sql<boolean>`not ${hiddenContentAssetExists(filter, assetAlias)}`);
+  // De Morgan flattening: NOT (A OR B OR ...) => (NOT A) AND (NOT B) AND ...
+  // Each predicate is guaranteed boolean (never NULL, even across LEFT JOINs), so top-level
+  // NOT EXISTS conjuncts allow PostgreSQL to plan hash/merge anti-joins instead of per-row SubPlans.
+  let next = qb;
+  for (const predicate of hiddenContentAssetPredicates(filter, assetAlias)) {
+    next = next.where(sql<boolean>`not (${predicate})`);
+  }
+  return next;
 }
 export function withHiddenContentFilter<QDB, TB extends keyof QDB, O>(
   qb: SelectQueryBuilder<QDB, TB, O>,

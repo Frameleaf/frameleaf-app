@@ -22,6 +22,7 @@
     mdiCloudOutline,
     mdiCogOutline,
     mdiHandHeartOutline,
+    mdiImageFrame,
     mdiInformationOutline,
     mdiLifebuoy,
     mdiLockOpenVariantOutline,
@@ -171,6 +172,16 @@
     await openSupportDialog();
   };
 
+  // Frame mode asks for the whole screen while the click still counts as the person’s gesture.
+  // A modified click opens a new tab or window, so this one stays as it is.
+  const startFrameMode = (event: MouseEvent) => {
+    close();
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    void document.documentElement.requestFullscreen?.().catch(() => {});
+  };
+
   const openAbout = async () => {
     close();
     await openAboutDialog();
@@ -229,9 +240,12 @@
               </span>
             {/if}
           </strong>
-          <span>{authManager.user.email}</span>
+          <span>{authManager.user.email || authManager.user.username || ''}</span>
         </div>
       </div>
+      {#if authManager.user.accountKind === 'child'}
+        <p class="child-note">{$t('frameleaf_account_child_note')}</p>
+      {/if}
       <hr />
 
       <button
@@ -307,6 +321,15 @@
       </a>
 
       <hr />
+
+      <!-- FL-848: frame mode fills this device’s screen with the household’s frame photos (FL-812). -->
+      <a href={Route.frame()} role="menuitem" class="fl-item" onclick={startFrameMode}>
+        <Icon icon={mdiImageFrame} size="1.125em" aria-hidden={true} />
+        <span>
+          {$t('frameleaf_frame_start')}
+          <small>{$t('frameleaf_frame_start_hint')}</small>
+        </span>
+      </a>
 
       <a href={Route.userSettings()} role="menuitem" class="fl-item" onclick={close}>
         <Icon icon={mdiCogOutline} size="1.125em" aria-hidden={true} />
@@ -469,6 +492,14 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--fl-space-2);
+  }
+  /* FL-827: a child's account says plainly why links and outside sharing are off. */
+  .child-note {
+    margin: 0;
+    padding: var(--fl-space-1) var(--fl-space-2) var(--fl-space-2);
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+    line-height: 1.4;
   }
   /* design/frameleaf/template/src/system.css `.account-tag`, auth.css `.supporter-badge`. */
   .account-tag {

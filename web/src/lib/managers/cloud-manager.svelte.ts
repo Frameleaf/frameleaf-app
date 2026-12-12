@@ -53,6 +53,8 @@ export class CloudManager {
   #error = $state<unknown>(null);
   #loading = $state(false);
   #listeners = 0;
+  #productListeners = 0;
+  #coverageListeners = 0;
   #poll?: ReturnType<typeof setTimeout>;
   #pollFailures = 0;
   /** Bumped by every request that can change the link; an older answer is dropped when it lands. */
@@ -95,43 +97,72 @@ export class CloudManager {
     eventManager.on({
       FrameleafCloudUpdate: ({ topic }) => {
         if ((topic === 'link' || topic === 'license') && this.#listeners > 0) {
-          void this.refresh();
+          void this.refresh({
+            includeProducts: this.#productListeners > 0,
+            includeBackupCoverage: this.#coverageListeners > 0,
+          });
         }
       },
       SystemConfigUpdate: () => {
         if (this.#listeners > 0) {
-          void this.refresh();
+          void this.refresh({
+            includeProducts: this.#productListeners > 0,
+            includeBackupCoverage: this.#coverageListeners > 0,
+          });
         }
       },
     });
   }
 
   /** Start keeping the status current; call the returned function to stop. */
-  listen() {
+  listen(options?: { includeProducts?: boolean; includeBackupCoverage?: boolean }) {
+    const includeProducts = options?.includeProducts ?? true;
+    const includeBackupCoverage = options?.includeBackupCoverage ?? true;
     this.#listeners++;
-    void this.refresh();
+    if (includeProducts) {
+      this.#productListeners++;
+    }
+    if (includeBackupCoverage) {
+      this.#coverageListeners++;
+    }
+    void this.refresh({ includeProducts, includeBackupCoverage });
     return () => {
       this.#listeners = Math.max(0, this.#listeners - 1);
+      if (includeProducts) {
+        this.#productListeners = Math.max(0, this.#productListeners - 1);
+      }
+      if (includeBackupCoverage) {
+        this.#coverageListeners = Math.max(0, this.#coverageListeners - 1);
+      }
       if (this.#listeners === 0) {
         this.#stopPolling();
       }
     };
   }
 
-  async refresh() {
+  async refresh(options?: { includeProducts?: boolean; includeBackupCoverage?: boolean }) {
+    const includeProducts = options?.includeProducts ?? true;
+    const includeBackupCoverage = options?.includeBackupCoverage ?? true;
     this.#loading = true;
     const generation = ++this.#generation;
-    const coverageGeneration = ++this.#coverageGeneration;
+    const coverageGeneration = includeBackupCoverage ? ++this.#coverageGeneration : this.#coverageGeneration;
     const licenseRevision = this.#licenseRevision;
     const isCurrent = authManager.captureSession({ reactive: true });
     const isLinkCurrent = this.#captureLink();
     // each loads on its own, so a licence or price failure never hides a status that loaded
-    this.#backupCoverage = null;
-    const [status, license, products, backupCoverage] = await Promise.allSettled([
+    if (includeBackupCoverage) {
+      this.#backupCoverage = null;
+    }
+    // Start the outbound Cloud backup-coverage call alongside local reads, without holding local status/license behind it.
+    const coveragePromise = includeBackupCoverage
+      ? Promise.resolve(getCloudBackupLicenceCoverage())
+          .then((value) => ({ status: 'fulfilled' as const, value }))
+          .catch((error: unknown) => ({ status: 'rejected' as const, reason: error }))
+      : null;
+    const [status, license, products] = await Promise.allSettled([
       getCloudStatus(),
       getLicenseStatus(),
-      getLicenseProducts(),
-      getCloudBackupLicenceCoverage(),
+      includeProducts ? getLicenseProducts() : Promise.resolve(null),
     ]);
     if (generation !== this.#generation || !isCurrent()) {
       // a Cancel, Unlink or other change started meanwhile; its answer is the current one
@@ -141,12 +172,8 @@ export class CloudManager {
     if (license.status === 'fulfilled' && licenseRevision === this.#licenseRevision) {
       this.#license = license.value;
     }
-    if (products.status === 'fulfilled') {
+    if (includeProducts && products.status === 'fulfilled' && products.value) {
       this.#products = products.value;
-    }
-    if (coverageGeneration === this.#coverageGeneration) {
-      this.#coverageCurrent = isCurrent;
-      this.#backupCoverage = isCurrent() && backupCoverage.status === 'fulfilled' ? backupCoverage.value : null;
     }
     if (status.status === 'fulfilled') {
       this.#apply(status.value);
@@ -154,11 +181,20 @@ export class CloudManager {
         // This read crossed a finished action and discovered a different link. Reconcile that link
         // without applying the superseded licence/coverage snapshot or restarting link polling.
         void this.#refreshLicenseForLink(this.#licenseAction, this.#licenseRevision, isCurrent);
-        this.#backupCoverage = null;
-        void this.#refreshBackupCoverage(++this.#coverageGeneration, isCurrent);
+        if (includeBackupCoverage) {
+          this.#backupCoverage = null;
+          void this.#refreshBackupCoverage(++this.#coverageGeneration, isCurrent);
+        }
       }
     } else {
       this.#error = status.reason;
+    }
+    if (coveragePromise) {
+      const backupCoverage = await coveragePromise;
+      if (generation === this.#generation && coverageGeneration === this.#coverageGeneration && isCurrent()) {
+        this.#coverageCurrent = isCurrent;
+        this.#backupCoverage = backupCoverage.status === 'fulfilled' ? (backupCoverage.value ?? null) : null;
+      }
     }
     this.#loading = false;
   }

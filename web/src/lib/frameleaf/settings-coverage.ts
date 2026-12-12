@@ -813,6 +813,18 @@ export const SETTINGS_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.fr
     evidence: 'clip.modelName',
   },
   {
+    pattern: 'machineLearning.clip.wildlife.enabled',
+    kind: 'control',
+    file: 'src/lib/components/frameleaf/settings/intelligence/VisualSearch.svelte',
+    evidence: 'clip.wildlife.enabled',
+  },
+  {
+    pattern: 'machineLearning.clip.wildlife.scope',
+    kind: 'control',
+    file: 'src/lib/components/frameleaf/settings/intelligence/VisualSearch.svelte',
+    evidence: 'clip.wildlife.scope',
+  },
+  {
     pattern: 'machineLearning.clip.zeroShotTagging.enabled',
     kind: 'control',
     file: 'src/lib/components/frameleaf/settings/intelligence/Descriptions.svelte',
@@ -1895,10 +1907,30 @@ export const PREFERENCE_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.
     evidence: 'memories.occasions',
   },
   {
+    pattern: 'memories.pushTime',
+    // FL-873: the server sends at this time; the time picker waits on the approved notifications mock (FL-812)
+    kind: 'api-only',
+    file: 'src/lib/frameleaf/settings-coverage.ts',
+    evidence: 'memories.pushTime',
+  },
+  {
+    pattern: 'memories.pushTimeZone',
+    kind: 'api-only',
+    file: 'src/lib/frameleaf/settings-coverage.ts',
+    evidence: 'memories.pushTimeZone',
+  },
+  {
     pattern: 'memories.sidebarWeb',
     kind: 'control',
     file: 'src/routes/(user)/user-settings/FeatureSettings.svelte',
     evidence: 'memories.sidebarWeb',
+  },
+  {
+    pattern: 'memories.weeklyRecapPush',
+    // FL-970: the weekly recap push is opt-in; its switch waits for an approved design
+    kind: 'api-only',
+    file: '../server/src/services/memory.service.ts',
+    evidence: 'weeklyRecapPush',
   },
   // Per-device notification overrides remain API-only; the language picker saves the account locale.
   {

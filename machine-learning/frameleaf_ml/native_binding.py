@@ -1,4 +1,4 @@
-"""Revalidate one approved model/configuration before and after native prediction."""
+"""Bind desktop sidecar requests directly to preloaded model specs without per-request re-verification."""
 
 from pathlib import Path
 from typing import Any
@@ -12,17 +12,61 @@ from .native_qualification import QualificationSpec, preprocessing_identity, ver
 from .schemas import InferenceEntries
 
 
+def _read_spec_bytes(path: Path) -> bytes:
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 4 * 1024 * 1024:
+        raise ValueError("native_binding_path_invalid")
+    with path.open("rb") as stream:
+        value = stream.read(4 * 1024 * 1024 + 1)
+    if len(value) > 4 * 1024 * 1024:
+        raise ValueError("native_binding_path_invalid")
+    return value
+
+
+def _entries_for_spec(spec: QualificationSpec) -> InferenceEntries:
+    if getattr(spec, "engine", "onnx") == "qwen-gguf":
+        return [], []
+    from .main import get_entries
+
+    return get_entries(orjson.dumps(spec.entries).decode("utf-8"))
+
+
 class NativeBinding:
-    def __init__(self, spec: QualificationSpec, cache: Path, fingerprint: str, qwen_binary: str | None = None) -> None:
+    def __init__(
+        self,
+        spec: QualificationSpec,
+        cache: Path,
+        fingerprint: str = "",
+        qwen_binary: str | None = None,
+    ) -> None:
         self.spec = spec
         self.cache = cache
         self.fingerprint = fingerprint
         self.qwen_binary = qwen_binary
+        self._canonical_entries = orjson.dumps(spec.entries, option=orjson.OPT_SORT_KEYS)
+        self._resolved_entries: InferenceEntries | None = None
+
+    def _get_entries(self) -> InferenceEntries:
+        if self._resolved_entries is None:
+            self._resolved_entries = _entries_for_spec(self.spec)
+        return self._resolved_entries
 
     async def preload(self) -> None:
         from . import main
 
-        entries = await main.run(self.check, self.spec.entries, self.spec.fixture_kind)
+        if isinstance(self.spec, QualificationSpec):
+            if self.cache.is_symlink():
+                raise ValueError("native_cache_directory_invalid")
+            try:
+                if self.spec.engine == "qwen-gguf":
+                    from .native_qwen import verify_qwen
+
+                    verify_qwen(self.spec, self.cache)
+                else:
+                    verify_models(self.spec, self.cache, reuse_checks=True)
+            except (ModelUnavailableError, OSError) as error:
+                raise ValueError("native_staged_model_unavailable") from error
+
+        entries = self.resolve(self.spec.entries, self.spec.fixture_kind)
         if not any(entries):
             return
         for group in entries:
@@ -31,25 +75,28 @@ class NativeBinding:
                     entry["name"], entry["type"], entry["task"], ttl=settings.model_ttl, **entry["options"]
                 )
                 await main.load(model)
-        await main.run(self.check, self.spec.entries, self.spec.fixture_kind)
 
     @classmethod
-    def load(cls, spec_path: Path, report_path: Path, cache: Path, provider: str) -> "NativeBinding":
+    def load_direct(cls, spec_path: Path, cache: Path, provider: str) -> "NativeBinding":
+        """Load a model binding directly from its spec with zero qualification report or re-hashing."""
+        raw = _read_spec_bytes(spec_path)
+        spec = QualificationSpec.model_validate(orjson.loads(raw))
+        if spec.provider != provider:
+            raise ValueError("native_binding_report_invalid")
+        if cache.is_symlink():
+            raise ValueError("native_cache_directory_invalid")
+        return cls(spec, cache, "", None)
+
+    @classmethod
+    def load(cls, spec_path: Path, report_path: Path | None, cache: Path, provider: str) -> "NativeBinding":
+        if report_path is None:
+            return cls.load_direct(spec_path, cache, provider)
         import hashlib
         import re
 
-        def read(path: Path) -> bytes:
-            if path.is_symlink() or not path.is_file() or path.stat().st_size > 4 * 1024 * 1024:
-                raise ValueError("native_binding_path_invalid")
-            with path.open("rb") as stream:
-                value = stream.read(4 * 1024 * 1024 + 1)
-            if len(value) > 4 * 1024 * 1024:
-                raise ValueError("native_binding_path_invalid")
-            return value
-
-        raw = read(spec_path)
+        raw = _read_spec_bytes(spec_path)
         spec = QualificationSpec.model_validate(orjson.loads(raw))
-        report = orjson.loads(read(report_path))
+        report = orjson.loads(_read_spec_bytes(report_path))
         if (
             not isinstance(report, dict)
             or report.get("engine", "onnx") != spec.engine
@@ -88,26 +135,30 @@ class NativeBinding:
             ):
                 raise ValueError("native_binding_report_invalid")
             binary = execution["binarySha256"]
-        binding = cls(spec, cache, report["runtimeFingerprint"], binary)
-        binding.check(spec.entries, spec.fixture_kind)
-        return binding
+        return cls(spec, cache, report["runtimeFingerprint"], binary)
 
     def matches(self, entries: Any, kind: str) -> bool:
         return (
             kind == self.spec.fixture_kind
             and isinstance(entries, dict)
-            and orjson.dumps(entries, option=orjson.OPT_SORT_KEYS)
-            == orjson.dumps(self.spec.entries, option=orjson.OPT_SORT_KEYS)
+            and orjson.dumps(entries, option=orjson.OPT_SORT_KEYS) == self._canonical_entries
         )
 
     def qwen(self, entries: Any, kind: str) -> "NativeBinding | None":
-        return self if self.spec.engine == "qwen-gguf" and self.matches(entries, kind) else None
+        return self if getattr(self.spec, "engine", "onnx") == "qwen-gguf" and self.matches(entries, kind) else None
+
+    def resolve(self, entries: Any, kind: str) -> InferenceEntries:
+        """Fast O(1) request matching without per-request hashing, hardware snapshots, or re-verification."""
+        if not self.matches(entries, kind):
+            raise ValueError("native_request_binding_mismatch")
+        return self._get_entries()
 
     def check(self, entries: Any, kind: str) -> InferenceEntries:
+        """Legacy full verification check (not called on the production `/predict` hot path)."""
         if not self.matches(entries, kind):
             raise ValueError("native_request_binding_mismatch")
         facts = snapshot()
-        if facts["fingerprint"] != self.fingerprint:
+        if self.fingerprint and facts["fingerprint"] != self.fingerprint:
             raise ValueError("native_runtime_or_driver_changed")
         if facts["availableMemoryBytes"] < self.spec.min_memory_bytes:
             raise ValueError("native_memory_insufficient")
@@ -139,24 +190,33 @@ class NativeBinding:
 
 
 class NativeBindingSet:
-    """One owned runtime, with an exact, independently qualified binding for every admitted role."""
+    """One owned runtime with pre-indexed model bindings for every active role."""
 
     def __init__(self, bindings: list[NativeBinding]) -> None:
         if not 1 <= len(bindings) <= 64:
             raise ValueError("native_binding_set_invalid")
         keys = {binding.spec.model_key for binding in bindings}
-        requests = {
-            (binding.spec.fixture_kind, orjson.dumps(binding.spec.entries, option=orjson.OPT_SORT_KEYS))
-            for binding in bindings
-        }
+        by_request: dict[tuple[str, bytes], NativeBinding] = {}
+        for binding in bindings:
+            request_key = (binding.spec.fixture_kind, binding._canonical_entries)
+            if request_key in by_request:
+                raise ValueError("native_binding_set_invalid")
+            by_request[request_key] = binding
         runtimes = {(binding.spec.provider, binding.fingerprint, binding.cache.resolve()) for binding in bindings}
-        if len(keys) != len(bindings) or len(requests) != len(bindings) or len(runtimes) != 1:
+        if len(keys) != len(bindings) or len(runtimes) != 1:
             raise ValueError("native_binding_set_invalid")
         self.bindings = tuple(bindings)
+        self._by_request = by_request
 
     async def preload(self) -> None:
         for binding in self.bindings:
             await binding.preload()
+
+    @classmethod
+    def load_direct(cls, specs: list[Path], cache: Path, provider: str) -> "NativeBindingSet":
+        if not 1 <= len(specs) <= 64:
+            raise ValueError("native_binding_set_invalid")
+        return cls([NativeBinding.load_direct(spec, cache, provider) for spec in specs])
 
     @classmethod
     def load(cls, specs: list[Path], reports: list[Path], cache: Path, provider: str) -> "NativeBindingSet":
@@ -166,14 +226,25 @@ class NativeBindingSet:
             [NativeBinding.load(spec, report, cache, provider) for spec, report in zip(specs, reports, strict=True)]
         )
 
+    def _lookup(self, entries: Any, kind: str) -> NativeBinding | None:
+        if not isinstance(entries, dict):
+            return None
+        return self._by_request.get((kind, orjson.dumps(entries, option=orjson.OPT_SORT_KEYS)))
+
     def qwen(self, entries: Any, kind: str) -> NativeBinding | None:
-        for binding in self.bindings:
-            if binding.qwen(entries, kind) is not None:
-                return binding
+        binding = self._lookup(entries, kind)
+        if binding is not None and getattr(binding.spec, "engine", "onnx") == "qwen-gguf":
+            return binding
         return None
 
+    def resolve(self, entries: Any, kind: str) -> InferenceEntries:
+        binding = self._lookup(entries, kind)
+        if binding is None:
+            raise ValueError("native_request_binding_mismatch")
+        return binding._get_entries()
+
     def check(self, entries: Any, kind: str) -> InferenceEntries:
-        for binding in self.bindings:
-            if binding.matches(entries, kind):
-                return binding.check(entries, kind)
-        raise ValueError("native_request_binding_mismatch")
+        binding = self._lookup(entries, kind)
+        if binding is None:
+            raise ValueError("native_request_binding_mismatch")
+        return binding.check(entries, kind)

@@ -320,6 +320,40 @@ describe(PhysicalFileTrashRepository.name, () => {
       await expect(files.getPhysicalFile(physical.id)).resolves.toBeDefined();
     });
 
+    it('FL-2054: shows and deletes the file of an SHA-1 photo kept by its SHA-256', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const sha1 = randomBytes(20);
+      const sha256 = randomBytes(32);
+      const asset = await newAssetWithSize(ctx, user.id, {
+        checksum: sha1,
+        checksumAlgorithm: ChecksumAlgorithm.sha1File,
+      });
+      // the photo leaves; the database keeps what it was (not Locked) under its SHA-1
+      await defaultDatabase.deleteFrom('asset').where('id', '=', asset.id).execute();
+      const result = await sut.trash(
+        {
+          physicalFileId: null,
+          path: `/data/library/${user.id}/2026/2026-12-10/IMG_3109+1.jpg`,
+          checksum: sha256,
+          sizeInBytes: 1000,
+          lastOwnerId: user.id,
+          lastAssetId: asset.id,
+          originalFileName: 'IMG_3109+1.jpg',
+        },
+        vi.fn().mockResolvedValue(undefined),
+      );
+      if (result.status !== 'trashed') {
+        throw new Error('not trashed');
+      }
+      await expect(sut.getById(result.entry.id)).resolves.toMatchObject({ wasLocked: false });
+      const listed = await sut.list({ skip: 0, take: 500 });
+      expect(listed.items.map(({ id }) => id)).toContain(result.entry.id);
+      await expect(sut.purge(result.entry.id, vi.fn().mockResolvedValue(undefined))).resolves.toMatchObject({
+        id: result.entry.id,
+      });
+    });
+
     it('untrashes to a target and purges permanently', async () => {
       const { ctx, sut, files } = setup();
       const first = await trashOne(ctx, sut, files);

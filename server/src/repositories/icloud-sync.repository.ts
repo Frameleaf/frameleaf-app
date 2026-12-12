@@ -586,70 +586,20 @@ export class ICloudSyncRepository {
     });
   }
   async counts(connectionId: string): Promise<Record<string, number>> {
-    // one pass gives the counts by status and by outcome
-    const { rows: grouped } = await sql<{
-      status: string;
-      outcome: string | null;
-      count: number;
-    }>`SELECT status, verification->>'outcome' AS outcome, count(*)::int AS count FROM public.icloud_resource
-      WHERE "connectionId" = ${connectionId}::uuid AND "auditRequestId" IS NULL GROUP BY 1, 2`.execute(this.db);
-    const tally = (key: 'status' | 'outcome') => {
-      const totals = new Map<string, number>();
-      for (const row of grouped) {
-        const name = row[key];
-        if (name !== null) {
-          totals.set(name, (totals.get(name) ?? 0) + row.count);
-        }
-      }
-      return [...totals].map(([name, count]) => ({ [key]: name, count }));
-    };
-    const resources = { rows: tally('status') as { status: string; count: number }[] };
-    const outcomes = tally('outcome') as { outcome: string; count: number }[];
-    const assets = await sql<{
-      count: number;
-    }>`SELECT count(DISTINCT ("libraryKey", "sourceAssetId"))::int AS count FROM public.icloud_resource
-      WHERE "connectionId" = ${connectionId}::uuid AND "auditRequestId" IS NULL`.execute(this.db);
-    const { rows: discovered } = await sql<{
-      count: number;
-    }>`SELECT count(*)::int AS count FROM public.icloud_record
-      WHERE "connectionId"=${connectionId}::uuid AND "recordType"='CPLAsset'`.execute(this.db);
-    const { rows: staging } = await sql<{
-      count: number;
-      bytes: number;
-      retainedBytes: number;
-    }>`SELECT count(*) FILTER (WHERE "stagingPath" IS NOT NULL AND "reservedBytes">0)::int AS count,
-      coalesce(sum("reservedBytes"),0)::float8 AS bytes,
-      coalesce(sum("reservedBytes") FILTER (WHERE NOT coalesce((source->>'current')::boolean,true)),0)::float8 AS "retainedBytes"
-      FROM public.icloud_resource WHERE "connectionId"=${connectionId}::uuid`.execute(this.db);
-    const { rows: provenance } = await sql<{
-      metadata: number;
-    }>`SELECT
-      count(DISTINCT "assetId") FILTER (WHERE source#>>'{_sync,metadata,status}'='applied')::int AS metadata
-      FROM public.icloud_resource WHERE "connectionId"=${connectionId}::uuid AND "auditRequestId" IS NULL AND coalesce((source->>'current')::boolean,true)`.execute(
-      this.db,
-    );
-    const { rows: albumCounts } = await sql<{
-      count: number;
-    }>`SELECT count(*)::int AS count FROM public.icloud_album WHERE "connectionId"=${connectionId}::uuid AND "libraryKey"<>'' AND "albumId" IS NOT NULL`.execute(
-      this.db,
-    );
-    const { rows: sourceRemoved } = await sql<{
-      count: number;
-    }>`SELECT count(DISTINCT r."assetId")::int AS count FROM public.icloud_resource r JOIN asset a ON a.id=r."assetId"
-      AND a."ownerId"=r."ownerId" AND a."deletedAt" IS NULL
-      WHERE r."connectionId"=${connectionId}::uuid AND r."auditRequestId" IS NULL AND coalesce((r.source->>'sourceDisappeared')::boolean,false)`.execute(
-      this.db,
-    );
-    const { rows: unsupported } = await sql<{
-      count: number;
-    }>`SELECT count(*)::int AS count FROM public.icloud_record
-      WHERE "connectionId"=${connectionId}::uuid AND fields ? '__icloudUnsupported' AND NOT deleted`.execute(this.db);
-    const { rows: review } = await sql<{ count: number }>`SELECT count(*)::int AS count
-      FROM (${this.reviewPhotos(sql`r."connectionId"=${connectionId}::uuid`, true)}) p`.execute(this.db);
-    // FL-1955: the totals Apple gave for each library the sync takes in, kept as its `counts:` step's checkpoint.
-    // All or none: shown only once every such library has its totals, so a part never reads as the whole. An album
-    // selection takes in no library whole, so it has none. Found and here count the same libraries only.
-    const { rows: totals } = await sql<{
+    // One round trip, single scan of icloud_resource and single scan of icloud_record.
+    // FL-1955: library totals are shown only once every expected library has its counts checkpoint.
+    const { rows } = await sql<{
+      grouped: Array<{ status: string; outcome: string | null; count: number }> | string;
+      logicalAssets: number;
+      discovered: number;
+      staged: number;
+      stagingBytes: number;
+      retainedStagingBytes: number;
+      metadata_updated: number;
+      album_updated: number;
+      source_removed: number;
+      unsupported: number;
+      review: number;
       libraries: number;
       counted: number;
       photos: number;
@@ -659,54 +609,183 @@ export class ICloudSyncRepository {
       here: number;
       listing: boolean;
     }>`WITH expected AS (
-        SELECT l."recordId" AS key, k.cursor FROM public.icloud_record l
-          JOIN public.icloud_connection c ON c.id = l."connectionId"
-          LEFT JOIN public.icloud_checkpoint k ON k."connectionId" = l."connectionId" AND k.scope = 'counts:' || l."recordId"
-        WHERE l."connectionId"=${connectionId}::uuid AND l."recordType"='Library' AND NOT l.deleted
-          AND NOT (jsonb_typeof(c.config->'albums')='array' AND jsonb_array_length(c.config->'albums') > 0)
+        SELECT l."recordId" AS key, k.cursor
+        FROM public.icloud_record l
+        JOIN public.icloud_connection c ON c.id = l."connectionId"
+        LEFT JOIN public.icloud_checkpoint k ON k."connectionId" = l."connectionId" AND k.scope = 'counts:' || l."recordId"
+        WHERE l."connectionId" = ${connectionId}::uuid AND l."recordType" = 'Library' AND NOT l.deleted
+          AND NOT (jsonb_typeof(c.config->'albums') = 'array' AND jsonb_array_length(c.config->'albums') > 0)
           AND (jsonb_typeof(c.config->'libraries') IS DISTINCT FROM 'array' OR jsonb_array_length(c.config->'libraries') = 0
             OR c.config->'libraries' ? l."recordId")
+      ),
+      expected_summary AS (
+        SELECT
+          count(*)::int AS libraries,
+          count(*) FILTER (WHERE jsonb_typeof(cursor) = 'object')::int AS counted,
+          coalesce(sum((cursor->>'photos')::bigint), 0)::float8 AS photos,
+          coalesce(sum((cursor->>'videos')::bigint), 0)::float8 AS videos,
+          coalesce(sum((cursor->>'hidden')::bigint), 0)::float8 AS hidden
+        FROM expected
+      ),
+      record_agg AS (
+        SELECT
+          count(*) FILTER (WHERE "recordType" = 'CPLAsset')::int AS discovered,
+          count(*) FILTER (WHERE fields ? '__icloudUnsupported' AND NOT deleted)::int AS unsupported,
+          count(*) FILTER (WHERE "recordType" = 'CPLAsset' AND NOT deleted AND "libraryKey" IN (SELECT key FROM expected))::int AS found
+        FROM public.icloud_record
+        WHERE "connectionId" = ${connectionId}::uuid
+      ),
+      res AS MATERIALIZED (
+        SELECT
+          r."libraryKey",
+          r."sourceAssetId",
+          r.status,
+          r.verification->>'outcome' AS outcome,
+          r."auditRequestId" IS NULL AS non_audit,
+          coalesce((r.source->>'current')::boolean, true) AS is_current,
+          (r."stagingPath" IS NOT NULL AND r."reservedBytes" > 0) AS is_staged,
+          r."reservedBytes",
+          CASE WHEN r."auditRequestId" IS NULL
+            AND coalesce((r.source->>'current')::boolean, true)
+            AND r.source#>>'{_sync,metadata,status}' = 'applied'
+            THEN r."assetId" END AS meta_asset_id,
+          CASE WHEN r."auditRequestId" IS NULL
+            AND coalesce((r.source->>'sourceDisappeared')::boolean, false)
+            AND r."assetId" IS NOT NULL
+            AND EXISTS (SELECT 1 FROM public.asset a WHERE a.id = r."assetId" AND a."ownerId" = r."ownerId" AND a."deletedAt" IS NULL)
+            THEN r."assetId" END AS removed_asset_id,
+          (r."auditRequestId" IS NULL
+            AND r.role <> 'motion'
+            AND coalesce((r.source->>'current')::boolean, true)
+            AND NOT coalesce(r.verification ? 'auditValidationInputs', false)
+            AND (r.status = 'needs-review' OR r.source#>>'{_sync,metadata,status}' = 'needs-review'
+              OR r.source#>>'{_sync,relations,status}' = 'needs-review')
+            AND coalesce(
+              CASE WHEN r.status = 'needs-review' THEN r."lastError"
+                WHEN r.source#>>'{_sync,relations,status}' = 'needs-review' THEN r.source#>>'{_sync,relations,reason}'
+                ELSE r.source#>>'{_sync,metadata,reason}' END,
+              'unknown'
+            ) <> ALL(${ICLOUD_RELEASED_REVIEW_REASONS}::text[])
+            AND NOT coalesce(
+              r.source#>'{_sync,acceptedReasons}' ? coalesce(
+                CASE WHEN r.status = 'needs-review' THEN r."lastError"
+                  WHEN r.source#>>'{_sync,relations,status}' = 'needs-review' THEN r.source#>>'{_sync,relations,reason}'
+                  ELSE r.source#>>'{_sync,metadata,reason}' END,
+                'unknown'
+              ),
+              false
+            )
+          ) AS needs_review
+        FROM public.icloud_resource r
+        WHERE r."connectionId" = ${connectionId}::uuid
+      ),
+      by_status AS (
+        SELECT status, outcome, count(*)::int AS count
+        FROM res WHERE non_audit
+        GROUP BY 1, 2
+      ),
+      by_asset AS (
+        SELECT
+          count(*)::int AS logical_assets,
+          count(*) FILTER (WHERE has_review)::int AS review_count,
+          count(*) FILTER (WHERE in_expected AND has_current AND all_current_finalized)::int AS here_count
+        FROM (
+          SELECT
+            "libraryKey",
+            "sourceAssetId",
+            bool_or(needs_review) AS has_review,
+            ("libraryKey" IN (SELECT key FROM expected)) AS in_expected,
+            bool_or(is_current) AS has_current,
+            bool_and(status = 'finalized') FILTER (WHERE is_current) AS all_current_finalized
+          FROM res
+          WHERE non_audit
+          GROUP BY "libraryKey", "sourceAssetId"
+        ) a
+      ),
+      res_summary AS (
+        SELECT
+          count(*) FILTER (WHERE is_staged)::int AS staged,
+          coalesce(sum("reservedBytes"), 0)::float8 AS "stagingBytes",
+          coalesce(sum("reservedBytes") FILTER (WHERE NOT is_current), 0)::float8 AS "retainedStagingBytes",
+          count(DISTINCT meta_asset_id)::int AS metadata_updated,
+          count(DISTINCT removed_asset_id)::int AS source_removed
+        FROM res
       )
-      SELECT count(*)::int AS libraries, count(*) FILTER (WHERE jsonb_typeof(cursor)='object')::int AS counted,
-        coalesce(sum((cursor->>'photos')::bigint),0)::float8 AS photos,
-        coalesce(sum((cursor->>'videos')::bigint),0)::float8 AS videos,
-        coalesce(sum((cursor->>'hidden')::bigint),0)::float8 AS hidden,
-        (SELECT count(*)::int FROM public.icloud_record r WHERE r."connectionId"=${connectionId}::uuid AND r."recordType"='CPLAsset'
-          AND NOT r.deleted AND r."libraryKey" IN (SELECT key FROM expected)) AS found,
-        (SELECT count(*)::int FROM (SELECT 1 FROM public.icloud_resource
-          WHERE "connectionId"=${connectionId}::uuid AND "auditRequestId" IS NULL AND coalesce((source->>'current')::boolean,true)
-            AND "libraryKey" IN (SELECT key FROM expected)
-          GROUP BY "libraryKey", "sourceAssetId" HAVING bool_and(status='finalized')) settled) AS here,
-        NOT EXISTS (SELECT 1 FROM public.icloud_checkpoint WHERE "connectionId"=${connectionId}::uuid AND scope='inventory-complete' AND complete) AS listing
-      FROM expected`.execute(this.db);
-    const total = totals[0];
-    const counted = !!total && total.libraries > 0 && total.counted === total.libraries;
+      SELECT
+        (SELECT coalesce(jsonb_agg(jsonb_build_object('status', status, 'outcome', outcome, 'count', count)), '[]'::jsonb) FROM by_status) AS grouped,
+        ba.logical_assets AS "logicalAssets",
+        ra.discovered,
+        rs.staged,
+        rs."stagingBytes",
+        rs."retainedStagingBytes",
+        rs.metadata_updated,
+        (SELECT count(*)::int FROM public.icloud_album WHERE "connectionId" = ${connectionId}::uuid AND "libraryKey" <> '' AND "albumId" IS NOT NULL) AS album_updated,
+        rs.source_removed,
+        ra.unsupported,
+        ba.review_count AS review,
+        es.libraries,
+        es.counted,
+        es.photos,
+        es.videos,
+        es.hidden,
+        ra.found,
+        ba.here_count AS here,
+        NOT EXISTS (SELECT 1 FROM public.icloud_checkpoint WHERE "connectionId" = ${connectionId}::uuid AND scope = 'inventory-complete' AND complete) AS listing
+      FROM expected_summary es, record_agg ra, by_asset ba, res_summary rs`.execute(this.db);
+    const row = rows[0];
+    const grouped: Array<{ status: string; outcome: string | null; count: number }> =
+      typeof row?.grouped === 'string' ? JSON.parse(row.grouped) : (row?.grouped ?? []);
+    const tally = (key: 'status' | 'outcome') => {
+      const totals = new Map<string, number>();
+      for (const item of grouped) {
+        const name = item[key];
+        if (name !== null) {
+          totals.set(name, (totals.get(name) ?? 0) + item.count);
+        }
+      }
+      return [...totals].map(([name, count]) => ({ [key]: name, count }));
+    };
+    const resourceRows = tally('status') as { status: string; count: number }[];
+    const outcomes = tally('outcome') as { outcome: string; count: number }[];
+    const counted = !!row && row.libraries > 0 && row.counted === row.libraries;
     return {
       ...(counted && {
-        libraryPhotos: total.photos,
-        libraryVideos: total.videos,
-        libraryHidden: total.hidden,
-        libraryItemsFound: total.found,
-        libraryItemsHere: total.here,
-        libraryListing: total.listing ? 1 : 0,
+        libraryPhotos: row.photos,
+        libraryVideos: row.videos,
+        libraryHidden: row.hidden,
+        libraryItemsFound: row.found,
+        libraryItemsHere: row.here,
+        libraryListing: row.listing ? 1 : 0,
       }),
-      ...Object.fromEntries(resources.rows.map(({ status, count }) => [status, count])),
+      ...Object.fromEntries(resourceRows.map(({ status, count }) => [status, count])),
       ...Object.fromEntries(outcomes.map(({ outcome, count }) => [outcome, count])),
-      logicalAssets: assets.rows[0]?.count ?? 0,
-      discoveredLogicalAssets: discovered[0]?.count ?? 0,
-      staged: staging[0]?.count ?? 0,
-      stagingBytes: staging[0]?.bytes ?? 0,
-      retainedStagingBytes: staging[0]?.retainedBytes ?? 0,
-      metadata_updated: provenance[0]?.metadata ?? 0,
-      album_updated: albumCounts[0]?.count ?? 0,
+      logicalAssets: row?.logicalAssets ?? 0,
+      discoveredLogicalAssets: row?.discovered ?? 0,
+      staged: row?.staged ?? 0,
+      stagingBytes: row?.stagingBytes ?? 0,
+      retainedStagingBytes: row?.retainedStagingBytes ?? 0,
+      metadata_updated: row?.metadata_updated ?? 0,
+      album_updated: row?.album_updated ?? 0,
       // deleted in iCloud and kept here: a sync never removes local media (FL-68)
-      source_removed: sourceRemoved[0]?.count ?? 0,
+      source_removed: row?.source_removed ?? 0,
       // photos, each once, the same ones the review page lists
-      'needs-review': review[0]?.count ?? 0,
-      unsupported:
-        (resources.rows.find(({ status }) => status === 'unsupported')?.count ?? 0) + (unsupported[0]?.count ?? 0),
-      resources: resources.rows.reduce((sum, row) => sum + row.count, 0),
+      'needs-review': row?.review ?? 0,
+      unsupported: (resourceRows.find(({ status }) => status === 'unsupported')?.count ?? 0) + (row?.unsupported ?? 0),
+      resources: resourceRows.reduce((sum, item) => sum + item.count, 0),
     };
+  }
+  async checkpoints(
+    connectionId: string,
+    transaction?: Kysely<DB>,
+  ): Promise<Map<string, { cursor: unknown; complete: boolean; snapshotId: string }>> {
+    const { rows } = await sql<{
+      scope: string;
+      cursor: unknown;
+      complete: boolean;
+      snapshotId: string;
+    }>`SELECT scope, cursor, complete, "snapshotId" FROM public.icloud_checkpoint
+      WHERE "connectionId" = ${connectionId}::uuid`.execute(transaction ?? this.db);
+    return new Map(rows.map(({ scope, cursor, complete, snapshotId }) => [scope, { cursor, complete, snapshotId }]));
   }
   async checkpoint(
     connectionId: string,
@@ -880,7 +959,7 @@ export class ICloudSyncRepository {
         AND status IN ('needs-review','preserve-trashed','unsupported','failed')`.execute(db);
 
       const connection =
-        await sql<ICloudConnection>`SELECT * FROM public.icloud_connection WHERE id=${connectionId}::uuid FOR UPDATE`
+        await sql<ICloudConnection>`SELECT * FROM public.icloud_connection WHERE id=${connectionId}::uuid FOR SHARE`
           .execute(db)
           .then(({ rows }) => rows[0]);
       if (!connection || connection.state !== 'connected') {
@@ -966,29 +1045,27 @@ export class ICloudSyncRepository {
         return;
       }
       // Zero-byte rows without a lease contribute to none of these aggregates.
-      // Keep every charged row (including expired/noncurrent recovery) and every lease.
-      const used = await sql<{
+      // Keep every charged row (including expired/noncurrent recovery) and every lease in a single scan.
+      const usage = await sql<{
         bytes: number;
         active: number;
         retained: number;
-      }>`SELECT coalesce(sum("reservedBytes"),0)::float8 AS bytes,
-        count(*) FILTER(WHERE "leaseExpiresAt">now())::int AS active,
-        coalesce(sum("reservedBytes") FILTER(WHERE NOT coalesce((source->>'current')::boolean,true)),0)::float8 AS retained
-        FROM public.icloud_resource WHERE "connectionId"=${connectionId}::uuid AND status NOT IN ('finalized','removed')
-        AND ("reservedBytes">0 OR "leaseExpiresAt" IS NOT NULL)`
-        .execute(db)
-        .then(({ rows }) => rows[0]);
-      const global = await sql<{
-        bytes: number;
-        active: number;
-        retained: number;
-      }>`SELECT coalesce(sum("reservedBytes"),0)::float8 AS bytes,
-        count(*) FILTER(WHERE "leaseExpiresAt">now())::int AS active,
-        coalesce(sum("reservedBytes") FILTER(WHERE NOT coalesce((source->>'current')::boolean,true)),0)::float8 AS retained
+        globalBytes: number;
+        globalActive: number;
+        globalRetained: number;
+      }>`SELECT
+        coalesce(sum("reservedBytes") FILTER(WHERE "connectionId"=${connectionId}::uuid),0)::float8 AS bytes,
+        count(*) FILTER(WHERE "connectionId"=${connectionId}::uuid AND "leaseExpiresAt">now())::int AS active,
+        coalesce(sum("reservedBytes") FILTER(WHERE "connectionId"=${connectionId}::uuid AND NOT coalesce((source->>'current')::boolean,true)),0)::float8 AS retained,
+        coalesce(sum("reservedBytes"),0)::float8 AS "globalBytes",
+        count(*) FILTER(WHERE "leaseExpiresAt">now())::int AS "globalActive",
+        coalesce(sum("reservedBytes") FILTER(WHERE NOT coalesce((source->>'current')::boolean,true)),0)::float8 AS "globalRetained"
         FROM public.icloud_resource WHERE status NOT IN ('finalized','removed')
         AND ("reservedBytes">0 OR "leaseExpiresAt" IS NOT NULL)`
         .execute(db)
         .then(({ rows }) => rows[0]);
+      const used = { bytes: usage.bytes, active: usage.active, retained: usage.retained };
+      const global = { bytes: usage.globalBytes, active: usage.globalActive, retained: usage.globalRetained };
       if (used.active >= connection.config.concurrency || global.active >= maxConcurrency) {
         return;
       }
@@ -1180,6 +1257,9 @@ export class ICloudSyncRepository {
     },
   ): Promise<ICloudRunQueueResult> {
     return this.active(async (db): Promise<ICloudRunQueueResult> => {
+      // FL-1872: the operation row below takes a key-share lock on the owner (its foreign key); take it before the
+      // connection, in the same owner-then-connection order as `block()`, recovery and the weekly check.
+      await db.selectFrom('user').select('id').where('id', '=', ownerId).forKeyShare().execute();
       const connection =
         await sql<ICloudConnection>`SELECT * FROM public.icloud_connection WHERE id = ${connectionId}::uuid
         AND "ownerId" = ${ownerId}::uuid AND "lastError" IS DISTINCT FROM 'owner_removed' FOR UPDATE`
@@ -1643,6 +1723,7 @@ export class ICloudSyncRepository {
     libraryKey: string,
     library: ICloudLibrary,
     transaction?: Kysely<DB>,
+    limit = 100,
   ): Promise<boolean> {
     return this.active(async (db) => {
       const scope = `materialize:${libraryKey}`;
@@ -1661,10 +1742,10 @@ export class ICloudSyncRepository {
         connection,
         libraryKey,
         library,
-        sql`"recordId" > ${checkpoint?.cursor ?? ''} ORDER BY "recordId" LIMIT 100`,
+        sql`"recordId" > ${checkpoint?.cursor ?? ''} ORDER BY "recordId" LIMIT ${limit}`,
         false,
       );
-      const complete = rows.length < 100;
+      const complete = rows.length < limit;
       await sql`INSERT INTO public.icloud_checkpoint ("connectionId",scope,cursor,complete,"snapshotId")
         VALUES (${connection.id}::uuid,${scope},to_jsonb(${rows.at(-1)?.recordName ?? ''}::text),${complete},gen_random_uuid())
         ON CONFLICT ("connectionId",scope) DO UPDATE SET cursor=excluded.cursor,complete=excluded.complete,"updatedAt"=now()`.execute(
@@ -1672,6 +1753,15 @@ export class ICloudSyncRepository {
       );
       return complete;
     }, transaction);
+  }
+  /** Larger keyset materialization page used by the sync loop to avoid re-walking checkpoints every 100 rows. */
+  materializePage(
+    connection: ICloudConnection,
+    libraryKey: string,
+    library: ICloudLibrary,
+    transaction?: Kysely<DB>,
+  ): Promise<boolean> {
+    return this.materialize(connection, libraryKey, library, transaction, 1000);
   }
   /**
    * FL-1685: the photos of one inventory page, queued for download as the page lands, so a first sync of a large
@@ -1738,6 +1828,19 @@ export class ICloudSyncRepository {
         db,
       );
     }
+    let allowedAssets: Set<string> | undefined;
+    if (connection.config.albums.length > 0 && rows.length > 0) {
+      const { rows: members } = await sql<{ sourceAssetId: string }>`
+        SELECT DISTINCT "sourceAssetId"
+        FROM public.icloud_membership
+        WHERE "connectionId" = ${connection.id}::uuid
+          AND "libraryKey" = ${libraryKey}
+          AND "sourceAssetId" = ANY(${rows.map((row) => row.recordName)}::text[])
+          AND "sourcePresent"
+          AND ("libraryKey" || ':' || "sourceAlbumId") = ANY(${connection.config.albums}::text[])
+      `.execute(db);
+      allowedAssets = new Set(members.map(({ sourceAssetId }) => sourceAssetId));
+    }
     const unsupported: string[] = [];
     const resources = new Map<string, Record<string, unknown>>();
     for (const row of rows) {
@@ -1747,20 +1850,13 @@ export class ICloudSyncRepository {
       if (normalized.length === 0 && !early) {
         unsupported.push(row.recordName);
       }
+      if (allowedAssets && !allowedAssets.has(row.recordName)) {
+        continue;
+      }
       for (const resource of normalized) {
         // A hidden iCloud photo always comes in, and arrives Locked (owner 2026-11-22).
         if (!connection.config.includeEdits && resource.role.startsWith('edited-')) {
           continue;
-        }
-        if (connection.config.albums.length > 0) {
-          const member = await sql`SELECT 1 FROM public.icloud_membership WHERE "connectionId" = ${connection.id}::uuid
-              AND "libraryKey" = ${libraryKey} AND "sourceAssetId" = ${row.recordName} AND "sourcePresent"
-              AND ("libraryKey" || ':' || "sourceAlbumId") = ANY(${connection.config.albums}::text[]) LIMIT 1`.execute(
-            db,
-          );
-          if (member.rows.length === 0) {
-            continue;
-          }
         }
         // the same item twice in one batch: the later copy wins, as it did when each was written in turn
         resources.set(JSON.stringify([resource.sourceAssetId, resource.resourceKey, resource.fingerprint]), {
@@ -2105,6 +2201,10 @@ export class ICloudSyncRepository {
   }
   async block(connectionId: string, ownerId: string, state: string, reason: string): Promise<void> {
     await this.active(async (db) => {
+      // FL-1872: the notification below needs a key-share lock on the owner (its foreign key). Recovery and the
+      // weekly check lock the owner and then the connection, so the owner is taken first here too: taking it
+      // after the connection deadlocked with them, and the connection was then never marked.
+      await db.selectFrom('user').select('id').where('id', '=', ownerId).forKeyShare().execute();
       const { rows } = await sql<{
         state: string;
       }>`SELECT state FROM public.icloud_connection WHERE id=${connectionId}::uuid

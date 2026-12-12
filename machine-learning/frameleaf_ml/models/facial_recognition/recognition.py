@@ -1,5 +1,6 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Lock
 from typing import Any
 
 import numpy as np
@@ -37,6 +38,7 @@ class FaceRecognizer(InferenceModel):
         max_batch_size = settings.max_batch_size and settings.max_batch_size.facial_recognition
         self.batch_size = max_batch_size if max_batch_size else self._batch_size_default
         self.landmarker: FaceLandmarker | None = None
+        self._landmarker_lock = Lock()
 
     def download(self) -> None:
         if settings.model_downloads and self._changed_since_download():
@@ -68,12 +70,19 @@ class FaceRecognizer(InferenceModel):
         return session
 
     def unload(self) -> None:
-        if self.landmarker is not None:
-            self.landmarker.unload()
+        with self._landmarker_lock:
+            landmarker = self.landmarker
+            self.landmarker = None
+        if landmarker is not None:
+            landmarker.unload()
         super().unload()
 
     def _predict(
-        self, inputs: NDArray[np.uint8] | bytes | Image.Image, faces: FaceDetectionOutput, eyeScores: bool = False
+        self,
+        inputs: NDArray[np.uint8] | bytes | Image.Image,
+        faces: FaceDetectionOutput,
+        eyeScores: bool = False,
+        landmarker: FaceLandmarker | None = None,
     ) -> FacialRecognitionOutput:
         if faces["boxes"].shape[0] == 0:
             return []
@@ -87,17 +96,25 @@ class FaceRecognizer(InferenceModel):
         embeddings = batches[0] if len(batches) == 1 else np.concatenate(batches, axis=0)
         output = self.postprocess(faces, embeddings)
         if eyeScores:
-            self._add_eye_scores(image, faces, output)
+            self._add_eye_scores(image, faces, output, landmarker=landmarker)
         return output
 
     def _add_eye_scores(
-        self, image: NDArray[np.uint8], faces: FaceDetectionOutput, output: FacialRecognitionOutput
+        self,
+        image: NDArray[np.uint8],
+        faces: FaceDetectionOutput,
+        output: FacialRecognitionOutput,
+        landmarker: FaceLandmarker | None = None,
     ) -> None:
         """FL-843: `eyesOpen` and `eyeSharpness` on each face, only when the request asks (`eyeScores`)."""
-        if self.landmarker is None:
-            self.landmarker = FaceLandmarker(cache_dir=self.cache_dir.parent / "buffalo_l-landmarks")
+        active_landmarker = landmarker or self.landmarker
+        if active_landmarker is None:
+            with self._landmarker_lock:
+                if self.landmarker is None:
+                    self.landmarker = FaceLandmarker(cache_dir=self.cache_dir.parent / "buffalo_l-landmarks")
+                active_landmarker = self.landmarker
         try:
-            points = self.landmarker.predict(image, faces["boxes"])
+            points = active_landmarker.predict(image, faces["boxes"])
         except ModelUnavailableError:
             # The faces still count; their eye scores stay empty until the landmark model can be fetched.
             log.warning("Eye scores skipped: the face landmark model isn't available")

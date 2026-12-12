@@ -31,6 +31,8 @@
   import AnalyticsDataTable from '$lib/components/frameleaf/analytics/AnalyticsDataTable.svelte';
   import LibraryHero from '$lib/components/frameleaf/analytics/LibraryHero.svelte';
   import LibraryInsights from '$lib/components/frameleaf/analytics/LibraryInsights.svelte';
+  import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
+  import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
   import SettingsOverline from '$lib/components/frameleaf/settings/SettingsOverline.svelte';
   import {
     analyticsCsv,
@@ -67,8 +69,8 @@
 
   // The account or library is chosen once, in the command center's "Viewing" picker above this
   // page; a second scope select here wrote the same address (design review finding 65).
-  type Props = { report: AnalyticsReportResponseDto };
-  let { report }: Props = $props();
+  type Props = { report: AnalyticsReportResponseDto; loadingDetails?: boolean };
+  let { report, loadingDetails = false }: Props = $props();
 
   const range = $derived(report.range);
   const scope = $derived(report.scope);
@@ -270,7 +272,7 @@
       <h1>{$t('frameleaf_analytics_heading')}</h1>
       <p>{$t('frameleaf_analytics_subheading')}</p>
     </div>
-    <button type="button" class="export" onclick={exportCsv}>
+    <button type="button" class="export" disabled={loading || loadingDetails} onclick={exportCsv}>
       {$t('frameleaf_analytics_export_csv')}<Icon icon={mdiDownload} size="16" />
     </button>
   </header>
@@ -341,7 +343,7 @@
     {/each}
   </nav>
 
-  <div id="an-overview"><LibraryHero {report} kicker={heroKicker} /></div>
+  <div id="an-overview"><LibraryHero {report} kicker={heroKicker} {loadingDetails} /></div>
 
   <div class="card growth-card fl-continuous-corners" id="an-growth">
     <figure class="growth">
@@ -357,9 +359,9 @@
         <small>{selectedLabel} · {span}</small>
       </figcaption>
       {#if notice === 'unknown'}
-        <p class="empty" role="status">{$t('frameleaf_analytics_growth_unknown')}</p>
+        <EmptyState compact message={$t('frameleaf_analytics_growth_unknown')} />
       {:else if growthReadings.length < 2}
-        <p class="empty" role="status">{$t('frameleaf_analytics_growth_one_reading')}</p>
+        <EmptyState compact message={$t('frameleaf_analytics_growth_one_reading')} />
       {:else}
         <AnalyticsChart
           kind="line"
@@ -406,11 +408,13 @@
           </span>
         </p>
       {/if}
-      <p class="note">
-        {metric === 'storage'
-          ? $t('frameleaf_analytics_growth_storage_note')
-          : $t('frameleaf_analytics_growth_items_note', { values: { count: number(added) } })}
-      </p>
+      {#if metric === 'storage' || !loadingDetails}
+        <p class="note">
+          {metric === 'storage'
+            ? $t('frameleaf_analytics_growth_storage_note')
+            : $t('frameleaf_analytics_growth_items_note', { values: { count: number(added) } })}
+        </p>
+      {/if}
       <AnalyticsDataTable table={table('growth')} />
     </figure>
   </div>
@@ -437,86 +441,94 @@
       </p>
     {/if}
     <LibraryInsights {report} insights={report.insights} {tables} />
+  {:else if loadingDetails}
+    <div class="details-loading" role="status" aria-busy="true">
+      <span class="sr-only">{$t('frameleaf_analytics_loading')}</span>
+      <Skeleton variant="block" height="14rem" />
+      <Skeleton variant="block" height="14rem" />
+    </div>
   {/if}
 
   <div class="grid">
-    <section class="card fl-continuous-corners" id="an-activity">
-      {@render cardHeading(
-        arrivalsPerPeriod
-          ? $t('frameleaf_analytics_arrivals_answer', {
-              values: { count: shownCount(arrivalsPerPeriod), shown: number(arrivalsPerPeriod), period },
-            })
-          : $t('frameleaf_analytics_arrivals_none'),
-        $t('frameleaf_analytics_arrivals_caption'),
-        undefined,
-        $t('frameleaf_analytics_arrivals'),
-      )}
-      <AnalyticsChart
-        title={$t('frameleaf_analytics_arrivals_title')}
-        {labels}
-        stacked
-        unit={$t('frameleaf_analytics_unit_items')}
-        datasets={[
-          { label: $t('photos'), values: table('arrivals').rows.map((row) => row[1] as number) },
-          { label: $t('videos'), values: table('arrivals').rows.map((row) => row[2] as number), tone: 'secondary' },
-        ]}
-      />
-      <AnalyticsDataTable table={table('arrivals')} />
-    </section>
-
-    <section class="card fl-continuous-corners">
-      {#if report.processing.available}
+    {#if !loadingDetails}
+      <section class="card fl-continuous-corners" id="an-activity">
         {@render cardHeading(
-          report.processing.attempts
-            ? $t('frameleaf_analytics_processing_answer', {
-                values: {
-                  count: shownCount(perPeriod(report.processing.attempts)),
-                  shown: number(perPeriod(report.processing.attempts)),
-                  period,
-                },
+          arrivalsPerPeriod
+            ? $t('frameleaf_analytics_arrivals_answer', {
+                values: { count: shownCount(arrivalsPerPeriod), shown: number(arrivalsPerPeriod), period },
               })
-            : $t('frameleaf_analytics_processing_none'),
-          $t('frameleaf_analytics_processing_caption', {
-            values: {
-              attempts: number(report.processing.attempts),
-              percent: number(
-                report.processing.attempts
-                  ? Math.round((report.processing.completed / report.processing.attempts) * 10_000) / 100
-                  : 0,
-              ),
-              failed: number(report.processing.failed),
-            },
-          }),
-          { href: Route.queues(), label: $t('frameleaf_analytics_processing_link') },
-          $t('frameleaf_analytics_processing'),
+            : $t('frameleaf_analytics_arrivals_none'),
+          $t('frameleaf_analytics_arrivals_caption'),
+          undefined,
+          $t('frameleaf_analytics_arrivals'),
         )}
         <AnalyticsChart
-          title={$t('frameleaf_analytics_processing_title')}
+          title={$t('frameleaf_analytics_arrivals_title')}
           {labels}
           stacked
-          unit={$t('frameleaf_analytics_unit_attempts')}
+          unit={$t('frameleaf_analytics_unit_items')}
           datasets={[
-            {
-              label: $t('frameleaf_analytics_completed'),
-              values: table('processing').rows.map((row) => row[1] as number),
-            },
-            {
-              label: $t('frameleaf_analytics_failed'),
-              values: table('processing').rows.map((row) => row[2] as number),
-              tone: 'failure',
-            },
+            { label: $t('photos'), values: table('arrivals').rows.map((row) => row[1] as number) },
+            { label: $t('videos'), values: table('arrivals').rows.map((row) => row[2] as number), tone: 'secondary' },
           ]}
         />
-        <p class="note">{$t('frameleaf_analytics_processing_note')}</p>
-        <AnalyticsDataTable table={table('processing')} />
-      {:else}
-        {@render cardHeading($t('frameleaf_analytics_processing'), '', {
-          href: Route.queues(),
-          label: $t('frameleaf_analytics_processing_link'),
-        })}
-        <p class="empty" role="status">{$t('frameleaf_analytics_processing_unavailable')}</p>
-      {/if}
-    </section>
+        <AnalyticsDataTable table={table('arrivals')} />
+      </section>
+
+      <section class="card fl-continuous-corners">
+        {#if report.processing.available}
+          {@render cardHeading(
+            report.processing.attempts
+              ? $t('frameleaf_analytics_processing_answer', {
+                  values: {
+                    count: shownCount(perPeriod(report.processing.attempts)),
+                    shown: number(perPeriod(report.processing.attempts)),
+                    period,
+                  },
+                })
+              : $t('frameleaf_analytics_processing_none'),
+            $t('frameleaf_analytics_processing_caption', {
+              values: {
+                attempts: number(report.processing.attempts),
+                percent: number(
+                  report.processing.attempts
+                    ? Math.round((report.processing.completed / report.processing.attempts) * 10_000) / 100
+                    : 0,
+                ),
+                failed: number(report.processing.failed),
+              },
+            }),
+            { href: Route.queues(), label: $t('frameleaf_analytics_processing_link') },
+            $t('frameleaf_analytics_processing'),
+          )}
+          <AnalyticsChart
+            title={$t('frameleaf_analytics_processing_title')}
+            {labels}
+            stacked
+            unit={$t('frameleaf_analytics_unit_attempts')}
+            datasets={[
+              {
+                label: $t('frameleaf_analytics_completed'),
+                values: table('processing').rows.map((row) => row[1] as number),
+              },
+              {
+                label: $t('frameleaf_analytics_failed'),
+                values: table('processing').rows.map((row) => row[2] as number),
+                tone: 'failure',
+              },
+            ]}
+          />
+          <p class="note">{$t('frameleaf_analytics_processing_note')}</p>
+          <AnalyticsDataTable table={table('processing')} />
+        {:else}
+          {@render cardHeading($t('frameleaf_analytics_processing'), '', {
+            href: Route.queues(),
+            label: $t('frameleaf_analytics_processing_link'),
+          })}
+          <EmptyState compact message={$t('frameleaf_analytics_processing_unavailable')} />
+        {/if}
+      </section>
+    {/if}
 
     <section class="card wide fl-continuous-corners">
       {@render cardHeading(
@@ -578,38 +590,40 @@
       </dl>
     </section>
 
-    <section class="album-views">
-      {@render cardHeading($t('frameleaf_analytics_albums'), $t('frameleaf_analytics_albums_caption'))}
-      <dl class="stat-strip three">
-        <div>
-          <dt>{$t('frameleaf_analytics_owned')}</dt>
-          <dd>{number(report.albums.owned)}</dd>
-          <dd class="note">
-            {$t('frameleaf_analytics_albums_private', { values: { count: number(report.albums.notShared) } })}
-          </dd>
-        </div>
-        <div>
-          <dt>{$t('frameleaf_analytics_shared')}</dt>
-          <dd>{number(report.albums.shared)}</dd>
-          <dd class="note">
-            {$t('frameleaf_analytics_albums_also_owned', {
-              values: { count: number(report.albums.ownedShared) },
-            })}
-          </dd>
-        </div>
-        <div>
-          <dt>{$t('frameleaf_analytics_albums_distinct')}</dt>
-          <dd>{number(report.albums.total)}</dd>
-          <dd class="note">{$t('frameleaf_analytics_albums_once')}</dd>
-        </div>
-      </dl>
-      {#if report.albums.unlisted > 0}
-        <p class="note">
-          {$t('frameleaf_analytics_albums_unlisted', { values: { count: number(report.albums.unlisted) } })}
-        </p>
-      {/if}
-      <AnalyticsDataTable table={table('albums')} />
-    </section>
+    {#if !loadingDetails}
+      <section class="album-views">
+        {@render cardHeading($t('frameleaf_analytics_albums'), $t('frameleaf_analytics_albums_caption'))}
+        <dl class="stat-strip three">
+          <div>
+            <dt>{$t('frameleaf_analytics_owned')}</dt>
+            <dd>{number(report.albums.owned)}</dd>
+            <dd class="note">
+              {$t('frameleaf_analytics_albums_private', { values: { count: number(report.albums.notShared) } })}
+            </dd>
+          </div>
+          <div>
+            <dt>{$t('frameleaf_analytics_shared')}</dt>
+            <dd>{number(report.albums.shared)}</dd>
+            <dd class="note">
+              {$t('frameleaf_analytics_albums_also_owned', {
+                values: { count: number(report.albums.ownedShared) },
+              })}
+            </dd>
+          </div>
+          <div>
+            <dt>{$t('frameleaf_analytics_albums_distinct')}</dt>
+            <dd>{number(report.albums.total)}</dd>
+            <dd class="note">{$t('frameleaf_analytics_albums_once')}</dd>
+          </div>
+        </dl>
+        {#if report.albums.unlisted > 0}
+          <p class="note">
+            {$t('frameleaf_analytics_albums_unlisted', { values: { count: number(report.albums.unlisted) } })}
+          </p>
+        {/if}
+        <AnalyticsDataTable table={table('albums')} />
+      </section>
+    {/if}
   </div>
 
   <!-- FL-363: "Technical details", closed until asked for; exact bytes stay in the export. -->
@@ -1020,6 +1034,11 @@
     font-size: 10px;
     text-align: end;
   }
+  /* FL-1906: a notice keeps the chart's frame from collapsing */
+  .card :global(.fl-empty-state.compact) {
+    min-height: 120px;
+    place-content: center;
+  }
   .note {
     margin: var(--fl-space-2) 0 var(--fl-space-3);
     color: var(--fl-muted);
@@ -1048,15 +1067,6 @@
       color-mix(in srgb, var(--fl-muted) 30%, transparent) 0 1px,
       transparent 1px 6px
     );
-  }
-  .empty {
-    display: grid;
-    place-content: center;
-    min-height: 120px;
-    margin: 0;
-    padding: var(--fl-space-4);
-    color: var(--fl-muted);
-    text-align: center;
   }
   .scroll {
     max-width: 100%;
@@ -1216,5 +1226,9 @@
   }
   .technical > .text-button {
     margin-top: var(--fl-space-4);
+  }
+  .details-loading {
+    display: grid;
+    gap: var(--fl-space-4);
   }
 </style>

@@ -27,6 +27,8 @@ const setup = () => {
     currentDevelopAssetId: vi.fn().mockResolvedValue(undefined),
     get: vi.fn().mockResolvedValue(undefined),
     publish: vi.fn().mockResolvedValue(true),
+    pendingForEnqueue: vi.fn().mockResolvedValue([]),
+    publishPendingBatch: vi.fn().mockResolvedValue([]),
     page: vi.fn().mockResolvedValue([]),
   };
   const media = { extractAssetPalette: vi.fn().mockResolvedValue(ready) };
@@ -181,11 +183,33 @@ describe('palette indexing lifecycle', () => {
   it('never queues an image whose colors are known again', async () => {
     const { service, palettes, jobs } = setup();
     palettes.get.mockResolvedValue({ status: 'ready', sourceRevision: 'rev' });
+    palettes.pendingForEnqueue.mockResolvedValue([]);
     await service.onRestore({ assetIds: ['asset'] } as never);
     await service.onDevelopCurrentChanged({ assetId: 'asset' } as never);
     await service.handleBackfill({});
     expect(jobs.queue).not.toHaveBeenCalled();
+    expect(jobs.queueAll).not.toHaveBeenCalled();
     expect(palettes.publish).not.toHaveBeenCalled();
+    expect(palettes.publishPendingBatch).not.toHaveBeenCalled();
+  });
+  it('batches restored assets into chunked pending writes and queueAll', async () => {
+    const { service, palettes, jobs } = setup();
+    palettes.pendingForEnqueue.mockResolvedValue([
+      { id: 'asset-1', sourceRevision: 'rev-1', type: AssetType.Image, originalFileName: 'a.jpg', hasDevelop: false },
+      { id: 'asset-2', sourceRevision: 'rev-2', type: AssetType.Video, originalFileName: 'b.mov', hasDevelop: true },
+    ]);
+    palettes.publishPendingBatch.mockResolvedValue([
+      { id: 'asset-1', sourceRevision: 'rev-1' },
+      { id: 'asset-2', sourceRevision: 'rev-2' },
+    ]);
+    await service.onRestore({ assetIds: ['asset-1', 'asset-2', 'asset-1'] } as never);
+    expect(palettes.pendingForEnqueue).toHaveBeenCalledExactlyOnceWith(['asset-1', 'asset-2']);
+    expect(palettes.publishPendingBatch).toHaveBeenCalledTimes(1);
+    expect(jobs.queueAll).toHaveBeenCalledExactlyOnceWith([
+      { name: JobName.AssetPaletteExtract, data: { id: 'asset-1', sourceRevision: 'rev-1' } },
+      { name: JobName.AssetPaletteExtract, data: { id: 'asset-2', sourceRevision: 'rev-2' } },
+    ]);
+    expect(jobs.queue).not.toHaveBeenCalled();
   });
   it('reads an ordinary photo from its preview, never the original on the library drive', async () => {
     const { service, palettes, media } = setup();

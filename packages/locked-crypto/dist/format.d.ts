@@ -28,6 +28,8 @@ export declare function generateKeyPair(): {
     privateKey: Buffer;
 };
 export declare function keyId(publicKey: Buffer): Buffer;
+export declare function sealTo(publicKey: Buffer, secret: Buffer, context: string): Buffer;
+export declare function openSealed(privateKey: Buffer, sealed: Buffer, context: string): Buffer;
 export declare function isLockedFile(path: string): Promise<boolean>;
 export declare function readHeader(path: string): Promise<LockedHeader>;
 export declare function encryptFile(src: string, dst: string, recipients: Recipient[], info: LockedFileInfo, options?: {

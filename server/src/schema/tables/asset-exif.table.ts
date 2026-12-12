@@ -1,6 +1,7 @@
 import {
   AfterInsertTrigger,
   AfterUpdateTrigger,
+  BeforeUpdateTrigger,
   Column,
   ForeignKeyColumn,
   Index,
@@ -11,8 +12,13 @@ import {
 import type { Generated, Timestamp } from '@frameleaf/sql-tools';
 import type { ImageEncodingInfo } from 'src/dtos/image-encoding.dto.js';
 import { LockableProperty } from 'src/database.js';
-import { TimelineChangeTrigger, UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
-import { asset_exif_landmark_match, photo_location_invalidate } from 'src/schema/functions.js';
+import { TimelineChangeTrigger, UpdateIdColumn } from 'src/decorators.js';
+import {
+  asset_exif_landmark_match,
+  photo_location_invalidate,
+  updated_at,
+  updated_at_if_changed,
+} from 'src/schema/functions.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 
 @Table('asset_exif')
@@ -20,6 +26,13 @@ import { AssetTable } from 'src/schema/tables/asset.table.js';
   name: 'IDX_asset_exif_gist_earthcoord',
   using: 'gist',
   expression: 'll_to_earth_public(latitude, longitude)',
+  where: 'latitude IS NOT NULL AND longitude IS NOT NULL',
+})
+// Partial B-tree index backing rectangular map viewport queries (MapRepository.withinArea) and located-asset scans
+@Index({
+  name: 'asset_exif_lat_lon_idx',
+  columns: ['latitude', 'longitude', 'assetId'],
+  where: 'latitude IS NOT NULL AND longitude IS NOT NULL',
 })
 // FL-1284: the media-kind filter and Explore's counts look kinds up by containment
 @Index({ name: 'asset_exif_mediaKinds_idx', using: 'gin', columns: ['mediaKinds'] })
@@ -34,12 +47,16 @@ import { AssetTable } from 'src/schema/tables/asset.table.js';
   name: 'asset_exif_rating_order_idx',
   expression: '(COALESCE(rating, 0)) DESC, "assetId"',
 })
-@UpdatedAtTrigger('asset_exif_updatedAt')
+@BeforeUpdateTrigger({ name: 'asset_exif_updatedAt', scope: 'row', function: updated_at_if_changed })
+// Migration 1796125000000 scopes this trigger to `BEFORE UPDATE OF "updatedAt"` so explicit touch updates
+// (`SET "updatedAt" = ...`) always advance `updatedAt` and `updateId` while no-op EXIF re-writes stay HOT.
+@BeforeUpdateTrigger({ name: 'asset_exif_updatedAt_touch', scope: 'row', function: updated_at })
 @AfterInsertTrigger({
   name: 'asset_exif_landmark_match_insert',
   scope: 'row',
   function: asset_exif_landmark_match,
 })
+// Migration 1796124000000 scopes updates to `UPDATE OF latitude, longitude` so non-coordinate EXIF writes skip it.
 @AfterUpdateTrigger({
   name: 'asset_exif_landmark_match_update',
   scope: 'row',

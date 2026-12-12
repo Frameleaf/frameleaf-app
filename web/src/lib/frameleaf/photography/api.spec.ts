@@ -1,4 +1,15 @@
-import { loadPhotos, loadWorkspace, ratePhoto, saveWorkspace, shootCover, type Workspace } from './api';
+import {
+  closedEyesIn,
+  eyeLabelPlace,
+  loadPhotos,
+  loadWorkspace,
+  matchesEyes,
+  ratePhoto,
+  saveWorkspace,
+  shootCover,
+  type Photo,
+  type Workspace,
+} from './api';
 
 const transport = vi.hoisted(() => ({ fetch: vi.fn() }));
 vi.mock('@frameleaf/sdk', () => ({
@@ -106,4 +117,66 @@ it('requests a shoot cover only when the server has a thumbnail for it, or does 
   expect(shootCover({ ...shoot, coverThumbhash: null })).toBeNull();
   expect(shootCover({ ...shoot, unavailable: true, coverThumbhash: 'AQID' })).toBeNull();
   expect(shootCover({ coverAssetId: null, unavailable: false, coverThumbhash: null })).toBeNull();
+});
+
+describe('eye checks (FL-1637)', () => {
+  const eyes = (closed: number, soft: number, unscored = 0) => ({
+    faceCount: closed + soft + unscored + 1,
+    closedCount: closed,
+    softCount: soft,
+    unscoredCount: unscored,
+    quality: 0.5,
+    faces: [],
+  });
+  const photo = (id: string, extra: Partial<Photo> = {}): Photo => ({
+    id,
+    fileName: `${id}.CR3`,
+    rating: null,
+    canRate: true,
+    stackCount: 1,
+    currentRevisionId: null,
+    ...extra,
+  });
+
+  it('puts a face label on the side of its box that has room in the drawn preview', () => {
+    const face = { y: 0.13, height: 0.3 };
+    // 13px above the face in a short (100px) preview is too little, 39px in a tall one is enough
+    expect(eyeLabelPlace(true, face, 100)).toBe('below');
+    expect(eyeLabelPlace(true, face, 300)).toBe('above');
+    // good faces sit below unless the face reaches the bottom edge
+    expect(eyeLabelPlace(false, face, 100)).toBe('below');
+    expect(eyeLabelPlace(false, { y: 0.6, height: 0.35 }, 300)).toBe('above');
+    // before the preview is measured, a 200px one is assumed
+    expect(eyeLabelPlace(true, { y: 0.05, height: 0.2 }, 0)).toBe('below');
+    // a face filling the preview has no room either side: the label goes inside its top edge
+    expect(eyeLabelPlace(true, { y: 0, height: 0.9 }, 100)).toBe('inside');
+  });
+
+  it('matches one chip at a time; all eyes open needs every face checked, open and sharp', () => {
+    const closed = photo('closed', { eyes: eyes(1, 1) });
+    const soft = photo('soft', { eyes: eyes(0, 1) });
+    const open = photo('open', { eyes: eyes(0, 0) });
+    const checking = photo('checking', { eyes: eyes(0, 0, 1) });
+    const noFaces = photo('none');
+    const all = [closed, soft, open, checking, noFaces];
+    const ids = (filter: Parameters<typeof matchesEyes>[1]) =>
+      all.filter((item) => matchesEyes(item, filter)).map(({ id }) => id);
+    expect(ids('')).toEqual(['closed', 'soft', 'open', 'checking', 'none']);
+    expect(ids('closed')).toEqual(['closed']);
+    expect(ids('soft')).toEqual(['closed', 'soft']);
+    expect(ids('open')).toEqual(['open']);
+  });
+
+  it('picks closed-eye photos from the selection, else from the view, skipping rejected and others’ photos', () => {
+    const one = photo('one', { eyes: eyes(1, 0) });
+    const two = photo('two', { eyes: eyes(1, 0), rating: -1 });
+    const three = photo('three', { eyes: eyes(0, 1) });
+    const four = photo('four', { eyes: eyes(2, 0), canRate: false });
+    const five = photo('five', { eyes: eyes(1, 0) });
+    const all = [one, two, three, four, five];
+    const inView = [one, two, three, four];
+    expect(closedEyesIn(inView, all, []).map(({ id }) => id)).toEqual(['one']);
+    expect(closedEyesIn(inView, all, ['three', 'five']).map(({ id }) => id)).toEqual(['five']);
+    expect(closedEyesIn(inView, all, ['two'])).toEqual([]);
+  });
 });

@@ -23,11 +23,13 @@ import { canonicalJson } from 'src/utils/object.js';
 export type AssetUploadResource = Selectable<AssetUploadResourceTable>;
 @Injectable()
 export class AssetUploadResourceRepository {
+  private schemaReady = false;
   constructor(
     @InjectKysely()
     private db: Kysely<DB>,
   ) {}
   private async ready(db: Kysely<DB>) {
+    if (this.schemaReady) return;
     const result = await sql<{
       ready: boolean;
     }>`SELECT to_regclass('public.asset_upload_resource') IS NOT NULL AND to_regclass('public.asset_upload_part') IS NOT NULL AS ready`.execute(
@@ -36,6 +38,7 @@ export class AssetUploadResourceRepository {
     if (!result.rows[0]?.ready) {
       throw new ServiceUnavailableException('Resumable uploads require the upload-resource migration');
     }
+    this.schemaReady = true;
   }
   /** Post-commit wake only; the durable owner stream is recovered again at bootstrap. */
   async enqueueLocalEffects() {
@@ -54,12 +57,15 @@ export class AssetUploadResourceRepository {
   ) {
     const create = async (tx: Kysely<DB>) => {
       await this.ready(tx);
+      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`asset-upload-create:${ownerId}:${id}`}, 0))`.execute(
+        tx,
+      );
       const owner = await tx
         .selectFrom('user')
         .select('id')
         .where('id', '=', ownerId)
         .where('deletedAt', 'is', null)
-        .forUpdate()
+        .forKeyShare()
         .executeTakeFirst();
       if (!owner) {
         throw new NotFoundException('Owner unavailable');
@@ -202,25 +208,27 @@ export class AssetUploadResourceRepository {
           }
           rows.push(current);
         }
-        // Media import authority locks the owner for update inside this transaction; a shared lock taken
-        // here would be upgraded, and two imports for one owner would then deadlock. Publishing a verified
-        // upload charges the owner's quota (an update of this row) the same way, so two uploads by one
-        // owner finishing at once would deadlock too.
-        const exclusive =
-          ids.length > 1 ||
-          hasEditConfiguration(tx) ||
-          rows.some(
-            (row) =>
-              ['verified', 'pair-verified'].includes(row.state) ||
-              ['media-import', 'connect'].includes(row.metadata.publication ?? ''),
-          );
+        // Capture and Connect callbacks take FOR UPDATE on the owner row (`CaptureRepository.assertActor`,
+        // `ConnectMediaRepository.current`); take FOR UPDATE upfront so concurrent requests never deadlock
+        // upgrading a weaker owner lock.
+        const fullUpdate = rows.some((row) => ['capture', 'connect'].includes(row.metadata.publication ?? ''));
+        // Media import authority and verified upload publication debit quota (`FOR NO KEY UPDATE`); take
+        // FOR NO KEY UPDATE upfront so two uploads for one owner never deadlock upgrading a shared lock.
+        const noKeyUpdate =
+          !fullUpdate &&
+          (ids.length > 1 ||
+            hasEditConfiguration(tx) ||
+            rows.some(
+              (row) => ['verified', 'pair-verified'].includes(row.state) || row.metadata.publication === 'media-import',
+            ));
         const owner = await tx
           .selectFrom('user')
           .select('id')
           .where('id', '=', ownerId)
           .where('deletedAt', 'is', null)
-          .$if(exclusive, (qb) => qb.forUpdate())
-          .$if(!exclusive, (qb) => qb.forShare())
+          .$if(fullUpdate, (qb) => qb.forUpdate())
+          .$if(noKeyUpdate, (qb) => qb.forNoKeyUpdate())
+          .$if(!fullUpdate && !noKeyUpdate, (qb) => qb.forKeyShare())
           .executeTakeFirst();
         if (!owner) {
           throw new NotFoundException('Upload owner unavailable');
@@ -418,7 +426,11 @@ export class AssetUploadResourceRepository {
         await assets.upsertFile({ assetId, path: options.sidecarPath, type: AssetFileType.Sidecar }, tx);
       }
       await assets.upsertExif({
-        exif: { assetId, fileSizeInByte: resource.offset },
+        exif: {
+          assetId,
+          fileSizeInByte: resource.offset,
+          ...(resource.metadata.timeZone && { timeZone: resource.metadata.timeZone }),
+        },
         lockedPropertiesBehavior: 'override',
       });
       await new AssetChecksumRepository(tx).recordAssetChecksums({
@@ -775,7 +787,7 @@ export class AssetUploadResourceRepository {
             .select('id')
             .where('id', '=', row.ownerId)
             .where('deletedAt', 'is', null)
-            .forShare()
+            .forKeyShare()
             .executeTakeFirst()
         : undefined;
       if (owner && row.state === 'published' && !row.ingested) {

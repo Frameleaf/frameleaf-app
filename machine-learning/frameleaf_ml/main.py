@@ -26,10 +26,10 @@ from fastapi.responses import PlainTextResponse, StreamingResponse
 from huggingface_hub.errors import HfHubHTTPError
 from onnxruntime.capi.onnxruntime_pybind11_state import InvalidProtobuf, NoSuchFile
 from PIL import Image as PILImage
+from PIL import UnidentifiedImageError
 from PIL.Image import Image
 from pydantic import BaseModel, Field, ValidationError
 from starlette.formparsers import MultiPartParser
-from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -37,8 +37,9 @@ from frameleaf_ml import allocator
 from frameleaf_ml.models import assistant_planner, generative_edit, get_model_deps
 from frameleaf_ml.models.base import InferenceModel, ModelDownloadError, ModelRuntimeUnavailable, ModelUnavailableError
 from frameleaf_ml.models.clip.hugging_face import inspect_custom_clip_model
+from frameleaf_ml.models.clip.visual import BaseCLIPVisualEncoder
 from frameleaf_ml.models.constants import SUPPORTED_PROVIDERS, get_model_source, is_custom_clip_model
-from frameleaf_ml.models.facial_recognition.landmarks import FaceLandmarker, eye_scores, grey_image
+from frameleaf_ml.models.facial_recognition.landmarks import LANDMARK_REPO, FaceLandmarker, eye_scores, grey_image
 from frameleaf_ml.models.musicgen import MusicGenModel
 from frameleaf_ml.models.subject_matte import MAX_FRAME_BYTES as SUBJECT_MATTE_MAX_FRAME_BYTES
 from frameleaf_ml.models.subject_matte import MAX_FRAMES as SUBJECT_MATTE_MAX_FRAMES
@@ -91,6 +92,7 @@ MultiPartParser.spool_max_size = 2**26  # spools to disk if payload is 64 MiB or
 
 model_cache = ModelCache(revalidate=settings.model_ttl > 0, max_entries=settings.model_cache_max_entries)
 bound_predictor = BoundPredictor()
+shutdown_hooks: list[Callable[[], None]] = []
 audio_memory_budget = AudioMemoryBudget(settings.transcription_max_memory_mb * 1024 * 1024)
 thread_pool: InferenceExecutor | None = None
 # Model loads run here, never in `thread_pool`: a load waiting for `lock` behind a multi-gigabyte
@@ -110,16 +112,27 @@ COMPLETE_INTERVAL = 600.0
 OUT_OF_MEMORY = re.compile(r"out of memory|failed to allocate|not enough memory|bad alloc", re.IGNORECASE)
 # Cut-outs run one at a time (see /subject-matte).
 subject_matte_turn = asyncio.Lock()
-# Hands the memory a burst of requests used back to the system shortly after the last one finishes.
+# Hands the memory a burst of requests used back to the system shortly after the last one finishes,
+# and periodically during sustained backfills when `active_requests` never drops to zero for 5 seconds.
+ALLOCATOR_RELEASE_INTERVAL = 500
 release: asyncio.TimerHandle | None = None
+requests_since_release = 0
+
+
+def _idle_release() -> None:
+    global release, requests_since_release
+    release = None
+    requests_since_release = 0
+    allocator.release()
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
-    global thread_pool, load_pool, last_called
+    global thread_pool, load_pool, last_called, requests_since_release
     # A new worker has not been called yet. A `last_called` left by an earlier lifespan in this process (each
     # test client is one) made the idle task's first poll SIGINT the process at once (FL-1733).
     last_called = None
+    requests_since_release = 0
     idle_task: asyncio.Task[None] | None = None
     source_url, source_setting = model_source()
     log.info(f"Downloading Frameleaf models from {source_url} ({source_setting}).")
@@ -164,6 +177,11 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
                 except Exception as error:
                     log.warning(f"Failed to shut down thread pool during shutdown: {error}")
         bound_predictor.close()
+        for hook in shutdown_hooks:
+            try:
+                hook()
+            except Exception as error:
+                log.warning(f"Shutdown hook failed: {error}")
         # Drop strong references held by the cache so Torch/OpenVINO sessions
         # (which may hold multi-GB of pinned GPU memory) are eligible for GC
         # before the worker is respawned. Without this, `del model` only
@@ -247,7 +265,7 @@ async def preload_models(preload: PreloadModelData) -> None:
 
 
 async def update_state() -> AsyncGenerator[None, None]:
-    global active_requests, last_called, release
+    global active_requests, last_called, release, requests_since_release
     active_requests += 1
     last_called = time.time()
     if release is not None:
@@ -257,8 +275,12 @@ async def update_state() -> AsyncGenerator[None, None]:
         yield
     finally:
         active_requests -= 1
-        if not active_requests:
-            release = asyncio.get_running_loop().call_later(5, allocator.release)
+        requests_since_release += 1
+        if requests_since_release >= ALLOCATOR_RELEASE_INTERVAL:
+            requests_since_release = 0
+            allocator.release()
+        elif not active_requests:
+            release = asyncio.get_running_loop().call_later(5, _idle_release)
 
 
 # Longer than any Hub `owner/name` (96 characters a side) or published model name.
@@ -327,36 +349,42 @@ def _normalize_auth_path(path: str) -> str:
     return normalized
 
 
-class BearerAuthMiddleware(BaseHTTPMiddleware):
+class BearerAuthMiddleware:
     def __init__(self, app: ASGIApp, expected_token: str | None) -> None:
-        super().__init__(app)
+        self.app = app
         # Encode once so compare_digest sees bytes of consistent type.
         self._expected_bytes: bytes | None = expected_token.encode("utf-8") if expected_token else None
 
-    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         # No token configured -> auth disabled; serve every request. This is the
         # default for local / same-LAN deployments — upstream Immich ships the ML
         # service without authentication. A token is only present when something
         # sets FRAMELEAF_ML_AUTH_TOKEN, e.g. a LAN worker reached through a proxy,
         # whose endpoint may be exposed beyond this host and must stay authenticated.
-        if self._expected_bytes is None:
-            return await call_next(request)
+        # Non-HTTP scopes (lifespan, websocket) also pass straight through.
+        if self._expected_bytes is None or scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
         # Token configured: enforce bearer auth on everything except the health
         # endpoints, which stay open so proxy health probes keep working.
-        normalized_path = _normalize_auth_path(request.url.path)
-        if normalized_path in _AUTH_EXEMPT_PATHS:
-            return await call_next(request)
-        header = request.headers.get("authorization", "")
-        if len(header) > _MAX_AUTH_HEADER_LENGTH:
-            return JSONResponse({"message": "Unauthorized"}, status_code=401)
-        scheme, _, token = header.partition(" ")
-        if scheme.lower() != "bearer":
-            return JSONResponse({"message": "Unauthorized"}, status_code=401)
+        if _normalize_auth_path(scope["path"]) in _AUTH_EXEMPT_PATHS:
+            await self.app(scope, receive, send)
+            return
+        auth_bytes = b""
+        for name, value in scope.get("headers", ()):
+            if name == b"authorization":
+                auth_bytes = value
+                break
+        if len(auth_bytes) > _MAX_AUTH_HEADER_LENGTH:
+            await JSONResponse({"message": "Unauthorized"}, status_code=401)(scope, receive, send)
+            return
+        scheme, _, token = auth_bytes.partition(b" ")
         # Constant-time comparison to prevent the matching-prefix timing leak
         # that ``token != self._expected`` exposed. ml.md High #1.
-        if not secrets.compare_digest(token.encode("utf-8"), self._expected_bytes):
-            return JSONResponse({"message": "Unauthorized"}, status_code=401)
-        return await call_next(request)
+        if scheme.lower() != b"bearer" or not secrets.compare_digest(token, self._expected_bytes):
+            await JSONResponse({"message": "Unauthorized"}, status_code=401)(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
 
 
 _expected_token = read_env(os.environ, "FRAMELEAF_ML_AUTH_TOKEN").strip() or None
@@ -413,6 +441,7 @@ def _inference_stream_error(task: ModelTask, message: str) -> bytes:
 
 # Each of these routes has a fixed task. The generic /predict route can contain several tasks.
 _INFERENCE_ROUTES = {
+    "/predict-batch": ModelTask.SEARCH,
     "/predict-bound": ModelTask.SEARCH,
     "/predict-face-bound": ModelTask.FACIAL_RECOGNITION,
     "/face-eye-scores": ModelTask.FACIAL_RECOGNITION,
@@ -643,17 +672,15 @@ async def predict_bound(
     return ORJSONResponse(result)
 
 
-eye_landmarker: FaceLandmarker | None = None
 MAX_EYE_BOX_COORDINATE = 1_000_000
 
 
-def _eye_scores_for_boxes(image: bytes, boxes: list[list[float]]) -> list[dict[str, float | None]]:
-    global eye_landmarker
-    if eye_landmarker is None:
-        eye_landmarker = FaceLandmarker()
+def _eye_scores_for_boxes(
+    landmarker: FaceLandmarker, image: bytes, boxes: list[list[float]]
+) -> list[dict[str, float | None]]:
     pixels = np.asarray(decode_pil(image), dtype=np.uint8)
     array = np.asarray(boxes, dtype=np.float32).reshape(-1, 4)
-    points = eye_landmarker.predict(pixels, array)
+    points = landmarker.predict(pixels, array)
     grey = grey_image(pixels)
     scores = [eye_scores(grey, box, face) for box, face in zip(array, points)]
     return [{"eyesOpen": open_, "eyeSharpness": sharp} for open_, sharp in scores]
@@ -680,8 +707,18 @@ async def face_eye_scores(image: bytes = File(), boxes: str = Form()) -> ORJSONR
         )
     ):
         raise HTTPException(422, "boxes must be 1 to 256 [x1, y1, x2, y2] lists")
+    landmarker = await model_cache.get(
+        LANDMARK_REPO,
+        ModelType.DETECTION,
+        ModelTask.FACIAL_RECOGNITION,
+        ttl=settings.model_ttl,
+        factory=FaceLandmarker,
+    )
+    assert isinstance(landmarker, FaceLandmarker)
     try:
-        faces = await run(_eye_scores_for_boxes, image, parsed)
+        loaded_landmarker = await load(landmarker)
+        assert isinstance(loaded_landmarker, FaceLandmarker)
+        faces = await run(_eye_scores_for_boxes, loaded_landmarker, image, parsed)
     except ModelUnavailableError as error:
         raise HTTPException(503, str(error)) from error
     return ORJSONResponse({"faces": faces})
@@ -717,6 +754,93 @@ async def predict(
                 raise HTTPException(400, "The mask must be the same size as the image")
         response = await run_inference(inputs, entries, decoded_mask)
         return ORJSONResponse(response)
+
+
+MAX_PREDICT_BATCH_IMAGES = 16
+MAX_PREDICT_BATCH_IMAGE_BYTES = 16 * 1024 * 1024
+
+
+def _validate_batch_headers(raw_images: list[bytes]) -> None:
+    """Validate image headers lazily without decoding full pixel buffers into memory."""
+    for raw in raw_images:
+        with PILImage.open(io.BytesIO(raw)) as header:
+            if header.width == 0 or header.height == 0:
+                raise ValueError("Image has zero width or height")
+
+
+@app.post("/predict-batch", dependencies=[Depends(update_state)])
+async def predict_batch(
+    entries: InferenceEntries = Depends(get_entries),
+    images: list[UploadFile] = File(),
+) -> ORJSONResponse:
+    """Batch CLIP visual encoding for multiple frames in a single HTTP request."""
+    without_deps, with_deps = entries
+    if (
+        with_deps
+        or len(without_deps) != 1
+        or without_deps[0]["task"] != ModelTask.SEARCH
+        or without_deps[0]["type"] != ModelType.VISUAL
+    ):
+        raise HTTPException(400, "Batch prediction supports a single CLIP visual entry")
+    if not 1 <= len(images) <= MAX_PREDICT_BATCH_IMAGES:
+        raise HTTPException(400, f"A batch request requires between 1 and {MAX_PREDICT_BATCH_IMAGES} images")
+
+    raw_images: list[bytes] = []
+    for upload in images:
+        if upload.size is not None and upload.size > MAX_PREDICT_BATCH_IMAGE_BYTES:
+            raise HTTPException(400, "Image exceeds maximum batch item size")
+        data = await upload.read()
+        if not data or len(data) > MAX_PREDICT_BATCH_IMAGE_BYTES:
+            raise HTTPException(400, "Image is empty or exceeds maximum batch item size")
+        raw_images.append(data)
+
+    try:
+        await run(_validate_batch_headers, raw_images)
+    except InferenceBusy:
+        raise
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    except Exception as error:
+        raise HTTPException(400, "Batch contains an invalid image") from error
+
+    entry = without_deps[0]
+    model = await model_cache.get(
+        entry["name"], entry["type"], entry["task"], ttl=settings.model_ttl, **entry["options"]
+    )
+    if isinstance(model, InferenceModel) and (reason := await _missing_runtime(model)) is not None:
+        _refuse_missing_runtime(entry["name"], reason)
+    model = await load(model)
+    if not isinstance(model, BaseCLIPVisualEncoder):
+        raise HTTPException(400, "Batch prediction supports CLIP visual models only")
+
+    try:
+        if inference_metrics is None:
+            encoded = await run(model.predict_batch_with_sizes, raw_images)
+        else:
+            name = model.model_name
+            label = name if get_model_source(name) is not None and not is_custom_clip_model(name) else "other"
+            providers = getattr(getattr(model, "session", None), "providers", [])
+            provider = next((p for p in providers if p in SUPPORTED_PROVIDERS), model.model_format.value)
+            prediction = inference_metrics.inference_duration.labels(
+                task=str(entry["task"]), model=label, provider=provider
+            )
+            with prediction.time():
+                encoded = await run(model.predict_batch_with_sizes, raw_images)
+    except InferenceBusy:
+        raise
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    except UnidentifiedImageError as error:
+        raise HTTPException(400, "Batch contains an invalid image") from error
+
+    return ORJSONResponse(
+        {
+            "results": [
+                {ModelTask.SEARCH.value: embedding, "imageHeight": height, "imageWidth": width}
+                for embedding, width, height in encoded
+            ]
+        }
+    )
 
 
 @app.get("/transcribe/info")
@@ -1265,8 +1389,32 @@ async def run_inference(
                 message = f"Task {entry['task']} of type {entry['type']} depends on output of {dep}"
                 raise HTTPException(400, message)
         model = await load(model)
+        # Share the model_cache-managed FaceLandmarker loaded via load_pool/download_lock so concurrent
+        # /predict (eyeScores=true) and /face-eye-scores requests never race on the landmark cache directory
+        # or hold duplicate sessions in memory.
+        call_options = dict(entry["options"])
+        if (
+            entry["task"] == ModelTask.FACIAL_RECOGNITION
+            and entry["type"] == ModelType.RECOGNITION
+            and call_options.get("eyeScores")
+        ):
+            landmarker = await model_cache.get(
+                LANDMARK_REPO,
+                ModelType.DETECTION,
+                ModelTask.FACIAL_RECOGNITION,
+                ttl=settings.model_ttl,
+                factory=FaceLandmarker,
+            )
+            assert isinstance(landmarker, FaceLandmarker)
+            try:
+                loaded_landmarker = await load(landmarker)
+                assert isinstance(loaded_landmarker, FaceLandmarker)
+                call_options["landmarker"] = loaded_landmarker
+            except ModelUnavailableError:
+                log.warning("Eye scores skipped: the face landmark model isn't available")
+                call_options["eyeScores"] = False
         if inference_metrics is None:
-            output = await run(model.predict, *inputs, **entry["options"])
+            output = await run(model.predict, *inputs, **call_options)
         else:
             # Only published, built-in identities reach labels. Private names share one bucket.
             name = model.model_name
@@ -1277,7 +1425,7 @@ async def run_inference(
                 task=str(entry["task"]), model=label, provider=provider
             )
             with prediction.time():
-                output = await run(model.predict, *inputs, **entry["options"])
+                output = await run(model.predict, *inputs, **call_options)
         outputs[model.identity] = output
         response[entry["task"]] = output
 

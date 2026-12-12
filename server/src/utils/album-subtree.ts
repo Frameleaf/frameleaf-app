@@ -1,31 +1,182 @@
-import { type RawBuilder, sql } from 'kysely';
+import { type Kysely, type RawBuilder, sql } from 'kysely';
+import type { AlbumUserRole } from 'src/enum.js';
+import type { DB } from 'src/schema/index.js';
 
 /**
- * SQL predicate: `descendantAlbumId` is a strict descendant of `rootAlbumId` in `album_closure`,
- * is not deleted or locked, and has no deleted or locked intermediate album along the path from `rootAlbumId`.
+ * FL-2068: `album` may be reached by sharing `root` with its sub-albums. Every album on the way down, `album` itself
+ * included, must belong to `owner` and be neither deleted nor Locked: one that is not cuts off everything below it, and
+ * sharing your album never shares an album somebody else keeps inside it.
  */
-export const isShareableSubAlbum = (
-  rootAlbumId: RawBuilder<string>,
-  descendantAlbumId: RawBuilder<string>,
-): RawBuilder<boolean> => sql<boolean>`(
-  exists (
+const isShareablePath = (root: RawBuilder<unknown>, album: RawBuilder<unknown>, owner: RawBuilder<unknown>) =>
+  sql<boolean>`not exists (
     select 1
-    from album_closure sub_closure
-    inner join album sub_album on sub_album.id = sub_closure.id_descendant
-    where sub_closure.id_ancestor = ${rootAlbumId}
-      and sub_closure.id_descendant = ${descendantAlbumId}
-      and sub_closure.id_descendant <> ${rootAlbumId}
-      and sub_album."deletedAt" is null
-      and sub_album."isLocked" = false
-      and not exists (
-        select 1
-        from album_closure mid_from_root
-        inner join album_closure mid_to_leaf on mid_to_leaf.id_ancestor = mid_from_root.id_descendant
-        inner join album mid_album on mid_album.id = mid_from_root.id_descendant
-        where mid_from_root.id_ancestor = ${rootAlbumId}
-          and mid_from_root.id_descendant <> ${rootAlbumId}
-          and mid_to_leaf.id_descendant = sub_album.id
-          and (mid_album."deletedAt" is not null or mid_album."isLocked" = true)
+    from album_closure from_root
+    inner join album_closure to_album on to_album.id_ancestor = from_root.id_descendant
+    inner join album step on step.id = from_root.id_descendant
+    where from_root.id_ancestor = ${root}
+      and from_root.id_descendant <> ${root}
+      and to_album.id_descendant = ${album}
+      and (
+        step."deletedAt" is not null
+        or step."isLocked"
+        or not exists (
+          select 1 from album_user step_owner
+          where step_owner."albumId" = step.id and step_owner.role = 'owner' and step_owner."userId" = ${owner}
+        )
       )
-  )
+  )`;
+
+/** The sub-albums (without `root`) that sharing `root` with its sub-albums reaches, as a subquery of ids. */
+export const shareableSubAlbumIds = (root: RawBuilder<unknown>, owner: RawBuilder<unknown>) => sql<string>`(
+  select below.id_descendant
+  from album_closure below
+  where below.id_ancestor = ${root}
+    and below.id_descendant <> ${root}
+    and ${isShareablePath(root, sql.ref('below.id_descendant'), owner)}
 )`;
+
+/**
+ * `root` and, where `include` holds, the sub-albums a link of `owner` reaches below it. A subquery of ids that does not
+ * depend on the item, so a query starts from the albums' items and never walks the library.
+ */
+export const sharedAlbumIds = (
+  root: RawBuilder<unknown>,
+  owner: RawBuilder<unknown>,
+  include: RawBuilder<boolean> = sql<boolean>`true`,
+) => sql<string>`(
+  select ${root} as id
+  union all
+  select below.id_descendant
+  from album_closure below
+  where ${include}
+    and below.id_ancestor = ${root}
+    and below.id_descendant <> ${root}
+    and ${isShareablePath(root, sql.ref('below.id_descendant'), owner)}
+)`;
+
+/** The surrounding query's `asset` is in one of these albums. */
+export const assetInAlbums = (albumIds: RawBuilder<string>) => sql<boolean>`asset.id in (
+  select album_asset."assetId" from album_asset where album_asset."albumId" in ${albumIds}
+)`;
+
+/** Whether the link of the surrounding `shared_link` row covers sub-albums. */
+export const linkIncludesSubAlbums = () => sql<boolean>`exists (
+  select 1 from shared_link_option
+  where shared_link_option."sharedLinkId" = shared_link.id and shared_link_option."includeSubAlbums"
+)`;
+
+/** What bringing sub-album access up to date changed, for telling open pages. */
+export type SubAlbumAccessChange = { albumId: string; userId: string; role: AlbumUserRole | null };
+
+/**
+ * FL-2068: bring access to `albumId` and everything below it in line with the people an album above was shared with
+ * "including sub-albums" (`album_user_subtree`).
+ * - Someone covered who has no access yet gets it, and `album_user_inherited` remembers where it came from.
+ * - Someone whose access came this way follows the role they have above, and loses it when no longer covered (the album
+ *   moved away, was Locked, or the share ended), with the links they made to it. Where a household group (FL-777) also
+ *   covers them, the group's access takes over instead.
+ * - Access given directly, and the owner, are never touched. Someone who left or was taken out of one sub-album by hand
+ *   keeps their `album_user_inherited` row, so they are not put back while still covered.
+ *
+ * The caller holds the album hierarchy lock, so no album moves meanwhile.
+ */
+export const reconcileSubAlbumAccess = async (tx: Kysely<DB>, albumId: string): Promise<SubAlbumAccessChange[]> => {
+  const scope = sql`(select id_descendant from album_closure where id_ancestor = ${albumId}::uuid)`;
+  const { rows: relevant } = await sql`
+    select 1 from album_user_inherited where "albumId" in ${scope}
+    union all
+    select 1 from album_user_subtree
+    where "albumId" in (select above.id_ancestor from album_closure above where above.id_descendant in ${scope})
+    limit 1`.execute(tx);
+  if (relevant.length === 0) {
+    return [];
+  }
+
+  const desired = sql`
+    select below.id_descendant as "albumId", share."userId",
+      (case when bool_or(member.role = 'editor') then 'editor' else 'viewer' end)::album_user_role_enum as role
+    from album_user_subtree share
+    inner join album root on root.id = share."albumId" and root."deletedAt" is null and not root."isLocked"
+    inner join album_user member
+      on member."albumId" = share."albumId" and member."userId" = share."userId" and member.role <> 'owner'
+    inner join album_user root_owner on root_owner."albumId" = share."albumId" and root_owner.role = 'owner'
+    inner join album_closure below on below.id_ancestor = share."albumId" and below.id_descendant <> share."albumId"
+    where below.id_descendant in ${scope}
+      and ${isShareablePath(sql.ref('share.albumId'), sql.ref('below.id_descendant'), sql.ref('root_owner.userId'))}
+    group by below.id_descendant, share."userId"`;
+
+  const { rows: ended } = await sql<{ albumId: string; userId: string }>`
+    delete from album_user_inherited inherited
+    where inherited."albumId" in ${scope}
+      and not exists (
+        select 1 from (${desired}) desired
+        where desired."albumId" = inherited."albumId" and desired."userId" = inherited."userId"
+      )
+    returning "albumId", "userId"`.execute(tx);
+  const changes: SubAlbumAccessChange[] = [];
+  if (ended.length > 0) {
+    const pairs = sql`(select * from unnest(
+      ${ended.map(({ albumId }) => albumId)}::uuid[], ${ended.map(({ userId }) => userId)}::uuid[]
+    ) as pair("albumId", "userId"))`;
+    const { rows: kept } = await sql<{ albumId: string; userId: string; role: AlbumUserRole }>`
+      with covered as (
+        select pair."albumId", pair."userId",
+          (case when bool_or(grant_row.role = 'editor') then 'editor' else 'viewer' end)::album_user_role_enum as role
+        from ${pairs} pair
+        inner join album_group_grant grant_row on grant_row."albumId" = pair."albumId"
+        inner join user_group_member on user_group_member."groupId" = grant_row."groupId"
+          and user_group_member."userId" = pair."userId"
+        inner join album_user on album_user."albumId" = pair."albumId" and album_user."userId" = pair."userId"
+          and album_user.role <> 'owner'
+        group by pair."albumId", pair."userId"
+      ), sourced as (
+        insert into album_user_source ("albumId", "userId") select "albumId", "userId" from covered
+        on conflict do nothing
+      )
+      update album_user set role = covered.role from covered
+      where album_user."albumId" = covered."albumId" and album_user."userId" = covered."userId"
+      returning album_user."albumId", album_user."userId", album_user.role`.execute(tx);
+    const { rows: removed } = await sql<{ albumId: string; userId: string }>`
+      delete from album_user using ${pairs} pair
+      where album_user."albumId" = pair."albumId" and album_user."userId" = pair."userId" and album_user.role <> 'owner'
+        and not exists (
+          select 1 from album_user_source
+          where album_user_source."albumId" = pair."albumId" and album_user_source."userId" = pair."userId"
+        )
+      returning album_user."albumId", album_user."userId"`.execute(tx);
+    if (removed.length > 0) {
+      // FL-1767: a link a former member made stops working with their membership
+      await sql`
+        delete from shared_link using unnest(
+          ${removed.map(({ albumId }) => albumId)}::uuid[], ${removed.map(({ userId }) => userId)}::uuid[]
+        ) as pair("albumId", "userId")
+        where shared_link."albumId" = pair."albumId" and shared_link."userId" = pair."userId"`.execute(tx);
+    }
+    changes.push(...kept, ...removed.map((row) => ({ ...row, role: null })));
+  }
+
+  const { rows: changed } = await sql<{ albumId: string; userId: string; role: AlbumUserRole }>`
+    update album_user set role = desired.role
+    from (${desired}) desired, album_user_inherited inherited
+    where album_user."albumId" = desired."albumId" and album_user."userId" = desired."userId"
+      and inherited."albumId" = desired."albumId" and inherited."userId" = desired."userId"
+      and album_user.role <> 'owner' and album_user.role <> desired.role
+    returning album_user."albumId", album_user."userId", album_user.role`.execute(tx);
+
+  const { rows: added } = await sql<{ albumId: string; userId: string; role: AlbumUserRole }>`
+    with added as (
+      insert into album_user ("albumId", "userId", role)
+      select desired."albumId", desired."userId", desired.role from (${desired}) desired
+      where not exists (
+        select 1 from album_user_inherited inherited
+        where inherited."albumId" = desired."albumId" and inherited."userId" = desired."userId"
+      )
+      on conflict ("albumId", "userId") do nothing
+      returning "albumId", "userId", role
+    ), recorded as (
+      insert into album_user_inherited ("albumId", "userId") select "albumId", "userId" from added
+    )
+    select * from added`.execute(tx);
+  changes.push(...changed, ...added);
+  return changes;
+};

@@ -7,6 +7,7 @@ import { AuthDto } from 'src/dtos/auth.dto.js';
 import { AssetEditActionItem } from 'src/dtos/editing.dto.js';
 import { SourceTypeSchema, UserAvatarColorSchema } from 'src/enum.js';
 import { LIFE_DATE_PRECISIONS, asDateString, asDateTimeString } from 'src/utils/date.js';
+import { FAMILY_TREE_DEFAULT_GENERATIONS, FAMILY_TREE_MAX_GENERATIONS } from 'src/utils/family-tree.js';
 import { PERSON_RELATIONS } from 'src/utils/person-relationship.js';
 import { transformFaceBoundingBox } from 'src/utils/transform.js';
 import { hexColor, stringToBool } from 'src/validation.js';
@@ -173,6 +174,95 @@ const PersonRelationshipParamSchema = z.object({
   relatedPersonId: z.uuidv4().describe('The other person in the relationship'),
 });
 
+// FL-981: the family tree. A node has its own plain `id`, so the tree can later hold people who are not (yet) one
+// of the library's people; what belongs to a library person is in the optional fields.
+const FamilyTreeSearchSchema = z
+  .object({
+    rootId: z
+      .uuidv4()
+      .optional()
+      .describe(
+        "The person the tree starts from; one of the caller's own people. Without it: the person linked to the caller's own account, or else the person with the most relationships",
+      ),
+    generations: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(FAMILY_TREE_MAX_GENERATIONS)
+      .default(FAMILY_TREE_DEFAULT_GENERATIONS)
+      .describe('How many generations above and below the root to include'),
+    withHidden: stringToBool
+      .optional()
+      .describe('Include hidden people. Without it they are left out, with anyone only related through them'),
+  })
+  .meta({ id: 'FamilyTreeSearchDto' });
+
+const FamilyTreeNodeSchema = z
+  .object({
+    id: z.string().describe("The node's id within this tree; what `edges` and `rootId` refer to"),
+    name: z.string().describe("The person's name; empty when they have none yet"),
+    generation: z
+      .int()
+      .describe(
+        "The row the node is in, relative to the root: 0 is the root's generation, -1 their parents', 1 their children's",
+      ),
+    personId: z
+      .uuidv4()
+      .nullish()
+      .describe('The library person this node is, to open them or show their face; absent when the node is not one'),
+    birthDate: z.string().meta({ format: 'date' }).nullish().describe('Date of birth, when known'),
+    birthDatePrecision: z
+      .string()
+      .nullish()
+      .describe(
+        'How much of the date of birth is known: `month`, `year` or `about`; absent or null for the exact day. Other values may be added: treat an unknown one as approximate',
+      ),
+    deathDate: z.string().meta({ format: 'date' }).nullish().describe('Date of passing, when one is set'),
+    deathDatePrecision: z.string().nullish().describe('As birthDatePrecision, for the date of passing'),
+    hasThumbnail: z.boolean().optional().describe('Whether the person has a face thumbnail to show'),
+    isHidden: z.boolean().optional().describe('Whether the person is hidden; only ever true with withHidden'),
+    updatedAt: z
+      .string()
+      .meta({ format: 'date-time' })
+      .optional()
+      .describe("The person's last update, which is also the version of their thumbnail"),
+  })
+  .meta({ id: 'FamilyTreeNodeDto' });
+
+const FamilyTreeEdgeSchema = z
+  .object({
+    // a plain string, not an enum: a response enum can never gain a value without breaking the native apps
+    type: z
+      .string()
+      .describe(
+        '`parent` (`from` is the parent of `to`), `partner` or `sibling` (no direction). Other values may be added: ignore an unknown one',
+      ),
+    from: z.string().describe('A node id'),
+    to: z.string().describe('A node id'),
+    role: z
+      .string()
+      .optional()
+      .describe('For `parent`: which parent `from` is to `to`: mother, father or parent. Unknown values may be added'),
+  })
+  .meta({ id: 'FamilyTreeEdgeDto' });
+
+const FamilyTreeResponseSchema = z
+  .object({
+    rootId: z.string().nullable().describe('The node the tree starts from; null when there is no tree to show'),
+    selfId: z
+      .string()
+      .nullable()
+      .describe("The node that is the person linked to the caller's own account; null when they are not in the tree"),
+    nodes: z.array(FamilyTreeNodeSchema).describe('Everyone in the tree, nearest to the root first'),
+    edges: z.array(FamilyTreeEdgeSchema).describe('The relationships between the nodes'),
+    truncated: z
+      .boolean()
+      .describe(
+        'More relatives exist further from the root than the tree goes: ask for more generations or another root',
+      ),
+  })
+  .meta({ id: 'FamilyTreeResponseDto' });
+
 /** FL-856: the account a person is linked to, as its owner sees it: name and picture, never an email address. */
 const PersonLinkedUserSchema = z
   .object({
@@ -302,6 +392,10 @@ export class PersonRelativeDto extends createZodDto(PersonRelativeSchema) {}
 export class PersonRelationshipsResponseDto extends createZodDto(PersonRelationshipsResponseSchema) {}
 export class PersonRelationshipCreateDto extends createZodDto(PersonRelationshipCreateSchema) {}
 export class PersonRelationshipParamDto extends createZodDto(PersonRelationshipParamSchema) {}
+export class FamilyTreeSearchDto extends createZodDto(FamilyTreeSearchSchema) {}
+export class FamilyTreeNodeDto extends createZodDto(FamilyTreeNodeSchema) {}
+export class FamilyTreeEdgeDto extends createZodDto(FamilyTreeEdgeSchema) {}
+export class FamilyTreeResponseDto extends createZodDto(FamilyTreeResponseSchema) {}
 
 // FL-57: a face shown as evidence: the photo (always one the viewer may see: their own, not trashed,
 // not Locked, not hidden by their suppression rules) and where the face is in it, as fractions of the

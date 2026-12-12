@@ -244,8 +244,8 @@ const REVOKED_REASONS: Record<z.infer<typeof grantRevokedDataSchema>['reason'], 
 
 /**
  * What a refused grant, rotation or backup call means, for an administrator, and whether to try again
- * later. `grant-revoked` and a suspected copy stop and are shown as they are; a rate limit, a region
- * without storage or an unreachable cloud wait and try again. Never a secret, never provider output.
+ * later. `grant-revoked` and a suspected copy stop and are shown as they are; a rate limit, temporarily
+ * unavailable storage or an unreachable cloud wait and try again. Never a secret, never provider output.
  */
 export const managedBackupRefusal = (
   error: unknown,
@@ -343,7 +343,7 @@ export const managedBackupRefusal = (
     }
     case 'region-unavailable': {
       return {
-        message: 'Managed backup storage isn’t available in your data region right now. Backups try again later.',
+        message: 'Managed backup storage isn’t available right now. Backups try again later.',
         retry: true,
         retryAfterSeconds,
         cloneSuspected: false,

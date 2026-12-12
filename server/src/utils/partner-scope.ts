@@ -48,7 +48,7 @@ export const draftScope = (scope: PartnerScopeChoice) => sql`(SELECT ${scope.sin
 export const inScope = sql<boolean>`(
   (s."sinceDate" IS NULL OR (a."localDateTime" AT TIME ZONE 'UTC')::date >= s."sinceDate")
   AND (cardinality(s."albumIds") + cardinality(s."personIds") + cardinality(s.folders) = 0
-    OR ${matchesChoice(sql<Date>`now()`)})
+    OR ${matchesChoice(sql<Date>`now()`, { includeOriginalPath: false })})
 )`;
 
 /** Whether the asset `a` goes to `sharedWithId` under `sharedById`'s scope (always, when they share Everything). */

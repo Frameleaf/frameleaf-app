@@ -262,6 +262,46 @@ export class RateLimitRepository implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * Claims one verification lease for `ownerId` while fewer than `max` active leases exist across all API
+   * processes. Unlike fixed-window counters, active leases remain counted across window rollovers until
+   * released via `releaseUploadStream`.
+   */
+  async claimPhotoSourceVerify(ownerId: string, token: string, max: number): Promise<boolean> {
+    const prefix = `photo-source-verify:${ownerId}:`;
+    const client = await this.getClient().connect();
+    let discard = false;
+    try {
+      await client.query('BEGIN');
+      await client.query(`SELECT pg_advisory_xact_lock(-227, hashtext($1)::int)`, [ownerId]);
+      const { rows } = await client.query<{ count: string }>(
+        `SELECT count(*) AS count FROM public.frameleaf_upload_lease WHERE starts_with(key, $1) AND expires_at > clock_timestamp()`,
+        [prefix],
+      );
+      if (Number(rows[0]?.count ?? 0) >= max) {
+        await client.query('ROLLBACK');
+        return false;
+      }
+      const { rowCount } = await client.query(
+        `INSERT INTO public.frameleaf_upload_lease AS lease (key, token, expires_at)
+         VALUES ($1, $2, clock_timestamp() + interval '900 seconds')
+         ON CONFLICT (key) DO UPDATE SET token = EXCLUDED.token, expires_at = clock_timestamp() + interval '900 seconds'
+         WHERE lease.expires_at <= clock_timestamp() RETURNING key`,
+        [`${prefix}${token}`, token],
+      );
+      await client.query('COMMIT');
+      this.cleanExpired();
+      return rowCount === 1;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {
+        discard = true;
+      });
+      throw error;
+    } finally {
+      client.release(discard);
+    }
+  }
+
   async isUploadStreamCurrent(resourceId: string, token: string): Promise<boolean> {
     const { rowCount } = await this.getClient().query(
       `SELECT 1 FROM public.frameleaf_upload_lease WHERE key = $1 AND token = $2 AND expires_at > clock_timestamp()`,

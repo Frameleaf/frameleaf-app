@@ -65,7 +65,7 @@ export function CloudCaptionBatchDialog() {
     <Dialog open={!!request} onOpenChange={(next) => !next && close()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{t('transcript.cloud.batchTitle', { count: listed.length })}</DialogTitle>
+          <DialogTitle>{t('transcript.cloud.batchTitle', { count: ready.length })}</DialogTitle>
           <DialogDescription>{t('transcript.cloud.batchNote')}</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
@@ -85,7 +85,7 @@ export function CloudCaptionBatchDialog() {
           </div>
           <ul
             className="max-h-[40vh] divide-y divide-border overflow-y-auto rounded-md border border-border text-sm"
-            aria-label={t('transcript.cloud.batchTitle', { count: listed.length })}
+            aria-label={t('transcript.cloud.batchTitle', { count: ready.length })}
           >
             {listed.map((row) => (
               <li

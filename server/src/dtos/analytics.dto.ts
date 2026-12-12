@@ -11,6 +11,7 @@ import {
   AnalyticsUnitSchema,
 } from 'src/enum.js';
 import { SEEN_LABELS, type SeenLabelId } from 'src/services/seen-labels.service.js';
+import { stringToBool } from 'src/validation.js';
 
 const count = () => z.int().min(0);
 const bytes = () => z.int().min(0).describe('Bytes');
@@ -24,6 +25,11 @@ const AnalyticsQuerySchema = z
       .default('all')
       .describe('`all` (the whole server, administrators only), `account:<id>` or `library:<id>`'),
     range: AnalyticsRangeSchema.default(AnalyticsRange.Year),
+    summaryOnly: stringToBool
+      .optional()
+      .describe(
+        'When true, skip full dashboard insights and per-day breakdowns and return only summary, growth series and host breakdown',
+      ),
   })
   .meta({ id: 'AnalyticsQueryDto' });
 

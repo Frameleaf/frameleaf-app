@@ -3,6 +3,7 @@ import type { Timestamp } from '@frameleaf/sql-tools';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { connect_event_asset_ready } from 'src/schema/tables/connect-event.table.js';
 
+// Migration 1796124000000 scopes updates to `UPDATE OF "metadataExtractedAt"` so face/duplicate/OCR status updates skip it.
 @Trigger({
   name: 'connect_event_metadata_ready',
   timing: 'after',

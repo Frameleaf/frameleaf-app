@@ -165,6 +165,7 @@ import {
   CloudBackupRestorer,
   IN_PLACE_SCOPES,
   RESTORE_REPLACED_FOLDER,
+  RestoreSpaceError,
   countEncryptedWithOlderKey,
   emptyRestoreResult,
   restorePlan,
@@ -174,6 +175,7 @@ import { DatabaseBackupService } from 'src/services/database-backup.service.js';
 import { selectBackupLocation } from 'src/utils/backup-location-selection.js';
 import { flushBuddyDirectory, writeBuddyFile } from 'src/utils/buddy-backup-vault.js';
 import { browseBackup, fileVersions } from 'src/utils/cloud-backup-browse.js';
+import { catalogFiles } from 'src/utils/cloud-backup-catalog.js';
 import { type ClientBackupKeys, parseClientBackupKeys } from 'src/utils/cloud-backup-crypto.js';
 import { escrowPassphraseProblem, unwrapBucketKey, wrapBucketKey } from 'src/utils/cloud-backup-escrow.js';
 import { CloudBackupKeyChannel, loadBackupWorkerIdentity } from 'src/utils/cloud-backup-key-channel.js';
@@ -222,6 +224,7 @@ import {
   CLOUD_BACKUP_OWN_MEMORY_ACKNOWLEDGEMENT,
   CloudBackupAssetDetails,
   CloudBackupManifest,
+  CloudBackupManifestFile,
   CloudBackupRunResult,
   backupKeyFile,
   bucketRef,
@@ -483,6 +486,7 @@ export class CloudBackupService {
   private schedule?: ScheduleLock<SystemConfig>;
   /** FL-1337: the managed lost-original reads of this process, one after another (each rotates the key). */
   private managedLostOriginalReads: Promise<unknown> = Promise.resolve();
+  private managedUsageRefresh: Promise<FrameleafCloudBackup> | null = null;
   /** FL-164: the last manifest a restore list read, so paging through it reads the bucket once. */
   private manifestCache?: { bucketRef: string; key: string; binding: string; manifest: CloudBackupManifest };
   private readonly maintenance: CloudBackupMaintenance;
@@ -556,11 +560,36 @@ export class CloudBackupService {
       readCloudLink(this.gatewayDeps()),
     ]);
     const settings = config.frameleafCloud.cloudBackup;
-    const metadata = stored?.target === 'managed' ? await this.refreshManagedUsage(stored, link.linked) : stored;
+    let metadata = stored;
+    if (stored?.target === 'managed') {
+      if (stored.managed?.usage) {
+        // Stale-while-revalidate: serve the cached managed usage right away and refresh from Frameleaf Cloud
+        // in the background so Overview and Backup status never block on external network latency.
+        if (link.linked && Date.now() - Date.parse(stored.managed.checkedAt) >= MANAGED_USAGE_REFRESH_MS) {
+          void this.refreshManagedUsageCoalesced(stored, link.linked);
+        }
+      } else {
+        metadata = await this.refreshManagedUsageCoalesced(stored, link.linked);
+      }
+    }
     const configured = !!metadata && settings.enabled && settings.target !== 'off';
-    const activeRow = active ? await this.operations.getOfKind(active.id, KIND) : undefined;
-    const restoreRow = activeRestore ? await this.operations.getOfKind(activeRestore.id, RESTORE_KIND) : undefined;
     const usage = metadata?.managed?.usage;
+    const [activeRow, restoreRow, keyLoaded, coverage, bucketUsage, drill] = await Promise.all([
+      active ? this.operations.getOfKind(active.id, KIND) : Promise.resolve(undefined),
+      activeRestore ? this.operations.getOfKind(activeRestore.id, RESTORE_KIND) : Promise.resolve(undefined),
+      metadata
+        ? this.loadKeyOrAsk(metadata)
+            .then(Boolean)
+            .catch(() => false)
+        : Promise.resolve(false),
+      metadata ? this.coverage.state().catch(() => null) : Promise.resolve(null),
+      usage
+        ? Promise.resolve({ objects: usage.objects, bytes: usage.bytesCurrent })
+        : metadata
+          ? this.ownBucketUsage(metadata.bucketRef)
+          : Promise.resolve(null),
+      this.drillStatus(configured),
+    ]);
 
     return {
       configured,
@@ -573,22 +602,18 @@ export class CloudBackupService {
       claimedAt: metadata?.claimedAt ?? null,
       keyMode: metadata?.keyMode ?? null,
       keyFingerprint: metadata?.keyFingerprint ?? null,
-      keyLoaded: metadata ? !!(await this.loadKeyOrAsk(metadata).catch(() => null)) : false,
+      keyLoaded,
       lastRun: metadata?.lastRun ? this.mapLastRun(metadata.lastRun) : null,
-      coverage: metadata ? await this.coverage.state().catch(() => null) : null,
+      coverage,
       lastSuccessAt: metadata?.lastSuccessAt ?? null,
       lastManifestKey: metadata?.lastManifestKey ?? null,
-      usage: usage
-        ? { objects: usage.objects, bytes: usage.bytesCurrent }
-        : metadata
-          ? await this.ownBucketUsage(metadata.bucketRef)
-          : null,
+      usage: bucketUsage,
       activeRun: activeRow ? this.mapActiveRun(activeRow) : null,
       activeRestore: restoreRow ? this.mapActiveRestore(restoreRow) : null,
       lastRestore: metadata?.lastRestore ? this.mapLastRestore(metadata.lastRestore) : null,
       lastVerify: metadata?.lastVerify ? { ...metadata.lastVerify, error: metadata.lastVerify.error ?? null } : null,
       lastPrune: metadata?.lastPrune ?? null,
-      ...(await this.drillStatus(configured)),
+      ...drill,
       managed: metadata?.managed
         ? {
             storageId: metadata.managed.storageId ?? null,
@@ -716,6 +741,19 @@ export class CloudBackupService {
       readOnly,
       readOnlyReason: readOnly ? (metadata.managed?.readOnlyReason ?? null) : null,
     };
+  }
+
+  private refreshManagedUsageCoalesced(metadata: FrameleafCloudBackup, linked: boolean): Promise<FrameleafCloudBackup> {
+    if (this.managedUsageRefresh) {
+      return this.managedUsageRefresh;
+    }
+    const pending = this.refreshManagedUsage(metadata, linked).finally(() => {
+      if (this.managedUsageRefresh === pending) {
+        this.managedUsageRefresh = null;
+      }
+    });
+    this.managedUsageRefresh = pending;
+    return pending;
   }
 
   /**
@@ -1134,6 +1172,11 @@ export class CloudBackupService {
         throw new ManagedStorageRefusal('Frameleaf Cloud offered a different storage binding. Try setup again.', null);
       }
     } catch (error) {
+      if (error instanceof FrameleafCloudError) {
+        this.logger.warn(
+          `Managed backup setup refused by Frameleaf Cloud (status=${error.status ?? 'network'}, code=${error.envelope?.code ?? 'none'}, requestId=${error.envelope?.requestId ?? 'none'})`,
+        );
+      }
       await this.managedApi()
         .then((api) => this.cloudBackup.releaseLease(api, leaseId))
         .catch(() => {});
@@ -1903,13 +1946,27 @@ export class CloudBackupService {
     if (manifest.instanceId !== bucket.connection.vaultId) {
       throw new Error('Backup manifest belongs to another vault');
     }
-    return { repository: opened, snapshot, manifest, read: this.vaultReader(opened, snapshot) };
+    return { repository: opened, snapshot, manifest, read: this.vaultReader(opened, snapshot, manifest) };
   }
 
   /** Brings a backed-up file to a path that does not exist yet; one whose bytes are not what was asked for is refused. */
-  private vaultReader(repository: Repository, snapshot: Snapshot): BackupObjectReader {
+  private vaultReader(repository: Repository, snapshot: Snapshot, manifest: CloudBackupManifest): BackupObjectReader {
+    // FL-1033: files this backup holds as JPEG XL are turned back into themselves as they are brought out
+    const transformed = new Map<string, CloudBackupManifestFile>();
+    for (const file of catalogFiles(manifest)) {
+      if (file.transform && file.objectKey) {
+        transformed.set(file.objectKey, file);
+      }
+    }
     return async (key, destination, sha256) => {
-      const written = await restoreVaultFile(repository, snapshot, key, destination, executionSignal());
+      const written = await restoreVaultFile(
+        repository,
+        snapshot,
+        key,
+        destination,
+        executionSignal(),
+        transformed.get(key),
+      );
       if (written.sha256 !== sha256) {
         await rm(destination, { force: true });
         throw new VaultFileError('damaged', key);
@@ -3172,8 +3229,11 @@ export class CloudBackupService {
     // a file system error names its path: shown to administrators, it names it below the media folder only
     const diagnostic = maskMediaPath(errorMessage(error));
     this.logger.error(`${what} ${operation.id} failed: ${diagnostic}`);
+    // FL-2029: a restore with no room says so, to an owner too (its message names sizes only)
     const message =
-      operation.kind === RESTORE_KIND && (operation.snapshot as CloudBackupRestoreSnapshot).owner
+      operation.kind === RESTORE_KIND &&
+      (operation.snapshot as CloudBackupRestoreSnapshot).owner &&
+      !(error instanceof RestoreSpaceError)
         ? 'The owner backup restore stopped. Already restored work is retained; check access and backup availability.'
         : diagnostic;
     const failure = {
@@ -3181,7 +3241,8 @@ export class CloudBackupService {
       errorCode: operation.kind === RESTORE_KIND ? 'cloud_restore_failed' : `cloud_backup_${taskOf(operation)}_failed`,
     };
     const outcome =
-      error instanceof ManagedBackupAuthorizationError
+      // retrying in 30 seconds frees no space
+      error instanceof ManagedBackupAuthorizationError || error instanceof RestoreSpaceError
         ? await this.operations.fail(operation.id, claimToken, failure, { retry: false, requireActiveClaim: true })
         : await this.operations.fail(operation.id, claimToken, failure);
     if (outcome === 'failed') {
@@ -3652,10 +3713,18 @@ export class CloudBackupService {
       const missing = inPlace
         ? (snapshot.assetIds ?? Object.keys(manifest.assets)).filter((id) => manifest.assets[id] && !library.has(id))
         : [];
-      const taken = await this.index.getTakenPaths(
-        missing.flatMap((id) => manifest.assets[id].files.map((file) => file.path)),
-        missing,
-      );
+      const taken = new Set<string>();
+      for (let at = 0; at < missing.length; at += LIBRARY_STATE_BATCH) {
+        const batch = missing.slice(at, at + LIBRARY_STATE_BATCH);
+        const batchPaths = batch.flatMap((id) => manifest.assets[id].files.map((file) => file.path));
+        if (batchPaths.length === 0) {
+          continue;
+        }
+        // Pass the full missing set so a selected asset in another batch never marks this batch's path as taken.
+        for (const takenPath of await this.index.getTakenPaths(batchPaths, missing)) {
+          taken.add(takenPath);
+        }
+      }
       const takenPaths = new Map(
         missing.map((id) => [
           id,
@@ -3790,6 +3859,8 @@ export class CloudBackupService {
     const made: Array<{ assetId: string; ownerId: string; stack: CloudBackupAssetDetails['stack'] }> = [];
     let { recreated, detailsRestored } = result;
 
+    const { originalsByAssetId, sidecarsByAssetId } = this.indexInPlaceRestoreFiles(files);
+
     for (const assetId of assetIds) {
       const asset = manifest.assets[assetId];
       const inLibrary = library.get(assetId);
@@ -3813,13 +3884,13 @@ export class CloudBackupService {
         }
         continue;
       }
-      const original = files.find((file) => file.assetId === assetId && file.role === 'original' && file.inPlace);
+      const original = originalsByAssetId.get(assetId);
       const record = asset.type ? readRecord(asset) : null;
       if (!record || !asset.owner || !original) {
         // a backup made before items were recorded: the file is back in place, without its record
         continue;
       }
-      const sidecar = files.find((file) => file.assetId === assetId && file.role === 'sidecar' && file.inPlace);
+      const sidecar = sidecarsByAssetId.get(assetId);
       const outcome = await this.details.recreate({
         assetId,
         ownerId: asset.owner,
@@ -4416,6 +4487,25 @@ export class CloudBackupService {
     );
   }
 
+  private indexInPlaceRestoreFiles(files: CloudBackupRestoreFile[]): {
+    originalsByAssetId: Map<string, CloudBackupRestoreFile>;
+    sidecarsByAssetId: Map<string, CloudBackupRestoreFile>;
+  } {
+    const originalsByAssetId = new Map<string, CloudBackupRestoreFile>();
+    const sidecarsByAssetId = new Map<string, CloudBackupRestoreFile>();
+    for (const file of files) {
+      if (!file.inPlace || !file.assetId) {
+        continue;
+      }
+      if (file.role === 'original' && !originalsByAssetId.has(file.assetId)) {
+        originalsByAssetId.set(file.assetId, file);
+      } else if (file.role === 'sidecar' && !sidecarsByAssetId.has(file.assetId)) {
+        sidecarsByAssetId.set(file.assetId, file);
+      }
+    }
+    return { originalsByAssetId, sidecarsByAssetId };
+  }
+
   private async restoreOwnerLibrary(
     operation: MediaOperation,
     claimToken: string,
@@ -4426,9 +4516,10 @@ export class CloudBackupService {
   ): Promise<CloudBackupRestoreResult> {
     const owner = snapshot.owner!;
     let { recreated, detailsRestored } = result;
+    const { originalsByAssetId, sidecarsByAssetId } = this.indexInPlaceRestoreFiles(files);
     for (const assetId of snapshot.assetIds ?? []) {
       const jobs: OwnerRestoreDetailsContext['jobs'] = [];
-      const originalFile = files.find((file) => file.assetId === assetId && file.role === 'original' && file.inPlace);
+      const originalFile = originalsByAssetId.get(assetId);
       if (!originalFile) throw new Error('Owner restore original unavailable');
       await this.withOwnerRestoreFile(operation, claimToken, manifest, snapshot, originalFile, () =>
         Promise.resolve('skipped'),
@@ -4488,12 +4579,10 @@ export class CloudBackupService {
                 await assertOwnerRestoreFile(originalFile.target, evidence.identity);
                 return { recreated: 0, detailsRestored: changed ? 1 : 0 };
               }
-              const original = files.find(
-                (file) => file.assetId === assetId && file.role === 'original' && file.inPlace,
-              );
+              const original = originalsByAssetId.get(assetId);
               if (!original) throw new Error('Owner restore destination unavailable');
               const record = readRecord(asset)!;
-              const sidecar = files.find((file) => file.assetId === assetId && file.role === 'sidecar' && file.inPlace);
+              const sidecar = sidecarsByAssetId.get(assetId);
               const made = await this.details.recreate(
                 {
                   assetId,

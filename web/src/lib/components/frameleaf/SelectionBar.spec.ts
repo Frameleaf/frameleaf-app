@@ -124,12 +124,16 @@ describe('one toolbar while selecting (September 24)', () => {
       en.frameleaf_bulk_create_shared_link,
       en.frameleaf_bulk_download,
       en.frameleaf_bulk_delete,
+      // FL-1082: Create, on the person's own photos
+      en.frameleaf_create_title,
       'Compare',
       'Open in Studio',
       en.frameleaf_selection_more_actions,
     ]);
     expect(
-      container.querySelector(':scope .actions > .divider + [data-testid="selection-leading-compare"]'),
+      container.querySelector(
+        ':scope .actions > .divider + [data-testid="selection-create"] + [data-testid="selection-leading-compare"]',
+      ),
     ).not.toBeNull();
     const favorite = screen.getByRole('button', { name: en.frameleaf_bulk_favorite });
     expect(favorite).toHaveClass('icon-only');
@@ -394,4 +398,40 @@ it('leaves the editors out of the right-click menu for a multiple selection', as
     en.frameleaf_bulk_stack,
     en.frameleaf_bulk_delete,
   ]);
+});
+
+describe('Create in the selection bar (FL-1082)', () => {
+  const props = (context: Record<string, unknown>) => ({
+    count: 1,
+    assets: [{ id: 'mine', ownerId: 'me', isVideo: false, isTrashed: false }],
+    selectedIds: ['mine'],
+    context: { currentUserId: 'me', ...context },
+    onAction: vi.fn(),
+    onClear: vi.fn(),
+  });
+
+  it('offers Create on the person’s own photo, and never in the trash', async () => {
+    addMessages('dev', en);
+    const { rerender } = render(SelectionBar, { props: props({}) });
+    expect(screen.getByTestId('selection-create')).toBeInTheDocument();
+
+    await rerender(props({ trash: true }));
+    expect(screen.queryByTestId('selection-create')).not.toBeInTheDocument();
+  });
+
+  it('hides Create when the selection holds someone else’s item, as in a shared album', () => {
+    addMessages('dev', en);
+    render(SelectionBar, {
+      props: {
+        ...props({}),
+        count: 2,
+        assets: [
+          { id: 'mine', ownerId: 'me', isVideo: false, isTrashed: false },
+          { id: 'theirs', ownerId: 'partner', isVideo: false, isTrashed: false },
+        ],
+        selectedIds: ['mine', 'theirs'],
+      },
+    });
+    expect(screen.queryByTestId('selection-create')).not.toBeInTheDocument();
+  });
 });

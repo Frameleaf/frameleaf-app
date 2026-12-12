@@ -1,4 +1,5 @@
 import { resolve, sep } from 'node:path';
+import { JXL_JPEG_RECON } from 'src/utils/cloud-backup-jxl.js';
 import {
   CLOUD_BACKUP_MANIFEST_FORMAT,
   CloudBackupManifest,
@@ -94,6 +95,20 @@ const readFile = (value: unknown): CloudBackupManifestFile | null => {
   } catch {
     return null;
   }
+  // FL-1033: a transform this server does not know is refused: its bytes must never be restored as they are
+  let transform: Pick<CloudBackupManifestFile, 'transform' | 'storedSha256' | 'storedSize'> = {};
+  if (file.transform !== undefined) {
+    if (
+      file.transform !== JXL_JPEG_RECON ||
+      typeof file.storedSha256 !== 'string' ||
+      !isSha256Hex(file.storedSha256) ||
+      !Number.isSafeInteger(file.storedSize) ||
+      (file.storedSize as number) < 0
+    ) {
+      return null;
+    }
+    transform = { transform: file.transform, storedSha256: file.storedSha256, storedSize: file.storedSize };
+  }
   return {
     role: file.role,
     path: file.path,
@@ -101,6 +116,7 @@ const readFile = (value: unknown): CloudBackupManifestFile | null => {
     sha256: file.sha256,
     size: file.size as number,
     mtime: typeof file.mtime === 'string' ? file.mtime : null,
+    ...transform,
   };
 };
 

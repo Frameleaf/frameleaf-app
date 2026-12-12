@@ -15,9 +15,10 @@
   import LibraryWorkInspector from '$lib/components/frameleaf/LibraryWorkInspector.svelte';
   import ResultsToolbar from '$lib/components/frameleaf/ResultsToolbar.svelte';
   import ThumbnailSizeControl from '$lib/components/frameleaf/ThumbnailSizeControl.svelte';
+  import GridSkeleton from '$lib/components/frameleaf/GridSkeleton.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
+  import ListSkeleton from '$lib/components/frameleaf/ListSkeleton.svelte';
   import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
-  import Spinner from '$lib/components/frameleaf/Spinner.svelte';
   import SearchSaveDialog from '$lib/components/frameleaf/SearchSaveDialog.svelte';
   import ResultsAssetViewer from '$lib/components/frameleaf/ResultsAssetViewer.svelte';
   import ResultsView from '$lib/components/frameleaf/ResultsView.svelte';
@@ -46,6 +47,8 @@
   import type { SearchAskProblem } from '$lib/frameleaf/search-ask';
   import { forgetEntityNames, resolveEntityName, resolveEntityNames } from '$lib/frameleaf/filter-entity-names';
   import SearchByTextNotice from '$lib/components/frameleaf/SearchByTextNotice.svelte';
+  import { cellGrid, cellGridOptions, timelineRowHeight } from '$lib/frameleaf/library-grid';
+  import { libraryGridPreferences } from '$lib/frameleaf/library-grid-preferences.svelte';
   import { LibrarySearchSession, type LibrarySearchQuery } from '$lib/frameleaf/library-search-session.svelte';
   import type { LibrarySort } from '$lib/frameleaf/library-session';
   import { librarySession } from '$lib/frameleaf/library-session.svelte';
@@ -496,10 +499,7 @@
   );
 
   const updateAsset = (updated: AssetResponseDto) => {
-    const index = searchResultAssets.findIndex((asset) => asset.id === updated.id);
-    if (index !== -1) {
-      searchResultAssets[index] = updated;
-    }
+    searchSession.replaceAsset(updated);
   };
 
   // eslint-disable-next-line svelte/valid-prop-names-in-kit-pages
@@ -661,6 +661,25 @@
   let pageWidth = $state(0);
   let gridWidth = $state(0);
   const tabsInToolbar = $derived((showInfoPanel && gridWidth ? gridWidth : pageWidth) >= TABS_IN_TOOLBAR);
+  /**
+   * FL-1906: the next page's placeholder is one more row of the grid above it: the grid's own
+   * columns at this width and Thumbnail size (`AssetGrid`'s numbers), in Timeline, Browse and Work.
+   */
+  let moreWidth = $state(0);
+  const moreRow = $derived.by(() => {
+    const size = libraryGridPreferences.thumbnailSize;
+    const narrow = mediaQueryManager.maxMd;
+    const options =
+      librarySession.layout === 'timeline'
+        ? {
+            minCellWidth: timelineRowHeight(narrow ? 100 : 235, size),
+            aspect: 1,
+            gap: narrow ? 8 : 12,
+            captionHeight: 0,
+          }
+        : cellGridOptions(librarySession.layout, size, libraryGridPreferences.phone);
+    return { columns: cellGrid(1, moreWidth, options).columns, aspect: String(options.aspect) };
+  });
   /** The Library's Filter badge: the search text and every condition, as the chips show them. */
   const unappliedFields = $derived(['text', ...activeFilterFields(librarySession.query)]);
 
@@ -932,6 +951,19 @@
   the top bar with its search entry (which reads this search back from the address), the rail and,
   on a phone, the tab bar. The Frameleaf selection bar floats over the results.
 -->
+{#snippet nextPagePlaceholder(list: boolean)}
+  {#if isLoading}
+    <!-- FL-1906: the next page is on its way: one more row in the grid's shape, or rows in List view. -->
+    <div class="frameleaf search-more" data-theme={appTheme} bind:clientWidth={moreWidth}>
+      {#if list}
+        <ListSkeleton rows={3} />
+      {:else}
+        <GridSkeleton tiles={moreRow.columns} columns={moreRow.columns} aspect={moreRow.aspect} />
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
 <UserPageLayout use={[followScroll]}>
   <div class="search-page" bind:clientWidth={pageWidth}>
     {#if hasSearchQuery}
@@ -1164,6 +1196,7 @@
               onSelectAll={handleSelectAll}
               onOpen={(asset) => void navigateToAsset(asset)}
             />
+            {@render nextPagePlaceholder(false)}
           {/if}
         </div>
       {:else if hasSearchQuery && searchResultAssets.length > 0}
@@ -1184,6 +1217,7 @@
               onSelectAll={handleSelectAll}
               onOpen={openResult}
             />
+            {@render nextPagePlaceholder(listView)}
           </div>
           {#if showInfoPanel}
             <aside
@@ -1263,10 +1297,6 @@
           {#each SKELETON_TILES as tile (tile)}
             <Skeleton variant="tile" />
           {/each}
-        </div>
-      {:else if isLoading && searchResultAssets.length > 0}
-        <div class="frameleaf search-more" data-theme={appTheme}>
-          <Spinner size="xl" />
         </div>
       {/if}
     </section>
@@ -1623,9 +1653,7 @@
     white-space: nowrap;
   }
   .search-more {
-    display: flex;
-    justify-content: center;
-    padding: var(--fl-space-8) 0;
+    padding: var(--fl-space-3) 0 var(--fl-space-8);
   }
   .search-skeleton {
     display: grid;

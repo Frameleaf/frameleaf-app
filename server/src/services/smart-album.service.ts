@@ -422,6 +422,8 @@ export class SmartAlbumService extends BaseService {
     const cacheKey = `${clip.modelName}\u{0}${await this.machineLearningRepository.clipCacheKey(clip.modelName)}\u{0}${query}`;
     const cached = clipQueryCache.get(cacheKey);
     if (cached) {
+      clipQueryCache.delete(cacheKey);
+      clipQueryCache.set(cacheKey, cached);
       return cached;
     }
     const promise = this.selectClipTextDestination()
@@ -436,6 +438,12 @@ export class SmartAlbumService extends BaseService {
         clipQueryCache.delete(cacheKey);
         throw error;
       });
+    if (clipQueryCache.size >= 500) {
+      const oldest = clipQueryCache.keys().next().value;
+      if (oldest !== undefined) {
+        clipQueryCache.delete(oldest);
+      }
+    }
     clipQueryCache.set(cacheKey, promise);
     return promise;
   }

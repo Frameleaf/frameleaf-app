@@ -9,7 +9,7 @@ it('validates covers on every read and adds publisher checks only for sync', asy
   expect(queries[0].sql).toContain('"album_asset"."albumId" = "link"."albumId"');
   expect(queries[0].sql).toContain('"publisher"."deletedAt" is null');
   expect(queries[0].sql).toContain('asset_lock');
-  expect(queries[0].sql).toContain('nsfw_asset.is_nsfw = true');
+  expect(queries[0].sql).toContain('"asset"."is_nsfw" is true');
   await repository.getLinkedPeople('space-id');
   expect(queries[1].sql).not.toContain('publisher');
   expect(queries[1].sql).toContain('"album_asset"."albumId" = "link"."albumId"');

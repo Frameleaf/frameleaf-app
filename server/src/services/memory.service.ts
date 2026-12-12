@@ -9,7 +9,7 @@ import type { BirthdaySubject, MemoryCurationFilter, MemoryShowLessRow } from 's
 import type { JobOf } from 'src/types.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { Memory, MemoryExport } from 'src/database.js';
-import { OnJob } from 'src/decorators.js';
+import { OnEvent, OnJob } from 'src/decorators.js';
 import { BulkIdResponseDto, BulkIdsDto } from 'src/dtos/asset-ids.response.dto.js';
 import {
   MemoryCreateDto,
@@ -29,6 +29,8 @@ import {
 import {
   AssetVisibility,
   DatabaseLock,
+  FrameleafEnvironment,
+  FrameleafWorker,
   JobName,
   JobStatus,
   MemoryExportFormat,
@@ -63,6 +65,7 @@ import {
   openLockedRead,
 } from 'src/utils/locked-read.js';
 import {
+  BURST_SECONDS,
   EVENT_GAP_HOURS,
   MAX_LANDMARK_DAYS_PER_YEAR,
   birthdayAge,
@@ -77,10 +80,11 @@ import {
 } from 'src/utils/memory-story.js';
 import { findOrFail } from 'src/utils/misc.js';
 import { dominantNamedPlace } from 'src/utils/named-place.js';
-import { notificationLocaleOf } from 'src/utils/notification-locale.js';
+import { type SystemNotificationTemplate, notificationLocaleOf } from 'src/utils/notification-locale.js';
 import { type OccasionKind, occasionOn, resolveOccasionRegion } from 'src/utils/occasions.js';
 import { groupRelationships } from 'src/utils/person-relationship.js';
 import { getPreferences } from 'src/utils/preferences.js';
+import { serverTimeZone } from 'src/utils/server-time-zone.js';
 
 const DAYS = 3;
 
@@ -125,6 +129,16 @@ const MAX_ON_THIS_DAY_ASSETS = 20;
 
 /** FL-1408: a year with fewer items than this shares one "on this day" memory with the other small years */
 const MIN_OWN_ON_THIS_DAY_ASSETS = 3;
+
+/** FL-970: a week with fewer new photos and videos than this gets no weekly recap */
+const MIN_WEEKLY_RECAP_NEW_ASSETS = 20;
+
+/** FL-970: a weekly recap holds this many items, best first */
+const MIN_WEEKLY_RECAP_ASSETS = 8;
+const MAX_WEEKLY_RECAP_ASSETS = 30;
+
+/** FL-970: the most items one day gives a weekly recap, so one busy day does not fill it */
+const MAX_WEEKLY_RECAP_ASSETS_PER_DAY = 8;
 
 /** how often the running export re-reads its own row to notice a cancel */
 const EXPORT_CANCEL_POLL_MS = 500;
@@ -201,6 +215,34 @@ const rememberAsNow = (
   return true;
 };
 
+const ON_THIS_DAY_TICK_MS = 60 * 1000;
+const ON_THIS_DAY_LATE_MS = 15 * 60 * 1000;
+
+/**
+ * FL-873: the owner's calendar day (yyyy-MM-dd) whose `pushTime` (HH:mm in `zone`, or the server's zone)
+ * falls in `(since, now]`, if one does.
+ */
+export const onThisDayPushDay = (pushTime: string, zone: string, since: Date, now: Date): string | undefined => {
+  const local = DateTime.fromJSDate(now, zone ? { zone } : undefined);
+  const [hour, minute] = pushTime.split(':').map(Number);
+  if (!local.isValid || !Number.isSafeInteger(hour) || !Number.isSafeInteger(minute)) {
+    return undefined;
+  }
+  // yesterday's time too: a check that straddles midnight still finds 23:59
+  for (const day of [local, local.minus({ days: 1 })]) {
+    const at = day.set({ hour, minute, second: 0, millisecond: 0 });
+    if (at.toMillis() > since.getTime() && at.toMillis() <= now.getTime()) {
+      return at.toISODate() ?? undefined;
+    }
+  }
+  return undefined;
+};
+
+// ponytail: a plain advisory-lock id beside DatabaseLock (last is 990); src/enum.ts is pinned by the schema catalog
+const ON_THIS_DAY_LOCK = 991 as DatabaseLock;
+/** The instant through which On this day notifications were sent, as `{ through }`; a plain key for the same reason. */
+const ON_THIS_DAY_STATE = 'on-this-day-push' as SystemMetadataKey;
+
 @Injectable()
 export class MemoryService extends BaseService {
   /** FL-194: highlight videos, rendered through Studio's render pipeline. */
@@ -209,6 +251,10 @@ export class MemoryService extends BaseService {
 
   @Inject(LockedEncryptionService)
   private lockedEncryption!: LockedEncryptionService;
+
+  private onThisDayTimer?: NodeJS.Timeout;
+  private onThisDayLock = false;
+  private onThisDayRunning = false;
 
   @OnJob({ name: JobName.MemoryGenerate, queue: QueueName.BackgroundTask })
   async onMemoriesCreate() {
@@ -264,40 +310,130 @@ export class MemoryService extends BaseService {
       await this.createYearInReviews(users);
       await this.createPetStories(users);
       await this.createPersonRecaps(users);
+      await this.createWeeklyRecaps(users);
     });
+  }
 
-    await this.announceNewMemories();
+  @OnEvent({ name: 'ConfigInit', workers: [FrameleafWorker.Microservices] })
+  onConfigInit() {
+    // E2E servers send nothing on a timer
+    if (this.configRepository.getEnv().environment === FrameleafEnvironment.Testing) {
+      return;
+    }
+    clearInterval(this.onThisDayTimer);
+    this.onThisDayTimer = setInterval(() => {
+      this.announceOnThisDay().catch((error: unknown) =>
+        this.logger.warn(`Could not send On this day notifications: ${error}`),
+      );
+    }, ON_THIS_DAY_TICK_MS);
+  }
+
+  @OnEvent({ name: 'AppShutdown' })
+  onShutdown() {
+    clearInterval(this.onThisDayTimer);
   }
 
   /**
-   * FL-228: one push per owner whose memories became visible since the last nightly run. Their items
-   * are offered as the preview; the push service drops Locked and sensitive ones. Never fails the run.
+   * FL-873: one On this day push per owner a day, at the time they chose on their own clock, with the day's
+   * best photo offered as the preview (the push service drops the ones their Locked rules hide). It replaces
+   * the "new memories are ready" push after the nightly run. A day with no On this day memory sends nothing.
+   * Each call covers the time since the last one, so a chosen time is crossed once a day.
    */
-  private async announceNewMemories() {
-    const now = new Date();
+  async announceOnThisDay(now = new Date()) {
+    // a slow run (a busy database) must not overlap the next tick, which would read the same `through`
+    if (this.onThisDayRunning) {
+      return;
+    }
+    this.onThisDayRunning = true;
     try {
-      const summaries = await this.memoryRepository.getNewlyVisibleSummaries(
-        new Date(now.getTime() - 24 * 60 * 60 * 1000),
-        now,
-      );
-      for (const { ownerId, count, assetIds } of summaries) {
+      await this.announceOnThisDayOnce(now);
+    } finally {
+      this.onThisDayRunning = false;
+    }
+  }
+
+  private async announceOnThisDayOnce(now: Date) {
+    // the lock lives on a pooled connection, which can be closed: make sure it is still held, every time
+    if (!(this.onThisDayLock && (await this.databaseRepository.holdsLock(ON_THIS_DAY_LOCK)))) {
+      this.onThisDayLock = await this.databaseRepository.tryLock(ON_THIS_DAY_LOCK);
+    }
+    if (!this.onThisDayLock) {
+      return;
+    }
+    // kept in the database, so a restart at the chosen minute still sends, and never twice. After a pause
+    // (the server was off or asleep) only the last few minutes count: a morning push never arrives at night.
+    const state = (await this.systemMetadataRepository.get(ON_THIS_DAY_STATE)) as {
+      through?: string;
+      /** the day each person was last notified, so a time changed after today's push doesn't send a second */
+      sent?: Record<string, string>;
+    } | null;
+    const sent = { ...state?.sent };
+    // a time ahead of now was written by a clock that ran fast; trusting it would send nothing until then
+    const through = state?.through ? Date.parse(state.through) : NaN;
+    const known = Number.isNaN(through) || through > now.getTime() ? 0 : through;
+    const since = new Date(Math.max(known, now.getTime() - ON_THIS_DAY_LATE_MS));
+    if (since.getTime() >= now.getTime()) {
+      return;
+    }
+    const serverZone = serverTimeZone((await this.getConfig({ withCache: true })).server);
+    // ponytail: every person's preferences are read each minute; fine for a household, one query for
+    // "whose time is due" if a server ever holds thousands of people
+    let failed = false;
+    for (const { id: ownerId } of await this.userRepository.getList({ withDeleted: false })) {
+      try {
+        const { memories, privacy } = getPreferences(await this.userRepository.getMetadata(ownerId));
+        const day =
+          memories.enabled && onThisDayPushDay(memories.pushTime, memories.pushTimeZone || serverZone, since, now);
+        if (!day || sent[ownerId] === day) {
+          continue;
+        }
+        // what the owner's memories list shows them, with sensitive items counted as hidden: a notification
+        // shows on a lock screen, whatever a session would show
+        const curation = await this.curationFilter(ownerId, {});
+        const items = curation
+          ? await this.memoryRepository.getOnThisDayItems(ownerId, day, {
+              ...curation,
+              hiddenContent: { userId: ownerId, ...privacy.suppression, includeNsfw: true },
+            })
+          : [];
+        const years =
+          items.length > 0 ? Number(day.slice(0, 4)) - new Date(items[0].localDateTime).getUTCFullYear() : 0;
+        if (years < 1) {
+          continue;
+        }
+        const [best] = items;
+        const place = best.city?.trim() || undefined;
+        const count = best.yearCount;
+        const key = `memories-on-this-day${years === 1 ? '-one' : ''}${place ? '' : '-unnamed'}${count === 1 ? '-photo' : ''}`;
+        const args = {
+          ...(years === 1 ? {} : { years }),
+          ...(place ? { place } : {}),
+          ...(count === 1 ? {} : { count }),
+        };
+        const ago = years === 1 ? '1 year ago' : `${years} years ago`;
+        const photos = count === 1 ? '1 photo' : `${count} photos`;
+        // saved before the push, in one statement, and kept even when queueing reports an error (the job may
+        // exist anyway): a stop or a failure from here on can lose today's push but never send it twice
+        await this.systemMetadataRepository.setEntry(ON_THIS_DAY_STATE, 'sent', ownerId, day);
+        sent[ownerId] = day;
         await this.eventRepository.emit('PushNotify', {
           type: PushEventType.Memories,
           userIds: [ownerId],
-          title: 'Memories',
-          body: count === 1 ? 'A new memory is ready' : `${count} new memories are ready`,
-          systemTemplate:
-            count === 1
-              ? { version: 1, key: 'memories-one', args: {} }
-              : { version: 1, key: 'memories-many', args: { count } },
-          data: { count },
-          assetIds,
-          dedupeKey: `memories/${ownerId}/${now.toISOString().slice(0, 10)}`,
+          title: `On this day, ${ago}`,
+          body: place ? `${place} · ${photos}` : photos,
+          systemTemplate: { version: 1, key, args } as SystemNotificationTemplate,
+          data: { kind: 'on-this-day', years },
+          assetIds: items.map(({ id }) => id),
+          dedupeKey: `memories/${ownerId}/${day}`,
         });
+      } catch (error) {
+        // one person's trouble never costs the others their notification
+        this.logger.warn(`Could not send an On this day notification to ${ownerId}: ${error}`);
+        failed = true;
       }
-    } catch (error) {
-      this.logger.warn(`Could not announce new memories: ${error}`);
     }
+    // after a failure the window stays open, so the next check tries again (those already sent are skipped)
+    await this.systemMetadataRepository.set(ON_THIS_DAY_STATE, { through: (failed ? since : now).toISOString(), sent });
   }
 
   /**
@@ -928,6 +1064,133 @@ export class MemoryService extends BaseService {
         new Set(kept.map(({ id }) => id)),
       );
       created++;
+    }
+  }
+
+  /**
+   * Weekly recaps (FL-970): once the week (Monday to Sunday, the owner's local capture time) is over everywhere,
+   * a memory of its best photos. Stored as an ordinary event story with a `recap` marker in its data, so a
+   * client that ignores `recap` shows a dated story. Each week is generated once: a recap the owner deleted
+   * does not come back the next night.
+   */
+  private async createWeeklyRecaps(users: { id: string }[]) {
+    // a day's slack, so Sunday has ended in every time zone before the week counts as over
+    const monday = DateTime.utc().minus({ days: 1 }).startOf('week').minus({ weeks: 1 });
+    const week = monday.toFormat('yyyy-MM-dd');
+    const state = await this.systemMetadataRepository.get(SystemMetadataKey.MemoriesState);
+    if (state?.lastWeeklyRecapWeek !== undefined && state.lastWeeklyRecapWeek >= week) {
+      return;
+    }
+
+    for (const { id: ownerId } of users) {
+      try {
+        await this.createWeeklyRecapForOwner(ownerId, monday);
+      } catch (error) {
+        // ponytail: a failed owner misses that week's recap (the marker below is global); per-owner retry if it matters
+        this.logger.error(`Failed to create the weekly recap of ${week} for ${ownerId}: ${error}`);
+      }
+    }
+
+    const latest = await this.systemMetadataRepository.get(SystemMetadataKey.MemoriesState);
+    await this.systemMetadataRepository.set(SystemMetadataKey.MemoriesState, {
+      ...(latest ?? { lastOnThisDayDate: DateTime.utc().toISO()! }),
+      lastWeeklyRecapWeek: week,
+    });
+  }
+
+  private async createWeeklyRecapForOwner(ownerId: string, monday: DateTime) {
+    const week = monday.toFormat('yyyy-MM-dd');
+    const sunday = monday.plus({ days: 6 }).endOf('day');
+    const rules = await this.memoryRepository.getShowLess(ownerId);
+    // the recap is served as an event story, so asking for fewer of those hides it too
+    if (rules.some(({ kind, value }) => kind === MemoryShowLessKind.Type && value === MemoryType.EventStory)) {
+      return;
+    }
+    if (await this.memoryRepository.hasWeeklyRecap(ownerId, week)) {
+      return;
+    }
+
+    const preferences = getPreferences(await this.userRepository.getMetadata(ownerId));
+    // As a locked session sees the timeline: nothing Locked, matched by a Locked rule or sensitive. Own items
+    // only; `localDateTime` is the owner's wall clock stored as UTC, so the week is bounded in `utc`.
+    const candidates = await this.memoryRepository.getWeeklyRecapCandidates(
+      ownerId,
+      monday.toJSDate(),
+      sunday.toJSDate(),
+      { hiddenContent: { userId: ownerId, includeNsfw: true, ...preferences.privacy.suppression } },
+    );
+    if (candidates.length < MIN_WEEKLY_RECAP_NEW_ASSETS) {
+      return;
+    }
+
+    // best first, with a cap per day; the best frame of a burst stands for the rest of it
+    const perDay = new Map<string, number>();
+    const picked: string[] = [];
+    const pickedAt: number[] = [];
+    for (const candidate of candidates) {
+      const at = candidate.localDateTime.getTime();
+      const day = candidate.localDateTime.toISOString().slice(0, 10);
+      const taken = perDay.get(day) ?? 0;
+      if (
+        picked.length < MAX_WEEKLY_RECAP_ASSETS &&
+        taken < MAX_WEEKLY_RECAP_ASSETS_PER_DAY &&
+        pickedAt.every((other) => !(Math.abs(other - at) < BURST_SECONDS * 1000))
+      ) {
+        perDay.set(day, taken + 1);
+        picked.push(candidate.id);
+        pickedAt.push(at);
+      }
+    }
+    if (picked.length < MIN_WEEKLY_RECAP_ASSETS) {
+      return;
+    }
+
+    // ponytail: template words only, so `generatedBy` is always 'template'. Upgrade path: planner-model
+    // captions once the FL-929 routing has a caption endpoint. Web titles the recap in the viewer's language
+    // from `recap.week`; this English title is what a client that ignores `recap` shows.
+    const start = monday.toFormat('LLL d', { locale: 'en' });
+    const range =
+      monday.month === sunday.month
+        ? `${start}–${sunday.day}`
+        : `${start} – ${sunday.toFormat('LLL d', { locale: 'en' })}`;
+    await this.memoryRepository.create(
+      {
+        ownerId,
+        type: MemoryType.EventStory,
+        data: {
+          kind: 'event_story',
+          year: monday.year,
+          startDate: week,
+          endDate: sunday.toFormat('yyyy-MM-dd'),
+          dayCount: 7,
+          assetCount: candidates.length,
+          title: `Your week: ${range}`,
+          recap: { week, generatedBy: 'template' },
+        },
+        // the end of the week: an event story is deduplicated by its start instant, which this never is
+        memoryAt: sunday.toISO()!,
+        showAt: sunday.toISO()!,
+      },
+      new Set(picked),
+    );
+
+    if (!preferences.memories.weeklyRecapPush) {
+      return;
+    }
+    try {
+      // the existing Memories push type, so each device's Memories switch still decides
+      await this.eventRepository.emit('PushNotify', {
+        type: PushEventType.Memories,
+        userIds: [ownerId],
+        title: 'Memories',
+        body: 'Your week in photos is ready',
+        systemTemplate: { version: 1, key: 'memories-weekly-recap', args: {} },
+        data: { count: 1 },
+        assetIds: picked.slice(0, 5),
+        dedupeKey: `memories-weekly-recap/${ownerId}/${week}`,
+      });
+    } catch (error) {
+      this.logger.warn(`Could not announce the weekly recap of ${week} for ${ownerId}: ${error}`);
     }
   }
 

@@ -298,12 +298,15 @@ export class MediaHealthRepository {
     };
     return this.db.transaction().execute(async (trx) => {
       if (ownerId && minimumIntervalMs > 0) {
-        // Serialize admission across API processes before checking the owner's cooldown.
+        // Serialize admission across API processes before checking the owner's cooldown without blocking quota/ML readers.
+        await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`asset-health-run:${ownerId}:${category}`}, 0))`.execute(
+          trx,
+        );
         await trx
           .selectFrom('user')
           .select('id')
           .where('id', '=', asUuid(ownerId))
-          .forUpdate()
+          .forKeyShare()
           .executeTakeFirstOrThrow();
         const recent = await trx
           .withSchema('public')
@@ -1987,19 +1990,33 @@ export class MediaHealthRepository {
     privacy: MediaHealthPrivacy;
     days: number;
   }): Promise<{ fixed: number; needsYou: number; since: Date | null; latest: Date | null }> {
-    const [fixed, needsYou] = await Promise.all([
-      this.fileProblems(options)
-        .where(this.inFileProblemTab('fixed', options.days))
-        .select((eb) => [
-          eb.fn.countAll<number>().as('count'),
-          eb.fn.min('asset_health.resolvedAt').as('since'),
-          eb.fn.max('asset_health.resolvedAt').as('latest'),
-        ])
-        .executeTakeFirst(),
-      this.countFileProblems({ ...options, tab: 'needs' }),
-    ]);
+    const fixState = sql`(asset_health.evidence->>'fixState')`;
+    const isFixed = sql<boolean>`${fixState} IN (${sql.join(FIXED_FIX_STATES)})
+      AND asset_health."resolvedAt" >= now() - make_interval(days => ${options.days})`;
+    const isNeeds = sql<boolean>`asset_health."resolvedAt" IS NULL
+      AND (${fixState} IS NULL OR ${fixState} IN (${sql.join(NEEDS_FIX_STATES)}))`;
+    const shown = sql<boolean>`asset_health."dismissedAt" IS NULL AND asset."deletedAt" IS NULL
+      AND (asset_health."resolvedAt" IS NULL OR NOT EXISTS (
+        SELECT 1 FROM public.asset_health other
+        WHERE other."assetId" = asset_health."assetId" AND other.id <> asset_health.id
+          AND other."resolvedAt" IS NULL AND other."dismissedAt" IS NULL))`;
+    const row = await this.fileProblems(options)
+      .where(shown)
+      .where(sql<boolean>`((${isFixed}) OR (${isNeeds}))`)
+      .select([
+        sql<number>`count(*) filter (where ${isFixed})::int`.as('fixed'),
+        sql<number>`count(*) filter (where ${isNeeds})::int`.as('needsYou'),
+        sql<Date | null>`min(asset_health."resolvedAt") filter (where ${isFixed})`.as('since'),
+        sql<Date | null>`max(asset_health."resolvedAt") filter (where ${isFixed})`.as('latest'),
+      ])
+      .executeTakeFirst();
     const time = (value: unknown) => (value ? new Date(value as string | Date) : null);
-    return { fixed: Number(fixed?.count ?? 0), needsYou, since: time(fixed?.since), latest: time(fixed?.latest) };
+    return {
+      fixed: Number(row?.fixed ?? 0),
+      needsYou: Number(row?.needsYou ?? 0),
+      since: time(row?.since),
+      latest: time(row?.latest),
+    };
   }
 
   /**

@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -20,6 +21,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes, ApiHeader, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { type NextFunction, type Request, type Response } from 'express';
+import type { LoginDetails } from 'src/services/auth.service.js';
 import type { UploadFiles } from 'src/types.js';
 import type { FrameleafVia } from 'src/utils/frameleaf-sign-in.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
@@ -40,14 +42,16 @@ import { type AuthDto } from 'src/dtos/auth.dto.js';
 import { VideoEditVersionParamsDto } from 'src/dtos/editing.dto.js';
 import { ApiTag, CacheControl, Permission, RequestHeader, RouteKey } from 'src/enum.js';
 import { AssetUploadInterceptor } from 'src/middleware/asset-upload.interceptor.js';
-import { Auth, Authenticated, FileResponse, OriginalTransfer } from 'src/middleware/auth.guard.js';
+import { Auth, Authenticated, FileResponse, GetLoginDetails, OriginalTransfer } from 'src/middleware/auth.guard.js';
 import { DuplicateUploadRequest, FileUploadInterceptor, getFiles } from 'src/middleware/file-upload.interceptor.js';
 import { requestVia } from 'src/middleware/frameleaf-via.middleware.js';
 import { RemoteMediaCeiling } from 'src/middleware/rate-limit.guard.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { type AssetMediaRedirectResponse, AssetMediaService } from 'src/services/asset-media.service.js';
 import { AssetRestorationService } from 'src/services/asset-restoration.service.js';
+import { isGranted } from 'src/utils/access.js';
 import { FileDownloadResponse, sendFile } from 'src/utils/file.js';
+import { downloadVisitorOf } from 'src/utils/shared-link-activity.js';
 import { MAX_XMP_BYTES } from 'src/utils/xmp-sidecar.js';
 import { FileNotEmptyValidator, UUIDParamDto } from 'src/validation.js';
 
@@ -179,6 +183,22 @@ export class AssetMediaController {
     await sendFile(res, next, () => this.service.downloadVideoEditVersion(auth, id, versionId), this.logger);
   }
 
+  private async sendOriginal(
+    res: Response,
+    next: NextFunction,
+    handler: (signal: AbortSignal) => Promise<FileDownloadResponse>,
+  ) {
+    const controller = new AbortController();
+    const abandon = () => controller.abort();
+    res.once('close', abandon);
+    if (res.destroyed) abandon();
+    try {
+      await sendFile(res, next, () => handler(controller.signal), this.logger);
+    } finally {
+      res.removeListener('close', abandon);
+    }
+  }
+
   @Get(':id/original')
   @FileResponse()
   @Authenticated({ permission: Permission.AssetDownload, sharedLink: true })
@@ -193,18 +213,20 @@ export class AssetMediaController {
     @Auth() auth: AuthDto,
     @Param() { id }: UUIDParamDto,
     @Query() dto: AssetDownloadOriginalDto,
+    @Req() req: Request,
     @Res() res: Response,
     @Next() next: NextFunction,
+    @GetLoginDetails() details: LoginDetails,
   ) {
-    const controller = new AbortController();
-    const abandon = () => controller.abort();
-    res.once('close', abandon);
-    if (res.destroyed) abandon();
-    try {
-      await sendFile(res, next, () => this.service.downloadOriginal(auth, id, dto, controller.signal), this.logger);
-    } finally {
-      res.removeListener('close', abandon);
-    }
+    await this.sendOriginal(res, next, (signal) =>
+      this.service.downloadOriginal(
+        auth,
+        id,
+        dto,
+        signal,
+        downloadVisitorOf(req, details.securityClientIp || details.clientIp),
+      ),
+    );
   }
 
   @Get(':id/thumbnail')
@@ -263,8 +285,42 @@ export class AssetMediaController {
       await sendFile(res, next, () => Promise.resolve(viewThumbnailRes), this.logger);
     } else {
       // viewThumbnailRes is a AssetMediaRedirectResponse
-      // which redirects to the original asset or a specific size to make better use of caching
+      // which redirects to the original asset or a specific size to make better use of caching.
+      // Clients authenticating via Authorization header (such as native apps without cookies) lose
+      // the header when HTTP stacks like URLSession follow a 302 redirect, so serve inline for them.
       const { targetSize } = viewThumbnailRes;
+      const hasAuthorizationHeader =
+        typeof req.headers.authorization === 'string' && req.headers.authorization.trim().length > 0;
+      if (hasAuthorizationHeader) {
+        if (targetSize === 'original') {
+          if (auth?.apiKey && !isGranted({ requested: [Permission.AssetDownload], current: auth.apiKey.permissions })) {
+            throw new ForbiddenException(`Missing required permission: ${Permission.AssetDownload}`);
+          }
+          await this.sendOriginal(res, next, (signal) =>
+            this.service.downloadOriginal(auth, id, { edited: dto.edited ?? false }, signal),
+          );
+          return;
+        }
+        if (Object.values(AssetMediaSize).includes(targetSize)) {
+          const nextDto = { ...dto, size: targetSize };
+          const fallbackView = targetSize === AssetMediaSize.PREVIEW ? 'preview' : null;
+          const resolved =
+            fallbackView && !faceSource
+              ? await this.withPlaybackChoice(
+                  auth,
+                  id,
+                  fallbackView,
+                  () => this.service.viewThumbnail(auth, id, nextDto, via),
+                  via,
+                  dto.dynamicRange,
+                )
+              : await this.service.viewThumbnail(auth, id, nextDto, via);
+          if (resolved instanceof FileDownloadResponse) {
+            await sendFile(res, next, () => Promise.resolve(resolved), this.logger);
+            return;
+          }
+        }
+      }
       const reqSearch = req.url.split('?', 2)[1];
       let redirPath: string;
       const redirSearchParams = new URLSearchParams(reqSearch);

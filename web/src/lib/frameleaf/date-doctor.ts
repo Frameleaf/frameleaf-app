@@ -5,6 +5,7 @@
  */
 import {
   DateFindingCause,
+  getDateDoctorFindings,
   type DateDoctorBatchDto,
   type DateDoctorFindingDto,
   type DateDoctorGroupDto,
@@ -99,6 +100,15 @@ export const dateFixCards = (groups: DateDoctorGroupDto[]): DateFixCard[] => {
 
 /** How many photos the findings are about: a photo can be wrong in two ways at once. */
 export const photoCount = (findings: { assetId: string }[]) => new Set(findings.map(({ assetId }) => assetId)).size;
+
+/** How many of the reader's photos look wrongly dated; undefined when the findings can't be read. */
+export const wrongDatesCount = async () => {
+  try {
+    return photoCount((await getDateDoctorFindings()).groups.flatMap((group) => group.findings));
+  } catch {
+    return undefined;
+  }
+};
 
 /** "3 hours", "1 hour, 30 minutes", in the page's language. */
 export const shiftWords = (minutes: number, locale: string) => {

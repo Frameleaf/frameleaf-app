@@ -15,6 +15,7 @@ import {
   asset_delete_audit,
   asset_exif_landmark_match,
   asset_face_audit,
+  asset_face_updated_at,
   asset_library_scope_refresh,
   asset_metadata_audit,
   asset_ocr_delete_audit,
@@ -36,6 +37,7 @@ import {
   stack_delete_audit,
   timeline_change_log,
   updated_at,
+  updated_at_if_changed,
   user_delete_audit,
   user_metadata_audit,
 } from 'src/schema/functions.js';
@@ -61,6 +63,7 @@ import {
 import { AlbumSummaryTable } from 'src/schema/tables/album-summary.table.js';
 import { AlbumTextCardTable } from 'src/schema/tables/album-text-card.table.js';
 import { AlbumUserAuditTable } from 'src/schema/tables/album-user-audit.table.js';
+import { AlbumUserInheritedTable, AlbumUserSubtreeTable } from 'src/schema/tables/album-user-subtree.table.js';
 import { AlbumUserTable } from 'src/schema/tables/album-user.table.js';
 import { AlbumTable } from 'src/schema/tables/album.table.js';
 import { ApiKeyTable } from 'src/schema/tables/api-key.table.js';
@@ -195,6 +198,7 @@ import { IdenticalFileChangeTable } from 'src/schema/tables/identical-file-chang
 import { ImportConnectionItemTable, ImportConnectionTable } from 'src/schema/tables/import-connection.table.js';
 import { IntegrityReportTable } from 'src/schema/tables/integrity-report.table.js';
 import { AssetLandmarkTable, LandmarkAreaTable, LandmarkTable } from 'src/schema/tables/landmark.table.js';
+import { LegacyClaimTable, LegacyContactTable } from 'src/schema/tables/legacy-contact.table.js';
 import { LibraryFolderAlbumAssetTable } from 'src/schema/tables/library-folder-album-asset.table.js';
 import { LibraryFolderAlbumTable } from 'src/schema/tables/library-folder-album.table.js';
 import { LibraryTable } from 'src/schema/tables/library.table.js';
@@ -310,6 +314,7 @@ import {
 } from 'src/schema/tables/safety-proof.table.js';
 import { SessionSignInTable } from 'src/schema/tables/session-sign-in.table.js';
 import { SessionTable } from 'src/schema/tables/session.table.js';
+import { SharedLinkActivityTable } from 'src/schema/tables/shared-link-activity.table.js';
 import { SharedLinkAssetTable } from 'src/schema/tables/shared-link-asset.table.js';
 import { SharedLinkOptionTable } from 'src/schema/tables/shared-link-option.table.js';
 import { SharedLinkUploadTable } from 'src/schema/tables/shared-link-upload.table.js';
@@ -410,6 +415,7 @@ import { WorkflowDefinitionTable } from 'src/schema/tables/workflow-definition.t
 import { WorkflowLogDetailTable } from 'src/schema/tables/workflow-log-detail.table.js';
 import { WorkflowLogTable } from 'src/schema/tables/workflow-log.table.js';
 import { WorkflowRunStepTable } from 'src/schema/tables/workflow-run-step.table.js';
+import { WorkflowRunWaitTable } from 'src/schema/tables/workflow-run-wait.table.js';
 import { WorkflowStepTable } from 'src/schema/tables/workflow-step.table.js';
 import { WorkflowTable } from 'src/schema/tables/workflow.table.js';
 
@@ -568,7 +574,11 @@ export class ImmichDatabase {
     UserGroupMemberTable,
     AlbumGroupGrantTable,
     AlbumUserSourceTable,
+    AlbumUserSubtreeTable,
+    AlbumUserInheritedTable,
     FaceFolderExclusionTable,
+    LegacyContactTable,
+    LegacyClaimTable,
     UserGuardianTable,
     AssetReactionTable,
     FeedSeenTable,
@@ -656,6 +666,7 @@ export class ImmichDatabase {
     SharedLinkTable,
     SharedLinkOptionTable,
     SharedLinkUploadTable,
+    SharedLinkActivityTable,
     SharedSpaceAlbumTable,
     SharedSpaceChangeTable,
     SharedSpaceCommentThreadTable,
@@ -749,6 +760,8 @@ export class ImmichDatabase {
     WorkflowBatchItemTable,
     WorkflowScheduleTable,
     WorkflowCausationTable,
+    // FL-1976: kept out of `DB` below, which sits at TypeScript's union limit
+    WorkflowRunWaitTable,
   ];
 
   functions = [
@@ -760,6 +773,7 @@ export class ImmichDatabase {
     desktop_clip_producer_guard,
     immich_uuid_v7,
     updated_at,
+    updated_at_if_changed,
     f_concat_ws,
     f_unaccent,
     ll_to_earth_public,
@@ -783,6 +797,7 @@ export class ImmichDatabase {
     user_metadata_audit,
     asset_metadata_audit,
     asset_face_audit,
+    asset_face_updated_at,
     asset_ocr_delete_audit,
     album_user_delete,
     timeline_change_log,

@@ -72,7 +72,7 @@ test.describe('Registration', () => {
 
     // login
     await page.goto('/auth/login?autoLaunch=0');
-    await page.getByLabel('Email', { exact: true }).fill('user@example.com');
+    await page.getByLabel('Email or username', { exact: true }).fill('user@example.com');
     await page.getByLabel('Password', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 
@@ -85,7 +85,7 @@ test.describe('Registration', () => {
 
     // login with new password
     await expect(page).toHaveURL('/auth/login?autoLaunch=0');
-    await page.getByLabel('Email', { exact: true }).fill('user@example.com');
+    await page.getByLabel('Email or username', { exact: true }).fill('user@example.com');
     await page.getByLabel('Password', { exact: true }).fill('new-password');
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 
@@ -106,7 +106,7 @@ test.describe('Registration', () => {
 });
 
 const signIn = async (page: Page, email: string, password: string) => {
-  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByLabel('Email or username', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 };
@@ -142,7 +142,7 @@ test.describe('Sign-in lifecycle', () => {
     // FL-80: keyboard-only sign-in — Tab reaches Email, Tab moves to Password, Enter submits.
     const user = await createUser('keyboard');
     await page.goto('/auth/login?autoLaunch=0');
-    const email = page.getByLabel('Email', { exact: true });
+    const email = page.getByLabel('Email or username', { exact: true });
     const password = page.getByLabel('Password', { exact: true });
     await expect(email).toBeVisible();
 
@@ -177,7 +177,7 @@ test.describe('Sign-in lifecycle', () => {
     await signIn(page, user.email, 'not-the-password');
 
     await expect(page.getByRole('alert')).toHaveText('Incorrect email or password');
-    await expect(page.getByLabel('Email', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.getByLabel('Email or username', { exact: true })).toHaveAttribute('aria-invalid', 'true');
     await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('aria-invalid', 'true');
     await expect(page.getByLabel('Password', { exact: true })).toHaveValue('');
     await expect(page).toHaveURL(/\/auth\/login/);
@@ -216,7 +216,7 @@ test.describe('Sign-in lifecycle', () => {
     const next = await context.newPage();
     await next.goto('/photos');
     await expect(next).toHaveURL(/\/auth\/login/);
-    await expect(next.getByLabel('Email', { exact: true })).toBeVisible();
+    await expect(next.getByLabel('Email or username', { exact: true })).toBeVisible();
   });
 
   test('forces a password change before continuing', async ({ page }) => {

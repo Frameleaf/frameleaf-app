@@ -888,4 +888,75 @@ describe('AutomationEditor', () => {
       expect(confirmFrameleaf).toHaveBeenCalledOnce();
     });
   });
+
+  describe('Advanced branching editor (FL-1975)', () => {
+    it('switches to Advanced, adds If / otherwise, locks Simple and saves tree', async () => {
+      sdkMock.createWorkflow.mockResolvedValue(workflow({ needsAdvanced: true }));
+      setup(emptyDraft());
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
+      await fireEvent.click(screen.getByRole('button', { name: 'Add If / otherwise' }));
+
+      expect(screen.getByRole('button', { name: 'Simple' })).toBeDisabled();
+      expect(screen.getByText(en.automation_mode_simple_locked)).toBeInTheDocument();
+      expect(screen.getByText('If / otherwise')).toBeInTheDocument();
+      expect(screen.getByText('Otherwise')).toBeInTheDocument();
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await vi.waitFor(() => expect(sdkMock.createWorkflow).toHaveBeenCalledOnce());
+      const dto = sdkMock.createWorkflow.mock.calls[0][0].workflowCreateDto;
+      expect(dto.tree).toHaveLength(1);
+      expect(dto.tree?.[0]).toMatchObject({ kind: 'split' });
+    });
+
+    it('opens a needsAdvanced workflow in Advanced and sends tree when removing the last block', async () => {
+      const stored = workflow({
+        needsAdvanced: true,
+        tree: [
+          {
+            id: 'block-1',
+            kind: 'switch',
+            name: 'Route media',
+            extra: {},
+            paths: [
+              { id: 'p-1', name: 'Videos', source: { filter: { type: { eq: 'VIDEO' } } }, steps: [], extra: {} },
+              { id: 'p-2', name: 'Photos', source: { filter: { type: { eq: 'IMAGE' } } }, steps: [], extra: {} },
+              { id: 'p-3', name: null, source: null, steps: [], extra: {} },
+            ],
+          },
+        ],
+      });
+      sdkMock.updateWorkflow.mockResolvedValue(workflow({ needsAdvanced: false }));
+      setup(draftFromWorkflow(stored), stored);
+
+      expect(screen.getByRole('button', { name: 'Advanced' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('button', { name: 'Simple' })).toBeDisabled();
+      expect(screen.getByDisplayValue('Route media')).toBeInTheDocument();
+      expect(screen.getByDisplayValue('Videos')).toBeInTheDocument();
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Remove Choose a path' }));
+      expect(screen.getByRole('button', { name: 'Simple' })).not.toBeDisabled();
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await vi.waitFor(() => expect(sdkMock.updateWorkflow).toHaveBeenCalledOnce());
+      const dto = sdkMock.updateWorkflow.mock.calls[0][0].workflowUpdateDto;
+      expect(dto.tree).toEqual([]);
+    });
+
+    it('lets Choose a path add paths and toggle Otherwise', async () => {
+      setup(emptyDraft());
+      await fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
+      await fireEvent.click(screen.getByRole('button', { name: 'Add Choose a path' }));
+
+      expect(screen.getByRole('textbox', { name: 'Path 1 name' })).toBeInTheDocument();
+      expect(screen.getByRole('textbox', { name: 'Path 2 name' })).toBeInTheDocument();
+      expect(screen.getByText('Otherwise')).toBeInTheDocument();
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Add path' }));
+      expect(screen.getByRole('textbox', { name: 'Path 3 name' })).toBeInTheDocument();
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Remove Otherwise' }));
+      expect(screen.getByRole('button', { name: 'Add Otherwise' })).toBeInTheDocument();
+    });
+  });
 });

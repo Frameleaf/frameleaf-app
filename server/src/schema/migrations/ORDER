@@ -119,4 +119,11 @@
 1796112000000-UsernameSignIn
 1796115000000-ChildGuestAccounts
 1796117000000-UserGroups
-1796118000000-SharedLinkIncludeSubAlbums
+1796120000000-LegacyContact
+1796122000000-HotTableStorageParameters
+1796123000000-PostgresPerformanceIndexesAndTriggers
+1796124000000-LargeLibrarySchemaAndIndexHygiene
+1796125000000-HnswTuningAndHotTableUpdates
+1796126000000-SharedLinkActivity
+1796127000000-WorkflowRunWait
+1796128000000-ShareSubAlbums

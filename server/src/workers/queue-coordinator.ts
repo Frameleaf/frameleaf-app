@@ -133,8 +133,10 @@ export async function coordinate({
         // an open run goes on to the history behind it.
         await step(async () => {
           const deadline = performance.now() + QUEUE_TIMING.pruneBudget;
+          let first = true;
           while (!stopping) {
-            const page = await pruneQueueHistoryPage(maintenanceDb);
+            const page = await pruneQueueHistoryPage(maintenanceDb, { housekeeping: first });
+            first = false;
             if (!page?.fullPage || (page.pruned === 0 && !page.due) || performance.now() >= deadline) break;
           }
         });

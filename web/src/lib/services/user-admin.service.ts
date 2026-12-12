@@ -101,11 +101,15 @@ export const getUserAdminActions = ($t: MessageFormatter, user: UserAdminRespons
   return { Detail, Update, Delete, Restore, ResetPassword, ResetPinCode };
 };
 
-/** The server's answer when the email belongs to another account (`BaseService.createUser`). */
+/** The server's answer when the email or username belongs to another account (`BaseService.createUser`). */
 const isEmailTaken = (error: unknown) => getServerErrorMessage(error) === 'Email is not available';
+const isUsernameTaken = (error: unknown) => getServerErrorMessage(error) === 'Username is not available';
 
-/** `onEmailTaken` lets a form say it on the email field instead of in a toast. */
-export const handleCreateUserAdmin = async (dto: UserAdminCreateDto, options?: { onEmailTaken?: () => void }) => {
+/** `onEmailTaken` / `onUsernameTaken` let a form say it on the field instead of in a toast. */
+export const handleCreateUserAdmin = async (
+  dto: UserAdminCreateDto,
+  options?: { onEmailTaken?: () => void; onUsernameTaken?: () => void; onFailed?: (reason?: string) => void },
+) => {
   const $t = await getFormatter();
 
   try {
@@ -114,12 +118,22 @@ export const handleCreateUserAdmin = async (dto: UserAdminCreateDto, options?: {
     toastManager.primary();
     return response;
   } catch (error) {
-    if (!isEmailTaken(error)) {
-      handleError(error, $t('errors.unable_to_create_user'));
-    } else if (options?.onEmailTaken) {
-      options.onEmailTaken();
+    if (isEmailTaken(error)) {
+      if (options?.onEmailTaken) {
+        options.onEmailTaken();
+      } else {
+        handleError(error, $t('frameleaf_userpage_email_taken'));
+      }
+    } else if (isUsernameTaken(error)) {
+      if (options?.onUsernameTaken) {
+        options.onUsernameTaken();
+      } else {
+        handleError(error, $t('frameleaf_userpage_username_taken', { values: { name: dto.username ?? '' } }));
+      }
+    } else if (options?.onFailed) {
+      options.onFailed(getServerErrorMessage(error));
     } else {
-      handleError(error, $t('frameleaf_userpage_email_taken'));
+      handleError(error, $t('errors.unable_to_create_user'));
     }
   }
 };

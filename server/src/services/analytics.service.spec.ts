@@ -354,6 +354,84 @@ describe(AnalyticsService.name, () => {
       await expect(read(admin())).rejects.toThrow('database went away');
       await expect(read(admin())).resolves.toMatchObject({ summary: { items: 100 } });
     });
+
+    it('skips "What the AI sees" labels and caches whole-server reports even when labels would stall', async () => {
+      const labels = vitest.fn().mockReturnValue(new Promise(() => {}));
+      Object.assign(sut, { seenLabels: { labels } });
+      await read(admin(), 'all');
+      await read(admin(), 'all');
+      expect(labels).not.toHaveBeenCalled();
+      expect(analyticsRepository.getInventory).toHaveBeenCalledTimes(1);
+    });
+
+    it('coalesces concurrent reads for the same reader, selection and range', async () => {
+      let finish!: (value: AnalyticsInventory) => void;
+      analyticsRepository.getInventory.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+      const first = read(admin(), 'all');
+      const second = read(admin(), 'all');
+      finish(inventory());
+      const [a, b] = await Promise.all([first, second]);
+      expect(a.summary.items).toBe(100);
+      expect(b.summary.items).toBe(100);
+      expect(analyticsRepository.getInventory).toHaveBeenCalledTimes(1);
+    });
+
+    it('supports summaryOnly without running full insights or per-day breakdowns, and reuses a cached full report', async () => {
+      const labels = vitest.fn();
+      Object.assign(sut, { seenLabels: { labels } });
+      const summary = await sut.getReport(admin(), {
+        scope: 'all',
+        range: AnalyticsRange.Year,
+        summaryOnly: true,
+      });
+      expect(summary.summary.items).toBe(100);
+      expect(summary.host.breakdown).not.toBeNull();
+      expect(summary.insights).toBeUndefined();
+      expect(analyticsRepository.getInsights).not.toHaveBeenCalled();
+      expect(analyticsRepository.getArrivalsByDay).not.toHaveBeenCalled();
+      expect(analyticsRepository.getCapturesByDay).not.toHaveBeenCalled();
+      expect(analyticsRepository.getCameras).not.toHaveBeenCalled();
+      expect(analyticsRepository.getAlbums).not.toHaveBeenCalled();
+      expect(analyticsRepository.getProcessingByDay).not.toHaveBeenCalled();
+      expect(analyticsRepository.getAddedByDay).not.toHaveBeenCalled();
+      expect(labels).not.toHaveBeenCalled();
+
+      // A subsequent full read computes insights while reusing the fresh summary's inventory/physical/growth reads.
+      const full = await sut.getReport(admin(), { scope: 'all', range: AnalyticsRange.Year });
+      expect(full.insights).toBeDefined();
+      expect(full.summary.items).toBe(100);
+      expect(analyticsRepository.getInventory).toHaveBeenCalledTimes(1);
+      expect(analyticsRepository.getPhysical).toHaveBeenCalledTimes(1);
+      expect(analyticsRepository.getSamples).toHaveBeenCalledTimes(1);
+      expect(analyticsRepository.getInsights).toHaveBeenCalledTimes(1);
+
+      // Once a fresh full report is cached, a summary-only request reuses it with no extra DB work.
+      const reused = await sut.getReport(admin(), {
+        scope: 'all',
+        range: AnalyticsRange.Year,
+        summaryOnly: true,
+      });
+      expect(reused.summary.items).toBe(100);
+      expect(reused.insights).toBeDefined();
+      expect(analyticsRepository.getInventory).toHaveBeenCalledTimes(1);
+    });
+
+    it('reuses cameras returned inside getInsights without running a separate getCameras scan', async () => {
+      analyticsRepository.getInsights.mockResolvedValueOnce(
+        insightRows({
+          cameras: [
+            { make: 'Fujifilm', model: 'X-T5', items: 70 },
+            { make: null, model: null, items: 30 },
+          ],
+        }),
+      );
+      const report = await sut.getReport(admin(), { scope: 'all', range: AnalyticsRange.Year });
+      expect(analyticsRepository.getCameras).not.toHaveBeenCalled();
+      expect(report.cameras).toEqual([
+        { kind: 'model', name: 'Fujifilm X-T5', count: 70 },
+        { kind: 'unknown', name: null, count: 30 },
+      ]);
+    });
   });
 
   describe('getReport', () => {

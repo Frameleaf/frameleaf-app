@@ -18,6 +18,7 @@ import type { PhysicalFileRepository } from 'src/repositories/physical-file.repo
 import type { DB } from 'src/schema/index.js';
 import type { UploadFile, UploadRequest } from 'src/types.js';
 import type { FrameleafVia } from 'src/utils/frameleaf-sign-in.js';
+import type { SharedLinkVisitor } from 'src/utils/shared-link-activity.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { Asset, AuthSharedLink, type LockableProperty, lockableProperties } from 'src/database.js';
 import {
@@ -533,7 +534,8 @@ export class AssetMediaService extends BaseService {
       }
 
       case UploadFieldName.SIDECAR_DATA: {
-        if (mimeTypes.isSidecar(filename)) {
+        // FL-2057: `filename` names the photo; the sidecar part is judged by its own name
+        if (mimeTypes.isSidecar(file.originalName)) {
           return true;
         }
         break;
@@ -547,8 +549,9 @@ export class AssetMediaService extends BaseService {
       }
     }
 
-    this.logger.error(`Unsupported file type ${filename}`);
-    throw new BadRequestException(`Unsupported file type ${filename}`);
+    const refused = fieldName === UploadFieldName.SIDECAR_DATA ? file.originalName : filename;
+    this.logger.error(`Unsupported file type ${refused}`);
+    throw new BadRequestException(`Unsupported file type ${refused}`);
   }
 
   getUploadFilename({ auth, fieldName, file, body }: UploadRequest): string {
@@ -755,7 +758,7 @@ export class AssetMediaService extends BaseService {
     }
     if (!options.quotaCharged && !options.preparedOriginal) {
       await this.assetRepository.upsertExif({
-        exif: { assetId: asset.id, fileSizeInByte: file.size },
+        exif: { assetId: asset.id, fileSizeInByte: file.size, ...(dto.timeZone && { timeZone: dto.timeZone }) },
         lockedPropertiesBehavior: 'override',
       });
     }
@@ -844,7 +847,10 @@ export class AssetMediaService extends BaseService {
             tx,
           );
           await this.assetRepository.upsertExif(
-            { exif: { assetId: created.id, fileSizeInByte: file.size }, lockedPropertiesBehavior: 'override' },
+            {
+              exif: { assetId: created.id, fileSizeInByte: file.size, ...(dto.timeZone && { timeZone: dto.timeZone }) },
+              lockedPropertiesBehavior: 'override',
+            },
             tx,
           );
           // Adopt the proof without another hash. If it is stale, keep the verified upload; moving
@@ -1180,7 +1186,26 @@ export class AssetMediaService extends BaseService {
     }
   }
 
+  /**
+   * FL-915: `visitor` is given when the file is being saved, not shown; through a shared link that is one
+   * download of the link.
+   */
   async downloadOriginal(
+    auth: AuthDto,
+    id: string,
+    dto: AssetDownloadOriginalDto,
+    signal?: AbortSignal,
+    visitor?: SharedLinkVisitor,
+  ): Promise<FileDownloadResponse> {
+    const file = await this.getOriginalDownload(auth, id, dto, signal);
+    if (visitor) {
+      // not waited for
+      void this.recordSharedLinkActivity(auth, 'download', visitor);
+    }
+    return file;
+  }
+
+  private async getOriginalDownload(
     auth: AuthDto,
     id: string,
     dto: AssetDownloadOriginalDto,
@@ -1708,11 +1733,25 @@ export class AssetMediaService extends BaseService {
 
   private async addToSharedLink(sharedLink: AuthSharedLink, assetId: string, uploaderName?: string) {
     // FL-887: every item added through a link goes in its log, with the visitor's name when the link asks for one
-    await this.sharedLinkRepository.recordUpload(
-      sharedLink.id,
-      assetId,
-      (sharedLink.askUploaderName && uploaderName?.trim()) || null,
-    );
+    const uploader = (sharedLink.askUploaderName && uploaderName?.trim()) || null;
+    if (sharedLink.uploadLimit !== null && sharedLink.uploadLimit !== undefined) {
+      const recorded = await this.sharedLinkRepository.recordUploadWithinLimit(
+        sharedLink.id,
+        assetId,
+        uploader,
+        sharedLink.uploadLimit,
+      );
+      if (!recorded) {
+        throw new ForbiddenException({
+          message: SHARED_LINK_FULL_MESSAGE,
+          error: 'Forbidden',
+          statusCode: 403,
+          reason: 'upload_limit',
+        });
+      }
+    } else {
+      await this.sharedLinkRepository.recordUpload(sharedLink.id, assetId, uploader);
+    }
 
     if (!sharedLink.albumId) {
       await this.sharedLinkRepository.addAssets(sharedLink.id, [assetId]);

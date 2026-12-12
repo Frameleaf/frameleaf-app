@@ -53,13 +53,15 @@ const equivalents = new Map<string, readonly string[]>();
 /**
  * The keys a desktop may hold to run a task made for `modelKey`: the key itself and, for CLIP, the same
  * encoder (same request, same space) under other desktop runtime revisions. Face and OCR have one key.
+ * Only known catalogue keys are cached so arbitrary inputs cannot grow the map unboundedly.
  */
 export const equivalentDesktopModelKeys = (modelKey: string): readonly string[] => {
   const known = equivalents.get(modelKey);
   if (known) return known;
+  const { catalogue, spaces } = load();
+  const inCatalogue = catalogue.profiles.some((item) => item.modelKey === modelKey);
   let keys = [modelKey];
-  if (modelKey.startsWith('clip:')) {
-    const { catalogue, spaces } = load();
+  if (inCatalogue && modelKey.startsWith('clip:')) {
     const own = signature(catalogue, modelKey);
     const space = spaces.spaces.find((item) => [item.visualModelKey, ...item.textModelKeys].includes(modelKey));
     if (own && space)
@@ -71,9 +73,20 @@ export const equivalentDesktopModelKeys = (modelKey: string): readonly string[] 
             .filter((key) => signature(catalogue, key) === own),
         ]),
       ];
+  } else if (inCatalogue && modelKey.startsWith('description:')) {
+    const own = signature(catalogue, modelKey);
+    if (own)
+      keys = [
+        ...new Set([
+          modelKey,
+          ...catalogue.profiles
+            .filter((item) => item.workload === 'description' && signature(catalogue, item.modelKey) === own)
+            .map((item) => item.modelKey),
+        ]),
+      ];
   }
   const frozen = Object.freeze(keys);
-  equivalents.set(modelKey, frozen);
+  if (inCatalogue) equivalents.set(modelKey, frozen);
   return frozen;
 };
 

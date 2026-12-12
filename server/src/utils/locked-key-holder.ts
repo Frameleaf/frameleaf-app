@@ -35,6 +35,8 @@ export interface HeldKey {
 type Entry = Omit<HeldKey, 'pinned'> & { grants: Set<string> };
 
 const REDACTED = '[redacted]';
+/** A grant kept only while the viewer's own key is held (`grantWhileHeld`). */
+export const boundGrant = (viewerId: string) => `while-held:${viewerId}`;
 /** DER prefix of a PKCS#8 X25519 private key (RFC 8410), followed by the 32 raw bytes. */
 const PKCS8_X25519_PREFIX = Buffer.from('302e020100300506032b656e04220420', 'hex');
 
@@ -155,7 +157,7 @@ export class LockedKeyHolder {
 
   forKeyId(keyId: Buffer): HeldKey | undefined {
     for (const entry of this.keys.values()) {
-      if (entry.keyId.equals(keyId)) {
+      if (entry.keyId.equals(keyId) && this.isUsable(entry.userId)) {
         return this.toHeld(entry);
       }
     }
@@ -173,6 +175,15 @@ export class LockedKeyHolder {
     this.keys.get(ownerId)?.grants.add(viewerId);
   }
 
+  /**
+   * FL-833: a grant that lasts only while the viewer's own key is held here: it ends the moment the viewer
+   * locks or their key expires, and never closes the owner's key. Stored among the grants with a prefix, so
+   * it reaches the job workers through the existing IPC unchanged.
+   */
+  grantWhileHeld(viewerId: string, ownerId: string): void {
+    this.keys.get(ownerId)?.grants.add(boundGrant(viewerId));
+  }
+
   /** Replaces the owner's grants with exactly these viewers (an IPC `load` is authoritative). */
   setGrants(ownerId: string, viewerIds: string[]): void {
     const entry = this.keys.get(ownerId);
@@ -183,7 +194,27 @@ export class LockedKeyHolder {
 
   canRead(viewerId: string, ownerId: string): boolean {
     const entry = this.keys.get(ownerId);
-    return !!entry && (viewerId === ownerId || entry.grants.has(viewerId));
+    if (!entry || !this.isUsable(ownerId)) {
+      return false;
+    }
+    return (
+      viewerId === ownerId ||
+      entry.grants.has(viewerId) ||
+      // a legacy grant needs both keys live: the contact's, and the owner's own (a pinned key, kept while
+      // turning off, counts as live), checked here rather than left to the next sweep
+      (entry.grants.has(boundGrant(viewerId)) && this.isLive(viewerId))
+    );
+  }
+
+  /** Usable for reads right now: either pinned (kept while turning off) or held and not past its deadline. */
+  private isUsable(userId: string): boolean {
+    return this.pinned.has(userId) || this.isLive(userId);
+  }
+
+  /** Held and not past its deadline: the sweep may not have dropped an expired key yet. */
+  private isLive(userId: string): boolean {
+    const entry = this.keys.get(userId);
+    return !!entry && (!entry.expiresAt || entry.expiresAt.getTime() > Date.now());
   }
 
   grantsOf(ownerId: string): string[] {

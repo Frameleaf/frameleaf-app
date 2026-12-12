@@ -92,7 +92,7 @@ const QUEUE_ML_WORKLOADS: Partial<Record<QueueName, MlWorkload>> = {
 
 type MachineLearning = SystemConfig['machineLearning'];
 /** FL-1486: the queues that do nothing while their feature is off (the web's `JOB_QUEUES` features). */
-const QUEUE_FEATURES: Partial<Record<QueueName, (machineLearning: MachineLearning) => boolean>> = {
+export const QUEUE_FEATURES: Partial<Record<QueueName, (machineLearning: MachineLearning) => boolean>> = {
   [QueueName.FaceDetection]: isFacialRecognitionEnabled,
   [QueueName.FacialRecognition]: isFacialRecognitionEnabled,
   [QueueName.SmartSearch]: isSmartSearchEnabled,
@@ -703,6 +703,8 @@ export class QueueService extends BaseService {
         { name: JobName.AuditTableCleanup },
         // FL-1603: it had a handler but nothing ever queued it, so the notification table only grew
         { name: JobName.NotificationsCleanup },
+        // FL-2057: before, only the overnight folder scan finished removed libraries, so with scanning off none did
+        { name: JobName.LibraryDeleteCheck, data: {} },
       );
       // FL-32: cleanups that are not queue jobs, so the public job names stay as they are. Emitted after the
       // jobs below are queued: a slow or failing handler must not keep the night's deletes and sweeps from running.
@@ -751,6 +753,8 @@ export class QueueService extends BaseService {
       { name: JobName.PushBackupStaleCheck },
       // FL-814: accounts whose access ended are signed out every night, whatever the tidy-up step does
       { name: JobName.UserAccessEnd },
+      // FL-833: due legacy claims are released, and waiting ones reminded, every night whatever the tidy-up step does
+      { name: JobName.LegacyClaimRelease },
     );
 
     await this.jobRepository.queueAll(jobs);

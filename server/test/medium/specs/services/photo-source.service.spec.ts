@@ -296,7 +296,7 @@ it('an original changed during its byte proof cannot satisfy a managed copy', as
 });
 it('verification admission is bounded and is always released on refusal', async () => {
   const f = await setup();
-  f.limits.hit.mockResolvedValueOnce({ count: 2, resetSeconds: 900, windowExpiresAt: WINDOW });
+  f.limits.hit.mockResolvedValueOnce({ count: 5, resetSeconds: 900, windowExpiresAt: WINDOW });
   const hash = vi.spyOn(f.crypto, 'hashFileMatching');
   await expect(
     f.service.verify(f.auth, f.source.id, f.run.id, f.item.id, { uploadResourceId: f.upload.id }),

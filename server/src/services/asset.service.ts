@@ -406,6 +406,7 @@ export class AssetService extends BaseService {
       ? await this.assetRepository.findLockGroupIds([id, ...(rest.livePhotoVideoId ? [rest.livePhotoVideoId] : [])])
       : [id];
     const admitted = new Set(originIds);
+    const newlyFavorite = dto.isFavorite === true ? await this.notYetFavorite([id]) : [];
     const result = await this.partnerOriginRepository.withOriginEdit('asset', originIds, [], async () => {
       let result: Awaited<ReturnType<AssetService['updateLivePhoto']>>;
       if (rest.livePhotoVideoId !== undefined) {
@@ -494,8 +495,8 @@ export class AssetService extends BaseService {
     if (libraryScope !== undefined) await this.afterLibraryScopeChange(result.scopeIds, auth.user.id);
     await this.eventRepository.emit('AssetChanged', { assetId: id });
     // FL-1974: an automation can start when a photo is marked favourite
-    if (dto.isFavorite === true) {
-      await this.eventRepository.emit('AssetsFavorited', { assetIds: [id], userId: auth.user.id });
+    if (newlyFavorite.length > 0) {
+      await this.eventRepository.emit('AssetsFavorited', { assetIds: newlyFavorite, userId: auth.user.id });
     }
 
     // Locking needs no PIN, but a session without it can no longer read what it just locked (FL-34):
@@ -855,6 +856,7 @@ export class AssetService extends BaseService {
       await this.assertNoPrintBack(ids);
     }
 
+    const newlyFavorite = isFavorite === true ? await this.notYetFavorite(ids) : [];
     const originIds = visibility === AssetVisibility.Locked ? await this.assetRepository.findLockGroupIds(ids) : ids;
     const admitted = new Set(originIds);
     const { locationVideoIds, locked, visibilityIds, scopeIds } = await this.partnerOriginRepository.withOriginEdit(
@@ -936,11 +938,23 @@ export class AssetService extends BaseService {
             asset,
           ]),
         );
+        const dateTimeUpdates = new Map<string, { id: string; fileCreatedAt: Date; localDateTime: Date }>();
         for (const { assetId, dateTimeOriginal, timeZone } of updatedDateTimes) {
-          await this.assetRepository.update({
-            id: assetId,
-            ...getAssetDateTimeUpdates(dateTimeOriginal?.toISOString(), timeZone, previousClocks.get(assetId)),
-          });
+          const update = getAssetDateTimeUpdates(
+            dateTimeOriginal?.toISOString(),
+            timeZone,
+            previousClocks.get(assetId),
+          );
+          if (update.fileCreatedAt && update.localDateTime) {
+            dateTimeUpdates.set(assetId, {
+              id: assetId,
+              fileCreatedAt: update.fileCreatedAt,
+              localDateTime: update.localDateTime,
+            });
+          }
+        }
+        if (dateTimeUpdates.size > 0) {
+          await this.assetRepository.updateDateTimes(dateTimeUpdates.values().toArray());
         }
 
         await this.partnerOriginRepository.markOverridden('asset', ids, getAssetEditFields(dto), auth.user.id);
@@ -998,9 +1012,8 @@ export class AssetService extends BaseService {
     // place once unlocked. Upstream removed it from all albums when it moved into the Locked folder.
 
     await this.emitAssetsChanged(ids);
-    // ponytail: photos already marked favourite count again; the bulk write does not read the old mark
-    if (isFavorite === true) {
-      await this.eventRepository.emit('AssetsFavorited', { assetIds: ids, userId: auth.user.id });
+    if (newlyFavorite.length > 0) {
+      await this.eventRepository.emit('AssetsFavorited', { assetIds: newlyFavorite, userId: auth.user.id });
     }
     const sidecarFields = [
       dateTimeOriginal,
@@ -1021,11 +1034,20 @@ export class AssetService extends BaseService {
     }
   }
 
+  /** FL-1974: read before the write, so a photo that already was a favourite does not start an automation again. */
+  private notYetFavorite(ids: string[]): Promise<string[]> {
+    return this.assetRepository.getNotFavoriteIds(ids);
+  }
+
   private async afterLibraryScopeChange(ids: string[], ownerId: string): Promise<void> {
     await this.notifyAssetsUpdated(ids, ownerId);
+    const thumbnailJobs: { name: JobName.AssetGenerateThumbnails; data: { id: string; notify: true } }[] = [];
     for (const { id, libraryScope } of await this.assetRepository.getByIds(ids)) {
       if (libraryScope === LibraryScope.Design) this.websocketRepository.clientSend('on_asset_delete', ownerId, id);
-      else await this.jobRepository.queue({ name: JobName.AssetGenerateThumbnails, data: { id, notify: true } });
+      else thumbnailJobs.push({ name: JobName.AssetGenerateThumbnails, data: { id, notify: true } });
+    }
+    if (thumbnailJobs.length > 0) {
+      await this.jobRepository.queueAll(thumbnailJobs);
     }
   }
 
@@ -1193,21 +1215,33 @@ export class AssetService extends BaseService {
     const fields = [AssetOriginField.DateTimeOriginal];
     await this.partnerOriginRepository.withOriginEdit('asset', ids, [], async () => {
       const previousClocks = new Map((await this.assetRepository.getByIds(ids)).map((asset) => [asset.id, asset]));
+      const shiftById = new Map<string, { assetId: string; dateTimeOriginal: Date }>();
       for (const { id, from } of items) {
         // FL-936: a year or a decade has no clock to shift
         if (previousClocks.get(id)?.dateAccuracy) {
           continue;
         }
-        const updated = await this.assetRepository.setDateTimeOriginal(id, new Date(from.getTime() + minutes * 60_000));
-        if (updated) {
-          await this.assetRepository.update({
-            id,
-            ...getAssetDateTimeUpdates(
-              updated.dateTimeOriginal?.toISOString(),
-              updated.timeZone,
-              previousClocks.get(id),
-            ),
-          });
+        shiftById.set(id, { assetId: id, dateTimeOriginal: new Date(from.getTime() + minutes * 60_000) });
+      }
+      if (shiftById.size > 0) {
+        const updatedRows = await this.assetRepository.setDateTimeOriginals(shiftById.values().toArray());
+        const dateTimeUpdates: Array<{ id: string; fileCreatedAt: Date; localDateTime: Date }> = [];
+        for (const updated of updatedRows) {
+          const update = getAssetDateTimeUpdates(
+            updated.dateTimeOriginal?.toISOString(),
+            updated.timeZone,
+            previousClocks.get(updated.assetId),
+          );
+          if (update.fileCreatedAt && update.localDateTime) {
+            dateTimeUpdates.push({
+              id: updated.assetId,
+              fileCreatedAt: update.fileCreatedAt,
+              localDateTime: update.localDateTime,
+            });
+          }
+        }
+        if (dateTimeUpdates.length > 0) {
+          await this.assetRepository.updateDateTimes(dateTimeUpdates);
         }
       }
       await this.partnerOriginRepository.markOverridden('asset', ids, fields, auth.user.id);
@@ -1522,6 +1556,16 @@ export class AssetService extends BaseService {
         await this.userRepository.updateUsage(asset.ownerId, -((asset.exifInfo?.fileSizeInByte || 0) + originalBytes));
       }
     });
+
+    // FL-2057: a removed library's last item finishes the library, rather than waiting for a night that may not check
+    if (asset.libraryId) {
+      const libraryId = asset.libraryId;
+      await this.afterAssetRemoval(id, 'finish removing its library', async () => {
+        if (await this.libraryRepository.deleteIfRemovedAndEmpty(libraryId)) {
+          this.logger.log(`Deleted library ${libraryId}: its last item is gone`);
+        }
+      });
+    }
 
     if (!queued) {
       await this.afterAssetRemoval(id, 'announce the deletion', () =>
@@ -1866,31 +1910,34 @@ export class AssetService extends BaseService {
     const jobs: JobItem[] = [];
 
     for (const id of dto.assetIds) {
+      // FL-1744: a person asking for this file again overrides "set aside after repeated failures";
+      // without it the queue drops the request silently and the refresh does nothing.
+      const data = { id, includeSetAside: true };
       switch (dto.name) {
         case AssetJobName.REFRESH_FACES: {
-          jobs.push({ name: JobName.AssetDetectFaces, data: { id } });
+          jobs.push({ name: JobName.AssetDetectFaces, data });
           break;
         }
 
         case AssetJobName.REFRESH_METADATA: {
-          jobs.push({ name: JobName.AssetExtractMetadata, data: { id } });
+          jobs.push({ name: JobName.AssetExtractMetadata, data });
           break;
         }
 
         case AssetJobName.REFRESH_OCR: {
           // FL-63: the same text recognition job the library runs; it admits the request only against
           // the destination routed for text recognition (FL-110) and never picks another one
-          jobs.push({ name: JobName.Ocr, data: { id } });
+          jobs.push({ name: JobName.Ocr, data });
           break;
         }
 
         case AssetJobName.REGENERATE_THUMBNAIL: {
-          jobs.push({ name: JobName.AssetGenerateThumbnails, data: { id } });
+          jobs.push({ name: JobName.AssetGenerateThumbnails, data });
           break;
         }
 
         case AssetJobName.TRANSCODE_VIDEO: {
-          jobs.push({ name: JobName.AssetEncodeVideo, data: { id } });
+          jobs.push({ name: JobName.AssetEncodeVideo, data });
           break;
         }
       }

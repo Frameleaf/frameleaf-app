@@ -7,6 +7,7 @@ import { AlbumInviteEmail } from 'src/emails/album-invite.email.js';
 import { AlbumUpdateEmail } from 'src/emails/album-update.email.js';
 import { AutomationMessageEmail } from 'src/emails/automation-message.email.js';
 import { EmailLocaleContext, emailLocale } from 'src/emails/components/email-locale.js';
+import { clientPlainText } from 'src/emails/components/plain-text.js';
 import { GalleryInviteEmail } from 'src/emails/gallery-invite.email.js';
 import { ItemShareEmail } from 'src/emails/item-share.email.js';
 import { NewSignInEmail } from 'src/emails/new-sign-in.email.js';
@@ -294,7 +295,7 @@ export class EmailRepository {
       this.render(request),
     );
     const html = await render(component, { pretty: false });
-    const text = toPlainText(html);
+    const text = request.template === EmailTemplate.GALLERY_INVITE ? clientPlainText(html) : toPlainText(html);
     return { html, text };
   }
 

@@ -121,41 +121,49 @@ export class DuplicateService extends BaseService {
     const history = historyResult.status === 'fulfilled' ? historyResult.value : undefined;
     const damaged = damagedResult.status === 'fulfilled' ? damagedResult.value : undefined;
     const keepOptions = { ...(await this.getKeepOptions(auth, duplicates, history)), damagedIds: damaged };
-    return Promise.all(
-      duplicates.map(async ({ duplicateId, assets }) => {
-        const mappedAssets = assets.map((asset) => mapAsset(asset, { auth }));
-        // without file health evidence no copy is suggested: the best-ranked one may be the broken one
-        const suggestedKeepAssetIds =
-          damaged && reviewKindOf(mappedAssets) === 'copies'
-            ? suggestDuplicateKeepAssetIds(mappedAssets, keepOptions)
-            : [];
-        let motionId: string | undefined;
-        if (suggestedKeepAssetIds.length === 1 && assets.some((asset) => asset.livePhotoVideoId)) {
-          try {
-            motionId = await this.duplicateRepository.findMotionTransfer(
-              auth.user.id,
-              suggestedKeepAssetIds[0],
-              assets.filter(({ id }) => !suggestedKeepAssetIds.includes(id)).map(({ id }) => id),
-            );
-          } catch {
-            /* Inconclusive pairing evidence retains the review requirement. */
-          }
-        }
-        const prospective = mappedAssets.map((asset) =>
-          motionId && suggestedKeepAssetIds.includes(asset.id) ? { ...asset, livePhotoVideoId: motionId } : asset,
-        );
-        const reviewRequiredReasons =
-          history && damaged
-            ? duplicateDisposalReasons(prospective, suggestedKeepAssetIds, history, damaged)
-            : ['evidence-unavailable'];
-        return {
-          duplicateId,
-          assets: mappedAssets,
-          suggestedKeepAssetIds,
-          ...(reviewRequiredReasons.length > 0 && { reviewRequiredReasons }),
-        };
-      }),
-    );
+    const prepared = duplicates.map(({ duplicateId, assets }) => {
+      const mappedAssets = assets.map((asset) => mapAsset(asset, { auth }));
+      // without file health evidence no copy is suggested: the best-ranked one may be the broken one
+      const suggestedKeepAssetIds =
+        damaged && reviewKindOf(mappedAssets) === 'copies'
+          ? suggestDuplicateKeepAssetIds(mappedAssets, keepOptions)
+          : [];
+      return { duplicateId, assets, mappedAssets, suggestedKeepAssetIds };
+    });
+    const motionCandidates = prepared
+      .filter(
+        ({ assets, suggestedKeepAssetIds }) =>
+          suggestedKeepAssetIds.length === 1 && assets.some((asset) => asset.livePhotoVideoId),
+      )
+      .map(({ assets, suggestedKeepAssetIds }) => ({
+        keeperId: suggestedKeepAssetIds[0],
+        trashIds: assets.filter(({ id }) => !suggestedKeepAssetIds.includes(id)).map(({ id }) => id),
+      }));
+    let motionByKeeper = new Map<string, string>();
+    if (motionCandidates.length > 0) {
+      try {
+        motionByKeeper =
+          (await this.duplicateRepository.findMotionTransfers(auth.user.id, motionCandidates)) ?? new Map();
+      } catch {
+        /* Inconclusive pairing evidence retains the review requirement. */
+      }
+    }
+    return prepared.map(({ duplicateId, mappedAssets, suggestedKeepAssetIds }) => {
+      const motionId = suggestedKeepAssetIds.length === 1 ? motionByKeeper.get(suggestedKeepAssetIds[0]) : undefined;
+      const prospective = mappedAssets.map((asset) =>
+        motionId && suggestedKeepAssetIds.includes(asset.id) ? { ...asset, livePhotoVideoId: motionId } : asset,
+      );
+      const reviewRequiredReasons =
+        history && damaged
+          ? duplicateDisposalReasons(prospective, suggestedKeepAssetIds, history, damaged)
+          : ['evidence-unavailable'];
+      return {
+        duplicateId,
+        assets: mappedAssets,
+        suggestedKeepAssetIds,
+        ...(reviewRequiredReasons.length > 0 && { reviewRequiredReasons }),
+      };
+    });
   }
 
   /** FL-1907: every group the review lists, with the ids of the photos the session sees in it. */
@@ -417,6 +425,8 @@ export class DuplicateService extends BaseService {
         }
       }
 
+      let mergedExifUpdate: ResolveRequest['exifUpdate'] & { tags?: string[] } = exifUpdate;
+
       if (mergedTagIds.length > 0) {
         const allowedTagIds = await this.checkAccess({
           auth,
@@ -429,15 +439,15 @@ export class DuplicateService extends BaseService {
             idsToKeep.map((assetId) => this.tagRepository.replaceAssetTags(assetId, [...allowedTagIds])),
           );
 
-          await this.assetRepository.updateAllExif(idsToKeep, { tags: mergedTagValues });
+          mergedExifUpdate = { ...exifUpdate, tags: mergedTagValues };
         }
       }
 
       const hasExifUpdate = Object.keys(exifUpdate).length > 0;
       const hasTagUpdate = mergedTagIds.length > 0;
 
-      if (hasExifUpdate) {
-        await this.assetRepository.updateAllExif(idsToKeep, exifUpdate);
+      if (Object.keys(mergedExifUpdate).length > 0) {
+        await this.assetRepository.updateAllExif(idsToKeep, mergedExifUpdate);
       }
 
       if (hasExifUpdate || hasTagUpdate) {

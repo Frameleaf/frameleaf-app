@@ -25,9 +25,16 @@ export const wrapBucketKey = async (key, passphrase, options = {}) => {
     }
     const salt = options.salt ?? randomBytes(ESCROW_SALT_BYTES);
     const nonce = options.nonce ?? randomBytes(ESCROW_NONCE_BYTES);
-    const cipher = createCipheriv('aes-256-gcm', await wrappingKey(passphrase, salt), nonce);
-    cipher.setAAD(ESCROW_AAD);
-    const ciphertext = Buffer.concat([cipher.update(key), cipher.final(), cipher.getAuthTag()]);
+    const wrapping = await wrappingKey(passphrase, salt);
+    let ciphertext;
+    try {
+        const cipher = createCipheriv('aes-256-gcm', wrapping, nonce);
+        cipher.setAAD(ESCROW_AAD);
+        ciphertext = Buffer.concat([cipher.update(key), cipher.final(), cipher.getAuthTag()]);
+    }
+    finally {
+        wrapping.fill(0);
+    }
     return {
         version: ESCROW_BLOB_VERSION,
         kdf: { name: 'scrypt', ...ESCROW_SCRYPT, salt: salt.toString('base64') },
@@ -37,21 +44,48 @@ export const wrapBucketKey = async (key, passphrase, options = {}) => {
     };
 };
 export const unwrapBucketKey = async (blob, passphrase) => {
-    const sealed = Buffer.from(blob.ciphertext, 'base64');
-    if (sealed.length <= GCM_TAG_BYTES) {
+    if (!blob ||
+        typeof blob !== 'object' ||
+        blob.version !== ESCROW_BLOB_VERSION ||
+        blob.cipher !== 'aes-256-gcm' ||
+        !blob.kdf ||
+        blob.kdf.name !== 'scrypt' ||
+        blob.kdf.N !== ESCROW_SCRYPT.N ||
+        blob.kdf.r !== ESCROW_SCRYPT.r ||
+        blob.kdf.p !== ESCROW_SCRYPT.p ||
+        typeof blob.kdf.salt !== 'string' ||
+        typeof blob.nonce !== 'string' ||
+        typeof blob.ciphertext !== 'string') {
         throw new Error('This key copy is damaged.');
     }
+    const sealed = Buffer.from(blob.ciphertext, 'base64');
     const salt = Buffer.from(blob.kdf.salt, 'base64');
-    const key = await scryptDerive(passphrase, salt, { N: blob.kdf.N, r: blob.kdf.r, p: blob.kdf.p, keyLength: 32 });
-    const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(blob.nonce, 'base64'));
-    decipher.setAAD(ESCROW_AAD);
-    decipher.setAuthTag(sealed.subarray(sealed.length - GCM_TAG_BYTES));
+    const nonce = Buffer.from(blob.nonce, 'base64');
+    if (sealed.length !== KEY_BYTES + GCM_TAG_BYTES ||
+        salt.length !== ESCROW_SALT_BYTES ||
+        nonce.length !== ESCROW_NONCE_BYTES) {
+        throw new Error('This key copy is damaged.');
+    }
+    const key = await scryptDerive(passphrase, salt, {
+        N: ESCROW_SCRYPT.N,
+        r: ESCROW_SCRYPT.r,
+        p: ESCROW_SCRYPT.p,
+        keyLength: 32,
+    });
     let opened;
     try {
-        opened = Buffer.concat([decipher.update(sealed.subarray(0, sealed.length - GCM_TAG_BYTES)), decipher.final()]);
+        const decipher = createDecipheriv('aes-256-gcm', key, nonce);
+        decipher.setAAD(ESCROW_AAD);
+        decipher.setAuthTag(sealed.subarray(sealed.length - GCM_TAG_BYTES));
+        try {
+            opened = Buffer.concat([decipher.update(sealed.subarray(0, sealed.length - GCM_TAG_BYTES)), decipher.final()]);
+        }
+        catch {
+            throw new Error('This passphrase does not open the key copy.');
+        }
     }
-    catch {
-        throw new Error('This passphrase does not open the key copy.');
+    finally {
+        key.fill(0);
     }
     if (opened.length !== KEY_BYTES) {
         throw new Error('This key copy does not hold a bucket key.');

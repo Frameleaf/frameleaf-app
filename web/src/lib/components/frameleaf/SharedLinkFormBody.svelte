@@ -2,6 +2,7 @@
   import { formatDateTime } from '$lib/frameleaf/date-format';
   import AssetCollage from './AssetCollage.svelte';
   import QrCode from './QrCode.svelte';
+  import SharedLinkStats from './SharedLinkStats.svelte';
   import Toggle from './Toggle.svelte';
   import { formatCount } from '$lib/frameleaf/number-format';
   import { sharedLinkBadges, relativeTime, type SharedLinkBadgeId } from '$lib/frameleaf/shared-link-badges';
@@ -1062,6 +1063,8 @@
           {/each}
         </ul>
         <p class="slf-summary">{viewerSummary}</p>
+        <!-- FL-915: a saved link's views, downloads and last visit, beside its preview. -->
+        {#if link}<SharedLinkStats {link} />{/if}
       </div>
     </aside>
   </div>

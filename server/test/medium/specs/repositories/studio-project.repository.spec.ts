@@ -594,6 +594,42 @@ describe(StudioProjectRepository.name, () => {
       expect([a, b].filter(Boolean)).toHaveLength(1);
     });
 
+    // FL-2060: a take over bound to the lease the client saw never takes one renewed or taken meanwhile.
+    it('takes over only the expected lease when an expiry is given', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const project = await leasedProject(sut, user.id, 'tab-a');
+      const seen = new Date(project.leaseExpiresAt!);
+
+      // Another instance takes it during the check: the lease the client saw is gone.
+      const taken = await sut.acquireLease(project.id, {
+        userId: user.id,
+        clientId: 'tab-remote',
+        leaseMs: LEASE_MS + 5000,
+        takeover: true,
+      });
+      expect(taken).toMatchObject({ leaseClientId: 'tab-remote' });
+      await expect(
+        sut.acquireLease(project.id, {
+          userId: user.id,
+          clientId: 'tab-c',
+          leaseMs: LEASE_MS,
+          takeover: true,
+          expectedExpiresAt: seen,
+        }),
+      ).resolves.toBeUndefined();
+
+      await expect(
+        sut.acquireLease(project.id, {
+          userId: user.id,
+          clientId: 'tab-c',
+          leaseMs: LEASE_MS,
+          takeover: true,
+          expectedExpiresAt: new Date(taken!.leaseExpiresAt!),
+        }),
+      ).resolves.toMatchObject({ leaseClientId: 'tab-c' });
+    });
+
     it('lets the holder renew, another client take a lapsed lease, and takeover only when asked', async () => {
       const { ctx, sut } = setup();
       const { user } = await ctx.newUser();

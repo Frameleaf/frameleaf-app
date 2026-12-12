@@ -49,7 +49,6 @@
   import JobsConcurrencyDialog from '$lib/components/frameleaf/jobs/JobsConcurrencyDialog.svelte';
   import JobsCreateDialog from '$lib/components/frameleaf/jobs/JobsCreateDialog.svelte';
   import JobsEnrichmentDialog from '$lib/components/frameleaf/jobs/JobsEnrichmentDialog.svelte';
-  import QueueGraph from '$lib/components/frameleaf/jobs/QueueGraph.svelte';
   import QueueStorageMigrationDescription from '$lib/components/frameleaf/jobs/QueueStorageMigrationDescription.svelte';
   import { newRequestKey } from '$lib/frameleaf/request-key';
   import {
@@ -1656,7 +1655,9 @@
           </summary>
           <p>{$t('frameleaf_jobs_trend_help')}</p>
           {#if trendOpen}
-            <QueueGraph {queue} class="h-[300px]" />
+            {#await import('$lib/components/frameleaf/jobs/QueueGraph.svelte') then { default: QueueGraph }}
+              <QueueGraph {queue} class="h-[300px]" />
+            {/await}
           {/if}
         </details>
       {/if}

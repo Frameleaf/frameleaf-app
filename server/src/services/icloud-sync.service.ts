@@ -1375,6 +1375,25 @@ export class ICloudSyncService {
         }
         let encryptedSession = current.encryptedSession!;
         let needed: ListingRequest | undefined;
+        const loadedCheckpoints =
+          typeof this.repository.checkpoints === 'function'
+            ? await this.repository.checkpoints(current.id, db)
+            : undefined;
+        const getCheckpoint = (scope: string) =>
+          loadedCheckpoints
+            ? Promise.resolve(loadedCheckpoints.get(scope))
+            : this.repository.checkpoint(current.id, scope, db);
+        const materializeBatch = async (libraryKey: string, library: ICloudLibrary): Promise<boolean> => {
+          if (typeof this.repository.materializePage !== 'function') {
+            return this.repository.materialize(current, libraryKey, library, db);
+          }
+          for (let pass = 0; pass < 5; pass++) {
+            if (await this.repository.materializePage(current, libraryKey, library, db)) {
+              return true;
+            }
+          }
+          return false;
+        };
         const page = async (
           kind: ListingRequest['kind'],
           scope: string,
@@ -1384,7 +1403,7 @@ export class ICloudSyncService {
           recordIds?: string[],
         ): Promise<boolean> => {
           // a lookup has no checkpoint: the suspects it asks about are its cursor
-          const checkpoint = recordIds ? undefined : await this.repository.checkpoint(current.id, scope, db);
+          const checkpoint = recordIds ? undefined : await getCheckpoint(scope);
           if (checkpoint?.complete) {
             return true;
           }
@@ -1622,7 +1641,7 @@ export class ICloudSyncService {
                 return false;
               }
             }
-            if (!(await this.repository.materialize(current, libraryKey, library, db))) {
+            if (!(await materializeBatch(libraryKey, library))) {
               return false;
             }
           }
@@ -1635,14 +1654,14 @@ export class ICloudSyncService {
             ) {
               continue;
             }
-            if ((await this.repository.checkpoint(current.id, `skipped:${collectionKey}`, db))?.complete) {
+            if ((await getCheckpoint(`skipped:${collectionKey}`))?.complete) {
               continue;
             }
             if (!(await page('changes', `changes:${collectionKey}`, collectionKey, collection))) {
               return false;
             }
             await this.repository.saveCollectionAlbum(current.id, collectionKey, collection, db);
-            if (!(await this.repository.materialize(current, collectionKey, collection, db))) {
+            if (!(await materializeBatch(collectionKey, collection))) {
               return false;
             }
           }

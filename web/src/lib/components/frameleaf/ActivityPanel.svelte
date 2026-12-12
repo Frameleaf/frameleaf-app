@@ -1,6 +1,7 @@
 <script lang="ts">
   import EmptyRow from '$lib/components/frameleaf/EmptyRow.svelte';
   import UserAvatar from '$lib/components/shared-components/UserAvatar.svelte';
+  import AssetReactionsBar from '$lib/components/frameleaf/AssetReactionsBar.svelte';
   import { activityManager } from '$lib/managers/activity-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { locale } from '$lib/stores/preferences.store';
@@ -234,6 +235,10 @@
         </li>
       {/each}
     </ul>
+  {/if}
+
+  {#if assetId}
+    <AssetReactionsBar {assetId} albumId={album.id} disabled={!enabled} />
   {/if}
 
   {#if !enabled}

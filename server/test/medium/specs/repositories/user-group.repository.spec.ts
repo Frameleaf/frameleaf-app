@@ -227,7 +227,7 @@ describe('household groups (FL-777)', () => {
       invitedById: owner.id,
       space: false,
     });
-    expect(added).toBe('changed');
+    expect(added.result).toBe('changed');
     expect((await roles()).get(members[0])).toBe(AlbumUserRole.Editor);
 
     await repository.deleteGroupGrant(album.id, group.id);
@@ -251,7 +251,7 @@ describe('household groups (FL-777)', () => {
       invitedById: owner.id,
       space: false,
     });
-    expect(added).toBe('added');
+    expect(added.result).toBe('added');
     expect((await roles()).get(members[0])).toBe(AlbumUserRole.Editor);
     await expect(repository.getGroupGrants({ albumIds: [album.id] })).resolves.toEqual([]);
     expect((await roles()).get(owner.id)).toBe(AlbumUserRole.Owner);

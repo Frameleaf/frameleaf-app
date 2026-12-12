@@ -267,6 +267,49 @@ describe(ServerService.name, () => {
 
       expect(mocks.storage.checkDiskUsage).toHaveBeenCalledWith(expect.stringContaining('/data/library'));
     });
+
+    it('includes a cached category breakdown when user stats and folder sizes are available', async () => {
+      mocks.storage.checkDiskUsage.mockResolvedValue({
+        free: 200_000_000_000,
+        available: 300_000_000_000,
+        total: 500_000_000_000,
+      });
+      mocks.user.getUserStats.mockResolvedValue([
+        {
+          userId: 'user-1',
+          userName: 'Alex',
+          photos: 100,
+          videos: 10,
+          usage: 120_000_000_000,
+          usagePhotos: 90_000_000_000,
+          usageVideos: 30_000_000_000,
+          copyPhotos: 5,
+          copyVideos: 1,
+          copyUsage: 20_000_000_000,
+          copyUsagePhotos: 15_000_000_000,
+          copyUsageVideos: 5_000_000_000,
+          quotaSizeInBytes: null,
+          lastActiveAt: null,
+        },
+      ]);
+      mocks.storage.getFolderBytes
+        .mockResolvedValueOnce(40_000_000_000)
+        .mockResolvedValueOnce(8_000_000_000)
+        .mockResolvedValueOnce(2_000_000_000);
+
+      const first = await sut.getStorage();
+      expect(first.breakdown).toEqual({
+        originalsBytes: 100_000_000_000,
+        encodedVideosBytes: 40_000_000_000,
+        thumbnailsBytes: 8_000_000_000,
+        backupsBytes: 2_000_000_000,
+      });
+
+      // Second call uses the 5-minute in-memory cache rather than rescanning folders.
+      const second = await sut.getStorage();
+      expect(second.breakdown).toEqual(first.breakdown);
+      expect(mocks.storage.getFolderBytes).toHaveBeenCalledTimes(3);
+    });
   });
 
   describe('app releases', () => {

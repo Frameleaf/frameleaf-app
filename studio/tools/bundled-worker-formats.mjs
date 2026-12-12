@@ -240,29 +240,34 @@ const videoArgs = (encoder, format, quality) => {
 };
 
 /** The audio codec a format's file carries for the master's sound, or why it cannot. */
-export const audioPlan = (format, master, encoders) => {
+export const audioPlan = (format, master, encoders, { stereo = false } = {}) => {
   if (!master) return { args: [] };
+  const downmix = stereo && Number(master.channels) !== 2;
+  const ch = downmix ? ['-ac', '2'] : [];
   // The engine copies an untouched source's sound (PCM from a WAV, say) instead of encoding AAC.
+  // When stereo downmix is requested from mono/surround audio, re-encode with `-ac 2` instead of stream-copying.
   const aac =
-    master.codec_name === 'aac'
+    master.codec_name === 'aac' && !downmix
       ? { args: ['-c:a', 'copy'], encoder: ENGINE_AUDIO_WRITER }
-      : { args: ['-c:a', 'aac', '-b:a', '320k'], encoder: 'aac' };
+      : { args: ['-c:a', 'aac', ...ch, '-b:a', '320k'], encoder: 'aac' };
   if (format.kind === 'audio') {
     if (format.codec === 'aac') return aac;
-    return { args: ['-c:a', format.encoders[0]], encoder: format.encoders[0] };
+    return { args: ['-c:a', format.encoders[0], ...ch], encoder: format.encoders[0] };
   }
-  if (format.codec === 'prores') return { args: ['-c:a', 'pcm_s16le'], encoder: 'pcm_s16le' };
-  // MP4 players expect AAC; MOV and MKV carry the master's sound as it is.
+  if (format.codec === 'prores') return { args: ['-c:a', 'pcm_s16le', ...ch], encoder: 'pcm_s16le' };
+  // MP4 players expect AAC; MOV and MKV carry the master's sound as it is unless downmixing to stereo.
   if (format.container === 'mp4') return aac;
-  if (format.container !== 'webm')
+  if (format.container !== 'webm') {
+    if (downmix) return aac;
     return {
       args: ['-c:a', 'copy'],
       encoder: master.codec_name === 'aac' ? ENGINE_AUDIO_WRITER : undefined,
     };
+  }
   const rate = Number(master.sample_rate);
   if (OPUS_RATES.has(rate) && encoders.has('libopus'))
-    return { args: ['-c:a', 'libopus', '-b:a', '192k'], encoder: 'libopus' };
-  if (encoders.has('libvorbis')) return { args: ['-c:a', 'libvorbis', '-q:a', '6'], encoder: 'libvorbis' };
+    return { args: ['-c:a', 'libopus', ...ch, '-b:a', '192k'], encoder: 'libopus' };
+  if (encoders.has('libvorbis')) return { args: ['-c:a', 'libvorbis', ...ch, '-q:a', '6'], encoder: 'libvorbis' };
   return {
     refusal: `WebM cannot carry sound sampled at ${rate} Hz here without resampling it. Choose MKV or MP4.`,
   };

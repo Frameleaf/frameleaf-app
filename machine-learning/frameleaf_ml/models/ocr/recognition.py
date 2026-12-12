@@ -10,7 +10,6 @@ from PIL import Image
 from frameleaf_ml.config import settings
 from frameleaf_ml.models.base import InferenceModel
 from frameleaf_ml.schemas import ModelFormat, ModelSession, ModelTask, ModelType
-from frameleaf_ml.sessions.ort import OrtSession
 
 from .ctc import CtcDecoder, greedy
 from .schemas import TextDetectionOutput, TextRecognitionOutput
@@ -41,7 +40,7 @@ class TextRecognizer(InferenceModel):
 
     def _load(self) -> ModelSession:
         # TODO: support other runtimes
-        session = OrtSession(self.model_path)
+        session = self._make_session(self.model_path)
         self.decoder = (
             CtcDecoder(character.splitlines())
             if (character := session.get_metadata().get("character")) is not None
@@ -62,6 +61,7 @@ class TextRecognizer(InferenceModel):
         upright = heights * 2 >= widths * 3  # PP-OCR stands a crop up when it is 1.5x taller than it is wide
         ratios = np.where(upright, heights / widths, widths / heights)
         order = np.argsort(ratios)  # group similar widths so each batch pads the least it can
+        img_np = np.asarray(img if img.mode == "RGB" else img.convert("RGB"))
 
         text_list: list[str] = [""] * len(order)
         score_list = np.zeros(len(order), dtype=np.float32)
@@ -75,7 +75,7 @@ class TextRecognizer(InferenceModel):
                 else np.zeros((len(chunk), 3, REC_HEIGHT, width), dtype=np.float32)
             )
             for i, index in enumerate(chunk):
-                crop = self._crop(img, coeffs[index], widths[index], heights[index], upright[index])
+                crop = self._crop(img_np, coeffs[index], widths[index], heights[index], upright[index])
                 resized_w = max(1, min(width, math.ceil(REC_HEIGHT * ratios[index])))
                 # Default bilinear rounding differs across CPU architectures and changes OCR confidence.
                 if self.raw_input:
@@ -125,15 +125,29 @@ class TextRecognizer(InferenceModel):
         return widths, heights, self._get_perspective_transform(pts_std, boxes)
 
     def _crop(
-        self, img: Image.Image, coeffs: NDArray[np.float32], width: int, height: int, upright: bool
+        self,
+        img: Image.Image | NDArray[np.uint8],
+        coeffs: NDArray[np.float32],
+        width: int,
+        height: int,
+        upright: bool,
     ) -> NDArray[np.uint8]:
-        crop = img.transform(
-            size=(width, height),
-            method=Image.Transform.PERSPECTIVE,
-            data=coeffs.tolist(),
-            resample=Image.Resampling.BICUBIC,
+        src = img if isinstance(img, np.ndarray) else np.asarray(img if img.mode == "RGB" else img.convert("RGB"))
+        matrix = np.empty((3, 3), dtype=np.float32)
+        matrix[:2, :] = coeffs[:6].reshape(2, 3)
+        matrix[2, :2] = coeffs[6:8]
+        matrix[2, 2] = 1.0
+        crop = cv2.warpPerspective(
+            src,
+            matrix,
+            (int(width), int(height)),
+            flags=cv2.INTER_CUBIC | cv2.WARP_INVERSE_MAP,
+            borderMode=cv2.BORDER_CONSTANT,
+            borderValue=(0, 0, 0),
         )
-        return np.asarray(crop.rotate(90, expand=True) if upright else crop)
+        return (
+            cv2.rotate(crop, cv2.ROTATE_90_COUNTERCLOCKWISE) if upright else crop  # type: ignore[return-value]
+        )
 
     def _get_perspective_transform(self, src: NDArray[np.float32], dst: NDArray[np.float32]) -> NDArray[np.float32]:
         N = src.shape[0]

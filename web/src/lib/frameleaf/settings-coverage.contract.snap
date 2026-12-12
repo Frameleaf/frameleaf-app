@@ -728,6 +728,16 @@
   "machineLearning.clip.modelName": {
     "type": "string"
   },
+  "machineLearning.clip.wildlife.enabled": {
+    "type": "boolean"
+  },
+  "machineLearning.clip.wildlife.scope": {
+    "type": "string",
+    "enum": [
+      "all",
+      "birds"
+    ]
+  },
   "machineLearning.clip.zeroShotTagging.enabled": {
     "type": "boolean"
   },
@@ -1412,7 +1422,16 @@
   "preferences.memories.occasions": {
     "type": "boolean"
   },
+  "preferences.memories.pushTime": {
+    "type": "string"
+  },
+  "preferences.memories.pushTimeZone": {
+    "type": "string"
+  },
   "preferences.memories.sidebarWeb": {
+    "type": "boolean"
+  },
+  "preferences.memories.weeklyRecapPush": {
     "type": "boolean"
   },
   "preferences.notifications.devices": {

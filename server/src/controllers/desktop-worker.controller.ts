@@ -25,6 +25,7 @@ import {
   DesktopWorkerAckDto,
   DesktopWorkerClaimDto,
   DesktopWorkerHeartbeatDto,
+  DesktopWorkerReadyDto,
 } from 'src/dtos/desktop-worker-job.dto.js';
 import { DesktopSessionDto, DesktopWorkerPayloadDto } from 'src/dtos/desktop-worker.dto.js';
 import { ApiTag } from 'src/enum.js';
@@ -140,6 +141,24 @@ export class DesktopWorkerController {
   ): Promise<DesktopAcceptedQualificationDto> {
     response.setHeader('Cache-Control', 'no-store');
     return this.qualification.renew(authorization, proof, id, dto.payload);
+  }
+
+  @Post('worker/ready')
+  @UseGuards(DesktopWorkerLanGuard)
+  @HttpCode(HttpStatus.OK)
+  @Authenticated({ public: true })
+  @Endpoint({
+    summary: 'Register ready desktop models directly for inference without qualification challenges',
+    history: history(),
+  })
+  async registerDesktopReadyModels(
+    @Headers('authorization') authorization: string | undefined,
+    @Headers('x-frameleaf-desktop-proof') proof: string | undefined,
+    @Body() dto: DesktopWorkerPayloadDto,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<DesktopWorkerReadyDto> {
+    response.setHeader('Cache-Control', 'no-store');
+    return this.service.registerReady(authorization, proof, dto.payload);
   }
 
   @Post('worker/claim')

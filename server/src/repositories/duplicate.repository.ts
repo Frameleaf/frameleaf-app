@@ -15,7 +15,7 @@ import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
 import { AssetVideoFingerprintTable } from 'src/schema/tables/asset-video-fingerprint.table.js';
 import { anyUuid, asUuid, withDefaultVisibility, withHiddenContentFilter } from 'src/utils/database.js';
 import { recordICloudSuccessor } from 'src/utils/icloud-successor.js';
-import { isLocked } from 'src/utils/locked.js';
+import { isDefaultVisible, isLocked } from 'src/utils/locked.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 
 // Maximum number of candidate duplicates to return from vector search
@@ -91,12 +91,17 @@ export class DuplicateRepository {
         const ids = [
           ...new Set(members.flatMap(({ id, livePhotoVideoId }) => (livePhotoVideoId ? [id, livePhotoVideoId] : [id]))),
         ].toSorted();
-        for (const id of ids) await sql`SELECT pg_advisory_xact_lock(-1, hashtext(${id})::int)`.execute(tx);
-        for (const { id } of members.toSorted((a, b) => a.id.localeCompare(b.id))) {
-          await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`asset_develop_revision:${id}`}, 0))`.execute(tx);
-        }
-        if (ids.length > 0)
+        if (ids.length > 0) {
+          const memberIds = members.map(({ id }) => id).toSorted((a, b) => a.localeCompare(b));
+          await sql`
+            SELECT pg_advisory_xact_lock(-1, hashtext(id::text)::int) IS NULL
+            FROM unnest(${ids}::uuid[]) AS u(id)
+            UNION ALL
+            SELECT pg_advisory_xact_lock(hashtextextended('asset_develop_revision:' || id::text, 0)) IS NULL
+            FROM unnest(${memberIds}::uuid[]) AS u(id)
+          `.execute(tx);
           await tx.selectFrom('asset').select('id').where('id', '=', anyUuid(ids)).orderBy('id').forUpdate().execute();
+        }
         return publicationTransaction.run(tx, () => callback(tx));
       });
   }
@@ -104,29 +109,68 @@ export class DuplicateRepository {
   /** A reference may move only when every disposable motion proves the same owned pair. */
   async findMotionTransfer(ownerId: string, keeperId: string, trashIds: string[]): Promise<string | undefined> {
     if (trashIds.length === 0) return;
-    const keeper = await this.db
+    const transfers = await this.findMotionTransfers(ownerId, [{ keeperId, trashIds }]);
+    return transfers.get(keeperId);
+  }
+
+  /** Batched variant of {@link findMotionTransfer} across a page of duplicate groups. */
+  async findMotionTransfers(
+    ownerId: string,
+    candidates: Array<{ keeperId: string; trashIds: string[] }>,
+  ): Promise<Map<string, string>> {
+    const result = new Map<string, string>();
+    const nonEmpty = candidates.filter(({ trashIds }) => trashIds.length > 0);
+    if (nonEmpty.length === 0) return result;
+
+    const keeperIds = [...new Set(nonEmpty.map(({ keeperId }) => keeperId))];
+    const keepers = await this.db
       .selectFrom('asset')
-      .select(['originalFileName', 'livePhotoVideoId'])
-      .where('id', '=', keeperId)
+      .select(['id', 'originalFileName', 'livePhotoVideoId'])
+      .where('id', '=', anyUuid(keeperIds))
       .where('ownerId', '=', ownerId)
-      .executeTakeFirst();
-    if (!keeper || keeper.livePhotoVideoId || !mimeTypes.isHeic(keeper.originalFileName)) return;
+      .execute();
+    const eligibleKeepers = new Set(
+      keepers
+        .filter((keeper) => !keeper.livePhotoVideoId && mimeTypes.isHeic(keeper.originalFileName))
+        .map(({ id }) => id),
+    );
+    const withEligibleKeeper = nonEmpty.filter(({ keeperId }) => eligibleKeepers.has(keeperId));
+    if (withEligibleKeeper.length === 0) return result;
+
+    const allTrashIds = [...new Set(withEligibleKeeper.flatMap(({ trashIds }) => trashIds))];
     const sources = await this.db
       .selectFrom('asset')
       .select(['id', 'livePhotoVideoId'])
-      .where('id', '=', anyUuid(trashIds))
+      .where('id', '=', anyUuid(allTrashIds))
       .where('livePhotoVideoId', 'is not', null)
       .execute();
-    if (sources.length === 0 || new Set(sources.map(({ livePhotoVideoId }) => livePhotoVideoId)).size !== 1) return;
-    const { rows } = await sql<{ id: string; motionId: string }>`
-      select source.id, video.id as "motionId" from asset source
-      join asset keeper on keeper.id = ${keeperId}::uuid
+    const motionBySourceId = new Map(sources.map(({ id, livePhotoVideoId }) => [id, livePhotoVideoId!]));
+
+    const expectedCounts = new Map<string, number>();
+    const pairKeeperIds: string[] = [];
+    const pairSourceIds: string[] = [];
+    for (const { keeperId, trashIds } of withEligibleKeeper) {
+      const groupSources = [...new Set(trashIds)].filter((id) => motionBySourceId.has(id));
+      if (groupSources.length === 0) continue;
+      if (new Set(groupSources.map((id) => motionBySourceId.get(id))).size !== 1) continue;
+      expectedCounts.set(keeperId, groupSources.length);
+      for (const sourceId of groupSources) {
+        pairKeeperIds.push(keeperId);
+        pairSourceIds.push(sourceId);
+      }
+    }
+    if (pairKeeperIds.length === 0) return result;
+
+    const { rows } = await sql<{ keeperId: string; sourceId: string; motionId: string }>`
+      select keeper.id as "keeperId", source.id as "sourceId", video.id as "motionId"
+      from unnest(${pairKeeperIds}::uuid[], ${pairSourceIds}::uuid[]) as pairs(keeper_id, source_id)
+      join asset source on source.id = pairs.source_id
+      join asset keeper on keeper.id = pairs.keeper_id
       join asset video on video.id = source."livePhotoVideoId"
       join asset_exif source_exif on source_exif."assetId" = source.id
       join asset_exif keeper_exif on keeper_exif."assetId" = keeper.id
       join asset_exif video_exif on video_exif."assetId" = video.id
-      where source.id = any(${trashIds}::uuid[])
-        and source."ownerId" = ${ownerId}::uuid and keeper."ownerId" = source."ownerId" and video."ownerId" = source."ownerId"
+      where source."ownerId" = ${ownerId}::uuid and keeper."ownerId" = source."ownerId" and video."ownerId" = source."ownerId"
         and source."duplicateId" = keeper."duplicateId"
         and source.type = ${AssetType.Image} and keeper.type = ${AssetType.Image} and video.type = ${AssetType.Video}
         and source."deletedAt" is null and keeper."deletedAt" is null and video."deletedAt" is null
@@ -137,7 +181,23 @@ export class DuplicateRepository {
         and source_exif."livePhotoCID" = keeper_exif."livePhotoCID" and video_exif."livePhotoCID" = keeper_exif."livePhotoCID"
         and not ${isLocked('video')}
     `.execute(this.db);
-    return rows.length === sources.length ? rows[0]?.motionId : undefined;
+
+    const matchedByKeeper = new Map<string, { count: number; motionId: string }>();
+    for (const row of rows) {
+      const entry = matchedByKeeper.get(row.keeperId);
+      if (entry) {
+        entry.count++;
+      } else {
+        matchedByKeeper.set(row.keeperId, { count: 1, motionId: row.motionId });
+      }
+    }
+    for (const [keeperId, expected] of expectedCounts) {
+      const matched = matchedByKeeper.get(keeperId);
+      if (matched && matched.count === expected) {
+        result.set(keeperId, matched.motionId);
+      }
+    }
+    return result;
   }
   /**
    * FL-1660: the copies whose original cannot be relied on: offline, or with an open missing or corrupt
@@ -154,7 +214,7 @@ export class DuplicateRepository {
   }
   /** Read-only owner projection using the same eligibility predicates as getAll. */
   @GenerateSql({ params: [DummyValue.UUID, { excludeNsfw: true }] })
-  getSyncGroups(userId: string, options: DuplicatePrivacyOptions = {}, groupId?: string) {
+  getSyncGroups(userId: string, options: DuplicatePrivacyOptions = {}, groupId?: string | string[]) {
     return (
       this.db
         .selectFrom('asset')
@@ -165,7 +225,9 @@ export class DuplicateRepository {
         .$narrowType<{
           duplicateId: NotNull;
         }>()
-        .$if(!!groupId, (qb) => qb.where('asset.duplicateId', '=', asUuid(groupId!)))
+        .$if(!!groupId, (qb) =>
+          qb.where('asset.duplicateId', '=', Array.isArray(groupId) ? anyUuid(groupId) : asUuid(groupId!)),
+        )
         .where('asset.deletedAt', 'is', null)
         .where('asset.stackId', 'is', null)
         .$call((qb) => withHiddenContentFilter(qb, options))
@@ -437,6 +499,7 @@ export class DuplicateRepository {
   search({ assetId, embedding, maxDistance, type, userIds }: DuplicateSearch) {
     return this.db.transaction().execute(async (trx) => {
       await sql`set local hnsw.ef_search = 100`.execute(trx);
+      await sql`set local hnsw.iterative_scan = relaxed_order`.execute(trx);
       return await trx
         .with('cte', (qb) =>
           qb
@@ -468,19 +531,67 @@ export class DuplicateRepository {
    * estimate reads how many fall under each "How alike" choice; the time taken is the time estimate.
    */
   sampleNearestDistances(sampleSize: number): Promise<number[]> {
+    if (sampleSize <= 0) {
+      return Promise.resolve([]);
+    }
     return this.db.transaction().execute(async (trx) => {
       await sql`set local hnsw.ef_search = 100`.execute(trx);
-      const sample = await trx
-        .selectFrom('asset')
-        .$call(withDefaultVisibility)
-        .innerJoin('smart_search', 'asset.id', 'smart_search.assetId')
-        .select(['asset.id', 'asset.ownerId', 'asset.type', 'smart_search.embedding'])
-        .where('asset.deletedAt', 'is', null)
-        .where('asset.stackId', 'is', null)
-        .where('asset.type', 'in', [AssetType.Image, AssetType.Video])
-        .orderBy(sql`random()`)
-        .limit(sampleSize)
-        .execute();
+      await sql`set local hnsw.iterative_scan = relaxed_order`.execute(trx);
+      // Avoid sorting the full smart_search embedding table (multi-GB on large libraries): sample asset IDs first
+      // (using TABLESAMPLE SYSTEM when the table is large enough) and fetch embeddings only for the sampled rows.
+      const estimate = await sql<{ estimated: number }>`
+        select greatest(reltuples, 0)::double precision as estimated
+        from pg_class
+        where oid = 'public.asset'::regclass
+      `.execute(trx);
+      const estimatedRows = Number(estimate.rows[0]?.estimated ?? 0);
+      let sample: Array<{ id: string; ownerId: string; type: AssetType; embedding: string }> = [];
+      if (estimatedRows > sampleSize * 50) {
+        const pct = Math.min(100, Math.max(0.1, ((sampleSize * 20) / estimatedRows) * 100));
+        const sampled = await sql<{ id: string; ownerId: string; type: AssetType; embedding: string }>`
+          with picked as (
+            select asset.id, asset."ownerId", asset.type
+            from public.asset tablesample system (${sql.raw(pct.toFixed(4))})
+            where ${isDefaultVisible('asset')}
+              and asset."deletedAt" is null
+              and asset."stackId" is null
+              and asset.type in (${AssetType.Image}, ${AssetType.Video})
+              and exists (select 1 from public.smart_search s where s."assetId" = asset.id)
+            order by random()
+            limit ${sampleSize}
+          )
+          select picked.id, picked."ownerId", picked.type, s.embedding
+          from picked
+          join public.smart_search s on s."assetId" = picked.id
+        `.execute(trx);
+        sample = sampled.rows;
+      }
+      if (sample.length < sampleSize) {
+        sample = await trx
+          .with('picked', (qb) =>
+            qb
+              .selectFrom('asset')
+              .$call(withDefaultVisibility)
+              .select(['asset.id', 'asset.ownerId', 'asset.type'])
+              .where('asset.deletedAt', 'is', null)
+              .where('asset.stackId', 'is', null)
+              .where('asset.type', 'in', [AssetType.Image, AssetType.Video])
+              .where((eb) =>
+                eb.exists(
+                  eb
+                    .selectFrom('smart_search')
+                    .select('smart_search.assetId')
+                    .whereRef('smart_search.assetId', '=', 'asset.id'),
+                ),
+              )
+              .orderBy(sql`random()`)
+              .limit(sampleSize),
+          )
+          .selectFrom('picked')
+          .innerJoin('smart_search', 'picked.id', 'smart_search.assetId')
+          .select(['picked.id', 'picked.ownerId', 'picked.type', 'smart_search.embedding'])
+          .execute();
+      }
       const distances: number[] = [];
       for (const item of sample) {
         const nearest = await trx

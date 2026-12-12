@@ -1,8 +1,5 @@
 /* Relative imports are required by the standalone image worker. */
 /* eslint-disable no-restricted-imports */
-import { ASSET_DEVELOP_BITMAP_MASK_KINDS, AssetDevelopMaskKind } from './develop-values.js';
-import type { LinearHdrImage } from './image-hdr.js';
-import { SharpResourceLimitError } from './sharp-protocol.js';
 import { type DevelopBitmap, type DevelopLinearFill, orientedToOriginal } from '../utils/develop-cleanup.js';
 import { perspectiveFor, perspectiveSourcePoint } from '../utils/develop-perspective.js';
 import {
@@ -15,6 +12,9 @@ import {
   originalMaskWeight,
   straightenScale,
 } from '../utils/develop-recipe.js';
+import { ASSET_DEVELOP_BITMAP_MASK_KINDS, AssetDevelopMaskKind } from './develop-values.js';
+import type { LinearHdrImage } from './image-hdr.js';
+import { SharpResourceLimitError } from './sharp-protocol.js';
 import type { AssetDevelopMask, KnownAssetDevelopRecipe } from 'src/dtos/asset-develop.dto.js';
 
 /** Verified fill artifacts are sRGB. Convert before compositing, then premultiply for filtered sampling. */

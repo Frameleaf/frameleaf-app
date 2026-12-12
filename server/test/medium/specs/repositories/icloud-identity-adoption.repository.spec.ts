@@ -1353,15 +1353,14 @@ describe('iCloud exact identity adoption', () => {
         claimGlobalLock: { started: 0, completed: 0, elapsedMs: 0, maxMs: 0 },
         claimConnectionLock: { started: 0, completed: 0, elapsedMs: 0, maxMs: 0 },
         claimCandidate: { started: 0, completed: 0, elapsedMs: 0, maxMs: 0 },
-        claimLocalReservations: { started: 0, completed: 0, elapsedMs: 0, maxMs: 0 },
-        claimGlobalReservations: { started: 0, completed: 0, elapsedMs: 0, maxMs: 0 },
+        claimReservations: { started: 0, completed: 0, elapsedMs: 0, maxMs: 0 },
         claimOther: { started: 0, completed: 0, elapsedMs: 0, maxMs: 0 },
         adoptionOwnerLock: { started: 0, completed: 0, elapsedMs: 0, maxMs: 0 },
         adoptionExclusiveAdvisoryLock: { started: 0, completed: 0, elapsedMs: 0, maxMs: 0 },
         adoptionOther: { started: 0, completed: 0, elapsedMs: 0, maxMs: 0 },
       };
       type Statement = keyof typeof statementTimings;
-      const planStatements = ['claimCandidate', 'claimLocalReservations', 'claimGlobalReservations'] as const;
+      const planStatements = ['claimCandidate', 'claimReservations'] as const;
       const planStatementLookup: readonly Statement[] = planStatements;
       type PlanStatement = (typeof planStatements)[number];
       const pendingPlans = new WeakMap<QueryId, PlanStatement>();
@@ -1442,14 +1441,15 @@ describe('iCloud exact identity adoption', () => {
               if (scope === 'claim') {
                 if (template.includes("hashtextextended('icloud-staging-reservations',0)")) {
                   statement = 'claimGlobalLock';
-                } else if (template.includes('FROM public.icloud_connection') && template.includes('FOR UPDATE')) {
+                } else if (
+                  template.includes('FROM public.icloud_connection') &&
+                  (template.includes('FOR UPDATE') || template.includes('FOR SHARE'))
+                ) {
                   statement = 'claimConnectionLock';
                 } else if (template.includes(`ORDER BY "connectionId",CASE WHEN status='committed'`)) {
                   statement = 'claimCandidate';
                 } else if (template.includes('sum("reservedBytes")')) {
-                  statement = template.includes('WHERE "connectionId"=')
-                    ? 'claimLocalReservations'
-                    : 'claimGlobalReservations';
+                  statement = 'claimReservations';
                 }
               } else if (template.includes('pg_advisory_xact_lock(')) {
                 // Digest, metadata and pathname locks are intentionally not relabelled as separate waits.

@@ -417,6 +417,7 @@ export class ClassificationService extends BaseService {
   @OnEvent({ name: 'JobSuccess', workers: [FrameleafWorker.Microservices] })
   async onPalettePublished({ job, response }: ArgOf<'JobSuccess'>) {
     if (job.name !== JobName.AssetPaletteExtract || response !== JobStatus.Success) return;
+    if (!(await this.classificationRepository.hasEnabledRules())) return;
     const asset = await this.assetRepository.getById(job.data.id);
     // Only colour rules can change their answer once a palette is ready.
     if (asset)
@@ -515,7 +516,8 @@ export class ClassificationService extends BaseService {
    * Encode visual phrases. `[]` for none; `undefined` when there are phrases and visual matching is
    * off or the service cannot be reached — callers must then change nothing.
    */
-  private async encodePhrases(phrases: string[]): Promise<string[] | undefined> {
+  /** Visual phrases encoded for comparison; [] for none, undefined when visual matching is off or unreachable. */
+  async encodePhrases(phrases: string[]): Promise<string[] | undefined> {
     if (phrases.length === 0) {
       return [];
     }

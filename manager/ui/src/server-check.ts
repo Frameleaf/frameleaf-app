@@ -63,7 +63,7 @@ export const CHECK_LABELS: Record<string, string> = {
   writers: 'Other containers',
 };
 /** The checks in the order Manager runs them, for the list shown while it looks. */
-export const checkOrder = (flow: 'install' | 'import' | 'restore', containers = false, host: CheckHost = 'linux') => [
+export const checkOrder = (flow: 'install' | 'import' | 'adopt' | 'restore', containers = false, host: CheckHost = 'linux') => [
   'docker',
   'room',
   'media',
@@ -411,9 +411,9 @@ export const attention = (rows: CheckRow[]) =>
  * What the step says once every check has finished. Only a problem stops the install. The prototype's words are
  * for an install, which an import also is; a restore says what it does.
  */
-export function checkSummary(rows: CheckRow[], flow: 'install' | 'import' | 'restore' = 'install') {
-  const doing = flow === 'restore' ? 'restoring' : 'installing',
-    can = flow === 'restore' ? 'restore' : 'install';
+export function checkSummary(rows: CheckRow[], flow: 'install' | 'import' | 'adopt' | 'restore' = 'install') {
+  const doing = flow === 'restore' ? 'restoring' : flow === 'adopt' ? 'adding this server' : 'installing',
+    can = flow === 'restore' ? 'restore' : flow === 'adopt' ? 'take over this server' : 'install';
   const problems = rows.filter((row) => row.status === 'problem').length;
   const notes = rows.filter((row) => row.status === 'warning' || row.status === 'unknown').length;
   if (problems)

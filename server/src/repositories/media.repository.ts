@@ -513,6 +513,25 @@ export class MediaRepository {
     );
   }
 
+  async generatePersonThumbnail(
+    ...args: SharpArguments<'generatePersonThumbnail'>
+  ): Promise<Omit<SharpResult<'generatePersonThumbnail'>, 'rung'> & { rung?: StillRung; designRung?: DesignRung }> {
+    const [input, options, personOptions, output] = args;
+    if (typeof input === 'string' && !options.raw && mimeTypes.isDesign(input)) {
+      return this.onDesignLadder(
+        input,
+        (source) => sharpProcessPool.run('generatePersonThumbnail', [source, options, personOptions, output]),
+        false,
+      );
+    }
+    return this.stillLadder(
+      input,
+      options,
+      (source, decode) => sharpProcessPool.run('generatePersonThumbnail', [source, decode, personOptions, output]),
+      (error) => error.decodeFailure,
+    );
+  }
+
   /**
    * FL-1356: the one ladder every still goes down, so a known file type always opens somewhere.
    * The image worker tries libvips strictly, then leniently (`decode`). When that fails for a file, the other

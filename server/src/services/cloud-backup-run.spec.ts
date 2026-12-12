@@ -4,8 +4,9 @@ import {
   encryptFile as encryptLockedFile,
   generateKeyPair as generateLockedKeyPair,
 } from '@frameleaf/locked-crypto';
+import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -21,7 +22,11 @@ import { fileTreePath, treeKey } from 'src/utils/cloud-backup-catalog.js';
 import { type VaultKeyring, openVault, readVaultCatalog, readVaultFile } from 'src/utils/cloud-backup-vault.js';
 
 /** Files this run cannot look at (`stat`) or cannot read, by path: a stale mount, a failing disk. */
-const broken = vitest.hoisted(() => ({ stat: new Set<string>(), read: new Set<string>() }));
+const broken = vitest.hoisted(() => ({
+  stat: new Set<string>(),
+  read: new Set<string>(),
+  reads: [] as string[],
+}));
 const failure = vitest.hoisted(
   () => (code: string, path: string) => Object.assign(new Error(`${code}: ${path}`), { code }),
 );
@@ -37,6 +42,7 @@ vitest.mock('node:fs', async (original) => {
   return {
     ...actual,
     createReadStream: (path: string, ...rest: never[]) => {
+      broken.reads.push(path);
       const stream = actual.createReadStream(path, ...rest);
       if (broken.read.has(path)) {
         stream.destroy(failure('EIO', path));
@@ -47,6 +53,15 @@ vitest.mock('node:fs', async (original) => {
 });
 
 const sha256 = (body: Buffer) => createHash('sha256').update(body).digest('hex');
+const hasJxlTools = (() => {
+  try {
+    execFileSync('cjxl', ['--version'], { stdio: 'ignore' });
+    execFileSync('djxl', ['--version'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
 const OWNER = '0195a1b2-0000-7000-8000-00000000000a';
 const OTHER = '0195a1b2-0000-7000-8000-00000000000b';
 const A1 = '0195a1b2-0000-7000-8000-0000000000a1';
@@ -105,6 +120,7 @@ describe('a cloud backup run on the backup engine (FL-1676)', () => {
   afterEach(async () => {
     broken.stat.clear();
     broken.read.clear();
+    broken.reads.length = 0;
     await rm(root, { recursive: true, force: true });
   });
 
@@ -274,6 +290,63 @@ describe('a cloud backup run on the backup engine (FL-1676)', () => {
     expect((await content(first.stored.key, gone)).length).toBe(90_000);
     // Almost nothing new was stored: the sidecar, the trees and the catalog.
     expect(second.stored.snapshot.stats.storedBytes).toBeLessThan(10_000);
+  });
+
+  describe.skipIf(!hasJxlTools)('JPEG originals as lossless JPEG XL (FL-1033)', () => {
+    const one = () => join(media, 'library', 'a', 'one.jpg');
+    let jpeg: Buffer;
+    beforeEach(async () => {
+      vitest.stubEnv('FRAMELEAF_CLOUD_BACKUP_JXL', 'true');
+      jpeg = await readFile(join(import.meta.dirname, '../../test/fixtures/formats/jpeg/baseline.jpg'));
+      await writeFile(one(), jpeg);
+    });
+    afterEach(() => {
+      vitest.unstubAllEnvs();
+    });
+
+    it('stores the JPEG XL, describes the JPEG, and reuses it unread while it has not changed', async () => {
+      const first = await run();
+      const original = (await readVaultCatalog(repository, first.stored.snapshot)).assets[A1].files[0];
+      expect(original).toMatchObject({ sha256: sha256(jpeg), size: jpeg.length, transform: 'jxl-jpeg-recon' });
+      const stored = await content(first.stored.key, original.objectKey!);
+      expect(stored.length).toBe(original.storedSize);
+      expect(sha256(stored)).toBe(original.storedSha256);
+      expect(stored.length).toBeLessThan(jpeg.length);
+      // what is not a JPEG is stored as it is, whatever its name
+      const theirs = (await readVaultCatalog(repository, first.stored.snapshot)).assets[B1].files[0];
+      expect(theirs.transform).toBeUndefined();
+
+      const second = await run();
+      expect(second).toMatchObject({ uploaded: 0, skipped: 5 });
+      expect((await readVaultCatalog(repository, second.stored.snapshot)).assets[A1].files[0]).toEqual(original);
+      // nothing of the work is left behind
+      expect(await readdir(join(root, 'scratch'))).toEqual([]);
+    });
+
+    it('describes one the last catalog left out by what storage really holds', async () => {
+      const first = await run();
+      const original = (await readVaultCatalog(repository, first.stored.snapshot)).assets[A1].files[0];
+      // another item has the path now, and the file cannot be looked at: the engine keeps the JPEG XL, the
+      // catalog leaves it out, as it was never recorded for this item
+      const A9 = '0195a1b2-0000-7000-8000-0000000000a9';
+      assets = [asset(A9, OWNER, one()), ...assets.slice(1)];
+      broken.stat.add(one());
+      const second = await run();
+      expect(second).toMatchObject({ kept: 0, missing: 1 });
+      expect(Object.keys((await readVaultCatalog(repository, second.stored.snapshot)).assets)).not.toContain(A9);
+
+      // the next run takes it unread, unchanged, with no record of it: storage is read to say what it holds
+      broken.stat.clear();
+      const third = await run();
+      expect(third).toMatchObject({ missing: 0, uploaded: 0 });
+      expect((await readVaultCatalog(repository, third.stored.snapshot)).assets[A9].files[0]).toMatchObject({
+        sha256: sha256(jpeg),
+        size: jpeg.length,
+        transform: 'jxl-jpeg-recon',
+        storedSha256: original.storedSha256,
+        storedSize: original.storedSize,
+      });
+    });
   });
 
   describe('a file that is there but cannot be read', () => {
@@ -491,6 +564,32 @@ describe('a cloud backup run on the backup engine (FL-1676)', () => {
         broken.read.add(keyPath());
         await expect(run({}, using())).resolves.toMatchObject({ kept: 0, missing: 1, unprotected: 1 });
       });
+
+      it('still detects a skipped sealed derivative when the prior backup omitted its original and no live key file exists', async () => {
+        const pair = generateLockedKeyPair();
+        const sidecar = join(media, 'library', 'a', 'one.jpg.xmp');
+        const plain = join(root, 'plain-sidecar');
+        await writeFile(plain, '<x:xmpmeta/>');
+        await rm(sidecar);
+        await encryptLockedFile(plain, sidecar, [{ publicKey: pair.publicKey }], {
+          assetId: A1,
+          kind: 'sidecar',
+          originalFileName: 'one.jpg.xmp',
+          mime: 'application/xml',
+        });
+        // Remove the original so the prior catalog keeps only the encrypted derivative without an asset checksum.
+        await rm(join(media, 'library', 'a', 'one.jpg'));
+        const first = await run({}, using());
+        expect(first.sealedKeyIds).toHaveLength(1);
+        const firstCatalog = await readVaultCatalog(repository, first.stored.snapshot);
+        expect(firstCatalog.assets[A1].checksum).toBeUndefined();
+        expect(firstCatalog.assets[A1].fileCreatedAt).toBeDefined();
+
+        // On the next backup the encrypted derivative is skipped (unchanged) and no live key file exists for OWNER.
+        const second = await run({}, using());
+        expect(second.skipped).toBeGreaterThan(0);
+        expect(second.sealedKeyIds).toEqual(first.sealedKeyIds);
+      });
     });
   });
 
@@ -531,5 +630,99 @@ describe('a cloud backup run on the backup engine (FL-1676)', () => {
     expect((await repository.listSnapshots()).map(({ key }) => key)).toEqual([again.stored.key]);
     // Only the dump (a new one each run), the trees and the catalog were left to send.
     expect(again.stored.snapshot.stats.storedBytes).toBeLessThan(10_000);
+  });
+
+  it('gunzips the database dump in a single pass while measuring its uncompressed size inline', async () => {
+    broken.reads.length = 0;
+    const outcome = await run();
+    const dumpReads = broken.reads.filter((readPath) => readPath.endsWith('.sql.gz'));
+    expect(dumpReads).toHaveLength(1);
+    expect(outcome.stored.problems).toEqual([]);
+    expect(outcome.summary.database).toEqual({
+      key: 'database/cloud-backup-frameleaf-db-backup-20261110T030000-v1.0.0-pg19.sql',
+      sha256: sha256(SQL),
+      size: SQL.length,
+    });
+    expect((await content(outcome.stored.key, outcome.summary.database!.key)).equals(SQL)).toBe(true);
+  });
+
+  it('streams multi-chunk catalogs with exact JSON structure, ordering, albums, people, profiles, and locked keys', async () => {
+    await mkdir(join(media, 'locked-keys'), { recursive: true });
+    await writeFile(join(media, 'locked-keys', `${OWNER}.json`), '{"not":"a real key file"}');
+    const pad = 'x'.repeat(25_000);
+    // Return assets out of id order so the in-place fallback sort is exercised too.
+    assets = [assets[2], assets[0], assets[1]];
+    const using = index();
+    using.listAssets
+      .mockImplementationOnce(() => Promise.resolve(assets))
+      .mockImplementation(() => Promise.resolve([]));
+    const baseDetails = using.getAssetDetails.getMockImplementation()!;
+    using.getAssetDetails.mockImplementation(async (ids) => {
+      const found = await baseDetails(ids);
+      for (const [id, item] of found) {
+        item.details.description = `${id}:${pad}`;
+        if (id === A1) {
+          item.details.albums = [
+            { id: 'album-1', name: 'Rockies' },
+            { id: 'album-2', name: 'Alps' },
+          ];
+          item.details.faces = [
+            {
+              personId: 'person-1',
+              boundingBoxX1: 0,
+              boundingBoxY1: 0,
+              boundingBoxX2: 10,
+              boundingBoxY2: 10,
+              imageWidth: 100,
+              imageHeight: 100,
+            },
+          ] as never;
+        }
+      }
+      return found;
+    });
+    using.getAlbumRecords.mockResolvedValue(
+      new Map([
+        [
+          'album-1',
+          {
+            name: 'Rockies',
+            description: pad,
+            ownerId: OWNER,
+            coverAssetId: null,
+            order: 'desc' as const,
+            sharedUsers: [],
+          },
+        ],
+        [
+          'album-2',
+          {
+            name: 'Alps',
+            description: pad,
+            ownerId: OWNER,
+            coverAssetId: null,
+            order: 'desc' as const,
+            sharedUsers: [],
+          },
+        ],
+      ]),
+    );
+    using.getPersonRecords.mockResolvedValue(
+      new Map([
+        [`${OWNER}:person-1`, { ownerId: OWNER, name: 'Ada', birthDate: null, isHidden: false, isFavorite: true }],
+      ]),
+    );
+
+    const outcome = await run({}, using);
+    const rawCatalog = await content(outcome.stored.key, 'catalog/catalog.json');
+    expect(rawCatalog.length).toBeGreaterThan(64 * 1024);
+    const catalog = await readVaultCatalog(repository, outcome.stored.snapshot);
+    expect(summarizeCatalog(catalog)).toEqual(outcome.summary);
+    expect(Object.keys(catalog.assets)).toEqual([A1, A2, B1]);
+    expect(catalog.assets[A1].files.map(({ role }) => role)).toEqual(['original', 'sidecar']);
+    expect(Object.keys(catalog.profiles)).toEqual([OWNER]);
+    expect(Object.keys(catalog.lockedKeys ?? {})).toEqual([OWNER]);
+    expect(Object.keys(catalog.albums)).toEqual(['album-1', 'album-2']);
+    expect(Object.keys(catalog.people)).toEqual([`${OWNER}:person-1`]);
   });
 });

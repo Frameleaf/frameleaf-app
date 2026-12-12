@@ -1,6 +1,6 @@
 /**
  * Frameleaf
- * 1.3.7
+ * 1.3.11
  * DO NOT MODIFY - This file has been generated using oazapfts.
  * See https://www.npmjs.com/package/oazapfts
  */
@@ -2016,6 +2016,11 @@ export type AdminConfigMachineLearningAvailabilityChecksDto = {
     interval: number;
     timeout: number;
 };
+export type AdminConfigWildlifeDto = {
+    /** Name birds and wildlife in photos so they can be searched */
+    enabled: boolean;
+    scope: WildlifeScope;
+};
 export type AdminConfigZeroShotTaggingDto = {
     /** Whether zero-shot auto-tagging is enabled */
     enabled: boolean;
@@ -2029,6 +2034,7 @@ export type AdminConfigClipDto = {
     enabled: boolean;
     /** Name of the model to use */
     modelName: string;
+    wildlife?: AdminConfigWildlifeDto;
     zeroShotTagging: AdminConfigZeroShotTaggingDto;
 };
 export type AdminConfigDuplicateDetectionDto = {
@@ -4696,8 +4702,14 @@ export type MemoriesResponse = {
     occasionRegion: string;
     /** Whether to make Mother's Day and Father's Day memories */
     occasions: boolean;
+    /** When the On this day notification arrives, as HH:mm on your clock */
+    pushTime: string;
+    /** Your time zone for pushTime; empty follows the server */
+    pushTimeZone: string;
     /** Whether memories appear in web sidebar */
     sidebarWeb: boolean;
+    /** Whether to send a notification when the weekly recap is ready; off by default */
+    weeklyRecapPush: boolean;
 };
 export type PeopleResponse = {
     /** Whether people are enabled */
@@ -4979,8 +4991,14 @@ export type MemoriesUpdate = {
     occasionRegion?: OccasionRegion;
     /** Whether to make Mother's Day and Father's Day memories */
     occasions?: boolean;
+    /** When the On this day notification arrives, as HH:mm on your clock */
+    pushTime?: string;
+    /** Your time zone for pushTime, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too */
+    pushTimeZone?: string;
     /** Whether memories appear in web sidebar */
     sidebarWeb?: boolean;
+    /** Whether to send a notification when the weekly recap is ready; off by default */
+    weeklyRecapPush?: boolean;
 };
 export type PeopleUpdate = {
     /** Whether people are enabled */
@@ -6609,8 +6627,6 @@ export type AlbumUserAddDto = {
 export type AddUsersDto = {
     /** Album users to add */
     albumUsers: AlbumUserAddDto[];
-    /** Also share all sub-albums below this album or collection with the same role (default false) */
-    includeSubAlbums?: boolean;
 };
 export type AlbumVersionDto = {
     /** The folder inside the album's folder holding it ('' for the album's folder) */
@@ -7201,6 +7217,8 @@ export type AssetMediaCreateDto = {
     metadata?: AssetMetadataUpsertItemDto[];
     /** Sidecar file data */
     sidecarData?: Blob;
+    /** FL-2055: the uploader's IANA time zone. A file with no date of its own is dated in it, so an evening upload keeps its local day. A date or zone in the file wins */
+    timeZone?: string;
     /** FL-887: through a shared link that asks for it, the visitor's name, shown to the link's owner beside what they added. Ignored otherwise */
     uploaderName?: string;
     visibility?: AssetVisibility;
@@ -7667,6 +7685,31 @@ export type CastMediaUrlResponseDto = {
     /** The signed URL path (`/api/cast/{token}`), relative to the server origin. Prefix the server address the Cast receiver can reach. Works without a session token or cookies until `expiresAt`; never contains a session token. */
     path: string;
 };
+export type AssetCreationDto = {
+    /** The result: a new photo (Restyle) or video (Animate) */
+    assetId: string;
+    /** What the AI Wallet was charged for this result, USD; null when not known yet, or for anyone but the requester */
+    chargedUsd?: number | null;
+    /** When the job was confirmed */
+    createdAt: string;
+    kind: CloudCreateKind;
+    /** What the result is called, for example "Natural clip" or "Watercolour" */
+    label: string;
+    /** The Frameleaf Cloud model that made it */
+    modelSku: string;
+    /** The job that made it */
+    operationId: string;
+    /** The original it was made from; null when the caller cannot see the original */
+    sourceAssetId: string | null;
+    /** The original’s file name, only when the caller can see the original */
+    sourceFileName?: string;
+};
+export type AssetCreationsDto = {
+    /** When this item is a result: what it was made from */
+    madeFrom: (AssetCreationDto) | null;
+    /** Results made from this item that the caller can see, newest first */
+    results: AssetCreationDto[];
+};
 export type AssetDevelopCrop = {
     /** Crop height as a fraction of the frame */
     h: number;
@@ -8004,6 +8047,16 @@ export type CloudMlJobModelDto = {
     /** One start fee, USD */
     startFeeUsd: number;
 };
+export type CloudMlJobPerResultDto = {
+    /** How many results are asked for */
+    items: number;
+    /** The prices are samples until they are set; show "Sample price" */
+    sample: boolean;
+    /** The price if every result is made, USD; only results made are taken */
+    totalUsd: number;
+    /** The fixed price of one result, USD */
+    unitUsd: number;
+};
 export type CloudMlJobPerUnitDto = {
     /** Likely cost per unit, start fees included, USD; an estimate, never a price */
     p50Usd: number;
@@ -8070,6 +8123,8 @@ export type CloudMlJobEstimateResponseDto = {
     p50Usd: number;
     /** High end, in nine cases out of ten, USD */
     p90Usd: number;
+    /** FL-1080, Animate and Restyle only: a fixed price per delivered result. Nothing is held; the AI Wallet is charged when results are ready, only for those made */
+    perResult?: CloudMlJobPerResultDto;
     /** The GPU rate per metered second, USD */
     perSecondUsd: number;
     perUnit: CloudMlJobPerUnitDto;
@@ -8994,6 +9049,27 @@ export type AssistantReasonDto = {
     /** Why this item matched, most specific first */
     items: AssistantReasonItemDto[];
 };
+export type AssistantRequestArgumentsDto = {
+    /** `add_to_album`: the album, by name */
+    album?: string;
+    /** `create_album`: the name of the new album */
+    name?: string;
+    /** `share_with`: the partner, by name */
+    person?: string;
+    /** `make_movie`: a song from the library, by name */
+    song?: string;
+    /** `tag`: the tags, by name */
+    tags?: string[];
+    /** `make_movie`: the title at the start of the movie */
+    title?: string;
+};
+export type AssistantRequestDto = {
+    /** What was searched for the change; null when the question means the items already on screen */
+    about: string | null;
+    arguments: AssistantRequestArgumentsDto;
+    /** The change asked for, as `POST /assistant/actions` names it. Plain string */
+    tool: string;
+};
 export type SearchFacetCountResponseDto = {
     /** Number of assets with this facet value */
     count: number;
@@ -9038,12 +9114,16 @@ export type SearchResponseDto = {
 export type AssistantAskResponseDto = {
     /** What planned the search: `planner` (a planner model) or `rules`. Plain string; new values may appear */
     answeredBy: string;
+    /** The computer on the home network that planned the search, when it was not this server */
+    answeredOn?: string;
     /** The search that was run */
     plan: AssistantPlanFiltersDto;
     /** The question as asked */
     query: string;
     /** Why each result matched, one entry per result */
     reasons: AssistantReasonDto[];
+    /** Present when the question asks for a change rather than a search. Nothing was changed: propose it with `POST /assistant/actions` for the results of this answer, or for the items already on screen when `about` is null */
+    request?: AssistantRequestDto;
     results: SearchResponseDto;
     /** One line describing what was searched */
     summary: string;
@@ -10033,15 +10113,114 @@ export type ClassificationSettingsDto = {
     /** Whether visual phrases can be compared right now */
     visualSearchAvailable: boolean;
 };
+export type CloudCreationErrorDto = {
+    code: string;
+    message: string;
+};
+export type CloudCreationRefusalDto = {
+    message: string;
+    reason: string;
+};
+export type CloudCreationItemDto = {
+    /** Why Frameleaf Cloud declined this photo; never charged */
+    refusal: (CloudCreationRefusalDto) | null;
+    /** The new item, once made, when the caller can see it now */
+    resultAssetId: string | null;
+    /** null when the caller cannot see the original now */
+    sourceAssetId: string | null;
+    status: CloudCreateItemStatus;
+};
+export type CloudCreationSettingsDto = {
+    hint?: string;
+    lengthSeconds?: number;
+    movement?: CloudCreateMovement;
+    strength?: number;
+    style?: CloudCreateStyle;
+};
+export type CloudCreationJobDto = {
+    activityStage: CloudMlJobActivityStage;
+    /** What the AI Wallet was charged once settled, USD; null until then */
+    chargedUsd: number | null;
+    createdAt: string;
+    /** Why nothing was made: cloud_create_refused (every photo declined), cloud_ml_insufficient_credits, cloud_ml_daily_cap, or another failure */
+    error: (CloudCreationErrorDto) | null;
+    /** Time left, when Frameleaf Cloud says */
+    etaSeconds: number | null;
+    items: CloudCreationItemDto[];
+    kind: CloudCreateKind;
+    /** The job; cancel it with cancelMediaOperation */
+    operationId: string;
+    /** 0 to 100 */
+    progress: number;
+    /** The price if every result is made, USD */
+    quotedTotalUsd: number;
+    /** The prices are samples until they are set */
+    sample: boolean;
+    settings: CloudCreationSettingsDto;
+    /** The originals the caller can see now */
+    sourceAssetIds: string[];
+    /** The first original’s file name */
+    sourceFileName?: string;
+    /** The fixed price of one result, USD */
+    unitUsd: number;
+};
+export type CloudCreatePricesDto = {
+    /** A 10 second clip, USD */
+    animate10Usd: number;
+    /** A 5 second clip, USD */
+    animate5Usd: number;
+    /** One restyled photo, USD */
+    restyleUsd: number;
+    sample: boolean;
+};
+export type CloudCreationsDto = {
+    /** Whether Create can go to Frameleaf Cloud now, from the last check */
+    available: boolean;
+    /** AI Wallet balance minus holds, USD, from the last check */
+    availableUsd: number | null;
+    /** The Frameleaf Cloud destination to estimate with */
+    destinationId: string | null;
+    inProgress: CloudCreationJobDto[];
+    /** The fixed prices Frameleaf Cloud quotes now; null when not linked or not known */
+    prices?: (CloudCreatePricesDto) | null;
+    /** not-set-up, turned-off, kept-on-this-server or an admission refusal, when not available */
+    reason: string | null;
+    /** Results made, newest first */
+    recent: AssetCreationDto[];
+};
+export type CloudCreateRequestDto = {
+    /** Restyle several photos: every photo, at most 20, assetId among them */
+    assetIds?: string[];
+    /** Animate: optional words that guide the movement only, at most 80 characters */
+    hint?: string;
+    kind: CloudCreateKind;
+    /** Animate: the clip length, 5 or 10 seconds */
+    lengthSeconds?: 5 | 10;
+    /** Animate: how the photo moves */
+    movement?: CloudCreateMovement;
+    /** Restyle: from closer to the photo (0.1) to more of the style (1); 0.7 when omitted */
+    strength?: number;
+    /** Restyle: the new look */
+    style?: CloudCreateStyle;
+};
 export type CloudMlJobCreateDto = {
     /** The owner confirmed that the preview or file leaves this server for Frameleaf Cloud */
     acknowledgeDataLeaves: true;
     /** The consent version shown with the estimate */
     consentVersion: string;
+    /** FL-1080: the Animate or Restyle settings shown; refused when they are not what was estimated */
+    create?: CloudCreateRequestDto;
     /** The estimate the owner saw and confirmed */
     estimateId: string;
 };
+export type CloudMlJobCreateResponseDto = {
+    /** How many results are being made */
+    items: number;
+    kind: CloudCreateKind;
+};
 export type CloudMlJobResponseDto = {
+    /** FL-1080: set on an Animate or Restyle job; follow it with getCloudCreation */
+    create?: CloudMlJobCreateResponseDto;
     /** The job in Activity; cancel it there */
     operationId: string;
     /** The restoration or Smooth motion version it renders */
@@ -10053,6 +10232,8 @@ export type CloudMlJobEstimateRequestDto = {
     allowHandTinted?: boolean;
     /** The photo or video */
     assetId: string;
+    /** FL-1080: Animate or Restyle this photo on Frameleaf Cloud at a fixed price per result. With it, purpose and stage are not read (send restoration and full) */
+    create?: CloudCreateRequestDto;
     /** The Frameleaf Cloud processing destination; never inferred */
     destinationId: string;
     /** Smooth motion preview: how many frames each frame becomes (2×, 4× or 8×) */
@@ -10637,6 +10818,7 @@ export type DesktopWorkerClaimDto = {
         expiresAt: string;
         generation: number;
         id: string;
+        inputBase64?: string;
         inputKind: DesktopInputKind;
         inputSha256: string;
         maxInputBytes: number;
@@ -10646,6 +10828,25 @@ export type DesktopWorkerClaimDto = {
         sessionId: string;
         taskId: string;
     } | null;
+    tasks?: {
+        authorizationEpoch: number;
+        configJson: string;
+        configSha256: string;
+        deviceId: string;
+        executionDeadline: string;
+        expiresAt: string;
+        generation: number;
+        id: string;
+        inputBase64?: string;
+        inputKind: DesktopInputKind;
+        inputSha256: string;
+        maxInputBytes: number;
+        modelKey: string;
+        qualificationExpiresAt: string;
+        qualificationId: string;
+        sessionId: string;
+        taskId: string;
+    }[];
 };
 export type DesktopModelInventoryDto = {
     protocolVersion: number;
@@ -10676,6 +10877,10 @@ export type DesktopAcceptedQualificationDto = {
     reportSha256: string;
     runtimeFingerprint: string;
     sessionId: string;
+};
+export type DesktopWorkerReadyDto = {
+    accepted: boolean;
+    modelKeys: string[];
 };
 export type DevelopBatchSummaryDto = {
     createdAt: string;
@@ -11751,6 +11956,8 @@ export type FeedPageResponseDto = {
     items: FeedItemDto[];
     /** Pass as `before` to read the next page; null on the last page */
     nextCursor: string | null;
+    /** Up to when the feed was marked seen before this read; newer items are new to the reader */
+    seenAt: string | null;
 };
 export type FeedSeenDto = {
     /** Mark everything up to this moment as seen (usually the newest item shown); now by default */
@@ -11759,6 +11966,25 @@ export type FeedSeenDto = {
 export type FeedUnseenCountResponseDto = {
     /** Feed items newer than the last seen mark, at most 100 */
     count: number;
+};
+export type FrameItemDto = {
+    /** The photo */
+    assetId: string;
+    /** Place and year, or the year alone */
+    caption: string | null;
+    /** Height in pixels as displayed, 0 when unknown */
+    height: number;
+    /** Taller than wide */
+    isPortrait: boolean;
+    /** When it was taken, in the local time of the photo */
+    takenAt: string;
+    /** Width in pixels as displayed, 0 when unknown */
+    width: number;
+};
+export type FrameFeedResponseDto = {
+    items: FrameItemDto[];
+    /** Pass as `cursor` for the next page. The feed starts over when it runs out; null only when it is empty */
+    nextCursor: string | null;
 };
 export type HelpArticleResponseDto = {
     id: string;
@@ -12459,11 +12685,19 @@ export type TakeoutOptionsResponseDto = {
     dates: boolean;
     descriptions: boolean;
     favorites: boolean;
+    /** The kind of export the import reads, when it is not a Google Photos Takeout: `flickr` */
+    format?: string;
     includeTrashed: boolean;
     locations: boolean;
+    /** Photos the source marked as not public go into Locked */
+    lockPrivate?: boolean;
     selectedAlbums?: string[];
     sidecarReview: boolean;
     updateMatchedMetadata: boolean;
+};
+export type TakeoutReportDto = {
+    /** Photos and videos imported without the details the source kept for them */
+    missingMetadata: number;
 };
 export type TakeoutSourceResponseDto = {
     id: string;
@@ -12495,6 +12729,8 @@ export type TakeoutResponseDto = {
     phase: TakeoutPhase;
     /** Units the latest job has finished */
     processed: number;
+    /** What could not be brought over as the source had it; only for an import that is not a Google Photos Takeout, and only when one import is read */
+    report?: TakeoutReportDto;
     sources: TakeoutSourceResponseDto[];
     state: TakeoutState;
     /** Units the latest job knows of so far; grows while a scan reads its sources */
@@ -12519,6 +12755,8 @@ export type TakeoutOptionsDto = {
     includeTrashed?: boolean;
     /** Bring over locations */
     locations?: boolean;
+    /** Put photos the source marked as not public into Locked; omitted or false imports them as normal photos */
+    lockPrivate?: boolean;
     /** Album folders to recreate; omitted means every folder that is not a year folder */
     selectedAlbums?: string[];
     /** Let the owner choose for items whose metadata sidecars disagree; they wait while everything else imports. Off imports them with the most likely sidecar */
@@ -12541,6 +12779,10 @@ export type TakeoutMetadataDto = {
     locked?: boolean;
     /** Longitude */
     longitude?: number;
+    /** The source said the photo was not public; it goes into Locked only when `lockPrivate` is chosen */
+    "private"?: boolean;
+    /** Tags the source recorded */
+    tags?: string[];
     /** When the photo was taken (ISO 8601) */
     takenAt?: string;
     /** File name Google Photos recorded */
@@ -13035,6 +13277,58 @@ export type QueueCommandDto = {
     force?: boolean;
     /** Include quarantined assets in a forced processing run */
     includeSetAside?: boolean;
+};
+export type LegacyClaimResponseDto = {
+    /** When the claim was refused, released or cancelled */
+    decidedAt: string | null;
+    /** Claim ID */
+    id: string;
+    /** `waiting`, `refused`, `released` or `cancelled` (the owner changed their contact) */
+    outcome: string;
+    /** When the library is released if the owner does not refuse */
+    releaseAt: string;
+    /** When the contact asked for access */
+    requestedAt: string;
+};
+export type LegacyPersonDto = {
+    /** User ID */
+    id: string;
+    /** Display name */
+    name: string;
+};
+export type LegacyContactResponseDto = {
+    /** When the contact accepted; null until they do */
+    acceptedAt: string | null;
+    /** The contact's newest claim on your library */
+    claim: (LegacyClaimResponseDto) | null;
+    /** Your legacy contact, or null when you have none */
+    contact: (LegacyPersonDto) | null;
+    /** When you named this contact */
+    invitedAt: string | null;
+    /** Whether a release would also let the contact open your encrypted Locked copies (they receive the copies either way). False until they accept and, with Locked encryption on, until your Locked key is sealed for both your current key pairs, which happens the next time you unlock Locked */
+    lockedReady: boolean;
+    /** How many days a claim waits */
+    waitDays: number | null;
+};
+export type LegacyContactUpdateDto = {
+    /** The account on this server to name as legacy contact */
+    contactId: string;
+    /** How many days a claim waits before the library is released: 7, 14 or 30 */
+    waitDays: 7 | 14 | 30;
+};
+export type LegacyContactForMeResponseDto = {
+    /** When you accepted; null until you do */
+    acceptedAt: string | null;
+    /** Your newest claim on their library */
+    claim: (LegacyClaimResponseDto) | null;
+    /** When they named you */
+    invitedAt: string;
+    /** Whether a release would also let you open their encrypted Locked copies (you receive the copies either way). False until you accept and, with Locked encryption on, until their Locked key is sealed for both current key pairs, which happens the next time they unlock Locked */
+    lockedReady: boolean;
+    /** The person who named you */
+    owner: LegacyPersonDto;
+    /** How many days a claim waits */
+    waitDays: number;
 };
 export type FolderAlbumOptionsDto = {
     /** With shape level above 1: the folders above the albums become collections */
@@ -14016,6 +14310,8 @@ export type MediaImportItemResponse = {
     description: string;
     duration: number | null;
     error: string | null;
+    /** Why it stopped, as a stable code to translate (authentication_required, restricted, rate_limited, unsupported, too_large, incomplete, no_media, timeout, unavailable, failed and others); null when only the sentence in error is known */
+    errorCode?: string | null;
     id: string;
     kind: MediaItemKind;
     pageUrl: string;
@@ -14046,6 +14342,8 @@ export type MediaImportResponseDto = {
     creatorId: string | null;
     discovered: number;
     error: string | null;
+    /** Why it stopped, as a stable code to translate (authentication_required, restricted, rate_limited, unsupported, too_large, incomplete, no_media, timeout, unavailable, failed and others); null when only the sentence in error is known */
+    errorCode?: string | null;
     failed: number;
     id: string;
     items: MediaImportItemResponse[];
@@ -14085,9 +14383,32 @@ export type MediaCapabilitiesDto = {
     version: MediaProtocolVersion;
     ytDlpVersion: string | null;
 };
+export type MediaDownloadCounts = {
+    all: number;
+    needs: number;
+    running: number;
+    saved: number;
+    waiting: number;
+};
+export type MediaDownloadListDto = {
+    /** Files in each list over every download, not only this page; sent only when counts is true */
+    counts: (MediaDownloadCounts) | null;
+    /** Downloads, newest first; previews are left out */
+    imports: MediaImportResponseDto[];
+    /** Pass it as cursor for the next page; null on the last page */
+    nextCursor: string | null;
+    /** Whether this account paused all its downloads */
+    paused: boolean;
+};
 export type MediaInspectDto = {
     connectionId?: string;
     urls: string[];
+};
+export type MediaDownloadsPauseDto = {
+    paused: boolean;
+};
+export type MediaDownloadsPausedDto = {
+    paused: boolean;
 };
 export type MediaRetryDto = {
     idempotencyKey: string;
@@ -14460,6 +14781,12 @@ export type MemoryOccasionDto = {
     /** The person the memory is about */
     personId: string;
 };
+export type MemoryRecapDto = {
+    /** What wrote the recap's words; 'template' for the built-in wording */
+    generatedBy: string;
+    /** The Monday the recapped week starts on, 'yyyy-MM-dd' */
+    week: string;
+};
 export type MemorySlimAssetDto = {
     /** When the file was captured (UTC) */
     fileCreatedAt: string;
@@ -14498,6 +14825,8 @@ export type MemoryResponseDto = {
     occasion?: MemoryOccasionDto;
     /** Owner user ID */
     ownerId: string;
+    /** Set when this memory is a weekly recap */
+    recap?: MemoryRecapDto;
     /** Date when memory was seen */
     seenAt?: string;
     /** Date when memory should be shown */
@@ -15152,6 +15481,8 @@ export type PartnerResponseDto = {
     profileChangedAt: string;
     /** Profile image path */
     profileImagePath: string;
+    /** How many items in your own library are copies from this partner; only when asked for */
+    receivedCount?: number;
     /** What the library shared this way sends */
     scope?: PartnerScopeDto;
 };
@@ -15181,6 +15512,8 @@ export type PartnerLockedNoticeResponseDto = {
 export type PartnerScopeEstimateResponseDto = {
     /** How many items this would send now */
     count: number;
+    /** How many of those items are Locked; only for a session unlocked with the PIN */
+    lockedCount?: number;
 };
 export type PartnerUpdateDto = {};
 export type PartnerScopeResponseDto = {
@@ -15190,6 +15523,8 @@ export type PartnerScopeResponseDto = {
     count: number;
     /** Folders whose items are shared */
     folders: string[];
+    /** How many of those items are Locked; only for a session unlocked with the PIN */
+    lockedCount?: number;
     mode: PartnerScopeMode;
     /** People whose photos are shared */
     people: PartnerScopeLabelDto[];
@@ -15388,6 +15723,52 @@ export type FaceFolderExclusionPreviewResponseDto = {
     pathPrefix: string;
     /** How many faces would be removed: found automatically, never confirmed and not on a named person */
     removableFaceCount: number;
+};
+export type FamilyTreeEdgeDto = {
+    /** A node id */
+    "from": string;
+    /** For `parent`: which parent `from` is to `to`: mother, father or parent. Unknown values may be added */
+    role?: string;
+    /** A node id */
+    to: string;
+    /** `parent` (`from` is the parent of `to`), `partner` or `sibling` (no direction). Other values may be added: ignore an unknown one */
+    "type": string;
+};
+export type FamilyTreeNodeDto = {
+    /** Date of birth, when known */
+    birthDate?: string | null;
+    /** How much of the date of birth is known: `month`, `year` or `about`; absent or null for the exact day. Other values may be added: treat an unknown one as approximate */
+    birthDatePrecision?: string | null;
+    /** Date of passing, when one is set */
+    deathDate?: string | null;
+    /** As birthDatePrecision, for the date of passing */
+    deathDatePrecision?: string | null;
+    /** The row the node is in, relative to the root: 0 is the root's generation, -1 their parents', 1 their children's */
+    generation: number;
+    /** Whether the person has a face thumbnail to show */
+    hasThumbnail?: boolean;
+    /** The node's id within this tree; what `edges` and `rootId` refer to */
+    id: string;
+    /** Whether the person is hidden; only ever true with withHidden */
+    isHidden?: boolean;
+    /** The person's name; empty when they have none yet */
+    name: string;
+    /** The library person this node is, to open them or show their face; absent when the node is not one */
+    personId?: string | null;
+    /** The person's last update, which is also the version of their thumbnail */
+    updatedAt?: string;
+};
+export type FamilyTreeResponseDto = {
+    /** The relationships between the nodes */
+    edges: FamilyTreeEdgeDto[];
+    /** Everyone in the tree, nearest to the root first */
+    nodes: FamilyTreeNodeDto[];
+    /** The node the tree starts from; null when there is no tree to show */
+    rootId: string | null;
+    /** The node that is the person linked to the caller's own account; null when they are not in the tree */
+    selfId: string | null;
+    /** More relatives exist further from the root than the tree goes: ask for more generations or another root */
+    truncated: boolean;
 };
 export type MergePersonDto = {
     /** Person IDs to merge */
@@ -17127,6 +17508,17 @@ export type PhotographyPhotoEyesDto = {
     faceCount: number;
     /** Each face, left to right */
     faces: {
+        /** Where the face is, as fractions of the image width and height */
+        box?: {
+            /** Height */
+            height: number;
+            /** Width */
+            width: number;
+            /** Left edge */
+            x: number;
+            /** Top edge */
+            y: number;
+        };
         /** The eyes have been checked */
         checked: boolean;
         /** The eyes are closed */
@@ -20909,7 +21301,19 @@ export type ServerStatsResponseDto = {
     /** Total number of videos */
     videos: number;
 };
+export type ServerStorageBreakdownDto = {
+    /** Total bytes used by local database backups */
+    backupsBytes: number;
+    /** Total bytes used by encoded video streams */
+    encodedVideosBytes: number;
+    /** Total bytes used by original photos and videos */
+    originalsBytes: number;
+    /** Total bytes used by generated thumbnails and previews */
+    thumbnailsBytes: number;
+};
 export type ServerStorageResponseDto = {
+    /** Optional per-category byte breakdown of library storage for desktop and manager views */
+    breakdown?: ServerStorageBreakdownDto;
     /** Available disk space (human-readable format) */
     diskAvailable: string;
     /** Available disk space in bytes */
@@ -20999,29 +21403,15 @@ export type SharedLinkOwnerResponseDto = {
     /** Display name of the user who created the link */
     name: string;
 };
-export type SharedLinkSubAlbumResponseDto = {
-    /** Sub-album name */
-    albumName: string;
-    /** Thumbnail asset ID */
-    albumThumbnailAssetId: string | null;
-    /** Total visible items in this sub-album and its descendants */
-    assetCount: number;
-    /** Album color */
-    color?: string | null;
-    /** Sub-album description */
-    description: string | null;
-    /** Album icon */
-    icon?: string | null;
-    /** Sub-album ID */
-    id: string;
-    /** Custom order enabled */
-    isCustomOrder: boolean;
-    /** Album or collection */
-    kind: AlbumKind;
-    /** Asset sort order */
-    order: AssetOrder;
-    /** Parent album ID */
-    parentId: string | null;
+export type SharedLinkStatsResponseDto = {
+    /** How many downloads were made through the link, not counting its owner */
+    downloadCount: number;
+    /** When something was last downloaded through the link; null when nothing was */
+    lastDownloadedAt: string | null;
+    /** When the link was last opened; null when it never was */
+    lastViewedAt: string | null;
+    /** How many times the link was opened, not counting its owner */
+    viewCount: number;
 };
 export type SharedLinkResponseDto = {
     album?: AlbumResponseDto;
@@ -21048,8 +21438,6 @@ export type SharedLinkResponseDto = {
     expiresAt: string | null;
     /** Shared link ID */
     id: string;
-    /** Include all sub-albums and their media below the shared album or collection. Always sent */
-    includeSubAlbums?: boolean;
     /** Encryption key (base64url) */
     key: string;
     /** Display name of the user who created the link, for "Shared by" on the public page */
@@ -21060,8 +21448,8 @@ export type SharedLinkResponseDto = {
     showMetadata: boolean;
     /** Custom URL slug */
     slug: string | null;
-    /** Sub-albums reachable through this link when includeSubAlbums is enabled */
-    subAlbums?: SharedLinkSubAlbumResponseDto[];
+    /** FL-915: how many times the link was opened and downloaded from, and when it last was, not counting its owner's own visits. Sent only to the link's owner; left out of what the link's visitors receive. */
+    stats?: (SharedLinkStatsResponseDto) | null;
     "type": SharedLinkType;
     /** FL-887: how many items have come in through the link */
     uploadCount?: number;
@@ -21091,8 +21479,6 @@ export type SharedLinkCreateDto = {
     description?: string | null;
     /** Expiration date */
     expiresAt?: string | null;
-    /** Include all sub-albums and their media below the shared album or collection. Album links only. Left out: off */
-    includeSubAlbums?: boolean;
     /** Link password */
     password?: string | null;
     /** Show metadata */
@@ -21134,8 +21520,6 @@ export type SharedLinkEditDto = {
     description?: string | null;
     /** Expiration date */
     expiresAt?: string | null;
-    /** Include all sub-albums and their media below the shared album or collection. Album links only. Left out: unchanged */
-    includeSubAlbums?: boolean;
     /** Link password */
     password?: string | null;
     /** Show metadata */
@@ -21866,6 +22250,8 @@ export type StudioEditorImportStartDto = {
         assetId: string | null;
         key: string;
     }[];
+    /** A movie exported from the other editor (an upload of .mov, .mp4, .m4v or .mxf), to compare the import with. Kept with the import and removed when its last timeline is done */
+    movieUploadId?: string;
     /** The timelines to bring; each becomes a project */
     timelines: number[];
 };
@@ -22692,6 +23078,8 @@ export type StudioProjectInventoryDto = {
 export type StudioProjectLeaseRequestDto = {
     /** Client-chosen identifier; letters, digits, `_ . : -`, up to 128 characters */
     clientId: string;
+    /** With takeover: take the lease only while it is still the one that runs until this time, so a lease renewed or taken by another instance meanwhile is kept */
+    expectedExpiresAt?: string;
     /** Take a live lease away from another of your editor instances; never implicit */
     takeover?: boolean;
 };
@@ -22821,6 +23209,33 @@ export type StudioProjectDiffDto = {
     to: number;
     /** More paths changed than are listed */
     truncated: boolean;
+};
+export type StudioSendBackDto = {
+    /** The media an archive with the media would hold */
+    media: {
+        /** Files of yours the project uses */
+        files: number;
+        /** Their size together */
+        sizeBytes: number;
+        /** Files the project uses that are not yours to send or are no longer in your library; their clips are written as missing media */
+        unnamed: number;
+    };
+    /** The project name, which names the file */
+    name: string;
+    targets: {
+        /** The name of the file this target downloads */
+        fileName: string;
+        /** What this file cannot carry, naming the clips */
+        staysBehind: {
+            /** The clips it applies to, by name */
+            clips: string[];
+            code: StudioSendBackNoteCode;
+        }[];
+        target: StudioSendBackTarget;
+    }[];
+};
+export type StudioSendBackFileDto = {
+    target: StudioSendBackTarget;
 };
 export type StudioSourceParentDto = {
     checksum: string;
@@ -23351,6 +23766,8 @@ export type TagMergeDto = {
 export type TakeoutCreateDto = {
     /** Administrators only: the directory inside the root, relative to it; empty for the root itself */
     directory?: string;
+    /** The kind of export to import; omitted means a Google Photos Takeout. It cannot be changed afterwards */
+    format?: TakeoutFormat;
     /** A name for this import */
     name: string;
     /** Administrators only: the permitted import root to read a server directory from */
@@ -23490,6 +23907,94 @@ export type TidyUpPageDto = {
     items: TidyUpItemDto[];
     nextPage: number | null;
     total: number;
+};
+export type TidyLaneItemDto = {
+    bytes: number;
+    durationMs: number | null;
+    id: string;
+    localDateTime: string;
+    originalFileName: string;
+    /** Why it is here, for example screenshot, chat, download, out-of-focus or soft */
+    reason: string;
+    /** The run a burst frame belongs to */
+    stackId: string | null;
+};
+export type TidyLanePageDto = {
+    available: boolean;
+    bytes: number;
+    items: TidyLaneItemDto[];
+    lane: string;
+    nextPage: number | null;
+    total: number;
+};
+export type TidyAssetIdsDto = {
+    assetIds: string[];
+};
+export type TidyCountDto = {
+    count: number;
+};
+export type TidyRewindItemDto = {
+    bytes: number;
+    city: string | null;
+    /** keep, favourite or trash; null when not decided today */
+    decision: string | null;
+    id: string;
+    isFavorite: boolean;
+    localDateTime: string;
+    /** Already a favourite before Rewind */
+    wasFavorite: boolean;
+    year: number;
+};
+export type TidyRewindYearDto = {
+    count: number;
+    year: number;
+};
+export type TidyRewindTotalsDto = {
+    /** The date this Rewind is for, YYYY-MM-DD */
+    date: string;
+    decided: number;
+    favourited: number;
+    kept: number;
+    /** Photos taken on this day and month in earlier years */
+    total: number;
+    trashed: number;
+    /** Space the photos moved to trash today will free once the trash empties */
+    trashedBytes: number;
+    /** How many photos each year holds, newest year first */
+    years: TidyRewindYearDto[];
+};
+export type TidyRewindDto = {
+    items: TidyRewindItemDto[];
+    totals: TidyRewindTotalsDto;
+};
+export type TidyRewindDecideDto = {
+    assetIds: string[];
+    /** The person's own date today, YYYY-MM-DD */
+    date: string;
+    decision: TidyRewindDecision;
+};
+export type TidyFreedDto = {
+    /** Space Tidy gave back: photos it moved to trash after the trash emptied */
+    bytes: number;
+    /** Space still waiting in the trash */
+    inTrashBytes: number;
+    /** When Tidy first moved something to trash */
+    since: string | null;
+};
+export type TidyQueueDto = {
+    /** False when this pile needs Visual search and it is off */
+    available: boolean;
+    /** Space moving all of them to trash could free; a file another photo shares counts as nothing */
+    bytes: number;
+    count: number;
+    /** videos, blurry, screenshots, documents, memes or bursts */
+    key: string;
+};
+export type TidySummaryDto = {
+    freed: TidyFreedDto;
+    /** Duplicates are not here: read the duplicate review summary */
+    queues: TidyQueueDto[];
+    rewind: TidyRewindTotalsDto;
 };
 export type TimeBucketAssetResponseDto = {
     /** Array of city names extracted from EXIF GPS data */
@@ -24404,6 +24909,56 @@ export type FolderSummaryResponseDto = {
     /** Start date (earliest original in this folder) */
     startDate: string;
 };
+export type WildlifeAssetsPageDto = {
+    assetIds: string[];
+    nextPage: number | null;
+    total: number;
+};
+export type WildlifeAssetDto = {
+    /** Only the owner corrects a name */
+    canEdit: boolean;
+    group: string | null;
+    /** The wildlife name on this photo, if any */
+    name: string | null;
+    /** auto (named by Frameleaf), user (you chose it) or none (you removed it) */
+    source: string | null;
+};
+export type WildlifeAssetUpdateDto = {
+    /** A name from the list, or null: it isn’t wildlife, remove the name */
+    name: string | null;
+};
+export type WildlifeNameDto = {
+    group: string;
+    name: string;
+};
+export type WildlifeStatusDto = {
+    checked: number;
+    /** Name birds and wildlife is on for this server */
+    enabled: boolean;
+    /** Different names among your photos */
+    kinds: number;
+    /** Your photos with a wildlife name */
+    named: number;
+    /** Looking through photos already in the library */
+    running: boolean;
+    /** all or birds */
+    scope: string;
+    total: number;
+};
+export type WildlifeGroupCountDto = {
+    count: number;
+    group: string;
+};
+export type WildlifeCountDto = {
+    count: number;
+    group: string;
+    name: string;
+};
+export type WildlifeSummaryDto = {
+    groups: WildlifeGroupCountDto[];
+    /** Each name found among your photos, most photos first */
+    species: WildlifeCountDto[];
+};
 export type WorkflowIssueDto = {
     code: WorkflowIssueCode;
     /** What prevents the workflow from running */
@@ -24502,12 +25057,25 @@ export type WorkflowCreateDto = {
     schedule?: (WorkflowScheduleDto) | null;
     source?: (WorkflowSourceDto) | null;
     steps?: WorkflowStepDto[];
-    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: "split" | "switch", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps */
+    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). "split" and "switch": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: "setVar" (config { name, value }) remembers a value later steps use as {{name}}; "run" (config { workflowId }) hands the photo to another of your automations; "onError" (config { retries }, one path) guards the action before it. FL-1976: a run stops at "wait" (config { minutes } or { until: "HH:mm" }), "ask" (config { by: notification | email | both, days: 1 | 3 | 7, onTimeout: skip | continue }) and "limit" (config { count, per: hour | day }) and carries on later; a "split" with config { on: "answer" } takes its first path when Ask me first was answered yes. Given, it replaces steps */
     tree?: {
         [key: string]: any;
     }[] | null;
     /** Workflow trigger type. An unavailable trigger is kept, but the workflow cannot be enabled */
     trigger: string;
+};
+export type WorkflowApprovalResponseDto = {
+    /** When the request gives up waiting for an answer */
+    answerBy: string;
+    askedAt: string;
+    /** The photo the automation asks about */
+    assetId: string;
+    id: string;
+    workflowId: string;
+    workflowName: string;
+};
+export type WorkflowApprovalAnswerDto = {
+    answer: WorkflowApprovalAnswer;
 };
 export type WorkflowCapabilitiesDto = {
     assetChanged: boolean;
@@ -24619,7 +25187,7 @@ export type WorkflowPreviewDto = {
     schedule?: (WorkflowScheduleDto) | null;
     source?: (WorkflowSourceDto) | null;
     steps?: WorkflowStepDto[];
-    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: "split" | "switch", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps */
+    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). "split" and "switch": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: "setVar" (config { name, value }) remembers a value later steps use as {{name}}; "run" (config { workflowId }) hands the photo to another of your automations; "onError" (config { retries }, one path) guards the action before it. FL-1976: a run stops at "wait" (config { minutes } or { until: "HH:mm" }), "ask" (config { by: notification | email | both, days: 1 | 3 | 7, onTimeout: skip | continue }) and "limit" (config { count, per: hour | day }) and carries on later; a "split" with config { on: "answer" } takes its first path when Ask me first was answered yes. Given, it replaces steps */
     tree?: {
         [key: string]: any;
     }[] | null;
@@ -24641,6 +25209,31 @@ export type WorkflowPreviewResponseDto = {
         result: WorkflowPreviewStepResult;
     }[];
     suggestedMaxDistance?: number;
+};
+export type WorkflowTestRunPathDto = {
+    /** Photos that take this path */
+    count: number;
+    id: string;
+};
+export type WorkflowTestRunNodeDto = {
+    /** The action or block */
+    id: string;
+    /** For a block with paths, the photos on each */
+    paths: WorkflowTestRunPathDto[];
+    /** Photos that reach it */
+    reached: number;
+    /** An earlier step can stop a photo (a filter, a failure), so `reached` is the most it can be */
+    upTo: boolean;
+    /** A run pauses here (Wait, Ask me first, At most); the test passes straight through */
+    wouldWait: boolean;
+};
+export type WorkflowTestRunResponseDto = {
+    /** Photos that match Which photos today */
+    count: number;
+    evaluatedAt: string;
+    issues: WorkflowIssueDto[];
+    /** Every action and block, in definition order */
+    nodes: WorkflowTestRunNodeDto[];
 };
 export type LegacyWorkflowTriggerResponseDto = {
     trigger: Trigger;
@@ -24665,7 +25258,7 @@ export type WorkflowUpdateDto = {
     schedule?: (WorkflowScheduleDto) | null;
     source?: (WorkflowSourceDto) | null;
     steps?: WorkflowStepDto[];
-    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: "split" | "switch", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps */
+    /** Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). "split" and "switch": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: "setVar" (config { name, value }) remembers a value later steps use as {{name}}; "run" (config { workflowId }) hands the photo to another of your automations; "onError" (config { retries }, one path) guards the action before it. FL-1976: a run stops at "wait" (config { minutes } or { until: "HH:mm" }), "ask" (config { by: notification | email | both, days: 1 | 3 | 7, onTimeout: skip | continue }) and "limit" (config { count, per: hour | day }) and carries on later; a "split" with config { on: "answer" } takes its first path when Ask me first was answered yes. Given, it replaces steps */
     tree?: {
         [key: string]: any;
     }[] | null;
@@ -24754,6 +25347,10 @@ export type WorkflowShareResponseDto = {
     /** Workflow trigger type */
     trigger: string;
 };
+export type WorkflowWaitingResponseDto = {
+    /** Photos stopped at a Wait, Ask me first or At most block */
+    count: number;
+};
 export type AlbumMapMarkerDto = {
     /** Filter assets created after this date */
     fileCreatedAfter?: string;
@@ -24768,6 +25365,11 @@ export type AlbumMapMarkerDto = {
     /** Accepted for the shared map settings; has no effect on an album map */
     withSharedAlbums?: boolean;
 };
+export type AlbumTreeQueryDto = {
+    libraryScope?: LibraryViewScope;
+    /** Return only this many standalone albums, ordered by updatedAt descending (collections and spaces are returned empty) */
+    standaloneLimit?: number;
+};
 export type AlbumVersionsDto = {
     /** A photo in the album */
     assetId: string;
@@ -24779,6 +25381,8 @@ export type AnalyticsQueryDto = {
     range?: AnalyticsRange;
     /** `all` (the whole server, administrators only), `account:<id>` or `library:<id>` */
     scope?: string;
+    /** When true, skip full dashboard insights and per-day breakdowns and return only summary, growth series and host breakdown */
+    summaryOnly?: boolean;
 };
 export type AssetDevelopCleanup = {
     /** Pixelate: block size as a fraction of the original image's shorter side */
@@ -25041,6 +25645,14 @@ export type FaceSearchDto = {
     /** Also list faces the asset's owner hid (owner only) */
     withHidden?: boolean;
 };
+export type FamilyTreeSearchDto = {
+    /** How many generations above and below the root to include */
+    generations?: number;
+    /** The person the tree starts from; one of the caller's own people. Without it: the person linked to the caller's own account, or else the person with the most relationships */
+    rootId?: string;
+    /** Include hidden people. Without it they are left out, with anyone only related through them */
+    withHidden?: boolean;
+};
 export type FileProblemListQueryDto = {
     /** How many to skip */
     skip?: number;
@@ -25079,6 +25691,12 @@ export type FoundFilesArchiveDto = {
     folder?: string;
     /** Only the files in this account’s folders */
     ownerId?: string;
+};
+export type FrameFeedQueryDto = {
+    /** `nextCursor` of the page before; leave out to start the feed */
+    cursor?: string;
+    /** What to show, comma separated: `highlights` (the default), `memories`, `album:<album id>`, `person:<person id>`. A photo in any of them can show. */
+    sources?: string;
 };
 export type GetAlbumInfoDto = {
     /** Return album metadata for suppressed content only */
@@ -25646,6 +26264,10 @@ export type LargeAssetSearchDto = {
     /** Include EXIF data in response */
     withExif?: boolean;
 };
+export type LegacyOwnerParamDto = {
+    /** The person who named you as legacy contact */
+    ownerId: string;
+};
 export type LibraryFolderBrowseDto = {
     /** An absolute folder; defaults to the top of the disk */
     path?: string;
@@ -25820,6 +26442,8 @@ export type OwnerBackupPageDto = {
 };
 export type PartnerSearchDto = {
     direction: PartnerDirection;
+    /** With direction shared-with: include how many items in your own library are copies from each partner */
+    withReceivedCount?: boolean;
 };
 export type PeoplePickerSearchDto = {
     /** Only people whose name contains this text, whatever the case; empty matches everyone */
@@ -26740,6 +27364,17 @@ export type TagSearchDto = {
     /** At most this many tags */
     take?: number;
 };
+export type TidyDateQueryDto = {
+    /** The person's own date today, YYYY-MM-DD */
+    date: string;
+};
+export type TidyLaneParamDto = {
+    lane: TidyLane;
+};
+export type TidyLaneQueryDto = {
+    page?: number;
+    size?: number;
+};
 export type TidyUpKindParamDto = {
     kind: TidyUpKind;
 };
@@ -27103,6 +27738,12 @@ export type UtilityActivityQueryDto = {
 export type VideoMomentSimilarDto = {
     /** Most moments to return */
     limit?: number;
+};
+export type WildlifeAssetsQueryDto = {
+    group?: string;
+    name?: string;
+    page?: number;
+    size?: number;
 };
 export type WorkflowSearchDto = {
     /** Workflow description */
@@ -30795,14 +31436,16 @@ export function getAlbumStats({ albumStatsDto }: {
 /**
  * Retrieve the album directory
  */
-export function getAlbumTree({ libraryScope }: {
+export function getAlbumTree({ libraryScope, standaloneLimit }: {
     libraryScope?: LibraryViewScope;
+    standaloneLimit?: number;
 }, opts?: Oazapfts.RequestOpts) {
     return oazapfts.ok(oazapfts.fetchJson<{
         status: 200;
         data: AlbumTreeResponseDto;
     }>(`/albums/tree${QS.query(QS.explode({
-        libraryScope
+        libraryScope,
+        standaloneLimit
     }))}`, {
         ...opts
     }));
@@ -31312,16 +31955,18 @@ export function getAlbumVersions({ assetId, id }: {
 /**
  * Retrieve library analytics
  */
-export function getAnalyticsReport({ range, scope }: {
+export function getAnalyticsReport({ range, scope, summaryOnly }: {
     range?: AnalyticsRange;
     scope?: string;
+    summaryOnly?: boolean;
 }, opts?: Oazapfts.RequestOpts) {
     return oazapfts.ok(oazapfts.fetchJson<{
         status: 200;
         data: AnalyticsReportResponseDto;
     }>(`/analytics${QS.query(QS.explode({
         range,
-        scope
+        scope,
+        summaryOnly
     }))}`, {
         ...opts
     }));
@@ -32201,6 +32846,30 @@ export function createCastMediaUrl({ id, castMediaUrlCreateDto }: {
         method: "POST",
         body: castMediaUrlCreateDto
     })));
+}
+/**
+ * Discard a Create result
+ */
+export function discardAssetCreation({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/assets/${encodeURIComponent(id)}/creation/discard`, {
+        ...opts,
+        method: "POST"
+    }));
+}
+/**
+ * Get what was made from an asset
+ */
+export function getAssetCreations({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: AssetCreationsDto;
+    }>(`/assets/${encodeURIComponent(id)}/creations`, {
+        ...opts
+    }));
 }
 /**
  * List develop versions of an asset
@@ -34336,6 +35005,30 @@ export function getClassificationSettings(opts?: Oazapfts.RequestOpts) {
     }));
 }
 /**
+ * Get the Create hub
+ */
+export function getCloudCreations(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: CloudCreationsDto;
+    }>("/cloud/ml/creations", {
+        ...opts
+    }));
+}
+/**
+ * Get a Create job
+ */
+export function getCloudCreation({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: CloudCreationJobDto;
+    }>(`/cloud/ml/creations/${encodeURIComponent(id)}`, {
+        ...opts
+    }));
+}
+/**
  * Confirm a Frameleaf Cloud job
  */
 export function createCloudMlJob({ cloudMlJobCreateDto }: {
@@ -35364,6 +36057,25 @@ export function renewDesktopAcceptedQualification({ id, xFrameleafDesktopProof, 
     })));
 }
 /**
+ * Register ready desktop models directly for inference without qualification challenges
+ */
+export function registerDesktopReadyModels({ xFrameleafDesktopProof, desktopWorkerPayloadDto }: {
+    xFrameleafDesktopProof: string;
+    desktopWorkerPayloadDto: DesktopWorkerPayloadDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: DesktopWorkerReadyDto;
+    }>("/desktop/worker/ready", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: desktopWorkerPayloadDto,
+        headers: oazapfts.mergeHeaders(opts?.headers, {
+            "x-frameleaf-desktop-proof": xFrameleafDesktopProof
+        })
+    })));
+}
+/**
  * Revoke this desktop worker grant
  */
 export function revokeDesktopWorkerSession({ xFrameleafDesktopProof }: {
@@ -36226,6 +36938,23 @@ export function getFeedUnseenCount(opts?: Oazapfts.RequestOpts) {
     }));
 }
 /**
+ * Read the frame feed
+ */
+export function getFrameFeed({ cursor, sources }: {
+    cursor?: string;
+    sources?: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FrameFeedResponseDto;
+    }>(`/frames/feed${QS.query(QS.explode({
+        cursor,
+        sources
+    }))}`, {
+        ...opts
+    }));
+}
+/**
  * Get a help article
  */
 export function getHelpArticle({ section, slug }: {
@@ -37074,6 +37803,116 @@ export function runQueueCommandLegacy({ name, queueCommandDto }: {
         method: "PUT",
         body: queueCommandDto
     })));
+}
+/**
+ * Refuse a request for your library
+ */
+export function refuseLegacyClaim({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: LegacyClaimResponseDto;
+    }>(`/legacy-claims/${encodeURIComponent(id)}/refuse`, {
+        ...opts,
+        method: "POST"
+    }));
+}
+/**
+ * Remove your legacy contact
+ */
+export function removeLegacyContact(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText("/legacy-contact", {
+        ...opts,
+        method: "DELETE"
+    }));
+}
+/**
+ * Retrieve your legacy contact
+ */
+export function getLegacyContact(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: LegacyContactResponseDto;
+    }>("/legacy-contact", {
+        ...opts
+    }));
+}
+/**
+ * Name your legacy contact
+ */
+export function setLegacyContact({ legacyContactUpdateDto }: {
+    legacyContactUpdateDto: LegacyContactUpdateDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: LegacyContactResponseDto;
+    }>("/legacy-contact", oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: legacyContactUpdateDto
+    })));
+}
+/**
+ * People who named you as legacy contact
+ */
+export function getLegacyContactsForMe(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: LegacyContactForMeResponseDto[];
+    }>("/legacy-contact/for-me", {
+        ...opts
+    }));
+}
+/**
+ * Decline or step down as a legacy contact
+ */
+export function declineLegacyContact({ ownerId }: {
+    ownerId: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/legacy-contact/${encodeURIComponent(ownerId)}`, {
+        ...opts,
+        method: "DELETE"
+    }));
+}
+/**
+ * Accept being a legacy contact
+ */
+export function acceptLegacyContact({ ownerId }: {
+    ownerId: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 201;
+        data: LegacyContactForMeResponseDto;
+    }>(`/legacy-contact/${encodeURIComponent(ownerId)}/accept`, {
+        ...opts,
+        method: "POST"
+    }));
+}
+/**
+ * Withdraw your request for a library
+ */
+export function withdrawLegacyClaim({ ownerId }: {
+    ownerId: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/legacy-contact/${encodeURIComponent(ownerId)}/claims`, {
+        ...opts,
+        method: "DELETE"
+    }));
+}
+/**
+ * Ask for access to a library
+ */
+export function createLegacyClaim({ ownerId }: {
+    ownerId: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 201;
+        data: LegacyClaimResponseDto;
+    }>(`/legacy-contact/${encodeURIComponent(ownerId)}/claims`, {
+        ...opts,
+        method: "POST"
+    }));
 }
 /**
  * Retrieve libraries
@@ -38044,6 +38883,27 @@ export function getMediaCapabilities(opts?: Oazapfts.RequestOpts) {
     }));
 }
 /**
+ * List this account’s downloads, one page at a time
+ */
+export function getMediaDownloads({ counts, cursor, limit, show }: {
+    counts?: boolean;
+    cursor?: string;
+    limit?: number;
+    show?: MediaDownloadShow;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: MediaDownloadListDto;
+    }>(`/media-imports/downloads${QS.query(QS.explode({
+        counts,
+        cursor,
+        limit,
+        show
+    }))}`, {
+        ...opts
+    }));
+}
+/**
  * Inspect URLs without downloading a whole account
  */
 export function inspectMedia({ mediaInspectDto }: {
@@ -38057,6 +38917,32 @@ export function inspectMedia({ mediaInspectDto }: {
         method: "POST",
         body: mediaInspectDto
     })));
+}
+/**
+ * Pause every download of this account, or carry on
+ */
+export function pauseMediaDownloads({ mediaDownloadsPauseDto }: {
+    mediaDownloadsPauseDto: MediaDownloadsPauseDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: MediaDownloadsPausedDto;
+    }>("/media-imports/pause", oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: mediaDownloadsPauseDto
+    })));
+}
+/**
+ * Take a download that is not running off the downloads list
+ */
+export function removeMediaImport({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/media-imports/${encodeURIComponent(id)}`, {
+        ...opts,
+        method: "DELETE"
+    }));
 }
 /**
  * Get media import progress and saved items
@@ -39246,14 +40132,16 @@ export function unlinkOAuthAccount(opts?: Oazapfts.RequestOpts) {
 /**
  * Retrieve partners
  */
-export function getPartners({ direction }: {
+export function getPartners({ direction, withReceivedCount }: {
     direction: PartnerDirection;
+    withReceivedCount?: boolean;
 }, opts?: Oazapfts.RequestOpts) {
     return oazapfts.ok(oazapfts.fetchJson<{
         status: 200;
         data: PartnerResponseDto[];
     }>(`/partners${QS.query(QS.explode({
-        direction
+        direction,
+        withReceivedCount
     }))}`, {
         ...opts
     }));
@@ -39567,6 +40455,25 @@ export function deleteFaceFolderExclusion({ id }: {
     return oazapfts.ok(oazapfts.fetchText(`/people/face-exclusions/${encodeURIComponent(id)}`, {
         ...opts,
         method: "DELETE"
+    }));
+}
+/**
+ * Get the family tree
+ */
+export function getFamilyTree({ generations, rootId, withHidden }: {
+    generations?: number;
+    rootId?: string;
+    withHidden?: boolean;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FamilyTreeResponseDto;
+    }>(`/people/family-tree${QS.query(QS.explode({
+        generations,
+        rootId,
+        withHidden
+    }))}`, {
+        ...opts
     }));
 }
 /**
@@ -45414,6 +46321,49 @@ export function diffStudioProjectRevision({ against, id, revision }: {
     }));
 }
 /**
+ * See what another editor would get
+ */
+export function getStudioSendBack({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: StudioSendBackDto;
+    }>(`/studio/projects/${encodeURIComponent(id)}/send-back`, {
+        ...opts
+    }));
+}
+/**
+ * Download a Studio project for another editor
+ */
+export function downloadStudioSendBack({ id, studioSendBackFileDto }: {
+    id: string;
+    studioSendBackFileDto: StudioSendBackFileDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchBlob<{
+        status: 200;
+        data: Blob;
+    }>(`/studio/projects/${encodeURIComponent(id)}/send-back`, oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: studioSendBackFileDto
+    })));
+}
+/**
+ * Download a Studio project with its media for another editor
+ */
+export function downloadStudioSendBackArchive({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchBlob<{
+        status: 200;
+        data: Blob;
+    }>(`/studio/projects/${encodeURIComponent(id)}/send-back/archive`, {
+        ...opts,
+        method: "POST"
+    }));
+}
+/**
  * Resolve an exact saved Studio source
  */
 export function resolveStudioProjectSource({ id, studioSourceResolutionRequestDto }: {
@@ -46452,6 +47402,99 @@ export function getTidiedAway({ kind, page, size }: {
     }))}`, {
         ...opts
     }));
+}
+/**
+ * List a Tidy pile
+ */
+export function getTidyLane({ lane, page, size }: {
+    lane: TidyLane;
+    page?: number;
+    size?: number;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: TidyLanePageDto;
+    }>(`/tidy/lanes/${encodeURIComponent(lane)}${QS.query(QS.explode({
+        page,
+        size
+    }))}`, {
+        ...opts
+    }));
+}
+/**
+ * Put back Tidy photos
+ */
+export function restoreTidyAssets({ tidyAssetIdsDto }: {
+    tidyAssetIdsDto: TidyAssetIdsDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: TidyCountDto;
+    }>("/tidy/restore", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: tidyAssetIdsDto
+    })));
+}
+/**
+ * Get Rewind
+ */
+export function getTidyRewind({ date }: {
+    date: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: TidyRewindDto;
+    }>(`/tidy/rewind${QS.query(QS.explode({
+        date
+    }))}`, {
+        ...opts
+    }));
+}
+/**
+ * Decide in Rewind
+ */
+export function decideTidyRewind({ tidyRewindDecideDto }: {
+    tidyRewindDecideDto: TidyRewindDecideDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: TidyCountDto;
+    }>("/tidy/rewind/decisions", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: tidyRewindDecideDto
+    })));
+}
+/**
+ * Get Tidy
+ */
+export function getTidySummary({ date }: {
+    date: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: TidySummaryDto;
+    }>(`/tidy/summary${QS.query(QS.explode({
+        date
+    }))}`, {
+        ...opts
+    }));
+}
+/**
+ * Move Tidy photos to trash
+ */
+export function trashTidyAssets({ tidyAssetIdsDto }: {
+    tidyAssetIdsDto: TidyAssetIdsDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: TidyCountDto;
+    }>("/tidy/trash", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: tidyAssetIdsDto
+    })));
 }
 /**
  * Get time bucket
@@ -48094,6 +49137,116 @@ export function getUniqueOriginalPaths(opts?: Oazapfts.RequestOpts) {
     }));
 }
 /**
+ * Find photos by wildlife name
+ */
+export function getWildlifeAssets({ group, name, page, size }: {
+    group?: string;
+    name?: string;
+    page?: number;
+    size?: number;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: WildlifeAssetsPageDto;
+    }>(`/wildlife/assets${QS.query(QS.explode({
+        group,
+        name,
+        page,
+        size
+    }))}`, {
+        ...opts
+    }));
+}
+/**
+ * Undo a wildlife correction
+ */
+export function resetAssetWildlife({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: WildlifeAssetDto;
+    }>(`/wildlife/assets/${encodeURIComponent(id)}`, {
+        ...opts,
+        method: "DELETE"
+    }));
+}
+/**
+ * Get the wildlife name of a photo
+ */
+export function getAssetWildlife({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: WildlifeAssetDto;
+    }>(`/wildlife/assets/${encodeURIComponent(id)}`, {
+        ...opts
+    }));
+}
+/**
+ * Correct the wildlife name of a photo
+ */
+export function updateAssetWildlife({ id, wildlifeAssetUpdateDto }: {
+    id: string;
+    wildlifeAssetUpdateDto: WildlifeAssetUpdateDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: WildlifeAssetDto;
+    }>(`/wildlife/assets/${encodeURIComponent(id)}`, oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: wildlifeAssetUpdateDto
+    })));
+}
+/**
+ * Suggest wildlife names for a photo
+ */
+export function getAssetWildlifeChoices({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: WildlifeNameDto[];
+    }>(`/wildlife/assets/${encodeURIComponent(id)}/choices`, {
+        ...opts
+    }));
+}
+/**
+ * List wildlife names
+ */
+export function getWildlifeNames(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: WildlifeNameDto[];
+    }>("/wildlife/names", {
+        ...opts
+    }));
+}
+/**
+ * Get wildlife naming
+ */
+export function getWildlifeStatus(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: WildlifeStatusDto;
+    }>("/wildlife/status", {
+        ...opts
+    }));
+}
+/**
+ * Count wildlife in your photos
+ */
+export function getWildlifeSummary(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: WildlifeSummaryDto;
+    }>("/wildlife/summary", {
+        ...opts
+    }));
+}
+/**
  * List all workflows
  */
 export function searchWorkflows({ description, enabled, id, logging, name, trigger }: {
@@ -48133,6 +49286,30 @@ export function createWorkflow({ workflowCreateDto }: {
         body: workflowCreateDto
     })));
 }
+/**
+ * List approvals
+ */
+export function getWorkflowApprovals(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: WorkflowApprovalResponseDto[];
+    }>("/workflows/approvals", {
+        ...opts
+    }));
+}
+/**
+ * Answer an approval
+ */
+export function answerWorkflowApproval({ id, workflowApprovalAnswerDto }: {
+    id: string;
+    workflowApprovalAnswerDto: WorkflowApprovalAnswerDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/workflows/approvals/${encodeURIComponent(id)}`, oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: workflowApprovalAnswerDto
+    })));
+}
 export function getWorkflowCapabilities(opts?: Oazapfts.RequestOpts) {
     return oazapfts.ok(oazapfts.fetchJson<{
         status: 200;
@@ -48159,6 +49336,21 @@ export function previewWorkflow({ workflowPreviewDto }: {
         status: 201;
         data: WorkflowPreviewResponseDto;
     }>("/workflows/preview", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: workflowPreviewDto
+    })));
+}
+/**
+ * Test run a workflow
+ */
+export function testRunWorkflow({ workflowPreviewDto }: {
+    workflowPreviewDto: WorkflowPreviewDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: WorkflowTestRunResponseDto;
+    }>("/workflows/test-run", oazapfts.json({
         ...opts,
         method: "POST",
         body: workflowPreviewDto
@@ -48301,6 +49493,30 @@ export function getWorkflowForShare({ id }: {
         status: 200;
         data: WorkflowShareResponseDto;
     }>(`/workflows/${encodeURIComponent(id)}/share`, {
+        ...opts
+    }));
+}
+/**
+ * Cancel waiting photos
+ */
+export function cancelWorkflowWaiting({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/workflows/${encodeURIComponent(id)}/waiting`, {
+        ...opts,
+        method: "DELETE"
+    }));
+}
+/**
+ * Count waiting photos
+ */
+export function getWorkflowWaiting({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: WorkflowWaitingResponseDto;
+    }>(`/workflows/${encodeURIComponent(id)}/waiting`, {
         ...opts
     }));
 }
@@ -48929,6 +50145,10 @@ export enum LogLevel {
     Warn = "warn",
     Error = "error",
     Fatal = "fatal"
+}
+export enum WildlifeScope {
+    All = "all",
+    Birds = "birds"
 }
 export enum MachineLearningHardwareAcceleration {
     Auto = "auto",
@@ -50359,6 +51579,10 @@ export enum CastMediaKind {
     Preview = "preview",
     Video = "video"
 }
+export enum CloudCreateKind {
+    Animate = "animate",
+    Restyle = "restyle"
+}
 export enum HdrRenderStatus {
     NotRequested = "not-requested",
     Pending = "pending",
@@ -50678,6 +51902,26 @@ export enum ClassificationMediaType {
 export enum ClassificationReviewDecision {
     Accepted = "accepted",
     Rejected = "rejected"
+}
+export enum CloudCreateItemStatus {
+    Waiting = "waiting",
+    Done = "done",
+    Refused = "refused",
+    Failed = "failed"
+}
+export enum CloudCreateMovement {
+    Gentle = "gentle",
+    Zoom = "zoom",
+    Natural = "natural",
+    Cinemagraph = "cinemagraph"
+}
+export enum CloudCreateStyle {
+    Watercolour = "watercolour",
+    Film = "film",
+    Sketch = "sketch",
+    Oil = "oil",
+    Comic = "comic",
+    Vintage = "vintage"
 }
 export enum ConnectAlbumWorkspace {
     Photo = "photo",
@@ -51474,6 +52718,12 @@ export enum MediaIndividualSupport {
 }
 export enum MediaProtocolVersion {
     $1 = 1
+}
+export enum MediaDownloadShow {
+    Running = "running",
+    Waiting = "waiting",
+    Needs = "needs",
+    Saved = "saved"
 }
 export enum DateMode {
     Set = "set",
@@ -53119,6 +54369,20 @@ export enum Id {
 export enum DestinationId {
     Local = "local"
 }
+export enum StudioSendBackNoteCode {
+    Effects = "effects",
+    Titles = "titles",
+    UpperTracks = "upper-tracks",
+    PictureMoves = "picture-moves",
+    Nests = "nests",
+    Grades = "grades"
+}
+export enum StudioSendBackTarget {
+    Premiere = "premiere",
+    Resolve = "resolve",
+    Finalcut = "finalcut",
+    Edl = "edl"
+}
 export enum StudioSourceParentKind {
     ProjectImport = "project-import",
     VectorGraphic = "vector-graphic"
@@ -53434,6 +54698,10 @@ export enum FrameleafSetupTheme {
     Dark = "dark",
     Light = "light"
 }
+export enum TakeoutFormat {
+    Google = "google",
+    Flickr = "flickr"
+}
 export enum TakeoutPairState {
     Suggested = "suggested",
     Approved = "approved",
@@ -53460,6 +54728,20 @@ export enum TidyUpStrictness {
     Surer = "surer",
     Balanced = "balanced",
     More = "more"
+}
+export enum TidyLane {
+    Screenshots = "screenshots",
+    Documents = "documents",
+    Memes = "memes",
+    Blurry = "blurry",
+    Videos = "videos",
+    Bursts = "bursts"
+}
+export enum TidyRewindDecision {
+    Keep = "keep",
+    Favourite = "favourite",
+    Trash = "trash",
+    Undo = "undo"
 }
 export enum TimeBucketDateType {
     Added = "added",
@@ -53612,6 +54894,10 @@ export enum WorkflowIssueCode {
     MethodUnavailable = "method_unavailable",
     MethodIncompatible = "method_incompatible",
     ConfigInvalid = "config_invalid"
+}
+export enum WorkflowApprovalAnswer {
+    Yes = "yes",
+    No = "no"
 }
 export enum WorkflowPreviewStepResult {
     Filtered = "filtered",

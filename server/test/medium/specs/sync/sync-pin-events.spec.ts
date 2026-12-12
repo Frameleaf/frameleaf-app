@@ -7,6 +7,7 @@ import type { PetService } from 'src/services/pet.service.js';
 import { AssetLockReason, AssetVisibility, SyncEntityType, SyncRequestType, UserMetadataKey } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AlbumSummaryRepository } from 'src/repositories/album-summary.repository.js';
+import { AlbumUserRepository } from 'src/repositories/album-user.repository.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { ClassificationRepository } from 'src/repositories/classification.repository.js';
@@ -43,6 +44,7 @@ const setup = async () => {
       AccessRepository,
       AlbumRepository,
       AlbumSummaryRepository,
+      AlbumUserRepository,
       AssetRepository,
       ClassificationRepository,
       MapRepository,

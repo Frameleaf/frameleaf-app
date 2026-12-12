@@ -30,7 +30,6 @@ describe(BestPhotosService.name, () => {
     queueSelection: vitest.fn(),
     guardAssetSource: vitest.fn(),
     queue: vitest.fn(),
-    hasIncomingWork: vitest.fn(),
     hasRunnableJobs: vitest.fn(),
   };
   const mediaRepository = { measureImageQuality: vitest.fn(), transcode: vitest.fn() };
@@ -418,12 +417,11 @@ describe(BestPhotosService.name, () => {
       } as never);
 
     beforeEach(() => {
-      jobRepository.hasIncomingWork.mockResolvedValue(false);
       jobRepository.hasRunnableJobs.mockResolvedValue(false);
       unscored('a', 'b');
     });
 
-    it('queues one share once the library is set up, and walks on from its last photo', async () => {
+    it('queues one share whatever else the library is doing (FL-2056), and walks on from its last photo', async () => {
       await expect(sut.queueNextShare()).resolves.toBe(true);
       expect(jobRepository.queue).toHaveBeenLastCalledWith({
         name: JobName.BestPhotosScoreQueueAll,
@@ -443,18 +441,6 @@ describe(BestPhotosService.name, () => {
         name: JobName.BestPhotosScoreQueueAll,
         data: { force: false, limit: 1000, after: 'b' },
       });
-    });
-
-    it('waits while photos are still coming in or being made ready', async () => {
-      jobRepository.hasIncomingWork.mockResolvedValue(true);
-      await expect(sut.queueNextShare()).resolves.toBe(false);
-      expect(jobRepository.hasIncomingWork).toHaveBeenCalledWith([
-        QueueName.Library,
-        QueueName.Sidecar,
-        QueueName.MetadataExtraction,
-        QueueName.ThumbnailGeneration,
-      ]);
-      expect(jobRepository.queue).not.toHaveBeenCalled();
     });
 
     it('never queues a share while the last one can still run', async () => {

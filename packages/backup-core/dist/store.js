@@ -99,8 +99,16 @@ export function dirStore(root) {
                 const { size } = await file.stat();
                 const start = !range ? 0 : 'suffix' in range ? Math.max(0, size - range.suffix) : range.start;
                 const end = !range || 'suffix' in range ? size : Math.min(size, range.end);
-                const buffer = Buffer.alloc(Math.max(0, end - start));
-                await file.read(buffer, 0, buffer.length, start);
+                const total = Math.max(0, end - start);
+                const buffer = Buffer.alloc(total);
+                let offset = 0;
+                while (offset < total) {
+                    const { bytesRead } = await file.read(buffer, offset, total - offset, start + offset);
+                    if (bytesRead === 0) {
+                        throw new Error(`Unexpected EOF reading ${key} (${offset}/${total} bytes)`);
+                    }
+                    offset += bytesRead;
+                }
                 return buffer;
             }
             finally {

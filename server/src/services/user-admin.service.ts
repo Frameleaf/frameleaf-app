@@ -5,6 +5,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { isDeepStrictEqual } from 'node:util';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -36,6 +37,7 @@ import {
   UserStatus,
 } from 'src/enum.js';
 import { EmailTemplate } from 'src/repositories/email.repository.js';
+import { LegacyContactRepository } from 'src/repositories/legacy-contact.repository.js';
 import { PasskeyRepository } from 'src/repositories/passkey.repository.js';
 import { UserFindOptions } from 'src/repositories/user.repository.js';
 import { AuthService, type LoginDetails } from 'src/services/auth.service.js';
@@ -98,6 +100,11 @@ export class UserAdminService extends BaseService {
   /** FL-836: an administrator removes someone's passkeys. */
   @Inject(PasskeyRepository)
   private passkeyRepository!: PasskeyRepository;
+
+  /** FL-814 / FL-833: converting an account to a child removes any legacy contact and waiting claims. */
+  @Optional()
+  @Inject(LegacyContactRepository)
+  private legacyContactRepository?: LegacyContactRepository;
 
   /** FL-721 (spec §10): the admin user response shows whether Locked encryption is on, nothing else. */
   private async mapAdmin(user: UserAdmin): Promise<UserAdminResponseDto> {
@@ -340,6 +347,15 @@ export class UserAdminService extends BaseService {
       // no longer a child: guardians are gone, and sharing with them is an ordinary partnership they can end
       await this.userRepository.setGuardians(id, []);
     }
+    if (accountKind === AccountKind.Child && user.accountKind !== AccountKind.Child && this.legacyContactRepository) {
+      const { revoked } = await this.legacyContactRepository.withOwnerLock(id, async (locked) => {
+        await locked.cancelWaitingClaims(id);
+        const revokedReleases = await locked.revokeUnfinishedReleases(id);
+        await locked.removeContact(id);
+        return { revoked: revokedReleases };
+      });
+      await this.lockedEncryption.onLegacyReleasesRevoked(id, revoked);
+    }
 
     // FL-814: an end date already passed signs the account out now, not at the next nightly check
     if (dto.accessEndsAt && accessHasEnded({ accessEndsAt: dto.accessEndsAt })) {
@@ -395,6 +411,12 @@ export class UserAdminService extends BaseService {
    */
   private async changeGuardians(child: { id: string; name: string }, guardianIds: string[]) {
     const { added, removed } = await this.userRepository.setGuardians(child.id, guardianIds);
+    // FL-2023: a guardian never reads the child's Locked items. Any Locked grant they held as a partner ends first,
+    // before a step below can fail (a retry no longer reports them as added), and the re-wrap that follows (which
+    // leaves guardians out) drops their key entries from the child's encrypted files
+    for (const sharedWithId of added) {
+      await this.lockedEncryption.onPartnershipEnded(child.id, sharedWithId);
+    }
     for (const sharedWithId of added) {
       const partnerId = { sharedById: child.id, sharedWithId };
       if (await this.partnerRepository.get(partnerId)) {
@@ -408,16 +430,16 @@ export class UserAdminService extends BaseService {
         child.id,
         sharedWithId,
       );
-      await this.lockedEncryption.onPartnershipStarted(child.id, sharedWithId);
     }
     for (const sharedWithId of removed) {
       const partnerId = { sharedById: child.id, sharedWithId };
       if (!(await this.partnerRepository.get(partnerId))) {
         continue;
       }
-      await this.partnerRepository.remove(partnerId);
-      await stopPartnerSharing({ partnerOrigin: this.partnerOriginRepository }, child.id, sharedWithId);
-      await this.lockedEncryption.onPartnershipEnded(child.id, sharedWithId);
+      // the same removal as PartnerService.remove: a legacy release behind it is revoked with the row
+      await this.lockedEncryption.removePartnership(child.id, sharedWithId, () =>
+        stopPartnerSharing({ partnerOrigin: this.partnerOriginRepository }, child.id, sharedWithId),
+      );
       for (const userId of [sharedWithId, child.id]) {
         this.websocketRepository.clientSend('PartnerRevokeV1', userId, partnerId);
       }

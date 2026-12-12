@@ -13,7 +13,6 @@ const DAY_MS = 86_400_000;
 const NOW = new Date('2026-10-16T12:00:00.000Z');
 const daysAgo = (days: number) => new Date(NOW.getTime() - days * DAY_MS).toISOString();
 const admin = AuthFactory.create({ isAdmin: true }) as unknown as AuthDto;
-const idle = { active: 0, completed: 0, failed: 0, delayed: 0, waiting: 0, paused: 0 };
 
 /** A healthy server: room on the drive, Cloud Backup and the library data copy up to date, no failures. */
 const setup = () => {
@@ -58,8 +57,8 @@ const setup = () => {
         ]),
     },
     job: {
-      getJobCounts: vi.fn().mockResolvedValue(idle),
-      isPaused: vi.fn().mockResolvedValue(false),
+      getPausedQueues: vi.fn().mockResolvedValue(new Set<string>()),
+      getAttentionCounts: vi.fn().mockResolvedValue(new Map<QueueName, { failed: number; paused: number }>()),
     },
     buddy: {
       state: vi.fn().mockResolvedValue({ settings: null, pairing: null, lastCompleteAt: null, run: null }),
@@ -508,21 +507,18 @@ describe(AttentionService.name, () => {
   it('reads every kind of work, and leaves out a pause a library move holds', async () => {
     const { sut, mocks, metadata } = setup();
     metadata[SystemMetadataKey.FrameleafLibraryMovePause] = { queues: [QueueName.SmartSearch] };
-    mocks.job.getJobCounts.mockImplementation((name: QueueName) =>
-      Promise.resolve(
-        name === QueueName.VideoConversion
-          ? { ...idle, failed: 2 }
-          : name === QueueName.FaceDetection || name === QueueName.SmartSearch
-            ? { ...idle, waiting: 10 }
-            : idle,
-      ),
-    );
-    mocks.job.isPaused.mockImplementation((name: QueueName) =>
-      Promise.resolve(name === QueueName.FaceDetection || name === QueueName.SmartSearch),
+    mocks.job.getPausedQueues.mockResolvedValue(new Set([QueueName.FaceDetection, QueueName.SmartSearch]));
+    mocks.job.getAttentionCounts.mockResolvedValue(
+      new Map([
+        [QueueName.VideoConversion, { failed: 2, paused: 0 }],
+        [QueueName.FaceDetection, { failed: 0, paused: 10 }],
+        [QueueName.SmartSearch, { failed: 0, paused: 10 }],
+      ]),
     );
 
     const { items } = await sut.getAttention(admin);
-    expect(mocks.job.getJobCounts).toHaveBeenCalledTimes(Object.values(QueueName).length);
+    expect(mocks.job.getPausedQueues).toHaveBeenCalledTimes(1);
+    expect(mocks.job.getAttentionCounts).toHaveBeenCalledWith([QueueName.FaceDetection]);
     expect(items).toEqual([
       expect.objectContaining({
         id: 'work:failed',
@@ -543,22 +539,19 @@ describe(AttentionService.name, () => {
       nights: [],
       quiet: { holding: [QueueName.VideoConversion, QueueName.FaceDetection] },
     };
-    mocks.job.getJobCounts.mockImplementation((name: QueueName) =>
-      Promise.resolve(name === QueueName.VideoConversion ? { ...idle, paused: 3 } : idle),
-    );
-    mocks.job.isPaused.mockImplementation((name: QueueName) => Promise.resolve(name === QueueName.VideoConversion));
+    mocks.job.getPausedQueues.mockResolvedValue(new Set([QueueName.VideoConversion]));
+    mocks.job.getAttentionCounts.mockResolvedValue(new Map([[QueueName.VideoConversion, { failed: 0, paused: 3 }]]));
 
     expect((await sut.getAttention(admin)).items).toEqual([]);
+    expect(mocks.job.getAttentionCounts).toHaveBeenCalledWith([]);
   });
 
   it('still lists a pause an administrator made on a queue quiet hours do not hold', async () => {
     const { sut, mocks, metadata, config, useConfig } = setup();
     useConfig({ ...config, nightlyTasks: { startTime: '00:00', days: [0, 1, 2, 3, 4, 5, 6] } });
     metadata[SystemMetadataKey.OvernightSequence] = { run: null, nights: [], quiet: { holding: null } };
-    mocks.job.getJobCounts.mockImplementation((name: QueueName) =>
-      Promise.resolve(name === QueueName.VideoConversion ? { ...idle, paused: 3 } : idle),
-    );
-    mocks.job.isPaused.mockImplementation((name: QueueName) => Promise.resolve(name === QueueName.VideoConversion));
+    mocks.job.getPausedQueues.mockResolvedValue(new Set([QueueName.VideoConversion]));
+    mocks.job.getAttentionCounts.mockResolvedValue(new Map([[QueueName.VideoConversion, { failed: 0, paused: 3 }]]));
 
     expect((await sut.getAttention(admin)).items).toEqual([
       expect.objectContaining({
@@ -566,6 +559,7 @@ describe(AttentionService.name, () => {
         work: { count: 3, queues: [{ name: QueueName.VideoConversion, count: 3 }] },
       }),
     ]);
+    expect(mocks.job.getAttentionCounts).toHaveBeenCalledWith([QueueName.VideoConversion]);
   });
 
   it('lists a newer version the check found, and is off while looking for updates is', async () => {
@@ -586,7 +580,7 @@ describe(AttentionService.name, () => {
   it('says a check it could not read is unknown, and still makes the others', async () => {
     const { sut, mocks } = setup();
     mocks.storage.checkDiskUsage.mockRejectedValue(new Error('EACCES'));
-    mocks.job.getJobCounts.mockRejectedValue(new Error('pool exhausted'));
+    mocks.job.getAttentionCounts.mockRejectedValue(new Error('pool exhausted'));
 
     const { checks } = await sut.getAttention(admin);
     expect(checks).toEqual([

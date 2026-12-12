@@ -4,6 +4,7 @@ import { InjectKysely } from 'nestjs-kysely';
 import type { AlbumGroupResponseDto } from 'src/dtos/user-group.dto.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AlbumKind, AlbumUserRole, SharedSpaceEventType } from 'src/enum.js';
+import { lockAlbumHierarchy } from 'src/repositories/album.repository.js';
 import { DB } from 'src/schema/index.js';
 import { AlbumUserTable } from 'src/schema/tables/album-user.table.js';
 import { SharedSpaceAlbumTable } from 'src/schema/tables/shared-space-album.table.js';
@@ -18,6 +19,7 @@ import {
   UserGroupMemberTable,
   UserGroupTable,
 } from 'src/schema/tables/user-group.table.js';
+import { type SubAlbumAccessChange, reconcileSubAlbumAccess } from 'src/utils/album-subtree.js';
 import {
   asUuid,
   hiddenContentOrOthersRules,
@@ -47,6 +49,8 @@ export type UserGroupGrant = {
   groupName: string;
   groupColor: string | null;
   role: AlbumUserRole;
+  albumName?: string;
+  albumKind?: string;
 };
 /** What reconciling an album with its group grants changed. */
 export type GroupAccessChange = {
@@ -280,14 +284,56 @@ export class AlbumUserRepository {
       .returning(['userId', 'albumId', 'role'])
       .executeTakeFirstOrThrow();
   }
-  @GenerateSql({ params: [{ userId: DummyValue.UUID, albumId: DummyValue.UUID }, { role: AlbumUserRole.Viewer }] })
-  async update({ userId, albumId }: AlbumPermissionId, dto: Updateable<AlbumUserTable>) {
-    await this.db
-      .updateTable('album_user')
-      .set(dto)
-      .where('userId', '=', userId)
-      .where('albumId', '=', albumId)
-      .execute();
+  /**
+   * Set a member's role by hand, which makes the access direct (FL-2068). `includeSubAlbums` turns the share of the
+   * sub-albums on or off; left out, it stays. Says whose access to sub-albums followed.
+   */
+  async update(
+    { userId, albumId }: AlbumPermissionId,
+    { role, includeSubAlbums }: { role: AlbumUserRole; includeSubAlbums?: boolean },
+  ): Promise<SubAlbumAccessChange[]> {
+    return this.db.transaction().execute(async (tx) => {
+      await lockAlbumHierarchy(tx);
+      await tx
+        .updateTable('album_user')
+        .set({ role })
+        .where('userId', '=', userId)
+        .where('albumId', '=', albumId)
+        .execute();
+      await this.makeDirect(tx, { userId, albumId });
+      await this.setSubtree(tx, { userId, albumId }, includeSubAlbums);
+      return reconcileSubAlbumAccess(tx, albumId);
+    });
+  }
+
+  /** FL-2068: the access no longer follows a share of an album above. */
+  private async makeDirect(tx: Kysely<DB>, { userId, albumId }: AlbumPermissionId): Promise<boolean> {
+    const { numAffectedRows } = await sql`
+      DELETE FROM album_user_inherited WHERE "albumId" = ${albumId}::uuid AND "userId" = ${userId}::uuid
+    `.execute(tx);
+    return (numAffectedRows ?? 0n) > 0n;
+  }
+
+  private async setSubtree(tx: Kysely<DB>, { userId, albumId }: AlbumPermissionId, include?: boolean): Promise<void> {
+    if (include === true) {
+      await sql`
+        INSERT INTO album_user_subtree ("albumId", "userId") VALUES (${albumId}::uuid, ${userId}::uuid)
+        ON CONFLICT DO NOTHING
+      `.execute(tx);
+    } else if (include === false) {
+      await sql`
+        DELETE FROM album_user_subtree WHERE "albumId" = ${albumId}::uuid AND "userId" = ${userId}::uuid
+      `.execute(tx);
+    }
+  }
+
+  /** FL-2068: the members whose share of this album also covers its sub-albums. */
+  @GenerateSql({ params: [DummyValue.UUID] })
+  async getSubtreeUserIds(albumId: string): Promise<string[]> {
+    const { rows } = await sql<{ userId: string }>`
+      SELECT "userId" FROM album_user_subtree WHERE "albumId" = ${albumId}::uuid ORDER BY "userId"
+    `.execute(this.db);
+    return rows.map(({ userId }) => userId);
   }
   /**
    * FL-846: hands an album from its owner to another person in one transaction. The old owner stays on as an
@@ -296,6 +342,7 @@ export class AlbumUserRepository {
    */
   async transferOwnership(albumId: string, fromUserId: string, toUserId: string): Promise<boolean> {
     return this.db.transaction().execute(async (tx) => {
+      await lockAlbumHierarchy(tx);
       const album = await tx
         .selectFrom('album')
         .select('id')
@@ -323,12 +370,23 @@ export class AlbumUserRepository {
         .values({ albumId, userId: toUserId, role: AlbumUserRole.Owner })
         .onConflict((oc) => oc.columns(['albumId', 'userId']).doUpdateSet({ role: AlbumUserRole.Owner }))
         .execute();
+      // FL-2068: both now hold the album itself, and what was shared below it belonged to the old owner
+      for (const userId of [fromUserId, toUserId]) {
+        await this.makeDirect(tx, { userId, albumId });
+      }
+      await this.setSubtree(tx, { userId: toUserId, albumId }, false);
+      await reconcileSubAlbumAccess(tx, albumId);
       return true;
     });
   }
-  @GenerateSql({ params: [{ userId: DummyValue.UUID, albumId: DummyValue.UUID }] })
-  async delete({ userId, albumId }: AlbumPermissionId): Promise<void> {
-    await this.db.deleteFrom('album_user').where('userId', '=', userId).where('albumId', '=', albumId).execute();
+  /** Take someone out of an album, and out of the sub-albums they had only through it (FL-2068). */
+  async delete({ userId, albumId }: AlbumPermissionId): Promise<SubAlbumAccessChange[]> {
+    return this.db.transaction().execute(async (tx) => {
+      await lockAlbumHierarchy(tx);
+      await tx.deleteFrom('album_user').where('userId', '=', userId).where('albumId', '=', albumId).execute();
+      await this.setSubtree(tx, { userId, albumId }, false);
+      return reconcileSubAlbumAccess(tx, albumId);
+    });
   }
   /* ------------------------------------------------------------------ */
   /* Shared space invitations (FL-55)                                    */
@@ -1205,7 +1263,7 @@ export class AlbumUserRepository {
       .execute();
   }
 
-  /** The albums and spaces shared with these groups, with each group's name. */
+  /** The albums and spaces shared with these groups, with each group's name and album metadata. */
   getGroupGrants(filter: { groupIds?: string[]; albumIds?: string[] }): Promise<UserGroupGrant[]> {
     if (filter.groupIds?.length === 0 || filter.albumIds?.length === 0) {
       return Promise.resolve([]);
@@ -1213,13 +1271,17 @@ export class AlbumUserRepository {
     return this.groups
       .selectFrom('album_group_grant')
       .innerJoin('user_group', 'user_group.id', 'album_group_grant.groupId')
+      .innerJoin('album', 'album.id', 'album_group_grant.albumId')
       .select([
         'album_group_grant.albumId',
         'album_group_grant.groupId',
         'user_group.name as groupName',
         'user_group.color as groupColor',
         'album_group_grant.role',
+        'album.albumName as albumName',
+        'album.kind as albumKind',
       ])
+      .where('album.deletedAt', 'is', null)
       .$if(!!filter.groupIds, (qb) => qb.where('album_group_grant.groupId', 'in', filter.groupIds!))
       .$if(!!filter.albumIds, (qb) => qb.where('album_group_grant.albumId', 'in', filter.albumIds!))
       .orderBy('user_group.name')
@@ -1302,51 +1364,72 @@ export class AlbumUserRepository {
     role,
     invitedById,
     space,
+    includeSubAlbums,
   }: AlbumPermissionId & {
     role: AlbumUserRole;
     invitedById: string;
     space: boolean;
-  }): Promise<'added' | 'changed' | 'unchanged'> {
+    /** FL-2068: also share the sub-albums, now and later. Left out, an existing choice stays. */
+    includeSubAlbums?: boolean;
+  }): Promise<{ result: 'added' | 'changed' | 'unchanged'; subAlbums: SubAlbumAccessChange[] }> {
     return this.groups.transaction().execute(async (tx) => {
-      await tx.selectFrom('album').select('kind').where('id', '=', asUuid(albumId)).forUpdate().execute();
-      const wasSourced = await tx
-        .deleteFrom('album_user_source')
-        .where('albumId', '=', asUuid(albumId))
-        .where('userId', '=', asUuid(userId))
-        .returning('userId')
-        .executeTakeFirst();
-      const member = await tx
-        .selectFrom('album_user')
-        .select('role')
-        .where('albumId', '=', asUuid(albumId))
-        .where('userId', '=', asUuid(userId))
-        .executeTakeFirst();
-      if (member) {
-        if (wasSourced && member.role !== AlbumUserRole.Owner && member.role !== role) {
-          await tx
-            .updateTable('album_user')
-            .set({ role })
-            .where('albumId', '=', asUuid(albumId))
-            .where('userId', '=', asUuid(userId))
-            .execute();
-          return 'changed';
-        }
-        return 'unchanged';
-      }
-      if (space) {
-        await tx
-          .insertInto('shared_space_invite')
-          .values({ albumId: asUuid(albumId), userId: asUuid(userId), role, invitedById: asUuid(invitedById) })
-          .onConflict((oc) => oc.columns(['albumId', 'userId']).doUpdateSet({ role, invitedById: asUuid(invitedById) }))
-          .execute();
-      } else {
-        await tx
-          .insertInto('album_user')
-          .values({ albumId: asUuid(albumId), userId: asUuid(userId), role })
-          .execute();
-      }
-      return 'added';
+      const db = tx as unknown as Kysely<DB>;
+      await lockAlbumHierarchy(db);
+      const result = await this.shareDirectlyIn(tx, { albumId, userId, role, invitedById, space });
+      await this.setSubtree(db, { albumId, userId }, space ? undefined : includeSubAlbums);
+      return { result, subAlbums: space ? [] : await reconcileSubAlbumAccess(db, albumId) };
     });
+  }
+
+  private async shareDirectlyIn(
+    tx: Kysely<UserGroupDB>,
+    {
+      albumId,
+      userId,
+      role,
+      invitedById,
+      space,
+    }: AlbumPermissionId & { role: AlbumUserRole; invitedById: string; space: boolean },
+  ): Promise<'added' | 'changed' | 'unchanged'> {
+    await tx.selectFrom('album').select('kind').where('id', '=', asUuid(albumId)).forUpdate().execute();
+    const wasSourced = await tx
+      .deleteFrom('album_user_source')
+      .where('albumId', '=', asUuid(albumId))
+      .where('userId', '=', asUuid(userId))
+      .returning('userId')
+      .executeTakeFirst();
+    const wasInherited = await this.makeDirect(tx as unknown as Kysely<DB>, { albumId, userId });
+    const member = await tx
+      .selectFrom('album_user')
+      .select('role')
+      .where('albumId', '=', asUuid(albumId))
+      .where('userId', '=', asUuid(userId))
+      .executeTakeFirst();
+    if (member) {
+      if ((wasSourced || wasInherited) && member.role !== AlbumUserRole.Owner && member.role !== role) {
+        await tx
+          .updateTable('album_user')
+          .set({ role })
+          .where('albumId', '=', asUuid(albumId))
+          .where('userId', '=', asUuid(userId))
+          .execute();
+        return 'changed';
+      }
+      return 'unchanged';
+    }
+    if (space) {
+      await tx
+        .insertInto('shared_space_invite')
+        .values({ albumId: asUuid(albumId), userId: asUuid(userId), role, invitedById: asUuid(invitedById) })
+        .onConflict((oc) => oc.columns(['albumId', 'userId']).doUpdateSet({ role, invitedById: asUuid(invitedById) }))
+        .execute();
+    } else {
+      await tx
+        .insertInto('album_user')
+        .values({ albumId: asUuid(albumId), userId: asUuid(userId), role })
+        .execute();
+    }
+    return 'added';
   }
 
   /**
@@ -1365,6 +1448,7 @@ export class AlbumUserRepository {
     removeGroupId?: string,
   ): Promise<GroupAccessChange> {
     return this.groups.transaction().execute(async (tx) => {
+      await lockAlbumHierarchy(tx as unknown as Kysely<DB>);
       const album = await tx
         .selectFrom('album')
         .select('kind')
@@ -1498,6 +1582,8 @@ export class AlbumUserRepository {
           }
         }
       }
+      // FL-2068: someone no group covers any more may still be covered by a share of an album above
+      await reconcileSubAlbumAccess(tx as unknown as Kysely<DB>, albumId);
       return change;
     });
   }

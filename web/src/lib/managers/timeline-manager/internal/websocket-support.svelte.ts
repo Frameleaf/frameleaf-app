@@ -135,6 +135,7 @@ export class WebsocketSupport {
     this.#processPendingChanges.cancel();
     this.#pendingChanges.clear();
     this.#assetGenerations.clear();
+    this.#sequences.clear();
   }
 
   #nextGeneration(id: string) {

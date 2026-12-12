@@ -313,7 +313,7 @@ describe('effective configuration transaction authority', () => {
     ).rejects.toThrow('effective_config_unavailable');
   });
 
-  it('bootstrap re-publishes a database epoch whose digest changed with new defaults, but refuses a source change', async () => {
+  it('bootstrap re-publishes a database epoch whose digest changed with new defaults, and moves a file epoch to the database', async () => {
     const { ctx } = setup();
     const repos = {
       metadataRepo: ctx.get(SystemMetadataRepository),
@@ -337,7 +337,89 @@ describe('effective configuration transaction authority', () => {
     await withEffectiveConfigWrite(repos, (bound) =>
       bound.metadataRepo.set(EPOCH_KEY, { ...bumped, sourceKind: 'file' }),
     );
-    await expect(initializeEffectiveConfig(repos)).rejects.toThrow('effective_config_source_changed');
+    // FL-1997: FRAMELEAF_CONFIG_FILE was removed; a reader still refuses, bootstrap switches to the database
+    await expect(readConfig(repos)).rejects.toThrow('effective_config_source_changed');
+    await initializeEffectiveConfig(repos);
+    expect(await repos.metadataRepo.getEffectiveConfigEpoch()).toMatchObject({ epoch: 32, sourceKind: 'database' });
+    await expect(
+      db.transaction().execute((tx) => withEffectiveConfigRead(repos, tx, () => Promise.resolve('ok'))),
+    ).resolves.toBe('ok');
+  });
+
+  it('bootstrap of a new server with a config file publishes file epoch 1 and copies the file to the database (FL-1997)', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'frameleaf-config-first-'));
+    try {
+      const { ctx } = setup();
+      const filename = join(directory, 'settings.json');
+      await writeFile(filename, JSON.stringify({ trash: { days: 12 } }), { mode: 0o600 });
+      ctx.getMock(ConfigRepository).getEnv.mockReturnValue({ ...mockEnvData({}), configFile: filename });
+      const repos = {
+        metadataRepo: ctx.get(SystemMetadataRepository),
+        configRepo: ctx.getMock(ConfigRepository) as unknown as ConfigRepository,
+        logger: ctx.getMock(LoggingRepository) as unknown as LoggingRepository,
+      };
+      await initializeEffectiveConfig(repos);
+      expect(await repos.metadataRepo.getEffectiveConfigEpoch()).toMatchObject({ epoch: 1, sourceKind: 'file' });
+      expect(await repos.metadataRepo.get(SystemMetadataKey.SystemConfig)).toEqual({ trash: { days: 12 } });
+      await initializeEffectiveConfig(repos);
+      expect(await repos.metadataRepo.getEffectiveConfigEpoch()).toMatchObject({ epoch: 1, sourceKind: 'file' });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('bootstrap switches an existing database server to a valid config file, and keeps the database on an invalid one (FL-1997)', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'frameleaf-config-switch-'));
+    try {
+      const { ctx } = setup();
+      const configRepo = ctx.getMock(ConfigRepository);
+      const repos = {
+        metadataRepo: ctx.get(SystemMetadataRepository),
+        configRepo: configRepo as unknown as ConfigRepository,
+        logger: ctx.getMock(LoggingRepository) as unknown as LoggingRepository,
+      };
+      await withEffectiveConfigWrite(repos, (bound) =>
+        updateConfig(bound, { ...structuredClone(defaults), trash: { ...defaults.trash, days: 45 } }),
+      );
+      await initializeEffectiveConfig(repos);
+      const database = (await repos.metadataRepo.getEffectiveConfigEpoch())!;
+      expect(database.sourceKind).toBe('database');
+
+      const filename = join(directory, 'settings.json');
+      configRepo.getEnv.mockReturnValue({ ...mockEnvData({}), configFile: filename });
+      await writeFile(filename, '{ "trash": ', { mode: 0o600 });
+      await initializeEffectiveConfig(repos);
+      expect(await repos.metadataRepo.getEffectiveConfigEpoch()).toEqual(database);
+      expect((await readConfig(repos)).trash.days).toBe(45);
+      await expect(
+        db
+          .transaction()
+          .execute((tx) => withEffectiveConfigRead(repos, tx, (snapshot) => Promise.resolve(snapshot.trash.days))),
+      ).resolves.toBe(45);
+
+      await writeFile(filename, JSON.stringify({ trash: { days: 10 } }));
+      await initializeEffectiveConfig(repos);
+      expect(await repos.metadataRepo.getEffectiveConfigEpoch()).toMatchObject({
+        epoch: database.epoch + 1,
+        sourceKind: 'file',
+      });
+      await expect(
+        db
+          .transaction()
+          .execute((tx) => withEffectiveConfigRead(repos, tx, (snapshot) => Promise.resolve(snapshot.trash.days))),
+      ).resolves.toBe(10);
+
+      configRepo.getEnv.mockReturnValue(mockEnvData({}));
+      clearConfigCache();
+      await initializeEffectiveConfig(repos);
+      expect(await repos.metadataRepo.getEffectiveConfigEpoch()).toMatchObject({
+        epoch: database.epoch + 2,
+        sourceKind: 'database',
+      });
+      expect((await readConfig(repos)).trash.days).toBe(10);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it('a fresh worker refuses pending changed bytes and follows the durable reload even without a ConfigUpdate event', async () => {

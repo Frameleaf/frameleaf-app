@@ -40,13 +40,7 @@ export class PartnerService extends BaseService {
     if (isChildAccount(auth.user) && !(await this.userRepository.isGuardian(sharedWithId, auth.user.id))) {
       throw new ForbiddenException(CHILD_PARTNER_MESSAGE);
     }
-    if (!auth.session?.hasElevatedPermission) {
-      const credentials = await this.userRepository.getForPinCode(auth.user.id);
-      const locked = await this.assetRepository.getStatistics(auth.user.id, { visibility: AssetVisibility.Locked });
-      if (credentials.pinCode || Object.values(locked).some((count) => Number(count) > 0)) {
-        throw new ForbiddenException('Unlock your session before sharing your library');
-      }
-    }
+    await this.requireUnlockedToShare(auth);
     const partnerId: PartnerIds = { sharedById: auth.user.id, sharedWithId };
     const exists = await this.partnerRepository.get(partnerId);
     if (exists) {
@@ -61,10 +55,10 @@ export class PartnerService extends BaseService {
     // FL-774: checked before anything is shared, so a refused scope never starts an Everything copy
     const scope = scopeDto ? await this.resolveScope(auth.user.id, scopeDto) : null;
 
-    const partner = await this.partnerRepository.create(partnerId);
-    if (scope) {
-      await this.partnerRepository.setScope(partnerId, scope);
-    }
+    // FL-784: the partnership and its scope are saved together, or neither is
+    const partner = scope
+      ? await this.partnerRepository.createWithScope(partnerId, scope)
+      : await this.partnerRepository.create(partnerId);
     // FL-326: the partner receives their own copies of this library
     await startPartnerBackfill(
       { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
@@ -94,10 +88,8 @@ export class PartnerService extends BaseService {
   async getScope(auth: AuthDto, sharedWithId: string): Promise<PartnerScopeResponseDto> {
     const partnerId = await this.requireOwnPartnership(auth, sharedWithId);
     const scope = (await this.partnerRepository.getScope(partnerId)) ?? null;
-    return {
-      ...(await this.mapScope(auth.user.id, scope)),
-      count: await this.partnerRepository.countInScope(auth.user.id, scope),
-    };
+    const { count, locked } = await this.partnerRepository.countInScope(auth.user.id, scope);
+    return { ...(await this.mapScope(auth.user.id, scope)), count, ...this.lockedCount(auth, locked) };
   }
 
   /**
@@ -108,7 +100,10 @@ export class PartnerService extends BaseService {
   async updateScope(auth: AuthDto, sharedWithId: string, dto: PartnerScopeUpdateDto): Promise<PartnerScopeResponseDto> {
     const partnerId = await this.requireOwnPartnership(auth, sharedWithId);
     await this.requireNotGuardianOfChild(auth, sharedWithId);
-    const scope = await this.resolveScope(auth.user.id, dto);
+    // FL-784: a wider scope sends Locked items too, so it asks what sharing the library asks
+    await this.requireUnlockedToShare(auth);
+    const existing = (await this.partnerRepository.getScope(partnerId)) ?? null;
+    const scope = await this.resolveScope(auth.user.id, dto, existing);
     await this.partnerRepository.setScope(partnerId, scope);
     // the backfill walks again under the new scope; items already copied are skipped
     await startPartnerBackfill(
@@ -122,7 +117,8 @@ export class PartnerService extends BaseService {
   /** FL-774: how many of the caller's items a scope would send now, before it is saved (adding a partner too). */
   async estimateScope(auth: AuthDto, dto: PartnerScopeUpdateDto): Promise<PartnerScopeEstimateResponseDto> {
     const scope = await this.resolveScope(auth.user.id, dto);
-    return { count: await this.partnerRepository.countInScope(auth.user.id, scope) };
+    const { count, locked } = await this.partnerRepository.countInScope(auth.user.id, scope);
+    return { count, ...this.lockedCount(auth, locked) };
   }
 
   async remove(auth: AuthDto, sharedWithId: string): Promise<void> {
@@ -133,10 +129,11 @@ export class PartnerService extends BaseService {
     }
     await this.requireNotGuardianOfChild(auth, sharedWithId);
 
-    await this.partnerRepository.remove(partnerId);
-    // FL-326: the former partner keeps every copy received; following and new copies stop
-    await stopPartnerSharing({ partnerOrigin: this.partnerOriginRepository }, auth.user.id, sharedWithId);
-    await this.lockedEncryption.onPartnershipEnded(auth.user.id, sharedWithId);
+    // FL-833: the legacy release behind it is revoked with the row; FL-326: the former partner keeps every copy
+    // received, following and new copies stop; Locked grants end
+    await this.lockedEncryption.removePartnership(auth.user.id, sharedWithId, () =>
+      stopPartnerSharing({ partnerOrigin: this.partnerOriginRepository }, auth.user.id, sharedWithId),
+    );
     await this.recordAccountEvent({
       userId: auth.user.id,
       sessionId: auth.session?.id ?? null,
@@ -161,12 +158,21 @@ export class PartnerService extends BaseService {
     });
   }
 
-  async search(auth: AuthDto, { direction }: PartnerSearchDto): Promise<PartnerResponseDto[]> {
+  async search(auth: AuthDto, { direction, withReceivedCount }: PartnerSearchDto): Promise<PartnerResponseDto[]> {
     const partners = await this.partnerRepository.getAll(auth.user.id);
     const key = direction === PartnerDirection.SharedBy ? 'sharedById' : 'sharedWithId';
     const mine = partners
       .filter((partner): partner is Partner => !!(partner.sharedBy && partner.sharedWith)) // Filter out soft deleted users
       .filter((partner) => partner[key] === auth.user.id);
+    // FL-784: what the caller already holds from each partner; only the receiving side is told, only about
+    // copies in their own library, and only when the caller asks (it counts every copy they hold)
+    const received =
+      withReceivedCount && direction === PartnerDirection.SharedWith && mine.length > 0
+        ? await this.partnerOriginRepository.countReceivedCopies(
+            auth.user.id,
+            mine.map((partner) => partner.sharedById),
+          )
+        : undefined;
     // FL-326: how far the first copy of the library shared this way has come (the partner card)
     return Promise.all(
       mine.map(async (partner) => {
@@ -177,6 +183,7 @@ export class PartnerService extends BaseService {
           ...this.mapPartner(partner, direction),
           backfill: backfill ? { state: backfill.state, total: backfill.total, done: backfill.done } : null,
           scope: await this.mapScope(partner.sharedById, scope),
+          ...(received ? { receivedCount: received.get(partner.sharedById) ?? 0 } : {}),
         };
       }),
     );
@@ -190,6 +197,29 @@ export class PartnerService extends BaseService {
       throw new BadRequestException('Partner not found');
     }
     return this.mapPartner(partner as Partner, PartnerDirection.SharedWith);
+  }
+
+  /**
+   * Sharing a library sends its Locked items too: an account with a PIN or Locked items shares, or changes what
+   * it shares, only from a session unlocked with the PIN.
+   */
+  private async requireUnlockedToShare(auth: AuthDto) {
+    if (auth.session?.hasElevatedPermission) {
+      return;
+    }
+    const credentials = await this.userRepository.getForPinCode(auth.user.id);
+    const locked = await this.assetRepository.getStatistics(auth.user.id, { visibility: AssetVisibility.Locked });
+    if (credentials.pinCode || Object.values(locked).some((count) => Number(count) > 0)) {
+      throw new ForbiddenException('Unlock your session before sharing your library');
+    }
+  }
+
+  /**
+   * FL-784: how many of the counted items are Locked is said only to a session unlocked with the PIN, as the
+   * library's own Locked count is; otherwise counting scope by scope would show where Locked items sit.
+   */
+  private lockedCount(auth: AuthDto, locked: number): { lockedCount?: number } {
+    return auth.session?.hasElevatedPermission ? { lockedCount: locked } : {};
   }
 
   /** FL-814: a child cannot end, or narrow, sharing everything with a guardian. */
@@ -208,7 +238,11 @@ export class PartnerService extends BaseService {
   }
 
   /** A scope as saved: Everything is `null`. Only the owner's own albums and people can be chosen. */
-  private async resolveScope(ownerId: string, dto: PartnerScopeUpdateDto): Promise<PartnerScopeChoice | null> {
+  private async resolveScope(
+    ownerId: string,
+    dto: PartnerScopeUpdateDto,
+    existing: PartnerScopeChoice | null = null,
+  ): Promise<PartnerScopeChoice | null> {
     if (dto.mode === 'everything') {
       return null;
     }
@@ -225,7 +259,9 @@ export class PartnerService extends BaseService {
       throw new BadRequestException('Choose folders from your library');
     }
     const labels = await this.partnerRepository.getScopeLabels(ownerId, scope);
-    if (labels.albums.length !== scope.albumIds.length || labels.people.length !== scope.personIds.length) {
+    const allowedAlbums = new Set([...labels.albums.map(({ id }) => id), ...(existing?.albumIds ?? [])]);
+    const allowedPeople = new Set([...labels.people.map(({ id }) => id), ...(existing?.personIds ?? [])]);
+    if (scope.albumIds.some((id) => !allowedAlbums.has(id)) || scope.personIds.some((id) => !allowedPeople.has(id))) {
       throw new BadRequestException('Choose only your own albums and people');
     }
     return scope;
@@ -236,7 +272,15 @@ export class PartnerService extends BaseService {
       return { mode: 'everything', sinceDate: null, albums: [], people: [], folders: [] };
     }
     const { albums, people } = await this.partnerRepository.getScopeLabels(ownerId, scope);
-    return { mode: 'chosen', sinceDate: scope.sinceDate, albums, people, folders: scope.folders };
+    const albumById = new Map(albums.map((item) => [item.id, item]));
+    const personById = new Map(people.map((item) => [item.id, item]));
+    return {
+      mode: 'chosen',
+      sinceDate: scope.sinceDate,
+      albums: scope.albumIds.map((id) => albumById.get(id) ?? { id, name: '' }),
+      people: scope.personIds.map((id) => personById.get(id) ?? { id, name: '' }),
+      folders: scope.folders,
+    };
   }
 
   private mapPartner(partner: Partner, direction: PartnerDirection): PartnerResponseDto {

@@ -253,6 +253,14 @@ describe('LibraryWorkInspector', () => {
       sdkMock.updateAsset.mockResolvedValue({} as AssetResponseDto);
     });
 
+    it('plays a Boards audio file outside the Boards workspace too (FL-2057)', async () => {
+      const asset = timelineAssetFactory.build({ isImage: false, isVideo: false, originalFileName: 'theme.mp3' });
+      sdkMock.getAssetInfo.mockResolvedValue(boardsDetail(asset.id, { originalFileName: 'theme.mp3' }));
+      const { container } = render(LibraryWorkInspector, { asset, onOpen: vi.fn(), onClose: vi.fn() });
+
+      await waitFor(() => expect(container.querySelector('audio')).toBeInTheDocument());
+    });
+
     it('shows the Boards details without tabs, in the prototype’s order', async () => {
       const asset = timelineAssetFactory.build();
       sdkMock.getAssetInfo.mockResolvedValue(boardsDetail(asset.id));

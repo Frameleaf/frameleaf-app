@@ -19,6 +19,8 @@
   import { untrack } from 'svelte';
   import { t } from 'svelte-i18n';
 
+  let { initialScopes }: { initialScopes?: AnalyticsScopeOptionDto[] } = $props();
+
   const range = $derived(
     page.url.searchParams.get('range') === AnalyticsRange.$90Days ? AnalyticsRange.$90Days : AnalyticsRange.Year,
   );
@@ -29,27 +31,50 @@
   let failed = $state(false);
   /** True while a changed scope or range is read; the last report stays, dimmed and inert, until it lands. */
   let loading = $state(true);
+  /** True between the fast summary landing on initial open and the full insights/breakdowns arriving. */
+  let loadingDetails = $state(false);
   let attempt = $state(0);
 
   $effect(() => {
     const wanted = { scope: requested, range };
     void attempt;
     let cancelled = false;
+    const hadReport = untrack(() => !!report);
     loading = true;
+    loadingDetails = false;
     failed = false;
     void (async () => {
       try {
-        // Read untracked: storing the scopes must not re-run this effect and request the report twice.
-        const known = untrack(() => scopes) ?? (scopes = (await getAnalyticsScopes()).scopes);
-        if (cancelled) {
-          return;
+        let scope = 'all';
+        if (wanted.scope !== 'all') {
+          // Read untracked: storing the scopes must not re-run this effect and request the report twice.
+          const known = untrack(() => scopes ?? initialScopes) ?? (scopes = (await getAnalyticsScopes()).scopes);
+          if (cancelled) {
+            return;
+          }
+          // An unknown or no-longer-available scope falls back to the whole server.
+          scope = known.some((option) => option.value === wanted.scope) ? wanted.scope : 'all';
         }
-        // An unknown or no-longer-available scope falls back to the whole server.
-        const scope = known.some((option) => option.value === wanted.scope) ? wanted.scope : 'all';
+        if (!hadReport) {
+          // Progressive open: show Hero, Storage, Growth, Metadata and Views from the fast summary first
+          // (or immediately complete if the server already has the full report cached).
+          const summary = await getAnalyticsReport({ scope, range: wanted.range, summaryOnly: true });
+          if (cancelled) {
+            return;
+          }
+          report = summary;
+          loading = false;
+          if (summary.insights) {
+            loadingDetails = false;
+            return;
+          }
+          loadingDetails = true;
+        }
         const next = await getAnalyticsReport({ scope, range: wanted.range });
         if (!cancelled) {
           report = next;
           loading = false;
+          loadingDetails = false;
         }
       } catch {
         if (!cancelled) {
@@ -57,6 +82,7 @@
           report = undefined;
           failed = true;
           loading = false;
+          loadingDetails = false;
         }
       }
     })();
@@ -73,7 +99,7 @@
     and counts animate between them (design review finding 69).
   -->
   <div class="report" class:busy={loading} aria-busy={loading} inert={loading}>
-    <LibraryAnalytics {report} />
+    <LibraryAnalytics {report} {loadingDetails} />
   </div>
   {#if loading}<p class="sr-only" role="status">{$t('frameleaf_analytics_loading')}</p>{/if}
 {:else if failed}

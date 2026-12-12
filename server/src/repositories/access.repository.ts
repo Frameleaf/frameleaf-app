@@ -5,7 +5,7 @@ import type { HiddenContentFilter, HiddenContentQueryOptions } from 'src/utils/h
 import { ChunkedSet, DummyValue, GenerateSql } from 'src/decorators.js';
 import { AlbumUserRole, AssetVisibility } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
-import { isShareableSubAlbum } from 'src/utils/album-subtree.js';
+import { linkIncludesSubAlbums, sharedAlbumIds } from 'src/utils/album-subtree.js';
 import {
   anyUuid,
   asUuid,
@@ -144,18 +144,13 @@ class AlbumAccess {
     }
     return this.db
       .selectFrom('shared_link')
-      .leftJoin('shared_link_option', 'shared_link_option.sharedLinkId', 'shared_link.id')
       .innerJoin('album', (join) =>
         join
           .on('album.deletedAt', 'is', null)
-          .on((eb) =>
-            eb.or([
-              eb('album.id', '=', eb.ref('shared_link.albumId')),
-              eb.and([
-                eb('shared_link_option.includeSubAlbums', '=', true),
-                isShareableSubAlbum(sql.ref('shared_link.albumId'), sql.ref('album.id')),
-              ]),
-            ]),
+          .on(
+            'album.id',
+            'in',
+            sharedAlbumIds(sql.ref('shared_link.albumId'), sql.ref('shared_link.userId'), linkIncludesSubAlbums()),
           ),
       )
       .select('album.id as albumId')
@@ -355,7 +350,6 @@ class AssetAccess {
     return (
       this.db
         .selectFrom('shared_link')
-        .leftJoin('shared_link_option', 'shared_link_option.sharedLinkId', 'shared_link.id')
         .leftJoin('album', (join) =>
           join.onRef('album.id', '=', 'shared_link.albumId').on('album.deletedAt', 'is', null),
         )
@@ -371,17 +365,15 @@ class AssetAccess {
             .on(sql<boolean>`not ${isPrintBack('asset')}`)
             .on(sql<boolean>`not ${hiddenByOwnerRules('asset')}`),
         )
-        .leftJoin('album_asset', (join) =>
-          join.on((eb) =>
-            eb.or([
-              eb('album_asset.albumId', '=', eb.ref('album.id')),
-              eb.and([
-                eb('shared_link_option.includeSubAlbums', '=', true),
-                isShareableSubAlbum(sql.ref('album.id'), sql.ref('album_asset.albumId')),
-              ]),
-            ]),
-          ),
+        .leftJoinLateral(
+          sql<{ id: string }>`${sharedAlbumIds(
+            sql.ref('album.id'),
+            sql.ref('shared_link.userId'),
+            linkIncludesSubAlbums(),
+          )}`.as('link_album'),
+          (join) => join.onTrue(),
         )
+        .leftJoin('album_asset', 'album_asset.albumId', 'link_album.id')
         .leftJoin('asset as albumAssets', (join) =>
           join
             .onRef('albumAssets.id', '=', 'album_asset.assetId')

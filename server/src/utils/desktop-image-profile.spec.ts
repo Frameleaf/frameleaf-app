@@ -23,7 +23,8 @@ it.each(['ocr', 'face'] as const)('selects the released %s identity and revalida
   const currentVariants = profiles.filter((profile) => profile.modelKey === current.modelKey);
   // once for runtime f2c451a6 and once for its epoch 14 twin source: the same key on every provider; and
   // epoch 20's processor twin for the desktop runtime source that adds photo descriptions (FD-31); and epoch
-  // 22's twins of both for the sources that compare only output-deciding files (FL-1839)
+  // 22's twins of both for the sources that compare only output-deciding files (FL-1839); and epoch 29's twins
+  // of both for the direct zero-qualification runtime sources; and epoch 31's accelerated twins for concurrent CoreML
   const providers = [
     'CPUExecutionProvider',
     'CoreMLExecutionProvider',
@@ -36,8 +37,11 @@ it.each(['ocr', 'face'] as const)('selects the released %s identity and revalida
     'CPUExecutionProvider',
     ...providers,
     'CPUExecutionProvider',
+    ...providers,
+    'CPUExecutionProvider',
+    ...providers,
   ]);
-  expect(new Set(currentVariants.map((profile) => profile.runtimeSourceRevision)).size).toBe(5);
+  expect(new Set(currentVariants.map((profile) => profile.runtimeSourceRevision)).size).toBe(8);
   expect(select().modelKey).toBe(current.modelKey);
   if (workload === 'ocr') {
     expect(() =>

@@ -185,10 +185,10 @@
     <ItemList>
       <Item
         icon={mdiEmailOutline}
-        name={$t('frameleaf_how_email')}
+        name={$t(authManager.user.email ? 'frameleaf_how_email' : 'frameleaf_userpage_username')}
         detail={$t('frameleaf_how_email_detail')}
         tone="good"
-        status={authManager.user.email}
+        status={authManager.user.email || authManager.user.username || ''}
       >
         {#snippet action()}
           <Button

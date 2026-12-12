@@ -159,6 +159,9 @@ async function run(job: Job, report: (progress: Progress) => void, signal: Abort
   const result = { files: 0, bytes: 0, movedAside: 0 };
   for (const item of job.items) {
     signal.throwIfAborted();
+    if (item.includes('..') || item.includes('.')) {
+      throw new Error('server_backup_folder_outside');
+    }
     // Back where it was: a path in a backup is the path it had on this server.
     const into = job.into ?? sep + item.slice(0, -1).join(sep);
     const restored = await restore(repository, snapshot, item, into);

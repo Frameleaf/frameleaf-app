@@ -27,7 +27,8 @@
   let working = $state(false);
 
   const delay = $derived(serverConfigManager.value.userDeleteDelay);
-  const valid = $derived(matchesTyped(user.email, confirmation));
+  const targetIdentifier = $derived(user.email || user.username || user.name);
+  const valid = $derived(matchesTyped(targetIdentifier, confirmation));
 
   $effect(() => {
     if (!open) {
@@ -43,7 +44,10 @@
 
     working = true;
     try {
-      const success = await handleDeleteUserAdmin(user, { force, confirmEmail: confirmation.trim() });
+      const success = await handleDeleteUserAdmin(user, {
+        force,
+        ...(user.email && { confirmEmail: confirmation.trim() }),
+      });
       if (success) {
         open = false;
       }
@@ -66,8 +70,8 @@
       <p class="danger" role="alert">{$t('frameleaf_users_delete_force_warning')}</p>
     {/if}
     <TypedConfirmation
-      label={$t('frameleaf_users_delete_confirm_label')}
-      placeholder={user.email}
+      label={$t(user.email ? 'frameleaf_users_delete_confirm_label' : 'frameleaf_users_delete_confirm_username_label')}
+      placeholder={targetIdentifier}
       initialFocus
       disabled={working}
       bind:value={confirmation}

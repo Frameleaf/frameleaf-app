@@ -647,18 +647,13 @@
     }
   };
 
+  // The settings change history, loaded when its area opens and reloaded after saves while open.
   $effect(() => {
-    if (!settingsDraft) {
+    if (!settingsDraft || area !== 'history') {
       return;
     }
     void settingsDraft.revision;
     untrack(() => void loadHistory());
-  });
-
-  $effect(() => {
-    if (settingsDraft && area === 'history') {
-      untrack(() => void loadHistory());
-    }
   });
 
   // FL-71 (CC-10): every account's own preference history, read when the area opens.
@@ -1033,7 +1028,7 @@
           <div class="cc-page" in:reveal>
             {#if area === 'analytics'}
               <!-- As in the template, Library analytics carries its own heading instead of the area's. -->
-              <Lazy load={loadAnalytics} />
+              <Lazy load={loadAnalytics} props={{ initialScopes: scopes.length > 0 ? scopes : undefined }} />
             {:else if addressArea === 'utilities'}
               <Lazy load={loadUtilities} />
             {:else if area === 'libraries' && !selected}

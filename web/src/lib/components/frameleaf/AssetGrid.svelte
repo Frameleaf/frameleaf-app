@@ -67,6 +67,13 @@
     /** Extra chrome drawn over every tile. */
     tileOverlay?: Snippet<[TimelineAsset]>;
     /**
+     * Drawn in a tile's cell, before the tile and outside it, so it can sit on the seam with the tile
+     * before and take keyboard focus (FL-1936 "Add text"). `rowStart` says the tile begins a row.
+     */
+    cellOverlay?: Snippet<[TimelineAsset, { rowStart: boolean }]>;
+    /** Right-click (or Shift+F10) on a tile. */
+    onContextMenu?: (asset: TimelineAsset, event: MouseEvent) => void;
+    /**
      * A fixed cell grid of square tiles, whatever the session's layout or Thumbnail size (the
      * Folders file grid, FL-46: `discovery.css` `.dv-file-grid`). Its `captionHeight` is the space
      * under each tile where `caption` is drawn. No pinch or keyboard zoom applies to it.
@@ -101,6 +108,8 @@
     layout,
     publicView = authManager.isSharedLink,
     tileOverlay,
+    cellOverlay,
+    onContextMenu,
     cellOptions,
     caption,
     offlineFor,
@@ -122,7 +131,7 @@
   );
   const maxMd = $derived(mediaQueryManager.maxMd);
   const selection = $derived(session.selection);
-  const selected = $derived(new Set(selection));
+  const selected = $derived(session.selectionSet);
   const selecting = $derived(selection.length > 0 || (selectionMode && !singleSelect));
 
   const tileLayout = $derived<TileLayout>(publicView || cellOptions ? 'browse' : (layout ?? session.layout));
@@ -156,7 +165,7 @@
 
   $effect(() => {
     const element = rowsElement;
-    if (!element || !grid) {
+    if (!element) {
       return;
     }
     const scroller = scrollParentOf(element);
@@ -205,25 +214,59 @@
     });
   });
 
-  /** The cells to mount: the rows in or near the viewport, never the whole result list. */
-  const mounted = $derived.by(() => {
-    if (!grid) {
-      return entries.map((entry, index) => ({ entry, index }));
-    }
-    const { start, end } = grid.range(viewTop, viewBottom, OVERSCAN_ROWS);
-    return entries.slice(start, end).map((entry, offset) => ({ entry, index: start + offset }));
-  });
-
+  const justifiedRowHeight = $derived(timelineRowHeight(maxMd ? 100 : 235, preferences.thumbnailSize));
   const geometry = $derived(
     filledJustifiedLayout(grid ? [] : entries.map((entry) => (entry.kind === 'asset' ? entry.asset.ratio : 1)), {
       spacing: maxMd ? 8 : 12,
       heightTolerance: 0.5,
       // Thumbnail size scales the Timeline rows too, as in the library.
-      rowHeight: timelineRowHeight(maxMd ? 100 : 235, preferences.thumbnailSize),
+      rowHeight: justifiedRowHeight,
       rowWidth: Math.floor(width),
       fillRowWidth: true,
     }),
   );
+
+  /** The cells to mount: the rows in or near the viewport, never the whole result list. */
+  const mounted = $derived.by(() => {
+    if (grid) {
+      const { start, end } = grid.range(viewTop, viewBottom, OVERSCAN_ROWS);
+      return entries.slice(start, end).map((entry, offset) => ({ entry, index: start + offset }));
+    }
+    const count = entries.length;
+    if (count === 0) {
+      return [];
+    }
+    if (frameHeight === Infinity) {
+      return entries.map((entry, index) => ({ entry, index }));
+    }
+    const overscanPx = OVERSCAN_ROWS * justifiedRowHeight;
+    const minTop = viewTop - overscanPx;
+    const maxBottom = viewBottom + overscanPx;
+    let lo = 0;
+    let hi = count;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      const pos = geometry.getPosition(mid);
+      if (pos.top + pos.height < minTop) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    const start = lo;
+    lo = start;
+    hi = count;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (geometry.getTop(mid) <= maxBottom) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    const end = lo;
+    return entries.slice(start, end).map((entry, offset) => ({ entry, index: start + offset }));
+  });
 
   /**
    * The end of the list asks for the next page. An observer rather than a scroll handler, so a
@@ -337,6 +380,7 @@
             />
           {:else}
             {@const asset = entry.asset}
+            {@render cellOverlay?.(asset, { rowStart: position.left <= 0 })}
             <AssetTile
               {asset}
               width={position.width}
@@ -356,6 +400,7 @@
               onToggleSelect={toggleSelect}
               onFocus={(focused) => session.setScrollAnchor(focused.id)}
               overlay={tileOverlay}
+              quickActions={onContextMenu ? { onContextMenu: (event) => onContextMenu(asset, event) } : null}
             />
             {#if caption && cellOptions}
               <div class="fl-grid-caption" style:height="{cellOptions.captionHeight}px">{@render caption(asset)}</div>

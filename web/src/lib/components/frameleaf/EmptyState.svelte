@@ -8,7 +8,8 @@
    * person keeps out of view. A first-run empty state should lead with the action that fills it
    * ("Upload photos"); a filtered one with the action that clears the filter.
    *
-   * `children` renders under the actions, for a hint such as "or drop files anywhere".
+   * `children` renders under the actions, for a hint such as "or drop files anywhere". An action
+   * that is a button can be `disabled` while the page is busy (FL-1906).
    *
    * A full-size empty state has no photographs on screen, so its icon sits on a soft accent plate
    * and fades in once. The compact form, used inside panels beside content, stays plain.
@@ -22,7 +23,7 @@
   import { Icon } from '@frameleaf/ui';
   import type { Snippet } from 'svelte';
 
-  type Action = { label: string; onClick?: () => void; href?: string; icon?: string };
+  type Action = { label: string; onClick?: () => void; href?: string; icon?: string; disabled?: boolean };
 
   let {
     icon,
@@ -52,7 +53,7 @@
       {item.label}
     </a>
   {:else}
-    <button type="button" class="button" class:primary onclick={item.onClick}>
+    <button type="button" class="button" class:primary disabled={item.disabled} onclick={item.onClick}>
       {#if item.icon}<Icon icon={item.icon} size={ICON_SIZE.md} aria-hidden />{/if}
       {item.label}
     </button>

@@ -910,8 +910,20 @@ export class UserRepository {
     });
   }
   update(id: string, dto: Updateable<UserTable>) {
-    const write = (db: Kysely<DB>) =>
-      db
+    const authorityChange =
+      Object.hasOwn(dto, 'pinCode') ||
+      Object.hasOwn(dto, 'deletedAt') ||
+      Object.hasOwn(dto, 'isAdmin') ||
+      Object.hasOwn(dto, 'status') ||
+      Object.hasOwn(dto, 'password') ||
+      Object.hasOwn(dto, 'clusterGroupId') ||
+      Object.hasOwn(dto, 'importClaimPending') ||
+      Object.hasOwn(dto, 'uploadsPaused');
+    const write = async (db: Kysely<DB>) => {
+      if (authorityChange) {
+        await db.selectFrom('user').select('id').where('id', '=', asUuid(id)).forUpdate().execute();
+      }
+      return db
         .updateTable('user')
         .set({
           ...dto,
@@ -927,9 +939,8 @@ export class UserRepository {
         .returning(columns.userAdmin)
         .returning(withMetadata)
         .executeTakeFirstOrThrow();
-    return Object.hasOwn(dto, 'pinCode') || Object.hasOwn(dto, 'deletedAt')
-      ? this.db.transaction().execute(write)
-      : write(this.db);
+    };
+    return authorityChange ? this.db.transaction().execute(write) : write(this.db);
   }
   /**
    * Whether the user's profile picture was copied from a photo that is Locked now (FL-53). Such a
@@ -1027,17 +1038,16 @@ export class UserRepository {
     }
   }
   restore(id: string) {
-    return this.db
-      .transaction()
-      .execute((db) =>
-        db
-          .updateTable('user')
-          .set({ status: UserStatus.Active, deletedAt: null })
-          .where('user.id', '=', asUuid(id))
-          .returning(columns.userAdmin)
-          .returning(withMetadata)
-          .executeTakeFirstOrThrow(),
-      );
+    return this.db.transaction().execute(async (db) => {
+      await db.selectFrom('user').select('id').where('id', '=', asUuid(id)).forUpdate().execute();
+      return db
+        .updateTable('user')
+        .set({ status: UserStatus.Active, deletedAt: null })
+        .where('user.id', '=', asUuid(id))
+        .returning(columns.userAdmin)
+        .returning(withMetadata)
+        .executeTakeFirstOrThrow();
+    });
   }
   insertPartnerLockedNotice(userId: string): Promise<boolean> {
     return this.insertMetadataIfAbsent(userId, UserMetadataKey.PartnerLockedNotice, {
@@ -1103,7 +1113,10 @@ export class UserRepository {
   }
   delete(user: { id: string }, hard?: boolean) {
     return this.db.transaction().execute(async (db) => {
-      if (!hard) return db.updateTable('user').set({ deletedAt: new Date() }).where('id', '=', user.id).execute();
+      if (!hard) {
+        await db.selectFrom('user').select('id').where('id', '=', user.id).forUpdate().execute();
+        return db.updateTable('user').set({ deletedAt: new Date() }).where('id', '=', user.id).execute();
+      }
       // Journal writers lock project before owner. Match that order rather than taking the
       // account row first and deadlocking a publication that is waiting for quota admission.
       const projects = await db

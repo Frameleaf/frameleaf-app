@@ -7,6 +7,7 @@ import {
   clearConfigCache,
   getConfig,
   getConfigRevision,
+  initializeEffectiveConfig,
   readConfig,
   updateConfig,
   withEffectiveConfigWrite,
@@ -221,6 +222,8 @@ describe('canonical system configuration storage', () => {
   it('keeps a file approved before "Who people can see when sharing" listing everyone (FL-865)', async () => {
     const approved = cloneDeep(defaults) as typeof defaults;
     delete (approved.server as Partial<typeof defaults.server>).userVisibility;
+    // approved before FL-865, so before Birds and wildlife too
+    delete (approved.machineLearning.clip as Partial<typeof defaults.machineLearning.clip>).wildlife;
     mocks.config.getEnv.mockReturnValue({ ...mockEnvData({}), configFile: 'settings.json' });
     mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify({ trash: { days: defaults.trash.days } }));
     mocks.systemMetadata.getEffectiveConfigEpoch.mockResolvedValue({
@@ -237,9 +240,33 @@ describe('canonical system configuration storage', () => {
     expect(mocks.systemMetadata.set).not.toHaveBeenCalled();
   });
 
+  it('keeps a file approved just before Birds and wildlife, and still rejects an edit', async () => {
+    const approved = cloneDeep(defaults) as typeof defaults;
+    delete (approved.machineLearning.clip as Partial<typeof defaults.machineLearning.clip>).wildlife;
+    mocks.config.getEnv.mockReturnValue({ ...mockEnvData({}), configFile: 'settings.json' });
+    mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify({ trash: { days: defaults.trash.days } }));
+    mocks.systemMetadata.getEffectiveConfigEpoch.mockResolvedValue({
+      format: 1 as const,
+      epoch: 1,
+      sourceKind: 'file' as const,
+      digest: createHash('sha256').update(canonicalJson(approved)).digest('hex'),
+      trashEnabled: approved.trash.enabled,
+    });
+
+    await expect(readConfig(repos())).resolves.toEqual(approved);
+
+    mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify({ trash: { days: defaults.trash.days + 1 } }));
+    const restarted = getMocks().config;
+    restarted.getEnv.mockReturnValue({ ...mockEnvData({}), configFile: 'settings.json' });
+    await expect(readConfig({ ...repos(), configRepo: restarted as never })).rejects.toThrow(
+      'effective_config_activation_required',
+    );
+  });
+
   it.each([false, true])('keeps a file approved before MCP, with Assistant present: %s', async (withAssistant) => {
     const approved = cloneDeep(defaults) as Partial<typeof defaults> & typeof defaults;
     delete approved.connectedApps.allowMcp;
+    delete (approved.machineLearning.clip as Partial<typeof defaults.machineLearning.clip>).wildlife;
     // approved before MCP, so before FL-865's share-list setting too
     delete (approved.server as Partial<typeof defaults.server>).userVisibility;
     if (!withAssistant) {
@@ -374,5 +401,134 @@ describe('canonical system configuration storage', () => {
     expect(current.trash.days).toBe(defaults.trash.days + 1);
     expect(getConfigRevision(current)).not.toBe(getConfigRevision(cached));
     expect((await getConfig(repos(), { withCache: true })).trash.days).toBe(defaults.trash.days);
+  });
+});
+
+describe('switching between database settings and a config file (FL-1997)', () => {
+  let mocks: ReturnType<typeof getMocks>;
+  let metadata: Map<SystemMetadataKey, unknown>;
+  let fileContents: string | Error;
+  const FILE = '/private/frameleaf/settings.json';
+
+  /** A fresh process: its own config repository (no captured file snapshot), with or without the file. */
+  const boot = (withFile: boolean) => {
+    const configRepo = getMocks().config;
+    configRepo.getEnv.mockReturnValue({ ...mockEnvData({}), ...(withFile ? { configFile: FILE } : {}) });
+    return {
+      configRepo: configRepo as never,
+      metadataRepo: mocks.systemMetadata as never,
+      logger: mocks.logger as never,
+    };
+  };
+  const epoch = () => metadata.get(SystemMetadataKey.EffectiveConfigEpoch) as { epoch: number; sourceKind: string };
+  const logged = (level: 'log' | 'error') =>
+    mocks.logger[level].mock.calls.map(([message]) => String(message)).join('\n');
+
+  beforeEach(() => {
+    mocks = getMocks();
+    metadata = new Map();
+    fileContents = JSON.stringify({ trash: { days: 10 }, server: { loginPageMessage: 'From the file' } });
+    clearConfigCache();
+    mocks.systemMetadata.get.mockImplementation((key) => Promise.resolve(cloneDeep(metadata.get(key)) as never));
+    mocks.systemMetadata.getEffectiveConfigEpoch.mockImplementation(() =>
+      Promise.resolve(cloneDeep(metadata.get(SystemMetadataKey.EffectiveConfigEpoch)) as never),
+    );
+    mocks.systemMetadata.set.mockImplementation((key, value) => {
+      metadata.set(key, cloneDeep(value));
+      return Promise.resolve();
+    });
+    mocks.systemMetadata.readFile.mockImplementation(() =>
+      fileContents instanceof Error ? Promise.reject(fileContents) : Promise.resolve(fileContents),
+    );
+    // an existing server: settings saved in the database, published as database epoch 1
+    metadata.set(SystemMetadataKey.SystemConfig, { trash: { days: 45 } });
+  });
+
+  it('starts on a valid file over an existing database epoch and records a file epoch', async () => {
+    await initializeEffectiveConfig(boot(false));
+    expect(epoch()).toMatchObject({ epoch: 1, sourceKind: 'database' });
+
+    const server = boot(true);
+    await expect(initializeEffectiveConfig(server)).resolves.toBeUndefined();
+
+    expect(epoch()).toMatchObject({ epoch: 2, sourceKind: 'file' });
+    const config = await getConfig(server, { withCache: false });
+    expect(config.trash.days).toBe(10);
+    expect(config.server.loginPageMessage).toBe('From the file');
+    expect(logged('log')).toMatch(/Settings now come from the config file .* epoch 1 -> 2/);
+    expect(logged('error')).toBe('');
+    // the web app stays read-only while the file is in use
+    await expect(updateConfig(server, cloneDeep(defaults))).rejects.toThrow('effective_config_file_managed');
+    await expect(
+      withEffectiveConfigWrite(server, (bound) => readConfig(bound)).then((value) => value.trash.days),
+    ).resolves.toBe(10);
+
+    // a restart with the same file keeps the epoch
+    await initializeEffectiveConfig(boot(true));
+    expect(epoch()).toMatchObject({ epoch: 2, sourceKind: 'file' });
+  });
+
+  it('starts on the database with the last effective values once the variable is removed', async () => {
+    await initializeEffectiveConfig(boot(false));
+    await initializeEffectiveConfig(boot(true));
+    expect(epoch()).toMatchObject({ epoch: 2, sourceKind: 'file' });
+
+    const server = boot(false);
+    await expect(initializeEffectiveConfig(server)).resolves.toBeUndefined();
+
+    expect(epoch()).toMatchObject({ epoch: 3, sourceKind: 'database' });
+    const config = await getConfig(server, { withCache: false });
+    expect(config.trash.days).toBe(10);
+    expect(config.server.loginPageMessage).toBe('From the file');
+    expect(metadata.get(SystemMetadataKey.SystemConfig)).toEqual({
+      trash: { days: 10 },
+      server: { loginPageMessage: 'From the file' },
+    });
+    expect(logged('log')).toMatch(/FRAMELEAF_CONFIG_FILE is no longer set: .* epoch 2 -> 3/);
+
+    // editable again, and a later restart neither moves the epoch nor refuses it
+    const saved = await withEffectiveConfigWrite(server, (bound) =>
+      updateConfig(bound, { ...config, trash: { ...config.trash, days: 20 } }),
+    );
+    expect(saved.trash.days).toBe(20);
+    await initializeEffectiveConfig(boot(false));
+    expect(epoch()).toMatchObject({ sourceKind: 'database' });
+    expect((await readConfig(boot(false))).trash.days).toBe(20);
+  });
+
+  it('keeps a file that changed since its activation behind an explicit reload', async () => {
+    await initializeEffectiveConfig(boot(true));
+    expect(epoch()).toMatchObject({ epoch: 1, sourceKind: 'file' });
+    fileContents = JSON.stringify({ trash: { days: 11 } });
+
+    await expect(initializeEffectiveConfig(boot(true))).rejects.toThrow('effective_config_activation_required');
+    expect(epoch()).toMatchObject({ epoch: 1, sourceKind: 'file' });
+    // the database copy still holds the activated values, not the unactivated edit
+    expect(metadata.get(SystemMetadataKey.SystemConfig)).toMatchObject({ trash: { days: 10 } });
+  });
+
+  it.each([
+    ['invalid settings', () => JSON.stringify({ trash: { days: 'soon' } })],
+    ['unparseable contents', () => '{ "trash": '],
+    ['a missing file', () => Object.assign(new Error(`ENOENT: no such file, open '${FILE}'`), { code: 'ENOENT' })],
+  ])('starts on the database settings, without crash-looping, when the file has %s', async (_, contents) => {
+    await initializeEffectiveConfig(boot(false));
+    fileContents = contents();
+
+    for (let restart = 0; restart < 2; restart++) {
+      const server = boot(true);
+      await expect(initializeEffectiveConfig(server)).resolves.toBeUndefined();
+      expect(epoch()).toMatchObject({ epoch: 1, sourceKind: 'database' });
+      expect((await getConfig(server, { withCache: false })).trash.days).toBe(45);
+      await expect(updateConfig(server, cloneDeep(defaults))).rejects.toThrow('effective_config_file_managed');
+    }
+    expect(logged('error')).toMatch(/cannot switch to the config file: .*database stay in effect/);
+    expect(logged('error')).not.toContain(FILE);
+    expect(metadata.get(SystemMetadataKey.SystemConfig)).toEqual({ trash: { days: 45 } });
+
+    // once the file is fixed, the next start switches
+    fileContents = JSON.stringify({ trash: { days: 10 } });
+    await initializeEffectiveConfig(boot(true));
+    expect(epoch()).toMatchObject({ epoch: 2, sourceKind: 'file' });
   });
 });

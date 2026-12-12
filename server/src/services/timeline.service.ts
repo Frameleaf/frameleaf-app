@@ -220,7 +220,7 @@ export class TimelineService extends BaseService {
       // An album shows the viewer their own Locked members in an elevated session (owner decision,
       // September 22, 2026). The main timeline never does: the Locked view is its own view.
       ...(dto.albumId && getLockedVisibilityOptions(auth)),
-      ...(dto.albumId && auth.sharedLink?.includeSubAlbums && { includeSubAlbums: true }),
+      ...(dto.albumId && auth.sharedLink?.includeSubAlbums && { subAlbumsOf: auth.user.id }),
       // FL-446: an album, or a person widened to shared albums, never shows another member's item that
       // matches its owner's Locked rules. FL-425: so do the Filters panel's people, which widen alike, and
       // FL-786: Favourites, which lists the viewer's hearts on items shared with them.

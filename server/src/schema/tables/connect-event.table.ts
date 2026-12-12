@@ -69,8 +69,12 @@ export const connect_event_append = registerFunction({
   body: `
     DECLARE next_position bigint;
     BEGIN
-      INSERT INTO connect_event_stream ("ownerId") VALUES (p_owner) ON CONFLICT DO NOTHING;
+      IF EXISTS (SELECT 1 FROM connect_event WHERE "ownerId"=p_owner AND "sourceId"=p_source) THEN RETURN; END IF;
       PERFORM 1 FROM connect_event_stream WHERE "ownerId"=p_owner FOR UPDATE;
+      IF NOT FOUND THEN
+        INSERT INTO connect_event_stream ("ownerId") VALUES (p_owner) ON CONFLICT DO NOTHING;
+        PERFORM 1 FROM connect_event_stream WHERE "ownerId"=p_owner FOR UPDATE;
+      END IF;
       IF EXISTS (SELECT 1 FROM connect_event WHERE "ownerId"=p_owner AND "sourceId"=p_source) THEN RETURN; END IF;
       UPDATE connect_event_stream SET position=position+1 WHERE "ownerId"=p_owner RETURNING position INTO next_position;
       INSERT INTO connect_event ("ownerId",position,"sourceId",event,"assetId","albumId","versionId",format)
@@ -87,7 +91,7 @@ export const connect_event_asset_ready = registerFunction({
     DECLARE asset_owner uuid; ready_id uuid;
     BEGIN
       IF TG_TABLE_NAME='asset_file' THEN
-        IF NEW.type NOT IN ('preview','thumbnail') OR NEW."isEdited" THEN RETURN NEW; END IF;
+        IF NEW.type NOT IN ('preview','thumbnail') OR NEW."isEdited" OR NEW.path = '' THEN RETURN NEW; END IF;
       ELSIF TG_TABLE_NAME='asset_job_status' THEN
         -- Only a newly set metadataExtractedAt can make an asset ready; other status writes skip the asset lock.
         IF NEW."metadataExtractedAt" IS NULL THEN RETURN NEW; END IF;
@@ -95,6 +99,7 @@ export const connect_event_asset_ready = registerFunction({
           IF OLD."metadataExtractedAt" IS NOT NULL THEN RETURN NEW; END IF;
         END IF;
       END IF;
+      IF EXISTS (SELECT 1 FROM connect_asset_ready WHERE "assetId"=NEW."assetId") THEN RETURN NEW; END IF;
       SELECT "ownerId" INTO asset_owner FROM asset WHERE id=NEW."assetId" AND type IN ('IMAGE','VIDEO') FOR NO KEY UPDATE;
       IF asset_owner IS NULL THEN RETURN NEW; END IF;
       IF EXISTS (SELECT 1 FROM asset_job_status WHERE "assetId"=NEW."assetId" AND "metadataExtractedAt" IS NOT NULL)
@@ -122,8 +127,11 @@ export const connect_event_album_added = registerFunction({
     DECLARE owner_id uuid;
     BEGIN
       FOR owner_id IN SELECT DISTINCT a."ownerId" FROM inserted_album_asset n JOIN asset a ON a.id=n."assetId" ORDER BY 1 LOOP
-        INSERT INTO connect_event_stream ("ownerId") VALUES (owner_id) ON CONFLICT DO NOTHING;
         PERFORM 1 FROM connect_event_stream WHERE "ownerId"=owner_id FOR UPDATE;
+        IF NOT FOUND THEN
+          INSERT INTO connect_event_stream ("ownerId") VALUES (owner_id) ON CONFLICT DO NOTHING;
+          PERFORM 1 FROM connect_event_stream WHERE "ownerId"=owner_id FOR UPDATE;
+        END IF;
         WITH pending AS MATERIALIZED (
           SELECT s.source,s."assetId",s."albumId",row_number() OVER () AS ordinal
           FROM (SELECT 'album.asset.added:'||n."albumId"||':'||n."assetId"||':'||n."updateId" AS source,n."assetId",n."albumId"

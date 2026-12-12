@@ -27,6 +27,7 @@
     type StudioExportChoice,
   } from '$lib/components/frameleaf/StudioExportDialog.svelte';
   import StudioEditorImportNotes from '$lib/components/frameleaf/StudioEditorImportNotes.svelte';
+  import StudioSendToEditorDialog from '$lib/components/frameleaf/StudioSendToEditorDialog.svelte';
   import StudioHost from '$lib/components/frameleaf/StudioHost.svelte';
   import NavigationBar from '$lib/components/shared-components/navigation-bar/NavigationBar.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -101,6 +102,7 @@
     STUDIO_DRAFT_PROJECT_ID,
     type StudioProjectSessionState,
   } from '$lib/frameleaf/studio/project-session';
+  import { createStudioLeasePresence } from '$lib/frameleaf/studio/lease-presence';
   import { saveStudioWork, studioUnsavedKey } from '$lib/frameleaf/studio/save-work';
   import { loadStudioWorkspace, saveStudioWorkspaceLayout } from '$lib/frameleaf/studio/workspace';
   import { readEditorContinuity, reportStudioPlayhead } from '$lib/frameleaf/editor-continuity';
@@ -412,6 +414,7 @@
     projectId: data.projectId,
     name: $t('frameleaf_studio_untitled_project'),
     engineRevision: pinnedFreecutRevision,
+    presence: createStudioLeasePresence(clientId),
     onChange: (next) => {
       sessionState = next;
     },
@@ -1014,6 +1017,9 @@
   let cloudReceiptsOpen = $state(false);
   let cloudReceiptOrigin = $state<string | null>(null);
 
+  const findCloudDestination = async () =>
+    (await listMlDestinations()).find((item) => item.kind === MlDestinationKind.FrameleafCloud);
+
   const confirmCloudCaptions = async (request: StudioCloudCaptionRequest, projectId: string) => {
     if (request.batch && stoppedCaptionBatches.has(request.batch.id)) {
       return null;
@@ -1037,23 +1043,40 @@
     }
     cloudCaptionActive = true;
     try {
-      const destination = (await listMlDestinations()).find((item) => item.kind === MlDestinationKind.FrameleafCloud);
+      let destination = await findCloudDestination();
       if (!current()) {
         return null;
       }
       if (!destination) {
-        // Set-up opens once; the rest of a batch waits for the person to start again.
-        if (request.batch) {
-          stoppedCaptionBatches.add(request.batch.id);
+        // The sheet promises the price next, so this clip waits for it. Closing it sends nothing.
+        const ready = await new Promise<boolean>((resolve) =>
+          getCloudManager.open('processing', { onDone: () => resolve(true), onClosed: () => resolve(false) }),
+        );
+        if (!ready) {
+          // Set-up opens once; the rest of a batch waits for the person to start again.
+          if (request.batch) {
+            stoppedCaptionBatches.add(request.batch.id);
+          }
+          return null;
         }
-        getCloudManager.open('processing');
-        return null;
+        if (!current()) {
+          return null;
+        }
+        destination = await findCloudDestination();
+        if (!current()) {
+          return null;
+        }
+        if (!destination) {
+          // The editor says these captions failed, rather than nothing happening.
+          throw new Error('Frameleaf Cloud is not available after set-up');
+        }
       }
+      const destinationId = destination.id;
       const { batch } = request;
       if (batch && captionBatch?.id !== batch.id) {
         const listed = { id: batch.id, estimates: {}, outcomes: {} };
         captionBatch = listed;
-        void estimateCaptionBatch(batch, projectId, destination.id, request.language, current);
+        void estimateCaptionBatch(batch, projectId, destinationId, request.language, current);
       }
       return await new Promise<string | null>((resolve) => {
         cloudCaptions = {
@@ -1066,7 +1089,7 @@
                   studioTranscriptionEstimateDto: {
                     clipId: request.clipId,
                     language: request.language,
-                    destinationId: destination.id,
+                    destinationId,
                     ...(modelSku && { modelSku }),
                   },
                 })
@@ -1419,6 +1442,20 @@
 
   /* Video export (FL-106 server; `Studio.jsx` ExportDialog): the owner's saved, writable project. */
   let videoExportOpen = $state(false);
+  /** FL-1566: Send to another editor, opened from the export dialog. Owner only, for a saved project. */
+  let sendBackOpen = $state(false);
+  const canSendBack = $derived(
+    sessionState?.access === 'owner' &&
+      !accessLost &&
+      !forbidden &&
+      storedRevision !== null &&
+      project.id !== STUDIO_DRAFT_PROJECT_ID,
+  );
+  $effect(() => {
+    if (!canSendBack) {
+      sendBackOpen = false;
+    }
+  });
   let exporting = $state(false);
   let pendingDeliveries = $state<DeliverySubmission | null>(null);
   /** The delivery submission whose caption files were already saved (FL-1120). */
@@ -2082,7 +2119,12 @@
   hdrPicture={studioKeepsHdrPicture(project.graph, sessionState?.resources)}
   mixedHdr={studioMixesHdrKinds(project.graph, sessionState?.resources)}
   onExport={(choice) => void onExportVideo(choice)}
+  onSendBack={canSendBack ? () => (sendBackOpen = true) : undefined}
 />
+
+{#if canSendBack}
+  <StudioSendToEditorDialog bind:open={sendBackOpen} projectId={project.id} />
+{/if}
 
 {#if sessionState?.access === 'owner' && !accessLost && !forbidden && project.id !== STUDIO_DRAFT_PROJECT_ID}
   <!--

@@ -10,7 +10,8 @@
    * One person (`?user=<id>`) opens in place of the list with "‹ Users" (`UserDetail`); "Add a person"
    * (`?new=1`) is a page of its own (`AddPerson`, FL-516). FL-824: "What's been happening" opens the
    * household Activity log (`?show=activity`, with `&who=<id>` for one person) in place of the list. The old `/admin/users` addresses only
-   * redirect here. Accounts being removed stay in the list, so they can still be opened and restored.
+   * redirect here. FL-805: "Groups" follows the list; a group (`?group=<id>`) opens in place of it
+   * (`UserGroupDetail`). Accounts being removed stay in the list, so they can still be opened and restored.
    *
    * "Space for new people" (FL-516) is one space every new account starts with, however it is made
    * (added here, invited through Frameleaf, or created by a sign-in provider). It writes
@@ -74,10 +75,15 @@
   import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
   import UserDetail from './UserDetail.svelte';
+  import UserGroupDetail from './UserGroupDetail.svelte';
+  import UserGroupsSection from './UserGroupsSection.svelte';
 
   const selectedId = $derived(page.url.searchParams.get('user'));
   const selected = $derived(selectedId && UUID_REGEX.test(selectedId) ? selectedId : undefined);
   const creating = $derived(page.url.searchParams.get('new') === '1');
+  // FL-805: one household group (`?group=<id>`) opens in place of the list, as a person does.
+  const groupId = $derived(page.url.searchParams.get('group'));
+  const selectedGroup = $derived(groupId && UUID_REGEX.test(groupId) ? groupId : undefined);
   // FL-824: the household Activity log, for everyone or one person.
   const showingLog = $derived(page.url.searchParams.get('show') === 'activity');
   const logWhoId = $derived(page.url.searchParams.get('who'));
@@ -240,6 +246,9 @@
         return { tone: 'warn', text: $t('frameleaf_users_status_deleted') };
       }
       case 'active': {
+        if (user.accessEndsAt && new Date(user.accessEndsAt).getTime() <= Date.now()) {
+          return { tone: 'warn', text: $t('frameleaf_users_status_access_ended') };
+        }
         if (user.uploadsPaused) {
           return { tone: 'off', text: $t('frameleaf_users_status_paused') };
         }
@@ -248,6 +257,31 @@
           : { tone: 'good', text: $t('frameleaf_users_status_active') };
       }
     }
+  };
+  /** The mock's list line: "Child, guardian Taylor", "Guest until 31 Jan 2027", or the role. */
+  const kindOrRole = (user: UserAdminResponseDto) => {
+    if (user.accountKind === 'child') {
+      const guardians = (user.guardianIds ?? [])
+        .map((id) => users.find((other) => other.id === id)?.name)
+        .filter(Boolean);
+      return guardians.length > 0
+        ? $t('frameleaf_users_detail_child', { values: { guardian: guardians.join(', ') } })
+        : $t('frameleaf_userpage_kind_child');
+    }
+    if (user.accountKind === 'guest') {
+      return user.accessEndsAt
+        ? $t('frameleaf_users_detail_guest_until', {
+            values: {
+              date: formatDate(
+                new Date(user.accessEndsAt),
+                { day: 'numeric', month: 'short', year: 'numeric' },
+                $locale,
+              ),
+            },
+          })
+        : $t('frameleaf_userpage_kind_guest');
+    }
+    return user.isAdmin ? $t('frameleaf_users_role_admin') : $t('frameleaf_userpage_role_member');
   };
   const joined = (user: UserAdminResponseDto) => {
     const date = formatDate(new Date(user.createdAt), { day: 'numeric', month: 'short', year: 'numeric' }, $locale);
@@ -336,7 +370,7 @@
   // Opening a person or the Add page shows it from its top, wherever the list was scrolled to.
   let pageElement: HTMLElement | undefined = $state();
   $effect(() => {
-    if ((selected || creating || showingLog) && pageElement) {
+    if ((selected || selectedGroup || creating || showingLog) && pageElement) {
       pageElement.scrollIntoView?.({ block: 'start', behavior: motionScrollBehavior() });
     }
   });
@@ -378,10 +412,13 @@
   {@const status = statusOf(user)}
   {@const quota = accountQuotaUsage(user)}
   {@const used = user.quotaUsageInBytes ?? 0}
+  {@const identity =
+    user.email || (user.username ? $t('frameleaf_users_detail_username', { values: { username: user.username } }) : '')}
+  {@const roleText = kindOrRole(user)}
   <Item
     name={user.id === selfId ? $t('frameleaf_users_you', { values: { name: user.name } }) : user.name}
     tag={isSupporter(user) ? supporter : undefined}
-    detail="{user.email} · {user.isAdmin ? $t('frameleaf_users_role_admin') : $t('frameleaf_userpage_role_member')}"
+    detail="{identity} · {roleText}"
     tone={status.tone}
     status={status.text}
     note={joined(user)}
@@ -422,7 +459,13 @@
 {#if selected}
   {#key selected}
     <div class="person" bind:this={pageElement}>
-      <UserDetail id={selected} />
+      <UserDetail id={selected} {users} />
+    </div>
+  {/key}
+{:else if selectedGroup}
+  {#key selectedGroup}
+    <div class="person" bind:this={pageElement}>
+      <UserGroupDetail id={selectedGroup} {users} />
     </div>
   {/key}
 {:else if showingLog}
@@ -446,7 +489,7 @@
       description={$t('frameleaf_userpage_add_description')}
       back={{ href: Route.users(), label: $t('frameleaf_settings_area_users') }}
     />
-    <AddPerson onDone={onCreateClose} />
+    <AddPerson {users} onDone={onCreateClose} />
   </div>
 {:else}
   <PageHeading
@@ -476,6 +519,9 @@
           {/each}
         </ItemList>
       </Section>
+
+      <!-- FL-805: household groups (prototype Groups.jsx), under the people they are made of. -->
+      <UserGroupsSection users={rows} />
 
       <!-- FL-824: the household Activity log (prototype People.jsx "What's been happening"). -->
       {#if !alone}

@@ -67,7 +67,7 @@ import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { type AlbumFolderView, albumFolderPredicate, albumVersionCount } from 'src/utils/album-folders.js';
 import { getLivePhotoMotion } from 'src/utils/asset.util.js';
 import { releaseLockedCoverReferences } from 'src/utils/cover-references.js';
-import { isShareableSubAlbum } from 'src/utils/album-subtree.js';
+import { assetInAlbums, sharedAlbumIds } from 'src/utils/album-subtree.js';
 import {
   anyUuid,
   asUuid,
@@ -80,6 +80,7 @@ import {
   hiddenContentOrOthersRules,
   inSharedAlbum,
   isMotionOfLockedStill,
+  lockAssetRowsForExif,
   removeUndefinedKeys,
   searchFilterPredicate,
   truncatedDate,
@@ -280,8 +281,8 @@ interface AssetBuilderOptions extends HiddenContentQueryOptions {
   isTrashed?: boolean;
   isDuplicate?: boolean;
   albumId?: string;
-  /** Include assets from all shareable sub-albums below `albumId` (e.g. shared link with `includeSubAlbums`). */
-  includeSubAlbums?: boolean;
+  /** FL-2068: with `albumId`, also the items of its sub-albums that a link of this person reaches (`sharedAlbumIds`). */
+  subAlbumsOf?: string;
   /** FL-1838: with `albumId`, what an album made from a folder shows of itself (see `albumFolderPredicate`) */
   albumView?: AlbumFolderView;
   tagId?: string;
@@ -393,6 +394,15 @@ interface TimelineCalendarCursor {
 }
 /** FL-1592: how many whole timeline summaries (one per user and set of filters) each process keeps */
 const CALENDAR_PAGE_CACHE_SIZE = 32;
+/** How many distinct compiled timeline query shapes keep their watched-table EXPLAIN check in memory. */
+const TIMELINE_PLAN_CACHE_SIZE = 128;
+/** How many curated timeline highlight responses each process keeps in memory. */
+const TIMELINE_HIGHLIGHTS_CACHE_SIZE = 32;
+/**
+ * Upper bound on reusing cached timeline highlights so updates to unwatched auxiliary tables
+ * (such as `asset_best_photo_score`) still surface promptly while watched tables invalidate immediately.
+ */
+const TIMELINE_HIGHLIGHTS_TTL_MS = 60 * 1000;
 /** FL-1792: how often a stored summary served from memory marks itself used, so eviction keeps what is read */
 const TIMELINE_SUMMARY_TOUCH_MS = 60 * 60 * 1000;
 /** FL-1792: how many stored summaries (sets of filters) each person keeps; the least recently used go first */
@@ -585,6 +595,17 @@ export class AssetRepository {
   private readonly calendarSnapshots = new Map<string, { snapshot: string; takenAt: number }>();
   /** FL-1817: the tables whose writes `timeline_change` notes, read once per process */
   private timelineWatchedTables?: Promise<Set<string>>;
+  /** Bounded cache of whether a compiled timeline query shape only reads `timeline_change`-watched tables. */
+  private readonly timelinePlanWatchedCache = new Map<string, boolean>();
+  /** Bounded in-memory cache for `getTimelineHighlights`, keyed by viewer/session/privacy/filter parameters. */
+  private readonly timelineHighlightsCache = new Map<
+    string,
+    {
+      items: TimelineHighlightItem[];
+      snapshot: { snapshot: string; takenAt: number };
+      cachedAt: number;
+    }
+  >();
   /** FL-1817: the snapshot the next prune of `timeline_change` may delete below, once it is old enough */
   private timelinePruneFloor?: { snapshot: string; takenAt: number };
   /** FL-1792: when each stored summary last marked itself used from this process */
@@ -609,6 +630,8 @@ export class AssetRepository {
     kysely?: Transaction<DB>,
   ): Promise<void> {
     let query: Kysely<DB> = kysely ?? this.db;
+    // FL-2046: the asset row before its exif row, as metadata extraction takes them
+    await lockAssetRowsForExif(query, [exif.assetId!]);
     if (audio) {
       (query as any) = query.with('audio', (qb) =>
         qb
@@ -787,6 +810,7 @@ export class AssetRepository {
       return;
     }
     const locked = Object.keys(options) as LockableProperty[];
+    await lockAssetRowsForExif(this.db, ids);
     await this.db
       .updateTable('asset_exif')
       .set((eb) => ({
@@ -832,6 +856,7 @@ export class AssetRepository {
     if (ids.length === 0) {
       return;
     }
+    await lockAssetRowsForExif(this.db, ids);
     await this.db
       .updateTable('asset_exif')
       .set((eb) => ({
@@ -848,7 +873,8 @@ export class AssetRepository {
   }
   @GenerateSql({ params: [[DummyValue.UUID], DummyValue.NUMBER, DummyValue.STRING] })
   @Chunked()
-  updateDateTimeOriginal(ids: string[], delta?: number, timeZone?: string, exactOnly = false) {
+  async updateDateTimeOriginal(ids: string[], delta?: number, timeZone?: string, exactOnly = false) {
+    await lockAssetRowsForExif(this.db, ids);
     return (
       this.db
         .updateTable('asset_exif')
@@ -881,7 +907,8 @@ export class AssetRepository {
    * The durable bulk shift uses this with `recorded start + minutes`, which lands where the relative
    * update would and can be repeated without moving the date again. The time zone is not touched.
    */
-  setDateTimeOriginal(assetId: string, dateTimeOriginal: Date) {
+  async setDateTimeOriginal(assetId: string, dateTimeOriginal: Date) {
+    await lockAssetRowsForExif(this.db, [assetId]);
     return this.db
       .updateTable('asset_exif')
       .set((eb) => ({
@@ -892,8 +919,49 @@ export class AssetRepository {
       .returning(['assetId', 'dateTimeOriginal', 'timeZone'])
       .executeTakeFirst();
   }
+  /** Batched variant of {@link setDateTimeOriginal} for bulk durable date shifts. */
+  @ChunkedArray()
+  async setDateTimeOriginals(items: Array<{ assetId: string; dateTimeOriginal: Date }>) {
+    if (items.length === 0) {
+      return [];
+    }
+    const ids = items.map((item) => item.assetId);
+    const dates = items.map((item) => item.dateTimeOriginal.toISOString());
+    await lockAssetRowsForExif(this.db, ids);
+    const { rows } = await sql<{ assetId: string; dateTimeOriginal: Date | null; timeZone: string | null }>`
+      update asset_exif
+      set "dateTimeOriginal" = batch."dateTimeOriginal",
+          "lockedProperties" = nullif(
+            array(select distinct unnest(asset_exif."lockedProperties" || array['dateTimeOriginal', 'timeZone']::varchar[])),
+            '{}'
+          )
+      from unnest(${ids}::uuid[], ${dates}::timestamptz[]) as batch("assetId", "dateTimeOriginal")
+      where asset_exif."assetId" = batch."assetId"
+      returning asset_exif."assetId", asset_exif."dateTimeOriginal", asset_exif."timeZone"
+    `.execute(this.db);
+    return rows;
+  }
+  /** Batch per-asset `fileCreatedAt` and `localDateTime` updates without per-row round-trips. */
+  @Chunked()
+  async updateDateTimes(items: Array<{ id: string; fileCreatedAt: Date; localDateTime: Date }>): Promise<void> {
+    if (items.length === 0) {
+      return;
+    }
+    const ids = items.map(({ id }) => id);
+    const fileCreatedAts = items.map(({ fileCreatedAt }) => fileCreatedAt.toISOString());
+    const localDateTimes = items.map(({ localDateTime }) => localDateTime.toISOString());
+    await sql`
+      update asset
+      set "fileCreatedAt" = batch."fileCreatedAt",
+          "localDateTime" = batch."localDateTime"
+      from unnest(${ids}::uuid[], ${fileCreatedAts}::timestamptz[], ${localDateTimes}::timestamptz[])
+        as batch(id, "fileCreatedAt", "localDateTime")
+      where asset.id = batch.id
+    `.execute(this.db);
+  }
   @GenerateSql({ params: [DummyValue.UUID, ['description']] })
-  unlockProperties(assetId: string, properties: LockableProperty[], kysely: Kysely<DB> = this.db) {
+  async unlockProperties(assetId: string, properties: LockableProperty[], kysely: Kysely<DB> = this.db) {
+    await lockAssetRowsForExif(kysely, [assetId]);
     return kysely
       .updateTable('asset_exif')
       .where('assetId', '=', assetId)
@@ -1201,7 +1269,16 @@ export class AssetRepository {
           .where('asset.ownerId', '=', ownerId)
           .where(isOnTimelineWhateverLock('asset'))
           .where('asset.deletedAt', 'is', null)
-          .where(sql`date_part('year', (asset."localDateTime" at time zone 'UTC')::date)::int`, '=', year)
+          .where(
+            sql`(date_trunc('MONTH', asset."localDateTime" at time zone 'UTC') at time zone 'UTC')`,
+            '>=',
+            sql`make_timestamptz(${year}::int, 1, 1, 0, 0, 0, 'UTC')`,
+          )
+          .where(
+            sql`(date_trunc('MONTH', asset."localDateTime" at time zone 'UTC') at time zone 'UTC')`,
+            '<',
+            sql`make_timestamptz(${year + 1}::int, 1, 1, 0, 0, 0, 'UTC')`,
+          )
           .where((eb) =>
             eb.exists((qb) =>
               qb
@@ -1297,6 +1374,18 @@ export class AssetRepository {
       WHERE asset.id = ANY(${ids}::uuid[]) AND asset."ownerId" <> ${excludeOwnerId}::uuid
     `.execute(this.db);
     return Number(rows[0]?.bytes ?? 0);
+  }
+
+  /** FL-1974: which of these are not favourites yet; ids only, so a large selection stays cheap. */
+  @ChunkedArray()
+  async getNotFavoriteIds(ids: string[]): Promise<string[]> {
+    const rows = await this.db
+      .selectFrom('asset')
+      .select('asset.id')
+      .where('asset.id', '=', anyUuid(ids))
+      .where('asset.isFavorite', '=', false)
+      .execute();
+    return rows.map(({ id }) => id);
   }
 
   @GenerateSql({ params: [[DummyValue.UUID]] })
@@ -1685,7 +1774,22 @@ export class AssetRepository {
       .execute();
   }
   @GenerateSql({ params: [DummyValue.UUID] })
-  async deleteAll(ownerId: string): Promise<
+  async deleteAll(
+    ownerId: string,
+    onBatch?: (
+      batch: {
+        id: string;
+        originalPath: string;
+        originalFileName: string;
+        checksum: Buffer;
+        sizeInBytes: number;
+        reservationTemporaryPath: string | null;
+        libraryId: string | null;
+        isOffline: boolean;
+      }[],
+      primaryOriginalIds: string[],
+    ) => Promise<void>,
+  ): Promise<
     {
       id: string;
       originalPath: string;
@@ -1697,81 +1801,119 @@ export class AssetRepository {
       isOffline: boolean;
     }[]
   > {
-    return this.db.transaction().execute(async (tx) => {
-      // FL-179: the stacks first, then the assets, the order the single-asset removal and the stack
-      // writers use, so neither can wait on the other in a cycle
+    const DELETE_ALL_BATCH_SIZE = 2000;
+    const removed: {
+      id: string;
+      originalPath: string;
+      originalFileName: string;
+      checksum: Buffer;
+      sizeInBytes: number;
+      reservationTemporaryPath: string | null;
+      libraryId: string | null;
+      isOffline: boolean;
+    }[] = [];
+
+    for (;;) {
+      const batchResult = await this.db.transaction().execute(async (tx) => {
+        const candidates = await sql<{ id: string }>`
+          SELECT asset.id
+          FROM public.asset asset
+          WHERE asset."ownerId" = ${ownerId}::uuid
+          ORDER BY asset.id
+          LIMIT ${DELETE_ALL_BATCH_SIZE}
+        `.execute(tx);
+        const candidateIds = candidates.rows.map(({ id }) => id);
+        if (candidateIds.length === 0) {
+          return { count: 0, batch: [] as typeof removed, primaryOriginalIds: [] as string[] };
+        }
+        // FL-179: the stacks first, then the assets, the order the single-asset removal and the stack
+        // writers use, so neither can wait on the other in a cycle
+        await sql`
+          SELECT stack.id
+          FROM public.stack stack
+          WHERE stack."primaryAssetId" = ANY(${candidateIds}::uuid[])
+          ORDER BY stack.id
+          FOR UPDATE OF stack
+        `.execute(tx);
+        const locked = await sql<{
+          id: string;
+          originalPath: string;
+          originalFileName: string;
+          checksum: Buffer;
+          sizeInBytes: number;
+          reservationTemporaryPath: string | null;
+          libraryId: string | null;
+          isOffline: boolean;
+        }>`
+          SELECT
+            asset.id,
+            asset."originalPath" AS "originalPath",
+            asset."originalFileName",
+            asset.checksum,
+            coalesce(exif."fileSizeInByte", 0)::float8 AS "sizeInBytes",
+            NULL::text AS "reservationTemporaryPath",
+            asset."libraryId",
+            asset."isOffline"
+          FROM public.asset asset
+          LEFT JOIN public.asset_exif exif ON exif."assetId" = asset.id
+          WHERE asset.id = ANY(${candidateIds}::uuid[]) AND asset."ownerId" = ${ownerId}::uuid
+          ORDER BY asset.id
+          FOR UPDATE OF asset
+        `.execute(tx);
+        const assets = locked.rows;
+        let primaryOriginalIds: string[] = [];
+        if (assets.length > 0) {
+          const ids = assets.map(({ id }) => id);
+          if (onBatch) {
+            const primaries = await sql<{ id: string }>`
+              SELECT pf.id
+              FROM public.physical_file pf
+              WHERE pf."canonicalAssetId" = ANY(${ids}::uuid[]) AND pf.type = 'original'
+              ORDER BY pf.id
+            `.execute(tx);
+            primaryOriginalIds = primaries.rows.map(({ id }) => id);
+          }
+          await this.retainPreservationLocks(ids, tx);
+          await this.smartAlbums.deleteAssets(ids, tx);
+          await this.deleteForkDerivedResults(ids, tx);
+          // FL-97: the files live in the owner's encoded-video folder, which the user deletion removes
+          await this.deleteStudioHdrIntermediates(ids, tx);
+          // `stack.primaryAssetId` has no ON DELETE action. This transaction collects
+          // original paths and removes derived results before deleting assets in their
+          // own statement, so referencing stacks must be removed first. Include stacks
+          // owned by someone else that point at one of these assets.
+          await tx.deleteFrom('stack').where('primaryAssetId', '=', anyUuid(ids)).execute();
+          await tx.deleteFrom('asset').where('id', '=', anyUuid(ids)).execute();
+        }
+        return { count: candidateIds.length, batch: assets, primaryOriginalIds };
+      });
+      if (batchResult.batch.length > 0) {
+        for (const item of batchResult.batch) {
+          removed.push(item);
+        }
+        if (onBatch) {
+          await onBatch(batchResult.batch, batchResult.primaryOriginalIds);
+        }
+      }
+      if (batchResult.count === 0) {
+        break;
+      }
+    }
+
+    await this.db.transaction().execute(async (tx) => {
       await sql`
         SELECT stack.id
         FROM public.stack stack
-        LEFT JOIN public.asset primary_asset ON primary_asset.id = stack."primaryAssetId"
-        WHERE stack."ownerId" = ${ownerId}::uuid OR primary_asset."ownerId" = ${ownerId}::uuid
+        WHERE stack."ownerId" = ${ownerId}::uuid
         ORDER BY stack.id
         FOR UPDATE OF stack
       `.execute(tx);
-      const locked = await sql<{
-        id: string;
-        originalPath: string;
-        originalFileName: string;
-        checksum: Buffer;
-        sizeInBytes: number;
-        reservationTemporaryPath: string | null;
-        libraryId: string | null;
-        isOffline: boolean;
-      }>`
-        SELECT
-          asset.id,
-          asset."originalPath" AS "originalPath",
-          asset."originalFileName",
-          asset.checksum,
-          coalesce(exif."fileSizeInByte", 0)::float8 AS "sizeInBytes",
-          NULL::text AS "reservationTemporaryPath",
-          asset."libraryId",
-          asset."isOffline"
-        FROM public.asset asset
-        LEFT JOIN public.asset_exif exif ON exif."assetId" = asset.id
-        WHERE asset."ownerId" = ${ownerId}::uuid
-        FOR UPDATE OF asset
-      `.execute(tx);
-      const assets = locked.rows;
-      const ids = assets.map(({ id }) => id);
-      await this.retainPreservationLocks(ids, tx);
-      await this.smartAlbums.deleteAssets(ids, tx);
-      await this.deleteForkDerivedResults(ids, tx);
-      // FL-97: the files live in the owner's encoded-video folder, which the user deletion removes
-      await this.deleteStudioHdrIntermediates(ids, tx);
-      // `stack.primaryAssetId` has no ON DELETE action. This transaction collects
-      // original paths and removes derived results before deleting assets in their
-      // own statement, so referencing stacks must be removed first. Include stacks
-      // owned by someone else that point at one of these assets.
-      await tx
-        .deleteFrom('stack')
-        .where((eb) => eb.or([eb('ownerId', '=', asUuid(ownerId)), eb('primaryAssetId', '=', anyUuid(ids))]))
-        .execute();
-      await tx.deleteFrom('asset').where('ownerId', '=', ownerId).execute();
+      await tx.deleteFrom('stack').where('ownerId', '=', asUuid(ownerId)).execute();
       // FL-921: one statement for the whole account
       await recordLedgerAccountRemoved(tx, ownerId);
-      return assets.map(
-        ({
-          id,
-          originalPath,
-          originalFileName,
-          checksum,
-          sizeInBytes,
-          reservationTemporaryPath,
-          libraryId,
-          isOffline,
-        }) => ({
-          id,
-          originalPath,
-          originalFileName,
-          checksum,
-          sizeInBytes,
-          reservationTemporaryPath,
-          libraryId,
-          isOffline,
-        }),
-      );
     });
+
+    return removed;
   }
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.STRING] })
   getByLibraryIdAndOriginalPath(libraryId: string, originalPath: string) {
@@ -1948,6 +2090,8 @@ export class AssetRepository {
     if (ids.length === 0) {
       return;
     }
+    // FL-2046: in id order, so two bulk edits of the same assets never take them crosswise
+    await lockAssetRowsForExif(this.db, ids);
     // `locked` is never stored (FL-34): it is a lock record. `AssetService` translates a request for
     // it before it gets here; any other caller that still asks gets the lock, and nothing is stored.
     if (options.visibility === AssetVisibility.Locked) {
@@ -3240,25 +3384,13 @@ export class AssetRepository {
         // hidden assets include live-photo motion parts; those of Locked stills stay private (FL-34)
         .$if(options.visibility === AssetVisibility.Hidden, (qb) => qb.where((eb) => eb.not(isMotionOfLockedStill(eb))))
         .$call((qb) => withHiddenContentFilter(qb, options))
-        .$if(!!options.albumId && !options.includeSubAlbums, (qb) =>
+        .$if(!!options.albumId && !options.subAlbumsOf, (qb) =>
           qb
             .innerJoin('album_asset', 'asset.id', 'album_asset.assetId')
             .where('album_asset.albumId', '=', asUuid(options.albumId!)),
         )
-        .$if(!!options.albumId && !!options.includeSubAlbums, (qb) =>
-          qb.where((eb) =>
-            eb.exists(
-              eb
-                .selectFrom('album_asset')
-                .whereRef('album_asset.assetId', '=', 'asset.id')
-                .where((eb) =>
-                  eb.or([
-                    eb('album_asset.albumId', '=', asUuid(options.albumId!)),
-                    isShareableSubAlbum(asUuid(options.albumId!), sql.ref('album_asset.albumId')),
-                  ]),
-                ),
-            ),
-          ),
+        .$if(!!options.albumId && !!options.subAlbumsOf, (qb) =>
+          qb.where(assetInAlbums(sharedAlbumIds(asUuid(options.albumId!), asUuid(options.subAlbumsOf!)))),
         )
         .$if(!!options.albumId && !!options.albumView, (qb) =>
           qb.where(albumFolderPredicate(options.albumView!, options)),
@@ -3348,7 +3480,7 @@ export class AssetRepository {
         custom: customOrderKey,
       };
       const ascending = pages.sort === 'filename' || pages.sort === 'custom';
-      const selection = this.timelineAssets(options, auth, this.timelineBucketDate(options))
+      const base = this.timelineAssets(options, auth, this.timelineBucketDate(options))
         .$if(!options.bbox && !options.filter, (qb) => qb.innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId'))
         .$if(pages.sort === 'quality', (qb) =>
           qb.leftJoin('asset_best_photo_score as best_photo_score', (join) =>
@@ -3358,20 +3490,33 @@ export class AssetRepository {
           ),
         )
         .$if(pages.sort === 'custom', (qb) => joinCustomOrder(qb, options.albumId))
-        .select([
-          'asset.id',
-          sql<number>`row_number() over (order by ${sortKeys[pages.sort]} ${sql.raw(ascending ? 'asc' : 'desc')}, asset."fileCreatedAt" desc, asset.id asc)`.as(
-            'position',
-          ),
-          sql<number>`count(*) over ()`.as('total'),
-        ]);
+        .select(['asset.id', 'asset.fileCreatedAt', sql`${sortKeys[pages.sort]}`.as('sortKey')]);
+      const target = base.where('asset.id', '=', asUuid(pages.locateAssetId));
+      const sortKeyBefore =
+        pages.sort === 'filename'
+          ? sql`s."sortKey" collate "und-x-icu" < t."sortKey" collate "und-x-icu"`
+          : ascending
+            ? sql`s."sortKey" < t."sortKey"`
+            : sql`s."sortKey" > t."sortKey"`;
+      const sortKeyEqual =
+        pages.sort === 'filename'
+          ? sql`s."sortKey" collate "und-x-icu" = t."sortKey" collate "und-x-icu"`
+          : sql`s."sortKey" = t."sortKey"`;
+      const precedes = sql`(${sortKeyBefore}) or (${sortKeyEqual} and (s."fileCreatedAt" > t."fileCreatedAt" or (s."fileCreatedAt" = t."fileCreatedAt" and s.id < t.id)))`;
       const { rows } = await sql<TimeBucketItem>`
-        with ranked as (${selection}), located as (
-          select *, ((position - 1) / ${pages.pageSize})::integer as page
-          from ranked where id = ${pages.locateAssetId}::uuid
+        with target as materialized (${target}),
+        counts as (
+          select
+            count(*) filter (where ${precedes})::bigint as before,
+            count(*)::bigint as total
+          from target t
+          join (${base}) s on true
+          group by t.id
         )
-        select '1970-01-01' as "timeBucket", page,
-          least(${pages.pageSize}, total - page * ${pages.pageSize})::integer as count from located
+        select '1970-01-01' as "timeBucket",
+          (before / ${pages.pageSize})::integer as page,
+          least(${pages.pageSize}, total - (before / ${pages.pageSize}) * ${pages.pageSize})::integer as count
+        from counts
       `.execute(this.db);
       return rows;
     }
@@ -3526,7 +3671,7 @@ export class AssetRepository {
         const ranked = new Map(stale.map(({ timeBucket }) => [timeBucket, next.get(timeBucket)!]));
         // A summary that could not be stored is only ranked again after the next start; the request never fails.
         await this.storeTimelineSummary(storedKey, auth.user.id, ranked, next.keys().toArray()).catch(() => {});
-        this.timelineSummaryTouchedAt.set(storedKey, Date.now());
+        this.recordTimelineSummaryTouch(storedKey, Date.now());
       } else if (storedKey) {
         await this.touchTimelineSummary(storedKey, !inMemory).catch(() => {});
       }
@@ -3546,11 +3691,19 @@ export class AssetRepository {
   }
   /**
    * FL-1817: the current snapshot when every table `query` reads is one `timeline_change` watches, else
-   * undefined (that summary is then never reused unread). Read from the plan, so a filter or rule that starts
-   * reading a new table makes its timelines slower, never stale.
+   * undefined (that summary is then never reused unread). Read from the plan once per compiled SQL shape
+   * (bounded LRU), so continuous imports/ML do not re-run `EXPLAIN (FORMAT JSON)` on every bucket miss,
+   * while any filter or rule that starts reading a new table produces a distinct SQL shape and is re-checked.
    */
   private async timelineSnapshot(query: RawBuilder<unknown>) {
     try {
+      const planKey = createHash('sha256').update(query.compile(this.db).sql).digest('hex');
+      const cachedAllWatched = this.timelinePlanWatchedCache.get(planKey);
+      if (cachedAllWatched !== undefined) {
+        this.timelinePlanWatchedCache.delete(planKey);
+        this.timelinePlanWatchedCache.set(planKey, cachedAllWatched);
+        return cachedAllWatched ? await this.currentSnapshot() : undefined;
+      }
       this.timelineWatchedTables ??= sql<{ relname: string }>`
         select distinct c.relname from pg_trigger t
         join pg_class c on c.oid = t.tgrelid
@@ -3573,7 +3726,14 @@ export class AssetRepository {
         }
       };
       walk(rows.map((row) => row['QUERY PLAN']));
-      if (read.size === 0 || read.values().some((table) => !watched.has(table))) {
+      const allWatched = read.size > 0 && !read.values().some((table) => !watched.has(table));
+      this.timelinePlanWatchedCache.delete(planKey);
+      this.timelinePlanWatchedCache.set(planKey, allWatched);
+      for (const old of this.timelinePlanWatchedCache.keys()) {
+        if (this.timelinePlanWatchedCache.size <= TIMELINE_PLAN_CACHE_SIZE) break;
+        this.timelinePlanWatchedCache.delete(old);
+      }
+      if (!allWatched) {
         return;
       }
       return await this.currentSnapshot();
@@ -3587,7 +3747,8 @@ export class AssetRepository {
   private async currentSnapshot() {
     const takenAt = Date.now();
     const { rows } = await sql<{ snapshot: string }>`select pg_current_snapshot()::text as snapshot`.execute(this.db);
-    return { snapshot: rows[0].snapshot, takenAt };
+    const snapshot = rows[0]?.snapshot;
+    return snapshot ? { snapshot, takenAt } : undefined;
   }
 
   /**
@@ -3653,6 +3814,17 @@ export class AssetRepository {
         )
       : undefined;
   }
+  private recordTimelineSummaryTouch(key: string, now: number) {
+    if (this.timelineSummaryTouchedAt.size >= 2000 && !this.timelineSummaryTouchedAt.has(key)) {
+      const oldest = this.timelineSummaryTouchedAt.keys().next().value;
+      if (oldest !== undefined) {
+        this.timelineSummaryTouchedAt.delete(oldest);
+      }
+    }
+    this.timelineSummaryTouchedAt.delete(key);
+    this.timelineSummaryTouchedAt.set(key, now);
+  }
+
   /**
    * FL-1792: marks a stored summary used, so the per-person cap drops the ones nobody reads. Served from
    * memory it does so at most hourly; read back after a start it always does.
@@ -3662,7 +3834,7 @@ export class AssetRepository {
     if (!readFromStore && now - (this.timelineSummaryTouchedAt.get(key) ?? 0) < TIMELINE_SUMMARY_TOUCH_MS) {
       return;
     }
-    this.timelineSummaryTouchedAt.set(key, now);
+    this.recordTimelineSummaryTouch(key, now);
     await this.db
       .updateTable('timeline_summary')
       .set({ usedAt: new Date(now) })
@@ -3726,6 +3898,46 @@ export class AssetRepository {
     auth: AuthDto | undefined,
     { grouping, highlightCount, withPlaces }: TimelineHighlightOptions,
   ): Promise<TimelineHighlightItem[]> {
+    const cloneHighlights = (items: TimelineHighlightItem[]): TimelineHighlightItem[] =>
+      items.map((item) => ({
+        ...item,
+        highlightAssetIds: [...item.highlightAssetIds],
+        places: [...item.places],
+      }));
+    // Skip caching when the query depends on `now()` (`datesToCheck`) or reads unwatched tables
+    // (`asset_metadata` via NSFW/hidden-content/image-enrichment filters, or `asset_origin` via `withPartners: false`)
+    // so newly-flagged NSFW or hidden items are never served from a cached highlight entry.
+    const cacheable =
+      !options.datesToCheck &&
+      !options.excludeNsfw &&
+      !options.hiddenContent &&
+      !options.imageEnrichment &&
+      options.withPartners !== false &&
+      !auth?.hideNsfwAssets;
+    const cacheKey = !cacheable
+      ? undefined
+      : JSON.stringify([
+          auth?.user.id ?? null,
+          auth?.sharedLink?.id ?? null,
+          !!auth?.session?.hasElevatedPermission,
+          !!auth?.hideNsfwAssets,
+          options,
+          { grouping, highlightCount, withPlaces },
+        ]);
+    if (cacheKey) {
+      const cached = this.timelineHighlightsCache.get(cacheKey);
+      if (cached && Date.now() - cached.cachedAt < TIMELINE_HIGHLIGHTS_TTL_MS) {
+        const unchangedSince = await this.timelineUnchangedSince(cached.snapshot);
+        if (unchangedSince) {
+          if (this.timelineHighlightsCache.get(cacheKey) === cached) {
+            cached.snapshot = unchangedSince;
+            this.timelineHighlightsCache.delete(cacheKey);
+            this.timelineHighlightsCache.set(cacheKey, cached);
+          }
+          return cloneHighlights(cached.items);
+        }
+      }
+    }
     const scoreTable = sql.table('public.asset_best_photo_score');
     const order = options.order === AssetOrder.Asc ? sql`asc` : sql`desc`;
     const size = grouping === 'year' ? 'YEAR' : 'MONTH';
@@ -3735,7 +3947,7 @@ export class AssetRepository {
         ? sql<Date>`asset."createdAt"`
         : sql<Date>`asset."localDateTime"`;
     const place = sql`coalesce(nullif(trim(e.city), ''), nullif(trim(e.state), ''), nullif(trim(e.country), ''))`;
-    const { rows } = await sql<{
+    const highlightsQuery = sql<{
       timeBucket: string;
       count: string;
       keyAssetId: string | null;
@@ -3791,14 +4003,29 @@ export class AssetRepository {
       from ranked r
       group by r."timeBucket"
       order by r."timeBucket" ${order}
-    `.execute(this.db);
-    return rows.map((row) => ({
+    `;
+    const snapshot = cacheKey
+      ? await this.currentSnapshot().catch(() => {
+          return;
+        })
+      : undefined;
+    const { rows } = await highlightsQuery.execute(this.db);
+    const items = rows.map((row) => ({
       timeBucket: row.timeBucket,
       count: Number(row.count),
       keyAssetId: row.keyAssetId,
       highlightAssetIds: row.highlightAssetIds ?? [],
       places: row.places ?? [],
     }));
+    if (cacheKey && snapshot) {
+      this.timelineHighlightsCache.delete(cacheKey);
+      this.timelineHighlightsCache.set(cacheKey, { items, snapshot, cachedAt: Date.now() });
+      for (const old of this.timelineHighlightsCache.keys()) {
+        if (this.timelineHighlightsCache.size <= TIMELINE_HIGHLIGHTS_CACHE_SIZE) break;
+        this.timelineHighlightsCache.delete(old);
+      }
+    }
+    return cloneHighlights(items);
   }
   @GenerateSql(
     { params: [DummyValue.TIME_BUCKET, { withStacked: true }, { user: { id: DummyValue.UUID } }] },
@@ -4035,7 +4262,7 @@ export class AssetRepository {
             return withBoundingBox(withBoundingCircle, bbox);
           })
           .$if(timeBucket !== undefined, (qb) => qb.where(timeBucketDate, '=', timeBucket!.replace(/^[+-]/, '')))
-          .$if(!!options.albumId && !options.includeSubAlbums, (qb) =>
+          .$if(!!options.albumId && !options.subAlbumsOf, (qb) =>
             qb.where((eb) =>
               eb.exists(
                 eb
@@ -4045,20 +4272,8 @@ export class AssetRepository {
               ),
             ),
           )
-          .$if(!!options.albumId && !!options.includeSubAlbums, (qb) =>
-            qb.where((eb) =>
-              eb.exists(
-                eb
-                  .selectFrom('album_asset')
-                  .whereRef('album_asset.assetId', '=', 'asset.id')
-                  .where((eb) =>
-                    eb.or([
-                      eb('album_asset.albumId', '=', asUuid(options.albumId!)),
-                      isShareableSubAlbum(asUuid(options.albumId!), sql.ref('album_asset.albumId')),
-                    ]),
-                  ),
-              ),
-            ),
+          .$if(!!options.albumId && !!options.subAlbumsOf, (qb) =>
+            qb.where(assetInAlbums(sharedAlbumIds(asUuid(options.albumId!), asUuid(options.subAlbumsOf!)))),
           )
           .$if(!!options.albumId && !!options.albumView, (qb) =>
             qb.where(albumFolderPredicate(options.albumView!, options)),

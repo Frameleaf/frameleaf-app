@@ -1,5 +1,6 @@
 import {
   AfterDeleteTrigger,
+  BeforeUpdateTrigger,
   Column,
   DeleteDateColumn,
   ForeignKeyColumn,
@@ -9,15 +10,18 @@ import {
   UpdateDateColumn,
 } from '@frameleaf/sql-tools';
 import type { Generated, Timestamp } from '@frameleaf/sql-tools';
-import { TimelineChangeTrigger, UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
+import { TimelineChangeTrigger, UpdateIdColumn } from 'src/decorators.js';
 import { SourceType } from 'src/enum.js';
 import { asset_face_source_type } from 'src/schema/enums.js';
-import { asset_face_audit } from 'src/schema/functions.js';
+import { asset_face_audit, asset_face_updated_at, updated_at } from 'src/schema/functions.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { PersonGroupTable } from 'src/schema/tables/person-group.table.js';
 
 @Table({ name: 'asset_face' })
-@UpdatedAtTrigger('asset_face_updatedAt')
+@BeforeUpdateTrigger({ name: 'asset_face_updatedAt', scope: 'row', function: asset_face_updated_at })
+// Migration 1796125000000 scopes this trigger to `BEFORE UPDATE OF "updatedAt"` so explicit touch updates
+// (`SET "updatedAt" = ...`) always advance `updatedAt` and `updateId` while eye-score and no-op updates stay HOT.
+@BeforeUpdateTrigger({ name: 'asset_face_updatedAt_touch', scope: 'row', function: updated_at })
 @AfterDeleteTrigger({
   scope: 'statement',
   function: asset_face_audit,
@@ -32,6 +36,11 @@ import { PersonGroupTable } from 'src/schema/tables/person-group.table.js';
   where: '"deletedAt" IS NULL AND "isVisible" IS TRUE',
 })
 @Index({ columns: ['personGroupId', 'assetId'] })
+@Index({
+  name: 'asset_face_correctedAt_idx',
+  columns: ['correctedAt'],
+  where: '"correctedAt" IS NOT NULL',
+})
 @TimelineChangeTrigger('asset_face_timeline_change')
 export class AssetFaceTable {
   @PrimaryGeneratedColumn()
@@ -88,7 +97,7 @@ export class AssetFaceTable {
    * factories — keeps compiling without knowing this column exists; only the
    * explicit reassignment path sets it.
    */
-  @Column({ type: 'timestamp with time zone', nullable: true, default: null, index: true })
+  @Column({ type: 'timestamp with time zone', nullable: true, default: null })
   correctedAt!: Generated<Timestamp | null>;
 
   @DeleteDateColumn()

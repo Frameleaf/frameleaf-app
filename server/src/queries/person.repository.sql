@@ -2861,7 +2861,7 @@ with
   centre as materialized (
     select
       person."personGroupId" as id,
-      sample.embedding
+      l2_normalize (sample.embedding) as embedding
     from
       person
       cross join lateral (
@@ -2879,6 +2879,7 @@ with
               and asset_face."deletedAt" is null
               and asset_face."isVisible" is true
             order by
+              asset_face."assetId",
               asset_face.id
             limit
               10
@@ -2887,6 +2888,7 @@ with
     where
       person."ownerId" = $1
       and sample.embedding is not null
+      and vector_norm (sample.embedding) > 0
   )
 insert into
   person_merge_candidate ("ownerId", "personId", "suggestionId", distance)
@@ -2894,12 +2896,19 @@ select
   $2,
   a.id,
   b.id,
-  a.embedding <=> b.embedding
+  pair.distance
 from
   centre as a
   inner join centre as b on b.id > a.id
+  cross join lateral (
+    select
+      greatest(
+        0::double precision,
+        1 + (a.embedding <#> b.embedding)
+      ) as distance
+  ) as pair
 where
-  a.embedding <=> b.embedding < $3
+  pair.distance < $3
 on conflict do nothing
 commit
 
@@ -2915,9 +2924,10 @@ select
 from
   "asset_face"
 where
-  "asset_face"."updatedAt" > $1
+  "asset_face"."updateId" >= $1
+  and "asset_face"."updatedAt" > $2
 limit
-  $2
+  $3
 
 -- PersonRepository.getPeopleForSplitCheck
 select
@@ -2942,13 +2952,20 @@ where
         select
           count(*)
         from
-          asset_face
-          inner join face_search on face_search."faceId" = asset_face.id
-        where
-          asset_face."personGroupId" = person."personGroupId"
-          and asset_face."deletedAt" is null
-          and asset_face."isVisible" is true
-      ) >= $1
+          (
+            select
+              1
+            from
+              asset_face
+              inner join face_search on face_search."faceId" = asset_face.id
+            where
+              asset_face."personGroupId" = person."personGroupId"
+              and asset_face."deletedAt" is null
+              and asset_face."isVisible" is true
+            limit
+              $1
+          ) as sampled
+      ) >= $2
     )
   )
 
@@ -3315,6 +3332,25 @@ where
   "person"."ownerId" = $1
   and "person"."personGroupId" in ($2)
 
+-- PersonRepository.getFamilyTreePeople
+select
+  "person"."personGroupId",
+  "person"."name",
+  "person"."birthDate",
+  "person"."thumbnailPath",
+  "person"."isHidden",
+  "person"."updatedAt",
+  "person_profile"."deathDate",
+  "person_profile"."birthDatePrecision",
+  "person_profile"."deathDatePrecision"
+from
+  "person"
+  left join "person_profile" on "person_profile"."ownerId" = "person"."ownerId"
+  and "person_profile"."personId" = "person"."personGroupId"
+where
+  "person"."ownerId" = $1
+  and "person"."personGroupId" in ($2)
+
 -- PersonRepository.getFaceFolderExclusions
 select
   "id",
@@ -3428,5 +3464,3 @@ where
       )
   )
   and "asset"."libraryScope" in ($4, $5)
-  and "asset"."deletedAt" is null
-  and "asset"."visibility" != $6

@@ -1,8 +1,9 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import { describe } from 'vitest';
+import { describe, vi } from 'vitest';
 import { SALT_ROUNDS } from 'src/constants.js';
 import { UserAdminDeleteDto, mapUserAdmin } from 'src/dtos/user.dto.js';
 import { AdminAuditAction, AssetVisibility, JobName, UserMetadataKey, UserStatus } from 'src/enum.js';
+import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
 import { UserAdminService } from 'src/services/user-admin.service.js';
 import { UserMetadataItem } from 'src/types.js';
 import { getPreferences, getPreferencesRevision } from 'src/utils/preferences.js';
@@ -433,6 +434,26 @@ describe(UserAdminService.name, () => {
       expect(mocks.partner.setScope).not.toHaveBeenCalled();
     });
 
+    it("ends a new guardian's Locked grant before partner setup, so a failed setup leaves no grant (FL-2023)", async () => {
+      const ended = vi.spyOn(LockedEncryptionService.prototype, 'onPartnershipEnded');
+      mocks.user.create.mockResolvedValue(child);
+      mocks.user.setGuardians.mockResolvedValue({ added: [guardianA.id], removed: [] });
+      mocks.partner.create.mockRejectedValue(new Error('setup failed'));
+
+      await expect(
+        sut.create(authStub.admin, {
+          username: 'kid',
+          name: 'Kid',
+          password: 'password1',
+          accountKind: 'child',
+          guardianIds: [guardianA.id],
+        }),
+      ).rejects.toThrow('setup failed');
+
+      expect(ended).toHaveBeenCalledWith(child.id, guardianA.id);
+      ended.mockRestore();
+    });
+
     it('refuses a child without a guardian', async () => {
       await expect(
         sut.create(authStub.admin, { username: 'kid', name: 'Kid', password: 'password1', accountKind: 'child' }),
@@ -515,7 +536,9 @@ describe(UserAdminService.name, () => {
 
       await sut.update(authStub.admin, child.id, { guardianIds: [guardianB.id] });
 
-      expect(mocks.partner.remove).toHaveBeenCalledWith({ sharedById: child.id, sharedWithId: guardianA.id });
+      // the same removal as PartnerService.remove: a legacy release behind it is revoked with the row
+      expect(mocks.legacyContact.revokeReleases).toHaveBeenCalledWith(child.id, guardianA.id);
+      expect(mocks.legacyContact.removePartnership).toHaveBeenCalledWith(child.id, guardianA.id);
       expect(mocks.partner.create).toHaveBeenCalledWith({ sharedById: child.id, sharedWithId: guardianB.id });
       expect(mocks.user.update).toHaveBeenCalledWith(
         child.id,

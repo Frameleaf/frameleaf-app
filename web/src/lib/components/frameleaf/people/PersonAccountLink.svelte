@@ -50,21 +50,30 @@
   // ---- the shared album, for an account other than yours
   let share = $state<PersonShareResponseDto>();
   let shareFor = '';
-  const loadShare = async () => {
+  let shareGeneration = 0;
+  const loadShare = async (targetPersonId = person.id, expectedKey = shareFor) => {
+    const generation = ++shareGeneration;
     try {
-      share = await getPersonShare({ id: person.id });
+      const result = await getPersonShare({ id: targetPersonId });
+      if (generation === shareGeneration && shareFor === expectedKey) {
+        share = result;
+      }
     } catch {
       // The card waits for the state; the link itself still works.
-      share = undefined;
+      if (generation === shareGeneration && shareFor === expectedKey) {
+        share = undefined;
+      }
     }
   };
   $effect(() => {
-    const key = linked && !isSelf ? `${person.id}:${linked.id}` : '';
+    const personId = person.id;
+    const key = linked && !isSelf ? `${personId}:${linked.id}` : '';
     if (key !== shareFor) {
       shareFor = key;
+      shareGeneration++;
       share = undefined;
       if (key) {
-        void loadShare();
+        void loadShare(personId, key);
       }
     }
   });

@@ -107,14 +107,14 @@ export interface PetWithCounts extends Pet {
 type PetListOptions = {
   withHidden: boolean;
   forSync?: boolean;
-  id?: string;
+  id?: string | string[];
 } & HiddenContentQueryOptions &
   LockedVisibilityOptions;
 export type PetLockedOptions = LockedVisibilityOptions &
   HiddenContentQueryOptions & {
     withLocked?: boolean;
     forSync?: boolean;
-    observationId?: string;
+    observationId?: string | string[];
   };
 export interface PetReviewCandidate {
   id: string;
@@ -185,7 +185,7 @@ export class PetRepository {
       this.db
         .selectFrom('pet')
         .selectAll('pet')
-        .$if(!!id, (qb) => qb.where('pet.id', '=', id!))
+        .$if(!!id, (qb) => (Array.isArray(id) ? qb.where('pet.id', '=', anyUuid(id)) : qb.where('pet.id', '=', id!)))
         .$if(!!forSync, (qb) =>
           qb.select((eb) =>
             eb
@@ -355,7 +355,11 @@ export class PetRepository {
       .innerJoin('asset', 'asset.id', 'pet_observation.assetId')
       .selectAll('pet_observation')
       .where('pet_observation.petId', Array.isArray(petId) ? 'in' : '=', petId)
-      .$if(!!options.observationId, (qb) => qb.where('pet_observation.id', '=', options.observationId!))
+      .$if(!!options.observationId, (qb) =>
+        Array.isArray(options.observationId)
+          ? qb.where('pet_observation.id', '=', anyUuid(options.observationId))
+          : qb.where('pet_observation.id', '=', options.observationId!),
+      )
       .$if(!!options.forSync, (qb) => qb.where('asset.ownerId', '=', ownerId))
       .$if(!options.withLocked, (qb) => qb.where('asset.deletedAt', 'is', null))
       .$call((qb) => withHiddenContentFilter(qb, options))

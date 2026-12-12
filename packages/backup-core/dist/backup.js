@@ -123,8 +123,22 @@ export async function backup(repository, source, options = {}) {
             if (now.unreadable !== undefined) {
                 problems.push({ path: child, message: now.unreadable });
                 if (earlier) {
-                    entries.push(earlier);
-                    if (await held(earlier)) {
+                    if (earlier.type === 'symlink') {
+                        entries.push(earlier);
+                    }
+                    else if (earlier.type === 'file') {
+                        if (await held(earlier)) {
+                            entries.push(earlier);
+                            stats.files++;
+                            stats.bytes += earlier.size;
+                            options.onKept?.(child, earlier.size);
+                        }
+                    }
+                    else if (earlier.type === 'dir' && earlier.tree && repository.holds(earlier.tree)) {
+                        entries.push(earlier);
+                        stats.folders++;
+                        stats.files += earlier.files ?? 0;
+                        stats.bytes += earlier.size;
                         options.onKept?.(child, earlier.size);
                     }
                 }

@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { QueueExecution } from 'src/queue/types.js';
+import type { DesktopClipIndexRepository } from 'src/repositories/desktop-clip-index.repository.js';
 import type { MlDestinationRepository, MlDestinationRow } from 'src/repositories/ml-destination.repository.js';
 import { defaults } from 'src/config.js';
 import { AssetRestorationMode } from 'src/dtos/asset-restoration.dto.js';
@@ -35,8 +36,10 @@ import {
   RestorationWorkerError,
   parseMlContainerReport,
 } from 'src/repositories/machine-learning.repository.js';
+import { localPinnedProfile } from 'src/utils/cloud-model-identity.js';
 import { parseDesktopModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
 import * as cloudDisclosure from 'src/utils/frameleaf-cloud.js';
+import * as lockedRead from 'src/utils/locked-read.js';
 import {
   RestorationInferenceInput,
   RestorationInferenceOptions,
@@ -112,6 +115,12 @@ const selection = (
   workload: MlWorkload.Enrichment,
   endpoint: authToken ? { url, authToken } : { url },
   record,
+});
+
+/** FL-2056: a vector from this server's own AI of the default (pinned) model, with its producer key. */
+const keyed = (embedding: string) => ({
+  embedding,
+  modelKey: localPinnedProfile(MlWorkload.Clip, defaults.machineLearning.clip.modelName)!.modelKey,
 });
 
 describe('ML container resource limits', () => {
@@ -429,6 +438,76 @@ describe(MachineLearningRepository.name, () => {
       expect(record).not.toHaveBeenCalled();
     });
 
+    it('encodes multiple images in one /predict-batch request and records usage', async () => {
+      const fetch = vi.fn().mockResolvedValue(
+        jsonResponse({
+          results: [
+            { clip: '[0.1,0.2]', imageWidth: 100, imageHeight: 80 },
+            { clip: '[0.3,0.4]', imageWidth: 100, imageHeight: 80 },
+            { clip: '[0.5,0.6]', imageWidth: 100, imageHeight: 80 },
+          ],
+        }),
+      );
+      vi.stubGlobal('fetch', fetch);
+      const record = vi.fn();
+
+      const embeddings = await sut.encodeImages(
+        selection(MlDestinationKind.Lan, lanUrl, record),
+        [imagePath, imagePath, imagePath],
+        { ...defaults.machineLearning.clip },
+      );
+
+      // FL-2056: under the key Frameleaf Cloud vectors of the same pinned model get
+      expect(embeddings).toEqual([keyed('[0.1,0.2]'), keyed('[0.3,0.4]'), keyed('[0.5,0.6]')]);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(String(fetch.mock.calls[0][0])).toBe(`${lanUrl}/predict-batch`);
+      const form = fetch.mock.calls[0][1].body as FormData;
+      expect(form.getAll('images')).toHaveLength(3);
+      expect(record).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success' }));
+    });
+
+    it.each([404, 405])(
+      'falls back cleanly to per-image /predict when /predict-batch returns %i and remembers the unsupported worker',
+      async (status) => {
+        const fetch = vi.fn((url: URL | string) => {
+          if (String(url).endsWith('/predict-batch')) {
+            return Promise.resolve(new Response('Not Found', { status }));
+          }
+          return Promise.resolve(jsonResponse({ clip: '[0.9,0.8]', imageWidth: 100, imageHeight: 80 }));
+        });
+        vi.stubGlobal('fetch', fetch);
+
+        const first = await sut.encodeImages(selection(MlDestinationKind.Lan, lanUrl), [imagePath, imagePath], {
+          ...defaults.machineLearning.clip,
+        });
+        expect(first).toEqual([keyed('[0.9,0.8]'), keyed('[0.9,0.8]')]);
+        expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
+          `${lanUrl}/predict-batch`,
+          `${lanUrl}/predict`,
+          `${lanUrl}/predict`,
+        ]);
+
+        fetch.mockClear();
+        const second = await sut.encodeImages(selection(MlDestinationKind.Lan, lanUrl), [imagePath, imagePath], {
+          ...defaults.machineLearning.clip,
+        });
+        expect(second).toEqual([keyed('[0.9,0.8]'), keyed('[0.9,0.8]')]);
+        expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([`${lanUrl}/predict`, `${lanUrl}/predict`]);
+
+        fetch.mockClear();
+        const progress = vi.fn().mockResolvedValue(undefined);
+        const third = await sut.encodeImages(
+          selection(MlDestinationKind.Lan, lanUrl),
+          [imagePath, imagePath, imagePath],
+          { ...defaults.machineLearning.clip },
+          undefined,
+          progress,
+        );
+        expect(third).toEqual([keyed('[0.9,0.8]'), keyed('[0.9,0.8]'), keyed('[0.9,0.8]')]);
+        expect(progress).toHaveBeenCalledTimes(2);
+      },
+    );
+
     it('never encodes search text on Frameleaf Cloud, even when smart search is routed there (FL-455)', async () => {
       const fetch = vi.fn();
       vi.stubGlobal('fetch', fetch);
@@ -446,6 +525,22 @@ describe(MachineLearningRepository.name, () => {
       ).rejects.toBeInstanceOf(CloudJobsUnavailableError);
       expect(fetch).not.toHaveBeenCalled();
       expect(record).not.toHaveBeenCalled();
+    });
+
+    it("records the producer key of this server's own AI's vectors, none for a model the release does not pin (FL-2056)", async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() => Promise.resolve(jsonResponse({ [ModelTask.SEARCH]: '[1,2,3]', imageHeight: 1, imageWidth: 1 }))),
+      );
+      await expect(
+        sut.encodeImage(selection(MlDestinationKind.Lan, lanUrl), imagePath, { ...defaults.machineLearning.clip }),
+      ).resolves.toEqual(keyed('[1,2,3]'));
+      await expect(
+        sut.encodeImage(selection(MlDestinationKind.Lan, lanUrl), imagePath, {
+          ...defaults.machineLearning.clip,
+          modelName: 'ViT-L-14__openai',
+        }),
+      ).resolves.toBe('[1,2,3]');
     });
 
     it('sends the bearer token of the selected endpoint', async () => {
@@ -1648,6 +1743,757 @@ describe(MachineLearningRepository.name, () => {
         ),
       ).rejects.toBeInstanceOf(CloudJobsUnavailableError);
       expect(fetch).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('request coalescing and CLIP micro-batching', () => {
+    let extraImagePaths: string[];
+
+    beforeEach(async () => {
+      extraImagePaths = [];
+      for (let i = 0; i < 4; i++) {
+        const path = join(tmpdir(), `frameleaf-ml-coalesce-${i}-${randomUUID()}.webp`);
+        // Distinct byte lengths so per-image bytesSent accounting is verifiable.
+        await writeFile(path, Buffer.alloc(10 + i, i + 1));
+        extraImagePaths.push(path);
+      }
+    });
+
+    afterEach(async () => {
+      vi.useRealTimers();
+      sut.onModuleDestroy();
+      await Promise.all(extraImagePaths.map((path) => rm(path, { force: true })));
+    });
+
+    const clipConfig = { ...defaults.machineLearning.clip };
+    const faceConfig = { modelName: 'buffalo_l', minScore: 0.7 };
+    const ocrConfig = {
+      modelName: 'PP-OCRv5_mobile',
+      minDetectionScore: 0.5,
+      minRecognitionScore: 0.8,
+      maxResolution: 736,
+    };
+    const nsfwConfig = { modelName: 'nsfw-model', threshold: 0.5, device: 'AUTO' };
+
+    it('coalesces concurrent clip, face, ocr, and nsfw tasks on the same photo into one /predict call', async () => {
+      const fetch = vi.fn().mockImplementation(() =>
+        Promise.resolve(
+          jsonResponse({
+            imageWidth: 640,
+            imageHeight: 480,
+            [ModelTask.SEARCH]: '[0.1,0.2,0.3]',
+            [ModelTask.FACIAL_RECOGNITION]: [
+              { boundingBox: { x1: 1, y1: 2, x2: 30, y2: 40 }, embedding: '[0.4,0.5]', score: 0.99 },
+            ],
+            [ModelTask.OCR]: { text: ['HELLO'], box: [0, 0, 10, 10], boxScore: [0.95], textScore: [0.98] },
+            [ModelTask.NSFW_DETECTION]: { isNsfw: false, score: 0.02, labels: { normal: 0.98, nsfw: 0.02 } },
+          }),
+        ),
+      );
+      vi.stubGlobal('fetch', fetch);
+
+      const records = [vi.fn(), vi.fn(), vi.fn(), vi.fn()];
+      const [clip, faces, ocr, nsfw] = await Promise.all([
+        sut.encodeImage(selection(MlDestinationKind.Local, localUrl, records[0]), imagePath, clipConfig),
+        sut.detectFaces(selection(MlDestinationKind.Local, localUrl, records[1]), imagePath, faceConfig),
+        sut.ocr(selection(MlDestinationKind.Local, localUrl, records[2]), imagePath, ocrConfig),
+        sut.detectNsfw(selection(MlDestinationKind.Local, localUrl, records[3]), imagePath, nsfwConfig),
+      ]);
+
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(String(fetch.mock.calls[0][0])).toBe(`${localUrl}/predict`);
+      const entries = JSON.parse(String((fetch.mock.calls[0][1].body as FormData).get('entries')));
+      expect(Object.keys(entries).sort()).toEqual(
+        [ModelTask.SEARCH, ModelTask.FACIAL_RECOGNITION, ModelTask.OCR, ModelTask.NSFW_DETECTION].sort(),
+      );
+
+      expect(clip).toEqual(keyed('[0.1,0.2,0.3]'));
+      expect(faces).toEqual({
+        imageWidth: 640,
+        imageHeight: 480,
+        faces: [{ boundingBox: { x1: 1, y1: 2, x2: 30, y2: 40 }, embedding: '[0.4,0.5]', score: 0.99 }],
+      });
+      expect(ocr).toEqual({ text: ['HELLO'], box: [0, 0, 10, 10], boxScore: [0.95], textScore: [0.98] });
+      expect(nsfw).toEqual({ isNsfw: false, score: 0.02, labels: { normal: 0.98, nsfw: 0.02 } });
+
+      let totalBytesSent = 0;
+      for (const record of records) {
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success' }));
+        totalBytesSent += (record.mock.calls[0][0] as MlUsage).bytesSent;
+      }
+      expect(totalBytesSent).toBe(4);
+    });
+
+    it('isolates per-task failures when a coalesced same-image /predict call returns 500', async () => {
+      const fetch = vi.fn().mockImplementation((_url: URL | string, init: RequestInit) => {
+        const entries = JSON.parse(String((init.body as FormData).get('entries')));
+        const keys = Object.keys(entries);
+        // Merged request fails because OCR is broken; individual CLIP and Face succeed, OCR fails.
+        if (keys.length > 1 || keys.includes(ModelTask.OCR)) {
+          return Promise.resolve(new Response('ocr model failed', { status: 500, statusText: 'Internal Error' }));
+        }
+        if (keys.includes(ModelTask.SEARCH)) {
+          return Promise.resolve(jsonResponse({ imageWidth: 100, imageHeight: 80, [ModelTask.SEARCH]: '[0.7,0.8]' }));
+        }
+        return Promise.resolve(jsonResponse({ imageWidth: 100, imageHeight: 80, [ModelTask.FACIAL_RECOGNITION]: [] }));
+      });
+      vi.stubGlobal('fetch', fetch);
+
+      const clipRecord = vi.fn();
+      const faceRecord = vi.fn();
+      const ocrRecord = vi.fn();
+
+      const results = await Promise.allSettled([
+        sut.encodeImage(selection(MlDestinationKind.Local, localUrl, clipRecord), imagePath, clipConfig),
+        sut.detectFaces(selection(MlDestinationKind.Local, localUrl, faceRecord), imagePath, faceConfig),
+        sut.ocr(selection(MlDestinationKind.Local, localUrl, ocrRecord), imagePath, ocrConfig),
+      ]);
+
+      expect(results[0]).toEqual({ status: 'fulfilled', value: keyed('[0.7,0.8]') });
+      expect(results[1]).toEqual({ status: 'fulfilled', value: { imageWidth: 100, imageHeight: 80, faces: [] } });
+      expect(results[2].status).toBe('rejected');
+      expect((results[2] as PromiseRejectedResult).reason).toMatchObject({
+        message: expect.stringMatching(/failed with status 500/),
+      });
+
+      // 1 merged attempt + 3 individual fallbacks; failed batch attempt is recorded before replay.
+      expect(fetch).toHaveBeenCalledTimes(4);
+      expect(clipRecord).toHaveBeenCalledTimes(2);
+      expect(clipRecord).toHaveBeenNthCalledWith(1, expect.objectContaining({ outcome: 'failure' }));
+      expect(clipRecord).toHaveBeenNthCalledWith(2, expect.objectContaining({ outcome: 'success' }));
+      expect(faceRecord).toHaveBeenCalledTimes(2);
+      expect(faceRecord).toHaveBeenNthCalledWith(1, expect.objectContaining({ outcome: 'failure' }));
+      expect(faceRecord).toHaveBeenNthCalledWith(2, expect.objectContaining({ outcome: 'success' }));
+      expect(ocrRecord).toHaveBeenCalledTimes(2);
+      expect(ocrRecord).toHaveBeenNthCalledWith(1, expect.objectContaining({ outcome: 'failure' }));
+      expect(ocrRecord).toHaveBeenNthCalledWith(2, expect.objectContaining({ outcome: 'failure' }));
+    });
+
+    it('falls back only for a task missing from a 200 coalesced response without re-running healthy tasks', async () => {
+      const fetch = vi.fn().mockImplementation((_url: URL | string, init: RequestInit) => {
+        const entries = JSON.parse(String((init.body as FormData).get('entries')));
+        const keys = Object.keys(entries);
+        if (keys.length > 1) {
+          // Worker answered only clip, omitting ocr.
+          return Promise.resolve(jsonResponse({ imageWidth: 100, imageHeight: 80, [ModelTask.SEARCH]: '[0.9]' }));
+        }
+        return Promise.resolve(
+          jsonResponse({
+            imageWidth: 100,
+            imageHeight: 80,
+            [ModelTask.OCR]: { text: ['RETRY'], box: [], boxScore: [], textScore: [] },
+          }),
+        );
+      });
+      vi.stubGlobal('fetch', fetch);
+
+      const clipRecord = vi.fn();
+      const ocrRecord = vi.fn();
+      const [clip, ocr] = await Promise.all([
+        sut.encodeImage(selection(MlDestinationKind.Local, localUrl, clipRecord), imagePath, clipConfig),
+        sut.ocr(selection(MlDestinationKind.Local, localUrl, ocrRecord), imagePath, ocrConfig),
+      ]);
+
+      expect(clip).toEqual(keyed('[0.9]'));
+      expect(ocr.text).toEqual(['RETRY']);
+      // 1 merged + 1 solo fallback for OCR only (clip was NOT re-sent).
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(clipRecord).toHaveBeenCalledTimes(1);
+      expect(clipRecord).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success' }));
+      // OCR records its failed merged attempt share before succeeding on individual replay.
+      expect(ocrRecord).toHaveBeenCalledTimes(2);
+      expect(ocrRecord).toHaveBeenNthCalledWith(1, expect.objectContaining({ outcome: 'failure' }));
+      expect(ocrRecord).toHaveBeenNthCalledWith(2, expect.objectContaining({ outcome: 'success' }));
+    });
+
+    it('never coalesces duplicate top-level task keys on the same photo or different auth tokens', async () => {
+      const fetch = vi.fn().mockImplementation(() =>
+        Promise.resolve(
+          jsonResponse({
+            imageWidth: 100,
+            imageHeight: 80,
+            [ModelTask.FACIAL_RECOGNITION]: [],
+            [ModelTask.SEARCH]: '[0.1]',
+          }),
+        ),
+      );
+      vi.stubGlobal('fetch', fetch);
+
+      await Promise.all([
+        sut.detectFaces(selection(MlDestinationKind.Local, localUrl), imagePath, { modelName: 'm1', minScore: 0.5 }),
+        sut.detectFaces(selection(MlDestinationKind.Local, localUrl), imagePath, { modelName: 'm2', minScore: 0.8 }),
+      ]);
+      expect(fetch).toHaveBeenCalledTimes(2);
+
+      fetch.mockClear();
+      await Promise.all([
+        sut.encodeImage(
+          selection(MlDestinationKind.Lan, lanUrl, () => {}, 'token-a'),
+          imagePath,
+          clipConfig,
+        ),
+        sut.detectFaces(
+          selection(MlDestinationKind.Lan, lanUrl, () => {}, 'token-b'),
+          imagePath,
+          faceConfig,
+        ),
+      ]);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(fetch.mock.calls.map(([, init]) => (init.headers as Record<string, string>).Authorization).sort()).toEqual(
+        ['Bearer token-a', 'Bearer token-b'],
+      );
+    });
+
+    it('reauthorizes each coalesced caller independently after a merged response arrives', async () => {
+      let revoked = false;
+      const gate = Promise.withResolvers<void>();
+      const fetch = vi.fn().mockImplementation(async () => {
+        await gate.promise;
+        return jsonResponse({
+          imageWidth: 100,
+          imageHeight: 80,
+          [ModelTask.SEARCH]: '[0.1]',
+          [ModelTask.OCR]: { text: ['OK'], box: [], boxScore: [], textScore: [] },
+        });
+      });
+      vi.stubGlobal('fetch', fetch);
+
+      const clipRecord = vi.fn();
+      const ocrRecord = vi.fn();
+      const clipSel = selection(MlDestinationKind.Local, localUrl, clipRecord);
+      const ocrSel = selection(MlDestinationKind.Local, localUrl, ocrRecord);
+      ocrSel.endpoint.assertAuthority = () =>
+        revoked ? Promise.reject(new Error('authority-revoked')) : Promise.resolve();
+
+      const pending = Promise.allSettled([
+        sut.encodeImage(clipSel, imagePath, clipConfig),
+        sut.ocr(ocrSel, imagePath, ocrConfig),
+      ]);
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      revoked = true;
+      gate.resolve();
+
+      const [clipRes, ocrRes] = await pending;
+      expect(clipRes).toEqual({ status: 'fulfilled', value: keyed('[0.1]') });
+      expect(ocrRes.status).toBe('rejected');
+      expect((ocrRes as PromiseRejectedResult).reason).toMatchObject({
+        message: expect.stringContaining('authority-revoked'),
+      });
+      expect(clipRecord).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success' }));
+      expect(ocrRecord).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'failure' }));
+    });
+
+    it('micro-batches concurrent distinct-image encodeImage calls into one /predict-batch request preserving order', async () => {
+      const fetch = vi.fn().mockImplementation((_url: URL | string, init: RequestInit) => {
+        const blobs = (init.body as FormData).getAll('images') as Blob[];
+        return Promise.resolve(
+          jsonResponse({
+            results: blobs.map((blob) => ({
+              [ModelTask.SEARCH]: `[size:${blob.size}]`,
+              imageWidth: 10,
+              imageHeight: 10,
+            })),
+          }),
+        );
+      });
+      vi.stubGlobal('fetch', fetch);
+
+      const records = extraImagePaths.map(() => vi.fn());
+      const embeddings = await Promise.all(
+        extraImagePaths.map((path, index) =>
+          sut.encodeImage(selection(MlDestinationKind.Local, localUrl, records[index]), path, clipConfig),
+        ),
+      );
+
+      expect(embeddings).toEqual([keyed('[size:10]'), keyed('[size:11]'), keyed('[size:12]'), keyed('[size:13]')]);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(String(fetch.mock.calls[0][0])).toBe(`${localUrl}/predict-batch`);
+      const form = fetch.mock.calls[0][1].body as FormData;
+      expect(form.getAll('images')).toHaveLength(4);
+      for (const [index, record] of records.entries()) {
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success', bytesSent: 10 + index }));
+      }
+    });
+
+    it.each([404, 405])(
+      'falls back to individual /predict on /predict-batch %i and remembers batchUnsupported for concurrent encodeImage',
+      async (status) => {
+        const fetch = vi.fn().mockImplementation((url: URL | string) => {
+          if (String(url).endsWith('/predict-batch')) {
+            return Promise.resolve(new Response('Not Found', { status }));
+          }
+          return Promise.resolve(jsonResponse({ [ModelTask.SEARCH]: '[0.5]', imageWidth: 10, imageHeight: 10 }));
+        });
+        vi.stubGlobal('fetch', fetch);
+
+        const first = await Promise.all(
+          extraImagePaths
+            .slice(0, 3)
+            .map((path) => sut.encodeImage(selection(MlDestinationKind.Lan, lanUrl), path, clipConfig)),
+        );
+        expect(first).toEqual([keyed('[0.5]'), keyed('[0.5]'), keyed('[0.5]')]);
+        expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
+          `${lanUrl}/predict-batch`,
+          `${lanUrl}/predict`,
+          `${lanUrl}/predict`,
+          `${lanUrl}/predict`,
+        ]);
+
+        fetch.mockClear();
+        const second = await Promise.all(
+          extraImagePaths
+            .slice(0, 3)
+            .map((path) => sut.encodeImage(selection(MlDestinationKind.Lan, lanUrl), path, clipConfig)),
+        );
+        expect(second).toEqual([keyed('[0.5]'), keyed('[0.5]'), keyed('[0.5]')]);
+        expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
+          `${lanUrl}/predict`,
+          `${lanUrl}/predict`,
+          `${lanUrl}/predict`,
+        ]);
+      },
+    );
+
+    it('isolates 1 corrupt image in a concurrent CLIP micro-batch so 3 healthy images still succeed', async () => {
+      const fetch = vi.fn().mockImplementation((url: URL | string, init: RequestInit) => {
+        if (String(url).endsWith('/predict-batch')) {
+          return Promise.resolve(
+            new Response('Batch contains an invalid image', { status: 400, statusText: 'Bad Request' }),
+          );
+        }
+        const image = (init.body as FormData).get('image') as Blob;
+        // Image index 1 has length 11 (corrupt); images 0, 2, 3 have lengths 10, 12, 13 (healthy).
+        if (image.size === 11) {
+          return Promise.resolve(new Response('Invalid image', { status: 400, statusText: 'Bad Request' }));
+        }
+        return Promise.resolve(
+          jsonResponse({ [ModelTask.SEARCH]: `[size:${image.size}]`, imageWidth: 10, imageHeight: 10 }),
+        );
+      });
+      vi.stubGlobal('fetch', fetch);
+
+      const records = extraImagePaths.map(() => vi.fn());
+      const settled = await Promise.allSettled(
+        extraImagePaths.map((path, index) =>
+          sut.encodeImage(selection(MlDestinationKind.Local, localUrl, records[index]), path, clipConfig),
+        ),
+      );
+
+      expect(settled[0]).toEqual({ status: 'fulfilled', value: keyed('[size:10]') });
+      expect(settled[1].status).toBe('rejected');
+      expect((settled[1] as PromiseRejectedResult).reason).toMatchObject({
+        message: expect.stringMatching(/failed with status 400/),
+      });
+      expect(settled[2]).toEqual({ status: 'fulfilled', value: keyed('[size:12]') });
+      expect(settled[3]).toEqual({ status: 'fulfilled', value: keyed('[size:13]') });
+
+      // 1 failed batch + 4 individual fallbacks.
+      expect(fetch).toHaveBeenCalledTimes(5);
+      expect(records[0]).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success' }));
+      expect(records[1]).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'failure' }));
+      expect(records[2]).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success' }));
+      expect(records[3]).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success' }));
+    });
+
+    it('propagates 503 ml_worker_busy to every caller queue context without fanning out retries', async () => {
+      const fetch = vi.fn().mockResolvedValue(jsonResponse({ detail: 'ml_worker_busy' }, 503));
+      vi.stubGlobal('fetch', fetch);
+
+      const ctxA = {
+        claim: { data: {}, safeToRetry: true },
+        signal: new AbortController().signal,
+      } as QueueExecution;
+      const ctxB = {
+        claim: { data: {}, safeToRetry: true },
+        signal: new AbortController().signal,
+      } as QueueExecution;
+
+      const settled = await Promise.allSettled([
+        queueExecution.run(ctxA, () =>
+          sut.encodeImage(selection(MlDestinationKind.Local, localUrl), extraImagePaths[0], clipConfig),
+        ),
+        queueExecution.run(ctxB, () =>
+          sut.encodeImage(selection(MlDestinationKind.Local, localUrl), extraImagePaths[1], clipConfig),
+        ),
+      ]);
+
+      expect(settled.every((item) => item.status === 'rejected')).toBe(true);
+      expect(ctxA.dependencyReason).toBe('destination-capacity');
+      expect(ctxB.dependencyReason).toBe('destination-capacity');
+      // Must NOT fan out retries against an already-full worker.
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('resolves isolated and concurrent calls under vi.useFakeTimers() with zero delay', async () => {
+      vi.useFakeTimers();
+      const fetch = vi.fn().mockImplementation((url: URL | string) => {
+        if (String(url).endsWith('/predict-batch')) {
+          return Promise.resolve(
+            jsonResponse({
+              results: [
+                { [ModelTask.SEARCH]: '[a]', imageWidth: 10, imageHeight: 10 },
+                { [ModelTask.SEARCH]: '[b]', imageWidth: 10, imageHeight: 10 },
+              ],
+            }),
+          );
+        }
+        return Promise.resolve(jsonResponse({ [ModelTask.SEARCH]: '[solo]', imageWidth: 10, imageHeight: 10 }));
+      });
+      vi.stubGlobal('fetch', fetch);
+
+      await expect(
+        sut.encodeImage(selection(MlDestinationKind.Local, localUrl), extraImagePaths[0], clipConfig),
+      ).resolves.toEqual(keyed('[solo]'));
+      await expect(
+        Promise.all([
+          sut.encodeImage(selection(MlDestinationKind.Local, localUrl), extraImagePaths[0], clipConfig),
+          sut.encodeImage(selection(MlDestinationKind.Local, localUrl), extraImagePaths[1], clipConfig),
+        ]),
+      ).resolves.toEqual([keyed('[a]'), keyed('[b]')]);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('never coalesces desktop, cloud, or admitted-profile bound CLIP requests', async () => {
+      const desktopFace = vi.fn().mockResolvedValue({ imageWidth: 10, imageHeight: 10, 'facial-recognition': [] });
+      const desktopOcr = vi.fn().mockResolvedValue({
+        imageWidth: 10,
+        imageHeight: 10,
+        ocr: { text: [], box: [], boxScore: [], textScore: [] },
+      });
+      const fetch = vi.fn();
+      vi.stubGlobal('fetch', fetch);
+
+      await Promise.all([
+        sut.detectFaces({ ...selection(MlDestinationKind.Local, localUrl), desktopFace }, imagePath, faceConfig),
+        sut.ocr({ ...selection(MlDestinationKind.Local, localUrl), desktopOcr }, imagePath, ocrConfig),
+      ]);
+      expect(desktopFace).toHaveBeenCalledTimes(1);
+      expect(desktopOcr).toHaveBeenCalledTimes(1);
+      expect(fetch).not.toHaveBeenCalled();
+
+      const cloud: MlSelection = {
+        destinationId: 'destination-frameleaf-cloud',
+        kind: MlDestinationKind.FrameleafCloud,
+        workload: MlWorkload.Clip,
+        endpoint: FRAMELEAF_CLOUD_ENDPOINT,
+        record: vi.fn(),
+      };
+      await expect(
+        Promise.all([
+          sut.encodeImage(cloud, extraImagePaths[0], clipConfig),
+          sut.encodeImage(cloud, extraImagePaths[1], clipConfig),
+        ]),
+      ).rejects.toBeInstanceOf(CloudJobsUnavailableError);
+      expect(fetch).not.toHaveBeenCalled();
+
+      // Admitted desktop CLIP profile always routes to /predict-bound, never /predict-batch.
+      const imageProfile = parseDesktopModelCatalogue(
+        JSON.parse(readFileSync(new URL('../../resources/desktop/model-catalogue.json', import.meta.url), 'utf8')),
+      ).profiles.find((profile) => profile.workload === 'clip' && profile.spec.fixtureKind === 'image')!;
+      const boundEmbedding = JSON.stringify(Array.from({ length: imageProfile.embeddingDimensions! }, () => 0.1));
+      const boundFetch = vi.fn().mockImplementation(() =>
+        Promise.resolve(
+          jsonResponse({
+            protocolVersion: 1,
+            modelKey: imageProfile.modelKey,
+            preprocessingSha256: imageProfile.spec.preprocessingSha256,
+            result: { imageWidth: 10, imageHeight: 10, clip: boundEmbedding },
+          }),
+        ),
+      );
+      vi.stubGlobal('fetch', boundFetch);
+      const clipIndex = {
+        selectProfile: vi.fn().mockResolvedValue({ binding: { revisionId: 'rev-1' }, profile: imageProfile }),
+        assertCurrent: vi.fn().mockResolvedValue(undefined),
+        getActive: vi.fn().mockResolvedValue(undefined),
+      } as unknown as DesktopClipIndexRepository;
+      const boundRepo = new MachineLearningRepository(
+        LoggingRepository.create(),
+        undefined,
+        undefined,
+        undefined,
+        clipIndex,
+      );
+      boundRepo.setup({ ...defaults.machineLearning, urls: [localUrl] });
+
+      const clipSel = { ...selection(MlDestinationKind.Local, localUrl), workload: MlWorkload.Clip };
+      await Promise.all([
+        boundRepo.encodeImage(clipSel, extraImagePaths[0], clipConfig),
+        boundRepo.encodeImage(clipSel, extraImagePaths[1], clipConfig),
+      ]);
+      expect(boundFetch.mock.calls.map(([url]) => String(url))).toEqual([
+        `${localUrl}/predict-bound`,
+        `${localUrl}/predict-bound`,
+      ]);
+      boundRepo.onModuleDestroy();
+    });
+
+    it('rechecks authority after file I/O and prevents upload when revoked during reads or singleton fallback', async () => {
+      const fetch = vi
+        .fn()
+        .mockResolvedValue(jsonResponse({ [ModelTask.SEARCH]: '[0.1]', imageWidth: 10, imageHeight: 10 }));
+      vi.stubGlobal('fetch', fetch);
+
+      let revoked = false;
+      const readSpy = vi.spyOn(lockedRead, 'readPlainFile').mockImplementation(() => {
+        revoked = true;
+        return Promise.resolve(Buffer.alloc(10, 1));
+      });
+      try {
+        const selA = selection(MlDestinationKind.Local, localUrl);
+        const selB = selection(MlDestinationKind.Local, localUrl);
+        selA.endpoint.assertAuthority = () =>
+          revoked ? Promise.reject(new Error('revoked-during-read')) : Promise.resolve();
+        selB.endpoint.assertAuthority = () =>
+          revoked ? Promise.reject(new Error('revoked-during-read')) : Promise.resolve();
+
+        const settled = await Promise.allSettled([
+          sut.encodeImage(selA, extraImagePaths[0], clipConfig),
+          sut.encodeImage(selB, extraImagePaths[1], clipConfig),
+        ]);
+
+        expect(settled.every((item) => item.status === 'rejected')).toBe(true);
+        expect(fetch).not.toHaveBeenCalled();
+
+        // Singleton fallback also rechecks authority right before upload and records 0 bytesSent.
+        revoked = false;
+        let authCalls = 0;
+        const recordD = vi.fn();
+        const selC = selection(MlDestinationKind.Local, localUrl);
+        const selD = selection(MlDestinationKind.Local, localUrl, recordD);
+        selC.endpoint.assertAuthority = () => Promise.reject(new Error('revoked-c'));
+        selD.endpoint.assertAuthority = () => {
+          authCalls++;
+          // First check passes during batch prep; second check (inside predictDirect after file read) revokes.
+          return authCalls >= 2 ? Promise.reject(new Error('revoked-on-singleton-fallback')) : Promise.resolve();
+        };
+
+        const fallbackSettled = await Promise.allSettled([
+          sut.encodeImage(selC, extraImagePaths[0], clipConfig),
+          sut.encodeImage(selD, extraImagePaths[1], clipConfig),
+        ]);
+        expect(fallbackSettled.every((item) => item.status === 'rejected')).toBe(true);
+        expect(recordD).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'failure', bytesSent: 0 }));
+        expect(fetch).not.toHaveBeenCalled();
+      } finally {
+        readSpy.mockRestore();
+      }
+    });
+
+    it('keeps caller cancellation active through post-response authority waits', async () => {
+      const fetch = vi.fn().mockResolvedValue(
+        jsonResponse({
+          results: [
+            { [ModelTask.SEARCH]: '[a]', imageWidth: 10, imageHeight: 10 },
+            { [ModelTask.SEARCH]: '[b]', imageWidth: 10, imageHeight: 10 },
+          ],
+        }),
+      );
+      vi.stubGlobal('fetch', fetch);
+
+      const authGateB = Promise.withResolvers<void>();
+      let authCallsB = 0;
+      const recordA = vi.fn();
+      const recordB = vi.fn();
+      const selA = selection(MlDestinationKind.Local, localUrl, recordA);
+      const selB = selection(MlDestinationKind.Local, localUrl, recordB);
+      selB.endpoint.assertAuthority = async () => {
+        authCallsB++;
+        if (authCallsB === 2) {
+          await authGateB.promise;
+        }
+      };
+
+      const abortB = new AbortController();
+      const ctxB = { claim: { data: {}, safeToRetry: true }, signal: abortB.signal } as QueueExecution;
+
+      const pending = Promise.allSettled([
+        sut.encodeImage(selA, extraImagePaths[0], clipConfig),
+        queueExecution.run(ctxB, () => sut.encodeImage(selB, extraImagePaths[1], clipConfig)),
+      ]);
+
+      await vi.waitFor(() => expect(authCallsB).toBe(2));
+      abortB.abort(new Error('canceled-during-post-auth'));
+      authGateB.resolve();
+
+      const [resA, resB] = await pending;
+      expect(resA).toEqual({ status: 'fulfilled', value: keyed('[a]') });
+      expect(resB.status).toBe('rejected');
+      expect(recordA).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'success' }));
+      expect(recordB).toHaveBeenCalledTimes(1);
+      expect(recordB).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'failure' }));
+    });
+
+    it('settles a canceled CLIP caller immediately while a sibling file read is still pending', async () => {
+      const fetch = vi
+        .fn()
+        .mockResolvedValue(jsonResponse({ [ModelTask.SEARCH]: '[a]', imageWidth: 10, imageHeight: 10 }));
+      vi.stubGlobal('fetch', fetch);
+
+      const slowReadGate = Promise.withResolvers<void>();
+      const originalReadPlainFile = lockedRead.readPlainFile;
+      const readSpy = vi.spyOn(lockedRead, 'readPlainFile').mockImplementation(async (path) => {
+        if (path === extraImagePaths[0]) {
+          await slowReadGate.promise;
+        }
+        return originalReadPlainFile(path);
+      });
+      try {
+        const abortB = new AbortController();
+        const ctxB = { claim: { data: {}, safeToRetry: true }, signal: abortB.signal } as QueueExecution;
+
+        const promiseA = sut.encodeImage(selection(MlDestinationKind.Local, localUrl), extraImagePaths[0], clipConfig);
+        const promiseB = queueExecution.run(ctxB, () =>
+          sut.encodeImage(selection(MlDestinationKind.Local, localUrl), extraImagePaths[1], clipConfig),
+        );
+
+        await vi.waitFor(() => expect(readSpy).toHaveBeenCalledWith(extraImagePaths[0]));
+        abortB.abort(new Error('canceled-during-sibling-read'));
+        // B must settle immediately without waiting for A's slow file read.
+        await expect(promiseB).rejects.toThrow('canceled-during-sibling-read');
+
+        slowReadGate.resolve();
+        await expect(promiseA).resolves.toEqual(keyed('[a]'));
+      } finally {
+        slowReadGate.resolve();
+        readSpy.mockRestore();
+      }
+    });
+
+    it('checks caller authority concurrently before reporting 503 ml_worker_busy on coalesced batches', async () => {
+      let revokedB = false;
+      const fetch = vi.fn().mockImplementation(() => {
+        revokedB = true;
+        return Promise.resolve(jsonResponse({ detail: 'ml_worker_busy' }, 503));
+      });
+      vi.stubGlobal('fetch', fetch);
+
+      const slowAuthA = Promise.withResolvers<void>();
+      let authCallsA = 0;
+      const ctxA = { claim: { data: {}, safeToRetry: true }, signal: new AbortController().signal } as QueueExecution;
+      const ctxB = { claim: { data: {}, safeToRetry: true }, signal: new AbortController().signal } as QueueExecution;
+      const ctxC = { claim: { data: {}, safeToRetry: true }, signal: new AbortController().signal } as QueueExecution;
+      const selA = selection(MlDestinationKind.Local, localUrl);
+      const selB = selection(MlDestinationKind.Local, localUrl);
+      const selC = selection(MlDestinationKind.Local, localUrl);
+      selA.endpoint.assertAuthority = async () => {
+        authCallsA++;
+        if (authCallsA === 2) {
+          await slowAuthA.promise;
+        }
+      };
+      selB.endpoint.assertAuthority = () =>
+        revokedB ? Promise.reject(new Error('authority-revoked-before-busy')) : Promise.resolve();
+
+      const promiseA = queueExecution.run(ctxA, () => sut.encodeImage(selA, extraImagePaths[0], clipConfig));
+      const promiseB = queueExecution.run(ctxB, () => sut.encodeImage(selB, extraImagePaths[1], clipConfig));
+      const promiseC = queueExecution.run(ctxC, () => sut.encodeImage(selC, extraImagePaths[2], clipConfig));
+
+      // B (revoked) and C (busy) must settle immediately without waiting for A's pending authority check.
+      await expect(promiseB).rejects.toThrow('authority-revoked-before-busy');
+      await expect(promiseC).rejects.toThrow();
+      expect(ctxB.dependencyReason).toBeUndefined();
+      expect(ctxC.dependencyReason).toBe('destination-capacity');
+
+      slowAuthA.resolve();
+      await expect(promiseA).rejects.toThrow();
+      expect(ctxA.dependencyReason).toBe('destination-capacity');
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not defer a healthy leader CLIP job when a sibling image fails with LockedKeyUnavailableError', async () => {
+      const fetch = vi
+        .fn()
+        .mockResolvedValue(jsonResponse({ [ModelTask.SEARCH]: '[healthy]', imageWidth: 10, imageHeight: 10 }));
+      vi.stubGlobal('fetch', fetch);
+
+      const originalReadPlainFile = lockedRead.readPlainFile;
+      const readSpy = vi.spyOn(lockedRead, 'readPlainFile').mockImplementation(async (path) => {
+        if (path === extraImagePaths[1]) {
+          const error = new lockedRead.LockedKeyUnavailableError(['owner-b']);
+          lockedRead.deferForLockedKey(error);
+          throw error;
+        }
+        return originalReadPlainFile(path);
+      });
+      try {
+        const ctxA = {
+          claim: { id: 'job-a', attempt: 1, data: {}, safeToRetry: true },
+          signal: new AbortController().signal,
+        } as unknown as QueueExecution;
+        const ctxB = {
+          claim: { id: 'job-b', attempt: 1, data: {}, safeToRetry: true },
+          signal: new AbortController().signal,
+        } as unknown as QueueExecution;
+
+        const [resA, resB] = await Promise.allSettled([
+          queueExecution.run(ctxA, () =>
+            sut.encodeImage(selection(MlDestinationKind.Local, localUrl), extraImagePaths[0], clipConfig),
+          ),
+          queueExecution.run(ctxB, () =>
+            sut.encodeImage(selection(MlDestinationKind.Local, localUrl), extraImagePaths[1], clipConfig),
+          ),
+        ]);
+
+        expect(resA).toEqual({ status: 'fulfilled', value: keyed('[healthy]') });
+        expect(resB.status).toBe('rejected');
+        expect((resB as PromiseRejectedResult).reason).toBeInstanceOf(lockedRead.LockedKeyUnavailableError);
+        expect(ctxA.dependencyReason).toBeUndefined();
+        expect(ctxB.dependencyReason).toBe('locked-key-unavailable');
+      } finally {
+        readSpy.mockRestore();
+        lockedRead.clearLockedDeferrals();
+      }
+    });
+
+    it('excludes a CLIP image canceled during sibling file I/O before dispatching /predict-batch', async () => {
+      const fetch = vi.fn().mockImplementation((_url: URL | string, init: RequestInit) => {
+        const blobs = (init.body as FormData).getAll('images') as Blob[];
+        return Promise.resolve(
+          jsonResponse({
+            results: blobs.map((blob) => ({
+              [ModelTask.SEARCH]: `[size:${blob.size}]`,
+              imageWidth: 10,
+              imageHeight: 10,
+            })),
+          }),
+        );
+      });
+      vi.stubGlobal('fetch', fetch);
+
+      const abortB = new AbortController();
+      const originalReadPlainFile = lockedRead.readPlainFile;
+      const readSpy = vi.spyOn(lockedRead, 'readPlainFile').mockImplementation(async (path) => {
+        const buf = await originalReadPlainFile(path);
+        if (path === extraImagePaths[2]) {
+          // Caller B aborts while C's image is being read (after B's image was already read).
+          abortB.abort(new Error('canceled-before-dispatch'));
+        }
+        return buf;
+      });
+      try {
+        const ctxB = { claim: { data: {}, safeToRetry: true }, signal: abortB.signal } as QueueExecution;
+        const [resA, resB, resC] = await Promise.allSettled([
+          sut.encodeImage(selection(MlDestinationKind.Local, localUrl), extraImagePaths[0], clipConfig),
+          queueExecution.run(ctxB, () =>
+            sut.encodeImage(selection(MlDestinationKind.Local, localUrl), extraImagePaths[1], clipConfig),
+          ),
+          sut.encodeImage(selection(MlDestinationKind.Local, localUrl), extraImagePaths[2], clipConfig),
+        ]);
+
+        expect(resA).toEqual({ status: 'fulfilled', value: keyed('[size:10]') });
+        expect(resB.status).toBe('rejected');
+        expect(resC).toEqual({ status: 'fulfilled', value: keyed('[size:12]') });
+        expect(fetch).toHaveBeenCalledTimes(1);
+        const uploadedSizes = ((fetch.mock.calls[0][1].body as FormData).getAll('images') as Blob[]).map(
+          (blob) => blob.size,
+        );
+        expect(uploadedSizes).toEqual([10, 12]);
+      } finally {
+        readSpy.mockRestore();
+      }
     });
   });
 });

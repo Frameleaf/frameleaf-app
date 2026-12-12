@@ -667,6 +667,32 @@ describe('Studio route, engine present', () => {
     });
     expect(screen.getByText('frameleaf_studio_error_body')).toBeInTheDocument();
   });
+
+  it('names https, and logs the real error, when the editor fails on a plain http page (FL-2063)', async () => {
+    vi.stubGlobal('isSecureContext', false);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const cause = new TypeError('crypto.randomUUID is not a function');
+    try {
+      render(StudioHost, {
+        ...baseProps(),
+        loadEngine: async () => ({
+          status: 'available' as const,
+          module: {
+            engineRevision: pinnedFreecutRevision,
+            features: [],
+            mount: vi.fn().mockRejectedValue(cause),
+          } satisfies StudioEngineModule,
+        }),
+      });
+
+      expect(await screen.findByText('frameleaf_studio_error_http_body')).toBeInTheDocument();
+      expect(screen.queryByText('frameleaf_studio_error_body')).not.toBeInTheDocument();
+      expect(logged).toHaveBeenCalledWith('Studio stopped working', cause);
+    } finally {
+      logged.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('Studio server preview panel (FL-96)', () => {
@@ -732,6 +758,18 @@ describe('Studio server preview panel (FL-96)', () => {
     );
     await fireEvent.click(screen.getByTestId('studio-server-preview-show'));
     expect(screen.getByTestId('studio-local-preview-without-webgpu')).toBeInTheDocument();
+  });
+
+  it('says what https brings back on a plain http page (FL-2063)', async () => {
+    vi.stubGlobal('isSecureContext', false);
+    try {
+      await mountedWith({ localPreviewWithoutWebGpu: true });
+      expect(screen.getByTestId('studio-local-preview-without-webgpu')).toHaveTextContent(
+        'frameleaf_studio_local_preview_http',
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('says nothing about WebGPU when the editor has it', async () => {

@@ -70,6 +70,7 @@ test.describe('Frameleaf shell navigation (FL-30)', () => {
     // Settings and Support. No Tools section: Clients is in the top bar.
     // FL-1969: Automations (formerly Workflows) follows Library care.
     // FL-1886: Import is in Settings, not on the rail.
+    // FL-971: Tidy (the daily Rewind and cleanup piles) follows Memories in Explore.
     expect(names).toEqual([
       'Library',
       'Favorites',
@@ -81,12 +82,15 @@ test.describe('Frameleaf shell navigation (FL-30)', () => {
       'People & pets',
       'Places & map',
       'Memories',
+      'Tidy',
+      'Create',
       'Documents',
       'Tags',
       'Folders',
       'All albums',
       'All shared',
       'Shared links',
+      'Family',
       'Library care',
       'Automations',
       'Trash',
@@ -301,7 +305,7 @@ test.describe('Frameleaf shell navigation (FL-30)', () => {
       page.getByRole('img', { name: 'Frameleaf', exact: true }).or(page.getByText('Frameleaf', { exact: true })),
     ).toBeVisible();
 
-    await page.getByLabel('Email', { exact: true }).fill(loginDto.admin.email);
+    await page.getByLabel('Email or username', { exact: true }).fill(loginDto.admin.email);
     await page.getByLabel('Password', { exact: true }).fill(loginDto.admin.password);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await page.waitForURL(at('/favorites'));

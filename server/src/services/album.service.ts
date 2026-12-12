@@ -31,6 +31,7 @@ import {
   AlbumStatisticsResponseDto,
   AlbumStatsDto,
   AlbumStatsResponseDto,
+  AlbumTreeQueryDto,
   AlbumTreeResponseDto,
   AlbumVersionsDto,
   AlbumVersionsResponseDto,
@@ -89,6 +90,7 @@ import {
   flattenAlbumHierarchy,
   orderAlbumTree,
 } from 'src/utils/album-tree.js';
+import type { SubAlbumAccessChange } from 'src/utils/album-subtree.js';
 import { albumViewerKey } from 'src/utils/album-viewer-key.js';
 import { addAssets, removeAssets } from 'src/utils/asset.util.js';
 import { asDateTimeString } from 'src/utils/date.js';
@@ -114,14 +116,21 @@ export const ALBUM_MOVE_OWNER_ONLY =
 /** FL-809: the most people an album offers as chips. */
 const ALBUM_PEOPLE_LIMIT = 50;
 
-/** FL-1297: when each viewer variant's stored album numbers were last refreshed. */
-const summaryRefreshAt = new Map<string, number>();
-/** Viewer variants being refreshed now: requests never queue a second run behind the first. */
-const summaryRefreshRunning = new Set<string>();
+/** FL-1297: when each viewer variant's stored album numbers were last checked, per album id. */
+const summaryRefreshAt = new Map<string, Map<string, number>>();
+interface SummaryRefreshRun {
+  inFlightIds: Set<string>;
+  queued: Map<string, AlbumSummary | undefined>;
+  options: AlbumReadOptions;
+}
+/** Viewer variants being refreshed now: overlapping requests fold newly requested IDs into the active run. */
+const summaryRefreshRunning = new Map<string, SummaryRefreshRun>();
 /** The newest change a summary has already re-read, per viewer and album, so one inside the look-back counts once. */
 const summaryChangesRead = new Map<string, number>();
 let summarySweepAt = 0;
 const SUMMARY_REFRESH_INTERVAL_MS = 15_000;
+const SUMMARY_REFRESH_MAX_ENTRIES = 1000;
+const SUMMARY_REFRESH_MAX_ALBUMS_PER_VIEWER = 10_000;
 /** Albums recomputed per query. Small enough that no single read of a large library is slow. */
 const SUMMARY_REFRESH_CHUNK = 200;
 /** Recomputed even with no change seen, for hiding rules that change no item. */
@@ -213,6 +222,39 @@ export class AlbumService extends BaseService {
     return { metadata, pending: new Set(albumIds.filter((id) => !stored.has(id))) };
   }
 
+  private touchSummaryRefreshViewer(viewerKey: string): Map<string, number> {
+    let refreshedByAlbum = summaryRefreshAt.get(viewerKey);
+    if (!refreshedByAlbum) {
+      if (summaryRefreshAt.size >= SUMMARY_REFRESH_MAX_ENTRIES) {
+        const oldest = summaryRefreshAt.keys().next().value;
+        if (oldest !== undefined) {
+          summaryRefreshAt.delete(oldest);
+        }
+      }
+      refreshedByAlbum = new Map<string, number>();
+    } else {
+      summaryRefreshAt.delete(viewerKey);
+    }
+    summaryRefreshAt.set(viewerKey, refreshedByAlbum);
+    return refreshedByAlbum;
+  }
+
+  private pruneSummaryRefreshViewer(refreshedByAlbum: Map<string, number>, now: number): void {
+    if (refreshedByAlbum.size <= SUMMARY_REFRESH_MAX_ALBUMS_PER_VIEWER) {
+      return;
+    }
+    for (const [id, checkedAt] of refreshedByAlbum) {
+      if (now - checkedAt >= SUMMARY_REFRESH_INTERVAL_MS) {
+        refreshedByAlbum.delete(id);
+      }
+    }
+    while (refreshedByAlbum.size > SUMMARY_REFRESH_MAX_ALBUMS_PER_VIEWER) {
+      const oldestAlbum = refreshedByAlbum.keys().next().value;
+      if (oldestAlbum === undefined) break;
+      refreshedByAlbum.delete(oldestAlbum);
+    }
+  }
+
   /**
    * Recomputes only the summaries that need it, without holding up the list that noticed. The first
    * read of a large library starts it at once and the rows appear chunk by chunk.
@@ -224,35 +266,99 @@ export class AlbumService extends BaseService {
     options: AlbumReadOptions,
     stored: Map<string, AlbumSummary>,
   ) {
-    const now = Date.now();
-    const recentlyRefreshed = now - (summaryRefreshAt.get(viewerKey) ?? 0) < SUMMARY_REFRESH_INTERVAL_MS;
-    if (summaryRefreshRunning.has(viewerKey) || (stored.size === albumIds.length && recentlyRefreshed)) {
+    if (albumIds.length === 0) {
       return;
     }
-    summaryRefreshAt.set(viewerKey, now);
-    summaryRefreshRunning.add(viewerKey);
+    const now = Date.now();
+    const refreshedByAlbum = summaryRefreshAt.get(viewerKey);
+    const idsToCheck: string[] = [];
+    for (const id of albumIds) {
+      const recentlyRefreshed = now - (refreshedByAlbum?.get(id) ?? 0) < SUMMARY_REFRESH_INTERVAL_MS;
+      if (stored.has(id) && recentlyRefreshed) {
+        continue;
+      }
+      idsToCheck.push(id);
+    }
+    if (idsToCheck.length === 0) {
+      return;
+    }
+
+    const activeRun = summaryRefreshRunning.get(viewerKey);
+    if (activeRun) {
+      activeRun.options = options;
+      for (const id of idsToCheck) {
+        if (!activeRun.inFlightIds.has(id)) {
+          activeRun.queued.set(id, stored.get(id));
+        }
+      }
+      return;
+    }
+
+    const viewerMap = this.touchSummaryRefreshViewer(viewerKey);
+    for (const id of idsToCheck) {
+      viewerMap.delete(id);
+      viewerMap.set(id, now);
+    }
+    this.pruneSummaryRefreshViewer(viewerMap, now);
+
+    const run: SummaryRefreshRun = {
+      inFlightIds: new Set(idsToCheck),
+      queued: new Map(),
+      options,
+    };
+    summaryRefreshRunning.set(viewerKey, run);
+
     const refresh = async () => {
       try {
-        const { due, changes } = await this.summariesToRefresh(viewerKey, albumIds, stored, now);
-        for (const ids of chunk(due, SUMMARY_REFRESH_CHUNK)) {
-          // Taken before the read, so a change made while it runs still counts as newer than this row.
-          const computedAt = new Date();
-          const metadata = await this.albumRepository.getMetadataForIds(ids, options);
-          await this.albumSummaryRepository.upsert(viewerKey, computedAt, ids, metadata);
-          for (const id of ids) {
-            if (changes.has(id)) {
-              summaryChangesRead.set(`${viewerKey}:${id}`, changes.get(id)!);
+        let currentIds = idsToCheck;
+        let currentStored = stored;
+        let currentNow = now;
+        while (currentIds.length > 0) {
+          const { due, changes } = await this.summariesToRefresh(viewerKey, currentIds, currentStored, currentNow);
+          for (const ids of chunk(due, SUMMARY_REFRESH_CHUNK)) {
+            // Taken before the read, so a change made while it runs still counts as newer than this row.
+            const computedAt = new Date();
+            const metadata = await this.albumRepository.getMetadataForIds(ids, run.options);
+            await this.albumSummaryRepository.upsert(viewerKey, computedAt, ids, metadata);
+            for (const id of ids) {
+              if (changes.has(id)) {
+                summaryChangesRead.set(`${viewerKey}:${id}`, changes.get(id)!);
+              }
             }
           }
-        }
-        if (now - summarySweepAt > SUMMARY_MAX_AGE_MS) {
-          summarySweepAt = now;
-          await this.albumSummaryRepository.deleteComputedBefore(new Date(now - SUMMARY_ABANDONED_AFTER_MS));
-        }
-        for (const [key, time] of summaryChangesRead) {
-          if (now - time > 2 * SUMMARY_CHANGE_MARGIN_MS) {
-            summaryChangesRead.delete(key);
+          if (currentNow - summarySweepAt > SUMMARY_MAX_AGE_MS) {
+            summarySweepAt = currentNow;
+            await this.albumSummaryRepository.deleteComputedBefore(new Date(currentNow - SUMMARY_ABANDONED_AFTER_MS));
           }
+          for (const [key, time] of summaryChangesRead) {
+            if (currentNow - time > 2 * SUMMARY_CHANGE_MARGIN_MS) {
+              summaryChangesRead.delete(key);
+            }
+          }
+
+          if (run.queued.size === 0) {
+            break;
+          }
+          currentNow = Date.now();
+          const map = this.touchSummaryRefreshViewer(viewerKey);
+          const nextIds: string[] = [];
+          const nextStored = new Map<string, AlbumSummary>();
+          for (const [id, row] of run.queued) {
+            if (row) {
+              nextStored.set(id, row);
+              if (currentNow - (map.get(id) ?? 0) < SUMMARY_REFRESH_INTERVAL_MS) {
+                continue;
+              }
+            }
+            map.delete(id);
+            map.set(id, currentNow);
+            nextIds.push(id);
+          }
+          this.pruneSummaryRefreshViewer(map, currentNow);
+          run.queued.clear();
+          run.inFlightIds = new Set(nextIds);
+          currentIds = nextIds;
+          currentStored = nextStored;
         }
       } finally {
         summaryRefreshRunning.delete(viewerKey);
@@ -301,21 +407,7 @@ export class AlbumService extends BaseService {
   }
 
   async getStatistics(auth: AuthDto): Promise<AlbumStatisticsResponseDto> {
-    const [owned, shared, notShared] = await Promise.all([
-      this.albumRepository.getAll(auth.user.id, { isOwned: true, libraryScope: LibraryScope.Personal }),
-      this.albumRepository.getAll(auth.user.id, { isShared: true, libraryScope: LibraryScope.Personal }),
-      this.albumRepository.getAll(auth.user.id, {
-        isOwned: true,
-        isShared: false,
-        libraryScope: LibraryScope.Personal,
-      }),
-    ]);
-
-    return {
-      owned: owned.length,
-      shared: shared.length,
-      notShared: notShared.length,
-    };
+    return this.albumRepository.getStatistics(auth.user.id, { libraryScope: LibraryScope.Personal });
   }
 
   /** The add-to-album picker's Recent group. Counts only items this session may see. */
@@ -409,6 +501,19 @@ export class AlbumService extends BaseService {
       : this.partnerOriginRepository.getPartnerAlbumIds(ownerId);
   }
 
+  /** FL-2068: mark the members whose share also covers the sub-albums. */
+  private async withSubtreeMembers(album: AlbumResponseDto): Promise<AlbumResponseDto> {
+    const userIds = new Set(await this.albumUserRepository.getSubtreeUserIds(album.id));
+    return userIds.size === 0
+      ? album
+      : {
+          ...album,
+          albumUsers: album.albumUsers.map((member) =>
+            userIds.has(member.user.id) ? { ...member, includeSubAlbums: true } : member,
+          ),
+        };
+  }
+
   /** Supporter option (b): mark the members who are supporters. A shared-link visitor is not told. */
   private async withSupporters(auth: AuthDto, albums: AlbumResponseDto[]): Promise<AlbumResponseDto[]> {
     if (auth.sharedLink || albums.length === 0) {
@@ -450,9 +555,66 @@ export class AlbumService extends BaseService {
    * with. Access is the same membership rule as `getAll`; partner and shared
    * link rules are unchanged (neither grants album listing).
    */
-  async getTree(auth: AuthDto, dto: AlbumViewDto = {}): Promise<AlbumTreeResponseDto> {
+  async getTree(auth: AuthDto, dto: AlbumTreeQueryDto = {}): Promise<AlbumTreeResponseDto> {
+    if (dto.standaloneLimit !== undefined) {
+      const privacyOptions = this.nsfwOptions(auth);
+      const hiddenPartnerAlbums = await this.hiddenPartnerAlbumIds(auth.user.id);
+      const albums = await this.albumRepository.getStandalone(auth.user.id, {
+        libraryScope: dto.libraryScope ?? LibraryScope.Personal,
+        limit: dto.standaloneLimit,
+        ...(hiddenPartnerAlbums.length > 0 ? { excludeIds: hiddenPartnerAlbums } : {}),
+      });
+      if (albums.length === 0) {
+        return buildAlbumTree([]);
+      }
+      return {
+        collections: [],
+        albums: await this.enrichDirectoryAlbums(auth, albums, privacyOptions, hiddenPartnerAlbums),
+        spaces: [],
+      };
+    }
     const { tree } = await this.loadDirectory(auth, dto);
     return tree;
+  }
+
+  private async enrichDirectoryAlbums(
+    auth: AuthDto,
+    albums: MapAlbumDto[],
+    privacyOptions: AlbumReadOptions,
+    hiddenPartnerAlbums: string[],
+  ): Promise<AlbumResponseDto[]> {
+    const ids = albums.map((album) => album.id);
+    const [stored, smartBackedIds, ruleAlbumIds, rules, recovered, bookmarkCounts, origins, folderSources] =
+      await Promise.all([
+        this.readStoredMetadata(ids, privacyOptions),
+        this.smartAlbumRepository.getSmartBackedAlbumKinds(ids),
+        this.classificationRepository.getRuleAlbumIds(ids),
+        this.classificationRepository.getRules(auth.user.id),
+        this.recoveredAlbumIds(),
+        this.albumRepository.getBookmarkCounts(auth, ids),
+        this.partnerOriginRepository.getOriginLabels('album', ids, auth.user.id),
+        this.folderSources(auth, ids),
+      ]);
+    const ruleByAlbum = new Map(rules.map((rule) => [rule.albumId, rule.id]));
+    const { metadata: albumMetadata, pending } = stored;
+    const safeAlbums = await this.hideNsfwAlbumThumbnails(auth, albums, privacyOptions, albumMetadata);
+
+    const readable = await this.readableParents(auth, safeAlbums);
+    // A parent the directory doesn't list can't be named by its children.
+    for (const id of hiddenPartnerAlbums) {
+      readable.delete(id);
+    }
+
+    return safeAlbums.map((album) => ({
+      ...this.withReadableParent(this.toListItem(album, albumMetadata, pending), readable),
+      bookmarkCount: bookmarkCounts.get(album.id) ?? 0,
+      isSmart: smartBackedIds.has(album.id) || ruleAlbumIds.has(album.id),
+      smartRuleId: ruleByAlbum.get(album.id) ?? null,
+      smartKind: builtInKind(smartBackedIds.get(album.id)),
+      ...(recovered.has(album.id) && { recovered: true }),
+      ...(origins.has(album.id) && { origin: origins.get(album.id) }),
+      ...folderSources.get(album.id),
+    }));
   }
 
   private async loadDirectory(
@@ -461,7 +623,7 @@ export class AlbumService extends BaseService {
   ): Promise<{ tree: AlbumTreeResponseDto; positions: Map<string, number> }> {
     const privacyOptions = this.nsfwOptions(auth);
     const hiddenPartnerAlbums = await this.hiddenPartnerAlbumIds(auth.user.id);
-    let albums: MapAlbumDto[] = await this.albumRepository.getAll(auth.user.id, {
+    const albums: MapAlbumDto[] = await this.albumRepository.getAll(auth.user.id, {
       libraryScope: dto.libraryScope ?? LibraryScope.Personal,
       ...(hiddenPartnerAlbums.length > 0 ? { excludeIds: hiddenPartnerAlbums } : {}),
     });
@@ -469,45 +631,13 @@ export class AlbumService extends BaseService {
       return { tree: buildAlbumTree([]), positions: new Map() };
     }
 
-    const ids = albums.map((album) => album.id);
-    const [stored, smartBackedIds, ruleAlbumIds, rules, positions, recovered, bookmarkCounts, origins, folderSources] =
-      await Promise.all([
-        this.readStoredMetadata(ids, privacyOptions),
-        this.smartAlbumRepository.getSmartBackedAlbumKinds(ids),
-        this.classificationRepository.getRuleAlbumIds(ids),
-        this.classificationRepository.getRules(auth.user.id),
-        this.albumRepository.getPositions(auth.user.id),
-        this.recoveredAlbumIds(),
-        this.albumRepository.getBookmarkCounts(auth, ids),
-        this.partnerOriginRepository.getOriginLabels('album', ids, auth.user.id),
-        this.folderSources(auth, ids),
-      ]);
-    const ruleByAlbum = new Map(rules.map((rule) => [rule.albumId, rule.id]));
-    const { metadata: albumMetadata, pending } = stored;
-    albums = await this.hideNsfwAlbumThumbnails(auth, albums, privacyOptions, albumMetadata);
-
     // Every group comes back in the person's own custom order (FL-52); the client's "Custom order"
     // sort shows it as is, the other sorts re-sort it.
-    const readable = await this.readableParents(auth, albums);
-    // A parent the directory doesn't list can't be named by its children.
-    for (const id of hiddenPartnerAlbums) {
-      readable.delete(id);
-    }
-    const tree = orderAlbumTree(
-      buildAlbumTree(
-        albums.map((album) => ({
-          ...this.withReadableParent(this.toListItem(album, albumMetadata, pending), readable),
-          bookmarkCount: bookmarkCounts.get(album.id) ?? 0,
-          isSmart: smartBackedIds.has(album.id) || ruleAlbumIds.has(album.id),
-          smartRuleId: ruleByAlbum.get(album.id) ?? null,
-          smartKind: builtInKind(smartBackedIds.get(album.id)),
-          ...(recovered.has(album.id) && { recovered: true }),
-          ...(origins.has(album.id) && { origin: origins.get(album.id) }),
-          ...folderSources.get(album.id),
-        })),
-      ),
-      positions,
-    );
+    const [items, positions] = await Promise.all([
+      this.enrichDirectoryAlbums(auth, albums, privacyOptions, hiddenPartnerAlbums),
+      this.albumRepository.getPositions(auth.user.id),
+    ]);
+    const tree = orderAlbumTree(buildAlbumTree(items), positions);
     return { tree, positions };
   }
 
@@ -713,7 +843,7 @@ export class AlbumService extends BaseService {
           ...withSupporters,
           albumUsers: withSupporters.albumUsers.map((member) => ({ ...member, user: { ...member.user, email: '' } })),
         }
-      : withSupporters;
+      : await this.withSubtreeMembers(withSupporters);
     return {
       ...this.withReadableParent(response, readable),
       startDate: asDateTimeString(albumMetadataForIds?.startDate ?? undefined),
@@ -1375,9 +1505,10 @@ export class AlbumService extends BaseService {
 
     // The descendant/cycle check runs inside reparent's transaction (atomic with
     // the parent update) to avoid a TOCTOU race between concurrent reparents.
-    await (expectedParentId === undefined
+    const subAlbums = await (expectedParentId === undefined
       ? this.albumRepository.reparent(album.id, newParentId)
       : this.albumRepository.reparent(album.id, newParentId, expectedParentId));
+    await this.announceSubAlbumAccess(auth, subAlbums);
   }
 
   private async requireParentAlbum(auth: AuthDto, id: string): Promise<void> {
@@ -1768,55 +1899,20 @@ export class AlbumService extends BaseService {
       }
 
       // FL-777: one locked write, so group reconciliation never interleaves; group-given access becomes direct
-      const result = await this.albumUserRepository.shareDirectly({
+      const { result, subAlbums } = await this.albumUserRepository.shareDirectly({
         albumId: id,
         userId,
         role: invitedRole,
         invitedById: auth.user.id,
         space,
+        includeSubAlbums,
       });
+      await this.announceSubAlbumAccess(auth, subAlbums);
       if (result === 'changed') {
         // a group-given role the owner has now set directly: an open album page follows without a reload
         this.sendAccessChange(album, userId, invitedRole);
       } else if (result === 'added') {
         await this.eventRepository.emit('AlbumInvite', { id, userId, senderName: auth.user.name });
-      }
-    }
-
-    if (includeSubAlbums && !space) {
-      const descendantIds = [...(await this.albumRepository.getDescendantIds(id))];
-      if (descendantIds.length > 0) {
-        const shareableIds = await this.checkAccess({
-          auth,
-          permission: Permission.AlbumShare,
-          ids: descendantIds,
-        });
-        for (const descendantId of shareableIds) {
-          const descendant = await this.albumRepository.getById(descendantId, { withAssets: false });
-          if (!descendant || descendant.deletedAt || descendant.isLocked || isSharedSpace(descendant)) {
-            continue;
-          }
-          for (const { userId, role } of albumUsers) {
-            if (
-              descendant.albumUsers.some(
-                ({ user, role: existingRole }) => user.id === userId && existingRole === AlbumUserRole.Owner,
-              )
-            ) {
-              continue;
-            }
-            const invitedRole = role ?? AlbumUserRole.Editor;
-            const result = await this.albumUserRepository.shareDirectly({
-              albumId: descendantId,
-              userId,
-              role: invitedRole,
-              invitedById: auth.user.id,
-              space: false,
-            });
-            if (result === 'changed') {
-              this.sendAccessChange(descendant, userId, invitedRole);
-            }
-          }
-        }
       }
     }
 
@@ -1858,7 +1954,8 @@ export class AlbumService extends BaseService {
       requireSpaceOwner(album, auth.user.id);
     }
 
-    await this.albumUserRepository.delete({ albumId: id, userId });
+    const subAlbums = await this.albumUserRepository.delete({ albumId: id, userId });
+    await this.announceSubAlbumAccess(auth, subAlbums);
     // FL-1767: a link to the album that a former member made stops working with their membership
     for (const link of await this.sharedLinkRepository.getAll({ userId, albumId: id })) {
       await this.sharedLinkRepository.remove(link.id);
@@ -1891,6 +1988,21 @@ export class AlbumService extends BaseService {
     const recipients = new Set([userId, ...album.albumUsers.map(({ user }) => user.id)]);
     for (const recipient of recipients) {
       this.websocketRepository.clientSend('AlbumUserUpdateV1', recipient, { albumId: album.id, userId, role });
+    }
+  }
+
+  /** FL-2068: the same for sub-albums whose access followed a share of an album above. */
+  private async announceSubAlbumAccess(auth: AuthDto, changes: SubAlbumAccessChange[]) {
+    for (const { albumId, userId, role } of changes) {
+      this.sendAccessChange({ id: albumId, albumUsers: [{ user: auth.user }] }, userId, role);
+      if (role === null) {
+        await this.eventRepository.emit('AlbumUserRemove', {
+          albumId,
+          userId,
+          removedById: auth.user.id,
+          viaParent: true,
+        });
+      }
     }
   }
 
@@ -1928,12 +2040,20 @@ export class AlbumService extends BaseService {
       }
     }
 
-    if (album.albumUsers.every(({ user }) => user.id !== userId)) {
+    const member = album.albumUsers.find(({ user }) => user.id === userId);
+    if (!member) {
       throw new BadRequestException('Album not shared with user');
     }
 
-    await this.albumUserRepository.update({ albumId: id, userId }, { role: dto.role });
+    const subAlbums = await this.albumUserRepository.update(
+      { albumId: id, userId },
+      { role: dto.role, includeSubAlbums: space ? undefined : dto.includeSubAlbums },
+    );
+    await this.announceSubAlbumAccess(auth, subAlbums);
     this.sendAccessChange(album, userId, dto.role);
+    if (dto.includeSubAlbums !== undefined && member.role === dto.role) {
+      return; // only the reach of the share changed, not the role
+    }
     // FL-228: the member's access changed
     await this.eventRepository.emit('PushNotify', {
       type: PushEventType.AccessChanged,

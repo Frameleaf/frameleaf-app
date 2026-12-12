@@ -153,3 +153,29 @@ it('asks Frameleaf Cloud for the selfie faces by default when the Face route rea
   expect(findGalleryFaces).toHaveBeenCalledWith(ownerId, expect.any(Array), embedding, 0.5);
   expect(detectFaces).not.toHaveBeenCalled();
 });
+
+it('turns the selfie upright and frames it with a margin so a close-up face stays detectable (FL-2059)', async () => {
+  const { workflow, rate, detectFaces, service } = await setup();
+  // A 600×800 photo whose EXIF says "rotate 90°": upright it is 800×600 and, like a selfie, all face.
+  const image = await sharp({ create: { width: 600, height: 800, channels: 3, background: 'white' } })
+    .withMetadata({ orientation: 6 })
+    .jpeg()
+    .toBuffer();
+  let sent: { width?: number; height?: number; corner?: number; centre?: number } = {};
+  detectFaces.mockImplementationOnce(async (_selection, path) => {
+    const { data, info } = await sharp(path).raw().toBuffer({ resolveWithObject: true });
+    const pixel = (x: number, y: number) => data[(y * info.width + x) * info.channels];
+    sent = {
+      width: info.width,
+      height: info.height,
+      corner: pixel(5, 5),
+      centre: pixel(info.width / 2, info.height / 2),
+    };
+    return { faces: [{ embedding }] };
+  });
+  await expect(service.search(workflow as never, rate as never, id, token, image)).resolves.toBeDefined();
+  expect(sent.width).toBe(800 + 2 * 400);
+  expect(sent.height).toBe(600 + 2 * 400);
+  expect(sent.corner).toBeLessThan(20);
+  expect(sent.centre).toBeGreaterThan(235);
+});

@@ -57,7 +57,9 @@ const AddUsersSchema = z
     includeSubAlbums: z
       .boolean()
       .optional()
-      .describe('Also share all sub-albums below this album or collection with the same role (default false)')
+      .describe(
+        'Also share the sub-albums below this album or collection with the same role, including ones added later. Locked sub-albums and sub-albums of other owners stay out. Not for shared spaces. Left out: an existing member keeps their choice',
+      )
       .meta(new HistoryBuilder().added('v3').getExtensions()),
   })
   .meta({ id: 'AddUsersDto' });
@@ -188,6 +190,18 @@ const UpdateAlbumSchema = z
 
 const AlbumViewSchema = z.object({ libraryScope: LibraryViewScopeSchema.optional() }).meta({ id: 'AlbumViewDto' });
 
+const AlbumTreeQuerySchema = AlbumViewSchema.extend({
+  standaloneLimit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe(
+      'Return only this many standalone albums, ordered by updatedAt descending (collections and spaces are returned empty)',
+    ),
+}).meta({ id: 'AlbumTreeQueryDto' });
+
 const GetAlbumsSchema = z
   .object({
     libraryScope: LibraryViewScopeSchema.optional(),
@@ -228,6 +242,11 @@ const AlbumStatisticsResponseSchema = z
 const UpdateAlbumUserSchema = z
   .object({
     role: AlbumUserRoleSchema,
+    includeSubAlbums: z
+      .boolean()
+      .optional()
+      .describe('Whether the share also covers the sub-albums, including ones added later. Left out: unchanged')
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
   })
   .meta({ id: 'UpdateAlbumUserDto' });
 
@@ -235,6 +254,11 @@ const AlbumUserResponseSchema = z
   .object({
     user: UserResponseSchema,
     role: AlbumUserRoleSchema,
+    includeSubAlbums: z
+      .boolean()
+      .optional()
+      .describe('True when the share also covers the sub-albums, now and later. Populated by GET /albums/{id}.')
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
     supporter: z
       .boolean()
       .optional()
@@ -613,6 +637,7 @@ export class AlbumsAddAssetsDto extends createZodDto(AlbumsAddAssetsSchema) {}
 export class AlbumsAddAssetsResponseDto extends createZodDto(AlbumsAddAssetsResponseSchema) {}
 export class UpdateAlbumDto extends createZodDto(UpdateAlbumSchema) {}
 export class AlbumViewDto extends createZodDto(AlbumViewSchema) {}
+export class AlbumTreeQueryDto extends createZodDto(AlbumTreeQuerySchema) {}
 export class GetAlbumsDto extends createZodDto(GetAlbumsSchema) {}
 export class GetAlbumInfoDto extends createZodDto(GetAlbumInfoSchema) {}
 export class AlbumStatisticsResponseDto extends createZodDto(AlbumStatisticsResponseSchema) {}

@@ -161,8 +161,12 @@ export class VideoMomentFrameTable {
   name: 'video_moment_frame_index',
   using: 'hnsw',
   expression: `embedding vector_cosine_ops`,
-  with: `ef_construction = 300, m = 16`,
+  with: `ef_construction = 128, m = 16`,
   synchronize: false,
+})
+@Index({
+  name: 'video_moment_frame_embedding_producer_admission_key_idx',
+  columns: ['producerAdmissionKey'],
 })
 @Check({
   name: 'video_moment_frame_embedding_producer_key_check',
@@ -193,6 +197,7 @@ export class VideoMomentFrameEmbeddingTable {
     default: 'legacy',
     onDelete: 'RESTRICT',
     onUpdate: 'RESTRICT',
+    index: false,
   })
   producerAdmissionKey!: Generated<string>;
 }

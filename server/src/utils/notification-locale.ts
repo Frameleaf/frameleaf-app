@@ -25,6 +25,16 @@ const argumentsOf = {
   'reconciliation-missing-many': z.object({ count }).strict(),
   'memories-one': z.object({}).strict(),
   'memories-many': z.object({ count }).strict(),
+  'memories-weekly-recap': z.object({}).strict(),
+  // FL-873 (FL-812 mock): 'On this day, 3 years ago' / 'Moraine Lake · 14 photos'
+  'memories-on-this-day-one': z.object({ place: name, count }).strict(),
+  'memories-on-this-day-one-photo': z.object({ place: name }).strict(),
+  'memories-on-this-day-one-unnamed': z.object({ count }).strict(),
+  'memories-on-this-day-one-unnamed-photo': z.object({}).strict(),
+  'memories-on-this-day': z.object({ years: count, place: name, count }).strict(),
+  'memories-on-this-day-photo': z.object({ years: count, place: name }).strict(),
+  'memories-on-this-day-unnamed': z.object({ years: count, count }).strict(),
+  'memories-on-this-day-unnamed-photo': z.object({ years: count }).strict(),
   'partner-added': z.object({ senderName: name }).strict(),
   'partner-removed': z.object({ senderName: name }).strict(),
   'album-role-editor': z.object({ albumName: name }).strict(),
@@ -102,6 +112,18 @@ const argumentsOf = {
   'studio-export-cancelled-named': z.object({ label: name }).strict(),
   'studio-render-progress': z.object({ percent: count }).strict(),
   'studio-render-progress-named': z.object({ label: name, percent: count }).strict(),
+  // FL-833: legacy contact notices
+  'legacy-contact-invited': z.object({ ownerName: name }).strict(),
+  'legacy-contact-accepted': z.object({ contactName: name }).strict(),
+  'legacy-claim': z.object({ contactName: name, date: name }).strict(),
+  'legacy-claim-reminder': z.object({ contactName: name, date: name }).strict(),
+  'legacy-claim-refused': z.object({ ownerName: name }).strict(),
+  'legacy-claim-cancelled': z.object({ ownerName: name }).strict(),
+  'legacy-claim-withdrawn': z.object({ contactName: name }).strict(),
+  'legacy-contact-declined': z.object({ contactName: name }).strict(),
+  'legacy-contact-removed': z.object({ ownerName: name }).strict(),
+  'legacy-claim-released': z.object({ ownerName: name }).strict(),
+  'legacy-claim-admin': z.object({ contactName: name, ownerName: name }).strict(),
 } as const;
 
 type TemplateKey = keyof typeof argumentsOf;
@@ -147,6 +169,15 @@ export const NOTIFICATION_CATALOGS: NotificationCatalogs = {
       },
       'memories-one': { title: 'Memories', body: 'A new memory is ready' },
       'memories-many': { title: 'Memories', body: '{count} new memories are ready' },
+      'memories-weekly-recap': { title: 'Memories', body: 'Your week in photos is ready' },
+      'memories-on-this-day-one': { title: 'On this day, 1 year ago', body: '{place} · {count} photos' },
+      'memories-on-this-day-one-photo': { title: 'On this day, 1 year ago', body: '{place} · 1 photo' },
+      'memories-on-this-day-one-unnamed': { title: 'On this day, 1 year ago', body: '{count} photos' },
+      'memories-on-this-day-one-unnamed-photo': { title: 'On this day, 1 year ago', body: '1 photo' },
+      'memories-on-this-day': { title: 'On this day, {years} years ago', body: '{place} · {count} photos' },
+      'memories-on-this-day-photo': { title: 'On this day, {years} years ago', body: '{place} · 1 photo' },
+      'memories-on-this-day-unnamed': { title: 'On this day, {years} years ago', body: '{count} photos' },
+      'memories-on-this-day-unnamed-photo': { title: 'On this day, {years} years ago', body: '1 photo' },
       'partner-added': { title: 'Access changed', body: '{senderName} shared their library with you' },
       'partner-removed': { title: 'Access changed', body: '{senderName} stopped sharing their library with you' },
       'album-role-editor': { title: 'Access changed', body: 'Your role in {albumName} is now editor' },
@@ -409,6 +440,50 @@ export const NOTIFICATION_CATALOGS: NotificationCatalogs = {
       'studio-render-progress-named': {
         title: 'Rendering',
         body: '{label} · {percent}%',
+      },
+      'legacy-contact-invited': {
+        title: 'Named as a legacy contact',
+        body: '{ownerName} wants you as their legacy contact. Accept to be able to ask for access to their library if something happens to them.',
+      },
+      'legacy-contact-accepted': {
+        title: 'Your legacy contact accepted',
+        body: '{contactName} accepted being your legacy contact.',
+      },
+      'legacy-claim': {
+        title: '{contactName} asked for access to your library',
+        body: '{contactName} asked for access to your library as your legacy contact. Unless you refuse, your library, Locked items included, is shared with them on {date}.',
+      },
+      'legacy-claim-reminder': {
+        title: '{contactName} is still waiting for access',
+        body: '{contactName} asked for access to your library as your legacy contact. Unless you refuse, your library, Locked items included, is shared with them on {date}.',
+      },
+      'legacy-claim-refused': {
+        title: 'Your request was refused',
+        body: '{ownerName} refused your request for access to their library.',
+      },
+      'legacy-claim-cancelled': {
+        title: 'Your request was cancelled',
+        body: '{ownerName} changed their legacy contact settings, so your request for access to their library was cancelled.',
+      },
+      'legacy-claim-withdrawn': {
+        title: '{contactName} withdrew their request',
+        body: '{contactName} no longer asks for access to your library. Nothing was shared.',
+      },
+      'legacy-contact-declined': {
+        title: '{contactName} is no longer your legacy contact',
+        body: '{contactName} declined or stepped down. Choose someone else in Settings, under Your sign-in & privacy.',
+      },
+      'legacy-contact-removed': {
+        title: '{ownerName} removed you as their legacy contact',
+        body: "You're no longer {ownerName}'s legacy contact, so you can't ask for access to their library. Nothing was shared.",
+      },
+      'legacy-claim-released': {
+        title: 'You now have access',
+        body: "The waiting period ended, so {ownerName}'s library is now shared with you. Their photos and videos are copied to your library as a partner's.",
+      },
+      'legacy-claim-admin': {
+        title: 'Legacy contact asked for access',
+        body: "{contactName} asked for access to {ownerName}'s library as their legacy contact. It is shared when the waiting period ends unless {ownerName} refuses.",
       },
     },
   },

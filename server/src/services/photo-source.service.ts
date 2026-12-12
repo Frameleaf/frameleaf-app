@@ -5,6 +5,7 @@ import {
   Injectable,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import {
   type PhotoSourceCreateInput,
@@ -143,14 +144,24 @@ export class PhotoSourceService {
     const target = await this.repository.target(authority, sourceId, runId, itemId, dto.uploadResourceId);
     await requireAccess(this.access, { auth, permission: Permission.AssetRead, ids: [target.assetId] });
     const key = `photo-source-verify:${authority.ownerId}`;
-    let hit: RateLimitHit;
+    const useLease = typeof this.limits.claimPhotoSourceVerify === 'function';
+    const leaseToken = useLease ? randomUUID() : undefined;
+    const leaseKey = leaseToken ? `${key}:${leaseToken}` : undefined;
+    let hit: RateLimitHit | undefined;
+    let leaseClaimed = false;
     try {
-      hit = await this.limits.hit(key, 900);
+      if (useLease && leaseToken) {
+        leaseClaimed = await this.limits.claimPhotoSourceVerify(authority.ownerId, leaseToken, 4);
+      } else {
+        hit = await this.limits.hit(key, 900);
+      }
     } catch {
       throw new ServiceUnavailableException('photo_source_verification_admission_unavailable');
     }
     try {
-      if (hit.count > 1) throw new HttpException('photo_source_verification_busy', 429);
+      if ((useLease && !leaseClaimed) || (!useLease && (hit?.count ?? 0) > 4)) {
+        throw new HttpException('photo_source_verification_busy', 429);
+      }
       return await operationExecution.run(
         { signal, settled: false, completed: new Map(), progress: () => {}, settle: async () => {} },
         async () => {
@@ -185,7 +196,11 @@ export class PhotoSourceService {
         },
       );
     } finally {
-      if (hit.windowExpiresAt) {
+      if (useLease && leaseClaimed && leaseKey && leaseToken) {
+        await this.limits
+          .releaseUploadStream(leaseKey, leaseToken)
+          .catch(() => this.logger.warn('Photo source verification admission release failed'));
+      } else if (hit?.windowExpiresAt) {
         await this.limits
           .release(key, hit.windowExpiresAt)
           .catch(() => this.logger.warn('Photo source verification admission release failed'));

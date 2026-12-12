@@ -496,6 +496,16 @@ describe(AssetMediaService.name, () => {
       expect(sut.canUploadFile(uploadFile.filename(UploadFieldName.ASSET_DATA, pathFilename, body))).toEqual(true);
     });
 
+    it("judges a sidecar by its own name, not the photo's (FL-2057)", () => {
+      const body = { filename: 'glarus.nef' };
+      expect(sut.canUploadFile(uploadFile.filename(UploadFieldName.SIDECAR_DATA, 'glarus.nef.xmp', body))).toEqual(
+        true,
+      );
+      expect(() =>
+        sut.canUploadFile(uploadFile.filename(UploadFieldName.SIDECAR_DATA, 'glarus.html', { filename: 'a.xmp' })),
+      ).toThrowError(BadRequestException);
+    });
+
     it.each(['.ttf', '.otf', '.ttc', '.otc', '.woff', '.woff2', '.dfont', '.pfb', '.pfa'])(
       'takes a %s font into Boards only (FL-1359)',
       (extension) => {
@@ -1234,6 +1244,23 @@ describe(AssetMediaService.name, () => {
           expect(mocks.asset.unlock).not.toHaveBeenCalled();
         },
       );
+
+      it("keeps the uploader's zone, so a file with no date of its own is dated in it (FL-2055)", async () => {
+        await sut.uploadAsset(
+          authStub.user1,
+          { ...createDto, timeZone: 'America/Edmonton' },
+          file,
+          undefined,
+          publish(false),
+        );
+        expect(mocks.asset.upsertExif).toHaveBeenCalledExactlyOnceWith(
+          {
+            exif: { assetId: 'planned-asset', fileSizeInByte: file.size, timeZone: 'America/Edmonton' },
+            lockedPropertiesBehavior: 'override',
+          },
+          transaction,
+        );
+      });
 
       it.each([
         ['a phone', { id: 'token-id', deviceOS: 'iOS', deviceType: 'iPhone15,2' }, 'phone', 'iPhone15,2'],
@@ -2233,6 +2260,24 @@ describe(AssetMediaService.name, () => {
         }),
       );
       expect(mocks.asset.getForOriginal).toHaveBeenCalledWith(editedAsset.id, true);
+    });
+
+    it('counts a file saved through a shared link, and not one read to show it (FL-915)', async () => {
+      const fullsizeEdited = AssetFileFactory.create({ type: AssetFileType.FullSize, isEdited: true });
+      const editedAsset = AssetFactory.from().edit({ action: AssetEditAction.Crop }).file(fullsizeEdited).build();
+      const auth = AuthFactory.from().sharedLink().build();
+      mocks.access.asset.checkSharedLinkAccess.mockResolvedValue(new Set([editedAsset.id]));
+      mocks.asset.getForOriginal.mockResolvedValue({ ...editedAsset, editedPath: fullsizeEdited.path });
+      mocks.sharedLink.recordDownload.mockResolvedValue();
+
+      // no visitor: the shared page showing the photo
+      await sut.downloadOriginal(auth, editedAsset.id, {});
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(mocks.sharedLink.recordDownload).not.toHaveBeenCalled();
+
+      await sut.downloadOriginal(auth, editedAsset.id, {}, undefined, {});
+      await vi.waitFor(() => expect(mocks.sharedLink.recordDownload).toHaveBeenCalledWith(auth.sharedLink!.id));
+      expect(mocks.sharedLink.recordDownload).toHaveBeenCalledTimes(1);
     });
 
     it('should not return the unedited version if requested using a shared link', async () => {

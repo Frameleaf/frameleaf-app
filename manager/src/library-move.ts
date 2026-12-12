@@ -1,17 +1,18 @@
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
-import { join, resolve, relative } from 'node:path';
+import { basename, join, resolve, relative } from 'node:path';
 import { Refusal, digest, type Installation, type Mount, type Operation } from './contracts.js';
-import { command, environment, overlap, type Docker } from './docker.js';
+import { command, overlap, type Docker } from './docker.js';
 import { inside, overlaps, sameFiles } from './folders.js';
 import { folderSize } from './folder-size.js';
-import { toHost } from './host-paths.js';
+import { ownControllers, toHost } from './host-paths.js';
 import { atomicJson } from './files.js';
 import type { Store } from './store.js';
 import type { Fencing } from './fencing.js';
 import { filesystemMounts, type PostgresStorage, type FilesystemMount } from './postgres-storage.js';
 import {
+  FOLDER_MARKER,
   THUMBNAIL_TARGET,
   assertMountSources,
   assertMounts,
@@ -210,12 +211,7 @@ export class LibraryMove {
     review: Review,
     destination: string,
   ): Promise<{ files: number; bytes: number }> {
-    const controllers = (await this.docker.inventory()).filter(
-      (c) =>
-        c.State.Running &&
-        c.Config.Labels?.['app.frameleaf.manager.role'] === 'controller' &&
-        environment(c).MANAGER_DATA === this.directory,
-    );
+    const controllers = ownControllers(await this.docker.inventory(), this.directory);
     if (controllers.length !== 1 || !/^sha256:[a-f0-9]{64}$/.test(controllers[0].Image))
       throw new Refusal('manager_copy_image_unverified');
     const name = `frameleaf-media-${review.id}-${action}`;
@@ -426,19 +422,25 @@ export class LibraryMove {
     }
   }
   /** Lift the pause once the server answers again; the server's own lease lifts it if this cannot. */
-  private async resumeServer(operation: Operation, current: Installation): Promise<boolean> {
+  private async resumeServer(
+    operation: Operation,
+    current: Installation,
+    waitForStart = false,
+  ): Promise<boolean> {
     if (!this.server) return false;
-    const deadline = Date.now() + this.drain.timeoutMs;
+    const deadline = Date.now() + Math.min(this.drain.timeoutMs, 30_000);
     for (;;) {
-      try {
-        if (await this.serverRunning(current)) {
+      const running = await this.serverRunning(current).catch(() => false);
+      if (!running && !waitForStart) return false;
+      if (running) {
+        try {
           await this.server.resume(operation.id);
           operation.receipts['move-server-resumed'] = true;
           this.store.save(operation);
           return true;
+        } catch {
+          /* the server is still starting or unreachable */
         }
-      } catch {
-        /* the server is still starting */
       }
       if (Date.now() >= deadline) return false;
       await delay(this.drain.intervalMs);
@@ -693,12 +695,14 @@ export class LibraryMove {
     };
     // With thumbnails on their own drive the server reads /data/thumbs from there, not from the copied folder.
     // A thumbnail move's manifest is the thumbnails folder itself, read back at /data/thumbs.
-    type Entry = { path: string; directory: boolean; sha256?: string };
+    type Entry = { path: string; directory: boolean; sha256?: string; link?: string };
     const files: Entry[] = [];
     let upload: Entry | undefined, thumbnail: Entry | undefined;
     for await (const line of manifestLines(join(this.state(review.id), 'manifest.json'))) {
       const entry = JSON.parse(line) as Entry;
-      if (entry.directory || (!moved && thumbnails && (entry.path === 'thumbs' || entry.path.startsWith('thumbs/')))) continue;
+      if (entry.directory || entry.link !== undefined || (!moved && thumbnails && (entry.path === 'thumbs' || entry.path.startsWith('thumbs/')))) continue;
+      // FL-2066: the server rewrites its marker in every storage folder at start, so it no longer matches the copy.
+      if (basename(entry.path) === FOLDER_MARKER) continue;
       if (files.length < 64) files.push(entry);
       if (/(^|\/)upload\//.test(entry.path)) upload ??= entry;
       if (/(^|\/)thumbs\//.test(entry.path)) thumbnail ??= entry;
@@ -757,7 +761,7 @@ export class LibraryMove {
     this.store.save(operation);
     await this.docker.compose(join(this.directory, 'stack'), review.current.project, 'up');
     await this.restorePolicies(operation, review.current);
-    await this.resumeServer(operation, review.current);
+    await this.resumeServer(operation, review.current, true);
     operation.receipts['cancelled'] = 'media_move_cancelled_original_retained';
   }
   private async restorePolicies(operation: Operation, current: Installation): Promise<void> {

@@ -43,20 +43,34 @@ test('Manager picks the ML variant from host GPUs and Docker runtimes', async ()
     assert.equal(await detectAcceleration(intel, none, 'x64'), 'openvino');
     assert.equal(await detectAcceleration(amd, none, 'x64'), 'rocm');
     assert.equal(await detectAcceleration(amdNoKfd, none, 'x64'), 'cpu');
-    assert.equal(await detectAcceleration(intel, nvidia, 'x64'), 'cuda');
+    // The runtime can outlive the card or its driver: reserving a GPU then stops the stack from starting (issue 1866).
+    assert.equal(await detectAcceleration(empty, nvidia, 'x64'), 'cpu');
+    assert.equal(await detectAcceleration(intel, nvidia, 'x64'), 'openvino');
+    assert.equal(await detectAcceleration(amd, nvidia, 'x64'), 'rocm');
+    assert.equal(await detectAcceleration(empty, nvidia, 'arm64'), 'cpu');
+    const unbound = join(folder, 'unbound'); // driver loaded, no card bound to it
+    await mkdir(join(unbound, 'bus/pci/drivers/nvidia/module'), { recursive: true });
+    assert.equal(await detectAcceleration(unbound, nvidia, 'x64'), 'cpu');
+    assert.equal(await detectAcceleration(nv, nvidia, 'x64'), 'cuda');
+    assert.equal(await detectAcceleration(nv, none, 'x64'), 'cpu');
+    // WSL 2 reaches the card through dxg, with no NVIDIA PCI driver in the Linux kernel.
+    const wsl = join(folder, 'wsl');
+    await mkdir(join(wsl, 'class/misc/dxg'), { recursive: true });
+    assert.equal(await detectAcceleration(wsl, nvidia, 'x64'), 'cuda');
     assert.equal(await detectAcceleration(intel, async () => Promise.reject(new Error('no docker')), 'x64'), 'openvino');
     // FL-997: arm64 gets the CUDA image with the NVIDIA runtime; the other accelerated images are amd64 only.
-    assert.equal(await detectAcceleration(intel, nvidia, 'arm64'), 'cuda');
+    assert.equal(await detectAcceleration(nv, nvidia, 'arm64'), 'cuda');
     assert.equal(await detectAcceleration(intel, none, 'arm64'), 'cpu');
     assert.equal(await detectAcceleration(amd, none, 'arm64'), 'cpu');
-    assert.equal(await detectAcceleration(intel, nvidia, 'arm'), 'cpu');
+    assert.equal(await detectAcceleration(nv, nvidia, 'arm'), 'cpu');
     // A Jetson's Tegra GPU needs NVIDIA's L4T base, which the CUDA image isn't.
     const jetson = join(folder, 'jetson');
+    await mkdir(join(jetson, 'bus/pci/drivers/nvidia/0000:01:00.0'), { recursive: true });
     await mkdir(join(jetson, 'firmware/devicetree/base'), { recursive: true });
     await writeFile(join(jetson, 'firmware/devicetree/base/compatible'), 'nvidia,p3768-0000\0nvidia,tegra234\0');
     assert.equal(await detectAcceleration(jetson, nvidia, 'arm64'), 'cpu');
     process.env.MANAGER_ML_ACCELERATION = 'cpu';
-    assert.equal(await detectAcceleration(intel, nvidia, 'x64'), 'cpu');
+    assert.equal(await detectAcceleration(nv, nvidia, 'x64'), 'cpu');
   } finally {
     delete process.env.MANAGER_ML_ACCELERATION;
     await rm(folder, { recursive: true, force: true });
@@ -192,6 +206,32 @@ test('existing Unraid stacks refresh video devices without changing storage or M
         { test: ['CMD', 'node', '-e', ''], interval: '30s', timeout: '10s', retries: 3 });
     }
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test('an Unraid start drops a saved NVIDIA reservation from machine learning when the card is gone (issue 1866)', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'manager-stale-gpu-'));
+  const labels = { 'app.frameleaf.manager': 'a'.repeat(12) };
+  const gpu = { driver: 'nvidia', count: 1, capabilities: ['gpu'] };
+  const present = { deploy: { resources: { reservations: { devices: [gpu] } } } };
+  const path = join(directory, 'compose.json');
+  const devices = async (hardware: Record<string, unknown>) => {
+    const ml = { labels, image: 'fixture/cuda', deploy: { resources: { limits: { cpus: '12' }, reservations: { devices: [gpu] } } } };
+    await writeFile(path, JSON.stringify({ name: 'frameleaf-' + 'a'.repeat(12), services: { 'frameleaf-machine-learning': ml } }));
+    await configureUnraidCompose(directory, hardware);
+    const { resources } = JSON.parse(await readFile(path, 'utf8')).services['frameleaf-machine-learning'].deploy;
+    assert.equal(resources.limits.cpus, '12');
+    return resources.reservations.devices;
+  };
+  try {
+    assert.deepEqual(await devices({}), []);
+    assert.deepEqual(await devices(present), [gpu]);
+    // The administrator's explicit choice stands.
+    process.env.MANAGER_ML_ACCELERATION = 'cuda';
+    assert.deepEqual(await devices({}), [gpu]);
+  } finally {
+    delete process.env.MANAGER_ML_ACCELERATION;
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test('the download step pulls exactly the images the compose file runs', async () => {

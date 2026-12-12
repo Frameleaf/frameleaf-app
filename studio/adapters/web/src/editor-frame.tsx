@@ -90,6 +90,7 @@ import {
   saveMayStart,
   sendEditorDraft,
   shouldResendDraft,
+  takeFirstDraft,
   type DraftSendState,
   type EditorMount,
 } from './draft-sync'
@@ -103,11 +104,13 @@ import { createClosedVectorSources } from './closed-vector-sources'
 import { studioSourceJson } from '@frameleaf/host/source-resolution'
 import { nativeVectorScope } from './native-vector-scope'
 import { canonicalJson } from './canonical-commands'
+import { installAudioWorkletShim } from './audio-worklet-shim'
 import { hideFileSystemPickers, installBrowserShims } from './browser-shims'
 import { installTimelineTouchEditing } from './timeline-touch'
 import { RemotePreview, frameToTime, localPreviewSupport } from './remote-preview'
 import { usePreviewBridgeStore } from '@/shared/state/preview-bridge'
 import { publishScopeOwner, scopeTimelineContent } from './scope-owner'
+import { installMediaImport } from './media-import'
 import { createMediaFileRelinker, publishRelinkSources, type RelinkCapture } from './media-file-relink'
 import { registerMediaFileRelink } from '@/features/media-library/stores/media-relinking-actions'
 import { registerSubjectCutoutHost } from '@/shared/state/subject-cutout-host'
@@ -122,7 +125,9 @@ import { timelineEditContent } from './shims/timeline-persistence'
 import { registerVoiceCleanupHost } from './shims/voice-cleanup-service'
 
 installBrowserShims()
+installAudioWorkletShim()
 hideFileSystemPickers()
+installMediaImport()
 
 const LazyToaster = lazy(async () => {
   const { Toaster } = await import('@/components/ui/sonner')
@@ -773,6 +778,7 @@ function installMediaRelink(state: Session) {
   })
   registerCloudCaptionHost({
     start: (request) => void cloudCaptions.start(request),
+    batchCount: cloudCaptions.batchCount,
     // FL-1429: several selected clips, each priced and confirmed on its own by the host.
     openBatch: (clipIds) =>
       openCloudCaptionBatch({
@@ -874,16 +880,23 @@ function onLoadFinished(state: Session, projectId: string, error: unknown) {
   if (outcome === 'loaded') {
     publishScopeOwner(state, timelineEditContent)
     // A brand-new project is stored as its first draft as soon as it has loaded, so "make a movie"
-    // is kept.
-    if (mount.generation === 0 && !state.context.project.graph) void sendDraft(state, mount)
+    // is kept. A saved project the host is still reading has no graph yet either: `update` asks again.
+    sendFirstDraft(state)
   } else if (outcome === 'failed') {
     usePreviewBridgeStore.setState({ scopeOwner: null })
     useTimelineSettingsStore.getState().markClean()
+    console.error('Studio could not load this revision', error)
     post({
       type: 'fatal',
       error: `The editor could not load this revision: ${error instanceof Error ? error.message : String(error)}`,
     })
   }
+}
+
+function sendFirstDraft(state: Session) {
+  const { project } = state.context
+  if (takeFirstDraft(state, { hasGraph: !!project.graph, hasLease: project.hasLease }))
+    void sendDraft(state, state.mount)
 }
 
 /**
@@ -1230,6 +1243,7 @@ async function update(context: StudioHostContext): Promise<void> {
   ) {
     void state.localImports?.retry()
   }
+  sendFirstDraft(state)
   if (
     shouldResendDraft({
       pending: state.pendingSend,
@@ -1333,6 +1347,8 @@ async function onHostMessage(message: StudioHostToFrameMessage) {
         await mount(message.context)
         post({ type: 'mounted', support: localPreviewSupport() })
       } catch (error) {
+        // The host is sent the message alone; the stack is only known here (FL-2063).
+        console.error('Studio could not start', error)
         post({
           type: 'mount-failed',
           error: error instanceof Error ? error.message : String(error),
@@ -1341,9 +1357,10 @@ async function onHostMessage(message: StudioHostToFrameMessage) {
       return
     }
     case 'update': {
-      await update(message.context).catch((error: unknown) =>
-        post({ type: 'fatal', error: error instanceof Error ? error.message : String(error) }),
-      )
+      await update(message.context).catch((error: unknown) => {
+        console.error('Studio stopped', error)
+        post({ type: 'fatal', error: error instanceof Error ? error.message : String(error) })
+      })
       return
     }
     case 'revoke-sources': {

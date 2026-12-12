@@ -149,6 +149,42 @@ export function keyId(publicKey: Buffer): Buffer {
   return createHash('sha256').update(publicKey).digest().subarray(0, KEY_ID_LENGTH);
 }
 
+// ---- Sealed secrets ----
+
+/**
+ * Seals a short secret (a private key) to one X25519 public key, with the same wrap a file
+ * recipient entry uses: key id, ephemeral public key, then the AES-256-GCM ciphertext. `context`
+ * is bound into the key derivation and the tag, so a sealed secret opens only for the purpose it
+ * was made for (FL-833: a legacy contact's copy of an owner's Locked key).
+ */
+export function sealTo(publicKey: Buffer, secret: Buffer, context: string): Buffer {
+  const id = keyId(publicKey);
+  const ephemeral = generateKeyPairSync('x25519');
+  const ephemeralPublic = Buffer.from(ephemeral.publicKey.export({ format: 'jwk' }).x!, 'base64url');
+  const salt = Buffer.from(context, 'utf8');
+  // Nonce 0 is safe: every wrap key comes from a fresh ephemeral key and is used once.
+  const wrapKey = hkdf(sharedSecret(ephemeral.privateKey, publicKey), salt, 'sealed');
+  const sealed = seal(wrapKey, ZERO_NONCE, secret, Buffer.concat([id, ephemeralPublic, salt]));
+  return Buffer.concat([id, ephemeralPublic, sealed]);
+}
+
+/** Opens what `sealTo` made. `WrongSecretError` when it was sealed to another key. */
+export function openSealed(privateKey: Buffer, sealed: Buffer, context: string): Buffer {
+  if (sealed.length < KEY_ID_LENGTH + 32 + TAG) throw new LockedFileCorruptError('The sealed secret is truncated');
+  const id = sealed.subarray(0, KEY_ID_LENGTH);
+  const ephemeral = sealed.subarray(KEY_ID_LENGTH, KEY_ID_LENGTH + 32);
+  if (!id.equals(keyId(publicKeyFromPrivate(privateKey)))) {
+    throw new WrongSecretError('The secret was sealed to another key');
+  }
+  const salt = Buffer.from(context, 'utf8');
+  try {
+    const wrapKey = hkdf(sharedSecret(privateKeyObject(privateKey), ephemeral), salt, 'sealed');
+    return unseal(wrapKey, ZERO_NONCE, sealed.subarray(KEY_ID_LENGTH + 32), Buffer.concat([id, ephemeral, salt]));
+  } catch {
+    throw new LockedFileCorruptError('The sealed secret does not authenticate');
+  }
+}
+
 // ---- Header ----
 
 interface ParsedRecipient {
@@ -350,6 +386,17 @@ const verifyWithFileKey = async (path: string, fileKey: Buffer, prefix: Buffer, 
  * the SHA-256 of what it decrypts to must equal the SHA-256 of the bytes read from `src`; otherwise
  * `dst` is removed and a `LockedFileCorruptError` is thrown. The digest is returned as `sha256`.
  */
+async function writeFully(handle: FileHandle, bytes: Buffer, position: number): Promise<void> {
+  let offset = 0;
+  while (offset < bytes.length) {
+    const { bytesWritten } = await handle.write(bytes, offset, bytes.length - offset, position + offset);
+    if (bytesWritten === 0) {
+      throw new Error('Short write while writing locked file');
+    }
+    offset += bytesWritten;
+  }
+}
+
 export async function encryptFile(
   src: string,
   dst: string,
@@ -374,7 +421,7 @@ export async function encryptFile(
       await writeOutput(src, dst, async (output) => {
         let position = 0;
         const write = async (bytes: Buffer) => {
-          await output.write(bytes, 0, bytes.length, position);
+          await writeFully(output, bytes, position);
           position += bytes.length;
         };
         await write(Buffer.concat([prefix, recipientList, infoLength, infoCiphertext]));
@@ -479,7 +526,7 @@ export async function decryptFile(src: string, dst: string, privateKey: Buffer):
     await writeOutput(src, dst, async (output) => {
       let position = 0;
       for await (const chunk of stream as AsyncIterable<Buffer>) {
-        await output.write(chunk, 0, chunk.length, position);
+        await writeFully(output, chunk, position);
         position += chunk.length;
       }
     });
@@ -502,12 +549,19 @@ export async function rewrapFile(src: string, dst: string, privateKey: Buffer, r
         header.infoRecord,
       ]);
       await writeOutput(src, dst, async (output) => {
-        await output.write(newHeader, 0, newHeader.length, 0);
+        await writeFully(output, newHeader, 0);
         // The segments are copied as stored, a few at a time.
         const total = expectedFileLength(header) - header.headerLength;
         for (let offset = 0; offset < total; offset += COPY_CHUNK) {
-          const chunk = await readFully(input, Math.min(COPY_CHUNK, total - offset), header.headerLength + offset);
-          await output.write(chunk, 0, chunk.length, newHeader.length + offset);
+          const expected = Math.min(COPY_CHUNK, total - offset);
+          const chunk = await readFully(input, expected, header.headerLength + offset);
+          if (chunk.length !== expected) {
+            throw new Error('Source file changed while it was being rewrapped');
+          }
+          await writeFully(output, chunk, newHeader.length + offset);
+        }
+        if ((await readFully(input, 1, header.headerLength + total)).length > 0) {
+          throw new Error('Source file changed while it was being rewrapped');
         }
       });
     } finally {

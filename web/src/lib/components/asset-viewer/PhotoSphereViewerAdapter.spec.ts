@@ -1,6 +1,7 @@
 import { render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { writable } from 'svelte/store';
+import { isGestureExempt } from '$lib/frameleaf/viewer-gesture';
 import type { Faces } from '$lib/managers/asset-viewer-manager.svelte';
 import type { OcrBoundingBox } from '$lib/stores/ocr.svelte';
 import PhotoSphereViewerAdapter from './PhotoSphereViewerAdapter.svelte';
@@ -137,6 +138,14 @@ describe('panorama OCR projection', () => {
     mocks.markers.addMarker.mockClear();
     return component;
   };
+
+  // FL-2060: the viewer's swipe leaves drags inside this container to the look-around.
+  it('marks its container as a look-around, which the viewer swipe never takes', async () => {
+    const { container } = await mount();
+    const lookAround = container.querySelector('[data-viewer-look-around]');
+    expect(lookAround).toBeInTheDocument();
+    expect(isGestureExempt(lookAround)).toBe(true);
+  });
 
   it('coalesces pan, zoom and resize updates until the next viewer render', async () => {
     await mount();

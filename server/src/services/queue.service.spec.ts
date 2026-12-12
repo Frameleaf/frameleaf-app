@@ -184,6 +184,7 @@ describe(QueueService.name, () => {
         { name: JobName.HlsSessionCleanup },
         { name: JobName.AuditTableCleanup },
         { name: JobName.NotificationsCleanup },
+        { name: JobName.LibraryDeleteCheck, data: {} },
         { name: JobName.MemoryGenerate },
         { name: JobName.UserSyncUsage },
         // the unfinished-work check queues missing thumbnails itself
@@ -193,6 +194,7 @@ describe(QueueService.name, () => {
         { name: JobName.AnalyticsCollect },
         { name: JobName.PushBackupStaleCheck },
         { name: JobName.UserAccessEnd },
+        { name: JobName.LegacyClaimRelease },
       ]);
     });
 
@@ -232,6 +234,7 @@ describe(QueueService.name, () => {
         { name: JobName.AnalyticsCollect },
         { name: JobName.PushBackupStaleCheck },
         { name: JobName.UserAccessEnd },
+        { name: JobName.LegacyClaimRelease },
       ]);
     });
   });

@@ -87,8 +87,10 @@ class NsfwDetectionModel(InferenceModel):
         }
 
     def transform(self, image: Image.Image) -> dict[str, NDArray[np.float32]]:
-        image = image.convert("RGB").resize((self.size, self.size))
-        image_np = np.asarray(image).astype(np.float32) * self.rescale_factor
+        if image.mode != "RGB":
+            image = image.convert("RGB")
+        image = image.resize((self.size, self.size))
+        image_np = np.asarray(image, dtype=np.float32) * self.rescale_factor
         image_np = (image_np - self.image_mean) / self.image_std
         input_name = self.session.get_inputs()[0].name or "pixel_values"
         return {input_name: np.expand_dims(image_np.transpose(2, 0, 1), 0)}
@@ -136,7 +138,8 @@ class NsfwDetectionModel(InferenceModel):
         if not path.exists():
             return {0: "normal", 1: "nsfw"}
 
-        config = json.load(path.open())
+        with path.open() as file:
+            config = json.load(file)
         id_to_label = config.get("id2label")
         return id_to_label if isinstance(id_to_label, dict) else {0: "normal", 1: "nsfw"}
 

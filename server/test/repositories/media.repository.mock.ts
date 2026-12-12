@@ -24,6 +24,7 @@ export const newMediaRepositoryMock = (): Mocked<RepositoryInterface<MediaReposi
       thumbhash: Buffer.from(''),
       isTransparent: false,
     }),
+    generatePersonThumbnail: vitest.fn().mockResolvedValue({}),
     writeExif: vitest.fn().mockImplementation(() => Promise.resolve()),
     removeLocation: vitest.fn().mockResolvedValue(true),
     copyTagGroup: vitest.fn().mockImplementation(() => Promise.resolve()),

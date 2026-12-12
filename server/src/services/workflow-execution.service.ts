@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
-import type { WorkflowRepository, WorkflowRunLog } from 'src/repositories/workflow.repository.js';
+import type { WorkflowRepository, WorkflowRunLog, WorkflowRunWait } from 'src/repositories/workflow.repository.js';
 import type { JobItem, JobOf } from 'src/types.js';
 import { OnEvent, OnJob } from 'src/decorators.js';
 import { AlbumsAddAssetsDto, CreateAlbumDto, GetAlbumsDto } from 'src/dtos/album.dto.js';
@@ -47,10 +47,20 @@ import { isSmartSearchEnabled } from 'src/utils/misc.js';
 import { fetchAutomationHop, readAutomationAnswer, sendWebhook } from 'src/utils/public-fetch.js';
 import { inheritWorkflowCausation, workflowCausation, workflowOwnership } from 'src/utils/workflow-context.js';
 import {
+  WORKFLOW_MAX_CHAIN,
+  type WorkflowPlanItem,
+  builtInValues,
   definitionFromSteps,
+  fillValues,
+  isAnswerSplit,
+  itemsAfterBlock,
+  pauseKind,
   planWorkflowRun,
   redactRunError,
+  valueNamesUsed,
+  waitResumeAt,
   workflowActions,
+  workflowBlocks,
   workflowIssues,
 } from 'src/utils/workflow-definition.js';
 import {
@@ -150,7 +160,22 @@ const ADDED_TRIGGERS = [WorkflowTrigger.AssetCreate, WorkflowTrigger.AssetMetada
 type SearchedWorkflow = Awaited<ReturnType<WorkflowRepository['search']>>[number];
 
 /** A photo-contents ("looks like") condition needs the photo's smart search embedding to be judged. */
-const matchesByContents = (workflow: SearchedWorkflow) => !!workflow.definition?.source?.semantic;
+const matchesByContents = (workflow: SearchedWorkflow) =>
+  !!workflow.definition?.source?.semantic ||
+  workflowBlocks(workflow.definition?.steps ?? []).some((block) => block.paths.some((path) => !!path.source?.semantic));
+
+type PreparedBranchSource = Awaited<ReturnType<WorkflowService['prepareSource']>>;
+type BatchRunContext = {
+  snapshotAt: Date;
+  preparedBranches: Map<string, Promise<PreparedBranchSource>>;
+  /** FL-1976: set when At most has no turn left: the photo stays in the run for a later pass. */
+  paced?: boolean;
+};
+
+const HOUR_MS = 60 * 60 * 1000;
+/** FL-1976: the hour or day an At most block counts photos over. */
+const limitWindowMs = (config: Record<string, unknown> | null | undefined) =>
+  config?.per === 'day' ? 24 * HOUR_MS : HOUR_MS;
 
 /** How long one read of the enabled workflows for a trigger is reused (see `enabledWorkflows`). */
 export const ENABLED_WORKFLOWS_CACHE_MS = 5000;
@@ -228,6 +253,7 @@ export class WorkflowExecutionService extends BaseService {
         }
       }
       for (let batch of await this.workflowRepository.pendingBatches()) {
+        const preparedBranches = new Map<string, Promise<PreparedBranchSource>>();
         let item: Awaited<ReturnType<WorkflowRepository['nextBatchItem']>>;
         while ((item = await this.workflowRepository.nextBatchItem(batch.id))) {
           await assertOwned();
@@ -247,22 +273,28 @@ export class WorkflowExecutionService extends BaseService {
               status = 'skipped';
             else {
               const currentItem = item;
+              const context: BatchRunContext = { snapshotAt: batch.snapshotAt, preparedBranches };
               const result = await workflowOwnership.run(assertOwned, () =>
-                this.handleAssetTrigger({
-                  workflowId: batch.workflowId,
-                  assetId: currentItem.assetId,
-                  runId: currentItem.id,
-                  executionId: currentItem.attempt ? getAutomaticRetryExecutionId(currentItem.id) : currentItem.id,
-                  attempt: currentItem.attempt,
-                  fromStepId: currentItem.fromStepId ?? undefined,
-                  batchId: batch.id,
-                  runsWhileOff: batch.reason === 'manual',
-                  definitionSha256: batch.definitionSha256,
-                  source,
-                  embedding: batch.embedding ?? undefined,
-                  embeddingKey: batch.embeddingKey ?? undefined,
-                }),
+                this.handleAssetTrigger(
+                  {
+                    workflowId: batch.workflowId,
+                    assetId: currentItem.assetId,
+                    runId: currentItem.id,
+                    executionId: currentItem.attempt ? getAutomaticRetryExecutionId(currentItem.id) : currentItem.id,
+                    attempt: currentItem.attempt,
+                    fromStepId: currentItem.fromStepId ?? undefined,
+                    batchId: batch.id,
+                    runsWhileOff: batch.reason === 'manual',
+                    definitionSha256: batch.definitionSha256,
+                    source,
+                    embedding: batch.embedding ?? undefined,
+                    embeddingKey: batch.embeddingKey ?? undefined,
+                  },
+                  context,
+                ),
               );
+              // FL-1976: At most paces the run: the photo keeps its place and the run goes on next pass
+              if (context.paced) break;
               if (result === JobStatus.Failed) {
                 const next = await this.workflowRepository.nextBatchItem(batch.id);
                 if (next?.id === item.id && next.attempt > item.attempt) continue;
@@ -279,7 +311,45 @@ export class WorkflowExecutionService extends BaseService {
         }
         await this.workflowRepository.finishBatch(batch.id);
       }
+      await assertOwned();
+      await this.resumeWaitingRuns();
     });
+  }
+
+  /**
+   * FL-1976: hands the runs that can carry on back to the queue: photos whose turn at an At most block
+   * has come, waits that are over, and requests that were answered or gave up. Each job's id is its
+   * row's, so a row handed over twice is one job.
+   */
+  private async resumeWaitingRuns() {
+    const due: WorkflowRunWait[] = [];
+    for (const { workflowId, stepId } of await this.workflowRepository.getWaitingLimits()) {
+      const workflow = await this.workflowRepository.getForWorkflowRun(workflowId);
+      const block =
+        workflow && workflowBlocks(definitionOf(workflow).steps).find((candidate) => candidate.id === stepId);
+      // a block that was removed or changed kind holds nobody back: each run ends as it resumes
+      const count = block?.kind === 'limit' ? Number(block.config?.count) : 100_000;
+      due.push(
+        ...(await this.workflowRepository.releaseLimitTurns(workflowId, stepId, count, limitWindowMs(block?.config))),
+      );
+    }
+    due.push(...(await this.workflowRepository.claimDueWaits()));
+    await this.jobRepository.queueAll(
+      due.map((row) => {
+        const job = row.state.job as JobOf<JobName.WorkflowAssetTrigger>;
+        return {
+          name: JobName.WorkflowAssetTrigger,
+          data: {
+            ...job,
+            ...(row.reason === 'ask' && {
+              values: { ...job.values, answer: row.answer ?? row.state.timeoutAnswer ?? 'no' },
+            }),
+            executionId: row.id,
+            resume: { waitId: row.id, blockId: row.stepId },
+          },
+        };
+      }),
+    );
   }
 
   @OnEvent({ name: 'AssetChanged' })
@@ -337,6 +407,7 @@ export class WorkflowExecutionService extends BaseService {
   async onWorkflowEnrichment({ job, response }: ArgOf<'JobSuccess'>) {
     if (response === JobStatus.Skipped || response === JobStatus.Failed) return;
     if (job.name === JobName.FacialRecognition) {
+      if ((await this.enabledWorkflows(WorkflowTrigger.AssetChanged)).size === 0) return;
       const assetId = await this.workflowRepository.getAssetIdForFace(job.data.id);
       if (assetId) await this.onAssetChanged({ assetId, causation: (job.data as { causation?: string[] }).causation });
       return;
@@ -535,11 +606,13 @@ export class WorkflowExecutionService extends BaseService {
 
     // FL-1972: sharing and messages. Sharing keeps every rule a person sharing by hand meets (Locked and
     // hidden items are refused); notify and email only ever reach the automation's owner.
-    const shareAssets = this.wrap<[dto: { assetIds: string[]; userIds: string[] }]>((authDto, ctx, [dto]) =>
-      itemShareService.share(authDto, { assetIds: dto.assetIds, userIds: dto.userIds }, undefined, {
+    const shareAssets = this.wrap<[dto: { assetIds: string[]; userIds: string[] }]>(async (authDto, ctx, [dto]) => {
+      const owner = authDto.user.name ? undefined : await this.userRepository.get(authDto.user.id, {});
+      const shareAuth = owner ? { ...authDto, user: { ...authDto.user, name: owner.name } } : authDto;
+      return itemShareService.share(shareAuth, { assetIds: dto.assetIds, userIds: dto.userIds }, undefined, {
         fromAutomation: true,
-      }),
-    );
+      });
+    });
     type MessageArgs = { workflowId: string; title: string; message?: string };
     const notifyOwner = this.wrap<[dto: MessageArgs]>((authDto, ctx, [dto]) =>
       notificationService.sendAutomationMessage(authDto, { ...dto, channel: 'notify' }),
@@ -895,7 +968,7 @@ export class WorkflowExecutionService extends BaseService {
   }
 
   /** FL-1974: the photos' owners' automations for a photo trigger, one queue write per page of photos. */
-  private async onPhotosTrigger(trigger: WorkflowTrigger, assetIds: string[]) {
+  private async onPhotosTrigger(trigger: WorkflowTrigger, assetIds: string[], values?: Record<string, string>) {
     for (let start = 0; start < assetIds.length; start += 500) {
       const enabled = await this.enabledWorkflows(trigger);
       if (enabled.size === 0) return;
@@ -906,7 +979,7 @@ export class WorkflowExecutionService extends BaseService {
       const jobs: JobItem[] = [];
       for (const [ownerId, assets] of owners) {
         const workflows = enabled.get(ownerId) ?? [];
-        jobs.push(...assets.flatMap(({ id }) => this.assetTriggerJobs(workflows, id)));
+        jobs.push(...assets.flatMap(({ id }) => this.assetTriggerJobs(workflows, id, values)));
       }
       await this.jobRepository.queueAll(jobs);
     }
@@ -917,10 +990,12 @@ export class WorkflowExecutionService extends BaseService {
     return this.onPhotosTrigger(WorkflowTrigger.AssetFavorited, assetIds);
   }
 
-  // ponytail: the album is not passed on to the steps yet ({{album}} comes with definition version 2)
   @OnEvent({ name: 'AlbumAssetsAdded' })
-  onAlbumAssetsAdded({ assetIds }: ArgOf<'AlbumAssetsAdded'>) {
-    return this.onPhotosTrigger(WorkflowTrigger.AssetAddedToAlbum, assetIds);
+  async onAlbumAssetsAdded({ albumId, assetIds }: ArgOf<'AlbumAssetsAdded'>) {
+    if ((await this.enabledWorkflows(WorkflowTrigger.AssetAddedToAlbum)).size === 0) return;
+    // FL-1977: the album's name is what {{album}} fills in
+    const album = await this.albumRepository.getById(albumId, { withAssets: false });
+    return this.onPhotosTrigger(WorkflowTrigger.AssetAddedToAlbum, assetIds, album && { album: album.albumName });
   }
 
   @OnEvent({ name: 'PersonNamed' })
@@ -950,7 +1025,11 @@ export class WorkflowExecutionService extends BaseService {
     await this.jobRepository.queueAll(this.assetTriggerJobs(items, assetId));
   }
 
-  private assetTriggerJobs(workflows: Awaited<ReturnType<WorkflowRepository['search']>>, assetId: string): JobItem[] {
+  private assetTriggerJobs(
+    workflows: Awaited<ReturnType<WorkflowRepository['search']>>,
+    assetId: string,
+    values?: Record<string, string>,
+  ): JobItem[] {
     const inherited = inheritWorkflowCausation({}).causation;
     const chain = inherited?.length ? inherited : [`chain:${crypto.randomUUID()}`];
     return workflows
@@ -964,6 +1043,7 @@ export class WorkflowExecutionService extends BaseService {
           runId: crypto.randomUUID(),
           executionId: crypto.randomUUID(),
           causation: [...chain, `${workflow.id}:${assetId}`],
+          ...(values && { values }),
           definitionSha256: workflowDefinitionHash(
             workflow.definition ?? definitionFromSteps(workflow.trigger, workflow.steps ?? []),
           ),
@@ -983,58 +1063,65 @@ export class WorkflowExecutionService extends BaseService {
       if (deleted > 0) {
         this.logger.debug(`Forgot ${deleted} completed workflow steps no replay can need`);
       }
+      // FL-1976: finished paused runs are kept as long, for a replay of the job that paused
+      await this.workflowRepository.deleteFinishedWaitsBefore(before);
     } catch (error: any) {
       this.logger.warn(`Workflow step cleanup deferred: ${error}`);
     }
   }
 
   @OnJob({ name: JobName.WorkflowAssetTrigger, queue: QueueName.Workflow })
-  handleAssetTrigger(job: JobOf<JobName.WorkflowAssetTrigger>) {
+  handleAssetTrigger(job: JobOf<JobName.WorkflowAssetTrigger>, batchContext?: BatchRunContext) {
     const { assetId } = job;
     return workflowCausation.run(
       job.causation ?? [`chain:${job.runId ?? job.executionId ?? crypto.randomUUID()}`, `${job.workflowId}:${assetId}`],
       () =>
-        this.execute<WorkflowType.AssetV1>(job, [assetId], (type) => {
-          const assetService = BaseService.create(AssetService, this);
+        this.execute<WorkflowType.AssetV1>(
+          job,
+          [assetId],
+          (type) => {
+            const assetService = BaseService.create(AssetService, this);
 
-          switch (type) {
-            case WorkflowType.AssetV1: {
-              return {
-                read: async () => {
-                  const asset = await this.workflowRepository.getForAssetV1(assetId);
-                  // Kysely returns timestamp columns from `jsonObjectFrom` as ISO strings,
-                  // but the SDK declares them as Date. The runtime contract is fine for
-                  // plugin authors (Date constructors accept ISO strings); this cast just
-                  // bridges the type mismatch in upstream's `AssetV1` declaration.
-                  return {
-                    data: { asset } as unknown as WorkflowEventData<typeof type>,
-                    authUserId: asset.ownerId,
-                    entityId: asset.id,
-                  };
-                },
-                write: async (auth, changes) => {
-                  const asset = changes.asset;
-                  if (!asset) {
-                    return;
-                  }
+            switch (type) {
+              case WorkflowType.AssetV1: {
+                return {
+                  read: async () => {
+                    const asset = await this.workflowRepository.getForAssetV1(assetId);
+                    // Kysely returns timestamp columns from `jsonObjectFrom` as ISO strings,
+                    // but the SDK declares them as Date. The runtime contract is fine for
+                    // plugin authors (Date constructors accept ISO strings); this cast just
+                    // bridges the type mismatch in upstream's `AssetV1` declaration.
+                    return {
+                      data: { asset } as unknown as WorkflowEventData<typeof type>,
+                      authUserId: asset.ownerId,
+                      entityId: asset.id,
+                    };
+                  },
+                  write: async (auth, changes) => {
+                    const asset = changes.asset;
+                    if (!asset) {
+                      return;
+                    }
 
-                  await assetService.update(auth, assetId, {
-                    isFavorite: asset.isFavorite,
-                    visibility: asset.visibility,
-                    dateTimeOriginal: asset.exifInfo?.dateTimeOriginal ?? undefined,
-                    // TODO allow setting to null
-                    longitude: asset.exifInfo?.longitude ?? undefined,
-                    // TODO allow setting to null
-                    latitude: asset.exifInfo?.latitude ?? undefined,
-                    // TODO allow setting to null
-                    description: asset.exifInfo?.description ?? undefined,
-                    rating: asset.exifInfo?.rating,
-                  });
-                },
-              } satisfies ExecuteOptions<typeof type>;
+                    await assetService.update(auth, assetId, {
+                      isFavorite: asset.isFavorite,
+                      visibility: asset.visibility,
+                      dateTimeOriginal: asset.exifInfo?.dateTimeOriginal ?? undefined,
+                      // TODO allow setting to null
+                      longitude: asset.exifInfo?.longitude ?? undefined,
+                      // TODO allow setting to null
+                      latitude: asset.exifInfo?.latitude ?? undefined,
+                      // TODO allow setting to null
+                      description: asset.exifInfo?.description ?? undefined,
+                      rating: asset.exifInfo?.rating,
+                    });
+                  },
+                } satisfies ExecuteOptions<typeof type>;
+              }
             }
-          }
-        }),
+          },
+          batchContext,
+        ),
     );
   }
 
@@ -1247,7 +1334,7 @@ export class WorkflowExecutionService extends BaseService {
         workflow.trigger,
         workflow.steps.map((step) => ({ ...step, enabled: true })),
       );
-    const [issue] = workflowIssues(definition, methods);
+    const [issue] = workflowIssues(definition, methods, { values: false });
     if (issue) {
       return issue.message;
     }
@@ -1284,16 +1371,24 @@ export class WorkflowExecutionService extends BaseService {
     job: JobOf<JobName.WorkflowAssetTrigger>,
     assetIds: string[],
     getHandler: (type: T) => ExecuteOptions<T> | undefined,
+    batchContext?: BatchRunContext,
   ): Promise<JobStatus | undefined> {
     const run = { ...job, runId: job.runId ?? crypto.randomUUID() };
     // what is known of the workflow when the run fails
-    const known: { logging?: boolean; definition?: unknown } = {};
+    const known: { logging?: boolean; definition?: unknown; held?: boolean } = {};
     try {
-      return await this.executeRun(run, assetIds, getHandler, known);
+      return await this.executeRun(run, assetIds, getHandler, known, batchContext);
     } catch (error) {
       // Once a step has run nothing throws (FL-169), so this failed before the first step.
       await this.recordRunFailure(run, error, known);
       throw error;
+    } finally {
+      // FL-1976: however it ended, the run that stopped at a block has carried on
+      if (job.resume && !known.held) {
+        await this.workflowRepository
+          .finishWait(job.resume.waitId)
+          .catch((error) => this.logger.warn(`Unable to finish paused run ${job.resume?.waitId}: ${error}`));
+      }
     }
   }
 
@@ -1328,7 +1423,8 @@ export class WorkflowExecutionService extends BaseService {
     job: JobOf<JobName.WorkflowAssetTrigger> & { runId: string },
     assetIds: string[],
     getHandler: (type: T) => ExecuteOptions<T> | undefined,
-    known: { logging?: boolean; definition?: unknown },
+    known: { logging?: boolean; definition?: unknown; held?: boolean },
+    batchContext?: BatchRunContext,
   ): Promise<JobStatus | undefined> {
     const { workflowId, assetId } = job;
     // FL-1970: only the photos of a one-time run on the library (and a manual retry of one) run while the
@@ -1336,6 +1432,11 @@ export class WorkflowExecutionService extends BaseService {
     const includeOff = !!job.runsWhileOff;
     const workflow = await this.workflowRepository.getForWorkflowRun(workflowId, { includeOff });
     if (!workflow) {
+      // FL-1976: turned off as its paused run was handed back: the photo is held until it is on again
+      if (job.resume) {
+        await this.workflowRepository.holdWait(job.resume.waitId);
+        known.held = true;
+      }
       return;
     }
     known.logging = workflow.logging;
@@ -1432,13 +1533,42 @@ export class WorkflowExecutionService extends BaseService {
     // ponytail: a block after an action sees the photo as it was before that action ran; deciding at the
     // block needs the retry to resume inside a path
     const workflowService = BaseService.create(WorkflowService, this);
-    const plan = await planWorkflowRun(expectedDefinition.steps, async (pathSource) => {
-      const prepared = await workflowService.prepareSource(pathSource, new Date(), workflow.ownerId);
-      return this.workflowRepository.matchesSource(workflow.ownerId, assetId, prepared.source, prepared.embedding);
-    });
+    const branchSnapshotAt = batchContext?.snapshotAt ?? new Date();
+    const prepareBranchSource = (pathSource: Parameters<WorkflowService['prepareSource']>[0]) => {
+      if (!batchContext) {
+        return workflowService.prepareSource(pathSource, branchSnapshotAt, workflow.ownerId);
+      }
+      const cacheKey = JSON.stringify(pathSource);
+      let pending = batchContext.preparedBranches.get(cacheKey);
+      if (!pending) {
+        pending = workflowService.prepareSource(pathSource, branchSnapshotAt, workflow.ownerId);
+        batchContext.preparedBranches.set(cacheKey, pending);
+        pending.catch(() => batchContext.preparedBranches.delete(cacheKey));
+      }
+      return pending;
+    };
+    const plan = await planWorkflowRun(
+      expectedDefinition.steps,
+      async (pathSource) => {
+        const prepared = await prepareBranchSource(pathSource);
+        return this.workflowRepository.matchesSource(workflow.ownerId, assetId, prepared.source, prepared.embedding);
+      },
+      // FL-1977: a retry carries on down the path the photo was on
+      job.path,
+      // FL-1976: what Ask me first was told
+      job.values?.answer,
+    );
     runPath = plan.path.length > 0 ? plan.path : null;
     const rows = new Map(workflow.steps.map((step) => [step.id, step]));
-    let steps = plan.actions.flatMap((action) => rows.get(action.id) ?? []);
+    // a step that is turned off has no row, and is left out with what guards it
+    const runnable = (items: WorkflowPlanItem[]) =>
+      items.filter((item) => item.type === 'block' || rows.has(item.step.id));
+    // a block's id is any text its owner's file gave it; retries and completed steps are kept by uuid
+    const itemId = (item: WorkflowPlanItem) =>
+      item.type === 'block' ? uuidFromText(`block:${item.block.id}`) : item.step.id;
+    let items = runnable(plan.items);
+    // what a retry leaves out; the values remembered there are remembered again
+    let skipped: WorkflowPlanItem[] = [];
     if (job.fromStepId) {
       if (!job.definitionSha256 || job.definitionSha256 !== definitionSha256(expectedDefinition)) {
         await log({
@@ -1448,16 +1578,46 @@ export class WorkflowExecutionService extends BaseService {
         });
         return JobStatus.Skipped;
       }
-      const index = steps.findIndex((step) => step.id === job.fromStepId);
+      const index = items.findIndex((item) => itemId(item) === job.fromStepId);
       if (index === -1) {
+        // ponytail: a library run's retry decides the paths again (its item keeps no path); a photo an
+        // earlier step moved onto another path ends here. Keep the path on the batch item if this shows up.
         await log({
           result: WorkflowResult.Error,
           errorCode: WorkflowRunErrorCode.Unsupported,
-          error: 'The workflow changed before its retry, so the retry was not run.',
+          error: 'The photo no longer takes the path its failed step was on, so the retry was not run.',
         });
         return JobStatus.Skipped;
       }
-      steps = steps.slice(index);
+      skipped = items.slice(0, index);
+      items = items.slice(index);
+    }
+    let pending = items.map((item) => ({ item, afterFailure: false }));
+    if (job.resume) {
+      // FL-1976: carrying on after the block the run stopped at; an edit that removed it ends the run
+      const { blockId } = job.resume;
+      const rest = itemsAfterBlock(plan.items, blockId);
+      if (!rest) {
+        await log({
+          result: WorkflowResult.Error,
+          errorCode: WorkflowRunErrorCode.Unsupported,
+          error: 'The automation changed while this photo was waiting, so it was not finished.',
+        });
+        return JobStatus.Skipped;
+      }
+      const blocks = workflowBlocks(expectedDefinition.steps);
+      const stoppedIndex = blocks.findIndex((block) => block.id === blockId);
+      // a "no" with no If / otherwise on the answer after this question to hear it stops the photo there
+      // ponytail: "after" is tree order, so a split on a sibling path after it also counts
+      if (
+        blocks[stoppedIndex]?.kind === 'ask' &&
+        job.values?.answer !== 'yes' &&
+        blocks.slice(stoppedIndex + 1).every((block) => !isAnswerSplit(block))
+      ) {
+        await log({ result: WorkflowResult.Halted });
+        return;
+      }
+      pending = rest.filter(({ item }) => item.type === 'block' || rows.has(item.step.id));
     }
 
     // TODO infer from steps
@@ -1509,9 +1669,159 @@ export class WorkflowExecutionService extends BaseService {
         await workflowService.validateSource(preparedSource.source, workflow.ownerId, preparedSource.embeddingKey);
       return true;
     };
-    for (const [index, step] of steps.entries()) {
+    // FL-1977: the values this run knows, filled in wherever a later step's settings say {{name}}
+    // an automation without blocks is left alone: text it sends may use {{ }} for its own ends
+    const usesValues = workflowBlocks(expectedDefinition.steps).length > 0;
+    const usedValues = new Set(
+      usesValues
+        ? [
+            ...workflowActions(expectedDefinition.steps).flatMap((step) => valueNamesUsed(step.config)),
+            ...workflowBlocks(expectedDefinition.steps).flatMap((block) => valueNamesUsed(block.config?.value)),
+          ]
+        : [],
+    );
+    let values: Record<string, string> = {};
+    if (usedValues.size > 0) {
+      const people =
+        usedValues.has('people') || usedValues.has('person')
+          ? await this.workflowRepository.getPersonNames(assetId)
+          : [];
+      const photo = (data as { asset?: Parameters<typeof builtInValues>[0] }).asset ?? {};
+      values = { ...builtInValues(photo, people), ...job.values };
+      for (const item of skipped) {
+        const block = item.type === 'block' ? item.block : undefined;
+        if (block?.kind === 'setVar' && typeof block.config?.name === 'string' && !(block.config.name in values)) {
+          values[block.config.name] = fillValues(String(block.config.value ?? ''), values);
+        }
+      }
+      // a retry from run history, a library run or Run another automation has no album the photo was just added to
+      if (usedValues.has('album') && values.album === undefined) {
+        await log({
+          result: WorkflowResult.Error,
+          errorCode: WorkflowRunErrorCode.Unsupported,
+          error: 'This run did not start with a photo added to an album, so {{album}} has nothing to fill in.',
+        });
+        return JobStatus.Skipped;
+      }
+    }
+
+    // The automatic retry of a failed step: once, from `fromStepId`, down the same path.
+    const queueRetry = async (fromStepId: string) => {
+      try {
+        if (job.batchId) await this.workflowRepository.retryBatchItem(job.batchId, runId, fromStepId);
+        else
+          await this.jobRepository.queue({
+            name: JobName.WorkflowAssetTrigger,
+            data: {
+              workflowId,
+              assetId,
+              runId,
+              causation: job.causation ?? workflowCausation.getStore(),
+              ...preparedSource,
+              attempt: 1,
+              fromStepId,
+              ...(runPath && { path: runPath }),
+              ...(Object.keys(job.values ?? {}).length > 0 && { values: job.values }),
+              definitionSha256: definitionSha256(expectedDefinition),
+              // FL-179: a replay of this run queues the same retry, not a second one
+              executionId: executionId ? getAutomaticRetryExecutionId(executionId) : crypto.randomUUID(),
+            },
+          });
+      } catch (queueError: any) {
+        // Without its automatic retry the run stays failed; the owner can retry it from run history.
+        this.logger.error(
+          `Unable to queue the automatic retry of workflow ${workflowId} run ${runId} from step ${fromStepId}: ${queueError}`,
+          queueError?.stack,
+        );
+      }
+    };
+
+    run: while (pending.length > 0) {
+      const { item, afterFailure } = pending.shift()!;
       if (!(await canContinue())) return JobStatus.Skipped;
-      const definitionStep = workflowActions(expectedDefinition.steps).find((item) => item.id === step.id);
+
+      if (item.type === 'block') {
+        const { block } = item;
+        // FL-1976: set for a block the run stops at
+        const reason = pauseKind(block.kind);
+        try {
+          if (block.kind === 'setVar' && typeof block.config?.name === 'string') {
+            values = { ...values, [block.config.name]: fillValues(String(block.config.value ?? ''), values) };
+            job.values = { ...job.values, [block.config.name]: values[block.config.name]! };
+          } else if (reason) {
+            const config = block.config ?? {};
+            const row = {
+              id: uuidFromText(`${executionId ?? runId}:${block.id}`),
+              workflowId,
+              ownerId: readResult.authUserId,
+              assetId,
+              runId,
+              stepId: block.id,
+              reason,
+              resumeAt: null as Date | null,
+              state: {
+                // what the run carries on as. A run on the library does not hold its place: the photo
+                // has passed through it, and carries on only while the automation is on. "Which photos"
+                // is not kept: the resumed photo is checked against the automation as it is then.
+                job: {
+                  workflowId,
+                  assetId,
+                  runId,
+                  attempt,
+                  causation: job.causation ?? workflowCausation.getStore(),
+                  path: plan.path.slice(0, item.decided),
+                  ...(Object.keys(job.values ?? {}).length > 0 && { values: job.values }),
+                },
+                ...(reason === 'ask' && {
+                  timeoutAnswer: config.onTimeout === 'continue' ? ('yes' as const) : ('no' as const),
+                }),
+              },
+            };
+            if (reason === 'limit') {
+              const turn = await this.workflowRepository.takeLimitTurn(
+                row,
+                Number(config.count),
+                limitWindowMs(config),
+                { wait: !batchContext },
+              );
+              if (turn === 'passed') continue;
+              if (turn === 'full' && batchContext) {
+                batchContext.paced = true;
+                return JobStatus.Skipped;
+              }
+              return;
+            }
+            if (reason === 'wait') {
+              const { timezone } = await workflowService.capabilities();
+              row.resumeAt = waitResumeAt(config, new Date(), timezone);
+              await this.workflowRepository.pauseRun(row);
+              return;
+            }
+            row.resumeAt = new Date(Date.now() + (Number(config.days) || 3) * 24 * HOUR_MS);
+            if (await this.workflowRepository.pauseRun(row)) {
+              await this.askOwner(readResult.authUserId, workflow, config.by);
+            }
+            return;
+          } else if (block.kind === 'run') {
+            const stepId = itemId(item);
+            if (!completedSteps.has(stepId)) {
+              await this.runAnother(workflow, block.config?.workflowId, job);
+              if (executionId) {
+                await this.workflowRepository.completeStep({ executionId, workflowId, stepId, halted: false });
+              }
+            }
+          }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          this.logger.warn(`Workflow ${workflowId} run ${runId} (attempt ${attempt}) stopped at a block: ${message}`);
+          await record({ result: WorkflowResult.Error, errorCode: WorkflowRunErrorCode.StepFailed, error: message });
+          return JobStatus.Failed;
+        }
+        continue;
+      }
+
+      const step = rows.get(item.step.id)!;
+      const definitionStep = workflowActions(expectedDefinition.steps).find((entry) => entry.id === step.id);
       const completed = completedSteps.get(step.id);
       if (completed) {
         replayed = true;
@@ -1522,134 +1832,130 @@ export class WorkflowExecutionService extends BaseService {
         }
         continue;
       }
-      // FL-169: set once the step's changes are written; a later failure in the step must not run it again
-      let applied = false;
-      let halts = false;
-      try {
-        const payload: WorkflowEventPayload<typeof type> = {
-          trigger: workflow.trigger,
-          type,
-          config: step.config ?? {},
-          workflow: {
-            id: workflowId,
-            authToken: this.sign(readResult.authUserId),
-            stepId: step.id,
-          },
-          data,
-        };
-        const context: HostContext = {
-          allowedHosts: step.allowedHosts,
-          causation: workflowCausation.getStore(),
-          deliveryId: `${runId}:${attempt}:${step.id}`,
-        };
+      if (step.methodName.startsWith('noop')) {
+        continue;
+      }
+      // FL-1977: If a step fails tries the step again this many times before its own path runs
+      let failures = 0;
+      for (;;) {
+        // FL-169: set once the step's changes are written; a later failure in the step must not run it again
+        let applied = false;
+        let halts = false;
+        try {
+          const payload: WorkflowEventPayload<typeof type> = {
+            trigger: workflow.trigger,
+            type,
+            config: usedValues.size > 0 ? fillValues(step.config ?? {}, values) : (step.config ?? {}),
+            workflow: {
+              id: workflowId,
+              authToken: this.sign(readResult.authUserId),
+              stepId: step.id,
+            },
+            data,
+          };
+          const context: HostContext = {
+            allowedHosts: step.allowedHosts,
+            causation: workflowCausation.getStore(),
+            deliveryId: `${runId}:${attempt}:${step.id}`,
+          };
 
-        if (step.methodName.startsWith('noop')) {
-          continue;
-        }
-
-        const result = await this.pluginRepository.callMethod<WorkflowResponse<T>>(
-          {
-            pluginKey: this.getPluginKey({ id: step.pluginId, hostFunctions: step.hostFunctions }),
-            methodName: step.methodName,
-          },
-          payload,
-          context,
-        );
-        halts = !(result?.workflow?.continue ?? true);
-        if (result?.changes) {
-          if (!(await canContinue())) return JobStatus.Skipped;
-          await write(
+          const result = await this.pluginRepository.callMethod<WorkflowResponse<T>>(
             {
-              user: {
-                id: readResult.authUserId,
-              },
-              hideNsfwAssets: true,
-            } as AuthDto,
-            result.changes,
+              pluginKey: this.getPluginKey({ id: step.pluginId, hostFunctions: step.hostFunctions }),
+              methodName: step.methodName,
+            },
+            payload,
+            context,
           );
-        }
-        // The step has run and its changes are written. Reading the data back and saving the step's
-        // own config can still fail; the automatic retry then resumes after this step.
-        applied = true;
-        // FL-179: recorded outside the job, so a replay of this job does not run the step again
-        if (executionId) {
-          await this.workflowRepository.completeStep({ executionId, workflowId, stepId: step.id, halted: halts });
-        }
-        if (result?.changes) {
-          ({ data } = await read(type));
-        }
-
-        if (result?.config) {
-          if (job.batchId)
-            await this.workflowRepository.updateStepConfig(workflowId, step.id, result.config, {
-              batchId: job.batchId,
-              expectedHash: workflowDefinitionHash(expectedDefinition),
-            });
-          else await this.workflowRepository.updateStepConfig(workflowId, step.id, result.config);
-          if (definitionStep) {
-            definitionStep.config = structuredClone(result.config);
-          }
-        }
-
-        // The halt is recorded after the loop: in here, a record that failed to save would be taken
-        // for a failed step, and the automatic retry would run this finished step again.
-        if (halts) {
-          haltedStepId = step.id;
-          break;
-        }
-      } catch (error) {
-        this.logger.error(`Error executing workflow ${workflowId} run ${runId} (attempt ${attempt}):`, error);
-
-        // Imported definitions keep fields this server does not use; a credential can sit there as
-        // well as in the step's parameters, so both are scrubbed from what run history keeps.
-        const message = redactRunError(error instanceof Error ? error.message : String(error), {
-          config: step.config ?? null,
-          stepExtra: definitionStep?.extra ?? null,
-          workflowExtra: expectedDefinition.extra ?? null,
-        });
-        await record({
-          result: WorkflowResult.Error,
-          workflowStepId: step.id,
-          errorCode: WorkflowRunErrorCode.StepFailed,
-          error: message,
-        });
-
-        // A step that failed before its changes were written runs again. One whose changes were written
-        // is not repeated: the retry resumes at the next step, and there is none when this step was the
-        // last or asked the run to stop.
-        let retryFromStepId: string | undefined = step.id;
-        if (applied) {
-          retryFromStepId = halts ? undefined : steps[index + 1]?.id;
-        }
-        if (attempt === 0 && !job.manual && retryFromStepId) {
-          try {
-            if (job.batchId) await this.workflowRepository.retryBatchItem(job.batchId, runId, retryFromStepId);
-            else
-              await this.jobRepository.queue({
-                name: JobName.WorkflowAssetTrigger,
-                data: {
-                  workflowId,
-                  assetId,
-                  runId,
-                  causation: job.causation ?? workflowCausation.getStore(),
-                  ...preparedSource,
-                  attempt: 1,
-                  fromStepId: retryFromStepId,
-                  definitionSha256: definitionSha256(expectedDefinition),
-                  // FL-179: a replay of this run queues the same retry, not a second one
-                  executionId: executionId ? getAutomaticRetryExecutionId(executionId) : crypto.randomUUID(),
+          halts = !(result?.workflow?.continue ?? true);
+          if (result?.changes) {
+            if (!(await canContinue())) return JobStatus.Skipped;
+            await write(
+              {
+                user: {
+                  id: readResult.authUserId,
                 },
-              });
-          } catch (queueError: any) {
-            // Without its automatic retry the run stays failed; the owner can retry it from run history.
-            this.logger.error(
-              `Unable to queue the automatic retry of workflow ${workflowId} run ${runId} from step ${retryFromStepId}: ${queueError}`,
-              queueError?.stack,
+                hideNsfwAssets: true,
+              } as AuthDto,
+              result.changes,
             );
           }
-        }
+          // The step has run and its changes are written. Reading the data back and saving the step's
+          // own config can still fail; the automatic retry then resumes after this step.
+          applied = true;
+          // FL-179: recorded outside the job, so a replay of this job does not run the step again
+          if (executionId) {
+            await this.workflowRepository.completeStep({ executionId, workflowId, stepId: step.id, halted: halts });
+          }
+          if (result?.changes) {
+            ({ data } = await read(type));
+          }
 
-        return JobStatus.Failed;
+          if (result?.config) {
+            if (job.batchId)
+              await this.workflowRepository.updateStepConfig(workflowId, step.id, result.config, {
+                batchId: job.batchId,
+                expectedHash: workflowDefinitionHash(expectedDefinition),
+              });
+            else await this.workflowRepository.updateStepConfig(workflowId, step.id, result.config);
+            if (definitionStep) {
+              definitionStep.config = structuredClone(result.config);
+            }
+          }
+
+          // The halt is recorded after the loop: in here, a record that failed to save would be taken
+          // for a failed step, and the automatic retry would run this finished step again.
+          if (halts) {
+            haltedStepId = step.id;
+            break run;
+          }
+          break;
+        } catch (error) {
+          // FL-1977: a step that fails before its changes are written is tried again, then its failure
+          // path runs and the run carries on after it. ponytail: the tries follow each other at once;
+          // wait between them (a Wait block in the path does today) if a busy service needs the pause.
+          if (item.onError && !applied) {
+            if (failures < item.onError.retries) {
+              failures++;
+              continue;
+            }
+            this.logger.warn(
+              `Workflow ${workflowId} run ${runId} step ${step.id} failed ${failures + 1} times; running its failure path: ${error}`,
+            );
+            runPath = [...(runPath ?? []), { blockId: item.onError.blockId, pathId: item.onError.pathId }];
+            pending.unshift(...runnable(item.onError.items).map((next) => ({ item: next, afterFailure: true })));
+            break;
+          }
+          this.logger.error(`Error executing workflow ${workflowId} run ${runId} (attempt ${attempt}):`, error);
+
+          // Imported definitions keep fields this server does not use; a credential can sit there as
+          // well as in the step's parameters, so both are scrubbed from what run history keeps.
+          const message = redactRunError(error instanceof Error ? error.message : String(error), {
+            config: step.config ?? null,
+            stepExtra: definitionStep?.extra ?? null,
+            workflowExtra: expectedDefinition.extra ?? null,
+          });
+          await record({
+            result: WorkflowResult.Error,
+            workflowStepId: step.id,
+            errorCode: WorkflowRunErrorCode.StepFailed,
+            error: message,
+          });
+
+          // A step that failed before its changes were written runs again. One whose changes were written
+          // is not repeated: the retry resumes at the next step, and there is none when this step was the
+          // last or asked the run to stop. A step of a failure path is not retried: the retry would not
+          // find it, as the step it follows would have to fail again first.
+          let retryFromStepId: string | undefined = step.id;
+          if (applied) {
+            retryFromStepId = halts || !pending[0] ? undefined : itemId(pending[0].item);
+          }
+          if (attempt === 0 && !job.manual && retryFromStepId && !afterFailure && !pending[0]?.afterFailure) {
+            await queueRetry(retryFromStepId);
+          }
+
+          return JobStatus.Failed;
+        }
       }
     }
 
@@ -1670,6 +1976,75 @@ export class WorkflowExecutionService extends BaseService {
 
     await finish({ result: WorkflowResult.Completed });
     this.logger.debug(`Workflow ${workflowId} run ${runId} executed successfully`);
+  }
+
+  /**
+   * FL-1977: Run another automation hands the photo to another of the owner's automations, as its own
+   * run on the same causal chain. A chain stops at {@link WORKFLOW_MAX_CHAIN} automations, and one that
+   * already ran for this photo in the chain is refused, so automations cannot run each other in a loop.
+   * A replay of this job queues the same run (its ids come from this job and the automation it runs).
+   */
+  private async runAnother(
+    workflow: RunnableWorkflow,
+    targetId: unknown,
+    job: JobOf<JobName.WorkflowAssetTrigger> & { runId: string },
+  ) {
+    const { assetId } = job;
+    const causation = workflowCausation.getStore() ?? job.causation ?? [];
+    const ran = causation.filter((entry) => !entry.startsWith('chain:'));
+    if (typeof targetId !== 'string' || ran.includes(`${targetId}:${assetId}`)) {
+      throw new Error(
+        'Run another automation was stopped: that automation already ran for this photo, so the two would run each other without end.',
+      );
+    }
+    if (ran.length >= WORKFLOW_MAX_CHAIN) {
+      throw new Error(
+        `Run another automation was stopped: ${WORKFLOW_MAX_CHAIN} automations in a row have already run for this photo.`,
+      );
+    }
+    const target = await this.workflowRepository.get(targetId);
+    if (!target || target.ownerId !== workflow.ownerId) {
+      throw new Error('The automation this one runs was deleted. Open this automation and choose another.');
+    }
+    if (!target.enabled) {
+      // it is paused: there is nothing to run
+      return;
+    }
+    const seed = `${job.executionId ?? job.runId}:${targetId}`;
+    await this.jobRepository.queue({
+      name: JobName.WorkflowAssetTrigger,
+      data: {
+        workflowId: targetId,
+        assetId,
+        runId: uuidFromText(`${seed}:run`),
+        executionId: uuidFromText(`${seed}:execution`),
+        causation: [...causation, `${targetId}:${assetId}`],
+      },
+    });
+  }
+
+  /**
+   * FL-1976: tells the owner a photo waits for their answer. The notification service sends one message
+   * an hour for each automation, so a big import is one message, not thousands. A message that cannot be
+   * sent (email is not set up) leaves the request in the approvals list.
+   * ponytail: the message is English and has no preview of the photo; translate it with the email
+   * templates when the approvals list ships
+   */
+  private async askOwner(ownerId: string, workflow: RunnableWorkflow, by: unknown) {
+    const notificationService = BaseService.create(NotificationService, this);
+    for (const channel of ['notify', 'email'] as const) {
+      if (by !== 'both' && (channel === 'email') !== (by === 'email')) continue;
+      try {
+        await notificationService.sendAutomationMessage({ user: { id: ownerId } } as AuthDto, {
+          channel,
+          workflowId: workflow.id,
+          title: `${workflow.name || 'An automation'} is asking first`,
+          message: 'Photos are waiting for your answer. Open Automations to say yes or no.',
+        });
+      } catch (error) {
+        this.logger.warn(`Unable to ask the owner of workflow ${workflow.id} by ${channel}: ${error}`);
+      }
+    }
   }
 
   /** Whether this attempt of the run is already logged as completed or halted; unknown counts as not. */

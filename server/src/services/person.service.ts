@@ -75,7 +75,7 @@ import {
   SystemMetadataKey,
   VectorIndex,
 } from 'src/enum.js';
-import { advanceJobProgress, deferJobAdoption, publishJobResult } from 'src/queue/context.js';
+import { advanceJobProgress, afterJobCommit, deferJobAdoption, publishJobResult } from 'src/queue/context.js';
 import { deferJobUntilDependency } from 'src/queue/dependency.js';
 import { processingSetAsideOverride } from 'src/queue/processing-failure.js';
 import { assertPublicationSource, publicationTransaction } from 'src/queue/transaction.js';
@@ -205,9 +205,19 @@ export const mergeProfiles = (
 
 /** FL-1789: a viewer variant in use is counted again daily, so summaries this old belong to one nobody reads. */
 const SUMMARY_ABANDONED_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
+/** Debounce window for queuing merge-candidate refreshes after concurrent face recognition commits. */
+const MERGE_CANDIDATES_DEBOUNCE_MS = 30_000;
+const MERGE_CANDIDATES_DEBOUNCE_MAX_OWNERS = 1000;
+const MERGE_CANDIDATES_RETRY_DELAYS_MS = [2000, 5000, 15_000] as const;
 
 @Injectable()
 export class PersonService extends BaseService {
+  /** Per-owner timestamp of the last debounced merge-candidates enqueue from facial recognition. */
+  private readonly mergeCandidatesQueuedAt = new Map<string, number>();
+  /** Bounded pending retry timers for failed post-commit merge-candidate enqueues, keyed by ownerId. */
+  private readonly mergeCandidatesRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private shuttingDown = false;
+
   /** FL-455: photos whose face detection is routed to Frameleaf Cloud wait here for a batch. */
   private readonly cloudLibraryQueue = new CloudLibraryQueueWriter(
     () => ({ databaseRepository: this.databaseRepository, systemMetadataRepository: this.systemMetadataRepository }),
@@ -216,6 +226,11 @@ export class PersonService extends BaseService {
 
   @OnEvent({ name: 'AppShutdown' })
   async onShutdownFlushCloudLibraryQueue() {
+    this.shuttingDown = true;
+    for (const timer of this.mergeCandidatesRetryTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.mergeCandidatesRetryTimers.clear();
     try {
       await this.cloudLibraryQueue.flush();
     } catch (error) {
@@ -422,38 +437,78 @@ export class PersonService extends BaseService {
    */
   async getSplitSuggestions(auth: AuthDto): Promise<SplitSuggestionsResponseDto> {
     const options = getHiddenContentQueryOptions(auth);
-    const suggestions: PersonSplitSuggestionDto[] = [];
-    for (const candidate of await this.personRepository.getSplitCandidates(auth.user.id)) {
+    const candidates = (await this.personRepository.getSplitCandidates(auth.user.id)).filter(
       // FL-37: a person suppressed while the session is not unlocked is not there
-      if (isSuppressedWhileLocked(auth, 'person', candidate.personId)) {
-        continue;
+      (candidate) => !isSuppressedWhileLocked(auth, 'person', candidate.personId),
+    );
+    if (candidates.length === 0) {
+      return { suggestions: [] };
+    }
+
+    const personIds = candidates.map((candidate) => candidate.personId);
+    const [people, countsByPerson] = await Promise.all([
+      this.personRepository.getForMergePerson(personIds),
+      this.personRepository.getSplitFaceCountsBatch(
+        candidates.map((candidate) => ({ personGroupId: candidate.personId, faceIds: candidate.faceIds })),
+      ),
+    ]);
+    const personById = new Map(
+      people.filter((person) => person.ownerId === auth.user.id).map((person) => [person.personGroupId, person]),
+    );
+
+    const qualifying = candidates.flatMap((candidate) => {
+      const person = personById.get(candidate.personId);
+      const counts = countsByPerson.get(candidate.personId);
+      if (
+        !person ||
+        !counts ||
+        counts.faceIds.length < FACE_SPLIT_MIN_FACES ||
+        counts.total - counts.faceIds.length < FACE_SPLIT_MIN_FACES
+      ) {
+        return [];
       }
-      const person = await this.personRepository.getByGroupId({
-        ownerId: auth.user.id,
-        personGroupId: candidate.personId,
-      });
-      const { total, faceIds } = await this.personRepository.getSplitFaceCounts(candidate.personId, candidate.faceIds);
-      if (!person || faceIds.length < FACE_SPLIT_MIN_FACES || total - faceIds.length < FACE_SPLIT_MIN_FACES) {
-        continue;
+      return [{ candidate, person, total: counts.total, faceIds: counts.faceIds }];
+    });
+    if (qualifying.length === 0) {
+      return { suggestions: [] };
+    }
+
+    const evidenceByPerson = await this.personRepository.getSplitEvidenceBatch(
+      auth.user.id,
+      qualifying.map(({ candidate, faceIds }) => ({ personGroupId: candidate.personId, faceIds })),
+      options,
+    );
+    const allAssetIds = [
+      ...new Set(
+        evidenceByPerson.values().flatMap(({ person, other }) => [...person, ...other].map((face) => face.assetId)),
+      ),
+    ];
+    let assetById = new Map<string, Awaited<ReturnType<PersonRepository['getAssetsForFaceBoxes']>>[number]>();
+    if (allAssetIds.length > 0) {
+      try {
+        const assets = await this.personRepository.getAssetsForFaceBoxes(allAssetIds);
+        assetById = new Map(assets.map((asset) => [asset.id, asset]));
+      } catch {
+        // Preserve per-face fallback to fractionBox(face) when batch metadata lookup fails.
       }
-      const [personEvidence, otherEvidence] = await Promise.all(
-        [false, true].map(async (other) => {
-          const faces = await this.personRepository.getSplitEvidence(
-            auth.user.id,
-            candidate.personId,
-            faceIds,
-            other,
-            options,
-          );
-          return Promise.all(
-            faces.map(async (face) => ({
-              assetId: face.assetId,
-              faceId: face.faceId,
-              box: await this.displayedFaceBox(face.assetId, face),
-            })),
-          );
-        }),
+    }
+
+    const mapEvidence = (faces: Awaited<ReturnType<PersonRepository['getSplitEvidence']>>) =>
+      Promise.all(
+        faces.map(async (face) => ({
+          assetId: face.assetId,
+          faceId: face.faceId,
+          box: await this.displayedFaceBox(face.assetId, face, assetById.get(face.assetId)),
+        })),
       );
+
+    const suggestions: PersonSplitSuggestionDto[] = [];
+    for (const { candidate, person, total, faceIds } of qualifying) {
+      const evidence = evidenceByPerson.get(candidate.personId);
+      const [personEvidence, otherEvidence] = await Promise.all([
+        mapEvidence(evidence?.person ?? []),
+        mapEvidence(evidence?.other ?? []),
+      ]);
       suggestions.push({
         person: mapPerson(person),
         faceCount: faceIds.length,
@@ -683,9 +738,93 @@ export class PersonService extends BaseService {
     ]);
   }
 
-  private async refreshIdentities(ownerId: string, change: { personGroupIds?: string[]; assetIds?: string[] }) {
+  private recordMergeCandidatesQueued(ownerId: string, now: number) {
+    if (
+      this.mergeCandidatesQueuedAt.size >= MERGE_CANDIDATES_DEBOUNCE_MAX_OWNERS &&
+      !this.mergeCandidatesQueuedAt.has(ownerId)
+    ) {
+      const oldest = this.mergeCandidatesQueuedAt.keys().next().value;
+      if (oldest !== undefined) {
+        this.mergeCandidatesQueuedAt.delete(oldest);
+      }
+    }
+    this.mergeCandidatesQueuedAt.delete(ownerId);
+    this.mergeCandidatesQueuedAt.set(ownerId, now);
+  }
+
+  private clearMergeCandidatesRetry(ownerId: string) {
+    const existing = this.mergeCandidatesRetryTimers.get(ownerId);
+    if (existing !== undefined) {
+      clearTimeout(existing);
+      this.mergeCandidatesRetryTimers.delete(ownerId);
+    }
+  }
+
+  private scheduleMergeCandidatesRetry(ownerId: string, attempt = 0) {
+    if (this.shuttingDown || attempt >= MERGE_CANDIDATES_RETRY_DELAYS_MS.length) {
+      return;
+    }
+    if (
+      this.mergeCandidatesRetryTimers.has(ownerId) ||
+      this.mergeCandidatesRetryTimers.size >= MERGE_CANDIDATES_DEBOUNCE_MAX_OWNERS
+    ) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      this.mergeCandidatesRetryTimers.delete(ownerId);
+      if (this.shuttingDown) {
+        return;
+      }
+      const now = Date.now();
+      const last = this.mergeCandidatesQueuedAt.get(ownerId);
+      if (last !== undefined && now - last < MERGE_CANDIDATES_DEBOUNCE_MS) {
+        return;
+      }
+      void this.queueMergeCandidates(ownerId)
+        .then(() => {
+          this.recordMergeCandidatesQueued(ownerId, Date.now());
+        })
+        .catch((error) => {
+          this.logger.warn(
+            `Retry ${attempt + 1}/${MERGE_CANDIDATES_RETRY_DELAYS_MS.length} failed to queue merge candidates for ${ownerId}: ${error}`,
+          );
+          this.scheduleMergeCandidatesRetry(ownerId, attempt + 1);
+        });
+    }, MERGE_CANDIDATES_RETRY_DELAYS_MS[attempt]);
+    timer.unref?.();
+    this.mergeCandidatesRetryTimers.set(ownerId, timer);
+  }
+
+  private scheduleMergeCandidatesAfterCommit(ownerId: string) {
+    return afterJobCommit(async () => {
+      const now = Date.now();
+      const last = this.mergeCandidatesQueuedAt.get(ownerId);
+      if (last !== undefined && now - last < MERGE_CANDIDATES_DEBOUNCE_MS) {
+        return;
+      }
+      this.recordMergeCandidatesQueued(ownerId, now);
+      try {
+        await this.queueMergeCandidates(ownerId);
+        this.clearMergeCandidatesRetry(ownerId);
+      } catch (error) {
+        this.mergeCandidatesQueuedAt.delete(ownerId);
+        this.scheduleMergeCandidatesRetry(ownerId, 0);
+        throw error;
+      }
+    });
+  }
+
+  private async refreshIdentities(
+    ownerId: string,
+    change: { personGroupIds?: string[]; assetIds?: string[] },
+    options?: { deferMergeCandidates?: boolean },
+  ) {
     // every face change comes through here: the people it touched may now pair up differently
-    await this.queueMergeCandidates(ownerId);
+    if (options?.deferMergeCandidates) {
+      await this.scheduleMergeCandidatesAfterCommit(ownerId);
+    } else {
+      await this.queueMergeCandidates(ownerId);
+    }
     const personGroupIds = [...new Set(change.personGroupIds)];
     const assetIds = [...new Set(change.assetIds)];
     if (personGroupIds.length === 0 && assetIds.length === 0) {
@@ -1035,6 +1174,11 @@ export class PersonService extends BaseService {
   }
 
   async createNewFeaturePhoto(changeFeaturePhoto: PersonId[]) {
+    await this.jobRepository.queueAll(await this.chooseFeaturePhotos(changeFeaturePhoto));
+  }
+
+  /** Gives each person a new main photo and returns the thumbnail jobs, for a caller that queues them itself. */
+  async chooseFeaturePhotos(changeFeaturePhoto: PersonId[]): Promise<JobItem[]> {
     this.logger.debug(
       `Changing feature photos for ${changeFeaturePhoto.length} ${changeFeaturePhoto.length > 1 ? 'people' : 'person'}`,
     );
@@ -1059,7 +1203,7 @@ export class PersonService extends BaseService {
       }
     }
 
-    await this.jobRepository.queueAll(jobs);
+    return jobs;
   }
 
   async getById(auth: AuthDto, personGroupId: string): Promise<PersonResponseDto> {
@@ -2067,22 +2211,24 @@ export class PersonService extends BaseService {
     }
 
     const recognize = async (): Promise<JobStatus> => {
-      let face = await this.personRepository.getFaceForFacialRecognitionJob(id);
+      const tx = publicationTransaction.getStore();
+      if (tx) {
+        const ref = await tx.selectFrom('asset_face').select('assetId').where('id', '=', id).executeTakeFirst();
+        if (!ref) {
+          // The face was removed after this job was queued (re-detection, deleted photo): nothing to recognise.
+          this.logger.debug(`Face ${id} no longer exists, skipping`);
+          return JobStatus.Skipped;
+        }
+        // The row locks close the manual-correction race before group/person creation.
+        await tx.selectFrom('asset').select('id').where('id', '=', ref.assetId).forUpdate().executeTakeFirstOrThrow();
+        await tx.selectFrom('asset_face').select('id').where('id', '=', id).forUpdate().executeTakeFirstOrThrow();
+      }
+
+      const face = await this.personRepository.getFaceForFacialRecognitionJob(id);
       if (!face || !face.asset) {
         // The face was removed after this job was queued (re-detection, deleted photo): nothing to recognise.
         this.logger.debug(`Face ${id} no longer exists, skipping`);
         return JobStatus.Skipped;
-      }
-
-      const tx = publicationTransaction.getStore();
-      if (tx) {
-        // The row locks close the manual-correction race before group/person creation.
-        await tx.selectFrom('asset').select('id').where('id', '=', face.assetId).forUpdate().executeTakeFirstOrThrow();
-        await tx.selectFrom('asset_face').select('id').where('id', '=', id).forUpdate().executeTakeFirstOrThrow();
-        face = await this.personRepository.getFaceForFacialRecognitionJob(id);
-        if (!face?.asset) {
-          return JobStatus.Skipped;
-        }
       }
 
       if (face.sourceType !== SourceType.MachineLearning) {
@@ -2216,9 +2362,9 @@ export class PersonService extends BaseService {
         ]);
         // FL-57: a named person now shows in this photo, so its generated text may name the wrong people
         if (person?.name) {
-          await this.refreshIdentities(ownerId, { assetIds: [face.assetId] });
+          await this.refreshIdentities(ownerId, { assetIds: [face.assetId] }, { deferMergeCandidates: true });
         } else {
-          await this.queueMergeCandidates(ownerId);
+          await this.scheduleMergeCandidatesAfterCommit(ownerId);
         }
 
         if (!person && unfeatured) {

@@ -202,6 +202,29 @@ const SharedLinkSubAlbumResponseSchema = z
   .describe('A sub-album reachable through a shared link')
   .meta({ id: 'SharedLinkSubAlbumResponseDto' });
 
+/** FL-915: how much a link was used by people other than its owner. Totals only; nothing about who they were. */
+const SharedLinkStatsResponseSchema = z
+  .object({
+    viewCount: z.int().min(0).describe('How many times the link was opened, not counting its owner'),
+    downloadCount: z.int().min(0).describe('How many downloads were made through the link, not counting its owner'),
+    lastViewedAt: isoDatetimeToDate.nullable().describe('When the link was last opened; null when it never was'),
+    lastDownloadedAt: isoDatetimeToDate
+      .nullable()
+      .describe('When something was last downloaded through the link; null when nothing was'),
+  })
+  .describe('Shared link view and download totals')
+  .meta({ id: 'SharedLinkStatsResponseDto' });
+
+export type SharedLinkStats = z.infer<typeof SharedLinkStatsResponseSchema>;
+
+/** FL-915: the totals of a link nobody has opened yet. */
+export const emptySharedLinkStats = (): SharedLinkStats => ({
+  viewCount: 0,
+  downloadCount: 0,
+  lastViewedAt: null,
+  lastDownloadedAt: null,
+});
+
 const SharedLinkResponseSchema = z
   .object({
     id: z.uuidv4().describe('Shared link ID'),
@@ -292,6 +315,12 @@ const SharedLinkResponseSchema = z
         "FL-788: an address that serves the link's photo as an image file, for embedding in forums and websites. Set only for a link to exactly one photo with downloads allowed, no password and no expiry passed; null otherwise. On the server's external domain when one is set, otherwise a path from the server's root: /api/shared-links/direct/s/<slug>.jpg for a link with a slug, /api/shared-links/direct/key/<key>.jpg otherwise.",
       )
       .meta(new HistoryBuilder().added('v3.4.0').getExtensions()),
+    stats: SharedLinkStatsResponseSchema.nullable()
+      .optional()
+      .describe(
+        "FL-915: how many times the link was opened and downloaded from, and when it last was, not counting its owner's own visits. Sent only to the link's owner; left out of what the link's visitors receive.",
+      )
+      .meta(new HistoryBuilder().added('v3.5.0').getExtensions()),
   })
   .describe('Shared link response')
   .meta({ id: 'SharedLinkResponseDto' });
@@ -412,7 +441,7 @@ const albumCoverAssets = (album: SharedLink['album']): { id: string }[] => {
 
 export function mapSharedLink(
   sharedLink: SharedLink,
-  options: { stripAssetMetadata: boolean; externalDomain?: string; visitor?: boolean },
+  options: { stripAssetMetadata: boolean; externalDomain?: string; visitor?: boolean; stats?: SharedLinkStats },
 ): SharedLinkResponseDto {
   // FL-887: a visitor of an upload-only link learns the album's name and the owner's name, and nothing of what is in it
   if (options.visitor && sharedLink.uploadOnly) {
@@ -473,6 +502,8 @@ export function mapSharedLink(
     directUrl: sharedLinkDirectUrl(sharedLink, options.externalDomain),
     // pick the name explicitly so nothing else about the owner can ride along
     owner: sharedLink.owner ? { name: sharedLink.owner.name } : undefined,
+    // FL-915: the owner's figures never go to a visitor of the link
+    ...(options.stats && !options.visitor ? { stats: options.stats } : {}),
   };
 
   // unless we select sharedLink.album.sharedLinks this will be wrong

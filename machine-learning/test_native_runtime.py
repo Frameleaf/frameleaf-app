@@ -87,7 +87,20 @@ def test_native_settings_require_auth_and_only_use_private_verified_models(tmp_p
     configured = configure_runtime(options, {"FRAMELEAF_ML_AUTH_TOKEN": "x" * 48})
     assert configured["MACHINE_LEARNING_MODEL_DOWNLOADS"] == "false"
     assert configured["MACHINE_LEARNING_WORKERS"] == "1"
-    assert configured["MACHINE_LEARNING_REQUEST_THREADS"] == "1"
+    assert configured["MACHINE_LEARNING_REQUEST_THREADS"] == "4"
+    assert (
+        configure_runtime(options, {"FRAMELEAF_ML_AUTH_TOKEN": "x" * 48, "MACHINE_LEARNING_REQUEST_THREADS": "8"})[
+            "MACHINE_LEARNING_REQUEST_THREADS"
+        ]
+        == "8"
+    )
+    dml_options = NativeRuntimeOptions(cache_dir=tmp_path, port=34219, provider="DmlExecutionProvider")
+    assert (
+        configure_runtime(dml_options, {"FRAMELEAF_ML_AUTH_TOKEN": "x" * 48, "MACHINE_LEARNING_REQUEST_THREADS": "8"})[
+            "MACHINE_LEARNING_REQUEST_THREADS"
+        ]
+        == "1"
+    )
     assert configured["MACHINE_LEARNING_CACHE_FOLDER"] == str(tmp_path.resolve())
     assert configured["FRAMELEAF_HOST"] == "127.0.0.1"
     with pytest.raises(ValueError, match="auth_token_required"):
@@ -204,7 +217,7 @@ def test_unqualified_native_app_cannot_predict() -> None:
         assert response.status_code == 503
 
 
-def test_bound_native_app_refuses_changed_request_and_changed_runtime(monkeypatch) -> None:
+def test_bound_native_app_refuses_changed_request_and_runs_without_post_recheck(monkeypatch) -> None:
     from fastapi.testclient import TestClient
 
     from frameleaf_ml import main
@@ -212,24 +225,20 @@ def test_bound_native_app_refuses_changed_request_and_changed_runtime(monkeypatc
 
     class Binding:
         calls = 0
-        changed = False
 
         async def preload(self):
             pass
 
-        def check(self, entries, kind):
+        def resolve(self, entries, kind):
             self.calls += 1
             if entries != {"clip": {"textual": {"modelName": "ViT-B-32__openai"}}} or kind != "text":
                 raise ValueError("native_request_binding_mismatch")
-            if self.changed:
-                raise ValueError("native_runtime_or_driver_changed")
             return ([], [])
 
     binding = Binding()
 
     async def predict(**kwargs):
         assert main.active_requests > 0, "native request must retain existing idle-shutdown fencing"
-        binding.changed = True
         return main.ORJSONResponse({"clip": "[1,2]"})
 
     monkeypatch.setattr(main, "predict", predict)
@@ -238,9 +247,9 @@ def test_bound_native_app_refuses_changed_request_and_changed_runtime(monkeypatc
         assert client.post("/predict", data={"entries": "{}", "text": "fixture"}).status_code == 409
         assert binding.calls == 1
         response = client.post("/predict", data={"entries": entries, "text": "fixture"})
-        assert response.status_code == 409
-        assert "clip" not in response.json()
-        assert binding.calls == 3
+        assert response.status_code == 200
+        assert response.json() == {"clip": "[1,2]"}
+        assert binding.calls == 2
 
 
 def test_binding_set_cli_is_explicit_and_checks_pair_counts_before_imports(tmp_path):
@@ -249,7 +258,10 @@ def test_binding_set_cli_is_explicit_and_checks_pair_counts_before_imports(tmp_p
             ["--spec", "a", "--qualification-report", "b", "--spec", "c", "--qualification-report", "d"],
             "native_binding_set_flag_required",
         ),
-        (["--binding-set", "--spec", "a"], "native_binding_pair_required"),
+        (
+            ["--binding-set", "--spec", "a", "--spec", "b", "--qualification-report", "r"],
+            "native_binding_pair_required",
+        ),
         (["--binding-set"], "native_binding_pair_required"),
     ]:
         result = subprocess.run(

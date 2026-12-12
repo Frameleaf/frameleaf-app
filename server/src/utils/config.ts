@@ -12,6 +12,7 @@ import {
   SystemConfig,
   UserVisibility,
   defaults,
+  effectiveUserVisibility,
   mapAdminConfig,
 } from 'src/dtos/config.dto.js';
 import { DatabaseLock, SystemMetadataKey } from 'src/enum.js';
@@ -92,8 +93,9 @@ export const getConfig = async (repos: RepoDeps, { withCache }: { withCache: boo
 export const readConfig = async (repos: RepoDeps): Promise<SystemConfig> => {
   if (!repos.configRepo.getEnv().configFile) {
     const epoch = await repos.metadataRepo.getEffectiveConfigEpoch();
+    // Only bootstrap moves a file epoch to the database (initializeEffectiveConfig); a reader never does.
     if (epoch && epoch.sourceKind !== 'database') throw new ConflictException('effective_config_source_changed');
-    const raw = await buildConfig(repos, !!epoch?.recoveryMl);
+    const raw = await buildConfig(repos, !!epoch?.recoveryMl, 'database');
     if (!epoch) return raw;
     assertEpoch(epoch);
     await assertRecoveryRegistry(repos, epoch);
@@ -115,7 +117,12 @@ export const readConfig = async (repos: RepoDeps): Promise<SystemConfig> => {
   }
   assertEpoch(epoch);
   await assertRecoveryRegistry(repos, epoch);
-  if (epoch.sourceKind !== 'file') throw new ConflictException('effective_config_source_changed');
+  if (epoch.sourceKind === 'database') {
+    // FL-1997: bootstrap could not activate the file (initializeEffectiveConfig logged why), so the
+    // settings saved in the database stay in effect, read-only, until the file can be activated.
+    const raw = await buildConfig(repos, !!epoch.recoveryMl, 'database');
+    return epoch.recoveryMl ? applyRecoveryMlOverlay(raw, epoch.recoveryMl) : raw;
+  }
   const cached = fileSnapshots.get(repos.configRepo);
   if (cached?.epoch === epoch.epoch && cached.digest === epoch.digest) return cloneDeep(cached.config);
   const raw = await prepareFileConfig(repos);
@@ -128,7 +135,14 @@ export const readConfig = async (repos: RepoDeps): Promise<SystemConfig> => {
 const configDigest = (value: SystemConfig) => createHash('sha256').update(canonicalJson(value)).digest('hex');
 
 /** Newest first, so an approved file can still match the defaults from its own version. */
-const ADDED_CONFIG_PATHS = ['server.userVisibility', 'connectedApps.allowMcp', 'localFeatures.assistant'] as const;
+// newest first: the fallback removes them one by one, so a file approved just before the newest setting
+// matches after removing only that one
+const ADDED_CONFIG_PATHS = [
+  'machineLearning.clip.wildlife',
+  'server.userVisibility',
+  'connectedApps.allowMcp',
+  'localFeatures.assistant',
+] as const;
 const epochFor = (value: SystemConfig, sourceKind: Epoch['sourceKind'], epoch: number): Epoch => ({
   format: 1,
   epoch,
@@ -141,14 +155,27 @@ const epochFor = (value: SystemConfig, sourceKind: Epoch['sourceKind'], epoch: n
  * Bootstrap publishes an absent database epoch without changing any settings. A database epoch
  * whose digest no longer matches (an upgrade changed the defaults the stored values merge over)
  * is re-published as the next epoch under the write lock, so readers holding the old epoch see it
- * change. A source-kind change (file vs database) is still refused.
+ * change.
+ *
+ * FL-1997: bootstrap is also where the source changes. With FRAMELEAF_CONFIG_FILE set over a
+ * database epoch, a valid file becomes the next (file) epoch; an unusable file is logged and the
+ * database settings stay in effect, so the server starts instead of crash-looping. Without it over
+ * a file epoch, the settings saved in the database become the next (database) epoch. Every file
+ * activation copies the file's settings into the database (mirrorFileConfig), so they are the last
+ * effective values.
  */
 export async function initializeEffectiveConfig(repos: RepoDeps): Promise<void> {
   if (repos.configRepo.getEnv().configFile) {
+    await withEffectiveConfigWrite(repos, (bound) => initializeFileConfig(bound));
     await readConfig(repos);
     return;
   }
   await withEffectiveConfigWrite(repos, async (bound) => {
+    const previous = await bound.metadataRepo.getEffectiveConfigEpoch();
+    if (previous?.sourceKind === 'file') {
+      await switchToDatabaseConfig(bound, previous);
+      return;
+    }
     const candidate = await readConfig(bound);
     const current = await bound.metadataRepo.getEffectiveConfigEpoch();
     if (!current) {
@@ -164,6 +191,115 @@ export async function initializeEffectiveConfig(repos: RepoDeps): Promise<void> 
     if (!Number.isSafeInteger(next.epoch)) throw new ConflictException('effective_config_epoch_exhausted');
     await bound.metadataRepo.set(SystemMetadataKey.EffectiveConfigEpoch, next);
   });
+}
+
+const FILE_SWITCH_REFUSED = 'FRAMELEAF_CONFIG_FILE is set, but the server cannot switch to the config file';
+const FILE_SWITCH_KEEPS_DATABASE =
+  'The settings saved in the database stay in effect and cannot be edited. Fix the file and restart the server, or remove FRAMELEAF_CONFIG_FILE.';
+
+/** Called inside withEffectiveConfigWrite at bootstrap with FRAMELEAF_CONFIG_FILE set. */
+async function initializeFileConfig(repos: RepoDeps): Promise<void> {
+  const current = await repos.metadataRepo.getEffectiveConfigEpoch();
+  if (current?.sourceKind !== 'database') {
+    // first boot publishes the file epoch; an activated one must still be reproduced by the file
+    await readConfig(repos);
+    const activated = await repos.metadataRepo.getEffectiveConfigEpoch();
+    const raw = activated ? await activatedFileRaw(repos, activated) : undefined;
+    if (raw) await mirrorFileConfig(repos, raw);
+    return;
+  }
+  assertEpoch(current);
+  await assertRecoveryRegistry(repos, current);
+  let raw: SystemConfig;
+  try {
+    raw = await prepareFileConfig(repos);
+  } catch (error) {
+    if (!(error instanceof ConflictException)) throw error;
+    // the reason names no path or file contents (prepareFileConfig keeps parser details private)
+    repos.logger.error(
+      `${FILE_SWITCH_REFUSED}: it is missing, unreadable or invalid (${error.message}). ${FILE_SWITCH_KEEPS_DATABASE}`,
+    );
+    return;
+  }
+  const overlay = carriedOverlay(current, raw);
+  if (current.recoveryMl && !overlay) {
+    repos.logger.error(
+      `${FILE_SWITCH_REFUSED}: a buddy backup recovery set the machine learning settings and the file changes them. ${FILE_SWITCH_KEEPS_DATABASE}`,
+    );
+    return;
+  }
+  const candidate = overlay ? applyRecoveryMlOverlay(raw, overlay) : raw;
+  const next = epochFor(candidate, 'file', current.epoch + 1);
+  if (overlay) next.recoveryMl = overlay;
+  if (current.recoveryMlBinding) next.recoveryMlBinding = current.recoveryMlBinding;
+  if (!Number.isSafeInteger(next.epoch)) throw new ConflictException('effective_config_epoch_exhausted');
+  await repos.metadataRepo.set(SystemMetadataKey.EffectiveConfigEpoch, next);
+  await mirrorFileConfig(repos, raw);
+  repos.logger.log(
+    `Settings now come from the config file in FRAMELEAF_CONFIG_FILE instead of the database (effective config epoch ${current.epoch} -> ${next.epoch}). They cannot be edited in the web app while the variable is set.`,
+  );
+}
+
+/** Called inside withEffectiveConfigWrite at bootstrap without FRAMELEAF_CONFIG_FILE, over a file epoch. */
+async function switchToDatabaseConfig(repos: RepoDeps, current: Epoch): Promise<void> {
+  assertEpoch(current);
+  await assertRecoveryRegistry(repos, current);
+  const raw = await buildConfig(repos, !!current.recoveryMl, 'database');
+  const overlay = carriedOverlay(current, raw);
+  if (current.recoveryMl && !overlay) {
+    // The file cannot be read without its variable, and dropping the recovery's machine learning
+    // fence could reach endpoints the recovery replaced, so this switch is the one still refused.
+    repos.logger.error(
+      'FRAMELEAF_CONFIG_FILE was removed, but the settings saved in the database do not keep the machine learning settings a buddy backup recovery set. Set FRAMELEAF_CONFIG_FILE again and restart the server.',
+    );
+    throw new ConflictException('effective_config_source_changed');
+  }
+  const candidate = overlay ? applyRecoveryMlOverlay(raw, overlay) : raw;
+  const next = epochFor(candidate, 'database', current.epoch + 1);
+  if (overlay) next.recoveryMl = overlay;
+  if (current.recoveryMlBinding) next.recoveryMlBinding = current.recoveryMlBinding;
+  if (!Number.isSafeInteger(next.epoch)) throw new ConflictException('effective_config_epoch_exhausted');
+  await repos.metadataRepo.set(SystemMetadataKey.EffectiveConfigEpoch, next);
+  repos.logger.log(
+    `FRAMELEAF_CONFIG_FILE is no longer set: settings now come from the database (effective config epoch ${current.epoch} -> ${next.epoch}) and can be edited in the web app again. They hold the values the config file had when it was last activated (a file last activated by an older Frameleaf version leaves the settings saved before the file was used); review them in Settings.`,
+  );
+}
+
+/** A recovery's machine learning fence survives new raw settings only while they keep its authority. */
+const carriedOverlay = (epoch: Epoch, raw: SystemConfig) => {
+  const previous = epoch.recoveryMl;
+  return previous && recoveryAuthorityDigest(recoveryMlConfigOf(raw)) === previous.rawAuthorityDigest
+    ? { ...previous, rawDigest: recoveryAuthorityDigest(raw) }
+    : undefined;
+};
+
+/** The file's raw settings when they still reproduce the activated file epoch, otherwise undefined. */
+async function activatedFileRaw(repos: RepoDeps, epoch: Epoch): Promise<SystemConfig | undefined> {
+  if (epoch.sourceKind !== 'file') return;
+  try {
+    const raw = await prepareFileConfig(repos);
+    const candidate = epoch.recoveryMl ? applyRecoveryMlOverlay(raw, epoch.recoveryMl) : raw;
+    return configDigest(candidate) === epoch.digest ? raw : undefined;
+  } catch {
+    return;
+  }
+}
+
+/**
+ * FL-1997: the stored database settings follow the activated config file (raw, before any recovery
+ * overlay), so removing FRAMELEAF_CONFIG_FILE keeps the last effective values instead of reviving
+ * settings saved before the file was used. Caller holds the write transaction.
+ */
+async function mirrorFileConfig(repos: RepoDeps, raw: SystemConfig) {
+  const partial = toStoredPartial(raw);
+  // a file approved before "Who people can see when sharing" leaves it unset, which reads as publicUsers did
+  // (ADDED_CONFIG_PATHS); stored settings without it would read as the default instead
+  if (raw.server.userVisibility === undefined) {
+    const visibility = effectiveUserVisibility(raw.server);
+    if (visibility !== defaults.server.userVisibility) set(partial, 'server.userVisibility', visibility);
+  }
+  if (isEqual(await repos.metadataRepo.get(SystemMetadataKey.SystemConfig), partial)) return;
+  await repos.metadataRepo.set(SystemMetadataKey.SystemConfig, partial);
 }
 
 function assertEpoch(epoch: Epoch) {
@@ -213,13 +349,10 @@ export async function withEffectiveConfigRead<T>(
   const epoch = await bound.metadataRepo.getEffectiveConfigEpoch();
   if (!epoch) throw new ConflictException('effective_config_unavailable');
   assertEpoch(epoch);
+  // readConfig serves only the epoch's own source (FL-1997: a database epoch under a file that bootstrap
+  // refused is read from the database), so the digest alone binds the snapshot to the epoch.
   const snapshot = await readConfig(bound);
-  const sourceKind = repos.configRepo.getEnv().configFile ? 'file' : 'database';
-  if (
-    sourceKind !== epoch.sourceKind ||
-    configDigest(snapshot) !== epoch.digest ||
-    snapshot.trash.enabled !== epoch.trashEnabled
-  )
+  if (configDigest(snapshot) !== epoch.digest || snapshot.trash.enabled !== epoch.trashEnabled)
     throw new ConflictException('effective_config_source_changed');
   return callback(freezeConfigSnapshot(cloneDeep(snapshot)), Object.freeze({ ...epoch }));
 }
@@ -229,7 +362,12 @@ export const prepareFileConfig = async (repos: RepoDeps): Promise<SystemConfig> 
   if (!repos.configRepo.getEnv().configFile) throw new ConflictException('effective_config_file_required');
   try {
     const candidate = await buildConfig(repos, true);
-    const result = AdminConfigDto.schema.safeParse(candidate);
+    // a setting the approved file predates is checked as its default, then left out again below
+    const checked = cloneDeep(candidate);
+    for (const path of ADDED_CONFIG_PATHS) {
+      if (get(checked, path) === undefined) set(checked, path, cloneDeep(get(defaults, path)));
+    }
+    const result = AdminConfigDto.schema.safeParse(checked);
     if (!result.success) throw new Error('invalid');
     const parsed = cloneDeep(result.data) as SystemConfig;
     // validation fills defaults back in; a section the approved file predates stays absent (see buildConfig)
@@ -273,6 +411,7 @@ export async function activateFileConfig(
   if (current.recoveryMlBinding) next.recoveryMlBinding = current.recoveryMlBinding;
   if (!Number.isSafeInteger(next.epoch)) throw new ConflictException('effective_config_epoch_exhausted');
   await repos.metadataRepo.set(SystemMetadataKey.EffectiveConfigEpoch, next);
+  if (observed) await mirrorFileConfig(repos, observed.raw);
   return next;
 }
 
@@ -357,9 +496,8 @@ export const getConfigRevision = (config: SystemConfig): string => {
   return createHash('sha256').update(canonicalJson(comparable)).digest('hex').slice(0, 32);
 };
 
-export const updateConfig = async (repos: RepoDeps, newConfig: SystemConfig): Promise<SystemConfig> => {
-  const { metadataRepo } = repos;
-  if (repos.configRepo.getEnv().configFile) throw new ConflictException('effective_config_file_managed');
+/** The stored form of a configuration: only what differs from the defaults. */
+const toStoredPartial = (newConfig: SystemConfig): DeepPartial<SystemConfig> => {
   // get the difference between the new config and the default config
   const partialConfig: DeepPartial<SystemConfig> = {};
   for (const property of getKeysDeep(defaults)) {
@@ -381,8 +519,13 @@ export const updateConfig = async (repos: RepoDeps, newConfig: SystemConfig): Pr
   if (visibility && get(partialConfig, 'server.publicUsers') !== undefined) {
     set(partialConfig, 'server.userVisibility', visibility);
   }
+  return partialConfig;
+};
 
-  await metadataRepo.set(SystemMetadataKey.SystemConfig, partialConfig);
+export const updateConfig = async (repos: RepoDeps, newConfig: SystemConfig): Promise<SystemConfig> => {
+  const { metadataRepo } = repos;
+  if (repos.configRepo.getEnv().configFile) throw new ConflictException('effective_config_file_managed');
+  await metadataRepo.set(SystemMetadataKey.SystemConfig, toStoredPartial(newConfig));
 
   const saved = await buildConfig(repos, true);
   const parsed = AdminConfigDto.schema.safeParse(saved);
@@ -409,13 +552,10 @@ export async function prepareFileActivation(repos: RepoDeps) {
   if (!epoch) throw new ConflictException('effective_config_unavailable');
   assertEpoch(epoch);
   await assertRecoveryRegistry(repos, epoch);
-  const previous = epoch.recoveryMl;
-  const overlay =
-    previous && recoveryAuthorityDigest(recoveryMlConfigOf(raw)) === previous.rawAuthorityDigest
-      ? { ...previous, rawDigest: recoveryAuthorityDigest(raw) }
-      : undefined;
+  const overlay = carriedOverlay(epoch, raw);
   return {
     epoch,
+    raw,
     rawDigest: recoveryAuthorityDigest(raw),
     overlay,
     candidate: overlay ? applyRecoveryMlOverlay(raw, overlay) : raw,
@@ -485,9 +625,13 @@ const keepPublicUsersChoice = (partial: object) => {
   }
 };
 
-const buildConfig = async (repos: RepoDeps, privateErrors = false) => {
+const buildConfig = async (
+  repos: RepoDeps,
+  privateErrors = false,
+  source: Epoch['sourceKind'] = repos.configRepo.getEnv().configFile ? 'file' : 'database',
+) => {
   const { configRepo, metadataRepo, logger } = repos;
-  const { configFile } = configRepo.getEnv();
+  const configFile = source === 'file' ? configRepo.getEnv().configFile : undefined;
 
   // load partial
   const partial = configFile

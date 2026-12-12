@@ -55,4 +55,17 @@ describe('DetailPanelDate', () => {
     expect(screen.getByTestId('detail-panel-date')).toHaveTextContent(/^Sat, 22 Aug 2026$/);
     expect(screen.getByTestId('detail-panel-time')).toHaveTextContent(/^19:31 · America\/Edmonton$/);
   });
+
+  // FL-2055: "Around a year" is kept as `dateDetail: about` and the panel says so, not "Year only"
+  it.each([
+    ['about', '1975-01-01T00:00:00.000Z', /^frameleaf_date_field_around$/, /^frameleaf_date_field_sure_about$/],
+    ['month', '1975-03-01T00:00:00.000Z', /^March 1975$/, /^frameleaf_date_field_sure_month$/],
+    [undefined, '1975-01-01T00:00:00.000Z', /^1975$/, /^frameleaf_date_year_only$/],
+  ])('says how sure a year date is (%s)', (dateDetail, localDateTime, date, sure) => {
+    const asset = assetFactory.build({ ownerId: 'owner', localDateTime, dateAccuracy: 'year', dateDetail });
+    render(DetailPanelDate, { asset });
+
+    expect(screen.getByTestId('detail-panel-date')).toHaveTextContent(date);
+    expect(screen.getByTestId('detail-panel-time')).toHaveTextContent(sure);
+  });
 });

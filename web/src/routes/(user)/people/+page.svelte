@@ -39,6 +39,7 @@
     getMergeSuggestions,
     getSplitSuggestions,
     mergePeople,
+    PeopleSort,
     PersonMergeVerdict,
     PersonSplitVerdict,
     searchPerson,
@@ -59,6 +60,7 @@
     mdiAccountSearchOutline,
     mdiEyeOffOutline,
     mdiEyeOutline,
+    mdiFamilyTree,
     mdiPencilOutline,
     mdiTagMultipleOutline,
   } from '@mdi/js';
@@ -94,8 +96,10 @@
   const isCurrentSession = authManager.captureSession();
   const isCurrentView = () => alive && isCurrentSession();
 
-  let people: PeopleListItemDto[] = $state(untrack(() => data.people.people));
+  let people: PeopleListItemDto[] = $state.raw(untrack(() => data.people.people));
   let nextPage: number | null = $state(untrack(() => (data.people.hasNextPage ? 2 : null)));
+  let loadedPages = 1;
+  let loadingMore = $state(false);
   const facesOff = $derived(!featureFlagsManager.value.facialRecognition);
   /** The server found nobody yet and still has photos of this account to look through. */
   let scanning = $state(untrack(() => data.people.scanning ?? false));
@@ -144,7 +148,12 @@
     }
   });
   let search = $state(untrack(() => appPage.url.searchParams.get(QueryParameter.SEARCHED_PEOPLE) ?? ''));
+  let appliedSearch = $state(untrack(() => appPage.url.searchParams.get(QueryParameter.SEARCHED_PEOPLE)?.trim() ?? ''));
+  let serverFiltered = $state(
+    untrack(() => Boolean(appPage.url.searchParams.get(QueryParameter.SEARCHED_PEOPLE)?.trim())),
+  );
   let sort: PeopleGridSort = $state('name');
+  let appliedSort: PeopleGridSort = $state('name');
   let showHidden = $state(false);
   let editingId: string | undefined = $state();
   let librarySize: number | undefined = $state();
@@ -216,8 +225,10 @@
       sort,
     ),
   );
+  let reloading = $state(false);
+  let reloadFailed = $state(false);
   /** FL-1412 (M13): nobody at all, so nothing to find, sort or hide: the page is its empty state. */
-  const nobody = $derived(!nextPage && people.length === 0);
+  const nobody = $derived(!nextPage && !serverFiltered && !reloading && !reloadFailed && people.length === 0);
   const summary = $derived(
     [
       $t('frameleaf_people_count', { values: { count: visible.length } }),
@@ -228,59 +239,83 @@
       .join(' · '),
   );
 
-  // Sorting and search run over the whole list, so every page is read up front, in the largest
-  // pages the API allows. The grid mounts only the cards near the viewport, so the list has no cap.
+  // Pages load on demand as the grid scrolls (avoiding an unbounded sequential waterfall on mount
+  // and during scanning polls). While every page fits in memory, search and sort stay instant and
+  // client-side; once a library spans multiple pages, search and sort query the server directly.
+  const SEARCH_DEBOUNCE_MS = 250;
   let loadGeneration = 0;
   /** The changes `replacePerson` made since the re-read in flight began; see `reloadPeople`. */
   let changedDuringReload: Map<string, PersonResponseDto> | undefined;
   let loadRequest: AbortController | undefined;
 
+  const peopleSortParam = (value: PeopleGridSort): PeopleSort => {
+    switch (value) {
+      case 'count': {
+        return PeopleSort.Count;
+      }
+      case 'recent': {
+        return PeopleSort.Recent;
+      }
+      default: {
+        return PeopleSort.Name;
+      }
+    }
+  };
+
+  const pageQuery = (pageNumber?: number) => ({
+    withHidden: true,
+    ...(pageNumber && pageNumber > 1 && { page: pageNumber }),
+    size: PEOPLE_PAGE_SIZE,
+    sort: peopleSortParam(appliedSort),
+    ...(appliedSearch && { name: appliedSearch }),
+  });
+
   /**
-   * Reads the remaining pages. Each run owns a generation: a reload or leaving the page aborts
-   * the previous run, and a stale run never writes, so pages from two runs are never mixed.
+   * Reads the next single page of people on scroll. Each run owns a generation: a reload, filter
+   * change, or leaving the page aborts any in-flight request so pages from two runs never mix.
    */
-  const loadAllPages = async () => {
-    if (!isCurrentView()) {
+  const loadNextPage = async () => {
+    if (!nextPage || loadingMore || !isCurrentView()) {
       return;
     }
+    const pageNumber = nextPage;
     loadRequest?.abort();
     const request = new AbortController();
     loadRequest = request;
     const generation = ++loadGeneration;
     const current = () => isCurrentView() && generation === loadGeneration && !request.signal.aborted;
+    loadingMore = true;
     try {
-      while (nextPage && current()) {
-        const pageNumber = nextPage;
-        const result = await getAllPeople(
-          { withHidden: true, page: pageNumber, size: PEOPLE_PAGE_SIZE },
-          { signal: request.signal },
-        );
-        if (!current()) {
-          return;
-        }
-        const known = new Set(people.map(({ id }) => id));
-        const added = result.people.filter(({ id }) => !known.has(id));
-        people = people.concat(added);
-        // A page that adds nobody new means the list shifted under us; stop rather than loop.
-        nextPage = result.hasNextPage && added.length > 0 ? pageNumber + 1 : null;
+      const result = await getAllPeople(pageQuery(pageNumber), { signal: request.signal });
+      if (!current()) {
+        return;
       }
+      const known = new Set(people.map(({ id }) => id));
+      const added = result.people.filter(({ id }) => !known.has(id));
+      people = people.concat(added);
+      loadedPages = Math.max(loadedPages, pageNumber);
+      // A page that adds nobody new means the list shifted under us; stop rather than loop.
+      nextPage = result.hasNextPage && added.length > 0 ? pageNumber + 1 : null;
     } catch (error) {
       if (current()) {
         nextPage = null;
         handleError(error, $t('errors.failed_to_load_people'));
       }
+    } finally {
+      if (generation === loadGeneration) {
+        loadingMore = false;
+      }
     }
   };
 
   /**
-   * Reads the whole list again and shows it in one step (FL-1801): the pages are gathered first and
-   * `people` is replaced once, so a card whose person is still there stays mounted. Replacing the list
-   * with the first page and adding the rest back destroyed and rebuilt every card past that page.
+   * Re-reads up to `pages` pages (defaulting to the pages currently loaded, never unbounded) and
+   * replaces `people` in one step (FL-1801) so cards whose people remain stay mounted.
    *
-   * `quiet`: a background re-read. Each of its reads gives up after a while, and it says nothing when it
-   * fails: the page keeps what it has and the next turn asks again.
+   * `quiet`: a background re-read. Each page gives up after a while, and failures are silent: the
+   * page keeps what it has and the next turn asks again.
    */
-  const reloadPeople = async ({ quiet = false }: { quiet?: boolean } = {}) => {
+  const reloadPeople = async ({ quiet = false, pages }: { quiet?: boolean; pages?: number } = {}) => {
     if (!isCurrentView()) {
       return;
     }
@@ -289,26 +324,31 @@
     loadRequest = request;
     const generation = ++loadGeneration;
     const current = () => isCurrentView() && generation === loadGeneration && !request.signal.aborted;
+    const maxPages = Math.max(1, pages ?? loadedPages);
     // what the person changes while the pages are read (a rename, hide, favorite) is newer than a page
     // read before it: it is put back over the list this re-read gathers
     const changed = new Map<string, PersonResponseDto>();
     changedDuringReload = changed;
+    loadingMore = false;
+    if (!quiet) {
+      reloading = true;
+      reloadFailed = false;
+    }
     try {
       const all: PeopleListItemDto[] = [];
       const known = new Set<string>();
       let stillScanning = false;
-      for (let pageNumber = 1; ; pageNumber++) {
+      let pagesRead = 0;
+      let hasMore = false;
+      for (let pageNumber = 1; pageNumber <= maxPages; pageNumber++) {
         const first = pageNumber === 1;
-        const result = await getAllPeople(
-          { withHidden: true, ...(!first && { page: pageNumber }), size: PEOPLE_PAGE_SIZE },
-          {
-            // every page of a quiet re-read gives up after a while: one that never answered would
-            // keep the next turn from asking
-            signal: quiet
-              ? AbortSignal.any([request.signal, AbortSignal.timeout(WAITING_REFRESH_MS * 2)])
-              : request.signal,
-          },
-        );
+        const result = await getAllPeople(pageQuery(first ? undefined : pageNumber), {
+          // every page of a quiet re-read gives up after a while: one that never answered would
+          // keep the next turn from asking
+          signal: quiet
+            ? AbortSignal.any([request.signal, AbortSignal.timeout(WAITING_REFRESH_MS * 2)])
+            : request.signal,
+        });
         if (!current()) {
           return;
         }
@@ -320,8 +360,10 @@
           known.add(person.id);
           all.push(person);
         }
+        pagesRead = pageNumber;
         // A page that adds nobody new means the list shifted under us; stop rather than loop.
-        if (!result.hasNextPage || added.length === 0) {
+        hasMore = Boolean(result.hasNextPage) && added.length > 0;
+        if (!hasMore) {
           break;
         }
       }
@@ -330,22 +372,29 @@
           ? all.map((person) => (changed.has(person.id) ? { ...person, ...changed.get(person.id) } : person))
           : all;
       scanning = stillScanning;
-      nextPage = null;
+      loadedPages = Math.max(1, pagesRead);
+      nextPage = hasMore ? pagesRead + 1 : null;
+      serverFiltered = appliedSearch !== '';
+      reloadFailed = false;
     } catch (error) {
       if (!quiet && current()) {
+        reloadFailed = true;
         handleError(error, $t('errors.failed_to_load_people'));
       }
     } finally {
       if (changedDuringReload === changed) {
         changedDuringReload = undefined;
       }
+      if (!quiet && generation === loadGeneration) {
+        reloading = false;
+      }
     }
   };
 
   /**
    * FL-1419: while photos still wait for face recognition the page re-reads People, so it shows the
-   * first people (or "No people yet") without a reload. It does not hang off the queue state, which
-   * most people are not sent; that is read here too, only for the wording, and only while waiting.
+   * first people (or "No people yet") without a reload. Bounded to the first page so polling never
+   * creates a multi-page waterfall on large libraries.
    */
   $effect(() => {
     if (!scanning || facesOff) {
@@ -361,12 +410,54 @@
         return;
       }
       asking = true;
-      void reloadPeople({ quiet: true }).finally(() => (asking = false));
+      void reloadPeople({ quiet: true, pages: 1 }).finally(() => (asking = false));
     }, WAITING_REFRESH_MS);
     return () => {
       clearInterval(timer);
       stopWatchingWork();
     };
+  });
+
+  // When more pages exist on the server (or a server search is active), changing sort re-queries page 1.
+  $effect(() => {
+    const nextSort = sort;
+    if (nextSort === untrack(() => appliedSort)) {
+      return;
+    }
+    untrack(() => {
+      appliedSort = nextSort;
+      if (nextPage !== null || serverFiltered) {
+        void reloadPeople({ pages: 1 });
+      }
+    });
+  });
+
+  // When more pages exist on the server (or a server search is active), name search queries the server after a pause.
+  $effect(() => {
+    const trimmed = search.trim();
+    if (trimmed === untrack(() => appliedSearch)) {
+      return;
+    }
+    if (untrack(() => nextPage === null && !serverFiltered)) {
+      appliedSearch = trimmed;
+      return;
+    }
+    const timer = setTimeout(() => {
+      appliedSearch = trimmed;
+      if (trimmed !== '') {
+        serverFiltered = true;
+      }
+      void reloadPeople({ pages: 1 });
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  });
+
+  // If client-side filters (hidden toggle or category chips) leave zero cards on screen while more pages
+  // remain on the server, advance automatically so the grid does not stall without a scroll sentinel.
+  $effect(() => {
+    if (cards.length === 0 && nextPage !== null && !loadingMore && search.trim() === appliedSearch) {
+      untrack(() => void loadNextPage());
+    }
   });
 
   onDestroy(() => {
@@ -386,8 +477,6 @@
     }
   };
 
-  const allLoaded = loadAllPages();
-
   onMount(() => {
     if (!facesOff) {
       handlePromiseError(loadMergeSuggestions());
@@ -398,10 +487,9 @@
     refreshPersonCategories().catch(() => {});
 
     return websocketEvents.on('on_person_thumbnail', (personId: string) => {
-      for (const person of people) {
-        if (person.id === personId) {
-          person.updatedAt = new Date().toISOString();
-        }
+      if (people.some((person) => person.id === personId)) {
+        const updatedAt = new Date().toISOString();
+        people = people.map((person) => (person.id === personId ? { ...person, updatedAt } : person));
       }
     });
   });
@@ -762,7 +850,7 @@
 
 <OnEvents {onPersonUpdate} />
 
-<UserPageLayout use={[[scrollMemory, { routeStartsWith: Route.people(), beforeScroll: () => allLoaded }]]}>
+<UserPageLayout use={[[scrollMemory, { routeStartsWith: Route.people() }]]}>
   <section class="pl-page" aria-label={$t('frameleaf_people_library_label')}>
     <!--
       The prototype's one-row header (People.jsx:766-806, styles.css `.people-header`): the large title
@@ -790,6 +878,11 @@
           <FrameleafButton pressed={showHidden} onclick={() => (showHidden = !showHidden)}>
             <Icon icon={showHidden ? mdiEyeOutline : mdiEyeOffOutline} size={ICON_SIZE.lg} aria-hidden="true" />
             {showHidden ? $t('frameleaf_people_hide_hidden') : $t('frameleaf_people_show_hidden')}
+          </FrameleafButton>
+          <!-- FL-981: the prototype's People header (6g), between Show hidden and Choose who appears. -->
+          <FrameleafButton onclick={() => goto(Route.familyTree())}>
+            <Icon icon={mdiFamilyTree} size={ICON_SIZE.lg} aria-hidden="true" />
+            {$t('frameleaf_family_tree')}
           </FrameleafButton>
           <FrameleafButton onclick={() => goto(withBase('/people/manage'))}>
             <Icon icon={mdiAccountMultipleOutline} size={ICON_SIZE.lg} aria-hidden="true" />
@@ -852,7 +945,7 @@
       />
     {/if}
     {#if cards.length > 0}
-      <PeopleInfiniteScroll people={cards} hasNextPage={false} loadNextPage={() => {}}>
+      <PeopleInfiniteScroll people={cards} hasNextPage={nextPage !== null} loadNextPage={() => void loadNextPage()}>
         {#snippet children({ person })}
           <PersonCard
             {person}
@@ -871,7 +964,7 @@
           />
         {/snippet}
       </PeopleInfiniteScroll>
-    {:else if !nextPage && people.length === 0 && facesOff}
+    {:else if !nextPage && !serverFiltered && people.length === 0 && facesOff}
       <EmptyState
         icon={mdiAccountOffOutline}
         title={$t('frameleaf_people_faces_off_title')}
@@ -882,7 +975,7 @@
           ? { label: $t('frameleaf_people_faces_off_action'), href: commandCenterUrl('intelligence', 'faces') }
           : undefined}
       />
-    {:else if !nextPage && people.length === 0 && scanning}
+    {:else if !nextPage && !serverFiltered && people.length === 0 && scanning}
       <EmptyState
         icon={mdiAccountSearchOutline}
         title={waitingNotice.title}

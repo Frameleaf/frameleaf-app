@@ -170,7 +170,7 @@
 
   let map = $state<Map>();
   /** What the map groups: every located item, or (FL-1214) the server's cells and items for the view. */
-  let points = $state<MapPoint[]>([]);
+  let points = $state.raw<MapPoint[]>([]);
   /** `points` hold every located item under the filters, so moving the map asks for nothing. */
   let complete = $state(true);
   /** Located items under the filters, and the area they cover (for "show all"). */
@@ -186,14 +186,14 @@
   /** Bumped by Try again: asks for the same markers once more. */
   let attempt = $state(0);
   /** The points in view: the legend and the counts add up their items. */
-  let inViewPoints = $state<MapPoint[]>([]);
+  let inViewPoints = $state.raw<MapPoint[]>([]);
   const counts = $derived(pointCounts(inViewPoints));
   const inViewCount = $derived(counts.items);
   /**
    * The "In view" rows loaded so far, newest first. When every point in view is an item they are those
    * items; when some are grouped cells (FL-1214) the rows are asked for a page at a time.
    */
-  let inView = $state<MapMarkerResponseDto[]>([]);
+  let inView = $state.raw<MapMarkerResponseDto[]>([]);
   let listArea: MapArea | undefined;
   let listAbort: AbortController | undefined;
   /** How many rows the server has sent for `listArea`; repeats are not shown, so it can pass `inView`. */

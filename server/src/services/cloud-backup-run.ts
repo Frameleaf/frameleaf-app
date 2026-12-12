@@ -18,6 +18,12 @@ import {
   lockedKeyTreePath,
   treeKey,
 } from 'src/utils/cloud-backup-catalog.js';
+import {
+  JXL_JPEG_RECON,
+  cloudBackupJxlEnabled,
+  jxlReconstruct,
+  sha256OfFile as measure,
+} from 'src/utils/cloud-backup-jxl.js';
 import { BackupSource, type BackupSourceFile } from 'src/utils/cloud-backup-source.js';
 import { VaultFileError, readVaultCatalog, readVaultFile } from 'src/utils/cloud-backup-vault.js';
 import {
@@ -28,6 +34,7 @@ import {
   type CloudBackupManifestFile,
   backupRecordFor,
   isSha256Hex,
+  manifestFileTransform,
 } from 'src/utils/cloud-backup.js';
 import { compareCodeUnits } from 'src/utils/compare.js';
 import {
@@ -46,11 +53,11 @@ import {
 const ASSET_PAGE = 500;
 /** Items whose record and details are read per query while the catalog is written. */
 const DETAILS_PAGE = 1000;
+/** Approximate chunk size flushed to disk while streaming the catalog JSON. */
+const CATALOG_CHUNK_BYTES = 64 * 1024;
 
 /** One file a run means to back up, as the library names it. */
 type RunFile = {
-  /** Names the file within the catalog (`<assetId>:original`, `profile:<userId>`, …); files of one item sort together. */
-  fileKey: string;
   assetId: string | null;
   ownerId: string | null;
   role: string;
@@ -58,6 +65,19 @@ type RunFile = {
   tree: string;
   /** The checksum on record for it, trusted only when it was verified at this very path. */
   recorded: string | null;
+};
+
+type AssetRunFile = RunFile & { assetId: string };
+
+/** FL-1033: a JPEG original is offered to the engine as lossless JPEG XL when that is switched on. */
+const mayRecompress = (file: RunFile) =>
+  cloudBackupJxlEnabled() && file.role === 'original' && /\.jpe?g$/i.test(file.path);
+
+const assetFileSuffix = (file: AssetRunFile) => (file.role === 'original' ? 'original' : `${file.role}:${file.path}`);
+
+const compareAssetFiles = (a: AssetRunFile, b: AssetRunFile): number => {
+  const byAsset = compareCodeUnits(a.assetId, b.assetId);
+  return byAsset !== 0 ? byAsset : compareCodeUnits(assetFileSuffix(a), assetFileSuffix(b));
 };
 
 /** What a finished backup holds, for this server's own records of it. Also read back from a stored catalog. */
@@ -144,14 +164,13 @@ export const summarizeCatalog = (catalog: CloudBackupManifest): CloudBackupRunSu
   };
 };
 
-/** The length of a gzipped file once uncompressed, by reading it through. */
-const gunzippedSize = async (path: string, signal?: AbortSignal) => {
-  let size = 0;
-  for await (const part of createReadStream(path).pipe(createGunzip())) {
-    signal?.throwIfAborted();
-    size += (part as Buffer).length;
-  }
-  return size;
+/** Streams a gzipped file uncompressed in a single pass, forwarding read errors and closing on early stop. */
+const openGunzipped = (path: string) => {
+  const read = createReadStream(path, { highWaterMark: 1024 * 1024 });
+  const gunzip = createGunzip();
+  read.on('error', (error) => gunzip.destroy(error));
+  gunzip.on('close', () => read.destroy());
+  return read.pipe(gunzip);
 };
 
 /**
@@ -219,7 +238,6 @@ export class CloudBackupRunner {
     const keys: RunFile[] = (await lockedKeyBackupFiles(options.mediaLocation))
       .filter(({ userId }) => options.mayUpload(userId))
       .map(({ userId, path }) => ({
-        fileKey: `locked-key:${userId}`,
         assetId: null,
         ownerId: userId,
         role: LOCKED_KEY_BACKUP_ROLE,
@@ -228,15 +246,15 @@ export class CloudBackupRunner {
         recorded: null,
       }));
 
-    const files = await this.libraryFiles(options, outcome);
+    const lockedOwners = await lockedKeyOwners(options.mediaLocation);
+    const { assetFiles, profileFiles, sorted } = await this.libraryFiles(options, outcome, lockedOwners);
     signal.throwIfAborted();
 
     const dumpName = basename(options.dump);
     const database: BackupSourceFile = {
       treePath: databaseTreePath(dumpName),
       path: options.dump,
-      open: () => createReadStream(options.dump).pipe(createGunzip()),
-      size: await gunzippedSize(options.dump, signal),
+      open: () => openGunzipped(options.dump),
       required: true,
     };
     const databaseKey = treeKey(database.treePath);
@@ -246,21 +264,42 @@ export class CloudBackupRunner {
     let summary: CloudBackupRunSummary | undefined;
     // files that could not be read and stay as the last backup holds them, with their size there
     const kept = new Map<string, number>();
-    const filesTotal = keys.length + files.length + 2;
+    const filesTotal = keys.length + assetFiles.length + profileFiles.length + 2;
+    const lockedKeySourceFiles = function* (): Generator<BackupSourceFile> {
+      for (const { path, tree } of keys) {
+        yield { treePath: tree.split('/'), path };
+      }
+    };
+    // FL-1033: JPEG originals as lossless JPEG XL, when switched on; anything else as it is
+    const librarySourceFiles = function* (): Generator<BackupSourceFile> {
+      for (const file of assetFiles) {
+        const { path, tree } = file;
+        yield mayRecompress(file)
+          ? { treePath: tree.split('/'), path, recompress: true }
+          : { treePath: tree.split('/'), path };
+      }
+      for (const { path, tree } of profileFiles) {
+        yield { treePath: tree.split('/'), path };
+      }
+    };
     const source: BackupSource = new BackupSource(
       [
-        { name: 'locked-keys', files: keys.map(({ path, tree }) => ({ treePath: tree.split('/'), path })) },
+        { name: 'locked-keys', files: lockedKeySourceFiles() },
         { name: 'database', files: [database] },
-        { name: 'files', files: files.map(({ path, tree }) => ({ treePath: tree.split('/'), path })) },
+        { name: 'files', files: librarySourceFiles() },
         {
           name: 'catalog',
           files: async () => {
             summary = await this.writeCatalog(
               catalogPath,
               source,
-              [...keys, ...files],
+              keys,
+              assetFiles,
+              profileFiles,
+              sorted,
               databaseKey,
               kept,
+              lockedOwners,
               options,
               outcome,
             );
@@ -269,6 +308,7 @@ export class CloudBackupRunner {
         },
       ],
       options.fail,
+      options.scratch,
     );
 
     try {
@@ -300,9 +340,11 @@ export class CloudBackupRunner {
   private async libraryFiles(
     options: Parameters<CloudBackupRunner['run']>[0],
     outcome: { changed: number },
-  ): Promise<RunFile[]> {
-    const lockedOwners = await lockedKeyOwners(options.mediaLocation);
-    const files: RunFile[] = [];
+    lockedOwners: ReadonlySet<string>,
+  ): Promise<{ assetFiles: AssetRunFile[]; profileFiles: RunFile[]; sorted: boolean }> {
+    const assetFiles: AssetRunFile[] = [];
+    const profileFiles: RunFile[] = [];
+    let sorted = true;
     let afterId: string | null = null;
     while (true) {
       options.signal.throwIfAborted();
@@ -333,12 +375,19 @@ export class CloudBackupRunner {
         );
         outcome.changed += busy.size;
       }
-      files.push(...listed.filter(({ path }) => !busy.has(path)));
+      for (const file of listed) {
+        if (busy.has(file.path)) {
+          continue;
+        }
+        if (sorted && assetFiles.length > 0 && compareAssetFiles(assetFiles.at(-1)!, file) > 0) {
+          sorted = false;
+        }
+        assetFiles.push(file);
+      }
     }
     for (const { userId, path } of await this.index.listProfileImages()) {
       if (options.mayUpload(userId)) {
-        files.push({
-          fileKey: `profile:${userId}`,
+        profileFiles.push({
           assetId: null,
           ownerId: userId,
           role: 'profile',
@@ -348,13 +397,12 @@ export class CloudBackupRunner {
         });
       }
     }
-    return files;
+    return { assetFiles, profileFiles, sorted };
   }
 
-  private filesOf(asset: CloudBackupAsset): RunFile[] {
-    return [
+  private filesOf(asset: CloudBackupAsset): AssetRunFile[] {
+    const own: AssetRunFile[] = [
       {
-        fileKey: `${asset.id}:original`,
         assetId: asset.id,
         ownerId: asset.ownerId,
         role: 'original',
@@ -367,7 +415,6 @@ export class CloudBackupRunner {
             : null,
       },
       ...asset.files.map((file) => ({
-        fileKey: `${asset.id}:${file.type}:${file.path}`,
         assetId: asset.id,
         ownerId: asset.ownerId,
         role: file.type as string,
@@ -376,6 +423,10 @@ export class CloudBackupRunner {
         recorded: null,
       })),
     ];
+    if (own.length > 1) {
+      own.sort(compareAssetFiles);
+    }
+    return own;
   }
 
   /**
@@ -389,12 +440,17 @@ export class CloudBackupRunner {
   private async writeCatalog(
     path: string,
     source: BackupSource,
-    files: RunFile[],
+    keyFiles: RunFile[],
+    assetFiles: AssetRunFile[],
+    profileFiles: RunFile[],
+    sorted: boolean,
     databaseKey: string,
     kept: ReadonlyMap<string, number>,
+    lockedOwners: ReadonlySet<string>,
     options: Parameters<CloudBackupRunner['run']>[0],
     outcome: Omit<CloudBackupRunOutcome, 'stored' | 'summary'>,
   ): Promise<CloudBackupRunSummary> {
+    source.releaseTree();
     const { repository, signal } = options;
     const dump = source.hashed.get(databaseKey);
     if (!dump) {
@@ -405,6 +461,8 @@ export class CloudBackupRunner {
     // Read only when something was taken from the previous backup unread. The engine's index is loaded by now.
     let last: Snapshot | undefined;
     let previous: Map<string, CloudBackupManifestFile> | undefined;
+    /** Object keys whose previous catalog record indicates they may be sealed (e.g. restored under an older key). */
+    const previousSealed = new Set<string>();
     /** What the last backup recorded for each file of each item or person, read only when the engine kept files. */
     const recorded = new Map<string, EarlierFile>();
     const earlier = async (tree: string) => {
@@ -416,6 +474,16 @@ export class CloudBackupRunner {
           const catalog = await readVaultCatalog(repository, last);
           for (const file of catalogFiles(catalog)) {
             previous.set(file.objectKey!, file);
+          }
+          for (const asset of Object.values(catalog.assets)) {
+            const hasOriginal = asset.files.some((file) => file.role === 'original');
+            if (asset.checksum || asset.fileCreatedAt === undefined || !hasOriginal) {
+              for (const file of asset.files) {
+                if (file.objectKey) {
+                  previousSealed.add(file.objectKey);
+                }
+              }
+            }
           }
           if (kept.size > 0) {
             recordEarlier(catalog, recorded);
@@ -446,6 +514,44 @@ export class CloudBackupRunner {
     };
 
     /**
+     * FL-1033: how the last backup holds a file it has no record of: as it is, or as a JPEG XL that turns back
+     * into it. Null when it holds neither. ponytail: reads the stored file whole into memory; only for a file
+     * the last catalog does not describe, which is rare.
+     */
+    const storedAs = async (
+      tree: string,
+      path: string,
+      size: number,
+    ): Promise<{
+      read: { sha256: string; size: number };
+      transform: ReturnType<typeof manifestFileTransform>;
+    } | null> => {
+      const disk = await measure(path);
+      if (!last || disk.size !== size) {
+        return null;
+      }
+      return withStored(tree, Number.MAX_SAFE_INTEGER, async () => {
+        const stored = await measure(copy);
+        if (stored.sha256 === disk.sha256 && stored.size === disk.size) {
+          return { read: disk, transform: {} };
+        }
+        const back = `${copy}.jpg`;
+        try {
+          await jxlReconstruct(copy, back);
+          const again = await measure(back);
+          return again.sha256 === disk.sha256 && again.size === disk.size
+            ? {
+                read: disk,
+                transform: { transform: JXL_JPEG_RECON, storedSha256: stored.sha256, storedSize: stored.size },
+              }
+            : null;
+        } finally {
+          await rm(back, { force: true });
+        }
+      });
+    };
+
+    /**
      * What the last backup holds of a file that could not be read, when this one still describes it truly: the
      * engine kept those bytes, they were recorded for this very item (or person) in this role, never only for
      * this path, which another item may have had, and the key file an encrypted one needs is in this backup too.
@@ -457,7 +563,8 @@ export class CloudBackupRunner {
       }
       await earlier(file.tree);
       const before = recorded.get(earlierKey(file.role, file.assetId ?? file.ownerId, file.tree));
-      if (!before || before.file.size !== size) {
+      // FL-1033: of a file kept as JPEG XL the engine holds the JPEG XL's size, not the file's own
+      if (!before || (before.file.storedSize ?? before.file.size) !== size) {
         return null;
       }
       try {
@@ -474,7 +581,8 @@ export class CloudBackupRunner {
           if (sealed && id === sealed && !capturedKeyIds.has(sealed)) {
             return null;
           }
-          if (id && !outcome.sealedKeyIds.includes(id)) {
+          if (id && !sealedKeyIdSet.has(id)) {
+            sealedKeyIdSet.add(id);
             outcome.sealedKeyIds.push(id);
           }
         }
@@ -488,6 +596,7 @@ export class CloudBackupRunner {
     };
     const keptKeyIds = new Map<string, string>();
     const capturedKeyIds = new Set<string>();
+    const sealedKeyIdSet = new Set<string>(outcome.sealedKeyIds);
 
     const leftOut = async (file: RunFile): Promise<CloudBackupManifestFile | null> => {
       const before = await keptCopy(file);
@@ -503,7 +612,15 @@ export class CloudBackupRunner {
         keptOriginals.set(file.assetId, before.checksum);
       }
       const { sha256, size, mtime } = before.file;
-      return { role: file.role, path: file.path, objectKey: file.tree, sha256, size, mtime };
+      return {
+        role: file.role,
+        path: file.path,
+        objectKey: file.tree,
+        sha256,
+        size,
+        mtime,
+        ...manifestFileTransform(before.file),
+      };
     };
 
     const stored = async (file: RunFile): Promise<CloudBackupManifestFile | null> => {
@@ -513,6 +630,8 @@ export class CloudBackupRunner {
         return leftOut(file);
       }
       let read: { sha256: string; size: number };
+      // FL-1033: set when storage holds the file's JPEG XL; `read` is the file's own hash and size either way
+      let transform: ReturnType<typeof manifestFileTransform> = {};
       let sealed: string | null;
       if (source.opened.has(file.tree)) {
         const hashed = source.hashed.get(file.tree);
@@ -520,6 +639,13 @@ export class CloudBackupRunner {
           return leftOut(file);
         }
         read = hashed;
+        if (hashed.stored) {
+          transform = {
+            transform: JXL_JPEG_RECON,
+            storedSha256: hashed.stored.sha256,
+            storedSize: hashed.stored.size,
+          };
+        }
         // FL-738: encrypted or not as stored, whatever the file on disk is by now
         sealed =
           file.role !== LOCKED_KEY_BACKUP_ROLE && hashed.sealed ? await sealedOwnerKeyIdOrUnreadable(file.path) : null;
@@ -531,16 +657,34 @@ export class CloudBackupRunner {
         }
       } else {
         // not read this run: the file is as the last backup stored it, so it is what the disk holds
-        sealed = file.role === LOCKED_KEY_BACKUP_ROLE ? null : await sealedFileOwnerKeyId(file.path);
         const before = await earlier(file.tree);
-        read = before?.size === listed.size ? before : { sha256: await this.hashFile(file.path), size: listed.size };
+        const mayBeSealed =
+          file.role !== LOCKED_KEY_BACKUP_ROLE &&
+          (file.ownerId === null || lockedOwners.has(file.ownerId) || previousSealed.has(file.tree));
+        sealed = mayBeSealed ? await sealedFileOwnerKeyId(file.path) : null;
+        if (before?.size === listed.size) {
+          read = before;
+          transform = manifestFileTransform(before);
+        } else if (before?.transform || mayRecompress(file)) {
+          // FL-1033: storage may hold this file as JPEG XL, and the last catalog does not say (a run that left
+          // it out, say). Hashing the file on disk would describe bytes storage may not hold, so what storage
+          // holds is read and compared instead; a file it does not truly hold is reported as not backed up.
+          const found = await storedAs(file.tree, file.path, listed.size).catch(() => null);
+          if (!found) {
+            return leftOut(file);
+          }
+          ({ read, transform } = found);
+        } else {
+          read = { sha256: await this.hashFile(file.path), size: listed.size };
+        }
         outcome.skipped++;
       }
-      if (sealed && !outcome.sealedKeyIds.includes(sealed)) {
+      if (sealed && !sealedKeyIdSet.has(sealed)) {
+        sealedKeyIdSet.add(sealed);
         outcome.sealedKeyIds.push(sealed);
       }
-      if (file.role === 'original' && file.assetId) {
-        sealedOriginals.set(file.assetId, sealed !== null);
+      if (sealed !== null && file.role === 'original' && file.assetId) {
+        sealedOriginals.add(file.assetId);
       }
       return {
         role: file.role,
@@ -549,9 +693,10 @@ export class CloudBackupRunner {
         sha256: read.sha256,
         size: read.size,
         mtime: new Date(listed.mtime).toISOString(),
+        ...transform,
       };
     };
-    const sealedOriginals = new Map<string, boolean>();
+    const sealedOriginals = new Set<string>();
     /** FL-738: an original kept from the last backup keeps the checksum recorded for it there, or none. */
     const keptOriginals = new Map<string, Pick<CloudBackupAssetRecord, 'checksum' | 'checksumAlgorithm'>>();
 
@@ -560,11 +705,10 @@ export class CloudBackupRunner {
       summary.files++;
       summary.bytes += file.size;
     };
-    const profiles: string[] = [];
     const lockedKeys: string[] = [];
     // the key files first: an encrypted file kept from the last backup needs its key file in this one
-    for (const file of files) {
-      if (file.role !== LOCKED_KEY_BACKUP_ROLE || !file.ownerId) {
+    for (const file of keyFiles) {
+      if (!file.ownerId) {
         continue;
       }
       const entry = await stored(file);
@@ -582,12 +726,22 @@ export class CloudBackupRunner {
     }
     const albumIds = new Set<string>();
     const people = new Map<string, { ownerId: string; personId: string }>();
-    const byItem = files
-      .filter((file): file is RunFile & { assetId: string } => file.assetId !== null)
-      .toSorted((a, b) => compareCodeUnits(a.fileKey, b.fileKey));
+    if (!sorted) {
+      assetFiles.sort(compareAssetFiles);
+    }
     const index = this.index;
 
     async function* chunks(): AsyncGenerator<string> {
+      let buffer = '';
+      const append = (part: string): string | null => {
+        buffer += part;
+        if (buffer.length < CATALOG_CHUNK_BYTES) {
+          return null;
+        }
+        const out = buffer;
+        buffer = '';
+        return out;
+      };
       const header = {
         format: CLOUD_BACKUP_MANIFEST_FORMAT,
         version: CLOUD_BACKUP_CATALOG_VERSION,
@@ -595,20 +749,25 @@ export class CloudBackupRunner {
         createdAt: options.createdAt,
         database,
       };
-      yield `${JSON.stringify(header).slice(0, -1)},"assets":{`;
+      buffer = `${JSON.stringify(header).slice(0, -1)},"assets":{`;
 
-      for (let at = 0; at < byItem.length;) {
+      for (let at = 0; at < assetFiles.length;) {
         signal.throwIfAborted();
         // A page of whole items: one item's files are never split across two pages.
         let end = at;
-        const ids = new Set<string>();
-        while (end < byItem.length && (ids.size < DETAILS_PAGE || ids.has(byItem[end].assetId))) {
-          ids.add(byItem[end].assetId);
+        const pageFiles = new Map<string, AssetRunFile[]>();
+        while (end < assetFiles.length && (pageFiles.size < DETAILS_PAGE || pageFiles.has(assetFiles[end].assetId))) {
+          const item = assetFiles[end];
+          const group = pageFiles.get(item.assetId);
+          if (group) {
+            group.push(item);
+          } else {
+            pageFiles.set(item.assetId, [item]);
+          }
           end++;
         }
-        const details = await index.getAssetDetails([...ids]);
-        for (const assetId of ids) {
-          const own = byItem.slice(at, end).filter((file) => file.assetId === assetId);
+        const details = await index.getAssetDetails(pageFiles.keys().toArray());
+        for (const [assetId, own] of pageFiles) {
           const kept: CloudBackupManifestFile[] = [];
           for (const file of own) {
             const entry = await stored(file);
@@ -641,33 +800,91 @@ export class CloudBackupRunner {
             files: kept,
             ...(known && {
               // FL-738: the item's checksum is kept only for an original that is encrypted in this backup
-              ...backupRecordFor(known.record, !!original && (sealedOriginals.get(assetId) ?? false)),
+              ...backupRecordFor(known.record, !!original && sealedOriginals.has(assetId)),
               ...keptOriginals.get(assetId),
               details: known.details,
             }),
           });
-          yield `${summary.assets > 0 ? ',' : ''}${JSON.stringify(assetId)}:${body}`;
+          const flushed = append(`${summary.assets > 0 ? ',' : ''}${JSON.stringify(assetId)}:${body}`);
           summary.assets++;
+          if (flushed !== null) {
+            yield flushed;
+          }
         }
         at = end;
       }
 
-      for (const file of files) {
-        if (file.assetId !== null || file.role === LOCKED_KEY_BACKUP_ROLE) {
-          continue;
-        }
+      const afterAssets = append('},"profiles":{');
+      if (afterAssets !== null) {
+        yield afterAssets;
+      }
+      let profileCount = 0;
+      for (const file of profileFiles) {
         const entry = await stored(file);
         if (!entry || !file.ownerId) {
           continue;
         }
         count(entry);
-        profiles.push(`${JSON.stringify(file.ownerId)}:${JSON.stringify(entry)}`);
+        const flushed = append(
+          `${profileCount > 0 ? ',' : ''}${JSON.stringify(file.ownerId)}:${JSON.stringify(entry)}`,
+        );
+        profileCount++;
+        if (flushed !== null) {
+          yield flushed;
+        }
       }
-      const albums = await index.getAlbumRecords([...albumIds]);
-      const persons = await index.getPersonRecords(people.values().toArray());
+
+      const afterProfiles = append('}');
+      if (afterProfiles !== null) {
+        yield afterProfiles;
+      }
       // FL-721: only when someone has a key file
-      const keys = lockedKeys.length > 0 ? `,"lockedKeys":{${lockedKeys.join(',')}}` : '';
-      yield `},"profiles":{${profiles.join(',')}}${keys},"albums":${JSON.stringify(Object.fromEntries(albums))},"people":${JSON.stringify(Object.fromEntries(persons))}}`;
+      if (lockedKeys.length > 0) {
+        let lockedFlushed = append(',"lockedKeys":{');
+        if (lockedFlushed !== null) {
+          yield lockedFlushed;
+        }
+        for (let i = 0; i < lockedKeys.length; i++) {
+          lockedFlushed = append(`${i > 0 ? ',' : ''}${lockedKeys[i]}`);
+          if (lockedFlushed !== null) {
+            yield lockedFlushed;
+          }
+        }
+        lockedFlushed = append('}');
+        if (lockedFlushed !== null) {
+          yield lockedFlushed;
+        }
+      }
+
+      const albums = await index.getAlbumRecords([...albumIds]);
+      let albumsFlushed = append(',"albums":{');
+      if (albumsFlushed !== null) {
+        yield albumsFlushed;
+      }
+      let albumCount = 0;
+      for (const [albumId, album] of albums) {
+        albumsFlushed = append(`${albumCount > 0 ? ',' : ''}${JSON.stringify(albumId)}:${JSON.stringify(album)}`);
+        albumCount++;
+        if (albumsFlushed !== null) {
+          yield albumsFlushed;
+        }
+      }
+
+      const persons = await index.getPersonRecords(people.values().toArray());
+      let peopleFlushed = append('},"people":{');
+      if (peopleFlushed !== null) {
+        yield peopleFlushed;
+      }
+      let personCount = 0;
+      for (const [personKey, person] of persons) {
+        peopleFlushed = append(`${personCount > 0 ? ',' : ''}${JSON.stringify(personKey)}:${JSON.stringify(person)}`);
+        personCount++;
+        if (peopleFlushed !== null) {
+          yield peopleFlushed;
+        }
+      }
+
+      yield `${buffer}}}`;
     }
 
     await pipeline(Readable.from(chunks()), createWriteStream(path, { mode: 0o600 }), { signal });

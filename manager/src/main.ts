@@ -174,8 +174,8 @@ const serverBackup = new ServerBackup(store, {
   target: null,
   cloud: serverBackupCloud,
   inside: insideMappedFolders,
-  always: [join(backupRoot, 'frameleaf-database')],
-  managerState: join(backupRoot, 'frameleaf-manager'),
+  always: () => [join(currentBackupRoot(), 'frameleaf-database')],
+  managerState: () => join(currentBackupRoot(), 'frameleaf-manager'),
   // The photo server keeps its Cloud Backup keys in its library folder, unless told otherwise.
   photoKeys: () => {
     const media = operations.installation()?.mounts?.find((mount) => mount.target === '/data')?.source;
@@ -421,7 +421,11 @@ class Api {
   }
   @Get('sources') async sources() {
     const result = await operations.discover();
-    return { sources: result.sources.map(publicSource), refused: result.refused };
+    return {
+      sources: result.sources.map(publicSource),
+      existingServers: result.existingServers.map(publicSource),
+      refused: result.refused,
+    };
   }
   @Post('source-review') sourceReview(@Body() input: unknown) {
     const { sourceId } = z.object({ sourceId: ReviewInput.shape.sourceId.unwrap() }).strict().parse(input);

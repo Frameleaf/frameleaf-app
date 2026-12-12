@@ -3,13 +3,16 @@ import {
   mdiAccountOutline,
   mdiCameraIris,
   mdiArchiveOutline,
+  mdiBroom,
   mdiClockOutline,
   mdiCogOutline,
+  mdiCreationOutline,
   mdiDeleteOutline,
   mdiFolderMultipleOutline,
   mdiHandHeartOutline,
   mdiHeartOutline,
   mdiHistory,
+  mdiHomeHeart,
   mdiImageAlbum,
   mdiImageMultipleOutline,
   mdiImageSearchOutline,
@@ -131,6 +134,7 @@ const LIBRARY_ROOTS = [
   Route.documents(),
   Route.albums(),
   Route.sharing(),
+  Route.feed(),
   Route.explore(),
   Route.search(),
 ].map((route) => pathOf(route));
@@ -192,7 +196,7 @@ export const currentPrimaryDestination = (pathname: string, proContext = false):
  * requirements ("Navigation rail") and from `design/frameleaf/template/src/LibraryRail.jsx`:
  *
  *   Library, Favorites, Recently added, Best Photos, Archive, Locked
- *   Explore: Explore, People & pets, Places & map, Memories, Documents, Tags, Folders
+ *   Explore: Explore, People & pets, Places & map, Memories, Tidy, Documents, Tags, Folders
  *   Albums (+ New album): All albums, each collection with its albums, All shared, Shared links
  *   Shared spaces (+ New shared space)
  *   Library care, Automations, Trash, Settings, Support
@@ -234,11 +238,14 @@ export type RailDestinationId =
   | 'explore'
   | 'people'
   | 'memories'
+  | 'tidy'
+  | 'create'
   | 'places'
   | 'tags'
   | 'folders'
   | 'documents'
   | 'allShared'
+  | 'feed'
   | 'trash'
   | 'libraryCare'
   | 'automations'
@@ -387,6 +394,10 @@ export const buildRailSections = (
           Route.places(),
         ),
         ...keep(capabilities.memories, destination('memories', 'memories', mdiHistory, Route.memories())),
+        // FL-971: Tidy (Rewind, cleanup queues, clutter lanes) right after Memories, as the approved mock places it.
+        destination('tidy', 'tidy_title', mdiBroom, Route.tidy()),
+        // FL-1082: Create (Animate and Restyle), after Memories.
+        destination('create', 'frameleaf_create_title', mdiCreationOutline, Route.create()),
         destination('documents', 'frameleaf_documents_title', mdiTextBoxSearchOutline, Route.documents()),
         ...keep(capabilities.tags, destination('tags', 'tags', mdiTagMultipleOutline, Route.tags())),
         ...keep(capabilities.folders, destination('folders', 'folders', mdiFolderMultipleOutline, Route.folders())),
@@ -410,10 +421,8 @@ export const buildRailSections = (
     {
       id: 'spaces',
       labelKey: 'frameleaf_shared_spaces',
-      // A plain heading with one entry per space and per partner library (LibraryRail.jsx); the
-      // rail renders them from `tree.spaces` and the account's partners. There is no "All shared
-      // spaces" entry: the Albums page lists every space.
-      destinations: [],
+      // FL-861: Family feed heads the shared spaces section; the rail fills each space beneath it.
+      destinations: [destination('feed', 'frameleaf_feed_title', mdiHomeHeart, Route.feed())],
     },
     {
       id: 'footer',

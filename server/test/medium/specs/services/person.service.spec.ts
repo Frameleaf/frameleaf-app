@@ -1,7 +1,6 @@
 import { Kysely, sql } from 'kysely';
 import { DateTime } from 'luxon';
 import { randomUUID } from 'node:crypto';
-import type { OutputInfo } from 'sharp';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { AssetEditAction, MirrorAxis } from 'src/dtos/editing.dto.js';
 import { AssetFaceCreateDto } from 'src/dtos/person.dto.js';
@@ -810,7 +809,7 @@ describe(PersonService.name, () => {
         expect.objectContaining({ ...shown, imageWidth: 500, imageHeight: 1000 }),
       ]);
 
-      // the person thumbnail is cut from the original (2000 x 1000 here) around the same face
+      // the person thumbnail is cut from the original around the unedited face box
       const [face] = await ctx.database.selectFrom('asset_face').select('id').where('assetId', '=', asset.id).execute();
       await ctx.get(PersonRepository).reassignFace(face.id, person.personGroupId);
       StorageCore.reset(); // so the thumbnail folder is made through this MediaService's storage mock
@@ -822,11 +821,7 @@ describe(PersonService.name, () => {
       StorageCore.setMediaLocation('/data');
       media.ctx.getMock(JobRepository).guardAssetSource.mockResolvedValue();
       media.ctx.getMock(StorageRepository).mkdirSync.mockReturnValue(void 0);
-      media.ctx.getMock(MediaRepository).generateThumbnail.mockResolvedValue();
-      media.ctx.getMock(MediaRepository).decodeImage.mockResolvedValue({
-        data: Buffer.from(''),
-        info: { width: 2000, height: 1000 } as OutputInfo,
-      });
+      media.ctx.getMock(MediaRepository).generatePersonThumbnail.mockResolvedValue({});
       await expect(
         media.sut.handleGeneratePersonThumbnail({
           ownerId: user.id,
@@ -834,10 +829,13 @@ describe(PersonService.name, () => {
           selectionFaceId: face.id,
         }),
       ).resolves.toBe(JobStatus.Success);
-      expect(media.ctx.getMock(MediaRepository).generateThumbnail).toHaveBeenCalledWith(
+      expect(media.ctx.getMock(MediaRepository).generatePersonThumbnail).toHaveBeenCalledWith(
         expect.anything(),
+        expect.any(Object),
         expect.objectContaining({
-          edits: [{ action: AssetEditAction.Crop, parameters: { x: 180, y: 380, width: 440, height: 440 } }],
+          box: { x1: 100, y1: 200, x2: 300, y2: 400 },
+          oldWidth: 1000,
+          oldHeight: 500,
         }),
         expect.any(String),
       );

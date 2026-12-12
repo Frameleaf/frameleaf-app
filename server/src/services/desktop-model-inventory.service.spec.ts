@@ -10,7 +10,11 @@ const auth = { authenticate: vi.fn() };
 const workers = { owner: vi.fn() };
 const policies = { read: vi.fn() };
 const grant = { deviceId: 'device', sessionId: 'session', authorizationEpoch: 2, credentialHash: Buffer.alloc(32) };
-const catalogue = JSON.parse(readFileSync(join(process.cwd(), 'resources/desktop/model-catalogue.json'), 'utf8'));
+import { parseDesktopModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
+
+const catalogue = parseDesktopModelCatalogue(
+  JSON.parse(readFileSync(join(process.cwd(), 'resources/desktop/model-catalogue.json'), 'utf8')),
+);
 const payload = JSON.stringify({
   provider: 'CPUExecutionProvider',
   runtimeSourceRevision: catalogue.profiles[0].runtimeSourceRevision,

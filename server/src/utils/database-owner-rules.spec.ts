@@ -103,11 +103,11 @@ describe('owner Locked rules (FL-446)', () => {
         .$call((qb) => withHiddenContentFilter(qb, options))
         .compile();
       expect(query.sql).toContain('owner_rules');
-      expect(query.sql).toContain('nsfw_asset.is_nsfw = true');
+      expect(query.sql).toContain('"asset"."is_nsfw" is true');
 
       const hidden = db.selectFrom('asset').select('asset.id').where(hiddenFromSession(options)).compile();
       expect(hidden.sql).toContain('owner_rules');
-      expect(hidden.sql).toContain('nsfw_asset.is_nsfw = true');
+      expect(hidden.sql).toContain('"asset"."is_nsfw" is true');
     });
   });
 
@@ -139,6 +139,31 @@ describe('owner Locked rules (FL-446)', () => {
         .select('asset.id')
         .compile();
       expect(library.sql).not.toContain('owner_rules');
+    });
+  });
+
+  it('flattens withoutHiddenContent predicates via De Morgan so PostgreSQL can plan anti-joins', async () => {
+    await withScripted((db) => {
+      const query = db
+        .selectFrom('asset')
+        .select('asset.id')
+        .$call((qb) =>
+          withHiddenContentFilter(qb, {
+            hiddenContent: {
+              userId: viewerId,
+              includeNsfw: true,
+              tagIds: ['00000000-0000-4000-8000-000000000010'],
+              personIds: ['00000000-0000-4000-8000-000000000020'],
+              petIds: [],
+              scope: 'visible',
+            },
+          }),
+        )
+        .compile();
+      expect(query.sql).toContain('not ("asset"."is_nsfw" is true)');
+      expect(query.sql).toContain('and not (exists (');
+      expect(query.sql).not.toContain(' or ');
+      expect(query.sql).not.toContain('nsfw_asset');
     });
   });
 });

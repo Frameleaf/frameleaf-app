@@ -11,8 +11,6 @@
   import PreviousAssetAction from '$lib/components/asset-viewer/actions/PreviousAssetAction.svelte';
   import AssetViewerNavBar from '$lib/components/asset-viewer/AssetViewerNavBar.svelte';
   import { preloadManager } from '$lib/components/asset-viewer/PreloadManager.svelte';
-  import QuickEditor from '$lib/components/frameleaf/editor/QuickEditor.svelte';
-  import FaceTagger from '$lib/components/frameleaf/FaceTagger.svelte';
   import ViewerFilmstrip from '$lib/components/frameleaf/ViewerFilmstrip.svelte';
   import ViewerFooter from '$lib/components/frameleaf/ViewerFooter.svelte';
   import ViewerLiveBadge from '$lib/components/frameleaf/ViewerLiveBadge.svelte';
@@ -27,6 +25,7 @@
     setDevelopPlaybackRevision,
   } from '$lib/frameleaf/playback-revision.svelte';
   import ViewerStackStrip from '$lib/components/frameleaf/ViewerStackStrip.svelte';
+  import CreateLinkedStrip from '$lib/components/frameleaf/create/CreateLinkedStrip.svelte';
   import OnEvents from '$lib/components/OnEvents.svelte';
   import { AssetAction } from '$lib/constants';
   import { isDialogOpen, isTypingTarget } from '$lib/frameleaf/viewer-keys';
@@ -98,6 +97,7 @@
   } from '$lib/frameleaf/fullscreen';
   import type { ViewerPosition } from '$lib/frameleaf/viewer-position';
   import ActivityStatus from './ActivityStatus.svelte';
+  import AssetReactionsBar from '$lib/components/frameleaf/AssetReactionsBar.svelte';
   import DetailPanel from './DetailPanel.svelte';
   import ImagePanoramaViewer from './ImagePanoramaViewer.svelte';
   import OcrButton from './OcrButton.svelte';
@@ -107,7 +107,27 @@
   import SlideshowSettingsPanel from '$lib/components/frameleaf/SlideshowSettingsPanel.svelte';
   import SlideshowMemoriesOverlay from './SlideshowMemoriesOverlay.svelte';
   import SlideshowMetadataOverlay from './SlideshowMetadataOverlay.svelte';
-  import VideoViewer from './VideoWrapperViewer.svelte';
+
+  let videoViewerModule: Promise<typeof import('./VideoWrapperViewer.svelte')> | undefined;
+  const loadVideoViewer = () =>
+    (videoViewerModule ??= import('./VideoWrapperViewer.svelte').catch((error) => {
+      videoViewerModule = undefined;
+      throw error;
+    }));
+
+  let quickEditorModule: Promise<typeof import('$lib/components/frameleaf/editor/QuickEditor.svelte')> | undefined;
+  const loadQuickEditor = () =>
+    (quickEditorModule ??= import('$lib/components/frameleaf/editor/QuickEditor.svelte').catch((error) => {
+      quickEditorModule = undefined;
+      throw error;
+    }));
+
+  let faceTaggerModule: Promise<typeof import('$lib/components/frameleaf/FaceTagger.svelte')> | undefined;
+  const loadFaceTagger = () =>
+    (faceTaggerModule ??= import('$lib/components/frameleaf/FaceTagger.svelte').catch((error) => {
+      faceTaggerModule = undefined;
+      throw error;
+    }));
 
   export type AssetCursor = {
     current: AssetResponseDto;
@@ -153,6 +173,18 @@
     activityPanel?: Snippet<[AssetResponseDto]>;
     /** V-12: where the open item sits in the caller's collection, for the footer's "n of N". */
     position?: ViewerPosition | null;
+    /**
+     * FL-1936: a step the caller takes itself, by the arrows, a swipe or a slideshow's advance: to or
+     * from a page of its own that is not a photo (an album's text card). True when it took the step;
+     * otherwise the viewer moves to the neighbour as usual.
+     */
+    onStep?: (order: 'previous' | 'next') => boolean | Promise<boolean>;
+    /**
+     * FL-1936: a page of the caller's own shown in place of the open photo (a text card). It covers the
+     * photo and everything that acts on it, which is switched off underneath; `step` and `close` are the
+     * viewer's own arrows and Close, so a slideshow and the keys treat the page as one more item.
+     */
+    ownPage?: Snippet<[{ step: (order: 'previous' | 'next') => void; close: () => void; slideshow: boolean }]>;
   }
 
   let {
@@ -175,7 +207,11 @@
     onNavigateToAsset,
     activityPanel,
     position = null,
+    onStep,
+    ownPage,
   }: Props = $props();
+  /** FL-1936: the caller's own page is up; the photo under it and its controls are out of reach. */
+  const paged = $derived(!!ownPage);
 
   const {
     restartProgress: restartSlideshowProgress,
@@ -684,7 +720,11 @@
     await faceManager.getAssetFaces(refreshedAsset.id);
   };
 
-  const goToAsset = async (target: Pick<AssetResponseDto, 'id'> | undefined | null) => {
+  const goToAsset = async (target: Pick<AssetResponseDto, 'id'> | undefined | null, order?: 'previous' | 'next') => {
+    // FL-1936: the caller's own page (a text card) is one step in the same order as the photos.
+    if (order && (await onStep?.(order))) {
+      return true;
+    }
     if (!onNavigateToAsset) {
       return navigateToAsset(target);
     }
@@ -759,7 +799,7 @@
             }
           } else {
             const target = order === 'previous' ? cursor.previousAsset : cursor.nextAsset;
-            hasNext = await goToAsset(target);
+            hasNext = await goToAsset(target, order);
             if (!isCurrentSlideshow() || (!isCurrentView() && asset.id !== target?.id)) {
               return;
             }
@@ -1860,6 +1900,10 @@
 
   // VIEWER-P1 / P3: the stack card stays with a slideshow, as in the template (MediaViewer.jsx:1619-1633).
   const showStackStrip = $derived(!!stack && withStacked && !assetViewerManager.isShowEditor);
+  /** FL-1082: what was made from this photo with Create, or what it was made from; not on a stack or shared link. */
+  const showCreateStrip = $derived(
+    !showStackStrip && !sharedLink && !asset.isTrashed && !assetViewerManager.isShowEditor,
+  );
 
   $effect(() => {
     if (showDetailPanel || !infoHadFocus) {
@@ -1871,7 +1915,7 @@
 </script>
 
 <CommandPaletteDefaultProvider name={$t('assets')} actions={[Tag, TagPeople]} />
-<OnEvents {onAssetUpdate} {onAssetsUndoArchive} {onAssetsDelete} />
+<OnEvents {onAssetUpdate} onAssetRemoteUpdate={onAssetUpdate} {onAssetsUndoArchive} {onAssetsDelete} />
 
 <svelte:window
   onkeydowncapture={(event) => {
@@ -1918,6 +1962,7 @@
 
 <section
   id="immich-asset-viewer"
+  tabindex="-1"
   data-asset-id={cursor.current.id}
   class="fl-media-viewer fixed inset-s-0 top-0 grid size-full grid-cols-4 grid-rows-[auto_1fr] overflow-hidden"
   class:chrome-hidden={chromeHidden}
@@ -1943,7 +1988,7 @@
   -->
   <!-- VIEWER-P1: the header stays while a slideshow plays, as in the template (MediaViewer.jsx:1008-1298). -->
   {#if !assetViewerManager.isShowEditor}
-    <div class="relative z-2 col-span-4 col-start-1 row-span-1 row-start-1" data-viewer-chrome="header">
+    <div class="relative z-2 col-span-4 col-start-1 row-span-1 row-start-1" data-viewer-chrome="header" inert={paged}>
       <AssetViewerNavBar
         {asset}
         {album}
@@ -1981,7 +2026,11 @@
 
   <!-- VIEWER-P1: the side arrows stay while a slideshow plays (MediaViewer.jsx:1564-1579). -->
   {#if showNavigation && !assetViewerManager.isShowEditor && !assetViewerManager.isFaceEditMode && previousAsset}
-    <div class="col-span-1 col-start-1 row-span-full row-start-1 my-auto justify-self-start" data-viewer-chrome>
+    <div
+      class="col-span-1 col-start-1 row-span-full row-start-1 my-auto justify-self-start"
+      data-viewer-chrome
+      inert={paged}
+    >
       <PreviousAssetAction onPreviousAsset={() => navigateAsset('previous')} />
     </div>
   {/if}
@@ -1997,6 +2046,7 @@
     class:following={swipePhase === 'following' || swipePhase === 'snapping'}
     class:leaving={swipePhase === 'leaving'}
     style:transform={canvasTransform}
+    inert={paged}
     bind:this={canvasElement}
     onpointerdown={onCanvasPointerDown}
     {@attach slideshowStage(
@@ -2020,52 +2070,58 @@
           onOpened={() => void reloadPartnerItem()}
         />
       {:else if viewerKind === 'StackVideoViewer'}
-        <VideoViewer
-          asset={previewStackedAsset!}
-          cacheKey={previewStackedAsset!.thumbhash}
-          projectionType={previewStackedAsset!.exifInfo?.projectionType}
-          loopVideo={$slideshowState !== SlideshowState.PlaySlideshow}
-          onPreviousAsset={() => navigateAsset('previous')}
-          onNextAsset={() => navigateAsset('next')}
-          onClose={closeViewer}
-          onVideoEnded={() => navigateAsset()}
-          onVideoStarted={handleVideoStarted}
-          playOriginalVideo={isPlayingOriginalVideo}
-          onPlayEncoded={() => setPlayOriginalVideo(false)}
-        />
+        {#await loadVideoViewer() then { default: VideoViewer }}
+          <VideoViewer
+            asset={previewStackedAsset!}
+            cacheKey={previewStackedAsset!.thumbhash}
+            projectionType={previewStackedAsset!.exifInfo?.projectionType}
+            loopVideo={$slideshowState !== SlideshowState.PlaySlideshow}
+            onPreviousAsset={() => navigateAsset('previous')}
+            onNextAsset={() => navigateAsset('next')}
+            onClose={closeViewer}
+            onVideoEnded={() => navigateAsset()}
+            onVideoStarted={handleVideoStarted}
+            playOriginalVideo={isPlayingOriginalVideo}
+            onPlayEncoded={() => setPlayOriginalVideo(false)}
+          />
+        {/await}
       {:else if viewerKind === 'LiveVideoViewer'}
-        <VideoViewer
-          {asset}
-          assetId={asset.livePhotoVideoId!}
-          cacheKey={asset.thumbhash}
-          projectionType={asset.exifInfo?.projectionType}
-          loopVideo={$slideshowState !== SlideshowState.PlaySlideshow}
-          onPreviousAsset={() => navigateAsset('previous')}
-          onNextAsset={() => navigateAsset('next')}
-          onVideoEnded={() => (assetViewerManager.isPlayingMotionPhoto = false)}
-          playOriginalVideo={isPlayingOriginalVideo}
-        />
+        {#await loadVideoViewer() then { default: VideoViewer }}
+          <VideoViewer
+            {asset}
+            assetId={asset.livePhotoVideoId!}
+            cacheKey={asset.thumbhash}
+            projectionType={asset.exifInfo?.projectionType}
+            loopVideo={$slideshowState !== SlideshowState.PlaySlideshow}
+            onPreviousAsset={() => navigateAsset('previous')}
+            onNextAsset={() => navigateAsset('next')}
+            onVideoEnded={() => (assetViewerManager.isPlayingMotionPhoto = false)}
+            playOriginalVideo={isPlayingOriginalVideo}
+          />
+        {/await}
       {:else if viewerKind === 'ImagePanaramaViewer'}
         <ImagePanoramaViewer {asset} />
       {:else if viewerKind === 'PhotoViewer'}
         <!-- On screen from the first frame: the opening zoom lands on its fitted box, and moving between items never blanks. -->
         <PhotoViewer cursor={{ ...cursor, current: asset }} {sharedLink} holdFullSize={holdPreview} />
       {:else if viewerKind === 'VideoViewer'}
-        <VideoViewer
-          {asset}
-          cacheKey={videoCacheKey}
-          projectionType={asset.exifInfo?.projectionType}
-          loopVideo={$slideshowState !== SlideshowState.PlaySlideshow}
-          extendedControls
-          zoomable={videoZoomable}
-          onPreviousAsset={() => navigateAsset('previous')}
-          onNextAsset={() => navigateAsset('next')}
-          onClose={closeViewer}
-          onVideoEnded={() => navigateAsset()}
-          onVideoStarted={handleVideoStarted}
-          playOriginalVideo={isPlayingOriginalVideo}
-          onPlayEncoded={() => setPlayOriginalVideo(false)}
-        />
+        {#await loadVideoViewer() then { default: VideoViewer }}
+          <VideoViewer
+            {asset}
+            cacheKey={videoCacheKey}
+            projectionType={asset.exifInfo?.projectionType}
+            loopVideo={$slideshowState !== SlideshowState.PlaySlideshow}
+            extendedControls
+            zoomable={videoZoomable}
+            onPreviousAsset={() => navigateAsset('previous')}
+            onNextAsset={() => navigateAsset('next')}
+            onClose={closeViewer}
+            onVideoEnded={() => navigateAsset()}
+            onVideoStarted={handleVideoStarted}
+            playOriginalVideo={isPlayingOriginalVideo}
+            onPlayEncoded={() => setPlayOriginalVideo(false)}
+          />
+        {/await}
       {/if}
 
       <!-- The neighbours, beside the photo while a swipe drags it. -->
@@ -2112,6 +2168,12 @@
       </div>
     {/if}
 
+    {#if authManager.authenticated && !authManager.isSharedLink && $slideshowState === SlideshowState.None && !assetViewerManager.isShowEditor}
+      <div class="fl-viewer-float absolute inset-s-6 bottom-6 z-10" data-viewer-chrome>
+        <AssetReactionsBar assetId={asset.id} albumId={album?.id} compact />
+      </div>
+    {/if}
+
     {#if showOcrButton}
       <div
         class="fl-viewer-float absolute inset-e-0 me-6 mb-6 drop-shadow-[0_0_1px_rgba(0,0,0,0.4)]"
@@ -2151,6 +2213,7 @@
     <div
       class="fl-viewer-next col-span-1 col-start-4 row-span-full row-start-1 my-auto justify-self-end"
       data-viewer-chrome
+      inert={paged}
     >
       <NextAssetAction onNextAsset={() => navigateAsset('next')} />
     </div>
@@ -2166,6 +2229,7 @@
       id="detail-panel"
       class="fl-viewer-info fl-continuous-corners dark"
       class:sheet-dragging={sheetFollowing}
+      inert={paged}
       translate="yes"
       style:translate={sheetDrag === null ? undefined : `0 ${sheetDrag}px`}
       bind:this={infoElement}
@@ -2215,7 +2279,9 @@
   {#if assetViewerManager.isShowEditor && authManager.authenticated && !authManager.isSharedLink && asset.ownerId === authManager.user.id}
     <!-- The editor and the viewer crossfade into each other; leaving is the shorter of the two. -->
     <div in:motionFade={{ duration: DURATION.fade }} out:motionFade={{ duration: EXIT_DURATION.sheet }}>
-      <QuickEditor {asset} onClose={closeEditor} onRendered={refreshRenderedPhoto} onReopen={reopenEditor} />
+      {#await loadQuickEditor() then { default: QuickEditor }}
+        <QuickEditor {asset} onClose={closeEditor} onRendered={refreshRenderedPhoto} onReopen={reopenEditor} />
+      {/await}
     </div>
   {/if}
 
@@ -2254,12 +2320,14 @@
   <!-- FL-38: the face tagger is a modal dialog over the viewer (FaceTagger.jsx), for photos and videos alike. -->
   {#if assetViewerManager.isFaceEditMode}
     {#key asset.id}
-      <FaceTagger
-        {asset}
-        onClose={() => assetViewerManager.closeFaceEditMode()}
-        onSaved={refreshFaces}
-        onReopen={reopenFaceTagger}
-      />
+      {#await loadFaceTagger() then { default: FaceTagger }}
+        <FaceTagger
+          {asset}
+          onClose={() => assetViewerManager.closeFaceEditMode()}
+          onSaved={refreshFaces}
+          onReopen={reopenFaceTagger}
+        />
+      {/await}
     {/key}
   {/if}
 
@@ -2269,10 +2337,11 @@
     its stack as a small card centred above it (MediaViewer.jsx:1619-1633); the stack's decisions are
     in the More menu.
   -->
-  {#if (showStackStrip && stack) || showFilmstripStrip}
+  {#if (showStackStrip && stack) || showFilmstripStrip || showCreateStrip}
     <div
       class="fl-viewer-strips pointer-events-none absolute inset-x-0 col-span-4 col-start-1"
       data-viewer-chrome="footer"
+      inert={paged}
       bind:clientHeight={stripsAreaHeight}
     >
       {#if showStackStrip && stack}
@@ -2285,6 +2354,11 @@
             onSelect={openStackMember}
             onPreview={(stackedAsset) => (previewStackedAsset = stackedAsset)}
           />
+        </div>
+      {/if}
+      {#if showCreateStrip}
+        <div class="pointer-events-auto mx-auto mb-3.5 w-fit empty:hidden">
+          <CreateLinkedStrip assetId={asset.id} onOpen={(id) => handlePromiseError(goToAsset({ id }))} />
         </div>
       {/if}
       {#if showFilmstripStrip}
@@ -2305,6 +2379,7 @@
       class="absolute inset-x-0 bottom-0 z-2 col-span-4 col-start-1"
       data-viewer-chrome="footer"
       data-viewer-footer
+      inert={paged}
       bind:clientHeight={footerHeight}
     >
       <ViewerFooter
@@ -2326,6 +2401,7 @@
       transition:motionFly={{ duration: 150 }}
       id="activity-panel"
       class="row-span-5 row-start-1 w-90 overflow-y-auto transition-all md:w-115 dark:border-s dark:border-s-immich-dark-gray"
+      inert={paged}
       translate="yes"
     >
       {#if activityPanel}
@@ -2338,6 +2414,16 @@
       {/if}
     </div>
   {/if}
+
+  <!--
+    FL-1936: the caller's own page (an album's text card), over the photo and all of its chrome. A
+    slideshow keeps running under it: its progress and keys are SlideshowBar's, which this leaves alone.
+  -->
+  {#if ownPage}
+    <div class="fl-viewer-page" data-viewer-page>
+      {@render ownPage({ step: (order) => navigateAsset(order), close: closeFromHeader, slideshow: slideshowActive })}
+    </div>
+  {/if}
 </section>
 
 <style>
@@ -2347,6 +2433,22 @@
     inset-inline-start: max(14px, env(safe-area-inset-left));
   }
 
+  /* Above the header, the footer and the Information card (z-index 2 to 6 below). */
+  .fl-viewer-page {
+    position: absolute;
+    inset: 0;
+    z-index: 7;
+  }
+
+  /* A slideshow's progress line (SlideshowBar, z-index 3) keeps running along the top of the page. */
+  .fl-media-viewer:has(.fl-viewer-page) :global(.slideshow-progress) {
+    z-index: 8;
+  }
+
+  /* FL-1936: focusable only so focus can return here when a text card closes; the container draws no ring. */
+  #immich-asset-viewer:focus {
+    outline: none;
+  }
   #immich-asset-viewer {
     contain: layout;
     /* apple-style.css:366-370: a pure black canvas in both themes. */

@@ -777,11 +777,14 @@ export class PersonRepository {
         .where('computedAt', '<', date)
         .returning(['ownerId', 'viewerKey'])
         .execute();
-      for (const { ownerId, viewerKey } of stale) {
+      if (stale.length > 0) {
+        const ownerIds = stale.map(({ ownerId }) => ownerId);
+        const viewerKeys = stale.map(({ viewerKey }) => viewerKey);
         await tx
           .deleteFrom('person_summary')
-          .where('ownerId', '=', ownerId)
-          .where('viewerKey', '=', viewerKey)
+          .where(
+            sql<boolean>`("ownerId", "viewerKey") in (select * from unnest(${ownerIds}::uuid[], ${viewerKeys}::text[]))`,
+          )
           .execute();
       }
     });
@@ -1729,10 +1732,10 @@ export class PersonRepository {
   }
   async vacuum({ reindexVectors }: { reindexVectors: boolean }): Promise<void> {
     await sql`VACUUM ANALYZE asset_face, face_search, person`.execute(this.db);
-    await sql`REINDEX TABLE asset_face`.execute(this.db);
-    await sql`REINDEX TABLE person`.execute(this.db);
+    await sql`REINDEX TABLE CONCURRENTLY asset_face`.execute(this.db);
+    await sql`REINDEX TABLE CONCURRENTLY person`.execute(this.db);
     if (reindexVectors) {
-      await sql`REINDEX TABLE face_search`.execute(this.db);
+      await sql`REINDEX TABLE CONCURRENTLY face_search`.execute(this.db);
     }
   }
   @GenerateSql({ params: [[{ id: DummyValue.UUID }], [{ id: DummyValue.UUID_1 }]] })
@@ -1852,11 +1855,12 @@ export class PersonRepository {
   refreshMergeCandidates(ownerId: string, maxDistance: number): Promise<number> {
     return this.db.transaction().execute(async (tx) => {
       await tx.deleteFrom('person_merge_candidate').where('ownerId', '=', ownerId).execute();
-      // ponytail: every pair of the owner's people is compared (12.5 million pairs at 5,000 people, a few
-      // seconds, once a night); give the centres a vector index if libraries pass about 20,000 people.
+      // Pre-normalize each person's centre once (P normalizations instead of P² norms inside <=>),
+      // sample faces in `(personGroupId, assetId)` partial-index order, and evaluate exact cosine
+      // distance via inner product `1 + (a.embedding <#> b.embedding)` once per pair.
       const { numAffectedRows } = await sql`
         with centre as materialized (
-          select person."personGroupId" as id, sample.embedding
+          select person."personGroupId" as id, l2_normalize(sample.embedding) as embedding
           from person
           cross join lateral (
             select avg(member.embedding) as embedding
@@ -1867,17 +1871,22 @@ export class PersonRepository {
               where asset_face."personGroupId" = person."personGroupId"
                 and asset_face."deletedAt" is null
                 and asset_face."isVisible" is true
-              order by asset_face.id
+              order by asset_face."assetId", asset_face.id
               limit ${sql.lit(MERGE_CENTRE_FACES)}
             ) as member
           ) as sample
-          where person."ownerId" = ${ownerId} and sample.embedding is not null
+          where person."ownerId" = ${ownerId}
+            and sample.embedding is not null
+            and vector_norm(sample.embedding) > 0
         )
         insert into person_merge_candidate ("ownerId", "personId", "suggestionId", distance)
-        select ${ownerId}, a.id, b.id, a.embedding <=> b.embedding
+        select ${ownerId}, a.id, b.id, pair.distance
         from centre as a
         inner join centre as b on b.id > a.id
-        where a.embedding <=> b.embedding < ${maxDistance}
+        cross join lateral (
+          select greatest(0::double precision, 1 + (a.embedding <#> b.embedding)) as distance
+        ) as pair
+        where pair.distance < ${maxDistance}
         on conflict do nothing
       `.execute(tx);
       return Number(numAffectedRows ?? 0);
@@ -1894,6 +1903,7 @@ export class PersonRepository {
     const row = await this.db
       .selectFrom('asset_face')
       .select('asset_face.id')
+      .where('asset_face.updateId', '>=', uuidV7Floor(since))
       .where('asset_face.updatedAt', '>', since)
       .limit(1)
       .executeTakeFirst();
@@ -1909,16 +1919,22 @@ export class PersonRepository {
   getPeopleForSplitCheck(minFaces: number, since?: Date) {
     const enoughFaces = sql<boolean>`(
       select count(*)
-      from asset_face
-      inner join face_search on face_search."faceId" = asset_face.id
-      where asset_face."personGroupId" = person."personGroupId"
-        and asset_face."deletedAt" is null
-        and asset_face."isVisible" is true
+      from (
+        select 1
+        from asset_face
+        inner join face_search on face_search."faceId" = asset_face.id
+        where asset_face."personGroupId" = person."personGroupId"
+          and asset_face."deletedAt" is null
+          and asset_face."isVisible" is true
+        limit ${minFaces}
+      ) as sampled
     ) >= ${minFaces}`;
     const changed = since
       ? sql<boolean>`exists (
           select 1 from asset_face
-          where asset_face."personGroupId" = person."personGroupId" and asset_face."updatedAt" > ${since}
+          where asset_face."personGroupId" = person."personGroupId"
+            and asset_face."updateId" >= ${uuidV7Floor(since)}::uuid
+            and asset_face."updatedAt" > ${since}
         )`
       : sql<boolean>`true`;
     const hasCandidate = sql<boolean>`exists (
@@ -2040,6 +2056,129 @@ export class PersonRepository {
       .where('asset_face.isVisible', 'is', true)
       .execute();
     return { total: rows.length, faceIds: rows.filter(({ other }) => other).map(({ id }) => id) };
+  }
+  /** Batched variant of {@link getSplitFaceCounts} across multiple split candidates in one query. */
+  async getSplitFaceCountsBatch(
+    candidates: Array<{ personGroupId: string; faceIds: string[] }>,
+  ): Promise<Map<string, { total: number; faceIds: string[] }>> {
+    const result = new Map<string, { total: number; faceIds: string[] }>();
+    if (candidates.length === 0) {
+      return result;
+    }
+    const personGroupIds = candidates.map(({ personGroupId }) => personGroupId);
+    const faceIdArrays = candidates.map(({ faceIds }) => `{${faceIds.join(',')}}`);
+    const { rows } = await sql<{ personGroupId: string; total: number; faceIds: string[] | null }>`
+      with targets as (
+        select "personGroupId", "faceIds"::uuid[] as "faceIds"
+        from unnest(${personGroupIds}::uuid[], ${faceIdArrays}::text[]) as t("personGroupId", "faceIds")
+      )
+      select
+        t."personGroupId"::text as "personGroupId",
+        count(af.id)::int as total,
+        coalesce(array_agg(af.id::text) filter (where af.id = any(t."faceIds")), '{}'::text[]) as "faceIds"
+      from targets t
+      left join asset_face af
+        on af."personGroupId" = t."personGroupId"
+        and af."deletedAt" is null
+        and af."isVisible" is true
+      group by t."personGroupId"
+    `.execute(this.db);
+    for (const row of rows) {
+      result.set(row.personGroupId, { total: Number(row.total), faceIds: row.faceIds ?? [] });
+    }
+    return result;
+  }
+  /**
+   * Batched variant of {@link getSplitEvidence} across multiple split candidates and both sides (`other`
+   * false/true) in one query, preserving the exact visibility, privacy, frame-share ordering and per-side limit.
+   */
+  async getSplitEvidenceBatch(
+    viewerId: string,
+    candidates: Array<{ personGroupId: string; faceIds: string[] }>,
+    options: HiddenContentQueryOptions = {},
+    limit = 3,
+  ): Promise<Map<string, { person: ReferenceFace[]; other: ReferenceFace[] }>> {
+    const result = new Map<string, { person: ReferenceFace[]; other: ReferenceFace[] }>();
+    if (candidates.length === 0) {
+      return result;
+    }
+    for (const { personGroupId } of candidates) {
+      result.set(personGroupId, { person: [], other: [] });
+    }
+    const personGroupIds = candidates.map(({ personGroupId }) => personGroupId);
+    const faceIdArrays = candidates.map(({ faceIds }) => `{${faceIds.join(',')}}`);
+    const visibleFaces = this.db
+      .selectFrom('asset_face')
+      .innerJoin('asset', 'asset.id', 'asset_face.assetId')
+      .select([
+        sql<string>`asset_face."personGroupId"`.as('personGroupId'),
+        'asset_face.id as faceId',
+        'asset_face.assetId',
+        'asset_face.imageWidth',
+        'asset_face.imageHeight',
+        'asset_face.boundingBoxX1',
+        'asset_face.boundingBoxY1',
+        'asset_face.boundingBoxX2',
+        'asset_face.boundingBoxY2',
+        sql<number>`${faceFrameShare}`.as('frameShare'),
+      ])
+      .where('asset_face.personGroupId', '=', anyUuid(personGroupIds))
+      .where('asset_face.deletedAt', 'is', null)
+      .where('asset_face.isVisible', 'is', true)
+      .where('asset.ownerId', '=', viewerId)
+      .where(libraryScopePredicate(LibraryScope.Personal))
+      .where('asset.deletedAt', 'is', null)
+      .where('asset.visibility', 'in', [sql.lit(AssetVisibility.Timeline), sql.lit(AssetVisibility.Archive)])
+      .where(revealedLockScope(options.revealLockedOwnerId, 'asset'))
+      .$call((qb) => withHiddenContentFilter(qb, options));
+
+    const { rows } = await sql<ReferenceFace & { other: boolean }>`
+      with targets as (
+        select "personGroupId", "faceIds"::uuid[] as "faceIds"
+        from unnest(${personGroupIds}::uuid[], ${faceIdArrays}::text[]) as t("personGroupId", "faceIds")
+      ),
+      ranked as (
+        select
+          f."personGroupId"::text as "personGroupId",
+          (f."faceId" = any(t."faceIds")) as other,
+          f."faceId",
+          f."assetId",
+          f."imageWidth",
+          f."imageHeight",
+          f."boundingBoxX1",
+          f."boundingBoxY1",
+          f."boundingBoxX2",
+          f."boundingBoxY2",
+          row_number() over (
+            partition by f."personGroupId", (f."faceId" = any(t."faceIds"))
+            order by f."frameShare" desc, f."faceId" asc
+          ) as rn
+        from (${visibleFaces}) f
+        inner join targets t on t."personGroupId" = f."personGroupId"
+      )
+      select
+        "personGroupId",
+        other,
+        "faceId",
+        "assetId",
+        "imageWidth",
+        "imageHeight",
+        "boundingBoxX1",
+        "boundingBoxY1",
+        "boundingBoxX2",
+        "boundingBoxY2"
+      from ranked
+      where rn <= ${limit}
+      order by "personGroupId", other, rn
+    `.execute(this.db);
+
+    for (const { other, ...face } of rows) {
+      const entry = result.get(face.personGroupId);
+      if (entry) {
+        (other ? entry.other : entry.person).push(face);
+      }
+    }
+    return result;
   }
   /**
    * FL-1385: a few of the person's faces to show beside the question, from the faces in `faceIds`
@@ -3024,6 +3163,38 @@ export class PersonRepository {
   }
 
   /**
+   * FL-981: what the family tree shows of the owner's own people among these ids: name, dates and whether there is
+   * a face, read for the whole tree at once.
+   */
+  @GenerateSql({ params: [DummyValue.UUID, [DummyValue.UUID]] })
+  getFamilyTreePeople(ownerId: string, personGroupIds: string[]) {
+    if (personGroupIds.length === 0) {
+      return Promise.resolve([]);
+    }
+    return this.db
+      .selectFrom('person')
+      .leftJoin('person_profile', (join) =>
+        join
+          .onRef('person_profile.ownerId', '=', 'person.ownerId')
+          .onRef('person_profile.personId', '=', 'person.personGroupId'),
+      )
+      .select([
+        'person.personGroupId',
+        'person.name',
+        'person.birthDate',
+        'person.thumbnailPath',
+        'person.isHidden',
+        'person.updatedAt',
+        'person_profile.deathDate',
+        'person_profile.birthDatePrecision',
+        'person_profile.deathDatePrecision',
+      ])
+      .where('person.ownerId', '=', ownerId)
+      .where('person.personGroupId', 'in', personGroupIds)
+      .execute();
+  }
+
+  /**
    * FL-934: waits for, then holds until the surrounding transaction ends, the lock `withMergeWrite` takes for
    * this owner, so a face publication and leaving a folder out of face recognition never interleave.
    */
@@ -3170,10 +3341,10 @@ export class PersonRepository {
       .where('asset.ownerId', '=', ownerId)
       .where(inFaceFolder(pathPrefix))
       .where(sql<boolean>`not ${faceFolderExcluded()}`)
-      // only photos face detection reads (`selectionForDetectFacesJob`), so nothing else looks unfinished
+      // FL-1946: hidden and trashed photos too. `markFaceFolderExcludedDetected` marked them done while the folder
+      // was out, and a photo left marked would never get faces found once it is shown or restored. Unfinished
+      // is what such a photo is anyway until face detection can read it.
       .where(libraryScopePredicate(LibraryScope.Personal))
-      .where('asset.deletedAt', 'is', null)
-      .where('asset.visibility', '!=', AssetVisibility.Hidden)
       .executeTakeFirst();
     return Number(result.numUpdatedRows ?? 0);
   }

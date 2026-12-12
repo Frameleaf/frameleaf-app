@@ -792,7 +792,9 @@ export class LibraryScanService {
 
     // stat may have waited on a share that disconnected. Recheck before any offline/online write.
     await this.requireSources(roots, signal);
-    await this.requireNonemptySources(library, roots, signal);
+    if (toOffline.length > 0 || trashedToOffline.length > 0) {
+      await this.requireNonemptySources(library, roots, signal);
+    }
     if (signal.aborted) return;
     let backOnline: string[] = [];
     const counts = await this.applyBatch(
@@ -865,29 +867,46 @@ export class LibraryScanService {
       library.id,
       paths.map((filePath) => path.normalize(filePath)),
     );
-    for (const assetPath of unknownPaths) {
-      signal.throwIfAborted();
-      try {
-        if (await resolvesIntoMediaStorage(this.storageRepository, assetPath)) {
-          this.logger.warn(`Skipping ${assetPath} for library ${library.id}: it links into the media storage`);
-          continue;
+    const inspected: Array<{ assetPath: string; size: number; row: ReturnType<typeof libraryAssetFromFile> } | null> =
+      Array.from({ length: unknownPaths.length }, () => null);
+    let nextPath = 0;
+    const concurrency = Math.min(24, unknownPaths.length);
+    await Promise.all(
+      Array.from({ length: concurrency }, async () => {
+        while (true) {
+          signal.throwIfAborted();
+          const index = nextPath++;
+          if (index >= unknownPaths.length) return;
+          const assetPath = unknownPaths[index];
+          try {
+            if (await resolvesIntoMediaStorage(this.storageRepository, assetPath)) {
+              this.logger.warn(`Skipping ${assetPath} for library ${library.id}: it links into the media storage`);
+              continue;
+            }
+            signal.throwIfAborted();
+            const stat = await this.storageRepository.stat(assetPath);
+            signal.throwIfAborted();
+            inspected[index] = {
+              assetPath,
+              size: stat.size,
+              row: libraryAssetFromFile(
+                { path: assetPath, mtime: stat.mtime },
+                { ownerId: library.ownerId, libraryId: library.id },
+                (value) => this.cryptoRepository.hashSha1(value),
+                mimeTypes.isVideo(assetPath),
+              ),
+            };
+          } catch (error) {
+            signal.throwIfAborted();
+            this.logger.error(`Error processing ${assetPath} for library ${library.id}: ${error}`);
+          }
         }
-        signal.throwIfAborted();
-        const stat = await this.storageRepository.stat(assetPath);
-        signal.throwIfAborted();
-        sizes.set(assetPath, stat.size);
-        rows.push(
-          libraryAssetFromFile(
-            { path: assetPath, mtime: stat.mtime },
-            { ownerId: library.ownerId, libraryId: library.id },
-            (value) => this.cryptoRepository.hashSha1(value),
-            mimeTypes.isVideo(assetPath),
-          ),
-        );
-      } catch (error) {
-        signal.throwIfAborted();
-        this.logger.error(`Error processing ${assetPath} for library ${library.id}: ${error}`);
-      }
+      }),
+    );
+    for (const item of inspected) {
+      if (!item) continue;
+      sizes.set(item.assetPath, item.size);
+      rows.push(item.row);
     }
 
     signal.throwIfAborted();

@@ -217,6 +217,19 @@ describe('the Explore loader', () => {
       visibility: AssetVisibility.Timeline,
     });
   });
+
+  it('requests only the standalone album preview slice and keeps the newest six', async () => {
+    const albums = Array.from({ length: 8 }, (_, index) => ({
+      id: `album-${index}`,
+      updatedAt: `2026-08-0${index + 1}T00:00:00.000Z`,
+    })) as never;
+    vi.mocked(getAlbumTree).mockResolvedValueOnce({ albums, collections: [], spaces: [] });
+
+    const data = await open();
+
+    expect(getAlbumTree).toHaveBeenCalledWith({ standaloneLimit: 6 });
+    expect(data.albums.map(({ id }) => id)).toEqual(['album-7', 'album-6', 'album-5', 'album-4', 'album-3', 'album-2']);
+  });
 });
 
 it('loads memories once using the current preferences instead of superseded filters and another page', async () => {

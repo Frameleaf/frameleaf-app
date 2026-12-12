@@ -480,88 +480,98 @@ export class DesktopMlService {
     });
   }
 
-  input(grant: DesktopWorkerGrant, attemptId: string): Promise<Buffer | undefined> {
-    return this.repository.input(grant, attemptId, async (task, tx) => {
-      const parsed = desktopMlDisclosureSchema.safeParse(task.disclosure);
-      if (!parsed.success) throw new Error('desktop_input_authority_invalid');
-      const authority = parsed.data;
-      if (authority.version !== 4 && task.ownerId !== authority.source.ownerId)
-        throw new Error('desktop_input_owner_changed');
-      if (!this.policies || !this.machineLearning) throw new Error('desktop_input_authority_unavailable');
-      await this.policies.assertCurrent(task.ownerId, authority.policyRevision, tx);
-      const routes = new MlDestinationRepository(tx);
-      const destination = await routes.getById(authority.destinationId);
-      const endpoint = destination && resolveEndpoint(destination);
-      if (
-        !destination ||
-        destination.kind !== authority.kind ||
-        !endpoint ||
-        desktopEndpointDigest(endpoint) !== authority.endpointSha256
-      )
-        throw new Error('desktop_pool_destination_changed');
-      const selection = { destinationId: destination.id, kind: destination.kind, endpoint };
-      await routes.assertRecoveryAuthority(destination);
-      switch (authority.version) {
-        case 3:
-        case 4: {
-          await routes.assertDesktopDestination(selection, tx, MlWorkload.Face);
-          const profile = desktopFaceProfile(authority.face, authority.modelKey);
-          if (
-            task.modelKey !== authority.modelKey ||
-            profile.modelKey !== task.modelKey ||
-            authority.modelName !== authority.face.modelName ||
-            canonicalJson(task.config) !== canonicalJson(faceEntries(authority.face))
-          )
-            throw new Error('desktop_pool_profile_changed');
-          await this.machineLearning.assertDesktopFaceConfig(selection, profile.spec.entries, tx, authority.face);
-          // FL-1058: a guest selfie has no library photo or queued job; its request discards the task when done.
-          if (authority.version === 4) return;
-          break;
-        }
-        case 5: {
-          await routes.assertDesktopDestination(selection, tx, MlWorkload.Enrichment);
-          const profile = desktopDescriptionProfile(authority.modelName, authority.modelKey);
-          if (
-            task.modelKey !== authority.modelKey ||
-            profile.modelKey !== task.modelKey ||
-            canonicalJson(task.config) !== canonicalJson(descriptionEntries(profile.modelName))
-          )
-            throw new Error('desktop_pool_profile_changed');
-          await this.machineLearning.assertDesktopDescriptionConfig(selection, authority.modelName, tx);
-          break;
-        }
-        case 2: {
-          await routes.assertDesktopDestination(selection, tx, MlWorkload.Ocr);
-          const profile = desktopOcrProfile(authority.ocr, authority.modelKey);
-          if (
-            task.modelKey !== authority.modelKey ||
-            profile.modelKey !== task.modelKey ||
-            authority.modelName !== authority.ocr.modelName ||
-            canonicalJson(task.config) !== canonicalJson(ocrEntries(authority.ocr))
-          )
-            throw new Error('desktop_pool_profile_changed');
-          await this.machineLearning.assertDesktopOcrConfig(selection, profile.spec.entries, tx, authority.ocr);
-          break;
-        }
-        default: {
-          await routes.assertDesktopDestination(selection, tx);
-          await this.machineLearning.assertDesktopPoolConfig(selection, authority.modelName, tx);
-          const binding = await this.index.getActive(tx);
-          if (
-            !binding ||
-            binding.revisionId !== authority.indexRevision ||
-            binding.space.spaceKey !== authority.spaceKey ||
-            ![binding.space.visualModelKey, ...binding.space.textModelKeys].includes(task.modelKey)
-          )
-            throw new Error('desktop_clip_index_changed');
-        }
+  async authorizeTask(
+    task: {
+      ownerId: string;
+      modelKey: string;
+      config: Record<string, unknown>;
+      disclosure: unknown;
+    },
+    tx: Transaction<DB>,
+  ): Promise<void> {
+    const parsed = desktopMlDisclosureSchema.safeParse(task.disclosure);
+    if (!parsed.success) throw new Error('desktop_input_authority_invalid');
+    const authority = parsed.data;
+    if (authority.version !== 4 && task.ownerId !== authority.source.ownerId)
+      throw new Error('desktop_input_owner_changed');
+    if (!this.policies || !this.machineLearning) throw new Error('desktop_input_authority_unavailable');
+    await this.policies.assertCurrent(task.ownerId, authority.policyRevision, tx);
+    const routes = new MlDestinationRepository(tx);
+    const destination = await routes.getById(authority.destinationId);
+    const endpoint = destination && resolveEndpoint(destination);
+    if (
+      !destination ||
+      destination.kind !== authority.kind ||
+      !endpoint ||
+      desktopEndpointDigest(endpoint) !== authority.endpointSha256
+    )
+      throw new Error('desktop_pool_destination_changed');
+    const selection = { destinationId: destination.id, kind: destination.kind, endpoint };
+    await routes.assertRecoveryAuthority(destination);
+    switch (authority.version) {
+      case 3:
+      case 4: {
+        await routes.assertDesktopDestination(selection, tx, MlWorkload.Face);
+        const profile = desktopFaceProfile(authority.face, authority.modelKey);
+        if (
+          task.modelKey !== authority.modelKey ||
+          profile.modelKey !== task.modelKey ||
+          authority.modelName !== authority.face.modelName ||
+          canonicalJson(task.config) !== canonicalJson(faceEntries(authority.face))
+        )
+          throw new Error('desktop_pool_profile_changed');
+        await this.machineLearning.assertDesktopFaceConfig(selection, profile.spec.entries, tx, authority.face);
+        // FL-1058: a guest selfie has no library photo or queued job; its request discards the task when done.
+        if (authority.version === 4) return;
+        break;
       }
-      await assertAssetSource(tx, authority.source);
-      const { rows } = await sql`SELECT id FROM job WHERE id=${authority.job.id}::uuid
-        AND token=${authority.job.token}::uuid AND state='active' AND "cancelRequestedAt" IS NULL
-        AND "leaseExpiresAt">clock_timestamp()`.execute(tx);
-      if (rows.length !== 1) throw new Error('desktop_pool_queue_changed');
-    });
+      case 5: {
+        await routes.assertDesktopDestination(selection, tx, MlWorkload.Enrichment);
+        const profile = desktopDescriptionProfile(authority.modelName, authority.modelKey);
+        if (
+          task.modelKey !== authority.modelKey ||
+          profile.modelKey !== task.modelKey ||
+          canonicalJson(task.config) !== canonicalJson(descriptionEntries(profile.modelName))
+        )
+          throw new Error('desktop_pool_profile_changed');
+        await this.machineLearning.assertDesktopDescriptionConfig(selection, authority.modelName, tx);
+        break;
+      }
+      case 2: {
+        await routes.assertDesktopDestination(selection, tx, MlWorkload.Ocr);
+        const profile = desktopOcrProfile(authority.ocr, authority.modelKey);
+        if (
+          task.modelKey !== authority.modelKey ||
+          profile.modelKey !== task.modelKey ||
+          authority.modelName !== authority.ocr.modelName ||
+          canonicalJson(task.config) !== canonicalJson(ocrEntries(authority.ocr))
+        )
+          throw new Error('desktop_pool_profile_changed');
+        await this.machineLearning.assertDesktopOcrConfig(selection, profile.spec.entries, tx, authority.ocr);
+        break;
+      }
+      default: {
+        await routes.assertDesktopDestination(selection, tx);
+        await this.machineLearning.assertDesktopPoolConfig(selection, authority.modelName, tx);
+        const binding = await this.index.getActive(tx);
+        if (
+          !binding ||
+          binding.revisionId !== authority.indexRevision ||
+          binding.space.spaceKey !== authority.spaceKey ||
+          ![binding.space.visualModelKey, ...binding.space.textModelKeys].includes(task.modelKey)
+        )
+          throw new Error('desktop_clip_index_changed');
+      }
+    }
+    await assertAssetSource(tx, authority.source);
+    const { rows } = await sql`SELECT id FROM job WHERE id=${authority.job.id}::uuid
+      AND token=${authority.job.token}::uuid AND state='active' AND "cancelRequestedAt" IS NULL
+      AND "leaseExpiresAt">clock_timestamp()`.execute(tx);
+    if (rows.length !== 1) throw new Error('desktop_pool_queue_changed');
+  }
+
+  input(grant: DesktopWorkerGrant, attemptId: string): Promise<Buffer | undefined> {
+    return this.repository.input(grant, attemptId, (task, tx) => this.authorizeTask(task, tx));
   }
 
   async dispatch<T>(options: {
@@ -604,6 +614,7 @@ export class DesktopMlService {
       throw error;
     }
     let deferred = false;
+    let lastLiveCheck: number | undefined;
     try {
       while (true) {
         signal.throwIfAborted();
@@ -611,7 +622,12 @@ export class DesktopMlService {
         signal.throwIfAborted();
         if (!row || row.state === 'cancelled') throw new Error('desktop_inference_cancelled');
         if (row.state === 'failed') throw new Error('desktop_inference_failed');
-        if (canDefer && row.state === 'running') {
+        if (
+          canDefer &&
+          row.state === 'running' &&
+          (lastLiveCheck === undefined || performance.now() - lastLiveCheck >= 10_000)
+        ) {
+          lastLiveCheck = performance.now();
           const live = await this.repository.hasLiveAttempt(task.id);
           signal.throwIfAborted();
           if (!live) {
@@ -652,7 +668,11 @@ export class DesktopMlService {
           signal.throwIfAborted();
           return result;
         }
-        await setTimeout(1000, undefined, { signal });
+        if (typeof this.repository.waitForResult === 'function') {
+          await this.repository.waitForResult(task.id, 1000, signal);
+        } else {
+          await setTimeout(1000, undefined, { signal });
+        }
       }
     } finally {
       // No cleanup uses the cancelled parent signal: fencing the worker must still finish.

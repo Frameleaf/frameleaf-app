@@ -15,6 +15,15 @@ const sdk = vi.hoisted(() => ({
   getFrameleafAccountLink: vi.fn(),
   getOAuthAppGrants: vi.fn(),
   getMyActivity: vi.fn(),
+  getLegacyContact: vi.fn().mockResolvedValue({
+    contact: null,
+    waitDays: null,
+    invitedAt: null,
+    acceptedAt: null,
+    claim: null,
+    lockedReady: false,
+  }),
+  getLegacyContactsForMe: vi.fn().mockResolvedValue([]),
 }));
 const cloud = vi.hoisted(() => ({ status: null as unknown }));
 const nav = vi.hoisted(() => ({ goto: vi.fn() }));
@@ -96,6 +105,27 @@ describe('Your sign-in & privacy (FL-367)', () => {
     // "How you sign in" says the ways in (Personal.jsx), here a password and no Frameleaf account yet.
     expect(await screen.findByText('Password only')).toBeInTheDocument();
     expect(screen.getByText('Who can sign in')).toBeInTheDocument();
+  });
+
+  it('says two-step sign-in is on in "How you sign in" (FL-2058)', async () => {
+    sdk.getSessions.mockResolvedValue([session('a', 0, true)]);
+    sdk.getAuthStatus.mockResolvedValue({ password: true, pinCode: true, isElevated: false, twoFactorEnabled: true });
+    render(YourSignInLanding, { sections });
+    expect(await screen.findByText('Password and two-step code')).toBeInTheDocument();
+    expect(screen.queryByText('Password only')).not.toBeInTheDocument();
+  });
+
+  it('adds two-step sign-in to the other ways in (FL-2058)', async () => {
+    sdk.getSessions.mockResolvedValue([session('a', 0, true)]);
+    sdk.getAuthStatus.mockResolvedValue({
+      password: true,
+      pinCode: true,
+      isElevated: false,
+      twoFactorEnabled: true,
+      hasPasskeys: true,
+    });
+    render(YourSignInLanding, { sections });
+    expect(await screen.findByText('Passkey and password · two-step sign-in on')).toBeInTheDocument();
   });
 
   it('lists Locked encryption with its state (FL-721)', async () => {

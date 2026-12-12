@@ -21,6 +21,7 @@ import { EyeScoresUnavailableError } from 'src/repositories/machine-learning.rep
 import { EYE_SCORE_VERSION, PersonService } from 'src/services/person.service.js';
 import { getFaceSourceRevision } from 'src/utils/face-source.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
+import { emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
 import { AssetFaceFactory } from 'test/factories/asset-face.factory.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
 import { AuthFactory } from 'test/factories/auth.factory.js';
@@ -2314,6 +2315,139 @@ describe(PersonService.name, () => {
     });
   });
 
+  describe('getSplitSuggestions (FL-1385)', () => {
+    it('batches people, face counts, split evidence and face-box assets across multiple candidates without N+1 queries', async () => {
+      const auth = AuthFactory.create();
+      const person1 = PersonFactory.create({ ownerId: auth.user.id, name: 'Alice' });
+      const person2 = PersonFactory.create({ ownerId: auth.user.id, name: 'Bob' });
+      const suppressed = PersonFactory.create({ ownerId: auth.user.id, name: 'Hidden' });
+      const stale = PersonFactory.create({ ownerId: auth.user.id, name: 'Stale' });
+      const authWithSuppression = {
+        ...auth,
+        hiddenContent: {
+          ...emptyHiddenContentFilter(auth.user.id),
+          personIds: [suppressed.personGroupId],
+        },
+      };
+
+      mocks.person.getSplitCandidates.mockResolvedValue([
+        { personId: person1.personGroupId, faceIds: ['f1', 'f2', 'f3'], distance: 0.9 },
+        { personId: suppressed.personGroupId, faceIds: ['s1', 's2', 's3'], distance: 0.85 },
+        { personId: stale.personGroupId, faceIds: ['x1', 'x2', 'x3'], distance: 0.8 },
+        { personId: person2.personGroupId, faceIds: ['b1', 'b2', 'b3', 'b4'], distance: 0.75 },
+      ]);
+      // Include suppressed in mocked DB responses so the test fails if suppression filtering is broken.
+      mocks.person.getForMergePerson.mockResolvedValue([person1, person2, stale, suppressed]);
+      mocks.person.getSplitFaceCountsBatch.mockResolvedValue(
+        new Map([
+          [person1.personGroupId, { total: 8, faceIds: ['f1', 'f2', 'f3'] }],
+          [suppressed.personGroupId, { total: 8, faceIds: ['s1', 's2', 's3'] }],
+          // Below FACE_SPLIT_MIN_FACES (3) on the smaller side: excluded
+          [stale.personGroupId, { total: 8, faceIds: ['x1'] }],
+          [person2.personGroupId, { total: 10, faceIds: ['b1', 'b2', 'b3', 'b4'] }],
+        ]),
+      );
+      const makeFace = (personGroupId: string, faceId: string, assetId: string) => ({
+        personGroupId,
+        faceId,
+        assetId,
+        imageWidth: 1000,
+        imageHeight: 1000,
+        boundingBoxX1: 100,
+        boundingBoxY1: 100,
+        boundingBoxX2: 300,
+        boundingBoxY2: 300,
+      });
+      mocks.person.getSplitEvidenceBatch.mockResolvedValue(
+        new Map([
+          [
+            person1.personGroupId,
+            {
+              person: [makeFace(person1.personGroupId, 'p1-main', 'asset-1')],
+              other: [makeFace(person1.personGroupId, 'f1', 'asset-2')],
+            },
+          ],
+          [
+            person2.personGroupId,
+            {
+              person: [makeFace(person2.personGroupId, 'p2-main', 'asset-2')],
+              other: [makeFace(person2.personGroupId, 'b1', 'asset-3')],
+            },
+          ],
+        ]),
+      );
+      mocks.person.getAssetsForFaceBoxes.mockResolvedValue([
+        { id: 'asset-1', exifImageWidth: 1000, exifImageHeight: 1000, orientation: null, edits: [] },
+        { id: 'asset-2', exifImageWidth: 1000, exifImageHeight: 1000, orientation: null, edits: [] },
+        { id: 'asset-3', exifImageWidth: 1000, exifImageHeight: 1000, orientation: null, edits: [] },
+      ] as never);
+
+      const { suggestions } = await sut.getSplitSuggestions(authWithSuppression);
+
+      expect(suggestions).toHaveLength(2);
+      expect(suggestions.map((s) => s.person.id)).toEqual([person1.personGroupId, person2.personGroupId]);
+      expect(suggestions[0]).toMatchObject({ faceCount: 3, totalFaceCount: 8, distance: 0.9 });
+      expect(suggestions[1]).toMatchObject({ faceCount: 4, totalFaceCount: 10, distance: 0.75 });
+      expect(mocks.person.getForMergePerson).toHaveBeenCalledTimes(1);
+      expect(mocks.person.getForMergePerson).toHaveBeenCalledWith([
+        person1.personGroupId,
+        stale.personGroupId,
+        person2.personGroupId,
+      ]);
+      expect(mocks.person.getSplitFaceCountsBatch).toHaveBeenCalledTimes(1);
+      expect(mocks.person.getSplitFaceCountsBatch).toHaveBeenCalledWith([
+        { personGroupId: person1.personGroupId, faceIds: ['f1', 'f2', 'f3'] },
+        { personGroupId: stale.personGroupId, faceIds: ['x1', 'x2', 'x3'] },
+        { personGroupId: person2.personGroupId, faceIds: ['b1', 'b2', 'b3', 'b4'] },
+      ]);
+      expect(mocks.person.getSplitEvidenceBatch).toHaveBeenCalledTimes(1);
+      expect(mocks.person.getAssetsForFaceBoxes).toHaveBeenCalledExactlyOnceWith(['asset-1', 'asset-2', 'asset-3']);
+      expect(mocks.person.getByGroupId).not.toHaveBeenCalled();
+      expect(mocks.person.getSplitFaceCounts).not.toHaveBeenCalled();
+      expect(mocks.person.getSplitEvidence).not.toHaveBeenCalled();
+      expect(mocks.asset.getForFaces).not.toHaveBeenCalled();
+    });
+
+    it('falls back to raw fraction boxes when batch face-box metadata lookup rejects', async () => {
+      const auth = AuthFactory.create();
+      const person1 = PersonFactory.create({ ownerId: auth.user.id, name: 'Alice' });
+      mocks.person.getSplitCandidates.mockResolvedValue([
+        { personId: person1.personGroupId, faceIds: ['f1', 'f2', 'f3'], distance: 0.9 },
+      ]);
+      mocks.person.getForMergePerson.mockResolvedValue([person1]);
+      mocks.person.getSplitFaceCountsBatch.mockResolvedValue(
+        new Map([[person1.personGroupId, { total: 8, faceIds: ['f1', 'f2', 'f3'] }]]),
+      );
+      const face = {
+        personGroupId: person1.personGroupId,
+        faceId: 'p1-main',
+        assetId: 'asset-1',
+        imageWidth: 1000,
+        imageHeight: 1000,
+        boundingBoxX1: 100,
+        boundingBoxY1: 200,
+        boundingBoxX2: 300,
+        boundingBoxY2: 400,
+      };
+      mocks.person.getSplitEvidenceBatch.mockResolvedValue(
+        new Map([[person1.personGroupId, { person: [face], other: [] }]]),
+      );
+      mocks.person.getAssetsForFaceBoxes.mockRejectedValue(new Error('db timeout'));
+      mocks.asset.getForFaces.mockRejectedValue(new Error('db timeout'));
+
+      const { suggestions } = await sut.getSplitSuggestions(auth);
+
+      expect(suggestions).toHaveLength(1);
+      expect(suggestions[0].personEvidence).toEqual([
+        {
+          assetId: 'asset-1',
+          faceId: 'p1-main',
+          box: { x: 0.1, y: 0.2, width: 0.2, height: 0.2 },
+        },
+      ]);
+    });
+  });
+
   describe('setSplitVerdict (FL-1385)', () => {
     const setupSplit = () => {
       const auth = AuthFactory.create();
@@ -4101,6 +4235,120 @@ describe(PersonService.name, () => {
       expect(mocks.search.searchFaces).toHaveBeenCalledTimes(2);
       expect(mocks.person.create).not.toHaveBeenCalled();
       expect(mocks.person.reassignFaces).not.toHaveBeenCalled();
+    });
+
+    it('defers and debounces merge-candidate refreshes via afterJobCommit during queued facial recognition', async () => {
+      const asset = AssetFactory.create();
+      const [face1, face2] = [
+        AssetFaceFactory.create({ assetId: asset.id }),
+        AssetFaceFactory.create({ assetId: asset.id }),
+      ];
+      const existingPerson = PersonFactory.create({ ownerId: asset.ownerId });
+      mocks.systemMetadata.get.mockResolvedValue({ machineLearning: { facialRecognition: { minFaces: 2 } } });
+      mocks.search.searchFaces.mockResolvedValue([
+        getForFaceSearch(face1, 0),
+        { id: 'match', personGroupId: existingPerson.personGroupId, distance: 0.2 },
+      ]);
+      mocks.person.getByGroupId.mockResolvedValue(existingPerson);
+      mocks.person.reassignFaces.mockResolvedValue(1);
+      mocks.person.getFaceForFacialRecognitionJob
+        .mockResolvedValueOnce(getForFacialRecognitionJob(face1, asset))
+        .mockResolvedValueOnce(getForFacialRecognitionJob(face2, asset));
+
+      const makeExecution = (): QueueExecution => ({
+        claim: {
+          id: 'fixture',
+          queue: 'fixture',
+          name: 'fixture',
+          data: {},
+          token: 'fixture',
+          workerId: 'fixture',
+          attempt: 1,
+          runId: null,
+          itemKey: null,
+          deadlineMs: 600_000,
+          startedAt: new Date(),
+        },
+        signal: new AbortController().signal,
+        progress: vi.fn(),
+        progressUnits: 0,
+        adoptions: [],
+        followups: [],
+        afterCommit: [],
+        buffering: false,
+      });
+
+      const first = makeExecution();
+      await queueExecution.run(first, () => sut.handleRecognizeFaces({ id: face1.id }));
+      await queueExecution.run(first, () => first.adoptions[0]({} as never));
+      // Not queued inside the publication transaction (avoids serializing concurrent workers on one job row)
+      expect(mocks.job.queueOutsideRun).not.toHaveBeenCalled();
+      for (const notify of first.afterCommit ?? []) await notify();
+      expect(mocks.job.queueOutsideRun).toHaveBeenCalledTimes(1);
+
+      const second = makeExecution();
+      await queueExecution.run(second, () => sut.handleRecognizeFaces({ id: face2.id }));
+      await queueExecution.run(second, () => second.adoptions[0]({} as never));
+      for (const notify of second.afterCommit ?? []) await notify();
+      // Debounced within the 30s window for the same owner
+      expect(mocks.job.queueOutsideRun).toHaveBeenCalledTimes(1);
+    });
+
+    it('schedules a bounded independent retry when post-commit merge-candidate enqueue fails', async () => {
+      vi.useFakeTimers();
+      try {
+        const asset = AssetFactory.create();
+        const face = AssetFaceFactory.create({ assetId: asset.id });
+        const existingPerson = PersonFactory.create({ ownerId: asset.ownerId });
+        mocks.systemMetadata.get.mockResolvedValue({ machineLearning: { facialRecognition: { minFaces: 2 } } });
+        mocks.search.searchFaces.mockResolvedValue([
+          getForFaceSearch(face, 0),
+          { id: 'match', personGroupId: existingPerson.personGroupId, distance: 0.2 },
+        ]);
+        mocks.person.getByGroupId.mockResolvedValue(existingPerson);
+        mocks.person.reassignFaces.mockResolvedValue(1);
+        mocks.person.getFaceForFacialRecognitionJob.mockResolvedValue(getForFacialRecognitionJob(face, asset));
+        mocks.job.queueOutsideRun
+          .mockRejectedValueOnce(new Error('transient db failure'))
+          .mockResolvedValueOnce(undefined);
+
+        const execution: QueueExecution = {
+          claim: {
+            id: 'fixture',
+            queue: 'fixture',
+            name: 'fixture',
+            data: {},
+            token: 'fixture',
+            workerId: 'fixture',
+            attempt: 1,
+            runId: null,
+            itemKey: null,
+            deadlineMs: 600_000,
+            startedAt: new Date(),
+          },
+          signal: new AbortController().signal,
+          progress: vi.fn(),
+          progressUnits: 0,
+          adoptions: [],
+          followups: [],
+          afterCommit: [],
+          buffering: false,
+        };
+
+        await queueExecution.run(execution, () => sut.handleRecognizeFaces({ id: face.id }));
+        await queueExecution.run(execution, () => execution.adoptions[0]({} as never));
+        await expect(execution.afterCommit![0]()).rejects.toThrow('transient db failure');
+        expect(mocks.job.queueOutsideRun).toHaveBeenCalledTimes(1);
+
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(mocks.job.queueOutsideRun).toHaveBeenCalledTimes(2);
+        expect(mocks.job.queueOutsideRun).toHaveBeenLastCalledWith([
+          { name: JobName.PersonCleanup, data: { mergeCandidatesOwnerId: asset.ownerId } },
+        ]);
+      } finally {
+        await sut.onShutdownFlushCloudLibraryQueue();
+        vi.useRealTimers();
+      }
     });
   });
 

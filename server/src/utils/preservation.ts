@@ -37,6 +37,7 @@ import { createHash } from 'node:crypto';
 import z from 'zod';
 import { BookmarkCreateDto, CaptureSourceDto } from 'src/dtos/bookmark.dto.js';
 import { LibraryScopeSchema, MediaOperationDestination, MediaOperationKind } from 'src/enum.js';
+import { type BackupPersonProfile, isBackupPersonProfile } from 'src/utils/person-profile-backup.js';
 import { ZipReadLimits, zipEntryNameProblem } from 'src/utils/studio-bundle.js';
 import { canonicalJson } from 'src/utils/studio-project.js';
 
@@ -407,6 +408,8 @@ export const PreservationPersonSchema = z
     isHidden: z.boolean(),
     isFavorite: z.boolean(),
     color: z.string().max(32).nullable(),
+    /** FL-1643: the owner's date of passing and private notes for the person, only when they kept any. */
+    profile: z.custom<BackupPersonProfile>(isBackupPersonProfile).optional(),
   })
   .strict();
 export type PreservationPerson = z.infer<typeof PreservationPersonSchema>;

@@ -39,6 +39,7 @@ import { ClientsPaymentsController } from 'src/controllers/clients-payments.cont
 import { CloudAdminController } from 'src/controllers/cloud-admin.controller.js';
 import { CloudBackupAdminController } from 'src/controllers/cloud-backup-admin.controller.js';
 import { CloudBackupOwnerController } from 'src/controllers/cloud-backup-owner.controller.js';
+import { CloudCreateController } from 'src/controllers/cloud-create.controller.js';
 import { CloudMlAdminController } from 'src/controllers/cloud-ml-admin.controller.js';
 import { CloudMlController } from 'src/controllers/cloud-ml.controller.js';
 import { ClusterGroupController } from 'src/controllers/cluster-group.controller.js';
@@ -66,6 +67,7 @@ import { EnrichmentController } from 'src/controllers/enrichment.controller.js';
 import { FaceController } from 'src/controllers/face.controller.js';
 import { AssetReactionController, FeedController } from 'src/controllers/feed.controller.js';
 import { FoundFileAdminController } from 'src/controllers/found-file-admin.controller.js';
+import { FrameController } from 'src/controllers/frame.controller.js';
 import { FrameleafAuthController } from 'src/controllers/frameleaf-auth.controller.js';
 import {
   FrameleafLibraryMoveAdminController,
@@ -87,6 +89,7 @@ import { ImportPickController, ImportSignInController } from 'src/controllers/im
 import { IntegrityAdminController } from 'src/controllers/integrity-admin.controller.js';
 import { ItemShareController } from 'src/controllers/item-share.controller.js';
 import { JobController } from 'src/controllers/job.controller.js';
+import { LegacyContactController } from 'src/controllers/legacy-contact.controller.js';
 import { LibraryItemController } from 'src/controllers/library-item.controller.js';
 import { LibraryProgressController } from 'src/controllers/library-progress.controller.js';
 import { LibraryAdminController, LibraryController } from 'src/controllers/library.controller.js';
@@ -174,6 +177,7 @@ import { StudioPreviewController } from 'src/controllers/studio-preview.controll
 import { StudioProjectImportController } from 'src/controllers/studio-project-import.controller.js';
 import { StudioProjectController } from 'src/controllers/studio-project.controller.js';
 import { StudioReframeController } from 'src/controllers/studio-reframe.controller.js';
+import { StudioSendBackController } from 'src/controllers/studio-send-back.controller.js';
 import { StudioSourceResolutionController } from 'src/controllers/studio-source-resolution.controller.js';
 import { StudioSourceController } from 'src/controllers/studio-source.controller.js';
 import { StudioVoiceCleanupController } from 'src/controllers/studio-voice-cleanup.controller.js';
@@ -184,6 +188,7 @@ import { SystemMetadataController } from 'src/controllers/system-metadata.contro
 import { TagController } from 'src/controllers/tag.controller.js';
 import { TakeoutController } from 'src/controllers/takeout.controller.js';
 import { TidyUpController } from 'src/controllers/tidy-up.controller.js';
+import { TidyController } from 'src/controllers/tidy.controller.js';
 import { TimelineController } from 'src/controllers/timeline.controller.js';
 import { TrashAdminController, TrashController } from 'src/controllers/trash.controller.js';
 import { UpgradeCheckController } from 'src/controllers/upgrade-check.controller.js';
@@ -194,6 +199,7 @@ import { UserController } from 'src/controllers/user.controller.js';
 import { UtilitiesController } from 'src/controllers/utilities.controller.js';
 import { VideoStreamController } from 'src/controllers/video-stream.controller.js';
 import { ViewController } from 'src/controllers/view.controller.js';
+import { WildlifeController } from 'src/controllers/wildlife.controller.js';
 import { WorkerInventoryController } from 'src/controllers/worker-inventory.controller.js';
 import { WorkflowController } from 'src/controllers/workflow.controller.js';
 
@@ -231,6 +237,7 @@ export const controllers = [
   AssetSourceController,
   BookmarkController,
   FeedController,
+  FrameController,
   AssetReactionController,
   DevelopBatchController,
   DevelopStyleController,
@@ -260,6 +267,7 @@ export const controllers = [
   LicenseAdminController,
   LicenseController,
   CloudMlAdminController,
+  CloudCreateController,
   CloudMlController,
   CloudBackupAdminController,
   BuddyBackupAdminController,
@@ -337,6 +345,7 @@ export const controllers = [
   MailConnectionController,
   OAuthController,
   PasskeyController,
+  LegacyContactController,
   PartnerController,
   PersonController,
   PetController,
@@ -367,6 +376,7 @@ export const controllers = [
   StudioCaptionTranslationController,
   StudioMovieController,
   StudioEditorImportController,
+  StudioSendBackController,
   StudioVoiceCleanupController,
   StudioBundleController,
   StudioExportController,
@@ -383,12 +393,14 @@ export const controllers = [
   SystemConfigController,
   SystemMetadataController,
   TagController,
+  WildlifeController,
   EagleImportController,
   TakeoutController,
   ImportConnectorController,
   ImportSignInController,
   ImportPickController,
   TidyUpController,
+  TidyController,
   TimelineController,
   TrashController,
   TrashAdminController,

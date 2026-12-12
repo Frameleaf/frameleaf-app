@@ -493,9 +493,16 @@
     align-items: center;
   }
   .fl-primary-nav {
-    display: flex;
-    align-self: stretch;
-    gap: 0.75rem;
+    display: inline-flex;
+    align-items: center;
+    align-self: center;
+    gap: var(--fl-space-half);
+    height: 36px;
+    padding: var(--fl-space-1);
+    box-sizing: border-box;
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-control);
+    background: var(--fl-canvas);
     /* Five sections on a narrow window scroll sideways rather than run under the buttons. */
     min-width: 0;
     overflow-x: auto;
@@ -506,34 +513,37 @@
   }
   .fl-primary-nav a {
     position: relative;
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    padding: 0 0.75rem;
+    justify-content: center;
+    height: 26px;
+    min-height: 0;
+    padding: 0 var(--fl-space-3);
+    border-radius: var(--fl-radius-control-compact);
     color: var(--fl-muted);
-    font-size: 0.875rem;
+    font-size: var(--fl-font-small);
+    font-weight: 500;
+    line-height: 1;
     white-space: nowrap;
     text-decoration: none;
-    transition: color var(--fl-motion-fast) var(--fl-ease);
+    transition:
+      color var(--fl-motion-fast) var(--fl-ease),
+      background-color var(--fl-motion-fast) var(--fl-ease);
   }
-  .fl-primary-nav a:hover,
-  .fl-primary-nav a.fl-current {
+  .fl-primary-nav a:hover {
     color: var(--fl-text);
+  }
+  .fl-primary-nav a.fl-current {
+    background: var(--fl-raised);
+    color: var(--fl-text);
+    font-weight: 600;
+    box-shadow: var(--fl-shadow-1);
   }
   /* Inset, so the scrolling row never clips the focus ring. */
   .fl-primary-nav a:focus-visible {
     outline: 2px solid var(--fl-accent);
     outline-offset: -2px;
-    border-radius: var(--fl-radius-control);
-  }
-  .fl-primary-nav a.fl-current::after {
-    content: '';
-    position: absolute;
-    left: 0.375rem;
-    right: 0.375rem;
-    bottom: 0;
-    height: 2px;
-    border-radius: 2px;
-    background: var(--fl-accent);
+    border-radius: var(--fl-radius-control-compact);
   }
   /*
    * Only the space the sections and the buttons leave, up to 30rem, pushed against the buttons

@@ -15008,6 +15008,17 @@
             "schema": {
               "$ref": "#/components/schemas/LibraryViewScope"
             }
+          },
+          {
+            "name": "standaloneLimit",
+            "required": false,
+            "in": "query",
+            "description": "Return only this many standalone albums, ordered by updatedAt descending (collections and spaces are returned empty)",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -17238,6 +17249,15 @@
             "schema": {
               "default": "all",
               "type": "string"
+            }
+          },
+          {
+            "name": "summaryOnly",
+            "required": false,
+            "in": "query",
+            "description": "When true, skip full dashboard insights and per-day breakdowns and return only summary, growth series and host breakdown",
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -20814,6 +20834,113 @@
           }
         ],
         "x-immich-permission": "asset.view"
+      }
+    },
+    "/assets/{id}/creation/discard": {
+      "post": {
+        "description": "Moves a result you made with Create to the trash for 30 days, where it can be put back. Nothing is deleted for good, and what was paid stays paid.",
+        "operationId": "discardAssetCreation",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Discard a Create result",
+        "tags": [
+          "Frameleaf Cloud jobs"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.delete",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/assets/{id}/creations": {
+      "get": {
+        "description": "The Animate and Restyle results made from this photo that you can see, and, when this item is itself a result, the photo it was made from.",
+        "operationId": "getAssetCreations",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetCreationsDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get what was made from an asset",
+        "tags": [
+          "Frameleaf Cloud jobs"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
       }
     },
     "/assets/{id}/develop": {
@@ -29591,6 +29718,109 @@
         "x-immich-state": "Alpha"
       }
     },
+    "/cloud/ml/creations": {
+      "get": {
+        "description": "Whether Create can go to Frameleaf Cloud now (from the last check), the AI Wallet balance, the fixed prices Frameleaf Cloud quotes, your Create jobs still running and the results you made, newest first.",
+        "operationId": "getCloudCreations",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudCreationsDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get the Create hub",
+        "tags": [
+          "Frameleaf Cloud jobs"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "cloudMlJob.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/cloud/ml/creations/{id}": {
+      "get": {
+        "description": "Where one of your Animate or Restyle jobs is, what became of each photo (made, declined with the reason, failed) and what was charged.",
+        "operationId": "getCloudCreation",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudCreationJobDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get a Create job",
+        "tags": [
+          "Frameleaf Cloud jobs"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "cloudMlJob.read",
+        "x-immich-state": "Alpha"
+      }
+    },
     "/cloud/ml/jobs": {
       "post": {
         "description": "Confirms a kept estimate with the consent version it was shown with and the acknowledgement that the file leaves this server. The job then runs in Activity. A repeated confirmation answers with the same job; an expired estimate is refused with 409 estimate-expired and is never reused.",
@@ -33470,6 +33700,64 @@
         "x-immich-state": "Alpha"
       }
     },
+    "/desktop/worker/ready": {
+      "post": {
+        "operationId": "registerDesktopReadyModels",
+        "parameters": [
+          {
+            "name": "x-frameleaf-desktop-proof",
+            "in": "header",
+            "description": "Canonical base64 installation-signed worker request proof. Photo sessions are not accepted.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DesktopWorkerPayloadDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesktopWorkerReadyDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Register ready desktop models directly for inference without qualification challenges",
+        "tags": [
+          "Server"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.2.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-state": "Alpha"
+      }
+    },
     "/desktop/worker/session": {
       "delete": {
         "operationId": "revokeDesktopWorkerSession",
@@ -36965,6 +37253,68 @@
           }
         ],
         "x-immich-permission": "activity.read"
+      }
+    },
+    "/frames/feed": {
+      "get": {
+        "description": "A page of up to 50 photos picked for a photo frame, best first: Best Photos score, named people, recent photos, memories and anniversaries. Of a ten-minute burst a page keeps the best photo, and photos of one day are spread out. Of a stack only the top photo shows. Videos, screenshots, documents, archived, trashed, sensitive and Locked items never show, nor items your Locked rules hide. The feed starts over when it runs out.",
+        "operationId": "getFrameFeed",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "`nextCursor` of the page before; leave out to start the feed",
+            "schema": {
+              "maxLength": 512,
+              "type": "string"
+            }
+          },
+          {
+            "name": "sources",
+            "required": false,
+            "in": "query",
+            "description": "What to show, comma separated: `highlights` (the default), `memories`, `album:<album id>`, `person:<person id>`. A photo in any of them can show.",
+            "schema": {
+              "maxLength": 4096,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrameFeedResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Read the frame feed",
+        "tags": [
+          "Memories"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "asset.read"
       }
     },
     "/help/articles/{section}/{slug}": {
@@ -40563,6 +40913,420 @@
         ],
         "x-immich-permission": "job.create",
         "x-immich-state": "Deprecated"
+      }
+    },
+    "/legacy-claims/{id}/refuse": {
+      "post": {
+        "description": "Stops a waiting request from your legacy contact; they are told.",
+        "operationId": "refuseLegacyClaim",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyClaimResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Refuse a request for your library",
+        "tags": [
+          "Legacy contact"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "partner.update"
+      }
+    },
+    "/legacy-contact": {
+      "delete": {
+        "description": "A waiting claim is cancelled.",
+        "operationId": "removeLegacyContact",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Remove your legacy contact",
+        "tags": [
+          "Legacy contact"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "partner.delete"
+      },
+      "get": {
+        "description": "Your legacy contact, their wait, whether they accepted, and their newest claim on your library.",
+        "operationId": "getLegacyContact",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyContactResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Retrieve your legacy contact",
+        "tags": [
+          "Legacy contact"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "partner.read"
+      },
+      "put": {
+        "description": "Names another account on this server as your legacy contact, or changes the wait (7, 14 or 30 days). A waiting claim is cancelled; a different contact must accept again. Needs an unlocked session when your library has a PIN or Locked items.",
+        "operationId": "setLegacyContact",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LegacyContactUpdateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyContactResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Name your legacy contact",
+        "tags": [
+          "Legacy contact"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "partner.create"
+      }
+    },
+    "/legacy-contact/for-me": {
+      "get": {
+        "description": "Everyone who named you, whether you accepted, and your newest claim on each library.",
+        "operationId": "getLegacyContactsForMe",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LegacyContactForMeResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "People who named you as legacy contact",
+        "tags": [
+          "Legacy contact"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "partner.read"
+      }
+    },
+    "/legacy-contact/{ownerId}": {
+      "delete": {
+        "description": "As the person they named, decline the invitation or step down later. A waiting request is cancelled; they are told.",
+        "operationId": "declineLegacyContact",
+        "parameters": [
+          {
+            "name": "ownerId",
+            "required": true,
+            "in": "path",
+            "description": "The person who named you as legacy contact",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Decline or step down as a legacy contact",
+        "tags": [
+          "Legacy contact"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "partner.update"
+      }
+    },
+    "/legacy-contact/{ownerId}/accept": {
+      "post": {
+        "description": "Accept before you can ask for access to their library.",
+        "operationId": "acceptLegacyContact",
+        "parameters": [
+          {
+            "name": "ownerId",
+            "required": true,
+            "in": "path",
+            "description": "The person who named you as legacy contact",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyContactForMeResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Accept being a legacy contact",
+        "tags": [
+          "Legacy contact"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "partner.update"
+      }
+    },
+    "/legacy-contact/{ownerId}/claims": {
+      "delete": {
+        "description": "As their legacy contact, take back a waiting request. Nothing is shared; they are told.",
+        "operationId": "withdrawLegacyClaim",
+        "parameters": [
+          {
+            "name": "ownerId",
+            "required": true,
+            "in": "path",
+            "description": "The person who named you as legacy contact",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Withdraw your request for a library",
+        "tags": [
+          "Legacy contact"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "partner.update"
+      },
+      "post": {
+        "description": "As an accepted legacy contact, ask for access. The owner and the administrators are told; unless the owner refuses within the wait, the library is shared with you. Asking again while a request waits returns it.",
+        "operationId": "createLegacyClaim",
+        "parameters": [
+          {
+            "name": "ownerId",
+            "required": true,
+            "in": "path",
+            "description": "The person who named you as legacy contact",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyClaimResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Ask for access to a library",
+        "tags": [
+          "Legacy contact"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "partner.update"
       }
     },
     "/libraries": {
@@ -44517,6 +45281,88 @@
         "x-immich-permission": "capture.catalog.read"
       }
     },
+    "/media-imports/downloads": {
+      "get": {
+        "description": "Downloads newest first, without previews, and whether the account paused them all. Asked for counts, it also says how many files are running, waiting, needing the owner and saved over every download.",
+        "operationId": "getMediaDownloads",
+        "parameters": [
+          {
+            "name": "counts",
+            "required": false,
+            "in": "query",
+            "description": "Also count the files in each list over every download; it reads every file, so ask only when needed",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "The nextCursor of the page before; left out for the newest downloads",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "show",
+            "required": false,
+            "in": "query",
+            "description": "Only downloads with a file that is running, waiting, needing the owner or saved",
+            "schema": {
+              "$ref": "#/components/schemas/MediaDownloadShow"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaDownloadListDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List this account’s downloads, one page at a time",
+        "tags": [
+          "Capture"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "media-import.read"
+      }
+    },
     "/media-imports/inspect": {
       "post": {
         "operationId": "inspectMedia",
@@ -44567,7 +45413,99 @@
         "x-immich-permission": "media-import.create"
       }
     },
+    "/media-imports/pause": {
+      "put": {
+        "description": "While paused no download or subscription check starts new work; a file already being saved may finish. New downloads are still accepted and wait. It lasts until the account carries on.",
+        "operationId": "pauseMediaDownloads",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaDownloadsPauseDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaDownloadsPausedDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Pause every download of this account, or carry on",
+        "tags": [
+          "Capture"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "media-import.update"
+      }
+    },
     "/media-imports/{id}": {
+      "delete": {
+        "description": "Only the list entry goes. Photos and videos it saved stay in the library, and the record of what was saved is kept so nothing is downloaded twice. A download still running is refused: stop it first.",
+        "operationId": "removeMediaImport",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Take a download that is not running off the downloads list",
+        "tags": [
+          "Capture"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "media-import.update"
+      },
       "get": {
         "operationId": "getMediaImport",
         "parameters": [
@@ -49275,6 +50213,15 @@
             "schema": {
               "$ref": "#/components/schemas/PartnerDirection"
             }
+          },
+          {
+            "name": "withReceivedCount",
+            "required": false,
+            "in": "query",
+            "description": "With direction shared-with: include how many items in your own library are copies from each partner",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -50584,6 +51531,85 @@
           }
         ],
         "x-immich-permission": "person.update",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/people/family-tree": {
+      "get": {
+        "description": "The caller's own people and the relationships between them, laid out as generations around one person: the one asked for, or else the person linked to the caller's own account, or else the person with the most relationships. Each node carries its generation relative to that person; the edges are the recorded parent, partner and sibling relationships between the nodes. Hidden people are left out unless `withHidden` is set. With no relationships recorded the tree is empty and `rootId` is null.",
+        "operationId": "getFamilyTree",
+        "parameters": [
+          {
+            "name": "generations",
+            "required": false,
+            "in": "query",
+            "description": "How many generations above and below the root to include",
+            "schema": {
+              "minimum": 1,
+              "maximum": 10,
+              "default": 4,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "rootId",
+            "required": false,
+            "in": "query",
+            "description": "The person the tree starts from; one of the caller's own people. Without it: the person linked to the caller's own account, or else the person with the most relationships",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "withHidden",
+            "required": false,
+            "in": "query",
+            "description": "Include hidden people. Without it they are left out, with anyone only related through them",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FamilyTreeResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get the family tree",
+        "tags": [
+          "People"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.2.1",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.1",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "person.read",
         "x-immich-state": "Alpha"
       }
     },
@@ -70357,7 +71383,7 @@
     },
     "/studio/editor-imports/uploads": {
       "post": {
-        "description": "Keeps a Final Cut Pro XML (.fcpxml, or a .fcpxmld bundle as a ZIP archive), Final Cut Pro 7 XML (.xml, which Premiere Pro and DaVinci Resolve also export), OpenTimelineIO (.otio, .otioz, or .otiod as a ZIP archive) or EDL (.edl) file for an import, or a CDL (.cdl, .cc, .ccc) or LUT (.cube) file to apply to the clips it names. Uploads are kept for 24 hours.",
+        "description": "Keeps a Final Cut Pro XML (.fcpxml, or a .fcpxmld bundle as a ZIP archive), Final Cut Pro 7 XML (.xml, which Premiere Pro and DaVinci Resolve also export), OpenTimelineIO (.otio, .otioz, or .otiod as a ZIP archive) or EDL (.edl) file for an import, a CDL (.cdl, .cc, .ccc) or LUT (.cube) file to apply to the clips it names, or a movie exported from the other editor (.mov, .mp4, .m4v, .mxf) to compare the import with. Uploads are kept for 24 hours.",
         "operationId": "uploadStudioEditorImportFile",
         "parameters": [],
         "requestBody": {
@@ -70368,7 +71394,7 @@
               }
             }
           },
-          "description": "A project file, or a CDL or LUT file to go with it",
+          "description": "A project file, a CDL or LUT file to go with it, or a movie of the original",
           "required": true
         },
         "responses": {
@@ -74096,6 +75122,184 @@
           }
         ],
         "x-immich-state": "Alpha"
+      }
+    },
+    "/studio/projects/{id}/send-back": {
+      "get": {
+        "description": "Owner only. For the saved project: the file each editor would be sent, what that kind of file cannot carry (naming the clips), and how much media an archive with the media would hold.",
+        "operationId": "getStudioSendBack",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioSendBackDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "See what another editor would get",
+        "tags": [
+          "Studio projects"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Beta"
+          }
+        ],
+        "x-immich-state": "Beta"
+      },
+      "post": {
+        "description": "Owner only. Writes the saved project as Final Cut Pro 7 XML (Premiere Pro), OpenTimelineIO (DaVinci Resolve), Final Cut Pro XML or an edit decision list. Files are named by their file name; the other editor finds them on its own disk. The project is not changed.",
+        "operationId": "downloadStudioSendBack",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudioSendBackFileDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Download a Studio project for another editor",
+        "tags": [
+          "Studio projects"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Beta"
+          }
+        ],
+        "x-immich-state": "Beta"
+      }
+    },
+    "/studio/projects/{id}/send-back/archive": {
+      "post": {
+        "description": "Owner only. An OpenTimelineIO archive (.otioz) of the saved project with the original files it plays. Only your own files go in; a Locked item, or one that is someone else’s, is written as missing media.",
+        "operationId": "downloadStudioSendBackArchive",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Download a Studio project with its media for another editor",
+        "tags": [
+          "Studio projects"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Beta"
+          }
+        ],
+        "x-immich-state": "Beta"
       }
     },
     "/studio/projects/{id}/source-resolutions": {
@@ -78540,6 +79744,367 @@
           }
         ],
         "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/tidy/lanes/{lane}": {
+      "get": {
+        "description": "Screenshots, receipts and documents, memes and downloads, blurry shots, large videos or similar bursts, with the space they hold. Never favourites, photos with stars, Locked photos or photos in an album.",
+        "operationId": "getTidyLane",
+        "parameters": [
+          {
+            "name": "lane",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/TidyLane"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "default": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "size",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 500,
+              "default": 200,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TidyLanePageDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List a Tidy pile",
+        "tags": [
+          "Media Health"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.4.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.4.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/tidy/restore": {
+      "post": {
+        "description": "Takes photos Tidy moved to trash out of the trash again.",
+        "operationId": "restoreTidyAssets",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TidyAssetIdsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TidyCountDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Put back Tidy photos",
+        "tags": [
+          "Media Health"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.4.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.4.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.delete",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/tidy/rewind": {
+      "get": {
+        "description": "Your own photos taken on this day and month in earlier years, newest year first, with what you decided about each today. Never Locked, archived or hidden photos.",
+        "operationId": "getTidyRewind",
+        "parameters": [
+          {
+            "name": "date",
+            "required": true,
+            "in": "query",
+            "description": "The person's own date today, YYYY-MM-DD",
+            "schema": {
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TidyRewindDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get Rewind",
+        "tags": [
+          "Media Health"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.4.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.4.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/tidy/rewind/decisions": {
+      "post": {
+        "description": "Keep, favourite or move to trash, applied at once; undo puts back what Rewind did to these photos today.",
+        "operationId": "decideTidyRewind",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TidyRewindDecideDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TidyCountDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Decide in Rewind",
+        "tags": [
+          "Media Health"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.4.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.4.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.update",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/tidy/summary": {
+      "get": {
+        "description": "Today's Rewind (photos taken on this date in earlier years, and what was decided), each cleanup queue with the space it could free, and the space Tidy has freed so far.",
+        "operationId": "getTidySummary",
+        "parameters": [
+          {
+            "name": "date",
+            "required": true,
+            "in": "query",
+            "description": "The person's own date today, YYYY-MM-DD",
+            "schema": {
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TidySummaryDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get Tidy",
+        "tags": [
+          "Media Health"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.4.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.4.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/tidy/trash": {
+      "post": {
+        "description": "Moves photos to trash, where they stay 30 days; nothing is removed from a phone.",
+        "operationId": "trashTidyAssets",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TidyAssetIdsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TidyCountDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Move Tidy photos to trash",
+        "tags": [
+          "Media Health"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.4.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.4.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.delete",
         "x-immich-state": "Alpha"
       }
     },
@@ -85480,6 +87045,471 @@
         "x-immich-state": "Stable"
       }
     },
+    "/wildlife/assets": {
+      "get": {
+        "description": "Your own photos with this name or in this group, newest first. Never Locked photos.",
+        "operationId": "getWildlifeAssets",
+        "parameters": [
+          {
+            "name": "group",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "default": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "size",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 500,
+              "default": 200,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WildlifeAssetsPageDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Find photos by wildlife name",
+        "tags": [
+          "Search"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.4.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.4.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/wildlife/assets/{id}": {
+      "delete": {
+        "description": "Back to the name Frameleaf found, or none.",
+        "operationId": "resetAssetWildlife",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WildlifeAssetDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Undo a wildlife correction",
+        "tags": [
+          "Search"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.4.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.4.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.update",
+        "x-immich-state": "Alpha"
+      },
+      "get": {
+        "description": "The name, where it came from, and whether you can change it.",
+        "operationId": "getAssetWildlife",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WildlifeAssetDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get the wildlife name of a photo",
+        "tags": [
+          "Search"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.4.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.4.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      },
+      "put": {
+        "description": "Choose the right name, or null when it isn’t wildlife; Frameleaf never changes it back.",
+        "operationId": "updateAssetWildlife",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WildlifeAssetUpdateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WildlifeAssetDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Correct the wildlife name of a photo",
+        "tags": [
+          "Search"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.4.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.4.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.update",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/wildlife/assets/{id}/choices": {
+      "get": {
+        "description": "The closest names for this photo, best first.",
+        "operationId": "getAssetWildlifeChoices",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WildlifeNameDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Suggest wildlife names for a photo",
+        "tags": [
+          "Search"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.4.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.4.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/wildlife/names": {
+      "get": {
+        "description": "Every bird and animal Frameleaf can name, with its group.",
+        "operationId": "getWildlifeNames",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WildlifeNameDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List wildlife names",
+        "tags": [
+          "Search"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.4.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.4.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/wildlife/status": {
+      "get": {
+        "description": "Whether birds and wildlife are named, how far the look through the library has got, and how many of your photos have a name.",
+        "operationId": "getWildlifeStatus",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WildlifeStatusDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get wildlife naming",
+        "tags": [
+          "Search"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.4.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.4.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/wildlife/summary": {
+      "get": {
+        "description": "Each group (Birds, Mammals…) and each name found among your own photos, with how many photos.",
+        "operationId": "getWildlifeSummary",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WildlifeSummaryDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Count wildlife in your photos",
+        "tags": [
+          "Search"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.4.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.4.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
     "/workflows": {
       "get": {
         "description": "Retrieve a list of workflows available to the authenticated user.",
@@ -85630,6 +87660,105 @@
         "x-immich-permission": "workflow.create"
       }
     },
+    "/workflows/approvals": {
+      "get": {
+        "description": "The photos your automations stopped at an Ask me first block and nobody has answered for.",
+        "operationId": "getWorkflowApprovals",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WorkflowApprovalResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List approvals",
+        "tags": [
+          "Workflows"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.0.0",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "workflow.read"
+      }
+    },
+    "/workflows/approvals/{id}": {
+      "post": {
+        "description": "Say yes or no to one photo an automation asked about. Its run carries on within a minute.",
+        "operationId": "answerWorkflowApproval",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowApprovalAnswerDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Answer an approval",
+        "tags": [
+          "Workflows"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.0.0",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "workflow.update"
+      }
+    },
     "/workflows/automation/capabilities": {
       "get": {
         "operationId": "getWorkflowCapabilities",
@@ -85742,6 +87871,57 @@
         ],
         "tags": [
           "Workflows"
+        ],
+        "x-immich-permission": "workflow.read"
+      }
+    },
+    "/workflows/test-run": {
+      "post": {
+        "description": "Count the photos that would reach each action and block, and take each path, without running anything or changing a photo.",
+        "operationId": "testRunWorkflow",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowPreviewDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowTestRunResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Test run a workflow",
+        "tags": [
+          "Workflows"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.0.0",
+            "state": "Added"
+          }
         ],
         "x-immich-permission": "workflow.read"
       }
@@ -86351,12 +88531,107 @@
         ],
         "x-immich-permission": "workflow.read"
       }
+    },
+    "/workflows/{id}/waiting": {
+      "delete": {
+        "description": "Forget the photos stopped in the workflow. None of their remaining steps run.",
+        "operationId": "cancelWorkflowWaiting",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Cancel waiting photos",
+        "tags": [
+          "Workflows"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.0.0",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "workflow.update"
+      },
+      "get": {
+        "description": "How many photos are stopped in the workflow at a Wait, Ask me first or At most block.",
+        "operationId": "getWorkflowWaiting",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowWaitingResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Count waiting photos",
+        "tags": [
+          "Workflows"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.0.0",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "workflow.read"
+      }
     }
   },
   "info": {
     "title": "Frameleaf",
     "description": "Frameleaf API",
-    "version": "1.3.7",
+    "version": "1.3.11",
     "contact": {}
   },
   "tags": [
@@ -86515,6 +88790,10 @@
     {
       "name": "Map",
       "description": "Map endpoints include supplemental functionality related to geolocation, such as reverse geocoding and retrieving map markers for assets with geolocation data."
+    },
+    {
+      "name": "Legacy contact",
+      "description": "A legacy contact is another account on this server that can ask for access to your library. If you do not refuse within the waiting period, they receive your library as a partner, Locked items included. With Locked encryption on, they can open the encrypted Locked copies only once your Locked key has been sealed for them (see lockedReady); until then they receive the copies but cannot open them."
     },
     {
       "name": "Media Health",
@@ -86881,16 +89160,6 @@
             },
             "minItems": 1,
             "type": "array"
-          },
-          "includeSubAlbums": {
-            "description": "Also share all sub-albums below this album or collection with the same role (default false)",
-            "type": "boolean",
-            "x-immich-history": [
-              {
-                "version": "v3",
-                "state": "Added"
-              }
-            ]
           }
         },
         "required": [
@@ -87224,6 +89493,13 @@
           "modelName": {
             "description": "Name of the model to use",
             "type": "string"
+          },
+          "wildlife": {
+            "$ref": "#/components/schemas/AdminConfigWildlifeDto",
+            "default": {
+              "enabled": false,
+              "scope": "all"
+            }
           },
           "zeroShotTagging": {
             "$ref": "#/components/schemas/AdminConfigZeroShotTaggingDto"
@@ -90007,6 +92283,22 @@
         ],
         "type": "object"
       },
+      "AdminConfigWildlifeDto": {
+        "properties": {
+          "enabled": {
+            "description": "Name birds and wildlife in photos so they can be searched",
+            "type": "boolean"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/WildlifeScope"
+          }
+        },
+        "required": [
+          "enabled",
+          "scope"
+        ],
+        "type": "object"
+      },
       "AdminConfigZeroShotTaggingDto": {
         "properties": {
           "enabled": {
@@ -92682,6 +94974,20 @@
         ],
         "type": "object"
       },
+      "AlbumTreeQueryDto": {
+        "properties": {
+          "libraryScope": {
+            "$ref": "#/components/schemas/LibraryViewScope"
+          },
+          "standaloneLimit": {
+            "description": "Return only this many standalone albums, ordered by updatedAt descending (collections and spaces are returned empty)",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "AlbumTreeResponseDto": {
         "properties": {
           "albums": {
@@ -94102,6 +96408,10 @@
             "default": "all",
             "description": "`all` (the whole server, administrators only), `account:<id>` or `library:<id>`",
             "type": "string"
+          },
+          "summaryOnly": {
+            "description": "When true, skip full dashboard insights and per-day breakdowns and return only summary, growth series and host breakdown",
+            "type": "boolean"
           }
         },
         "type": "object"
@@ -97205,6 +99515,84 @@
           "added",
           "alreadyInLibrary",
           "notAdded"
+        ],
+        "type": "object"
+      },
+      "AssetCreationDto": {
+        "properties": {
+          "assetId": {
+            "description": "The result: a new photo (Restyle) or video (Animate)",
+            "type": "string"
+          },
+          "chargedUsd": {
+            "description": "What the AI Wallet was charged for this result, USD; null when not known yet, or for anyone but the requester",
+            "format": "double",
+            "nullable": true,
+            "type": "number"
+          },
+          "createdAt": {
+            "description": "When the job was confirmed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CloudCreateKind"
+          },
+          "label": {
+            "description": "What the result is called, for example \"Natural clip\" or \"Watercolour\"",
+            "type": "string"
+          },
+          "modelSku": {
+            "description": "The Frameleaf Cloud model that made it",
+            "type": "string"
+          },
+          "operationId": {
+            "description": "The job that made it",
+            "type": "string"
+          },
+          "sourceAssetId": {
+            "description": "The original it was made from; null when the caller cannot see the original",
+            "nullable": true,
+            "type": "string"
+          },
+          "sourceFileName": {
+            "description": "The original’s file name, only when the caller can see the original",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetId",
+          "createdAt",
+          "kind",
+          "label",
+          "modelSku",
+          "operationId",
+          "sourceAssetId"
+        ],
+        "type": "object"
+      },
+      "AssetCreationsDto": {
+        "properties": {
+          "madeFrom": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AssetCreationDto"
+              }
+            ],
+            "description": "When this item is a result: what it was made from",
+            "nullable": true
+          },
+          "results": {
+            "description": "Results made from this item that the caller can see, newest first",
+            "items": {
+              "$ref": "#/components/schemas/AssetCreationDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "madeFrom",
+          "results"
         ],
         "type": "object"
       },
@@ -100558,6 +102946,10 @@
             "format": "binary",
             "type": "string"
           },
+          "timeZone": {
+            "description": "FL-2055: the uploader's IANA time zone. A file with no date of its own is dated in it, so an evening upload keeps its local day. A date or zone in the file wins",
+            "type": "string"
+          },
           "uploaderName": {
             "description": "FL-887: through a shared link that asks for it, the visitor's name, shown to the link's owner beside what they added. Ignored otherwise",
             "maxLength": 100,
@@ -103319,6 +105711,10 @@
             "description": "What planned the search: `planner` (a planner model) or `rules`. Plain string; new values may appear",
             "type": "string"
           },
+          "answeredOn": {
+            "description": "The computer on the home network that planned the search, when it was not this server",
+            "type": "string"
+          },
           "plan": {
             "$ref": "#/components/schemas/AssistantPlanFiltersDto",
             "description": "The search that was run"
@@ -103333,6 +105729,10 @@
               "$ref": "#/components/schemas/AssistantReasonDto"
             },
             "type": "array"
+          },
+          "request": {
+            "$ref": "#/components/schemas/AssistantRequestDto",
+            "description": "Present when the question asks for a change rather than a search. Nothing was changed: propose it with `POST /assistant/actions` for the results of this answer, or for the items already on screen when `about` is null"
           },
           "results": {
             "$ref": "#/components/schemas/SearchResponseDto"
@@ -103513,6 +105913,61 @@
         "required": [
           "kind",
           "text"
+        ],
+        "type": "object"
+      },
+      "AssistantRequestArgumentsDto": {
+        "description": "The arguments read from the question",
+        "properties": {
+          "album": {
+            "description": "`add_to_album`: the album, by name",
+            "type": "string"
+          },
+          "name": {
+            "description": "`create_album`: the name of the new album",
+            "type": "string"
+          },
+          "person": {
+            "description": "`share_with`: the partner, by name",
+            "type": "string"
+          },
+          "song": {
+            "description": "`make_movie`: a song from the library, by name",
+            "type": "string"
+          },
+          "tags": {
+            "description": "`tag`: the tags, by name",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "description": "`make_movie`: the title at the start of the movie",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AssistantRequestDto": {
+        "properties": {
+          "about": {
+            "description": "What was searched for the change; null when the question means the items already on screen",
+            "nullable": true,
+            "type": "string"
+          },
+          "arguments": {
+            "$ref": "#/components/schemas/AssistantRequestArgumentsDto"
+          },
+          "tool": {
+            "description": "The change asked for, as `POST /assistant/actions` names it. Plain string",
+            "type": "string"
+          }
+        },
+        "required": [
+          "about",
+          "arguments",
+          "tool"
         ],
         "type": "object"
       },
@@ -111331,6 +113786,370 @@
         ],
         "type": "string"
       },
+      "CloudCreateItemStatus": {
+        "enum": [
+          "waiting",
+          "done",
+          "refused",
+          "failed"
+        ],
+        "type": "string"
+      },
+      "CloudCreateKind": {
+        "description": "animate: a 5 or 10 second clip from a photo; restyle: the photo in a new look",
+        "enum": [
+          "animate",
+          "restyle"
+        ],
+        "type": "string"
+      },
+      "CloudCreateMovement": {
+        "enum": [
+          "gentle",
+          "zoom",
+          "natural",
+          "cinemagraph"
+        ],
+        "type": "string"
+      },
+      "CloudCreatePricesDto": {
+        "properties": {
+          "animate10Usd": {
+            "description": "A 10 second clip, USD",
+            "format": "double",
+            "type": "number"
+          },
+          "animate5Usd": {
+            "description": "A 5 second clip, USD",
+            "format": "double",
+            "type": "number"
+          },
+          "restyleUsd": {
+            "description": "One restyled photo, USD",
+            "format": "double",
+            "type": "number"
+          },
+          "sample": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "animate10Usd",
+          "animate5Usd",
+          "restyleUsd",
+          "sample"
+        ],
+        "type": "object"
+      },
+      "CloudCreateRequestDto": {
+        "properties": {
+          "assetIds": {
+            "description": "Restyle several photos: every photo, at most 20, assetId among them",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "type": "array"
+          },
+          "hint": {
+            "description": "Animate: optional words that guide the movement only, at most 80 characters",
+            "maxLength": 80,
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CloudCreateKind"
+          },
+          "lengthSeconds": {
+            "anyOf": [
+              {
+                "type": "number",
+                "format": "double",
+                "enum": [
+                  5
+                ]
+              },
+              {
+                "type": "number",
+                "format": "double",
+                "enum": [
+                  10
+                ]
+              }
+            ],
+            "description": "Animate: the clip length, 5 or 10 seconds"
+          },
+          "movement": {
+            "$ref": "#/components/schemas/CloudCreateMovement",
+            "description": "Animate: how the photo moves"
+          },
+          "strength": {
+            "description": "Restyle: from closer to the photo (0.1) to more of the style (1); 0.7 when omitted",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0.1,
+            "type": "number"
+          },
+          "style": {
+            "$ref": "#/components/schemas/CloudCreateStyle",
+            "description": "Restyle: the new look"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "CloudCreateStyle": {
+        "enum": [
+          "watercolour",
+          "film",
+          "sketch",
+          "oil",
+          "comic",
+          "vintage"
+        ],
+        "type": "string"
+      },
+      "CloudCreationErrorDto": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "CloudCreationItemDto": {
+        "properties": {
+          "refusal": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CloudCreationRefusalDto"
+              }
+            ],
+            "description": "Why Frameleaf Cloud declined this photo; never charged",
+            "nullable": true
+          },
+          "resultAssetId": {
+            "description": "The new item, once made, when the caller can see it now",
+            "nullable": true,
+            "type": "string"
+          },
+          "sourceAssetId": {
+            "description": "null when the caller cannot see the original now",
+            "nullable": true,
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CloudCreateItemStatus"
+          }
+        },
+        "required": [
+          "refusal",
+          "resultAssetId",
+          "sourceAssetId",
+          "status"
+        ],
+        "type": "object"
+      },
+      "CloudCreationJobDto": {
+        "properties": {
+          "activityStage": {
+            "$ref": "#/components/schemas/CloudMlJobActivityStage"
+          },
+          "chargedUsd": {
+            "description": "What the AI Wallet was charged once settled, USD; null until then",
+            "format": "double",
+            "nullable": true,
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "error": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CloudCreationErrorDto"
+              }
+            ],
+            "description": "Why nothing was made: cloud_create_refused (every photo declined), cloud_ml_insufficient_credits, cloud_ml_daily_cap, or another failure",
+            "nullable": true
+          },
+          "etaSeconds": {
+            "description": "Time left, when Frameleaf Cloud says",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CloudCreationItemDto"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CloudCreateKind"
+          },
+          "operationId": {
+            "description": "The job; cancel it with cancelMediaOperation",
+            "type": "string"
+          },
+          "progress": {
+            "description": "0 to 100",
+            "format": "double",
+            "type": "number"
+          },
+          "quotedTotalUsd": {
+            "description": "The price if every result is made, USD",
+            "format": "double",
+            "type": "number"
+          },
+          "sample": {
+            "description": "The prices are samples until they are set",
+            "type": "boolean"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/CloudCreationSettingsDto"
+          },
+          "sourceAssetIds": {
+            "description": "The originals the caller can see now",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sourceFileName": {
+            "description": "The first original’s file name",
+            "type": "string"
+          },
+          "unitUsd": {
+            "description": "The fixed price of one result, USD",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "activityStage",
+          "chargedUsd",
+          "createdAt",
+          "error",
+          "etaSeconds",
+          "items",
+          "kind",
+          "operationId",
+          "progress",
+          "quotedTotalUsd",
+          "sample",
+          "settings",
+          "sourceAssetIds",
+          "unitUsd"
+        ],
+        "type": "object"
+      },
+      "CloudCreationRefusalDto": {
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "CloudCreationSettingsDto": {
+        "properties": {
+          "hint": {
+            "type": "string"
+          },
+          "lengthSeconds": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "movement": {
+            "$ref": "#/components/schemas/CloudCreateMovement"
+          },
+          "strength": {
+            "format": "double",
+            "type": "number"
+          },
+          "style": {
+            "$ref": "#/components/schemas/CloudCreateStyle"
+          }
+        },
+        "type": "object"
+      },
+      "CloudCreationsDto": {
+        "properties": {
+          "available": {
+            "description": "Whether Create can go to Frameleaf Cloud now, from the last check",
+            "type": "boolean"
+          },
+          "availableUsd": {
+            "description": "AI Wallet balance minus holds, USD, from the last check",
+            "format": "double",
+            "nullable": true,
+            "type": "number"
+          },
+          "destinationId": {
+            "description": "The Frameleaf Cloud destination to estimate with",
+            "nullable": true,
+            "type": "string"
+          },
+          "inProgress": {
+            "items": {
+              "$ref": "#/components/schemas/CloudCreationJobDto"
+            },
+            "type": "array"
+          },
+          "prices": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CloudCreatePricesDto"
+              }
+            ],
+            "description": "The fixed prices Frameleaf Cloud quotes now; null when not linked or not known",
+            "nullable": true
+          },
+          "reason": {
+            "description": "not-set-up, turned-off, kept-on-this-server or an admission refusal, when not available",
+            "nullable": true,
+            "type": "string"
+          },
+          "recent": {
+            "description": "Results made, newest first",
+            "items": {
+              "$ref": "#/components/schemas/AssetCreationDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "available",
+          "availableUsd",
+          "destinationId",
+          "inProgress",
+          "reason",
+          "recent"
+        ],
+        "type": "object"
+      },
       "CloudHeartbeatField": {
         "enum": [
           "version",
@@ -112013,6 +114832,10 @@
             "minLength": 1,
             "type": "string"
           },
+          "create": {
+            "$ref": "#/components/schemas/CloudCreateRequestDto",
+            "description": "FL-1080: the Animate or Restyle settings shown; refused when they are not what was estimated"
+          },
           "estimateId": {
             "description": "The estimate the owner saw and confirmed",
             "maxLength": 64,
@@ -112027,6 +114850,24 @@
         ],
         "type": "object"
       },
+      "CloudMlJobCreateResponseDto": {
+        "properties": {
+          "items": {
+            "description": "How many results are being made",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CloudCreateKind"
+          }
+        },
+        "required": [
+          "items",
+          "kind"
+        ],
+        "type": "object"
+      },
       "CloudMlJobEstimateRequestDto": {
         "properties": {
           "allowHandTinted": {
@@ -112038,6 +114879,10 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
+          },
+          "create": {
+            "$ref": "#/components/schemas/CloudCreateRequestDto",
+            "description": "FL-1080: Animate or Restyle this photo on Frameleaf Cloud at a fixed price per result. With it, purpose and stage are not read (send restoration and full)"
           },
           "destinationId": {
             "description": "The Frameleaf Cloud processing destination; never inferred",
@@ -112201,6 +115046,10 @@
             "format": "double",
             "type": "number"
           },
+          "perResult": {
+            "$ref": "#/components/schemas/CloudMlJobPerResultDto",
+            "description": "FL-1080, Animate and Restyle only: a fixed price per delivered result. Nothing is held; the AI Wallet is charged when results are ready, only for those made"
+          },
           "perSecondUsd": {
             "description": "The GPU rate per metered second, USD",
             "format": "double",
@@ -112339,6 +115188,37 @@
         ],
         "type": "object"
       },
+      "CloudMlJobPerResultDto": {
+        "properties": {
+          "items": {
+            "description": "How many results are asked for",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "sample": {
+            "description": "The prices are samples until they are set; show \"Sample price\"",
+            "type": "boolean"
+          },
+          "totalUsd": {
+            "description": "The price if every result is made, USD; only results made are taken",
+            "format": "double",
+            "type": "number"
+          },
+          "unitUsd": {
+            "description": "The fixed price of one result, USD",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "sample",
+          "totalUsd",
+          "unitUsd"
+        ],
+        "type": "object"
+      },
       "CloudMlJobPerUnitDto": {
         "properties": {
           "p50Usd": {
@@ -112437,6 +115317,10 @@
       },
       "CloudMlJobResponseDto": {
         "properties": {
+          "create": {
+            "$ref": "#/components/schemas/CloudMlJobCreateResponseDto",
+            "description": "FL-1080: set on an Animate or Restyle job; follow it with getCloudCreation"
+          },
           "operationId": {
             "description": "The job in Activity; cancel it there",
             "format": "uuid",
@@ -116693,6 +119577,9 @@
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "type": "string"
               },
+              "inputBase64": {
+                "type": "string"
+              },
               "inputKind": {
                 "$ref": "#/components/schemas/DesktopInputKind"
               },
@@ -116751,6 +119638,113 @@
               "executionDeadline"
             ],
             "type": "object"
+          },
+          "tasks": {
+            "items": {
+              "properties": {
+                "authorizationEpoch": {
+                  "exclusiveMinimum": true,
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "configJson": {
+                  "maxLength": 65536,
+                  "type": "string"
+                },
+                "configSha256": {
+                  "pattern": "^[a-f0-9]{64}$",
+                  "type": "string"
+                },
+                "deviceId": {
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                  "type": "string"
+                },
+                "executionDeadline": {
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                  "type": "string"
+                },
+                "expiresAt": {
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                  "type": "string"
+                },
+                "generation": {
+                  "exclusiveMinimum": true,
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "id": {
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                  "type": "string"
+                },
+                "inputBase64": {
+                  "type": "string"
+                },
+                "inputKind": {
+                  "$ref": "#/components/schemas/DesktopInputKind"
+                },
+                "inputSha256": {
+                  "pattern": "^[a-f0-9]{64}$",
+                  "type": "string"
+                },
+                "maxInputBytes": {
+                  "exclusiveMinimum": true,
+                  "maximum": 16777216,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "modelKey": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "qualificationExpiresAt": {
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                  "type": "string"
+                },
+                "qualificationId": {
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                  "type": "string"
+                },
+                "sessionId": {
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                  "type": "string"
+                },
+                "taskId": {
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "taskId",
+                "deviceId",
+                "sessionId",
+                "authorizationEpoch",
+                "generation",
+                "qualificationId",
+                "qualificationExpiresAt",
+                "modelKey",
+                "configJson",
+                "configSha256",
+                "inputSha256",
+                "inputKind",
+                "maxInputBytes",
+                "expiresAt",
+                "executionDeadline"
+              ],
+              "type": "object"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -116786,6 +119780,24 @@
         },
         "required": [
           "payload"
+        ],
+        "type": "object"
+      },
+      "DesktopWorkerReadyDto": {
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          },
+          "modelKeys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "accepted",
+          "modelKeys"
         ],
         "type": "object"
       },
@@ -121065,6 +124077,160 @@
         ],
         "type": "object"
       },
+      "FamilyTreeEdgeDto": {
+        "properties": {
+          "from": {
+            "description": "A node id",
+            "type": "string"
+          },
+          "role": {
+            "description": "For `parent`: which parent `from` is to `to`: mother, father or parent. Unknown values may be added",
+            "type": "string"
+          },
+          "to": {
+            "description": "A node id",
+            "type": "string"
+          },
+          "type": {
+            "description": "`parent` (`from` is the parent of `to`), `partner` or `sibling` (no direction). Other values may be added: ignore an unknown one",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "type"
+        ],
+        "type": "object"
+      },
+      "FamilyTreeNodeDto": {
+        "properties": {
+          "birthDate": {
+            "description": "Date of birth, when known",
+            "format": "date",
+            "nullable": true,
+            "type": "string"
+          },
+          "birthDatePrecision": {
+            "description": "How much of the date of birth is known: `month`, `year` or `about`; absent or null for the exact day. Other values may be added: treat an unknown one as approximate",
+            "nullable": true,
+            "type": "string"
+          },
+          "deathDate": {
+            "description": "Date of passing, when one is set",
+            "format": "date",
+            "nullable": true,
+            "type": "string"
+          },
+          "deathDatePrecision": {
+            "description": "As birthDatePrecision, for the date of passing",
+            "nullable": true,
+            "type": "string"
+          },
+          "generation": {
+            "description": "The row the node is in, relative to the root: 0 is the root's generation, -1 their parents', 1 their children's",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "hasThumbnail": {
+            "description": "Whether the person has a face thumbnail to show",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "The node's id within this tree; what `edges` and `rootId` refer to",
+            "type": "string"
+          },
+          "isHidden": {
+            "description": "Whether the person is hidden; only ever true with withHidden",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "The person's name; empty when they have none yet",
+            "type": "string"
+          },
+          "personId": {
+            "description": "The library person this node is, to open them or show their face; absent when the node is not one",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "updatedAt": {
+            "description": "The person's last update, which is also the version of their thumbnail",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "generation",
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "FamilyTreeResponseDto": {
+        "properties": {
+          "edges": {
+            "description": "The relationships between the nodes",
+            "items": {
+              "$ref": "#/components/schemas/FamilyTreeEdgeDto"
+            },
+            "type": "array"
+          },
+          "nodes": {
+            "description": "Everyone in the tree, nearest to the root first",
+            "items": {
+              "$ref": "#/components/schemas/FamilyTreeNodeDto"
+            },
+            "type": "array"
+          },
+          "rootId": {
+            "description": "The node the tree starts from; null when there is no tree to show",
+            "nullable": true,
+            "type": "string"
+          },
+          "selfId": {
+            "description": "The node that is the person linked to the caller's own account; null when they are not in the tree",
+            "nullable": true,
+            "type": "string"
+          },
+          "truncated": {
+            "description": "More relatives exist further from the root than the tree goes: ask for more generations or another root",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "edges",
+          "nodes",
+          "rootId",
+          "selfId",
+          "truncated"
+        ],
+        "type": "object"
+      },
+      "FamilyTreeSearchDto": {
+        "properties": {
+          "generations": {
+            "default": 4,
+            "description": "How many generations above and below the root to include",
+            "maximum": 10,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "rootId": {
+            "description": "The person the tree starts from; one of the caller's own people. Without it: the person linked to the caller's own account, or else the person with the most relationships",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "withHidden": {
+            "description": "Include hidden people. Without it they are left out, with anyone only related through them",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "FeedAlbumDto": {
         "properties": {
           "id": {
@@ -121178,11 +124344,18 @@
             "description": "Pass as `before` to read the next page; null on the last page",
             "nullable": true,
             "type": "string"
+          },
+          "seenAt": {
+            "description": "Up to when the feed was marked seen before this read; newer items are new to the reader",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
           }
         },
         "required": [
           "items",
-          "nextCursor"
+          "nextCursor",
+          "seenAt"
         ],
         "type": "object"
       },
@@ -122454,6 +125627,86 @@
           "previewSizeInBytes",
           "previews",
           "sidecars"
+        ],
+        "type": "object"
+      },
+      "FrameFeedQueryDto": {
+        "properties": {
+          "cursor": {
+            "description": "`nextCursor` of the page before; leave out to start the feed",
+            "maxLength": 512,
+            "type": "string"
+          },
+          "sources": {
+            "description": "What to show, comma separated: `highlights` (the default), `memories`, `album:<album id>`, `person:<person id>`. A photo in any of them can show.",
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "FrameFeedResponseDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FrameItemDto"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "description": "Pass as `cursor` for the next page. The feed starts over when it runs out; null only when it is empty",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object"
+      },
+      "FrameItemDto": {
+        "properties": {
+          "assetId": {
+            "description": "The photo",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "caption": {
+            "description": "Place and year, or the year alone",
+            "nullable": true,
+            "type": "string"
+          },
+          "height": {
+            "description": "Height in pixels as displayed, 0 when unknown",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "isPortrait": {
+            "description": "Taller than wide",
+            "type": "boolean"
+          },
+          "takenAt": {
+            "description": "When it was taken, in the local time of the photo",
+            "format": "date-time",
+            "type": "string"
+          },
+          "width": {
+            "description": "Width in pixels as displayed, 0 when unknown",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "assetId",
+          "caption",
+          "height",
+          "isPortrait",
+          "takenAt",
+          "width"
         ],
         "type": "object"
       },
@@ -132407,6 +135660,216 @@
         },
         "type": "object"
       },
+      "LegacyClaimResponseDto": {
+        "properties": {
+          "decidedAt": {
+            "description": "When the claim was refused, released or cancelled",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "id": {
+            "description": "Claim ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "`waiting`, `refused`, `released` or `cancelled` (the owner changed their contact)",
+            "type": "string"
+          },
+          "releaseAt": {
+            "description": "When the library is released if the owner does not refuse",
+            "format": "date-time",
+            "type": "string"
+          },
+          "requestedAt": {
+            "description": "When the contact asked for access",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decidedAt",
+          "id",
+          "outcome",
+          "releaseAt",
+          "requestedAt"
+        ],
+        "type": "object"
+      },
+      "LegacyContactForMeResponseDto": {
+        "properties": {
+          "acceptedAt": {
+            "description": "When you accepted; null until you do",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "claim": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LegacyClaimResponseDto"
+              }
+            ],
+            "description": "Your newest claim on their library",
+            "nullable": true
+          },
+          "invitedAt": {
+            "description": "When they named you",
+            "format": "date-time",
+            "type": "string"
+          },
+          "lockedReady": {
+            "description": "Whether a release would also let you open their encrypted Locked copies (you receive the copies either way). False until you accept and, with Locked encryption on, until their Locked key is sealed for both current key pairs, which happens the next time they unlock Locked",
+            "type": "boolean"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/LegacyPersonDto",
+            "description": "The person who named you"
+          },
+          "waitDays": {
+            "description": "How many days a claim waits",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "acceptedAt",
+          "claim",
+          "invitedAt",
+          "lockedReady",
+          "owner",
+          "waitDays"
+        ],
+        "type": "object"
+      },
+      "LegacyContactResponseDto": {
+        "properties": {
+          "acceptedAt": {
+            "description": "When the contact accepted; null until they do",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "claim": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LegacyClaimResponseDto"
+              }
+            ],
+            "description": "The contact's newest claim on your library",
+            "nullable": true
+          },
+          "contact": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LegacyPersonDto"
+              }
+            ],
+            "description": "Your legacy contact, or null when you have none",
+            "nullable": true
+          },
+          "invitedAt": {
+            "description": "When you named this contact",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "lockedReady": {
+            "description": "Whether a release would also let the contact open your encrypted Locked copies (they receive the copies either way). False until they accept and, with Locked encryption on, until your Locked key is sealed for both your current key pairs, which happens the next time you unlock Locked",
+            "type": "boolean"
+          },
+          "waitDays": {
+            "description": "How many days a claim waits",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "acceptedAt",
+          "claim",
+          "contact",
+          "invitedAt",
+          "lockedReady",
+          "waitDays"
+        ],
+        "type": "object"
+      },
+      "LegacyContactUpdateDto": {
+        "properties": {
+          "contactId": {
+            "description": "The account on this server to name as legacy contact",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "waitDays": {
+            "anyOf": [
+              {
+                "type": "number",
+                "enum": [
+                  7
+                ]
+              },
+              {
+                "type": "number",
+                "enum": [
+                  14
+                ]
+              },
+              {
+                "type": "number",
+                "enum": [
+                  30
+                ]
+              }
+            ],
+            "description": "How many days a claim waits before the library is released: 7, 14 or 30"
+          }
+        },
+        "required": [
+          "contactId",
+          "waitDays"
+        ],
+        "type": "object"
+      },
+      "LegacyOwnerParamDto": {
+        "properties": {
+          "ownerId": {
+            "description": "The person who named you as legacy contact",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ownerId"
+        ],
+        "type": "object"
+      },
+      "LegacyPersonDto": {
+        "properties": {
+          "id": {
+            "description": "User ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "name": {
+            "description": "Display name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
       "LegacyPluginTemplateResponseDto": {
         "properties": {
           "blanks": {
@@ -137973,6 +141436,113 @@
         ],
         "type": "object"
       },
+      "MediaDownloadCounts": {
+        "properties": {
+          "all": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "needs": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "running": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "saved": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "waiting": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "all",
+          "needs",
+          "running",
+          "saved",
+          "waiting"
+        ],
+        "type": "object"
+      },
+      "MediaDownloadListDto": {
+        "properties": {
+          "counts": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MediaDownloadCounts"
+              }
+            ],
+            "description": "Files in each list over every download, not only this page; sent only when counts is true",
+            "nullable": true
+          },
+          "imports": {
+            "description": "Downloads, newest first; previews are left out",
+            "items": {
+              "$ref": "#/components/schemas/MediaImportResponseDto"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "description": "Pass it as cursor for the next page; null on the last page",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "paused": {
+            "description": "Whether this account paused all its downloads",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "counts",
+          "imports",
+          "nextCursor",
+          "paused"
+        ],
+        "type": "object"
+      },
+      "MediaDownloadShow": {
+        "enum": [
+          "running",
+          "waiting",
+          "needs",
+          "saved"
+        ],
+        "type": "string"
+      },
+      "MediaDownloadsPauseDto": {
+        "additionalProperties": false,
+        "properties": {
+          "paused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "paused"
+        ],
+        "type": "object"
+      },
+      "MediaDownloadsPausedDto": {
+        "properties": {
+          "paused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "paused"
+        ],
+        "type": "object"
+      },
       "MediaFeedSupport": {
         "enum": [
           "per-url"
@@ -139245,6 +142815,11 @@
             "nullable": true,
             "type": "string"
           },
+          "errorCode": {
+            "description": "Why it stopped, as a stable code to translate (authentication_required, restricted, rate_limited, unsupported, too_large, incomplete, no_media, timeout, unavailable, failed and others); null when only the sentence in error is known",
+            "nullable": true,
+            "type": "string"
+          },
           "id": {
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
@@ -139406,6 +142981,11 @@
             "type": "integer"
           },
           "error": {
+            "nullable": true,
+            "type": "string"
+          },
+          "errorCode": {
+            "description": "Why it stopped, as a stable code to translate (authentication_required, restricted, rate_limited, unsupported, too_large, incomplete, no_media, timeout, unavailable, failed and others); null when only the sentence in error is known",
             "nullable": true,
             "type": "string"
           },
@@ -141312,8 +144892,20 @@
             "description": "Whether to make Mother's Day and Father's Day memories",
             "type": "boolean"
           },
+          "pushTime": {
+            "description": "When the On this day notification arrives, as HH:mm on your clock",
+            "type": "string"
+          },
+          "pushTimeZone": {
+            "description": "Your time zone for pushTime; empty follows the server",
+            "type": "string"
+          },
           "sidebarWeb": {
             "description": "Whether memories appear in web sidebar",
+            "type": "boolean"
+          },
+          "weeklyRecapPush": {
+            "description": "Whether to send a notification when the weekly recap is ready; off by default",
             "type": "boolean"
           }
         },
@@ -141322,7 +144914,10 @@
           "enabled",
           "occasionRegion",
           "occasions",
-          "sidebarWeb"
+          "pushTime",
+          "pushTimeZone",
+          "sidebarWeb",
+          "weeklyRecapPush"
         ],
         "type": "object"
       },
@@ -141357,8 +144952,22 @@
             "description": "Whether to make Mother's Day and Father's Day memories",
             "type": "boolean"
           },
+          "pushTime": {
+            "description": "When the On this day notification arrives, as HH:mm on your clock",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "type": "string"
+          },
+          "pushTimeZone": {
+            "description": "Your time zone for pushTime, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too",
+            "maxLength": 64,
+            "type": "string"
+          },
           "sidebarWeb": {
             "description": "Whether memories appear in web sidebar",
+            "type": "boolean"
+          },
+          "weeklyRecapPush": {
+            "description": "Whether to send a notification when the weekly recap is ready; off by default",
             "type": "boolean"
           }
         },
@@ -141760,6 +145369,23 @@
         ],
         "type": "object"
       },
+      "MemoryRecapDto": {
+        "properties": {
+          "generatedBy": {
+            "description": "What wrote the recap's words; 'template' for the built-in wording",
+            "type": "string"
+          },
+          "week": {
+            "description": "The Monday the recapped week starts on, 'yyyy-MM-dd'",
+            "type": "string"
+          }
+        },
+        "required": [
+          "generatedBy",
+          "week"
+        ],
+        "type": "object"
+      },
       "MemoryResponseDto": {
         "properties": {
           "assets": {
@@ -141835,6 +145461,16 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
+          },
+          "recap": {
+            "$ref": "#/components/schemas/MemoryRecapDto",
+            "description": "Set when this memory is a weekly recap",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
           },
           "seenAt": {
             "description": "Date when memory was seen",
@@ -145980,6 +149616,12 @@
             "description": "Profile image path",
             "type": "string"
           },
+          "receivedCount": {
+            "description": "How many items in your own library are copies from this partner; only when asked for",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
           "scope": {
             "$ref": "#/components/schemas/PartnerScopeDto",
             "description": "What the library shared this way sends"
@@ -146046,6 +149688,12 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "lockedCount": {
+            "description": "How many of those items are Locked; only for a session unlocked with the PIN",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
@@ -146100,6 +149748,12 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "lockedCount": {
+            "description": "How many of those items are Locked; only for a session unlocked with the PIN",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
           },
           "mode": {
             "$ref": "#/components/schemas/PartnerScopeMode"
@@ -146182,6 +149836,10 @@
         "properties": {
           "direction": {
             "$ref": "#/components/schemas/PartnerDirection"
+          },
+          "withReceivedCount": {
+            "description": "With direction shared-with: include how many items in your own library are copies from each partner",
+            "type": "boolean"
           }
         },
         "required": [
@@ -158544,6 +162202,46 @@
             "description": "Each face, left to right",
             "items": {
               "properties": {
+                "box": {
+                  "description": "Where the face is, as fractions of the image width and height",
+                  "properties": {
+                    "height": {
+                      "description": "Height",
+                      "format": "double",
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "width": {
+                      "description": "Width",
+                      "format": "double",
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "x": {
+                      "description": "Left edge",
+                      "format": "double",
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "y": {
+                      "description": "Top edge",
+                      "format": "double",
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y",
+                    "width",
+                    "height"
+                  ],
+                  "type": "object"
+                },
                 "checked": {
                   "description": "The eyes have been checked",
                   "type": "boolean"
@@ -180132,8 +183830,47 @@
         ],
         "type": "object"
       },
+      "ServerStorageBreakdownDto": {
+        "properties": {
+          "backupsBytes": {
+            "description": "Total bytes used by local database backups",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "encodedVideosBytes": {
+            "description": "Total bytes used by encoded video streams",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "originalsBytes": {
+            "description": "Total bytes used by original photos and videos",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "thumbnailsBytes": {
+            "description": "Total bytes used by generated thumbnails and previews",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "backupsBytes",
+          "encodedVideosBytes",
+          "originalsBytes",
+          "thumbnailsBytes"
+        ],
+        "type": "object"
+      },
       "ServerStorageResponseDto": {
         "properties": {
+          "breakdown": {
+            "$ref": "#/components/schemas/ServerStorageBreakdownDto",
+            "description": "Optional per-category byte breakdown of library storage for desktop and manager views"
+          },
           "diskAvailable": {
             "description": "Available disk space (human-readable format)",
             "type": "string"
@@ -180587,16 +184324,6 @@
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
             "type": "string"
           },
-          "includeSubAlbums": {
-            "description": "Include all sub-albums and their media below the shared album or collection. Album links only. Left out: off",
-            "type": "boolean",
-            "x-immich-history": [
-              {
-                "version": "v3",
-                "state": "Added"
-              }
-            ]
-          },
           "password": {
             "description": "Link password",
             "nullable": true,
@@ -180706,16 +184433,6 @@
             "nullable": true,
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
             "type": "string"
-          },
-          "includeSubAlbums": {
-            "description": "Include all sub-albums and their media below the shared album or collection. Album links only. Left out: unchanged",
-            "type": "boolean",
-            "x-immich-history": [
-              {
-                "version": "v3",
-                "state": "Added"
-              }
-            ]
           },
           "password": {
             "description": "Link password",
@@ -180937,16 +184654,6 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
           },
-          "includeSubAlbums": {
-            "description": "Include all sub-albums and their media below the shared album or collection. Always sent",
-            "type": "boolean",
-            "x-immich-history": [
-              {
-                "version": "v3",
-                "state": "Added"
-              }
-            ]
-          },
           "key": {
             "description": "Encryption key (base64url)",
             "type": "string"
@@ -180969,15 +184676,17 @@
             "nullable": true,
             "type": "string"
           },
-          "subAlbums": {
-            "description": "Sub-albums reachable through this link when includeSubAlbums is enabled",
-            "items": {
-              "$ref": "#/components/schemas/SharedLinkSubAlbumResponseDto"
-            },
-            "type": "array",
+          "stats": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SharedLinkStatsResponseDto"
+              }
+            ],
+            "description": "FL-915: how many times the link was opened and downloaded from, and when it last was, not counting its owner's own visits. Sent only to the link's owner; left out of what the link's visitors receive.",
+            "nullable": true,
             "x-immich-history": [
               {
-                "version": "v3",
+                "version": "v3.5.0",
                 "state": "Added"
               }
             ]
@@ -181086,76 +184795,43 @@
         },
         "type": "object"
       },
-      "SharedLinkSubAlbumResponseDto": {
-        "description": "A sub-album reachable through a shared link",
+      "SharedLinkStatsResponseDto": {
+        "description": "Shared link view and download totals",
         "properties": {
-          "albumName": {
-            "description": "Sub-album name",
-            "type": "string"
-          },
-          "albumThumbnailAssetId": {
-            "description": "Thumbnail asset ID",
-            "format": "uuid",
-            "nullable": true,
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-            "type": "string"
-          },
-          "assetCount": {
-            "description": "Total visible items in this sub-album and its descendants",
+          "downloadCount": {
+            "description": "How many downloads were made through the link, not counting its owner",
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
           },
-          "color": {
-            "description": "Album color",
+          "lastDownloadedAt": {
+            "description": "When something was last downloaded through the link; null when nothing was",
+            "example": "2024-01-01T00:00:00.000Z",
+            "format": "date-time",
             "nullable": true,
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
             "type": "string"
           },
-          "description": {
-            "description": "Sub-album description",
+          "lastViewedAt": {
+            "description": "When the link was last opened; null when it never was",
+            "example": "2024-01-01T00:00:00.000Z",
+            "format": "date-time",
             "nullable": true,
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
             "type": "string"
           },
-          "icon": {
-            "description": "Album icon",
-            "nullable": true,
-            "type": "string"
-          },
-          "id": {
-            "description": "Sub-album ID",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-            "type": "string"
-          },
-          "isCustomOrder": {
-            "description": "Custom order enabled",
-            "type": "boolean"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/AlbumKind",
-            "description": "Album or collection"
-          },
-          "order": {
-            "$ref": "#/components/schemas/AssetOrder"
-          },
-          "parentId": {
-            "description": "Parent album ID",
-            "format": "uuid",
-            "nullable": true,
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-            "type": "string"
+          "viewCount": {
+            "description": "How many times the link was opened, not counting its owner",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
-          "albumName",
-          "albumThumbnailAssetId",
-          "assetCount",
-          "description",
-          "id",
-          "isCustomOrder",
-          "kind",
-          "order",
-          "parentId"
+          "downloadCount",
+          "lastDownloadedAt",
+          "lastViewedAt",
+          "viewCount"
         ],
         "type": "object"
       },
@@ -186281,6 +189957,12 @@
             "maxItems": 5000,
             "type": "array"
           },
+          "movieUploadId": {
+            "description": "A movie exported from the other editor (an upload of .mov, .mp4, .m4v or .mxf), to compare the import with. Kept with the import and removed when its last timeline is done",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
           "timelines": {
             "description": "The timelines to bring; each becomes a project",
             "items": {
@@ -189170,6 +192852,12 @@
             "pattern": "^[\\w.:-]{1,128}$",
             "type": "string"
           },
+          "expectedExpiresAt": {
+            "description": "With takeover: take the lease only while it is still the one that runs until this time, so a lease renewed or taken by another instance meanwhile is kept",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+            "type": "string"
+          },
           "takeover": {
             "description": "Take a live lease away from another of your editor instances; never implicit",
             "type": "boolean"
@@ -190430,6 +194118,125 @@
           "width"
         ],
         "type": "object"
+      },
+      "StudioSendBackDto": {
+        "properties": {
+          "media": {
+            "description": "The media an archive with the media would hold",
+            "properties": {
+              "files": {
+                "description": "Files of yours the project uses",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sizeBytes": {
+                "description": "Their size together",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "unnamed": {
+                "description": "Files the project uses that are not yours to send or are no longer in your library; their clips are written as missing media",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "files",
+              "sizeBytes",
+              "unnamed"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "description": "The project name, which names the file",
+            "type": "string"
+          },
+          "targets": {
+            "items": {
+              "properties": {
+                "fileName": {
+                  "description": "The name of the file this target downloads",
+                  "type": "string"
+                },
+                "staysBehind": {
+                  "description": "What this file cannot carry, naming the clips",
+                  "items": {
+                    "properties": {
+                      "clips": {
+                        "description": "The clips it applies to, by name",
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "code": {
+                        "$ref": "#/components/schemas/StudioSendBackNoteCode"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "clips"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "target": {
+                  "$ref": "#/components/schemas/StudioSendBackTarget"
+                }
+              },
+              "required": [
+                "target",
+                "fileName",
+                "staysBehind"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "media",
+          "name",
+          "targets"
+        ],
+        "type": "object"
+      },
+      "StudioSendBackFileDto": {
+        "properties": {
+          "target": {
+            "$ref": "#/components/schemas/StudioSendBackTarget"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "type": "object"
+      },
+      "StudioSendBackNoteCode": {
+        "description": "What that kind of file cannot carry from a Studio project",
+        "enum": [
+          "effects",
+          "titles",
+          "upper-tracks",
+          "picture-moves",
+          "nests",
+          "grades"
+        ],
+        "type": "string"
+      },
+      "StudioSendBackTarget": {
+        "description": "Where the project goes: `premiere` gets Final Cut Pro 7 XML (.xml), `resolve` OpenTimelineIO (.otio), `finalcut` Final Cut Pro XML (.fcpxml), `edl` an edit decision list (.edl) any editor imports",
+        "enum": [
+          "premiere",
+          "resolve",
+          "finalcut",
+          "edl"
+        ],
+        "type": "string"
       },
       "StudioSiteDomainDto": {
         "nullable": true,
@@ -195103,6 +198910,10 @@
             "maxLength": 4096,
             "type": "string"
           },
+          "format": {
+            "$ref": "#/components/schemas/TakeoutFormat",
+            "description": "The kind of export to import; omitted means a Google Photos Takeout. It cannot be changed afterwards"
+          },
           "name": {
             "description": "A name for this import",
             "maxLength": 200,
@@ -195210,6 +199021,14 @@
           "here"
         ],
         "type": "object"
+      },
+      "TakeoutFormat": {
+        "description": "The kind of export the import reads: a Google Photos Takeout, or a Flickr account export",
+        "enum": [
+          "google",
+          "flickr"
+        ],
+        "type": "string"
       },
       "TakeoutItemKind": {
         "description": "Photo or video",
@@ -195380,6 +199199,17 @@
             "format": "double",
             "type": "number"
           },
+          "private": {
+            "description": "The source said the photo was not public; it goes into Locked only when `lockPrivate` is chosen",
+            "type": "boolean"
+          },
+          "tags": {
+            "description": "Tags the source recorded",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "takenAt": {
             "description": "When the photo was taken (ISO 8601)",
             "type": "string"
@@ -195435,6 +199265,10 @@
             "description": "Bring over locations",
             "type": "boolean"
           },
+          "lockPrivate": {
+            "description": "Put photos the source marked as not public into Locked; omitted or false imports them as normal photos",
+            "type": "boolean"
+          },
           "selectedAlbums": {
             "description": "Album folders to recreate; omitted means every folder that is not a year folder",
             "items": {
@@ -195474,10 +199308,18 @@
           "favorites": {
             "type": "boolean"
           },
+          "format": {
+            "description": "The kind of export the import reads, when it is not a Google Photos Takeout: `flickr`",
+            "type": "string"
+          },
           "includeTrashed": {
             "type": "boolean"
           },
           "locations": {
+            "type": "boolean"
+          },
+          "lockPrivate": {
+            "description": "Photos the source marked as not public go into Locked",
             "type": "boolean"
           },
           "selectedAlbums": {
@@ -195610,6 +199452,20 @@
         ],
         "type": "string"
       },
+      "TakeoutReportDto": {
+        "properties": {
+          "missingMetadata": {
+            "description": "Photos and videos imported without the details the source kept for them",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "missingMetadata"
+        ],
+        "type": "object"
+      },
       "TakeoutResolveDto": {
         "properties": {
           "sidecarId": {
@@ -195683,6 +199539,10 @@
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
             "type": "integer"
+          },
+          "report": {
+            "$ref": "#/components/schemas/TakeoutReportDto",
+            "description": "What could not be brought over as the source had it; only for an import that is not a Google Photos Takeout, and only when one import is read"
           },
           "sources": {
             "items": {
@@ -196014,6 +199874,435 @@
           "bottom-right"
         ],
         "type": "string"
+      },
+      "TidyAssetIdsDto": {
+        "properties": {
+          "assetIds": {
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "assetIds"
+        ],
+        "type": "object"
+      },
+      "TidyCountDto": {
+        "properties": {
+          "count": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "type": "object"
+      },
+      "TidyDateQueryDto": {
+        "properties": {
+          "date": {
+            "description": "The person's own date today, YYYY-MM-DD",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date"
+        ],
+        "type": "object"
+      },
+      "TidyFreedDto": {
+        "properties": {
+          "bytes": {
+            "description": "Space Tidy gave back: photos it moved to trash after the trash emptied",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "inTrashBytes": {
+            "description": "Space still waiting in the trash",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "since": {
+            "description": "When Tidy first moved something to trash",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "bytes",
+          "inTrashBytes",
+          "since"
+        ],
+        "type": "object"
+      },
+      "TidyLane": {
+        "enum": [
+          "screenshots",
+          "documents",
+          "memes",
+          "blurry",
+          "videos",
+          "bursts"
+        ],
+        "type": "string"
+      },
+      "TidyLaneItemDto": {
+        "properties": {
+          "bytes": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "durationMs": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "localDateTime": {
+            "type": "string"
+          },
+          "originalFileName": {
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it is here, for example screenshot, chat, download, out-of-focus or soft",
+            "type": "string"
+          },
+          "stackId": {
+            "description": "The run a burst frame belongs to",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "bytes",
+          "durationMs",
+          "id",
+          "localDateTime",
+          "originalFileName",
+          "reason",
+          "stackId"
+        ],
+        "type": "object"
+      },
+      "TidyLanePageDto": {
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "bytes": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TidyLaneItemDto"
+            },
+            "type": "array"
+          },
+          "lane": {
+            "type": "string"
+          },
+          "nextPage": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          },
+          "total": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "available",
+          "bytes",
+          "items",
+          "lane",
+          "nextPage",
+          "total"
+        ],
+        "type": "object"
+      },
+      "TidyLaneParamDto": {
+        "properties": {
+          "lane": {
+            "$ref": "#/components/schemas/TidyLane"
+          }
+        },
+        "required": [
+          "lane"
+        ],
+        "type": "object"
+      },
+      "TidyLaneQueryDto": {
+        "properties": {
+          "page": {
+            "default": 1,
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "size": {
+            "default": 200,
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "TidyQueueDto": {
+        "properties": {
+          "available": {
+            "description": "False when this pile needs Visual search and it is off",
+            "type": "boolean"
+          },
+          "bytes": {
+            "description": "Space moving all of them to trash could free; a file another photo shares counts as nothing",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "count": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "key": {
+            "description": "videos, blurry, screenshots, documents, memes or bursts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "available",
+          "bytes",
+          "count",
+          "key"
+        ],
+        "type": "object"
+      },
+      "TidyRewindDecideDto": {
+        "properties": {
+          "assetIds": {
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "type": "array"
+          },
+          "date": {
+            "description": "The person's own date today, YYYY-MM-DD",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+            "type": "string"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/TidyRewindDecision"
+          }
+        },
+        "required": [
+          "assetIds",
+          "date",
+          "decision"
+        ],
+        "type": "object"
+      },
+      "TidyRewindDecision": {
+        "description": "keep: leave it as it is. favourite: make it a favourite. trash: move it to trash (30 days). undo: put back what Rewind did to it today",
+        "enum": [
+          "keep",
+          "favourite",
+          "trash",
+          "undo"
+        ],
+        "type": "string"
+      },
+      "TidyRewindDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TidyRewindItemDto"
+            },
+            "type": "array"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/TidyRewindTotalsDto"
+          }
+        },
+        "required": [
+          "items",
+          "totals"
+        ],
+        "type": "object"
+      },
+      "TidyRewindItemDto": {
+        "properties": {
+          "bytes": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "city": {
+            "nullable": true,
+            "type": "string"
+          },
+          "decision": {
+            "description": "keep, favourite or trash; null when not decided today",
+            "nullable": true,
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "isFavorite": {
+            "type": "boolean"
+          },
+          "localDateTime": {
+            "type": "string"
+          },
+          "wasFavorite": {
+            "description": "Already a favourite before Rewind",
+            "type": "boolean"
+          },
+          "year": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bytes",
+          "city",
+          "decision",
+          "id",
+          "isFavorite",
+          "localDateTime",
+          "wasFavorite",
+          "year"
+        ],
+        "type": "object"
+      },
+      "TidyRewindTotalsDto": {
+        "properties": {
+          "date": {
+            "description": "The date this Rewind is for, YYYY-MM-DD",
+            "type": "string"
+          },
+          "decided": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "favourited": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kept": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total": {
+            "description": "Photos taken on this day and month in earlier years",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "trashed": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "trashedBytes": {
+            "description": "Space the photos moved to trash today will free once the trash empties",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "years": {
+            "description": "How many photos each year holds, newest year first",
+            "items": {
+              "$ref": "#/components/schemas/TidyRewindYearDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "date",
+          "decided",
+          "favourited",
+          "kept",
+          "total",
+          "trashed",
+          "trashedBytes",
+          "years"
+        ],
+        "type": "object"
+      },
+      "TidyRewindYearDto": {
+        "properties": {
+          "count": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "year": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "year"
+        ],
+        "type": "object"
+      },
+      "TidySummaryDto": {
+        "properties": {
+          "freed": {
+            "$ref": "#/components/schemas/TidyFreedDto"
+          },
+          "queues": {
+            "description": "Duplicates are not here: read the duplicate review summary",
+            "items": {
+              "$ref": "#/components/schemas/TidyQueueDto"
+            },
+            "type": "array"
+          },
+          "rewind": {
+            "$ref": "#/components/schemas/TidyRewindTotalsDto"
+          }
+        },
+        "required": [
+          "freed",
+          "queues",
+          "rewind"
+        ],
+        "type": "object"
       },
       "TidyUpDecision": {
         "description": "archive: move suggestions to the Archive. keep: leave them on the timeline (or put an archived one back) and never suggest them again. undo: take back an archive you just made; the photos wait for review again",
@@ -201883,6 +206172,232 @@
         },
         "type": "object"
       },
+      "WildlifeAssetDto": {
+        "properties": {
+          "canEdit": {
+            "description": "Only the owner corrects a name",
+            "type": "boolean"
+          },
+          "group": {
+            "nullable": true,
+            "type": "string"
+          },
+          "name": {
+            "description": "The wildlife name on this photo, if any",
+            "nullable": true,
+            "type": "string"
+          },
+          "source": {
+            "description": "auto (named by Frameleaf), user (you chose it) or none (you removed it)",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "canEdit",
+          "group",
+          "name",
+          "source"
+        ],
+        "type": "object"
+      },
+      "WildlifeAssetUpdateDto": {
+        "properties": {
+          "name": {
+            "description": "A name from the list, or null: it isn’t wildlife, remove the name",
+            "minLength": 1,
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "WildlifeAssetsPageDto": {
+        "properties": {
+          "assetIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "nextPage": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          },
+          "total": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "assetIds",
+          "nextPage",
+          "total"
+        ],
+        "type": "object"
+      },
+      "WildlifeAssetsQueryDto": {
+        "properties": {
+          "group": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "page": {
+            "default": 1,
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "size": {
+            "default": 200,
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "WildlifeCountDto": {
+        "properties": {
+          "count": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "group": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "group",
+          "name"
+        ],
+        "type": "object"
+      },
+      "WildlifeGroupCountDto": {
+        "properties": {
+          "count": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "group": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "group"
+        ],
+        "type": "object"
+      },
+      "WildlifeNameDto": {
+        "properties": {
+          "group": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "group",
+          "name"
+        ],
+        "type": "object"
+      },
+      "WildlifeScope": {
+        "description": "all: birds and wildlife. birds: birds only",
+        "enum": [
+          "all",
+          "birds"
+        ],
+        "type": "string"
+      },
+      "WildlifeStatusDto": {
+        "properties": {
+          "checked": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "enabled": {
+            "description": "Name birds and wildlife is on for this server",
+            "type": "boolean"
+          },
+          "kinds": {
+            "description": "Different names among your photos",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "named": {
+            "description": "Your photos with a wildlife name",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "running": {
+            "description": "Looking through photos already in the library",
+            "type": "boolean"
+          },
+          "scope": {
+            "description": "all or birds",
+            "type": "string"
+          },
+          "total": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "checked",
+          "enabled",
+          "kinds",
+          "named",
+          "running",
+          "scope",
+          "total"
+        ],
+        "type": "object"
+      },
+      "WildlifeSummaryDto": {
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/WildlifeGroupCountDto"
+            },
+            "type": "array"
+          },
+          "species": {
+            "description": "Each name found among your photos, most photos first",
+            "items": {
+              "$ref": "#/components/schemas/WildlifeCountDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "groups",
+          "species"
+        ],
+        "type": "object"
+      },
       "WorkerCredentialState": {
         "description": "How a worker credential is held",
         "enum": [
@@ -202373,6 +206888,63 @@
         ],
         "type": "object"
       },
+      "WorkflowApprovalAnswer": {
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "type": "string"
+      },
+      "WorkflowApprovalAnswerDto": {
+        "properties": {
+          "answer": {
+            "$ref": "#/components/schemas/WorkflowApprovalAnswer"
+          }
+        },
+        "required": [
+          "answer"
+        ],
+        "type": "object"
+      },
+      "WorkflowApprovalResponseDto": {
+        "properties": {
+          "answerBy": {
+            "description": "When the request gives up waiting for an answer",
+            "type": "string"
+          },
+          "askedAt": {
+            "type": "string"
+          },
+          "assetId": {
+            "description": "The photo the automation asks about",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "workflowId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "workflowName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "answerBy",
+          "askedAt",
+          "assetId",
+          "id",
+          "workflowId",
+          "workflowName"
+        ],
+        "type": "object"
+      },
       "WorkflowBatchReason": {
         "enum": [
           "manual",
@@ -202558,7 +207130,7 @@
             "type": "array"
           },
           "tree": {
-            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: \"split\" | \"switch\", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps",
+            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). \"split\" and \"switch\": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: \"setVar\" (config { name, value }) remembers a value later steps use as {{name}}; \"run\" (config { workflowId }) hands the photo to another of your automations; \"onError\" (config { retries }, one path) guards the action before it. FL-1976: a run stops at \"wait\" (config { minutes } or { until: \"HH:mm\" }), \"ask\" (config { by: notification | email | both, days: 1 | 3 | 7, onTimeout: skip | continue }) and \"limit\" (config { count, per: hour | day }) and carries on later; a \"split\" with config { on: \"answer\" } takes its first path when Ask me first was answered yes. Given, it replaces steps",
             "items": {
               "additionalProperties": {},
               "type": "object"
@@ -202835,7 +207407,7 @@
             "type": "array"
           },
           "tree": {
-            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: \"split\" | \"switch\", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps",
+            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). \"split\" and \"switch\": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: \"setVar\" (config { name, value }) remembers a value later steps use as {{name}}; \"run\" (config { workflowId }) hands the photo to another of your automations; \"onError\" (config { retries }, one path) guards the action before it. FL-1976: a run stops at \"wait\" (config { minutes } or { until: \"HH:mm\" }), \"ask\" (config { by: notification | email | both, days: 1 | 3 | 7, onTimeout: skip | continue }) and \"limit\" (config { count, per: hour | day }) and carries on later; a \"split\" with config { on: \"answer\" } takes its first path when Ask me first was answered yes. Given, it replaces steps",
             "items": {
               "additionalProperties": {},
               "type": "object"
@@ -203391,6 +207963,94 @@
         ],
         "type": "object"
       },
+      "WorkflowTestRunNodeDto": {
+        "properties": {
+          "id": {
+            "description": "The action or block",
+            "type": "string"
+          },
+          "paths": {
+            "description": "For a block with paths, the photos on each",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowTestRunPathDto"
+            },
+            "type": "array"
+          },
+          "reached": {
+            "description": "Photos that reach it",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "upTo": {
+            "description": "An earlier step can stop a photo (a filter, a failure), so `reached` is the most it can be",
+            "type": "boolean"
+          },
+          "wouldWait": {
+            "description": "A run pauses here (Wait, Ask me first, At most); the test passes straight through",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "paths",
+          "reached",
+          "upTo",
+          "wouldWait"
+        ],
+        "type": "object"
+      },
+      "WorkflowTestRunPathDto": {
+        "properties": {
+          "count": {
+            "description": "Photos that take this path",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "id"
+        ],
+        "type": "object"
+      },
+      "WorkflowTestRunResponseDto": {
+        "properties": {
+          "count": {
+            "description": "Photos that match Which photos today",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "evaluatedAt": {
+            "type": "string"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowIssueDto"
+            },
+            "type": "array"
+          },
+          "nodes": {
+            "description": "Every action and block, in definition order",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowTestRunNodeDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "evaluatedAt",
+          "issues",
+          "nodes"
+        ],
+        "type": "object"
+      },
       "WorkflowTrigger": {
         "description": "Plugin trigger type",
         "enum": [
@@ -203483,7 +208143,7 @@
             "type": "array"
           },
           "tree": {
-            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind: \"split\" | \"switch\", name?, paths: [{ id?, name?, source?, steps }] }). A photo takes the first path whose source matches it; a path without a source takes every photo left. Given, it replaces steps",
+            "description": "Definition version 2: actions ({ id?, method, config, enabled?, extra? }) and blocks ({ id?, kind, name?, config?, paths: [{ id?, name?, source?, steps }] }). \"split\" and \"switch\": a photo takes the first path whose source matches it; a path without a source takes every photo left. FL-1977: \"setVar\" (config { name, value }) remembers a value later steps use as {{name}}; \"run\" (config { workflowId }) hands the photo to another of your automations; \"onError\" (config { retries }, one path) guards the action before it. FL-1976: a run stops at \"wait\" (config { minutes } or { until: \"HH:mm\" }), \"ask\" (config { by: notification | email | both, days: 1 | 3 | 7, onTimeout: skip | continue }) and \"limit\" (config { count, per: hour | day }) and carries on later; a \"split\" with config { on: \"answer\" } takes its first path when Ask me first was answered yes. Given, it replaces steps",
             "items": {
               "additionalProperties": {},
               "type": "object"
@@ -203499,6 +208159,20 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "WorkflowWaitingResponseDto": {
+        "properties": {
+          "count": {
+            "description": "Photos stopped at a Wait, Ask me first or At most block",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ],
         "type": "object"
       },
       "YearInReviewDto": {

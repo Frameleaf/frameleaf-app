@@ -25,6 +25,7 @@ import { EmbeddingAdmission, inspectEmbeddingAdmission } from 'src/immich-import
 import { GALLERY_READS } from 'src/immich-import/gallery.js';
 import {
   LostOriginalReason,
+  VerifiedMediaRoots,
   isUnmappedPath,
   isUnsafeImportPath,
   lostOriginalPath,
@@ -32,6 +33,7 @@ import {
   mapInOrder,
   mapMediaPath,
   pathChecksum,
+  prepareVerifiedMediaRoots,
   verifyMediaFile,
   verifyMediaRoots,
 } from 'src/immich-import/media.js';
@@ -44,7 +46,33 @@ import { folderFacts } from 'src/utils/file-fix.js';
 import { deriveIsNsfwFromMetadata } from 'src/utils/nsfw.js';
 
 const localColumns = new Set(['updateId', 'createId']);
+/** Maximum rows sent in one `jsonb_populate_recordset` or bulk work SQL statement. */
+const SQL_BATCH_SIZE = 500;
 const LOST_REPORT_ITEMS = 1000;
+
+/**
+ * Groups consecutive rows that share the exact same filtered column list into bounded SQL batches.
+ * Preserving identical column lists per statement keeps PostgreSQL column DEFAULT behavior intact.
+ */
+const groupRowsByColumns = (
+  rows: ImportRow[],
+  includeColumn: (column: string) => boolean,
+): Array<{ columns: string[]; chunk: ImportRow[] }> => {
+  const groups: Array<{ columns: string[]; chunk: ImportRow[] }> = [];
+  let currentKey = '';
+  for (const row of rows) {
+    const columns = Object.keys(row).filter((column) => includeColumn(column));
+    const key = columns.join('\0');
+    const last = groups.at(-1);
+    if (last && key === currentKey && last.chunk.length < SQL_BATCH_SIZE) {
+      last.chunk.push(row);
+    } else {
+      currentKey = key;
+      groups.push({ columns, chunk: [row] });
+    }
+  }
+  return groups;
+};
 const LOST_REASON_TEXT: Record<LostOriginalReason, string> = {
   missing: 'already missing in the source library',
   changed: 'changed since the source library recorded them',
@@ -106,6 +134,7 @@ export class ImmichImportService {
   /** Originals kept without a verified file, collected by the verification pass for the owners' report. */
   private lostOriginals = new Map<string, { reason: LostOriginalReason; immichPath: string }>();
   private libraryFoldersRead?: Promise<Map<string, string[]>>;
+  private verifiedRootsRead?: Promise<VerifiedMediaRoots>;
   constructor(
     readonly destination: ImportDatabase,
     source: ImportDatabase,
@@ -114,11 +143,20 @@ export class ImmichImportService {
     this.source = new ImmichSource(source, config);
   }
 
+  private getVerifiedRoots(): Promise<VerifiedMediaRoots> {
+    this.verifiedRootsRead ??= prepareVerifiedMediaRoots(this.config.mediaRoots, this.config.media).catch((error) => {
+      this.verifiedRootsRead = undefined;
+      throw error;
+    });
+    return this.verifiedRootsRead;
+  }
+
   status() {
     return getImmichImportState(this.destination);
   }
 
   async preflight() {
+    this.verifiedRootsRead = undefined;
     await verifyMediaRoots(this.config.mediaRoots, this.config.media);
     const fingerprint = await this.source.preflight();
     await this.assertDistinctDestination();
@@ -177,13 +215,19 @@ export class ImmichImportService {
       }
       // Cyclic nullable relationships are patched only once both endpoints exist.
       for (const table of Object.keys(DEFERRED_COLUMNS)) {
-        if (this.deferredColumns(table).length === 0) continue;
+        const deferred = this.deferredColumns(table);
+        if (deferred.length === 0) continue;
         for await (const batch of this.source.batches(table)) {
-          await this.destination.transaction(async (db) => {
-            for (const { row } of batch) {
-              const mapped = transformRow(table, row, this.legacyPeople);
-              await this.patchReferences(db, table, mapped);
+          const updates: ImportRow[] = [];
+          for (const { row } of batch) {
+            const mapped = transformRow(table, row, this.legacyPeople);
+            if (deferred.some((column) => mapped[column] !== null && mapped[column] !== undefined)) {
+              updates.push(mapped);
             }
+          }
+          if (updates.length === 0) continue;
+          await this.destination.transaction(async (db) => {
+            await this.patchReferencesBatch(db, table, updates);
           });
         }
       }
@@ -214,12 +258,11 @@ export class ImmichImportService {
         }
         let expected = 0;
         for await (const batch of this.source.batches(table)) {
-          for (const mapped of await mapInOrder(batch, ({ row }) => this.mapRow(table, row))) {
-            if (mapped) {
-              expected++;
-              await this.verifyRow(table, mapped);
-            }
-          }
+          const mapped = (await mapInOrder(batch, ({ row }) => this.mapRow(table, row))).filter(
+            (row): row is ImportRow => row !== null,
+          );
+          expected += mapped.length;
+          await this.verifyBatch(table, mapped);
         }
         const [count] = await this.destination.query(
           `SELECT count(*)::text AS count FROM public.${quote(table)} ${COPIED_ROWS[table] ?? ''}`,
@@ -343,30 +386,53 @@ export class ImmichImportService {
           db,
           batch.map(({ row }) => row),
         );
-        for (const { row, mapped: target } of mapped) {
-          if (!target) {
-            continue;
+        const targets: Array<{ row: ImportRow; target: ImportRow }> = [];
+        for (const item of mapped) {
+          if (item.mapped) {
+            targets.push({ row: item.row, target: item.mapped });
           }
+        }
+        if (targets.length > 0) {
           if (this.legacyPeople && table === 'user') {
-            await this.insert(db, 'cluster_group', { id: target.clusterGroupId });
+            await this.insertBatch(
+              db,
+              'cluster_group',
+              targets.map(({ target }) => ({ id: target.clusterGroupId })),
+            );
           }
           if (this.legacyPeople && table === 'person') {
-            await this.insert(db, 'person_group', {
-              id: target.personGroupId,
-              clusterGroupId: clusterId(String(target.ownerId)),
-            });
+            await this.insertBatch(
+              db,
+              'person_group',
+              targets.map(({ target }) => ({
+                id: target.personGroupId,
+                clusterGroupId: clusterId(String(target.ownerId)),
+              })),
+            );
           }
-          const initial = { ...target };
-          for (const column of this.deferredColumns(table)) {
-            initial[column] = null;
-          }
-          await this.insert(db, table, initial);
+          const deferred = this.deferredColumns(table);
+          const initialRows = targets.map(({ target }) => {
+            if (deferred.length === 0) {
+              return target;
+            }
+            const initial = { ...target };
+            for (const column of deferred) {
+              initial[column] = null;
+            }
+            return initial;
+          });
+          await this.insertBatch(db, table, initialRows);
           if (table === 'asset') {
             // Missing output repair is durably resolved at verification.
-            await db.query(
-              `INSERT INTO public.frameleaf_immich_import_work(asset_id,kind) VALUES ($1,'metadata') ON CONFLICT DO NOTHING`,
-              [row.id],
-            );
+            const assetIds = targets.map(({ row }) => row.id);
+            for (let index = 0; index < assetIds.length; index += SQL_BATCH_SIZE) {
+              await db.query(
+                `INSERT INTO public.frameleaf_immich_import_work(asset_id,kind)
+                SELECT id::uuid,'metadata' FROM jsonb_array_elements_text($1::text::jsonb) AS id
+                ON CONFLICT DO NOTHING`,
+                [JSON.stringify(assetIds.slice(index, index + SQL_BATCH_SIZE))],
+              );
+            }
           }
         }
         await db.query(
@@ -634,6 +700,8 @@ export class ImmichImportService {
             table === 'asset' ? String(row.checksum) : undefined,
             table === 'asset' ? String(row.checksumAlgorithm) : undefined,
             this.config.media,
+            undefined,
+            () => this.getVerifiedRoots(),
           );
         } catch (error) {
           // Missing regenerable output is allowed; originals and profile images are never silently dropped.
@@ -693,13 +761,18 @@ export class ImmichImportService {
     return this.libraryFoldersRead;
   }
 
-  private async insert(db: ImportDatabase, table: string, row: ImportRow): Promise<void> {
-    const columns = Object.keys(row).filter((column) => !localColumns.has(column));
-    await db.query(
-      `INSERT INTO public.${quote(table)} (${columns.map((column) => quote(column)).join(',')})
-      SELECT ${columns.map((column) => quote(column)).join(',')} FROM jsonb_populate_record(NULL::public.${quote(table)},$1::text::jsonb)`,
-      [JSON.stringify(row)],
-    );
+  private async insertBatch(db: ImportDatabase, table: string, rows: ImportRow[]): Promise<void> {
+    if (rows.length === 0) {
+      return;
+    }
+    for (const { columns, chunk } of groupRowsByColumns(rows, (column) => !localColumns.has(column))) {
+      const quoted = columns.map((column) => quote(column)).join(',');
+      await db.query(
+        `INSERT INTO public.${quote(table)} (${quoted})
+        SELECT ${quoted} FROM jsonb_populate_recordset(NULL::public.${quote(table)},$1::text::jsonb)`,
+        [JSON.stringify(chunk)],
+      );
+    }
   }
 
   /** Deferred columns this source has: fork album nesting only exists on fork sources. */
@@ -714,36 +787,61 @@ export class ImmichImportService {
       : this.source.fixture.tables[table].key;
   }
 
-  private async patchReferences(db: ImportDatabase, table: string, row: ImportRow): Promise<void> {
+  private async patchReferencesBatch(db: ImportDatabase, table: string, rows: ImportRow[]): Promise<void> {
+    if (rows.length === 0) {
+      return;
+    }
     const columns = this.deferredColumns(table);
     const keys = this.targetKeys(table);
-    await db.query(
-      `UPDATE public.${quote(table)} d SET ${columns.map((column) => `${quote(column)}=s.${quote(column)}`).join(',')}
-      FROM jsonb_populate_record(NULL::public.${quote(table)},$1::text::jsonb) s
-      WHERE ${keys.map((key) => `d.${quote(key)}=s.${quote(key)}`).join(' AND ')}`,
-      [JSON.stringify(row)],
-    );
+    const needed = [...new Set([...keys, ...columns])];
+    const setClause = columns.map((column) => `${quote(column)}=s.${quote(column)}`).join(',');
+    const whereClause = keys.map((key) => `d.${quote(key)}=s.${quote(key)}`).join(' AND ');
+    for (let index = 0; index < rows.length; index += SQL_BATCH_SIZE) {
+      const chunk = rows.slice(index, index + SQL_BATCH_SIZE).map((row) => {
+        const projected: ImportRow = {};
+        for (const column of needed) {
+          projected[column] = row[column];
+        }
+        return projected;
+      });
+      await db.query(
+        `UPDATE public.${quote(table)} d SET ${setClause}
+        FROM jsonb_populate_recordset(NULL::public.${quote(table)},$1::text::jsonb) s
+        WHERE ${whereClause}`,
+        [JSON.stringify(chunk)],
+      );
+    }
   }
 
-  private async verifyRow(table: string, row: ImportRow): Promise<void> {
+  private async verifyBatch(table: string, rows: ImportRow[]): Promise<void> {
+    if (rows.length === 0) {
+      return;
+    }
     // Reference restoration fires updatedAt triggers; sync identities belong to Frameleaf.
-    const columns = Object.keys(row).filter((column) => !localColumns.has(column) && column !== 'updatedAt');
     const keys = this.targetKeys(table);
-    const records = await this.destination.query(
-      `SELECT 1 FROM public.${quote(table)} d,
-      jsonb_populate_record(NULL::public.${quote(table)},$1::text::jsonb) s
-      WHERE ${keys.map((key) => `d.${quote(key)}=s.${quote(key)}`).join(' AND ')}
-      AND ${columns
+    const joinOn = keys.map((key) => `d.${quote(key)}=s.${quote(key)}`).join(' AND ');
+    for (const { columns, chunk } of groupRowsByColumns(
+      rows,
+      (column) => !localColumns.has(column) && column !== 'updatedAt',
+    )) {
+      const predicates = columns
         .map((column) => {
           const same = `d.${quote(column)} IS NOT DISTINCT FROM s.${quote(column)}`;
           const rewrite = LOCK_REWRITES[table]?.[column];
           return rewrite ? `(${same} OR (${rewrite}))` : same;
         })
-        .join(' AND ')}`,
-      [JSON.stringify(row)],
-    );
-    if (records.length !== 1) {
-      throw new ImportRefused('DESTINATION_ROW_OR_PERMISSION_MISMATCH');
+        .join(' AND ');
+      const whereClause = predicates ? `WHERE ${predicates}` : '';
+      const [result] = await this.destination.query(
+        `SELECT count(*)::text AS matched FROM public.${quote(table)} d
+        JOIN jsonb_populate_recordset(NULL::public.${quote(table)},$1::text::jsonb) s
+          ON ${joinOn}
+        ${whereClause}`,
+        [JSON.stringify(chunk)],
+      );
+      if (Number(result?.matched ?? 0) !== chunk.length) {
+        throw new ImportRefused('DESTINATION_ROW_OR_PERMISSION_MISMATCH');
+      }
     }
   }
 

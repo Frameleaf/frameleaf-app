@@ -18,7 +18,7 @@ import { columns } from 'src/database.js';
 import { Chunked, ChunkedArray, ChunkedSet, DummyValue, GenerateSql } from 'src/decorators.js';
 import { AlbumUserCreateDto, MapAlbumDto } from 'src/dtos/album.dto.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
-import { AlbumUserRole, AssetType, AssetVisibility, LibraryScope, type LibraryViewScope } from 'src/enum.js';
+import { AlbumKind, AlbumUserRole, AssetType, AssetVisibility, LibraryScope, type LibraryViewScope } from 'src/enum.js';
 import { publicationDatabase } from 'src/queue/transaction.js';
 import { ALBUM_CHANGE_SOFT_DELETED } from 'src/repositories/album-change-run.repository.js';
 import { AlbumOrderRepository } from 'src/repositories/album-order.repository.js';
@@ -46,6 +46,7 @@ import {
   withDefaultVisibility,
   withHiddenContentFilter,
 } from 'src/utils/database.js';
+import { type SubAlbumAccessChange, reconcileSubAlbumAccess } from 'src/utils/album-subtree.js';
 import { hasGoodDate } from 'src/utils/date-sanity.js';
 import { folderOf, isFolderPhoto } from 'src/utils/folder-albums.js';
 import { type HiddenContentQueryOptions, everyOwnersRules } from 'src/utils/hidden-content.js';
@@ -634,6 +635,39 @@ export class AlbumRepository {
       .orderBy('album.createdAt', 'desc')
       .execute();
   }
+  async getStatistics(
+    ownerId: string,
+    options: { libraryScope?: LibraryViewScope } = {},
+  ): Promise<{ owned: number; shared: number; notShared: number }> {
+    const isSharedAlbum = (eb: ExpressionBuilder<DB, 'album' | 'album_user'>) =>
+      eb.or([
+        eb.exists(
+          eb
+            .selectFrom('album_user as au')
+            .whereRef('au.albumId', '=', 'album.id')
+            .where('au.role', '!=', sql.lit(AlbumUserRole.Owner)),
+        ),
+        eb.exists(eb.selectFrom('shared_link').whereRef('shared_link.albumId', '=', 'album.id')),
+      ]);
+    const row = await this.buildListQuery(ownerId, options)
+      .select((eb) => [
+        eb.fn.countAll<number>().filterWhere('album_user.role', '=', sql.lit(AlbumUserRole.Owner)).as('owned'),
+        eb.fn.countAll<number>().filterWhere(isSharedAlbum(eb)).as('shared'),
+        eb.fn
+          .countAll<number>()
+          .filterWhere((eb) =>
+            eb.and([eb('album_user.role', '=', sql.lit(AlbumUserRole.Owner)), eb.not(isSharedAlbum(eb))]),
+          )
+          .as('notShared'),
+      ])
+      .executeTakeFirstOrThrow();
+
+    return {
+      owned: Number(row.owned),
+      shared: Number(row.shared),
+      notShared: Number(row.notShared),
+    };
+  }
   @GenerateSql({ params: [DummyValue.UUID, { isOwned: true, isShared: true }] })
   async getAll(
     ownerId: string,
@@ -675,6 +709,58 @@ export class AlbumRepository {
       }
       return (left.sortOrder ?? 0) - (right.sortOrder ?? 0) || right.createdAt.getTime() - left.createdAt.getTime();
     });
+  }
+  /**
+   * Top standalone albums for lightweight previews (e.g. Explore), ordered by `updatedAt` descending.
+   * Uses the same visibility, scope, and exclusion semantics as `getAll` + `buildAlbumTree`: only
+   * `AlbumKind.Album` rows whose parent is not a visible collection in the same directory.
+   */
+  @GenerateSql({ params: [DummyValue.UUID, { libraryScope: LibraryScope.Personal, limit: 6 }] })
+  async getStandalone(
+    ownerId: string,
+    options: {
+      excludeIds?: string[];
+      libraryScope?: LibraryViewScope;
+      limit: number;
+    },
+  ): Promise<MapAlbumDto[]> {
+    return this.buildListQuery(ownerId, options)
+      .selectAll('album')
+      .select(withAlbumUsers(ownerId))
+      .select(withSharedLink)
+      .where('album.kind', '=', AlbumKind.Album)
+      .where((eb) =>
+        eb.or([
+          eb('album.parentId', 'is', null),
+          eb.not(
+            eb.exists(
+              eb
+                .selectFrom('album as parent_album')
+                .innerJoin('album_user as parent_user', (join) =>
+                  join.onRef('parent_user.albumId', '=', 'parent_album.id').on('parent_user.userId', '=', ownerId),
+                )
+                .whereRef('parent_album.id', '=', 'album.parentId')
+                .where('parent_album.deletedAt', 'is', null)
+                .where('parent_album.kind', '=', AlbumKind.Collection)
+                .$if(!!options.excludeIds?.length, (qb) => qb.where('parent_album.id', 'not in', options.excludeIds!))
+                .$if(!!options.libraryScope, (qb) =>
+                  qb.where((peb) =>
+                    peb.or([
+                      libraryScopePredicate(options.libraryScope!, 'parent_album'),
+                      ...(options.libraryScope === LibraryScope.Personal
+                        ? [peb('parent_user.role', '!=', AlbumUserRole.Owner)]
+                        : []),
+                    ]),
+                  ),
+                ),
+            ),
+          ),
+        ]),
+      )
+      .orderBy('album.updatedAt', 'desc')
+      .orderBy('album.id', 'desc')
+      .limit(options.limit)
+      .execute();
   }
   @GenerateSql({ params: [DummyValue.UUID, { isOwned: true, isShared: true }] })
   async getAllIds(
@@ -970,6 +1056,8 @@ export class AlbumRepository {
               .select(['id_ancestor', sql<string>`${newId}::uuid`.as('id_descendant')]),
           )
           .execute();
+        // FL-2068: people the album above was shared with, sub-albums included, get this one too
+        await reconcileSubAlbumAccess(tx, newId);
       }
       return result;
     };
@@ -977,6 +1065,9 @@ export class AlbumRepository {
   }
   update(id: string, album: Updateable<AlbumTable>, authUserId: string) {
     return this.db.transaction().execute(async (tx) => {
+      if (album.isLocked !== undefined) {
+        await lockAlbumHierarchy(tx);
+      }
       const result = await tx
         .updateTable('album')
         .set(album)
@@ -985,6 +1076,10 @@ export class AlbumRepository {
         .returning(withSharedLink)
         .returning(withAlbumUsers(authUserId))
         .executeTakeFirstOrThrow();
+      if (album.isLocked !== undefined) {
+        // FL-2068: a Locked album, and what is below it, is not shared by an album above
+        await reconcileSubAlbumAccess(tx, id);
+      }
       return result;
     });
   }
@@ -1134,15 +1229,19 @@ export class AlbumRepository {
    * the final backstop and will abort the transaction if a concurrent writer
    * still manages to introduce a cycle.
    */
-  async reparent(id: string, newParentId: string | null, expectedParentId?: string | null): Promise<void> {
-    await this.db.transaction().execute((tx) => this.reparentIn(tx, id, newParentId, expectedParentId));
+  async reparent(
+    id: string,
+    newParentId: string | null,
+    expectedParentId?: string | null,
+  ): Promise<SubAlbumAccessChange[]> {
+    return this.db.transaction().execute((tx) => this.reparentIn(tx, id, newParentId, expectedParentId));
   }
   async reparentIn(
     tx: Transaction<DB>,
     id: string,
     newParentId: string | null,
     expectedParentId?: string | null,
-  ): Promise<void> {
+  ): Promise<SubAlbumAccessChange[]> {
     await lockAlbumHierarchy(tx);
     if (newParentId === id) throw new BadRequestException('An album cannot be its own parent');
     if (expectedParentId !== undefined) {
@@ -1205,6 +1304,8 @@ export class AlbumRepository {
         )
         .execute();
     }
+    // FL-2068: access that came from an album above follows the move
+    return reconcileSubAlbumAccess(tx, id);
   }
   /**
    * FL-52: the custom order one person gave their album directory, as album id → position. Only

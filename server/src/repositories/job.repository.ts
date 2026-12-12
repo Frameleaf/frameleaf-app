@@ -189,6 +189,8 @@ const REPEATABLE_JOBS = new Set<JobName>([
   JobName.LockedUnseal,
   JobName.LockedRewrap,
   JobName.LockedSweep,
+  // FL-833: a release marks its claim first and records the partnership after, so a re-run starts only what is missing
+  JobName.LegacyClaimRelease,
   // FL-1337: every write checks the asset and finding it read are unchanged, and a repair, relink or
   // kept file is published under a name fixed by the asset and finding, so a re-run reuses its own
   JobName.MediaHealthFixAsset,
@@ -663,8 +665,8 @@ export class JobRepository {
       .setConcurrency(name, concurrency)
       .catch(() => this.logger.error(`Unable to configure queue ${name}`));
   }
-  async isActive(name: QueueName) {
-    return (await this.store.counts(name)).active > 0;
+  isActive(name: QueueName) {
+    return this.store.hasActiveWork(name);
   }
   isPaused(name: QueueName) {
     return this.store.isPaused(name);
@@ -772,6 +774,12 @@ export class JobRepository {
   getJobCountsForDisplay(name: QueueName): Promise<JobCounts> {
     return this.store.countsForDisplay(name);
   }
+  /** Failed counts across all queues plus waiting/paused counts for manually paused queues (`AttentionService`). */
+  getAttentionCounts(
+    pausedQueues: readonly QueueName[] = [],
+  ): Promise<Map<QueueName, { failed: number; paused: number }>> {
+    return this.store.attentionCounts(pausedQueues);
+  }
   /** Held work counts unless `includeHeld` is false. */
   hasUnfinishedWork(name: QueueName, options: { includeHeld?: boolean } = {}): Promise<boolean> {
     return this.store.hasUnfinishedWork(name, options.includeHeld ?? true);
@@ -799,22 +807,6 @@ export class JobRepository {
     return row.live;
   }
 
-  /**
-   * FL-1827: whether photos are still coming in or being made ready in these queues: work running or waiting its
-   * turn, or held by library setup. A task a person paused, and work waiting on a dependency (an offline drive), are
-   * left out: they can wait for days, and Best Photos only reads what is already ready.
-   */
-  async hasIncomingWork(queues: QueueName[]): Promise<boolean> {
-    const {
-      rows: [row],
-    } = await sql<{ busy: boolean }>`select exists (select 1 from job j join job_queue q on q.name = j.queue
-      where j.queue = any(${queues}::text[]) and j.state in ('pending','waiting','active')
-        and (j.state = 'active' or (j."dependencyReason" is null and not q.paused and (j."availableAt" <> 'infinity'::timestamptz
-          or exists (select 1 from job_run r where r.id = j."runId" and r.selection->'holds'->>j.name = 'setup'))))) busy`.execute(
-      this.store.db,
-    );
-    return row.busy;
-  }
   hasDedupJob(name: QueueName, id: string) {
     return this.store.hasDedup(name, id);
   }
@@ -1610,6 +1602,10 @@ export class JobRepository {
     switch (item.name) {
       case JobName.LandmarkInfer: {
         return item.data?.id ? null : { deduplication: { id: JobName.LandmarkInfer, keepLastIfActive: true } };
+      }
+      case JobName.LegacyClaimRelease: {
+        // FL-833: one daily check at a time; asking again while one waits asks for nothing new
+        return { deduplication: { id: JobName.LegacyClaimRelease, keepLastIfActive: true } };
       }
       case JobName.PlaceNameBackfill: {
         // FL-987: every start and every night asks; one run at a time, and one waiting, is enough

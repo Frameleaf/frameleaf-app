@@ -362,45 +362,30 @@ where
 -- AssetRepository.deleteAll
 begin
 SELECT
+  asset.id
+FROM
+  public.asset asset
+WHERE
+  asset."ownerId" = $1::uuid
+ORDER BY
+  asset.id
+LIMIT
+  $2
+commit
+begin
+SELECT
   stack.id
 FROM
   public.stack stack
-  LEFT JOIN public.asset primary_asset ON primary_asset.id = stack."primaryAssetId"
 WHERE
   stack."ownerId" = $1::uuid
-  OR primary_asset."ownerId" = $2::uuid
 ORDER BY
   stack.id
 FOR UPDATE OF
   stack
-SELECT
-  asset.id,
-  asset."originalPath" AS "originalPath",
-  asset."originalFileName",
-  asset.checksum,
-  coalesce(exif."fileSizeInByte", 0)::float8 AS "sizeInBytes",
-  NULL::text AS "reservationTemporaryPath",
-  asset."libraryId",
-  asset."isOffline"
-FROM
-  public.asset asset
-  LEFT JOIN public.asset_exif exif ON exif."assetId" = asset.id
-WHERE
-  asset."ownerId" = $1::uuid
-FOR UPDATE OF
-  asset
-DELETE FROM public.asset_checksum
-WHERE
-  "assetId" = ANY ($1::uuid[])
 delete from "stack"
 where
-  (
-    "ownerId" = $1::uuid
-    or "primaryAssetId" = any ($2::uuid[])
-  )
-delete from "asset"
-where
-  "ownerId" = $1
+  "ownerId" = $1::uuid
 update asset_ledger
 set
   state = 'removed',
@@ -570,17 +555,7 @@ where
     where
       asset_lock."assetId" = "asset"."id"
   )
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
 
 -- AssetRepository.getUploadAssetIdByChecksum
 select
@@ -599,17 +574,7 @@ where
     where
       asset_lock."assetId" = "asset"."id"
   )
-  and not (
-    exists (
-      select
-        1
-      from
-        public.asset as nsfw_asset
-      where
-        nsfw_asset.id = "asset"."id"
-        and nsfw_asset.is_nsfw = true
-    )
-  )
+  and not ("asset"."is_nsfw" is true)
 limit
   $3
 
@@ -1074,6 +1039,8 @@ where
   "key" = $1
 
 -- AssetRepository.getTimelineHighlights
+select
+  pg_current_snapshot()::text as snapshot
 with
   asset as (
     (
@@ -1851,15 +1818,7 @@ from
   "asset"
 where
   "asset"."id" = any ($1::uuid[])
-  and exists (
-    select
-      1
-    from
-      public.asset as nsfw_asset
-    where
-      nsfw_asset.id = "asset"."id"
-      and nsfw_asset.is_nsfw = true
-  )
+  and "asset"."is_nsfw" is true
 
 -- AssetRepository.filterNewExternalAssetPaths
 select

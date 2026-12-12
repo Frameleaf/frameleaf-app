@@ -10,7 +10,8 @@
  *
  * - **One writer.** The lease belongs to one editor instance (`clientId`), renewed every
  *   `renewMs`. A tab that finds the lease held elsewhere opens read-only and may take over only
- *   when the person asks; nothing here ever takes a lease implicitly.
+ *   when the person asks. The one exception is a lease held by a window of this browser that is
+ *   provably gone or that just gave it up (FL-2060, `lease-presence.ts`): that takes it from nobody.
  * - **Autosave stores a complete revision.** `stage(graph)` records the whole document and the
  *   commands that produced it; a pause of `autosaveDebounceMs` sends it as the next revision
  *   against `expectedRevision`. The request key is stable per document and per attempt: a retry
@@ -62,6 +63,7 @@ import {
 import type { StudioCommandEnvelope } from './commands';
 import { holdBackHiddenClips, withHeldClips, type StudioHeldClip } from './hidden-clips';
 import type { StudioProjectHandle, StudioEditorCommitResult } from './host-contract';
+import type { StudioLeasePresence } from './lease-presence';
 
 /* ------------------------------------------------------------------ */
 /* Contract constants (mirrored from server/src/utils/studio-project.ts) */
@@ -300,6 +302,8 @@ export interface StudioProjectSessionOptions {
   setTimer?: (callback: () => void, ms: number) => CancelTimer;
   isOnline?: () => boolean;
   newKey?: () => string;
+  /** This browser's other Studio windows (FL-2060); the session closes it on dispose. */
+  presence?: StudioLeasePresence;
 }
 
 /**
@@ -382,6 +386,9 @@ type Draft = {
   fromEditor: boolean;
 };
 
+/** How long after a window here announces a release its lease is asked for again (FL-2060). */
+const STUDIO_LEASE_HANDOFF_RETRY_MS = 1000;
+
 const defaultTimer = (callback: () => void, ms: number): CancelTimer => {
   const handle = setTimeout(callback, ms);
   return () => clearTimeout(handle);
@@ -425,7 +432,7 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
   const setTimer = options.setTimer ?? defaultTimer;
   const isOnline = options.isOnline ?? (() => globalThis.navigator?.onLine);
   const newKey = options.newKey ?? defaultKey;
-  const { clientId, engineRevision } = options;
+  const { clientId, engineRevision, presence } = options;
 
   let state: StudioProjectSessionState = {
     status: 'idle',
@@ -458,6 +465,7 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
   let debounce: CancelTimer | null = null;
   let renew: CancelTimer | null = null;
   let retry: CancelTimer | null = null;
+  let handoff: CancelTimer | null = null;
   let retryMs = STUDIO_SAVE_RETRY_MS;
   let saving: Promise<void> | null = null;
   /** The draft a save is carrying right now; a `stage` meanwhile starts a fresh summary. */
@@ -477,6 +485,21 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
   let disposed = false;
   let inflight: AbortController | null = null;
 
+  /** The project this window answers for in `presence`, if any. */
+  let presenceId: string | null = null;
+  /** Set while a project switch has applied the new lease but not yet the new identity. */
+  let switching = false;
+  const syncPresence = () => {
+    const next = state.project.hasLease && state.project.id !== STUDIO_DRAFT_PROJECT_ID ? state.project.id : null;
+    if (presenceId && presenceId !== next) {
+      presence?.drop(presenceId, false);
+    }
+    if (next) {
+      presence?.hold(next, state.project.leaseExpiresAt);
+    }
+    presenceId = next;
+  };
+
   const emit = (patch: Partial<StudioProjectSessionState>) => {
     const previous = state.project;
     state = { ...state, ...patch, hasDraft: draft !== null };
@@ -494,6 +517,9 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
     if (state.project.graphVersion !== graphVersion) {
       state = { ...state, project: { ...state.project, graphVersion } };
     }
+    if (!switching) {
+      syncPresence();
+    }
     options.onChange(state);
   };
 
@@ -505,9 +531,11 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
     cancel(debounce);
     cancel(renew);
     cancel(retry);
+    cancel(handoff);
     debounce = null;
     renew = null;
     retry = null;
+    handoff = null;
   };
 
   const restStatus = (): StudioProjectStatus => {
@@ -659,7 +687,14 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
       return;
     }
 
-    emit({ status: 'loading', error: null });
+    // FL-1612: until a saved project has been read, the placeholder the editor is shown holds no
+    // lease. Otherwise the editor takes it for a brand-new project and sends the empty timeline as
+    // its first draft, which is refused while loading and later reported as a lost edit.
+    emit({
+      status: 'loading',
+      error: null,
+      ...(state.project.id === STUDIO_DRAFT_PROJECT_ID && { project: { ...state.project, hasLease: false } }),
+    });
     inflight?.abort();
     inflight = typeof AbortController === 'function' ? new AbortController() : null;
 
@@ -683,7 +718,29 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
     }
 
     try {
-      const lease = await api.acquireLease(detail.id, { clientId });
+      let lease: StudioProjectLeaseDto;
+      try {
+        lease = await api.acquireLease(detail.id, { clientId });
+      } catch (error) {
+        // FL-2060: a live lease left by a window of this browser that is gone is taken over rather
+        // than leaving this window in review until it lapses.
+        const held = readStudioConflict(error);
+        if (
+          held?.reason !== 'lease-held' ||
+          !(await presence?.holderGone(detail.id, held.lease?.expiresAt ?? null)) ||
+          gen !== generation
+        ) {
+          throw error;
+        }
+        // Only that lease: one renewed or taken by another instance during the check is kept.
+        lease = await api.acquireLease(detail.id, {
+          clientId,
+          takeover: true,
+          expectedExpiresAt: held.lease?.expiresAt ?? undefined,
+        });
+        // The gone window may have saved after this window first read the project.
+        detail = await api.get(detail.id);
+      }
       if (gen !== generation) {
         return;
       }
@@ -1136,6 +1193,26 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
     return 'staged';
   };
 
+  // Another window here gave this project's lease up: a window waiting for it asks for it (FL-2060).
+  // Never a take over, so of several waiting windows exactly one gets it. The release request may
+  // land just after the message, so a refused ask is made once more shortly after.
+  presence?.listen((id) => {
+    if (id !== projectId || state.status !== 'lease-lost') {
+      return;
+    }
+    void acquire(false).then((taken) => {
+      if (!taken && !disposed && state.status === 'lease-lost') {
+        cancel(handoff);
+        handoff = setTimer(() => {
+          handoff = null;
+          if (!disposed && state.status === 'lease-lost') {
+            void acquire(false);
+          }
+        }, STUDIO_LEASE_HANDOFF_RETRY_MS);
+      }
+    });
+  });
+
   const session: StudioProjectSession = {
     get state() {
       return state;
@@ -1371,8 +1448,16 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
           (revision) => revision < created.revision && followEditorSaves(revision) === followEditorSaves(base),
         );
         draft = null;
-        applyLease(created.lease, true);
-        applyDetail(created, gen, created.lease.heldByYou);
+        // The copy's lease is applied before its identity; presence waits for both, so the copy's
+        // lease is never recorded under the earlier project (FL-2060).
+        switching = true;
+        try {
+          applyLease(created.lease, true);
+          applyDetail(created, gen, created.lease.heldByYou);
+        } finally {
+          switching = false;
+        }
+        syncPresence();
         for (const revision of bases) {
           editorSaves.set(revision, created.revision);
         }
@@ -1515,6 +1600,11 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
       stopTimers();
       inflight?.abort();
       const heldId = state.project.hasLease && projectId ? projectId : null;
+      if (heldId) {
+        // A window here waiting in review takes over at once, whether or not the release lands.
+        presence?.drop(heldId, true);
+      }
+      presence?.close();
       emit({
         project: {
           ...state.project,

@@ -256,6 +256,15 @@ from
 where
   "partner"."sharedById" = $1::uuid
   and "user"."deletedAt" is null
+  and not exists (
+    select
+      1
+    from
+      "user_guardian"
+    where
+      "user_guardian"."childId" = "partner"."sharedById"
+      and "user_guardian"."guardianId" = "partner"."sharedWithId"
+  )
 order by
   "partner"."sharedWithId"
 

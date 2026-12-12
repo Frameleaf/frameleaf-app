@@ -18,6 +18,7 @@
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import LandmarkBadge from '$lib/components/frameleaf/LandmarkBadge.svelte';
+  import VirtualGrid from '$lib/components/frameleaf/VirtualGrid.svelte';
   import YourPlaces from '$lib/components/frameleaf/YourPlaces.svelte';
   import { landmarkKind, landmarkStateId, type LandmarkCard } from '$lib/frameleaf/landmarks';
   import {
@@ -86,7 +87,12 @@
     const byState = new Map<string, LandmarkCard[]>();
     for (const landmark of shownLandmarks) {
       const id = landmarkStateId(landmark);
-      byState.set(id, [...(byState.get(id) ?? []), landmark]);
+      let list = byState.get(id);
+      if (!list) {
+        list = [];
+        byState.set(id, list);
+      }
+      list.push(landmark);
     }
     return byState;
   });
@@ -346,18 +352,22 @@
                 </a>
               </div>
               <div>
-                <div class="dv-place-grid">
-                  {#each state.cities as city (city.id)}
+                <VirtualGrid items={state.cities} key={(city) => city.id} class="dv-place-grid">
+                  {#snippet children({ item: city })}
                     {@render placeCard(city)}
-                  {/each}
-                </div>
+                  {/snippet}
+                </VirtualGrid>
                 {#if landmarksByState.has(state.id)}
                   <h3 class="dv-landmarks-title">{$t('frameleaf_landmarks_title')}</h3>
-                  <div class="dv-place-grid">
-                    {#each landmarksByState.get(state.id) ?? [] as landmark (landmark.id)}
+                  <VirtualGrid
+                    items={landmarksByState.get(state.id) ?? []}
+                    key={(landmark) => landmark.id}
+                    class="dv-place-grid"
+                  >
+                    {#snippet children({ item: landmark })}
                       {@render landmarkCard(landmark)}
-                    {/each}
-                  </div>
+                    {/snippet}
+                  </VirtualGrid>
                 {/if}
               </div>
             </div>
@@ -367,20 +377,20 @@
     {/each}
   {:else}
     <section class="dv-section" aria-label={$t('frameleaf_places_all')}>
-      <div class="dv-place-grid wide">
-        {#each visible.cities as city (city.id)}
+      <VirtualGrid items={visible.cities} key={(city) => city.id} class="dv-place-grid wide">
+        {#snippet children({ item: city })}
           {@render placeCard(city)}
-        {/each}
-      </div>
+        {/snippet}
+      </VirtualGrid>
     </section>
     {#if shownLandmarks.length > 0}
       <section class="dv-section" aria-label={$t('frameleaf_landmarks_title')}>
         <h3 class="dv-landmarks-title">{$t('frameleaf_landmarks_title')}</h3>
-        <div class="dv-place-grid wide">
-          {#each shownLandmarks as landmark (landmark.id)}
+        <VirtualGrid items={shownLandmarks} key={(landmark) => landmark.id} class="dv-place-grid wide">
+          {#snippet children({ item: landmark })}
             {@render landmarkCard(landmark)}
-          {/each}
-        </div>
+          {/snippet}
+        </VirtualGrid>
       </section>
     {/if}
   {/if}
@@ -543,11 +553,17 @@
       min-height: var(--fl-control-height-touch);
     }
   }
+  .dv-country {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 260px;
+  }
   .dv-state {
     display: grid;
     grid-template-columns: 240px minmax(0, 1fr);
     gap: var(--fl-space-4);
     margin-bottom: var(--fl-space-5);
+    content-visibility: auto;
+    contain-intrinsic-size: auto 200px;
   }
   .dv-state-map {
     position: relative;
@@ -587,12 +603,12 @@
   .dv-state-label:hover strong {
     text-decoration: underline;
   }
-  .dv-place-grid {
+  .dv-places :global(.dv-place-grid) {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
     gap: var(--fl-space-4);
   }
-  .dv-place-grid.wide {
+  .dv-places :global(.dv-place-grid.wide) {
     grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   }
   .dv-place {

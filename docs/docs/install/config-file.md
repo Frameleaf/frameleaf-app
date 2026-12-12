@@ -18,7 +18,17 @@ An administrator session can read `GET /api/system-config/config-file/activation
 
 A stale epoch returns `409`; read the current epoch before deciding whether to submit another activation. Invalid or unavailable files leave the activated epoch unchanged. If activation commits but its notification fails, the response is `503` with `effective_config_activated_notification_pending`: the committed epoch remains authoritative. Read the activation endpoint to reconcile before retrying. Responses are private and must not be cached.
 
-Keep the activated file contents available to every worker. A process that has already captured that epoch continues using its immutable validated snapshot; a new process with different or missing contents fails closed. Changing between database and file configuration requires a controlled deployment decision, rather than implicitly replacing the existing source authority.
+Keep the activated file contents available to every worker. A process that has already captured that epoch continues using its immutable validated snapshot; a new process with different or missing contents fails closed. Every server and worker container must use the same `FRAMELEAF_CONFIG_FILE` setting.
+
+### Switching between web settings and a config file
+
+The source of the settings changes only when the server starts.
+
+- **Adding `FRAMELEAF_CONFIG_FILE` to a server that has settings saved from the web app:** at startup the server validates the file and, if it is valid, records a new file epoch and logs `Settings now come from the config file`. The settings pages then show that the configuration is set by a config file and cannot be edited.
+- **If the file is missing, unreadable or invalid at that startup:** the server still starts, on the settings saved in the database, and logs an error that begins `FRAMELEAF_CONFIG_FILE is set, but the server cannot switch to the config file`. The settings stay read-only while the variable is set. Fix the file and restart the server to switch, or remove the variable.
+- **Removing `FRAMELEAF_CONFIG_FILE`:** at startup the server records a new database epoch, logs `FRAMELEAF_CONFIG_FILE is no longer set`, and the settings can be edited in the web app again. They keep the values the config file had when it was last activated: every time a file is activated (at startup or with the reload above), the server copies its settings, including any passwords or keys it contains, into the database. Settings saved in the web app before the file was used are replaced. A server whose file was last activated by an older Frameleaf version, which did not copy it, returns to the settings saved before the file was used; check them in **Settings** after the switch.
+
+One switch is still refused: removing the variable while a buddy backup recovery has replaced the machine learning settings and the database copy no longer matches them. The server logs why and does not start; set the variable again and restart.
 
 ### Step 1 - Create a new config file
 

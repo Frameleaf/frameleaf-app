@@ -102,6 +102,10 @@ const routes = {
   explore: () => '/explore',
   places: () => '/places',
 
+  // frames
+  /** FL-848: frame mode, photos full screen on this device. */
+  frame: () => '/frame',
+
   // folders
   folders: (params?: { path?: string }) => '/folders' + asQueryString(params),
 
@@ -132,6 +136,13 @@ const routes = {
   viewMemoryAsset: ({ id, assetId, ...params }: { id: string; assetId: string; isSaved?: boolean }) =>
     `/memories/${id}/photos/${assetId}` + asQueryString({ assetId, ...params }),
 
+  // tidy (FL-971, FL-975, FL-992): the daily Rewind, the cleanup queues and the clutter lanes
+  tidy: () => '/tidy',
+  tidyRewind: () => '/tidy/rewind',
+  tidyLane: ({ lane }: { lane: string }) => `/tidy/lanes/${encodeURIComponent(lane)}`,
+  /** Library care › Tidy up (FL-1470), which suggests clutter for the Archive; Tidy links to it. */
+  tidyUp: () => commandCenterPath('care', 'tidy-up'),
+
   // partners
   viewPartner: ({ id }: { id: string }) => `/partners/${id}`,
 
@@ -139,10 +150,18 @@ const routes = {
   people: () => '/people',
   viewPerson: ({ id }: { id: string }, params?: { previousRoute?: string; action?: 'merge' }) =>
     `/people/${id}` + asQueryString(params),
+  /** FL-981: the family tree, starting from `root` (a person) or else from the person who is the caller. */
+  familyTree: (params?: { root?: string }) => '/people/family-tree' + asQueryString(params),
+
+  // create (FL-1082): Animate and Restyle
+  create: () => '/create',
 
   // documents (FL-63)
   documents: (params?: { query?: string }) => '/documents' + asQueryString(params),
   viewDocumentAsset: ({ id }: { id: string }) => `/documents/photos/${id}`,
+
+  // wildlife names (FL-1002): the photos with one name, or with any name in one group
+  wildlife: (params?: { name?: string; group?: string }) => '/wildlife' + asQueryString(params),
 
   // pets
   pets: () => '/pets',
@@ -176,6 +195,8 @@ const routes = {
 
   // sharing
   sharing: () => '/sharing',
+  /** FL-861: family feed of new shared photos, partner arrivals, comments, likes and reactions. */
+  feed: () => '/feed',
   /** One shared space: its photos, linked albums, people, places, activity and members. */
   viewSharedSpace: ({ id }: { id: string }) => `/sharing/${id}`,
   /** One item in a shared space's own viewer; next and previous stay inside the space. */
@@ -260,6 +281,8 @@ const routes = {
   newUser: () => commandCenterPath('users', 'accounts', { new: 1 }),
   viewUser: ({ id }: { id: string }) => commandCenterPath('users', 'accounts', { user: id }),
   editUser: ({ id }: { id: string }) => commandCenterPath('users', 'accounts', { user: id, edit: 1 }),
+  // FL-805: one household group's page, opened in place of the Users list.
+  viewUserGroup: ({ id }: { id: string }) => commandCenterPath('users', 'accounts', { group: id }),
   // FL-824: the household Activity log, for everyone or narrowed to one account.
   activityLog: (params: { who?: string } = {}) =>
     commandCenterPath('users', 'accounts', { show: 'activity', who: params.who }),

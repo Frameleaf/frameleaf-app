@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
-import { command, environment, type Docker } from './docker.js';
+import { command, type Docker } from './docker.js';
 import { Refusal, containerId } from './contracts.js';
+import { ownControllers } from './host-paths.js';
 
 export interface AutostartFile {
   read(required?: boolean): Promise<string>;
@@ -48,10 +49,7 @@ export class HostAutostart implements AutostartFile {
   }
   private async performAccess(request: { expected?: string; modified?: string }, required: boolean): Promise<string> {
     const containers = await this.docker.inventory();
-    const controllers = containers.filter((c) =>
-      c.State.Running && c.Config.Labels?.['app.frameleaf.manager.role'] === 'controller' &&
-      environment(c).MANAGER_DATA === this.directory,
-    );
+    const controllers = ownControllers(containers, this.directory);
     if (controllers.length !== 1 || !/^sha256:[a-f0-9]{64}$/.test(controllers[0].Image))
       throw new Refusal('unraid_autostart_unavailable');
     // A Manager restart or a failed cleanup must not leave an earlier helper able to write later.

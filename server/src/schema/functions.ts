@@ -41,11 +41,63 @@ export const updated_at = registerFunction({
   returnType: 'TRIGGER',
   language: 'PLPGSQL',
   body: `
-    DECLARE
-        clock_timestamp TIMESTAMP := clock_timestamp();
     BEGIN
-        new."updatedAt" = clock_timestamp;
-        new."updateId" = immich_uuid_v7(clock_timestamp);
+        new."updatedAt" = clock_timestamp();
+        new."updateId" = uuidv7();
+        return new;
+    END;`,
+});
+
+/**
+ * HOT-friendly `updated_at()` variant for high-churn synced tables (`asset`, `asset_exif`): skips mutating
+ * `"updatedAt"` and indexed `"updateId"` when every column value is unchanged, avoiding B-tree write amplification
+ * and redundant sync churn on idempotent re-writes. Paired with a `BEFORE UPDATE OF "updatedAt"` touch trigger so
+ * explicit touch updates (`SET "updatedAt" = ...`) always advance `"updatedAt"` and `"updateId"`.
+ */
+export const updated_at_if_changed = registerFunction({
+  name: 'updated_at_if_changed',
+  returnType: 'TRIGGER',
+  language: 'PLPGSQL',
+  body: `
+    BEGIN
+        IF NEW IS NOT DISTINCT FROM OLD THEN
+            RETURN NEW;
+        END IF;
+        new."updatedAt" = clock_timestamp();
+        new."updateId" = uuidv7();
+        return new;
+    END;`,
+});
+
+/**
+ * HOT-friendly `updated_at()` variant for `asset_face`: skips mutating `"updatedAt"` and indexed `"updateId"` when
+ * an update only writes non-synced, non-indexed eye-scoring columns (`eyesOpen`, `eyeSharpness`, `eyeScoreVersion`)
+ * or writes unchanged values. Compares the full `public.asset_face` row type after nulling those three fields so
+ * any column added in future migrations automatically participates in change detection. Paired with a
+ * `BEFORE UPDATE OF "updatedAt"` touch trigger so explicit sync-refresh touches always advance `"updateId"`.
+ */
+export const asset_face_updated_at = registerFunction({
+  name: 'asset_face_updated_at',
+  returnType: 'TRIGGER',
+  language: 'PLPGSQL',
+  body: `
+    DECLARE
+        old_cmp public.asset_face;
+        new_cmp public.asset_face;
+    BEGIN
+        old_cmp := OLD;
+        new_cmp := NEW;
+        old_cmp."eyesOpen" := NULL;
+        old_cmp."eyeSharpness" := NULL;
+        old_cmp."eyeScoreVersion" := NULL;
+        new_cmp."eyesOpen" := NULL;
+        new_cmp."eyeSharpness" := NULL;
+        new_cmp."eyeScoreVersion" := NULL;
+        IF new_cmp IS NOT DISTINCT FROM old_cmp THEN
+            RETURN NEW;
+        END IF;
+        new."updatedAt" = clock_timestamp();
+        new."updateId" = uuidv7();
         return new;
     END;`,
 });
@@ -117,7 +169,9 @@ export const asset_exif_landmark_match = registerFunction({
         RETURN NULL;
       END IF;
       BEGIN
-        DELETE FROM public.asset_landmark WHERE "assetId" = NEW."assetId";
+        IF TG_OP <> 'INSERT' THEN
+          DELETE FROM public.asset_landmark WHERE "assetId" = NEW."assetId";
+        END IF;
         IF NEW.latitude IS NOT NULL AND NEW.longitude IS NOT NULL THEN
           INSERT INTO public.asset_landmark ("assetId", "landmarkId")
           SELECT NEW."assetId", l.id
@@ -491,7 +545,9 @@ export const desktop_clip_producer_guard = registerFunction({
       ELSE RAISE EXCEPTION 'unsupported_clip_store';
       END IF;
       NEW."producerAdmissionKey" := CASE WHEN NEW."producerModelKey" IS NULL THEN 'legacy' ELSE role || ':' || NEW."producerModelKey" END;
-      INSERT INTO public.desktop_clip_producer (key) VALUES (NEW."producerAdmissionKey") ON CONFLICT DO NOTHING;
+      IF NOT EXISTS (SELECT 1 FROM public.desktop_clip_producer WHERE key = NEW."producerAdmissionKey") THEN
+        INSERT INTO public.desktop_clip_producer (key) VALUES (NEW."producerAdmissionKey") ON CONFLICT DO NOTHING;
+      END IF;
       RETURN NEW;
     END`,
 });
