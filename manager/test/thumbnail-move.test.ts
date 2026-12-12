@@ -304,6 +304,40 @@ test('thumbnails on a folder of their own move to another drive, changing only t
   );
 });
 
+test('FL-2066: the folder marker Frameleaf rewrites at start does not fail a thumbnail move', async () => {
+  await fixture(async ({ move, store, root, step, checkpoint }) => {
+    const review = await move.review(root, 'thumbs');
+    const { operation } = move.start(review.id, 'request', 'thumbs');
+    const destination = destinationOf(root, operation.id);
+    const docker = (move as any).docker;
+    const compose = docker.compose;
+    docker.compose = async (...args: unknown[]) => {
+      await compose(...args);
+      // What the server does in each storage folder on every start.
+      await writeFile(join(destination, '.frameleaf'), '1800000000000');
+    };
+    await move.run(operation, step(operation), checkpoint(operation.id), status);
+    assert.equal(store.get<Installation>('installation')!.mounts[1].source, destination);
+    assert.equal(await readFile(join(destination, '.frameleaf'), 'utf8'), '1800000000000');
+    // Only the marker is left out: every other copied file is still read back.
+    assert.deepEqual(docker.checked.sort(), ['.landmark-icons/v1/icons.json', 'user/ab/one-preview.jpeg', 'user/ab/one-thumbnail.webp']);
+  });
+});
+
+test('FL-2066: a thumbnail that changed in the new folder still fails the move', async () => {
+  await fixture(async ({ move, root, step, checkpoint }) => {
+    const review = await move.review(root, 'thumbs');
+    const { operation } = move.start(review.id, 'request', 'thumbs');
+    const docker = (move as any).docker;
+    const compose = docker.compose;
+    docker.compose = async (...args: unknown[]) => {
+      await compose(...args);
+      await writeFile(join(destinationOf(root, operation.id), 'user', 'ab', 'one-thumbnail.webp'), 'damaged');
+    };
+    await assert.rejects(move.run(operation, step(operation), checkpoint(operation.id), status), /Command failed/);
+  });
+});
+
 for (const crash of ['move-stop-writers', 'move-checkpoint', 'move-fence-stack', 'move-freeze', 'move-copy', 'move-verify', 'move-switch', 'move-start']) {
   test(`a thumbnail move whose ${crash} acknowledgement is lost resumes to the new folder`, async () => {
     await fixture(async ({ move, store, photos, root, step, checkpoint }) => {
