@@ -3,6 +3,7 @@ import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
 import { HistoryBuilder } from 'src/decorators.js';
 import { AssetOrderSchema, DownloadFormatSchema, UserAvatarColorSchema } from 'src/enum.js';
+import { SIDEBAR_SECTIONS } from 'src/types.js';
 import { DUPLICATE_KEEP_RULES } from 'src/utils/duplicate-keep-rules.js';
 import { NotificationLocalePreferencesSchema } from 'src/utils/notification-locale.js';
 import { OCCASION_REGION_SETTINGS } from 'src/utils/occasions.js';
@@ -11,7 +12,6 @@ import {
   getPreferencesRevision,
   withoutLockedSavedSearches,
 } from 'src/utils/preferences.js';
-import { SIDEBAR_SECTIONS } from 'src/types.js';
 
 /** FL-1836: the sidebar's Pinned list stays short enough to read at a glance. */
 export const PINNED_ALBUMS_MAX = 50;
