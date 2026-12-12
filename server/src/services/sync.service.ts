@@ -151,16 +151,9 @@ const sendEntityBackfillCompleteAck = async (response: Writable, ackType: SyncEn
 };
 
 export const SYNC_TYPES_ORDER = [
-  SyncRequestType.AlbumAssetAccessV1,
-  SyncRequestType.PartnerAssetAccessV1,
-  SyncRequestType.PinnedCollectionEventsV1,
-  SyncRequestType.DuplicateGroupsV1,
-  SyncRequestType.SharedSpacesV1,
-  SyncRequestType.SharedSpaceMembersV1,
-  SyncRequestType.SharedSpaceAlbumsV1,
-  SyncRequestType.SharedSpacePeopleV1,
-  SyncRequestType.PetsV1,
-  SyncRequestType.PetObservationsV1,
+  // The account's own photos first: a first sync shows the library as soon as these arrive. The streams that are
+  // reconciled in full before their first line (pins, duplicates, spaces, pets) took minutes on a large library and
+  // held the photos back; they follow the photos, albums and details.
   SyncRequestType.AuthUsersV1,
   SyncRequestType.AuthUsersV2,
   SyncRequestType.UsersV1,
@@ -169,6 +162,9 @@ export const SYNC_TYPES_ORDER = [
   SyncRequestType.AssetsV2,
   SyncRequestType.AssetsV3,
   SyncRequestType.StacksV1,
+  // Revocations stay ahead of the album and partner items they take away.
+  SyncRequestType.AlbumAssetAccessV1,
+  SyncRequestType.PartnerAssetAccessV1,
   SyncRequestType.PartnerAssetsV1,
   SyncRequestType.PartnerAssetsV2,
   SyncRequestType.PartnerStacksV1,
@@ -184,6 +180,14 @@ export const SYNC_TYPES_ORDER = [
   SyncRequestType.AlbumAssetExifsV1,
   SyncRequestType.AssetOcrV1,
   SyncRequestType.PartnerAssetExifsV1,
+  SyncRequestType.PinnedCollectionEventsV1,
+  SyncRequestType.DuplicateGroupsV1,
+  SyncRequestType.SharedSpacesV1,
+  SyncRequestType.SharedSpaceMembersV1,
+  SyncRequestType.SharedSpaceAlbumsV1,
+  SyncRequestType.SharedSpacePeopleV1,
+  SyncRequestType.PetsV1,
+  SyncRequestType.PetObservationsV1,
   SyncRequestType.MemoriesV1,
   SyncRequestType.MemoryToAssetsV1,
   SyncRequestType.PeopleV1,
