@@ -1371,6 +1371,12 @@
   "preferences.libraryView.partnerPhotos": {
     "type": "boolean"
   },
+  "preferences.libraryView.quickFilterButtons": {
+    "type": "array"
+  },
+  "preferences.libraryView.quickFilters": {
+    "type": "boolean"
+  },
   "preferences.libraryView.ratings": {
     "type": "boolean"
   },

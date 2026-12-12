@@ -372,14 +372,17 @@ it('backs up and restores two real apps bidirectionally without exposing hosted 
           app.admin.token,
         );
         expect(config.frameleafCloud.remoteAccess.enabled).toBe(false);
-        const link = await json<{ state: string; pending: { userCode: string } | null }>(
-          app,
-          '/admin/cloud/link',
-          'POST',
-          app.admin.token,
-          undefined,
-          201,
-        );
+      }),
+    );
+    // One at a time: the fixture's Cloud gives account a to the first server that links and b to the second.
+    const links: Array<{ state: string; pending: { userCode: string } | null }> = [];
+    for (const app of apps) {
+      links.push(await json(app, '/admin/cloud/link', 'POST', app.admin.token, undefined, 201));
+    }
+    await settleAll(
+      apps.map(async (app, index) => {
+        const { side, db } = app;
+        const link = links[index];
         expect(link.state).toBe('pending');
         if (actual) {
           if (!link.pending?.userCode) {

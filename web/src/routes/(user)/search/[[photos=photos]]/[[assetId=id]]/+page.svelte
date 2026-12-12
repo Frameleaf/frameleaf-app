@@ -182,7 +182,8 @@
    * (Settings › Look & playback); the switch takes effect at once while the preference saves.
    */
   let assistantTurnedOff = $state(false);
-  let classicChoice = $state<boolean>();
+  // "Ask…" in the library's quick filters asks for the assistant: for this visit, without changing the choice kept.
+  let classicChoice = $state(page.url.searchParams.has('assistant') ? false : undefined);
   const classicSearch = $derived(classicChoice ?? !!authManager.preferences?.search?.classic);
   const showAssistant = $derived(
     featureFlagsManager.value.search && !!featureFlagsManager.value.assistant && !assistantTurnedOff,

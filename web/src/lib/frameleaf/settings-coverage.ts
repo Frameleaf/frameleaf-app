@@ -2126,6 +2126,18 @@ export const PREFERENCE_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.
     evidence: 'partnerPhotos',
   },
   {
+    pattern: 'libraryView.quickFilterButtons',
+    kind: 'control',
+    file: 'src/lib/components/frameleaf/QuickFilters.svelte',
+    evidence: 'quickFilterButtons',
+  },
+  {
+    pattern: 'libraryView.quickFilters',
+    kind: 'control',
+    file: 'src/routes/(user)/user-settings/AppSettings.svelte',
+    evidence: 'libraryView.set({ quickFilters })',
+  },
+  {
     pattern: 'libraryView.ratings',
     kind: 'control',
     file: 'src/lib/components/frameleaf/LibraryViewMenu.svelte',

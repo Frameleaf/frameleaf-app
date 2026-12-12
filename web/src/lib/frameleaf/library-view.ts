@@ -50,6 +50,8 @@ export const DEFAULT_LIBRARY_VIEW: LibraryViewOptions = Object.freeze({
   browseNames: false,
   workTime: true,
   workNames: false,
+  quickFilters: true,
+  quickFilterButtons: ['favorites', 'topRated', 'videos', 'ask'],
 });
 
 /** The stored choices over the defaults; an unknown grouping (a newer client's) reads as none. */

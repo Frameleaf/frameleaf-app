@@ -4674,6 +4674,10 @@ export type LibraryViewResponse = {
     groupBy: string;
     /** Whether the Library also shows photos a partner shares */
     partnerPhotos: boolean;
+    /** The buttons in the quick filters row, by id */
+    quickFilterButtons: string[];
+    /** Whether the library shows the quick filters row */
+    quickFilters: boolean;
     /** Whether photos show their rating */
     ratings: boolean;
     /** Whether the Timeline shows the year scrubber */
@@ -4757,6 +4761,8 @@ export type RecentlyAddedResponse = {
 export type SavedSearch = {
     /** Name shown in the search palette */
     name: string;
+    /** Whether the search is a button in the quick filters row */
+    pinned?: boolean;
     /** The search body to run, as the client sends it to the search endpoints */
     query: {
         [key: string]: any;
@@ -4977,6 +4983,10 @@ export type LibraryViewUpdate = {
     groupBy?: string;
     /** Whether the Library also shows photos a partner shares */
     partnerPhotos?: boolean;
+    /** The buttons in the quick filters row, by id */
+    quickFilterButtons?: string[];
+    /** Whether the library shows the quick filters row */
+    quickFilters?: boolean;
     /** Whether photos show their rating */
     ratings?: boolean;
     /** Whether the Timeline shows the year scrubber */

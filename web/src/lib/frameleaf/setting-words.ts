@@ -303,6 +303,8 @@ export const PREFERENCE_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   'libraryView.browseNames': { label: 'frameleaf_library_view_file_name_browse' },
   'libraryView.workTime': { label: 'frameleaf_library_view_time_work' },
   'libraryView.workNames': { label: 'frameleaf_prefs_look_file_names' },
+  'libraryView.quickFilters': { label: 'frameleaf_prefs_look_quick_filters' },
+  'libraryView.quickFilterButtons': { label: 'frameleaf_quick_filters_choose' },
   'emailNotifications.enabled': { label: 'frameleaf_notify_yours_send' },
   'emailNotifications.albumInvite': { label: 'frameleaf_notify_yours_shares' },
   'emailNotifications.albumUpdate': { label: 'frameleaf_notify_yours_updates' },

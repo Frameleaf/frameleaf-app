@@ -377,9 +377,9 @@ export const followMergedTags = (
 
   const { suppression } = preferences.privacy;
   const tagIds = follow(suppression.tagIds) as string[];
-  const savedSearches = preferences.savedSearches.map(({ name, query }) => ({
-    name,
-    query: follow(query) as SavedSearch['query'],
+  const savedSearches = preferences.savedSearches.map((search) => ({
+    ...search,
+    query: follow(search.query) as SavedSearch['query'],
   }));
   if (isEqual(tagIds, suppression.tagIds) && isEqual(savedSearches, preferences.savedSearches)) {
     return;

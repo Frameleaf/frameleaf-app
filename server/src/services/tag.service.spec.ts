@@ -491,7 +491,7 @@ describe(TagService.name, () => {
 
     it('should follow a saved search without a sync reset: the Locked rules did not change', async () => {
       mocks.user.getMetadata.mockResolvedValue(
-        preferences({ savedSearches: [{ name: 'Old', query: { tagIds: ['tag-1'] } }] }),
+        preferences({ savedSearches: [{ name: 'Old', query: { tagIds: ['tag-1'] }, pinned: true }] }),
       );
 
       await sut.merge(authStub.admin, 'tag-1', { targetId: 'tag-2' });
@@ -500,7 +500,7 @@ describe(TagService.name, () => {
         authStub.admin.user.id,
         {
           key: UserMetadataKey.Preferences,
-          value: { savedSearches: [{ name: 'Old', query: { tagIds: ['tag-2'] } }] },
+          value: { savedSearches: [{ name: 'Old', query: { tagIds: ['tag-2'] }, pinned: true }] },
         },
         undefined,
       );

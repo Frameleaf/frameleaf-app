@@ -625,6 +625,8 @@ describe('Library View menu choices (FL-1398)', () => {
       browseNames: false,
       workTime: true,
       workNames: false,
+      quickFilters: true,
+      quickFilterButtons: ['favorites', 'topRated', 'videos', 'ask'],
     });
   });
 
@@ -641,6 +643,13 @@ describe('Library View menu choices (FL-1398)', () => {
 
     const reset = mergePreferences(changed, { libraryView: getPreferences([]).libraryView }, 'user');
     expect(getPreferencesPartial(reset)).toEqual({});
+  });
+
+  it('stores the chosen quick filter buttons as one list, and an empty list stays empty', () => {
+    const changed = mergePreferences(getPreferences([]), { libraryView: { quickFilterButtons: ['people'] } }, 'user');
+    expect(mapPreferences(changed).libraryView?.quickFilterButtons).toEqual(['people']);
+    const none = mergePreferences(changed, { libraryView: { quickFilterButtons: [] } }, 'user');
+    expect(mapPreferences(none).libraryView?.quickFilterButtons).toEqual([]);
   });
 
   it('takes only the four groupings', () => {

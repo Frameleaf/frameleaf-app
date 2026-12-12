@@ -190,6 +190,18 @@ describe('AppSettings: Look & playback (FL-368)', () => {
     expect(albums.set).toHaveBeenCalledWith('search.includeArchived', true);
   });
 
+  it('shows or hides the quick filters row, kept with the account', async () => {
+    render(AppSettings);
+    const toggle = screen.getByRole('switch', { name: 'Show quick filters' });
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await fireEvent.click(toggle);
+    expect(libraryView.value.quickFilters).toBe(false);
+    // The View menu does not offer the bar, so its "Reset view" leaves it hidden.
+    libraryView.reset();
+    expect(libraryView.value.quickFilters).toBe(false);
+    libraryView.set({ quickFilters: true });
+  });
+
   it('FL-1986: keeps "Show Boards albums in Photos" as an account preference', async () => {
     render(AppSettings);
     const toggle = screen.getByRole('switch', { name: 'Show Boards albums in Photos' });

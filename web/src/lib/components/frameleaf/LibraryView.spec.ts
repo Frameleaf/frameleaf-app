@@ -4,7 +4,7 @@ import { createRawSnippet, tick } from 'svelte';
 import { SvelteURL } from 'svelte/reactivity';
 import { getResizeObserverMock } from '$lib/__mocks__/resize-observer.mock';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
-import { emptyDiscoveryQuery } from '$lib/components/discovery/query';
+import { discoveryUrl, emptyDiscoveryQuery } from '$lib/components/discovery/query';
 import { writeLibraryView } from '$lib/frameleaf/library-session';
 import { LibrarySessionStore, librarySession } from '$lib/frameleaf/library-session.svelte';
 import { libraryView } from '$lib/frameleaf/library-view.svelte';
@@ -13,6 +13,7 @@ import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
 import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
+import { savedSearchesStore } from '$lib/stores/saved-searches.svelte';
 import { uploadAssetsStore } from '$lib/stores/upload';
 import { fromISODateTimeUTCToObject } from '$lib/utils/timeline-util';
 import { renderWithTooltips } from '$tests/helpers';
@@ -312,6 +313,45 @@ describe('LibraryView', () => {
     expect(screen.getByRole('switch', { name: 'frameleaf_library_view_time' })).not.toBeChecked();
 
     libraryView.reset();
+  });
+
+  it('leaves out the quick filters row once it is switched off in Your preferences', async () => {
+    await setup(false);
+    expect(screen.getByTestId('frameleaf-quick-filters')).toBeInTheDocument();
+    libraryView.set({ quickFilters: false });
+    try {
+      await tick();
+      expect(screen.queryByTestId('frameleaf-quick-filters')).not.toBeInTheDocument();
+      expect(screen.getByTestId('frameleaf-results-toolbar')).toBeInTheDocument();
+    } finally {
+      libraryView.set({ quickFilters: true });
+    }
+  });
+
+  it('opens a pinned similar-photo search as a search, even when the session holds the same photo', async () => {
+    sdkMock.getTimeBuckets.mockResolvedValue(SOME_PHOTOS);
+    const queryAssetId = '11111111-1111-4111-8111-111111111111';
+    const saved = { ...emptyDiscoveryQuery(), queryAssetId, filter: { rating: { gte: 4 } } };
+    vi.spyOn(savedSearchesStore, 'load').mockResolvedValue();
+    savedSearchesStore.list = [{ name: 'Like this', query: saved, pinned: true }];
+    await setup(false);
+    librarySession.setQuery({ ...emptyDiscoveryQuery(), queryAssetId });
+    navigation.goto.mockClear();
+    try {
+      await tick();
+      await fireEvent.click(screen.getByRole('button', { name: 'Like this' }));
+      expect(navigation.goto).toHaveBeenCalledWith(discoveryUrl(saved));
+      expect(librarySession.query.filter).toEqual({});
+
+      // an ordinary button still filters in place
+      navigation.goto.mockClear();
+      await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_quick_filters_favorites' }));
+      expect(navigation.goto).not.toHaveBeenCalled();
+      expect(librarySession.query.filter).toEqual({ isFavorite: { eq: true } });
+    } finally {
+      savedSearchesStore.list = [];
+      librarySession.setQuery(emptyDiscoveryQuery());
+    }
   });
 
   it('hides the timeline and its year scrubber while Compare is open (LIB-09)', async () => {

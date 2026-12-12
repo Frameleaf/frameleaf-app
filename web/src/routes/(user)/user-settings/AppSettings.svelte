@@ -271,6 +271,13 @@
           onChange={(value) => albums.set('albums.defaultAssetOrder', value as AssetOrder)}
         />
       </Row>
+      <Row label={$t('frameleaf_prefs_look_quick_filters')} help={$t('frameleaf_prefs_look_quick_filters_help')}>
+        <Switch
+          label={$t('frameleaf_prefs_look_quick_filters')}
+          checked={libraryView.value.quickFilters}
+          onChange={(quickFilters) => libraryView.set({ quickFilters })}
+        />
+      </Row>
       <Row label={$t('frameleaf_prefs_look_file_names')} help={$t('frameleaf_prefs_look_file_names_help')}>
         <Switch
           label={$t('frameleaf_prefs_look_file_names')}
