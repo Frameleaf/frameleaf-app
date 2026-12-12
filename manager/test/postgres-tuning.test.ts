@@ -155,6 +155,19 @@ test('the database service carries the tuning at install and is re-tuned on Star
     assert.deepEqual({ shm_size: database.shm_size, command: database.command }, postgresTuning(128 * GiB));
     assert.ok(database.command.includes('shared_buffers=16384MB'));
 
+    // The image worker's memory budget follows host RAM too; the administrator's own value wins
+    const budget = async () => (await read()).services['frameleaf-server'].environment.FRAMELEAF_SHARP_MAX_BUFFER_BYTES;
+    assert.equal(await budget(), String(2 * GiB));
+    await renderCompose(release, installation, 'pw', stack, undefined, 'cpu', 4 * GiB);
+    assert.equal(await budget(), String(GiB));
+    await renderCompose(release, installation, 'pw', stack, {
+      environment: {},
+      settings: null,
+      authority: 'database',
+      services: { 'frameleaf-server': { environment: { FRAMELEAF_SHARP_MAX_BUFFER_BYTES: '6442450944' }, mounts: [] } },
+    }, 'cpu', 4 * GiB);
+    assert.equal(await budget(), '6442450944');
+
     // A database memory limit set by the administrator caps the sizing
     await renderCompose(release, installation, 'pw', stack, {
       environment: {},

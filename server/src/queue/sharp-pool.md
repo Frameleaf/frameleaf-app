@@ -35,12 +35,15 @@ completed operations report progress, in the submitting job/operation context.
 | ---------------------------------- | ----------: | ------------------------: |
 | `FRAMELEAF_SHARP_WORKERS`          |   automatic |                       1–8 |
 | `FRAMELEAF_SHARP_PENDING`          |           8 |                      0–64 |
-| `FRAMELEAF_SHARP_MAX_BUFFER_BYTES` |       1 GiB | 64 MiB–8 GiB |
+| `FRAMELEAF_SHARP_MAX_BUFFER_BYTES` |   automatic | 64 MiB–8 GiB |
 | `FRAMELEAF_SHARP_PENDING_BYTES`    |       1 GiB |              64 MiB–4 GiB |
 | `FRAMELEAF_SHARP_MAX_PIXELS`       | 200,000,000 |   1,000,000–1,000,000,000 |
 
 The automatic worker count is one per two cores and per 4 GiB of the container's
-memory limit (host memory when the container has none), between 2 and 8.
+memory limit (host memory when the container has none), between 2 and 8. The
+automatic buffer budget is 2 GiB with 8 GiB of memory or more and 1 GiB below
+that; Manager writes the same value into the server's environment from the
+host's memory.
 
 The buffer bound applies to each IPC request/result, including raw buffers, and
 to the decoded pixels retained inside a thumbnail batch. The
@@ -58,8 +61,9 @@ container's memory controls when selecting higher limits. Maximum-size images
 and sustained-load throughput still require hosted qualification.
 
 HDR uses a combined surface budget, including the compressed source, decoded
-base and gain map, float working pixels, and encoder intermediates. The default
-remains 1 GiB; paired reconstruction of a 48 MP HDR photo may need an explicit
+base and gain map, float working pixels, and encoder intermediates. At the 2 GiB
+default a 24 MP gain-map photo can be edited in HDR and its library copy is made
+a fraction smaller to fit; paired reconstruction of a 48 MP HDR photo may need an explicit
 6 GiB budget via `FRAMELEAF_SHARP_MAX_BUFFER_BYTES=6442450944`. The allowed ceiling is 8 GiB.
 Select worker count and container memory together: each active child owns its
 budget, and the API process or Studio browser can retain additional copies.

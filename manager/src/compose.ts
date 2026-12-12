@@ -545,7 +545,11 @@ export async function renderCompose(
     ...(installation.name ? { [LIBRARY_NAME_LABEL]: installation.name } : {}),
   };
   const application = ApplicationConfig.parse(config ?? { environment: {}, settings: null });
+  const ram = memory ?? (await hostMemory());
   const environment: Record<string, string> = {
+    // The image worker's memory budget, sized like the server's own default: 2 GiB holds a 24-megapixel HDR photo
+    // for an edit; a host under 8 GB keeps 1 GiB. The administrator's own value wins.
+    FRAMELEAF_SHARP_MAX_BUFFER_BYTES: String((ram >= 8 * GB ? 2 : 1) * GB),
     ...application.environment,
     DB_HOSTNAME: 'database',
     DB_PORT: '5432',
@@ -711,7 +715,7 @@ export async function renderCompose(
   applyServiceOverrides(services, application.services);
   withImportsHostPath(services['frameleaf-server'] as Record<string, any> | undefined, installation.mounts);
   for (const [name, service] of Object.entries(services)) (service as any).container_name = containerName(installation.id, name);
-  tuneDatabase(services.database as Record<string, any>, memory ?? (await hostMemory()));
+  tuneDatabase(services.database as Record<string, any>, ram);
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const compose = JSON.parse(
     JSON.stringify(

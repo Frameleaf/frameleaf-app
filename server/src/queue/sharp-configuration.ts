@@ -8,6 +8,12 @@ import { availableParallelism, totalmem } from 'node:os';
 export const automaticSharpWorkers = (cpus = availableParallelism(), memory = containerMemory()) =>
   Math.min(8, Math.max(2, Math.min(Math.floor(cpus / 2), Math.floor(memory / (4 * 1024 ** 3)))));
 
+/**
+ * Default surface budget of one image child: 2 GiB, which holds a 24-megapixel gain-map photo for an HDR edit, on a
+ * server with 8 GiB or more; 1 GiB on a smaller one, where two children at 2 GiB could exhaust it.
+ */
+export const automaticSharpMaxBytes = (memory = containerMemory()) => (memory >= 8 * 1024 ** 3 ? 2 : 1) * 1024 ** 3;
+
 const containerMemory = () => {
   const limit = process.constrainedMemory?.() ?? 0;
   return limit > 0 && limit < totalmem() ? limit : totalmem();
@@ -24,7 +30,7 @@ export function sharpConfiguration(env: NodeJS.ProcessEnv = process.env) {
   return {
     workers: integer('FRAMELEAF_SHARP_WORKERS', automaticSharpWorkers(), 1, 8),
     pending: integer('FRAMELEAF_SHARP_PENDING', 8, 0, 64),
-    maxBytes: integer('FRAMELEAF_SHARP_MAX_BUFFER_BYTES', 1024 ** 3, 64 * 1024 ** 2, 8 * 1024 ** 3),
+    maxBytes: integer('FRAMELEAF_SHARP_MAX_BUFFER_BYTES', automaticSharpMaxBytes(), 64 * 1024 ** 2, 8 * 1024 ** 3),
     pendingBytes: integer('FRAMELEAF_SHARP_PENDING_BYTES', 1024 ** 3, 64 * 1024 ** 2, 4 * 1024 ** 3),
     maxPixels: integer('FRAMELEAF_SHARP_MAX_PIXELS', 200_000_000, 1_000_000, 1_000_000_000),
   };
