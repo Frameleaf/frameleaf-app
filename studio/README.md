@@ -200,6 +200,10 @@ measurer agree). The stored text stays as typed. The inspector gains a Strikethr
 Still to come for FL-1629: several strokes and shadows, gradient fill, text on a path, vertical text,
 keyframed tracking and the larger preset library.
 
+Patch 0231 (FL-2064) makes the clip menu's Frameleaf Cloud batch item count the clips that would be captioned.
+The host answers `batchCount` with the rule the batch list uses, so a clip and its linked sound are one, and
+the item needs two clips or more.
+
 Patch 0229 (FL-1644) lets a title, or a run of characters in it, take any font weight from 100 to 900
 in steps of 100. The number is saved as `fontWeightValue` beside the named `fontWeight` and is drawn only
 while the name is its nearest name, so an older client or a preset that changes the name drops a stale

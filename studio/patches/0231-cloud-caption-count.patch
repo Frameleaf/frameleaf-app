@@ -1,0 +1,84 @@
+diff --git a/src/features/timeline/components/timeline-item/item-context-menu.test.tsx b/src/features/timeline/components/timeline-item/item-context-menu.test.tsx
+--- a/src/features/timeline/components/timeline-item/item-context-menu.test.tsx
++++ b/src/features/timeline/components/timeline-item/item-context-menu.test.tsx
+@@ -136,7 +136,7 @@
+ 
+   it('offers Frameleaf Cloud captions for every selected clip when several are selected', () => {
+     const openBatch = vi.fn()
+-    registerCloudCaptionHost({ start: vi.fn(), openBatch })
++    registerCloudCaptionHost({ start: vi.fn(), openBatch, batchCount: (ids) => ids.length })
+     useSelectionStore.setState({ selectedItemIds: ['a', 'b', 'c'] })
+ 
+     renderContextMenu({
+@@ -147,6 +147,26 @@
+     expect(openBatch).toHaveBeenCalledWith(['a', 'b', 'c'])
+   })
+ 
++  it('counts the clips that would be captioned, not their linked sound', () => {
++    const batchCount = vi.fn(() => 2)
++    registerCloudCaptionHost({ start: vi.fn(), openBatch: vi.fn(), batchCount })
++    useSelectionStore.setState({ selectedItemIds: ['a', 'a-sound', 'b', 'b-sound'] })
++    renderContextMenu({
++      captionActions: { canManageCaptions: true, hasCaptions: false, onOpenCaptionDialog: vi.fn() },
++    })
++    expect(screen.getByRole('button', { name: 'Captions for 2 clips on Frameleaf Cloud…' })).toBeInTheDocument()
++    expect(batchCount).toHaveBeenCalledWith(['a', 'a-sound', 'b', 'b-sound'])
++  })
++
++  it('offers no batch for one clip selected with its linked sound', () => {
++    registerCloudCaptionHost({ start: vi.fn(), openBatch: vi.fn(), batchCount: () => 1 })
++    useSelectionStore.setState({ selectedItemIds: ['a', 'a-sound'] })
++    renderContextMenu({
++      captionActions: { canManageCaptions: true, hasCaptions: false, onOpenCaptionDialog: vi.fn() },
++    })
++    expect(screen.queryByRole('button', { name: /on Frameleaf Cloud/ })).not.toBeInTheDocument()
++  })
++
+   it('offers no batch with one clip selected or without Frameleaf Cloud', () => {
+     useSelectionStore.setState({ selectedItemIds: ['a', 'b'] })
+     renderContextMenu({
+diff --git a/src/features/timeline/components/timeline-item/item-context-menu.tsx b/src/features/timeline/components/timeline-item/item-context-menu.tsx
+--- a/src/features/timeline/components/timeline-item/item-context-menu.tsx
++++ b/src/features/timeline/components/timeline-item/item-context-menu.tsx
+@@ -622,13 +622,15 @@
+     : t('timeline.contextMenu.generateCaptions')
+   // Frameleaf FL-1429: with several clips selected, caption them on Frameleaf Cloud in one go.
+   const selectedItemIds = useSelectionStore((s) => s.selectedItemIds)
+-  const openBatch = getCloudCaptionHost()?.openBatch
++  const cloudCaptionHost = getCloudCaptionHost()
++  const openBatch = cloudCaptionHost?.openBatch
++  const batchCount = cloudCaptionHost?.batchCount?.(selectedItemIds) ?? 0
+ 
+   return (
+     <>
+-      {canManageCaptions && openBatch && selectedItemIds.length > 1 && (
++      {canManageCaptions && openBatch && batchCount > 1 && (
+         <ContextMenuItem onClick={() => openBatch([...selectedItemIds])}>
+-          {t('transcript.cloud.batchMenu', { count: selectedItemIds.length })}
++          {t('transcript.cloud.batchMenu', { count: batchCount })}
+         </ContextMenuItem>
+       )}
+       {canManageCaptions && onOpenCaptionDialog && (
+diff --git a/src/i18n/locales/partials/en/transcript.json b/src/i18n/locales/partials/en/transcript.json
+--- a/src/i18n/locales/partials/en/transcript.json
++++ b/src/i18n/locales/partials/en/transcript.json
+@@ -15,6 +15,7 @@
+       "gone": "Captions for {{name}} are ready, but that clip is no longer on the timeline.",
+       "batchMenu": "Captions for {{count}} clips on Frameleaf Cloud…",
+       "batchTitle": "Captions for {{count}} clips on Frameleaf Cloud",
++      "batchTitle_one": "Captions for {{count}} clip on Frameleaf Cloud",
+       "batchNote": "Each clip gets its own price and its own confirmation. Nothing is sent or charged for a clip until you confirm it, and you can skip any clip.",
+       "batchReview": "Review the prices",
+       "batchNoSound": "No sound",
+diff --git a/src/shared/state/cloud-caption-host.ts b/src/shared/state/cloud-caption-host.ts
+--- a/src/shared/state/cloud-caption-host.ts
++++ b/src/shared/state/cloud-caption-host.ts
+@@ -10,6 +10,8 @@
+   start(request: { clipId: string; language: string }): void
+   /** FL-1429: list several selected clips; each is then priced and confirmed on its own. */
+   openBatch?(clipIds: string[]): void
++  /** FL-2064: how many of these clips would be captioned: a clip and its linked sound are one. */
++  batchCount?(clipIds: readonly string[]): number
+ }
+ 
+ let host: CloudCaptionHost | null = null

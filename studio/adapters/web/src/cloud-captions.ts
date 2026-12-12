@@ -230,6 +230,11 @@ export function createCloudCaptions(calls: CloudCaptionCalls, pollMs = POLL_MS) 
       const { items, fps } = useTimelineStore.getState()
       return cloudCaptionBatchRows(items, clipIds, fps, runningClips)
     },
+    /** FL-2064: how many of the selected clips would be captioned; the clip menu counts these. */
+    batchCount: (clipIds: readonly string[]) => {
+      const { items, fps } = useTimelineStore.getState()
+      return cloudCaptionBatchRows(items, clipIds, fps, runningClips).filter((row) => !row.reason).length
+    },
     /**
      * FL-1429: price and confirm each clip on its own, one after another. The host shows each price;
      * a skipped clip sends nothing, and once the person stops, the host answers the rest with nothing.
