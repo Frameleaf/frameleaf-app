@@ -1636,6 +1636,132 @@ describe('studio project session', () => {
   });
 });
 
+describe('a lease left by another window of this browser (FL-2060)', () => {
+  const heldElsewhere = () =>
+    httpError(409, { reason: 'lease-held', lease: lease({ heldByYou: false, heldByAnother: true }) });
+
+  const setup = (holderGone: boolean) => {
+    const api = makeApi();
+    let released: ((projectId: string) => void) | undefined;
+    const presence = {
+      hold: vi.fn(),
+      drop: vi.fn(),
+      holderGone: vi.fn().mockResolvedValue(holderGone),
+      listen: vi.fn((listener: (projectId: string) => void) => (released = listener)),
+      close: vi.fn(),
+    };
+    const states: StudioProjectSessionState[] = [];
+    const timers = makeTimers();
+    const session = createStudioProjectSession({
+      api,
+      clientId: 'tab-b',
+      projectId: 'p-1',
+      name: 'Untitled project',
+      engineRevision: 'rev',
+      onChange: (state) => void states.push(state),
+      setTimer: timers.setTimer,
+      isOnline: () => true,
+      presence,
+    });
+    return { api, presence, session, timers, last: () => states.at(-1)!, release: (id: string) => released?.(id) };
+  };
+
+  it('takes over at open when the window that held it is gone', async () => {
+    const { api, presence, session, last } = setup(true);
+    api.acquireLease.mockRejectedValueOnce(heldElsewhere());
+    await session.open();
+
+    expect(presence.holderGone).toHaveBeenCalledWith('p-1', '2026-09-22T12:01:30.000Z');
+    // Bound to the lease it saw: one renewed or taken by another instance during the check is kept.
+    expect(api.acquireLease).toHaveBeenLastCalledWith('p-1', {
+      clientId: 'tab-b',
+      takeover: true,
+      expectedExpiresAt: '2026-09-22T12:01:30.000Z',
+    });
+    // The gone window may have saved meanwhile, so the project is read again before editing.
+    expect(api.get).toHaveBeenCalledTimes(2);
+    expect(last()).toMatchObject({ status: 'saved', project: { hasLease: true } });
+    expect(presence.hold).toHaveBeenCalledWith('p-1', '2026-09-22T12:01:30.000Z');
+  });
+
+  it('stays in review when a live window holds it', async () => {
+    const { api, session, last } = setup(false);
+    api.acquireLease.mockRejectedValueOnce(heldElsewhere());
+    await session.open();
+
+    expect(api.acquireLease).toHaveBeenCalledTimes(1);
+    expect(last()).toMatchObject({ status: 'lease-lost', project: { hasLease: false } });
+  });
+
+  it('takes the lease as soon as the holding window gives it up', async () => {
+    const { api, session, last, release } = setup(false);
+    api.acquireLease.mockRejectedValueOnce(heldElsewhere());
+    await session.open();
+
+    release('p-other');
+    expect(api.acquireLease).toHaveBeenCalledTimes(1);
+    release('p-1');
+    await flushPromises();
+
+    // Asked for, never taken over: of several waiting windows exactly one gets it.
+    expect(api.acquireLease).toHaveBeenLastCalledWith('p-1', { clientId: 'tab-b', takeover: false });
+    expect(last()).toMatchObject({ status: 'saved', project: { hasLease: true } });
+  });
+
+  it('asks once more shortly after when the release has not landed yet', async () => {
+    const { api, session, last, release, timers } = setup(false);
+    api.acquireLease.mockRejectedValueOnce(heldElsewhere()).mockRejectedValueOnce(heldElsewhere());
+    await session.open();
+
+    release('p-1');
+    await flushPromises();
+    expect(last()).toMatchObject({ status: 'lease-lost' });
+    await timers.fire((timer) => timer.ms === 1000);
+
+    expect(api.acquireLease).toHaveBeenCalledTimes(3);
+    expect(last()).toMatchObject({ status: 'saved', project: { hasLease: true } });
+  });
+
+  it('does not take over for a window that closed while it waited for an answer', async () => {
+    const { api, presence, session } = setup(true);
+    let answer!: (gone: boolean) => void;
+    presence.holderGone.mockReturnValueOnce(new Promise<boolean>((resolve) => (answer = resolve)));
+    api.acquireLease.mockRejectedValueOnce(heldElsewhere());
+    const opening = session.open();
+    await flushPromises();
+    await session.dispose();
+    answer(true);
+    await opening;
+
+    expect(api.acquireLease).toHaveBeenCalledTimes(1);
+  });
+
+  it('never records a copy’s lease under the project it was copied from', async () => {
+    const { api, presence, session } = setup(false);
+    api.acquireLease.mockRejectedValueOnce(heldElsewhere());
+    await session.open();
+    api.create.mockResolvedValue({
+      ...detail({ id: 'p-2', revision: 1 }),
+      lease: lease({ expiresAt: '2026-09-22T12:05:00.000Z' }),
+    });
+
+    await expect(session.saveAsCopy('Copy')).resolves.toBe('p-2');
+
+    expect(presence.hold).not.toHaveBeenCalledWith('p-1', expect.anything());
+    expect(presence.drop).not.toHaveBeenCalledWith('p-1', expect.anything());
+    expect(presence.hold).toHaveBeenLastCalledWith('p-2', '2026-09-22T12:05:00.000Z');
+  });
+
+  it('tells the other windows when it gives the lease up', async () => {
+    const { presence, session } = setup(false);
+    await session.open();
+    await session.dispose({ keepalive: true });
+
+    expect(presence.drop).toHaveBeenCalledWith('p-1', true);
+    expect(presence.close).toHaveBeenCalled();
+  });
+});
+
 describe('rename (Studio.jsx renameProject)', () => {
   const make = (projectId: string | null) => {
     const api = makeApi();

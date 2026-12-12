@@ -1230,6 +1230,32 @@ describe('AssetViewer', () => {
       await waitFor(() => expect(onNavigateToAsset).toHaveBeenCalledExactlyOnceWith(nextAsset));
     });
 
+    // FL-2060: dragging a 360° photo or video looks around it; it must never also swipe to the next item.
+    it('never moves on from a drag inside a 360° look-around', async () => {
+      const { current, nextAsset } = buildAssets();
+      const onNavigateToAsset = vi.fn().mockResolvedValue(undefined);
+      const view = renderWithTooltips(AssetViewer, {
+        cursor: { current, nextAsset },
+        showNavigation: true,
+        onNavigateToAsset,
+      });
+      const canvas = view.container.ownerDocument.querySelector<HTMLElement>('[data-viewer-content]')!;
+      const lookAround = document.createElement('div');
+      lookAround.dataset.viewerLookAround = '';
+      const sphere = document.createElement('canvas');
+      lookAround.append(sphere);
+      canvas.append(lookAround);
+
+      await fireEvent.pointerDown(sphere, { pointerId: 1, clientX: 300, clientY: 200 });
+      await fireEvent.pointerMove(document, { pointerId: 1, clientX: 240, clientY: 202 });
+      expect(canvas).not.toHaveClass('following');
+      expect(canvas.querySelector('[data-viewer-peek="next"]')).not.toBeInTheDocument();
+      await fireEvent.pointerMove(document, { pointerId: 1, clientX: 20, clientY: 202 });
+      await fireEvent.pointerUp(document, { pointerId: 1, clientX: 20, clientY: 202 });
+      await Promise.resolve();
+      expect(onNavigateToAsset).not.toHaveBeenCalled();
+    });
+
     it('ignores an ArrowRight press when navigation is turned off for this viewer instance', async () => {
       // Guard parity: the same canNavigateByKey() check that gates the replay paths above must also
       // gate the original keypress, matching the buttons never being rendered with showNavigation=false.

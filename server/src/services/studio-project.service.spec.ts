@@ -570,6 +570,18 @@ describe(StudioProjectService.name, () => {
       repository.acquireLease.mockResolvedValueOnce(projectStub({ leaseClientId: 'tab-a' }));
       await sut.acquireLease(owner, project.id, { clientId: 'tab-a', takeover: true });
       expect(repository.acquireLease).toHaveBeenLastCalledWith(project.id, expect.objectContaining({ takeover: true }));
+
+      // FL-2060: a take over bound to the lease the client saw.
+      repository.acquireLease.mockResolvedValueOnce(projectStub({ leaseClientId: 'tab-a' }));
+      await sut.acquireLease(owner, project.id, {
+        clientId: 'tab-a',
+        takeover: true,
+        expectedExpiresAt: '2026-09-22T12:01:30.123Z',
+      });
+      expect(repository.acquireLease).toHaveBeenLastCalledWith(
+        project.id,
+        expect.objectContaining({ takeover: true, expectedExpiresAt: new Date('2026-09-22T12:01:30.123Z') }),
+      );
     });
   });
 
