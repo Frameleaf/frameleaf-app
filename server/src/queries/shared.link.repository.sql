@@ -99,6 +99,17 @@ select
     ),
     false
   ) as "webSizeOnly",
+  coalesce(
+    (
+      select
+        "shared_link_option"."includeSubAlbums"
+      from
+        "shared_link_option"
+      where
+        "shared_link_option"."sharedLinkId" = "shared_link"."id"
+    ),
+    false
+  ) as "includeSubAlbums",
   (
     select
       count(*)::int
@@ -127,7 +138,6 @@ from
       to_json("owner") as "owner"
     from
       "album"
-      left join "album_asset" on "album_asset"."albumId" = "album"."id"
       left join lateral (
         select
           "asset".*,
@@ -179,7 +189,60 @@ from
               "asset_exif"."assetId" = "asset"."id"
           ) as "exifInfo" on true
         where
-          "album_asset"."assetId" = "asset"."id"
+          asset.id in (
+            select
+              album_asset."assetId"
+            from
+              album_asset
+            where
+              album_asset."albumId" in (
+                select
+                  "album"."id" as id
+                union all
+                select
+                  below.id_descendant
+                from
+                  album_closure below
+                where
+                  exists (
+                    select
+                      1
+                    from
+                      shared_link_option
+                    where
+                      shared_link_option."sharedLinkId" = shared_link.id
+                      and shared_link_option."includeSubAlbums"
+                  )
+                  and below.id_ancestor = "album"."id"
+                  and below.id_descendant <> "album"."id"
+                  and not exists (
+                    select
+                      1
+                    from
+                      album_closure from_root
+                      inner join album_closure to_album on to_album.id_ancestor = from_root.id_descendant
+                      inner join album step on step.id = from_root.id_descendant
+                    where
+                      from_root.id_ancestor = "album"."id"
+                      and from_root.id_descendant <> "album"."id"
+                      and to_album.id_descendant = "below"."id_descendant"
+                      and (
+                        step."deletedAt" is not null
+                        or step."isLocked"
+                        or not exists (
+                          select
+                            1
+                          from
+                            album_user step_owner
+                          where
+                            step_owner."albumId" = step.id
+                            and step_owner.role = 'owner'
+                            and step_owner."userId" = "shared_link"."userId"
+                        )
+                      )
+                  )
+              )
+          )
           and "asset"."deletedAt" is null
           and not exists (
             select
@@ -318,6 +381,17 @@ select
     ),
     false
   ) as "webSizeOnly",
+  coalesce(
+    (
+      select
+        "shared_link_option"."includeSubAlbums"
+      from
+        "shared_link_option"
+      where
+        "shared_link_option"."sharedLinkId" = "shared_link"."id"
+    ),
+    false
+  ) as "includeSubAlbums",
   (
     select
       count(*)::int
@@ -331,10 +405,62 @@ select
       select
         count(*)::int as "count"
       from
-        "album_asset"
-        inner join "asset" on "asset"."id" = "album_asset"."assetId"
+        "asset"
       where
-        "album_asset"."albumId" = "shared_link"."albumId"
+        asset.id in (
+          select
+            album_asset."assetId"
+          from
+            album_asset
+          where
+            album_asset."albumId" in (
+              select
+                "shared_link"."albumId" as id
+              union all
+              select
+                below.id_descendant
+              from
+                album_closure below
+              where
+                exists (
+                  select
+                    1
+                  from
+                    shared_link_option
+                  where
+                    shared_link_option."sharedLinkId" = shared_link.id
+                    and shared_link_option."includeSubAlbums"
+                )
+                and below.id_ancestor = "shared_link"."albumId"
+                and below.id_descendant <> "shared_link"."albumId"
+                and not exists (
+                  select
+                    1
+                  from
+                    album_closure from_root
+                    inner join album_closure to_album on to_album.id_ancestor = from_root.id_descendant
+                    inner join album step on step.id = from_root.id_descendant
+                  where
+                    from_root.id_ancestor = "shared_link"."albumId"
+                    and from_root.id_descendant <> "shared_link"."albumId"
+                    and to_album.id_descendant = "below"."id_descendant"
+                    and (
+                      step."deletedAt" is not null
+                      or step."isLocked"
+                      or not exists (
+                        select
+                          1
+                        from
+                          album_user step_owner
+                        where
+                          step_owner."albumId" = step.id
+                          and step_owner.role = 'owner'
+                          and step_owner."userId" = "shared_link"."userId"
+                      )
+                    )
+                )
+            )
+        )
         and "asset"."deletedAt" is null
         and not exists (
           select
@@ -372,11 +498,63 @@ select
         select
           "asset"."id"
         from
-          "album_asset"
-          inner join "asset" on "asset"."id" = "album_asset"."assetId"
-          inner join "album" as "cover_album" on "cover_album"."id" = "album_asset"."albumId"
+          "asset"
+          inner join "album" as "cover_album" on "cover_album"."id" = "shared_link"."albumId"
         where
-          "album_asset"."albumId" = "shared_link"."albumId"
+          asset.id in (
+            select
+              album_asset."assetId"
+            from
+              album_asset
+            where
+              album_asset."albumId" in (
+                select
+                  "shared_link"."albumId" as id
+                union all
+                select
+                  below.id_descendant
+                from
+                  album_closure below
+                where
+                  exists (
+                    select
+                      1
+                    from
+                      shared_link_option
+                    where
+                      shared_link_option."sharedLinkId" = shared_link.id
+                      and shared_link_option."includeSubAlbums"
+                  )
+                  and below.id_ancestor = "shared_link"."albumId"
+                  and below.id_descendant <> "shared_link"."albumId"
+                  and not exists (
+                    select
+                      1
+                    from
+                      album_closure from_root
+                      inner join album_closure to_album on to_album.id_ancestor = from_root.id_descendant
+                      inner join album step on step.id = from_root.id_descendant
+                    where
+                      from_root.id_ancestor = "shared_link"."albumId"
+                      and from_root.id_descendant <> "shared_link"."albumId"
+                      and to_album.id_descendant = "below"."id_descendant"
+                      and (
+                        step."deletedAt" is not null
+                        or step."isLocked"
+                        or not exists (
+                          select
+                            1
+                          from
+                            album_user step_owner
+                          where
+                            step_owner."albumId" = step.id
+                            and step_owner.role = 'owner'
+                            and step_owner."userId" = "shared_link"."userId"
+                        )
+                      )
+                  )
+              )
+          )
           and "asset"."deletedAt" is null
           and not exists (
             select
@@ -480,6 +658,17 @@ select
     ),
     false
   ) as "webSizeOnly",
+  coalesce(
+    (
+      select
+        "shared_link_option"."includeSubAlbums"
+      from
+        "shared_link_option"
+      where
+        "shared_link_option"."sharedLinkId" = "shared_link"."id"
+    ),
+    false
+  ) as "includeSubAlbums",
   (
     select
       count(*)::int
@@ -493,10 +682,62 @@ select
       select
         count(*)::int as "count"
       from
-        "album_asset"
-        inner join "asset" on "asset"."id" = "album_asset"."assetId"
+        "asset"
       where
-        "album_asset"."albumId" = "shared_link"."albumId"
+        asset.id in (
+          select
+            album_asset."assetId"
+          from
+            album_asset
+          where
+            album_asset."albumId" in (
+              select
+                "shared_link"."albumId" as id
+              union all
+              select
+                below.id_descendant
+              from
+                album_closure below
+              where
+                exists (
+                  select
+                    1
+                  from
+                    shared_link_option
+                  where
+                    shared_link_option."sharedLinkId" = shared_link.id
+                    and shared_link_option."includeSubAlbums"
+                )
+                and below.id_ancestor = "shared_link"."albumId"
+                and below.id_descendant <> "shared_link"."albumId"
+                and not exists (
+                  select
+                    1
+                  from
+                    album_closure from_root
+                    inner join album_closure to_album on to_album.id_ancestor = from_root.id_descendant
+                    inner join album step on step.id = from_root.id_descendant
+                  where
+                    from_root.id_ancestor = "shared_link"."albumId"
+                    and from_root.id_descendant <> "shared_link"."albumId"
+                    and to_album.id_descendant = "below"."id_descendant"
+                    and (
+                      step."deletedAt" is not null
+                      or step."isLocked"
+                      or not exists (
+                        select
+                          1
+                        from
+                          album_user step_owner
+                        where
+                          step_owner."albumId" = step.id
+                          and step_owner.role = 'owner'
+                          and step_owner."userId" = "shared_link"."userId"
+                      )
+                    )
+                )
+            )
+        )
         and "asset"."deletedAt" is null
         and not exists (
           select
@@ -534,11 +775,63 @@ select
         select
           "asset"."id"
         from
-          "album_asset"
-          inner join "asset" on "asset"."id" = "album_asset"."assetId"
-          inner join "album" as "cover_album" on "cover_album"."id" = "album_asset"."albumId"
+          "asset"
+          inner join "album" as "cover_album" on "cover_album"."id" = "shared_link"."albumId"
         where
-          "album_asset"."albumId" = "shared_link"."albumId"
+          asset.id in (
+            select
+              album_asset."assetId"
+            from
+              album_asset
+            where
+              album_asset."albumId" in (
+                select
+                  "shared_link"."albumId" as id
+                union all
+                select
+                  below.id_descendant
+                from
+                  album_closure below
+                where
+                  exists (
+                    select
+                      1
+                    from
+                      shared_link_option
+                    where
+                      shared_link_option."sharedLinkId" = shared_link.id
+                      and shared_link_option."includeSubAlbums"
+                  )
+                  and below.id_ancestor = "shared_link"."albumId"
+                  and below.id_descendant <> "shared_link"."albumId"
+                  and not exists (
+                    select
+                      1
+                    from
+                      album_closure from_root
+                      inner join album_closure to_album on to_album.id_ancestor = from_root.id_descendant
+                      inner join album step on step.id = from_root.id_descendant
+                    where
+                      from_root.id_ancestor = "shared_link"."albumId"
+                      and from_root.id_descendant <> "shared_link"."albumId"
+                      and to_album.id_descendant = "below"."id_descendant"
+                      and (
+                        step."deletedAt" is not null
+                        or step."isLocked"
+                        or not exists (
+                          select
+                            1
+                          from
+                            album_user step_owner
+                          where
+                            step_owner."albumId" = step.id
+                            and step_owner.role = 'owner'
+                            and step_owner."userId" = "shared_link"."userId"
+                        )
+                      )
+                  )
+              )
+          )
           and "asset"."deletedAt" is null
           and not exists (
             select
@@ -628,6 +921,17 @@ select
     ),
     false
   ) as "webSizeOnly",
+  coalesce(
+    (
+      select
+        "shared_link_option"."includeSubAlbums"
+      from
+        "shared_link_option"
+      where
+        "shared_link_option"."sharedLinkId" = "shared_link"."id"
+    ),
+    false
+  ) as "includeSubAlbums",
   (
     select
       to_json(obj)
@@ -696,6 +1000,17 @@ select
     ),
     false
   ) as "webSizeOnly",
+  coalesce(
+    (
+      select
+        "shared_link_option"."includeSubAlbums"
+      from
+        "shared_link_option"
+      where
+        "shared_link_option"."sharedLinkId" = "shared_link"."id"
+    ),
+    false
+  ) as "includeSubAlbums",
   (
     select
       to_json(obj)
@@ -739,6 +1054,210 @@ where
     or "album"."id" is not null
   )
   and "shared_link"."slug" = $3
+
+-- SharedLinkRepository.getSubAlbums
+select
+  "album"."id",
+  "album"."parentId",
+  "album"."albumName",
+  "album"."description",
+  "album"."kind",
+  "album"."albumThumbnailAssetId",
+  "album"."order",
+  "album"."isCustomOrder",
+  "album"."icon",
+  "album"."color",
+  (
+    select
+      count(*)::int as "count"
+    from
+      "asset"
+    where
+      asset.id in (
+        select
+          album_asset."assetId"
+        from
+          album_asset
+        where
+          album_asset."albumId" in (
+            select
+              "album"."id" as id
+            union all
+            select
+              below.id_descendant
+            from
+              album_closure below
+            where
+              true
+              and below.id_ancestor = "album"."id"
+              and below.id_descendant <> "album"."id"
+              and not exists (
+                select
+                  1
+                from
+                  album_closure from_root
+                  inner join album_closure to_album on to_album.id_ancestor = from_root.id_descendant
+                  inner join album step on step.id = from_root.id_descendant
+                where
+                  from_root.id_ancestor = "album"."id"
+                  and from_root.id_descendant <> "album"."id"
+                  and to_album.id_descendant = "below"."id_descendant"
+                  and (
+                    step."deletedAt" is not null
+                    or step."isLocked"
+                    or not exists (
+                      select
+                        1
+                      from
+                        album_user step_owner
+                      where
+                        step_owner."albumId" = step.id
+                        and step_owner.role = 'owner'
+                        and step_owner."userId" = $1::uuid
+                    )
+                  )
+              )
+          )
+      )
+      and "asset"."deletedAt" is null
+      and not exists (
+        select
+          1
+        from
+          asset_lock
+        where
+          asset_lock."assetId" = "asset"."id"
+      )
+      and not (
+        "asset"."visibility" = 'hidden'
+        and exists (
+          select
+            1
+          from
+            asset_print_back
+          where
+            asset_print_back."backAssetId" = "asset"."id"
+        )
+      )
+  ) as "assetCount",
+  (
+    select
+      "asset"."id"
+    from
+      "asset"
+    where
+      asset.id in (
+        select
+          album_asset."assetId"
+        from
+          album_asset
+        where
+          album_asset."albumId" in (
+            select
+              "album"."id" as id
+            union all
+            select
+              below.id_descendant
+            from
+              album_closure below
+            where
+              true
+              and below.id_ancestor = "album"."id"
+              and below.id_descendant <> "album"."id"
+              and not exists (
+                select
+                  1
+                from
+                  album_closure from_root
+                  inner join album_closure to_album on to_album.id_ancestor = from_root.id_descendant
+                  inner join album step on step.id = from_root.id_descendant
+                where
+                  from_root.id_ancestor = "album"."id"
+                  and from_root.id_descendant <> "album"."id"
+                  and to_album.id_descendant = "below"."id_descendant"
+                  and (
+                    step."deletedAt" is not null
+                    or step."isLocked"
+                    or not exists (
+                      select
+                        1
+                      from
+                        album_user step_owner
+                      where
+                        step_owner."albumId" = step.id
+                        and step_owner.role = 'owner'
+                        and step_owner."userId" = $2::uuid
+                    )
+                  )
+              )
+          )
+      )
+      and "asset"."deletedAt" is null
+      and not exists (
+        select
+          1
+        from
+          asset_lock
+        where
+          asset_lock."assetId" = "asset"."id"
+      )
+      and not (
+        "asset"."visibility" = 'hidden'
+        and exists (
+          select
+            1
+          from
+            asset_print_back
+          where
+            asset_print_back."backAssetId" = "asset"."id"
+        )
+      )
+    order by
+      "asset"."fileCreatedAt" desc
+    limit
+      $3
+  ) as "fallbackThumbnailAssetId"
+from
+  "album"
+where
+  "album"."id" in (
+    select
+      below.id_descendant
+    from
+      album_closure below
+    where
+      below.id_ancestor = $4::uuid
+      and below.id_descendant <> $5::uuid
+      and not exists (
+        select
+          1
+        from
+          album_closure from_root
+          inner join album_closure to_album on to_album.id_ancestor = from_root.id_descendant
+          inner join album step on step.id = from_root.id_descendant
+        where
+          from_root.id_ancestor = $6::uuid
+          and from_root.id_descendant <> $7::uuid
+          and to_album.id_descendant = "below"."id_descendant"
+          and (
+            step."deletedAt" is not null
+            or step."isLocked"
+            or not exists (
+              select
+                1
+              from
+                album_user step_owner
+              where
+                step_owner."albumId" = step.id
+                and step_owner.role = 'owner'
+                and step_owner."userId" = $8::uuid
+            )
+          )
+      )
+  )
+order by
+  "album"."sortOrder" asc nulls last,
+  "album"."createdAt" desc
 
 -- SharedLinkRepository.countUploads
 select
@@ -835,7 +1354,18 @@ select
         "shared_link_option"."sharedLinkId" = "shared_link"."id"
     ),
     false
-  ) as "webSizeOnly"
+  ) as "webSizeOnly",
+  coalesce(
+    (
+      select
+        "shared_link_option"."includeSubAlbums"
+      from
+        "shared_link_option"
+      where
+        "shared_link_option"."sharedLinkId" = "shared_link"."id"
+    ),
+    false
+  ) as "includeSubAlbums"
 from
   "shared_link"
   left join "shared_link_asset" on "shared_link_asset"."sharedLinkId" = "shared_link"."id"

@@ -368,13 +368,25 @@ jobs:
           RESULT: ${{ needs.web-lint-shards.result }}
         run: test "$RESULT" = success
     timeout-minutes: 5
-  web-unit-tests:
-    name: Test Web
+  # Run web format/build, type checks and sharded unit tests in parallel lanes behind the required
+  # `Test Web` gate (matching `Server Lane`). `mise run //web:ci-unit` still runs the same checks
+  # serially for local use.
+  web-unit-lanes:
+    name: Web Lane
     needs: plan
     if: ${{ github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) && needs.plan.outputs.app == 'true' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        lane:
+          - format-build
+          - check
+          - unit-1
+          - unit-2
+          - unit-3
     defaults:
       run:
         working-directory: ./web
@@ -390,10 +402,30 @@ jobs:
           github_token: ${{ github.token }}
           install_args: --locked
           version: 2026.10.8
-      - name: Run ci-unit
-        run: mise run ci-unit
+      - name: Install web dependencies and SDK
+        run: |
+          mise run //:sdk:install
+          mise run //:sdk:build
+          mise run //web:install
+      - name: Run ${{ matrix.lane }}
+        env:
+          LANE: ${{ matrix.lane }}
+        run: |
+          case "$LANE" in
+            format-build)
+              mise run //web:format
+              mise run //web:bundle-budget
+              ;;
+            check)
+              mise run //web:check
+              ;;
+            unit-*)
+              pnpm run test --run "--shard=${LANE#unit-}/3"
+              ;;
+            *) echo "::error::Unknown web lane $LANE"; exit 1 ;;
+          esac
       - name: Capture automatic web formatting fixes
-        if: failure()
+        if: failure() && matrix.lane == 'format-build'
         run: |
           timeout 15m pnpm format:fix || true
           git diff --binary -- . > "$RUNNER_TEMP/web-format.patch"
@@ -401,7 +433,7 @@ jobs:
             node ../scripts/frameleaf-web-bundle-budget.mjs --measure "$RUNNER_TEMP/web-bundle-measured.json"
           fi
       - name: Archive automatic web formatting fixes
-        if: failure()
+        if: failure() && matrix.lane == 'format-build'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-format-autofix
@@ -410,6 +442,22 @@ jobs:
             ${{ runner.temp }}/web-bundle-measured.json
           retention-days: 7
     timeout-minutes: 60
+  web-unit-tests:
+    # The required check: green only when every web lane is.
+    name: Test Web
+    needs:
+      - plan
+      - web-unit-lanes
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    if: ${{ always() && github.repository == 'Frameleaf/frameleaf-app' && (github.event_name != 'workflow_dispatch' || (inputs.development_validation != true && inputs.development_validation != 'true')) && needs.plan.outputs.app == 'true' }}
+    steps:
+      - name: Verify every web lane succeeded
+        env:
+          RESULT: ${{ needs.web-unit-lanes.result }}
+        run: test "$RESULT" = success
+    timeout-minutes: 5
   i18n-tests:
     name: Test i18n
     needs: plan
@@ -952,8 +1000,13 @@ jobs:
         with:
           persist-credentials: false
       - name: Retrieve frozen media fixtures
+        if: ${{ !cancelled() && (startsWith(matrix.suite, 'api-') || matrix.suite == 'maintenance' || matrix.suite == 'accounting' || matrix.suite == 'cloud') }}
         working-directory: .
         run: bash scripts/checkout-test-assets.sh
+      - name: Ensure empty test-assets mount directory for suites without frozen fixtures
+        if: ${{ !cancelled() && matrix.suite == 'transport' }}
+        working-directory: .
+        run: mkdir -p e2e/test-assets
       - name: Setup pnpm
         uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
       - name: Setup Node

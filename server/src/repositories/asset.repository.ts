@@ -65,6 +65,7 @@ import { AssetJobStatusTable } from 'src/schema/tables/asset-job-status.table.js
 import { AssetMetadataTable } from 'src/schema/tables/asset-metadata.table.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { type AlbumFolderView, albumFolderPredicate, albumVersionCount } from 'src/utils/album-folders.js';
+import { assetInAlbums, sharedAlbumIds } from 'src/utils/album-subtree.js';
 import { getLivePhotoMotion } from 'src/utils/asset.util.js';
 import { releaseLockedCoverReferences } from 'src/utils/cover-references.js';
 import {
@@ -280,6 +281,8 @@ interface AssetBuilderOptions extends HiddenContentQueryOptions {
   isTrashed?: boolean;
   isDuplicate?: boolean;
   albumId?: string;
+  /** FL-2068: with `albumId`, also the items of its sub-albums that a link of this person reaches (`sharedAlbumIds`). */
+  subAlbumsOf?: string;
   /** FL-1838: with `albumId`, what an album made from a folder shows of itself (see `albumFolderPredicate`) */
   albumView?: AlbumFolderView;
   tagId?: string;
@@ -3381,10 +3384,13 @@ export class AssetRepository {
         // hidden assets include live-photo motion parts; those of Locked stills stay private (FL-34)
         .$if(options.visibility === AssetVisibility.Hidden, (qb) => qb.where((eb) => eb.not(isMotionOfLockedStill(eb))))
         .$call((qb) => withHiddenContentFilter(qb, options))
-        .$if(!!options.albumId, (qb) =>
+        .$if(!!options.albumId && !options.subAlbumsOf, (qb) =>
           qb
             .innerJoin('album_asset', 'asset.id', 'album_asset.assetId')
             .where('album_asset.albumId', '=', asUuid(options.albumId!)),
+        )
+        .$if(!!options.albumId && !!options.subAlbumsOf, (qb) =>
+          qb.where(assetInAlbums(sharedAlbumIds(asUuid(options.albumId!), asUuid(options.subAlbumsOf!)))),
         )
         .$if(!!options.albumId && !!options.albumView, (qb) =>
           qb.where(albumFolderPredicate(options.albumView!, options)),
@@ -4256,7 +4262,7 @@ export class AssetRepository {
             return withBoundingBox(withBoundingCircle, bbox);
           })
           .$if(timeBucket !== undefined, (qb) => qb.where(timeBucketDate, '=', timeBucket!.replace(/^[+-]/, '')))
-          .$if(!!options.albumId, (qb) =>
+          .$if(!!options.albumId && !options.subAlbumsOf, (qb) =>
             qb.where((eb) =>
               eb.exists(
                 eb
@@ -4265,6 +4271,9 @@ export class AssetRepository {
                   .where('album_asset.albumId', '=', asUuid(options.albumId!)),
               ),
             ),
+          )
+          .$if(!!options.albumId && !!options.subAlbumsOf, (qb) =>
+            qb.where(assetInAlbums(sharedAlbumIds(asUuid(options.albumId!), asUuid(options.subAlbumsOf!)))),
           )
           .$if(!!options.albumId && !!options.albumView, (qb) =>
             qb.where(albumFolderPredicate(options.albumView!, options)),

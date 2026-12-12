@@ -824,6 +824,28 @@ describe(TimelineService.name, () => {
       expect(mocks.asset.getTimeBuckets).not.toHaveBeenCalled();
     });
 
+    it('includes the sub-albums in asset queries when shared link enables it', async () => {
+      mocks.access.album.checkSharedLinkAccess.mockResolvedValue(new Set(['album-id']));
+      mocks.asset.getTimeBuckets.mockResolvedValue([]);
+      const authWithSubAlbums = {
+        ...authStub.adminSharedLink,
+        sharedLink: { ...authStub.adminSharedLink.sharedLink!, includeSubAlbums: true },
+      };
+
+      await sut.getTimeBuckets(authWithSubAlbums, { albumId: 'album-id' });
+      expect(mocks.asset.getTimeBuckets).toHaveBeenCalledWith(
+        expect.objectContaining({ albumId: 'album-id', subAlbumsOf: authStub.adminSharedLink.user.id }),
+        authWithSubAlbums,
+      );
+
+      mocks.asset.getTimeBuckets.mockClear();
+      await sut.getTimeBuckets(authStub.adminSharedLink, { albumId: 'album-id' });
+      expect(mocks.asset.getTimeBuckets).toHaveBeenCalledWith(
+        expect.not.objectContaining({ subAlbumsOf: expect.anything() }),
+        authStub.adminSharedLink,
+      );
+    });
+
     it('still needs the unlocked session for the Locked view', async () => {
       await expect(sut.getTimeBuckets(authStub.admin, { filter, visibility: AssetVisibility.Locked })).rejects.toThrow(
         'Elevated permission',

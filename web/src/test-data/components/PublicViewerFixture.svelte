@@ -28,6 +28,7 @@
 
 <div data-timeline-ready={!!timelineManager}>
   {#if sharedLink}
+    <output data-testid="upload-offered">{sharedLink.allowUpload}</output>
     <output data-testid="public-title">{title}</output>
     <button type="button" onclick={onUpload}>Upload</button>
     <button type="button" onclick={onSelectAll}>Select all</button>

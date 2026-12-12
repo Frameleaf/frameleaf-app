@@ -78,7 +78,7 @@ const until = async <T>(
     if (done(value)) {
       return value;
     }
-    await delay(1000);
+    await delay(250);
   }
   throw new Error(`${label} did not complete within ${ms}ms`);
 };
@@ -327,133 +327,138 @@ it('backs up and restores two real apps bidirectionally without exposing hosted 
     const items: Array<{ missing: Item; current: Item; member: Item; emptyAlbum: string; album: string }> = [];
     const snapshotIds: string[] = [];
     const sentinels: string[] = [];
-    for (const side of BUDDY_SIDES) {
-      const url = `http://127.0.0.1:${side === 'a' ? 3285 : 3286}`;
-      const db = postgres(`postgres://postgres:postgres@127.0.0.1:${side === 'a' ? 5535 : 5536}/frameleaf`, {
-        max: 2,
-        connection: { search_path: 'public' },
-      });
-      const app = { side, url, db, admin: { token: '', id: '' }, member: { token: '', id: '' } };
-      apps.push(app);
-      expect((await db`show fsync`)[0].fsync).toBe('on');
-      await json(
-        app,
-        '/auth/admin-sign-up',
-        'POST',
-        undefined,
-        { email: `fl310-${side}@example.test`, name: `Buddy ${side}`, password },
-        201,
-      );
-      app.admin = await login(app, `fl310-${side}@example.test`);
-      await json(app, '/auth/pin-code', 'POST', app.admin.token, pin, 204);
-      await unlock(app);
-      await json(
-        app,
-        '/admin/users',
-        'POST',
-        app.admin.token,
-        { email: `fl310-member-${side}@example.test`, name: 'Member', password, shouldChangePassword: false },
-        201,
-      );
-      app.member = await login(app, `fl310-member-${side}@example.test`);
-      await json(app, '/auth/pin-code', 'POST', app.member.token, pin, 204);
-      await unlock(app, app.member);
-      const config = await json<{ frameleafCloud: { remoteAccess: { enabled: boolean } } }>(
-        app,
-        '/admin/config',
-        'GET',
-        app.admin.token,
-      );
-      expect(config.frameleafCloud.remoteAccess.enabled).toBe(false);
-      const link = await json<{ state: string; pending: { userCode: string } | null }>(
-        app,
-        '/admin/cloud/link',
-        'POST',
-        app.admin.token,
-        undefined,
-        201,
-      );
-      expect(link.state).toBe('pending');
-      if (actual) {
-        if (!link.pending?.userCode) {
-          throw new Error('Actual device link did not emit an approval code');
-        }
-        await control({ command: 'approve', account: side, userCode: link.pending.userCode });
+    const settleAll = async (tasks: Array<Promise<unknown>>): Promise<void> => {
+      const results = await Promise.allSettled(tasks);
+      for (const result of results) {
+        if (result.status === 'rejected') throw result.reason;
       }
-      await until(
-        'Normal device linking',
-        () => json<{ state: string }>(app, '/admin/cloud/link', 'GET', app.admin.token),
-        (value) => value.state === 'linked',
-      );
-
-      const prefix = `fl310-private-${side}-${randomUUID()}`;
-      sentinels.push(prefix);
-      const missing = await upload(app, `${prefix}-missing.png`);
-      const current = await upload(app, `${prefix}-keep.png`);
-      const member = await upload(app, `${prefix}-member.png`, app.member);
-      await until(
-        'Real upload metadata',
-        () =>
-          db<{ count: number }[]>`
-            select count(*)::int as count from asset_exif
-            where "assetId" in (${missing.id},${current.id},${member.id}) and "fileSizeInByte" > 0
-          `,
-        (rows) => rows[0].count === 3,
-      );
-      await json(app, `/assets/${current.id}`, 'PUT', app.admin.token, {
-        description: 'Captured description',
-        isFavorite: true,
-      });
-      const album = await json<{ id: string }>(
-        app,
-        '/albums',
-        'POST',
-        app.admin.token,
-        { albumName: `${prefix}-album`, assetIds: [missing.id, current.id] },
-        201,
-      );
-      const empty = await json<{ id: string }>(
-        app,
-        '/albums',
-        'POST',
-        app.admin.token,
-        { albumName: `${prefix}-empty` },
-        201,
-      );
-      items.push({ missing, current, member, emptyAlbum: empty.id, album: album.id });
-      const preflight = await json<{
-        stagingAvailableBytes: number;
-        hostingAvailableBytes: number | null;
-        databaseBytes: number;
-      }>(
-        app,
-        `${adminRoute}/preflight`,
-        'POST',
-        app.admin.token,
-        { directory: '/buddy-host', configurationFiles: [] },
-        201,
-      );
-      // Both figures are the server's own free space after its Buddy reserve, measured on the real disk the
-      // fixture mounts (buddy-fixture-tls.sh sizes it), so this asks only for what the test writes on top.
-      if (
-        (preflight.hostingAvailableBytes ?? 0) < 512 * 1024 ** 2 ||
-        preflight.stagingAvailableBytes < 3 * preflight.databaseBytes
-      ) {
-        throw new Error(
-          `Buddy fixture lacks space beyond the server reserve (hosting ${preflight.hostingAvailableBytes}, staging ${preflight.stagingAvailableBytes}, database ${preflight.databaseBytes}); capacity was not mocked`,
+    };
+    await settleAll(
+      BUDDY_SIDES.map(async (side, index) => {
+        const url = `http://127.0.0.1:${side === 'a' ? 3285 : 3286}`;
+        const db = postgres(`postgres://postgres:postgres@127.0.0.1:${side === 'a' ? 5535 : 5536}/frameleaf`, {
+          max: 2,
+          connection: { search_path: 'public' },
+        });
+        const app = { side, url, db, admin: { token: '', id: '' }, member: { token: '', id: '' } };
+        apps[index] = app;
+        expect((await db`show fsync`)[0].fsync).toBe('on');
+        await json(
+          app,
+          '/auth/admin-sign-up',
+          'POST',
+          undefined,
+          { email: `fl310-${side}@example.test`, name: `Buddy ${side}`, password },
+          201,
         );
-      }
-      await json(app, `${adminRoute}/settings`, 'PUT', app.admin.token, {
-        directory: '/buddy-host',
-        quotaBytes: 10 * 1024 ** 3,
-        timezone: 'UTC',
-        schedule: '0 0 1 1 *',
-        uploadMbps: 20,
-        downloadMbps: 20,
-        windowStart: '00:00',
-        windowEnd: '00:00',
-      });
-    }
+        app.admin = await login(app, `fl310-${side}@example.test`);
+        await json(app, '/auth/pin-code', 'POST', app.admin.token, pin, 204);
+        await unlock(app);
+        await json(
+          app,
+          '/admin/users',
+          'POST',
+          app.admin.token,
+          { email: `fl310-member-${side}@example.test`, name: 'Member', password, shouldChangePassword: false },
+          201,
+        );
+        app.member = await login(app, `fl310-member-${side}@example.test`);
+        await json(app, '/auth/pin-code', 'POST', app.member.token, pin, 204);
+        await unlock(app, app.member);
+        const config = await json<{ frameleafCloud: { remoteAccess: { enabled: boolean } } }>(
+          app,
+          '/admin/config',
+          'GET',
+          app.admin.token,
+        );
+        expect(config.frameleafCloud.remoteAccess.enabled).toBe(false);
+        const link = await json<{ state: string; pending: { userCode: string } | null }>(
+          app,
+          '/admin/cloud/link',
+          'POST',
+          app.admin.token,
+          undefined,
+          201,
+        );
+        expect(link.state).toBe('pending');
+        if (actual) {
+          if (!link.pending?.userCode) {
+            throw new Error('Actual device link did not emit an approval code');
+          }
+          await control({ command: 'approve', account: side, userCode: link.pending.userCode });
+        }
+        await until(
+          'Normal device linking',
+          () => json<{ state: string }>(app, '/admin/cloud/link', 'GET', app.admin.token),
+          (value) => value.state === 'linked',
+        );
+
+        const prefix = `fl310-private-${side}-${randomUUID()}`;
+        sentinels.push(prefix);
+        const [missing, current, member] = await Promise.all([
+          upload(app, `${prefix}-missing.png`),
+          upload(app, `${prefix}-keep.png`),
+          upload(app, `${prefix}-member.png`, app.member),
+        ]);
+        await until(
+          'Real upload metadata',
+          () =>
+            db<{ count: number }[]>`
+              select count(*)::int as count from asset_exif
+              where "assetId" in (${missing.id},${current.id},${member.id}) and "fileSizeInByte" > 0
+            `,
+          (rows) => rows[0].count === 3,
+        );
+        const [, album, empty, preflight] = await Promise.all([
+          json(app, `/assets/${current.id}`, 'PUT', app.admin.token, {
+            description: 'Captured description',
+            isFavorite: true,
+          }),
+          json<{ id: string }>(
+            app,
+            '/albums',
+            'POST',
+            app.admin.token,
+            { albumName: `${prefix}-album`, assetIds: [missing.id, current.id] },
+            201,
+          ),
+          json<{ id: string }>(app, '/albums', 'POST', app.admin.token, { albumName: `${prefix}-empty` }, 201),
+          json<{
+            stagingAvailableBytes: number;
+            hostingAvailableBytes: number | null;
+            databaseBytes: number;
+          }>(
+            app,
+            `${adminRoute}/preflight`,
+            'POST',
+            app.admin.token,
+            { directory: '/buddy-host', configurationFiles: [] },
+            201,
+          ),
+        ]);
+        items[index] = { missing, current, member, emptyAlbum: empty.id, album: album.id };
+        // Both figures are the server's own free space after its Buddy reserve, measured on the real disk the
+        // fixture mounts (buddy-fixture-tls.sh sizes it), so this asks only for what the test writes on top.
+        if (
+          (preflight.hostingAvailableBytes ?? 0) < 512 * 1024 ** 2 ||
+          preflight.stagingAvailableBytes < 3 * preflight.databaseBytes
+        ) {
+          throw new Error(
+            `Buddy fixture lacks space beyond the server reserve (hosting ${preflight.hostingAvailableBytes}, staging ${preflight.stagingAvailableBytes}, database ${preflight.databaseBytes}); capacity was not mocked`,
+          );
+        }
+        await json(app, `${adminRoute}/settings`, 'PUT', app.admin.token, {
+          directory: '/buddy-host',
+          quotaBytes: 10 * 1024 ** 3,
+          timezone: 'UTC',
+          schedule: '0 0 1 1 *',
+          uploadMbps: 20,
+          downloadMbps: 20,
+          windowStart: '00:00',
+          windowEnd: '00:00',
+        });
+      }),
+    );
     const [a, b] = apps;
     const invite = await json<{ token: string }>(
       a,
@@ -485,9 +490,7 @@ it('backs up and restores two real apps bidirectionally without exposing hosted 
     );
     // Accepting activates the pairing (FL-513): neither side confirms.
     expect((await status(b)).pairing?.state).toBe('active');
-    for (const app of apps) {
-      await json(app, `${adminRoute}/refresh`, 'POST', app.admin.token, undefined, 201);
-    }
+    await Promise.all(apps.map((app) => json(app, `${adminRoute}/refresh`, 'POST', app.admin.token, undefined, 201)));
     const pair = (await status(a)).pairing;
     if (!pair) {
       throw new Error('Actual Library status did not return a pairing');
@@ -498,85 +501,100 @@ it('backs up and restores two real apps bidirectionally without exposing hosted 
     }
     expect(pair.vaults[0].vaultId === pair.vaults[1].vaultId).toBe(false);
     expect(pair.vaults[0].sourceKey.x === pair.vaults[1].sourceKey.x).toBe(false);
-    for (const app of apps) {
-      const saved = await status(app);
-      expect(saved.pairing).toEqual(pair);
-      const kit = BuddyKitSchema.parse(await json(app, `${adminRoute}/key`, 'POST', app.admin.token, undefined, 201));
-      kits.push(kit);
-      sentinels.push(...Object.values(kit.keys));
-      await json(app, `${adminRoute}/key/verify`, 'POST', app.admin.token, kit, 201);
-      transports.push(await startBuddyTransport(root, app.side, saved.instanceId, () => report.phase));
-    }
+    await settleAll(
+      apps.map(async (app, index) => {
+        const saved = await status(app);
+        expect(saved.pairing).toEqual(pair);
+        const kit = BuddyKitSchema.parse(await json(app, `${adminRoute}/key`, 'POST', app.admin.token, undefined, 201));
+        kits[index] = kit;
+        sentinels.push(...Object.values(kit.keys));
+        await settleAll([
+          json(app, `${adminRoute}/key/verify`, 'POST', app.admin.token, kit, 201),
+          startBuddyTransport(root, app.side, saved.instanceId, () => report.phase).then((transport) => {
+            transports[index] = transport;
+          }),
+        ]);
+      }),
+    );
     if (actual) {
       report.phase = 'actual-peer-publication';
       // Never invent Cloud connections or write EdgeState: the app must publish its own real endpoint.
-      for (const app of apps) {
-        const published = await json<{ connections: Array<{ uri: string }> }>(app, '/server/connections');
-        const expected = `https://${buddyHost(app.side)}:${buddyPort(app.side)}`;
-        if (published.connections.every(({ uri }) => uri !== expected)) {
-          report.peerPublication = 'missing-gate: genuine heartbeat publication matching fixture TLS/SNI required';
-          throw new Error('Actual peer discovery missing: genuine published HTTPS endpoint must match fixture TLS/SNI');
-        }
-        await json(app, '/admin/cloud/heartbeat', 'POST', app.admin.token, undefined, 201);
-      }
+      await Promise.all(
+        apps.map(async (app) => {
+          const published = await json<{ connections: Array<{ uri: string }> }>(app, '/server/connections');
+          const expected = `https://${buddyHost(app.side)}:${buddyPort(app.side)}`;
+          if (published.connections.every(({ uri }) => uri !== expected)) {
+            report.peerPublication = 'missing-gate: genuine heartbeat publication matching fixture TLS/SNI required';
+            throw new Error(
+              'Actual peer discovery missing: genuine published HTTPS endpoint must match fixture TLS/SNI',
+            );
+          }
+          await json(app, '/admin/cloud/heartbeat', 'POST', app.admin.token, undefined, 201);
+        }),
+      );
     }
     expect(kits[0].keys['1'] === kits[1].keys['1']).toBe(false);
-    for (const app of apps) {
-      await unlock(app);
-      await json(app, `${adminRoute}/probe`, 'POST', app.admin.token, undefined, 201);
-    }
+    await Promise.all(
+      apps.map(async (app) => {
+        await unlock(app);
+        await json(app, `${adminRoute}/probe`, 'POST', app.admin.token, undefined, 201);
+      }),
+    );
     report.phase = 'backup';
-    const sourceRuns: string[] = [];
-    for (const app of apps) {
-      const begun = await json<BuddyStatusDto>(
-        app,
-        `${adminRoute}/control`,
-        'POST',
-        app.admin.token,
-        { action: 'start' },
-        201,
-      );
-      expect(begun.run?.id).toBeTruthy();
-      sourceRuns.push(begun.run!.id);
-    }
-    for (const [index, app] of apps.entries()) {
-      await until(
-        'Real Buddy backup worker',
-        async () => {
-          const state = await status(app);
-          report[`backup-${app.side}`] = {
-            state: state.run?.state,
-            uploadedObjects: state.run?.uploadedObjects,
-            lastCompleteAt: state.lastCompleteAt,
-          };
-          if (state.run?.state === 'incomplete') {
-            throw new Error(`Server ${app.side}: real capture failed; inspect hosted diagnostics`);
-          }
-          const [operation] = await app.db<{ status: string }[]>`
-            select status from public.media_operation where id=${sourceRuns[index]}
-          `;
-          return operation?.status === 'completed' && state.lastCompleteAt !== null;
-        },
-        Boolean,
-        180_000,
-      );
-      const [completed] = await app.db`select status from public.media_operation where id=${sourceRuns[index]}`;
-      expect(completed.status).toBe('completed');
-      await unlock(app);
-      const snapshots = await json<{ snapshots: Array<{ id: string }> }>(
-        app,
-        `${adminRoute}/snapshots`,
-        'GET',
-        app.admin.token,
-      );
-      expect(snapshots.snapshots).toHaveLength(1);
-      snapshotIds.push(snapshots.snapshots[0].id);
-      await until(
-        'Capture staging released',
-        () => absent(join(root, app.side, 'identity', 'buddy', 'runs', sourceRuns[index])),
-        Boolean,
-      );
-    }
+    const sourceRuns = await Promise.all(
+      apps.map(async (app) => {
+        const begun = await json<BuddyStatusDto>(
+          app,
+          `${adminRoute}/control`,
+          'POST',
+          app.admin.token,
+          { action: 'start' },
+          201,
+        );
+        expect(begun.run?.id).toBeTruthy();
+        return begun.run!.id;
+      }),
+    );
+    await Promise.all(
+      apps.map(async (app, index) => {
+        await until(
+          'Real Buddy backup worker',
+          async () => {
+            const state = await status(app);
+            report[`backup-${app.side}`] = {
+              state: state.run?.state,
+              uploadedObjects: state.run?.uploadedObjects,
+              lastCompleteAt: state.lastCompleteAt,
+            };
+            if (state.run?.state === 'incomplete') {
+              throw new Error(`Server ${app.side}: real capture failed; inspect hosted diagnostics`);
+            }
+            const [operation] = await app.db<{ status: string }[]>`
+              select status from public.media_operation where id=${sourceRuns[index]}
+            `;
+            return operation?.status === 'completed' && state.lastCompleteAt !== null;
+          },
+          Boolean,
+          180_000,
+        );
+        const [completed] = await app.db`select status from public.media_operation where id=${sourceRuns[index]}`;
+        expect(completed.status).toBe('completed');
+        await unlock(app);
+        const snapshots = await json<{ snapshots: Array<{ id: string }> }>(
+          app,
+          `${adminRoute}/snapshots`,
+          'GET',
+          app.admin.token,
+        );
+        expect(snapshots.snapshots).toHaveLength(1);
+        snapshotIds[index] = snapshots.snapshots[0].id;
+        await until(
+          'Capture staging released',
+          () => absent(join(root, app.side, 'identity', 'buddy', 'runs', sourceRuns[index])),
+          Boolean,
+        );
+      }),
+    );
 
     report.phase = 'committed-ciphertext-and-real-dump';
     for (const [index, app] of apps.entries()) {
@@ -649,162 +667,175 @@ it('backs up and restores two real apps bidirectionally without exposing hosted 
 
     const verificationStartedAt = Date.now();
     lifecycle.push({ timestamp: new Date().toISOString(), event: 'verification-before-pause-started' });
-    const verificationRuns: string[] = [];
-    for (const app of apps) {
-      await unlock(app);
-      const verification = await json<BuddyStatusDto>(
-        app,
-        `${adminRoute}/control`,
-        'POST',
-        app.admin.token,
-        { action: 'verify' },
-        201,
-      );
-      expect(verification.run?.id).toBeTruthy();
-      verificationRuns.push(verification.run!.id);
-    }
-    for (const [index, app] of apps.entries()) {
-      await until(
-        'Real Buddy verification settled',
-        async () => {
-          const state = await status(app);
-          const [operation] = await app.db<{ status: string; task: string; claimToken: string | null }[]>`
-            select status, snapshot->>'task' as task, "claimToken" from public.media_operation
-            where id=${verificationRuns[index]}
-          `;
-          expect(operation.task).toBe('verify');
-          if (['failed', 'cancelled'].includes(operation.status)) {
-            throw new Error(`Server ${app.side}: real verification failed; inspect hosted diagnostics`);
-          }
-          return (
-            operation.status === 'completed' &&
-            operation.claimToken === null &&
-            state.lastVerifiedAt !== null &&
-            Date.parse(state.lastVerifiedAt) >= verificationStartedAt &&
-            (await absent(join(root, app.side, 'identity', 'buddy', 'verification', verificationRuns[index])))
-          );
-        },
-        Boolean,
-      );
-      lifecycle.push({ timestamp: new Date().toISOString(), event: 'verification-settled', side: app.side });
-    }
+    const verificationRuns = await Promise.all(
+      apps.map(async (app) => {
+        await unlock(app);
+        const verification = await json<BuddyStatusDto>(
+          app,
+          `${adminRoute}/control`,
+          'POST',
+          app.admin.token,
+          { action: 'verify' },
+          201,
+        );
+        expect(verification.run?.id).toBeTruthy();
+        return verification.run!.id;
+      }),
+    );
+    await Promise.all(
+      apps.map(async (app, index) => {
+        await until(
+          'Real Buddy verification settled',
+          async () => {
+            const state = await status(app);
+            const [operation] = await app.db<{ status: string; task: string; claimToken: string | null }[]>`
+              select status, snapshot->>'task' as task, "claimToken" from public.media_operation
+              where id=${verificationRuns[index]}
+            `;
+            expect(operation.task).toBe('verify');
+            if (['failed', 'cancelled'].includes(operation.status)) {
+              throw new Error(`Server ${app.side}: real verification failed; inspect hosted diagnostics`);
+            }
+            return (
+              operation.status === 'completed' &&
+              operation.claimToken === null &&
+              state.lastVerifiedAt !== null &&
+              Date.parse(state.lastVerifiedAt) >= verificationStartedAt &&
+              (await absent(join(root, app.side, 'identity', 'buddy', 'verification', verificationRuns[index])))
+            );
+          },
+          Boolean,
+        );
+        lifecycle.push({ timestamp: new Date().toISOString(), event: 'verification-settled', side: app.side });
+      }),
+    );
     // A pause acknowledgement does not settle in-flight work. Verification completed above;
     // the durable sending pause now prevents bootstrap from starting another peer request.
-    for (const app of apps) {
-      const paused = await json<BuddyStatusDto>(
-        app,
-        `${adminRoute}/control`,
-        'POST',
-        app.admin.token,
-        { action: 'pause-sending' },
-        201,
-      );
-      expect(paused.settings?.pausedSending).toBe(true);
-      const [claims] = await app.db<{ count: number }[]>`
-        select count(*)::int as count from public.media_operation
-        where kind='buddy_backup' and "claimToken" is not null
-      `;
-      expect(claims.count).toBe(0);
-      lifecycle.push({
-        timestamp: new Date().toISOString(),
-        event: 'sending-paused-and-settled',
-        side: app.side,
-      });
-    }
+    await Promise.all(
+      apps.map(async (app) => {
+        const paused = await json<BuddyStatusDto>(
+          app,
+          `${adminRoute}/control`,
+          'POST',
+          app.admin.token,
+          { action: 'pause-sending' },
+          201,
+        );
+        expect(paused.settings?.pausedSending).toBe(true);
+        const [claims] = await app.db<{ count: number }[]>`
+          select count(*)::int as count from public.media_operation
+          where kind='buddy_backup' and "claimToken" is not null
+        `;
+        expect(claims.count).toBe(0);
+        lifecycle.push({
+          timestamp: new Date().toISOString(),
+          event: 'sending-paused-and-settled',
+          side: app.side,
+        });
+      }),
+    );
 
     report.phase = 'delete-before-restart';
     lifecycle.push({ timestamp: new Date().toISOString(), event: 'delete-started' });
-    for (const [index, app] of apps.entries()) {
-      await unlock(app);
-      const [currentPath] = await app.db<{ originalPath: string }[]>`
-        select "originalPath" from asset where id=${items[index].missing.id}
-      `;
-      items[index].missing.path = currentPath.originalPath;
-      await json(app, '/assets', 'DELETE', app.admin.token, { ids: [items[index].missing.id], force: true }, 204);
-      await until(
-        'Original physically deleted',
-        async () => {
-          const rows = await app.db`select id from asset where id=${items[index].missing.id}`;
-          return rows.length === 0 && (await absent(localMedia(root, app.side, items[index].missing.path)));
-        },
-        Boolean,
-      );
-      await json(app, `/assets/${items[index].current.id}`, 'PUT', app.admin.token, {
-        description: 'Later local change',
-        isFavorite: false,
-      });
-    }
+    await Promise.all(
+      apps.map(async (app, index) => {
+        await unlock(app);
+        const [currentPath] = await app.db<{ originalPath: string }[]>`
+          select "originalPath" from asset where id=${items[index].missing.id}
+        `;
+        items[index].missing.path = currentPath.originalPath;
+        await json(app, '/assets', 'DELETE', app.admin.token, { ids: [items[index].missing.id], force: true }, 204);
+        await until(
+          'Original physically deleted',
+          async () => {
+            const rows = await app.db`select id from asset where id=${items[index].missing.id}`;
+            return rows.length === 0 && (await absent(localMedia(root, app.side, items[index].missing.path)));
+          },
+          Boolean,
+        );
+        await json(app, `/assets/${items[index].current.id}`, 'PUT', app.admin.token, {
+          description: 'Later local change',
+          isFavorite: false,
+        });
+      }),
+    );
     // Verify the controlled restart preconditions remain true after local deletion/editing.
     const beforeRestartStates = new Map<BuddySide, BuddyStatusDto>();
-    for (const app of apps) {
-      const beforeRestart = await status(app);
-      beforeRestartStates.set(app.side, beforeRestart);
-      expect(beforeRestart.lastCompleteAt).not.toBeNull();
-      expect(beforeRestart.lastVerifiedAt).not.toBeNull();
-      expect(beforeRestart.settings?.pausedSending).toBe(true);
-      lifecycle.push({
-        timestamp: new Date().toISOString(),
-        event: 'before-restart-state',
-        side: app.side,
-        backupComplete: beforeRestart.lastCompleteAt !== null,
-        verificationComplete: beforeRestart.lastVerifiedAt !== null,
-        runState: beforeRestart.run?.state ?? null,
-        sendingPaused: beforeRestart.settings?.pausedSending,
-      });
-    }
+    await Promise.all(
+      apps.map(async (app) => {
+        const beforeRestart = await status(app);
+        beforeRestartStates.set(app.side, beforeRestart);
+        expect(beforeRestart.lastCompleteAt).not.toBeNull();
+        expect(beforeRestart.lastVerifiedAt).not.toBeNull();
+        expect(beforeRestart.settings?.pausedSending).toBe(true);
+        lifecycle.push({
+          timestamp: new Date().toISOString(),
+          event: 'before-restart-state',
+          side: app.side,
+          backupComplete: beforeRestart.lastCompleteAt !== null,
+          verificationComplete: beforeRestart.lastVerifiedAt !== null,
+          runState: beforeRestart.run?.state ?? null,
+          sendingPaused: beforeRestart.settings?.pausedSending,
+        });
+      }),
+    );
     report.phase = 'owned-compose-restart';
     lifecycle.push({ timestamp: new Date().toISOString(), event: 'compose-restart-started' });
     // Restart only the services in the owned compose file; no external stack/container names are accepted.
     await docker('docker', ['compose', '-f', compose, 'restart', 'buddy-a', 'buddy-b'], { timeout: 60_000 });
     lifecycle.push({ timestamp: new Date().toISOString(), event: 'compose-restart-returned' });
     report.phase = 'awaiting-both-peer-apis';
-    for (const app of apps) {
-      await until(
-        'Restarted API',
-        async () => {
-          try {
-            const ping = await response(app, '/server/ping');
-            await ping.body?.cancel();
-            return ping.status === 200;
-          } catch {
-            return false;
-          }
-        },
-        Boolean,
-      );
-      await unlock(app);
-      const restarted = await status(app);
-      expect(restarted.pairing).toEqual(pair);
-      expect(restarted.lastCompleteAt).toBe(beforeRestartStates.get(app.side)!.lastCompleteAt);
-      expect(restarted.lastVerifiedAt).toBe(beforeRestartStates.get(app.side)!.lastVerifiedAt);
-      expect(restarted.settings?.pausedSending).toBe(true);
-      lifecycle.push({
-        timestamp: new Date().toISOString(),
-        event: 'peer-api-ready',
-        side: app.side,
-        backupComplete: restarted.lastCompleteAt !== null,
-        verificationComplete: restarted.lastVerifiedAt !== null,
-        runState: restarted.run?.state ?? null,
-        sendingPaused: restarted.settings?.pausedSending,
-      });
-    }
+    await Promise.all(
+      apps.map(async (app) => {
+        await until(
+          'Restarted API',
+          async () => {
+            try {
+              const ping = await response(app, '/server/ping');
+              await ping.body?.cancel();
+              return ping.status === 200;
+            } catch {
+              return false;
+            }
+          },
+          Boolean,
+        );
+        await unlock(app);
+        const restarted = await status(app);
+        expect(restarted.pairing).toEqual(pair);
+        expect(restarted.lastCompleteAt).toBe(beforeRestartStates.get(app.side)!.lastCompleteAt);
+        expect(restarted.lastVerifiedAt).toBe(beforeRestartStates.get(app.side)!.lastVerifiedAt);
+        expect(restarted.settings?.pausedSending).toBe(true);
+        lifecycle.push({
+          timestamp: new Date().toISOString(),
+          event: 'peer-api-ready',
+          side: app.side,
+          backupComplete: restarted.lastCompleteAt !== null,
+          verificationComplete: restarted.lastVerifiedAt !== null,
+          runState: restarted.run?.state ?? null,
+          sendingPaused: restarted.settings?.pausedSending,
+        });
+      }),
+    );
     lifecycle.push({ timestamp: new Date().toISOString(), event: 'both-peer-apis-ready' });
-    for (const app of apps) {
-      const resumed = await json<BuddyStatusDto>(
-        app,
-        `${adminRoute}/control`,
-        'POST',
-        app.admin.token,
-        { action: 'resume-sending' },
-        201,
-      );
-      expect(resumed.settings?.pausedSending).toBe(false);
-      lifecycle.push({
-        timestamp: new Date().toISOString(),
-        event: 'sending-resumed-after-peer-readiness',
-        side: app.side,
-      });
-    }
+    await Promise.all(
+      apps.map(async (app) => {
+        const resumed = await json<BuddyStatusDto>(
+          app,
+          `${adminRoute}/control`,
+          'POST',
+          app.admin.token,
+          { action: 'resume-sending' },
+          201,
+        );
+        expect(resumed.settings?.pausedSending).toBe(false);
+        lifecycle.push({
+          timestamp: new Date().toISOString(),
+          event: 'sending-resumed-after-peer-readiness',
+          side: app.side,
+        });
+      }),
+    );
     report.phase = 'restore-after-peer-readiness';
     const restore = async (app: App, snapshotId: string, ids: string[], mode: 'keep' | 'replace') => {
       await unlock(app);
@@ -856,254 +887,268 @@ it('backs up and restores two real apps bidirectionally without exposing hosted 
       expect(adminProgress.state).toBe('completed');
       expect(adminProgress.progress).toBe(100);
     };
-    for (const [index, app] of apps.entries()) {
-      const { missing, current } = items[index];
-      const reads = transports[1 - index].metrics.objectReads;
-      await restore(app, snapshotIds[index], [missing.id, current.id], 'keep');
-      await original(app, missing);
-      await original(app, current);
-      expect(transports[1 - index].metrics.objectReads).toBeGreaterThan(reads);
-      const kept = await json<Asset>(app, `/assets/${current.id}`, 'GET', app.admin.token);
-      expect(kept.isFavorite).toBe(false);
-      expect(kept.exifInfo?.description).toBe('Later local change');
-      await restore(app, snapshotIds[index], [current.id], 'replace');
-      const replaced = await json<Asset>(app, `/assets/${current.id}`, 'GET', app.admin.token);
-      expect(replaced.isFavorite).toBe(true);
-      expect(replaced.exifInfo?.description).toBe('Captured description');
-      await original(app, current);
-    }
+    await Promise.all(
+      apps.map(async (app, index) => {
+        const { missing, current } = items[index];
+        const reads = transports[1 - index].metrics.objectReads;
+        await restore(app, snapshotIds[index], [missing.id, current.id], 'keep');
+        await Promise.all([original(app, missing), original(app, current)]);
+        expect(transports[1 - index].metrics.objectReads).toBeGreaterThan(reads);
+        const kept = await json<Asset>(app, `/assets/${current.id}`, 'GET', app.admin.token);
+        expect(kept.isFavorite).toBe(false);
+        expect(kept.exifInfo?.description).toBe('Later local change');
+        await restore(app, snapshotIds[index], [current.id], 'replace');
+        const replaced = await json<Asset>(app, `/assets/${current.id}`, 'GET', app.admin.token);
+        expect(replaced.isFavorite).toBe(true);
+        expect(replaced.exifInfo?.description).toBe('Captured description');
+        await original(app, current);
+      }),
+    );
 
     report.phase = 'no-hosted-buddy-photo-access';
-    for (const [index, app] of apps.entries()) {
-      await unlock(app);
-      await unlock(app, app.member);
-      const owned = [items[index].missing.id, items[index].current.id].sort();
-      for (const [session, expected] of [
-        [app.admin, owned],
-        [app.member, [items[index].member.id]],
-      ] as const) {
-        const stats = await json<{ total: number }>(app, '/assets/statistics', 'GET', session.token);
-        expect(stats.total).toBe(expected.length);
-        const search = await json<{ assets: { items: Array<{ id: string }> } }>(
-          app,
-          '/search/metadata',
-          'POST',
-          session.token,
-          {},
-        );
-        expect(search.assets.items.map((item) => item.id).sort()).toEqual(expected);
-        const timeline = await json<{ id: string[] }>(app, '/timeline/ordered?sort=filename', 'GET', session.token);
-        expect(timeline.id.toSorted()).toEqual(expected);
-        const browse = await json<Browse>(app, `${ownerRoute}/snapshots/${snapshotIds[index]}`, 'GET', session.token);
-        expect(browse.items.map((item) => item.id).sort()).toEqual(expected);
-        const refusedSnapshot = await response(
-          app,
-          `${ownerRoute}/snapshots/${snapshotIds[1 - index]}`,
-          'GET',
-          session.token,
-        );
-        expect(refusedSnapshot.status).toBe(404);
-        await refusedSnapshot.body?.cancel();
-        for (const path of ['', '/original', '/thumbnail']) {
-          const hidden = await response(app, `/assets/${items[1 - index].missing.id}${path}`, 'GET', session.token);
-          expect([400, 403, 404]).toContain(hidden.status);
-          await hidden.body?.cancel();
+    await Promise.all(
+      apps.map(async (app, index) => {
+        await Promise.all([unlock(app), unlock(app, app.member)]);
+        const owned = [items[index].missing.id, items[index].current.id].sort();
+        for (const [session, expected] of [
+          [app.admin, owned],
+          [app.member, [items[index].member.id]],
+        ] as const) {
+          const stats = await json<{ total: number }>(app, '/assets/statistics', 'GET', session.token);
+          expect(stats.total).toBe(expected.length);
+          const search = await json<{ assets: { items: Array<{ id: string }> } }>(
+            app,
+            '/search/metadata',
+            'POST',
+            session.token,
+            {},
+          );
+          expect(search.assets.items.map((item) => item.id).sort()).toEqual(expected);
+          const timeline = await json<{ id: string[] }>(app, '/timeline/ordered?sort=filename', 'GET', session.token);
+          expect(timeline.id.toSorted()).toEqual(expected);
+          const browse = await json<Browse>(app, `${ownerRoute}/snapshots/${snapshotIds[index]}`, 'GET', session.token);
+          expect(browse.items.map((item) => item.id).sort()).toEqual(expected);
+          const refusedSnapshot = await response(
+            app,
+            `${ownerRoute}/snapshots/${snapshotIds[1 - index]}`,
+            'GET',
+            session.token,
+          );
+          expect(refusedSnapshot.status).toBe(404);
+          await refusedSnapshot.body?.cancel();
+          for (const path of ['', '/original', '/thumbnail']) {
+            const hidden = await response(app, `/assets/${items[1 - index].missing.id}${path}`, 'GET', session.token);
+            expect([400, 403, 404]).toContain(hidden.status);
+            await hidden.body?.cancel();
+          }
         }
-      }
-      const adminHosted = await response(
-        app,
-        `${adminRoute}/snapshots/${snapshotIds[1 - index]}`,
-        'GET',
-        app.admin.token,
-      );
-      expect(adminHosted.status).toBe(404);
-      await adminHosted.body?.cancel();
-      const albums = await json<Array<{ id: string }>>(app, '/albums', 'GET', app.admin.token);
-      expect(albums.map((album) => album.id).sort()).toEqual([items[index].album, items[index].emptyAlbum].sort());
-      const foreignSelection = await response(app, `${ownerRoute}/restore`, 'POST', app.member.token, {
-        snapshotId: snapshotIds[index],
-        scope: 'asset',
-        assetIds: [items[index].current.id],
-        confirm: true,
-      });
-      expect(foreignSelection.status).toBe(404);
-      await foreignSelection.body?.cancel();
-      await json(app, `/assets/${items[index].current.id}`, 'PUT', app.admin.token, { visibility: 'locked' });
-      await json(app, '/auth/session/lock', 'POST', app.admin.token, undefined, 204);
-      const lockedOriginal = await response(app, `/assets/${items[index].current.id}/original`, 'GET', app.admin.token);
-      // sendFile maps denied originals to the same generic 404 as a missing file, without media metadata.
-      expect(lockedOriginal.status).toBe(404);
-      expect(lockedOriginal.headers.get('content-type')).toMatch(/^application\/json\b/);
-      expect(lockedOriginal.headers.get('content-disposition')).toBeNull();
-      expect(await lockedOriginal.json()).toEqual({
-        message: 'Not Found',
-        displayError: {
-          version: 1,
-          code: 'http_not_found',
-          args: {},
-          fallback: { locale: 'en', message: 'The requested resource is unavailable.' },
-        },
-      });
-      for (const path of [`${ownerRoute}/snapshots/${snapshotIds[index]}`, `${adminRoute}/preflight`]) {
-        const locked = await response(
+        const adminHosted = await response(
           app,
-          path,
-          path.endsWith('preflight') ? 'POST' : 'GET',
+          `${adminRoute}/snapshots/${snapshotIds[1 - index]}`,
+          'GET',
           app.admin.token,
-          path.endsWith('preflight') ? {} : undefined,
         );
-        expect(locked.status).toBe(403);
-        await locked.body?.cancel();
-      }
-      await unlock(app);
-      await original(app, items[index].current);
-      await original(app, items[index].missing);
-    }
+        expect(adminHosted.status).toBe(404);
+        await adminHosted.body?.cancel();
+        const albums = await json<Array<{ id: string }>>(app, '/albums', 'GET', app.admin.token);
+        expect(albums.map((album) => album.id).sort()).toEqual([items[index].album, items[index].emptyAlbum].sort());
+        const foreignSelection = await response(app, `${ownerRoute}/restore`, 'POST', app.member.token, {
+          snapshotId: snapshotIds[index],
+          scope: 'asset',
+          assetIds: [items[index].current.id],
+          confirm: true,
+        });
+        expect(foreignSelection.status).toBe(404);
+        await foreignSelection.body?.cancel();
+        await json(app, `/assets/${items[index].current.id}`, 'PUT', app.admin.token, { visibility: 'locked' });
+        await json(app, '/auth/session/lock', 'POST', app.admin.token, undefined, 204);
+        const lockedOriginal = await response(
+          app,
+          `/assets/${items[index].current.id}/original`,
+          'GET',
+          app.admin.token,
+        );
+        // sendFile maps denied originals to the same generic 404 as a missing file, without media metadata.
+        expect(lockedOriginal.status).toBe(404);
+        expect(lockedOriginal.headers.get('content-type')).toMatch(/^application\/json\b/);
+        expect(lockedOriginal.headers.get('content-disposition')).toBeNull();
+        expect(await lockedOriginal.json()).toEqual({
+          message: 'Not Found',
+          displayError: {
+            version: 1,
+            code: 'http_not_found',
+            args: {},
+            fallback: { locale: 'en', message: 'The requested resource is unavailable.' },
+          },
+        });
+        for (const path of [`${ownerRoute}/snapshots/${snapshotIds[index]}`, `${adminRoute}/preflight`]) {
+          const locked = await response(
+            app,
+            path,
+            path.endsWith('preflight') ? 'POST' : 'GET',
+            app.admin.token,
+            path.endsWith('preflight') ? {} : undefined,
+          );
+          expect(locked.status).toBe(403);
+          await locked.body?.cancel();
+        }
+        await unlock(app);
+        await Promise.all([original(app, items[index].current), original(app, items[index].missing)]);
+      }),
+    );
     // Unlike the earlier paused restart, pending verification must survive without a
     // sending pause or a new start/resume command. Explicit peer backpressure (429) is
     // a prerequisite wait until both owned APIs are ready. Transport errors and 503s
     // consume the bounded execution retry, covered by the Buddy worker regression tests;
     // every accidental forwarding failure here still fails this conformance run.
     report.phase = 'awaiting-both-peer-apis';
-    for (const transport of transports) transport.setUnavailable(true, 429);
+    // Use a bounded Retry-After so durable waiting-peer requeue survives the full compose restart
+    // without forcing the acceptance lane to sit idle for 60–120 seconds after both peers recover.
+    for (const transport of transports) transport.setUnavailable(true, 429, 5);
     const pending = new Map<BuddySide, { id: string; verifiedAt: string | null; completedAt: string | null }>();
-    for (const app of apps) {
-      await unlock(app);
-      const before = await status(app);
-      expect(before.settings?.pausedSending).toBe(false);
-      const verification = await json<BuddyStatusDto>(
-        app,
-        `${adminRoute}/control`,
-        'POST',
-        app.admin.token,
-        { action: 'verify' },
-        201,
-      );
-      expect(verification.run?.id).toBeTruthy();
-      pending.set(app.side, {
-        id: verification.run!.id,
-        verifiedAt: before.lastVerifiedAt,
-        completedAt: before.lastCompleteAt,
-      });
-    }
-    for (const [index, app] of apps.entries()) {
-      const prior = pending.get(app.side)!;
-      await until(
-        'Unavailable peer settled under its durable claim',
-        async () => {
-          const state = await status(app);
-          const [operation] = await app.db<
-            { status: string; claimToken: string | null; retryAt: Date | null; task: string }[]
-          >`
-          select status, "claimToken", "retryAt", snapshot->>'task' as task
-          from public.media_operation where id=${prior.id}
-        `;
-          expect(operation.task).toBe('verify');
-          expect(state.settings?.pausedSending).toBe(false);
-          expect(state.lastVerifiedAt).toBe(prior.verifiedAt);
-          expect(state.lastCompleteAt).toBe(prior.completedAt);
-          if (['failed', 'cancelled', 'completed'].includes(operation.status)) {
-            throw new Error(`Server ${app.side}: pending verification did not preserve the peer outage`);
-          }
-          return (
-            operation.status === 'queued' &&
-            operation.claimToken === null &&
-            operation.retryAt !== null &&
-            state.run?.id === prior.id &&
-            state.run.state === 'waiting-peer' &&
-            transports[1 - index].outages.some((outage) => outage.category === 'handshake' && outage.status === 429)
-          );
-        },
-        Boolean,
-      );
-      lifecycle.push({
-        timestamp: new Date().toISOString(),
-        event: 'unpaused-verification-waiting-peer',
-        side: app.side,
-      });
-    }
+    await Promise.all(
+      apps.map(async (app) => {
+        await unlock(app);
+        const before = await status(app);
+        expect(before.settings?.pausedSending).toBe(false);
+        const verification = await json<BuddyStatusDto>(
+          app,
+          `${adminRoute}/control`,
+          'POST',
+          app.admin.token,
+          { action: 'verify' },
+          201,
+        );
+        expect(verification.run?.id).toBeTruthy();
+        pending.set(app.side, {
+          id: verification.run!.id,
+          verifiedAt: before.lastVerifiedAt,
+          completedAt: before.lastCompleteAt,
+        });
+      }),
+    );
+    await Promise.all(
+      apps.map(async (app, index) => {
+        const prior = pending.get(app.side)!;
+        await until(
+          'Unavailable peer settled under its durable claim',
+          async () => {
+            const state = await status(app);
+            const [operation] = await app.db<
+              { status: string; claimToken: string | null; retryAt: Date | null; task: string }[]
+            >`
+            select status, "claimToken", "retryAt", snapshot->>'task' as task
+            from public.media_operation where id=${prior.id}
+          `;
+            expect(operation.task).toBe('verify');
+            expect(state.settings?.pausedSending).toBe(false);
+            expect(state.lastVerifiedAt).toBe(prior.verifiedAt);
+            expect(state.lastCompleteAt).toBe(prior.completedAt);
+            if (['failed', 'cancelled', 'completed'].includes(operation.status)) {
+              throw new Error(`Server ${app.side}: pending verification did not preserve the peer outage`);
+            }
+            return (
+              operation.status === 'queued' &&
+              operation.claimToken === null &&
+              operation.retryAt !== null &&
+              state.run?.id === prior.id &&
+              state.run.state === 'waiting-peer' &&
+              transports[1 - index].outages.some((outage) => outage.category === 'handshake' && outage.status === 429)
+            );
+          },
+          Boolean,
+        );
+        lifecycle.push({
+          timestamp: new Date().toISOString(),
+          event: 'unpaused-verification-waiting-peer',
+          side: app.side,
+        });
+      }),
+    );
     await docker('docker', ['compose', '-f', compose, 'restart', 'buddy-a', 'buddy-b'], { timeout: 60_000 });
-    for (const app of apps) {
-      await until(
-        'Unpaused restarted API',
-        async () => {
-          try {
-            const ping = await response(app, '/server/ping');
-            await ping.body?.cancel();
-            return ping.status === 200;
-          } catch {
-            return false;
-          }
-        },
-        Boolean,
-      );
-      await unlock(app);
-      const state = await status(app);
-      const prior = pending.get(app.side)!;
-      expect(state.settings?.pausedSending).toBe(false);
-      expect(state.run?.id).toBe(prior.id);
-      expect(state.lastVerifiedAt).toBe(prior.verifiedAt);
-      expect(state.lastCompleteAt).toBe(prior.completedAt);
-    }
+    await Promise.all(
+      apps.map(async (app) => {
+        await until(
+          'Unpaused restarted API',
+          async () => {
+            try {
+              const ping = await response(app, '/server/ping');
+              await ping.body?.cancel();
+              return ping.status === 200;
+            } catch {
+              return false;
+            }
+          },
+          Boolean,
+        );
+        await unlock(app);
+        const state = await status(app);
+        const prior = pending.get(app.side)!;
+        expect(state.settings?.pausedSending).toBe(false);
+        expect(state.run?.id).toBe(prior.id);
+        expect(state.lastVerifiedAt).toBe(prior.verifiedAt);
+        expect(state.lastCompleteAt).toBe(prior.completedAt);
+      }),
+    );
     const peerAvailableAt = Date.now();
     for (const transport of transports) transport.setUnavailable(false);
-    for (const app of apps) {
-      const prior = pending.get(app.side)!;
-      await until(
-        'Same pending verification recovered automatically',
-        async () => {
-          const state = await status(app);
-          const [operation] = await app.db<
-            {
-              status: string;
-              claimActive: boolean;
-              retryAt: string | null;
-              claimExpiresAt: string | null;
-              heartbeatAt: string | null;
-              attempt: number;
-              autoRetries: number;
-              task: string;
-            }[]
-          >`
-          select status, "claimToken" is not null as "claimActive", "retryAt", "claimExpiresAt",
-            "heartbeatAt", attempt, "autoRetries", snapshot->>'task' as task
-          from public.media_operation where id=${prior.id}
-        `;
-          report[`unpaused-recovery-${app.side}`] = {
-            ...operation,
-            sameOperation: state.run?.id === prior.id,
-            runState: state.run?.state,
-            lastVerifiedAt: state.lastVerifiedAt,
-            peerAvailableAt: new Date(peerAvailableAt).toISOString(),
-          };
-          expect(operation.task).toBe('verify');
-          expect(state.settings?.pausedSending).toBe(false);
-          expect(state.lastCompleteAt).toBe(prior.completedAt);
-          if (['failed', 'cancelled'].includes(operation.status)) {
-            throw new Error(`Server ${app.side}: durable unpaused verification failed`);
-          }
-          return (
-            operation.status === 'completed' &&
-            !operation.claimActive &&
-            state.run?.id === prior.id &&
-            state.run.state === 'complete' &&
-            state.lastVerifiedAt !== null &&
-            Date.parse(state.lastVerifiedAt) >= peerAvailableAt &&
-            (await absent(join(root, app.side, 'identity', 'buddy', 'verification', prior.id)))
-          );
-        },
-        Boolean,
-        180_000,
-      );
-      const index = apps.indexOf(app);
-      await original(app, items[index].current);
-      await original(app, items[index].missing);
-      lifecycle.push({
-        timestamp: new Date().toISOString(),
-        event: 'unpaused-verification-recovered-and-settled',
-        side: app.side,
-      });
-    }
+    await Promise.all(
+      apps.map(async (app, index) => {
+        const prior = pending.get(app.side)!;
+        await until(
+          'Same pending verification recovered automatically',
+          async () => {
+            const state = await status(app);
+            const [operation] = await app.db<
+              {
+                status: string;
+                claimActive: boolean;
+                retryAt: string | null;
+                claimExpiresAt: string | null;
+                heartbeatAt: string | null;
+                attempt: number;
+                autoRetries: number;
+                task: string;
+              }[]
+            >`
+            select status, "claimToken" is not null as "claimActive", "retryAt", "claimExpiresAt",
+              "heartbeatAt", attempt, "autoRetries", snapshot->>'task' as task
+            from public.media_operation where id=${prior.id}
+          `;
+            report[`unpaused-recovery-${app.side}`] = {
+              ...operation,
+              sameOperation: state.run?.id === prior.id,
+              runState: state.run?.state,
+              lastVerifiedAt: state.lastVerifiedAt,
+              peerAvailableAt: new Date(peerAvailableAt).toISOString(),
+            };
+            expect(operation.task).toBe('verify');
+            expect(state.settings?.pausedSending).toBe(false);
+            expect(state.lastCompleteAt).toBe(prior.completedAt);
+            if (['failed', 'cancelled'].includes(operation.status)) {
+              throw new Error(`Server ${app.side}: durable unpaused verification failed`);
+            }
+            return (
+              operation.status === 'completed' &&
+              !operation.claimActive &&
+              state.run?.id === prior.id &&
+              state.run.state === 'complete' &&
+              state.lastVerifiedAt !== null &&
+              Date.parse(state.lastVerifiedAt) >= peerAvailableAt &&
+              (await absent(join(root, app.side, 'identity', 'buddy', 'verification', prior.id)))
+            );
+          },
+          Boolean,
+          180_000,
+        );
+        await Promise.all([original(app, items[index].current), original(app, items[index].missing)]);
+        lifecycle.push({
+          timestamp: new Date().toISOString(),
+          event: 'unpaused-verification-recovered-and-settled',
+          side: app.side,
+        });
+      }),
+    );
     if (coordinator) {
       expect(coordinator.errors).toEqual([]);
       const paths = new Set([...coordinator.cloud.routes.keys(), 'GET /.well-known/frameleaf-services']);
@@ -1152,21 +1197,27 @@ it('backs up and restores two real apps bidirectionally without exposing hosted 
     report.privacy = 'both-hosted-snapshots-and-normal-photo-routes-refused; own-content-positive';
   } finally {
     // Persist the observations that failed acceptance too; success-only evidence hid the causal error.
-    report.transport = transports.map((transport, index) => ({
-      destination: BUDDY_SIDES[index],
-      ...transport.metrics,
-      failures: [...transport.failures],
-      diagnostics: [...transport.diagnostics],
-      deliberateOutages: [...transport.outages],
-    }));
+    report.transport = transports.flatMap((transport, index) =>
+      transport
+        ? [
+            {
+              destination: BUDDY_SIDES[index],
+              ...transport.metrics,
+              failures: [...transport.failures],
+              diagnostics: [...transport.diagnostics],
+              deliberateOutages: [...transport.outages],
+            },
+          ]
+        : [],
+    );
     report.durationMs = Date.now() - started;
     try {
       await writeFile(join(root, 'evidence', 'buddy.json'), JSON.stringify(report, null, 2));
     } finally {
       await Promise.allSettled([
-        ...transports.map((transport) => transport.close()),
+        ...transports.filter(Boolean).map((transport) => transport.close()),
         coordinator?.cloud.close(),
-        ...apps.map((app) => app.db.end({ timeout: 5 })),
+        ...apps.filter(Boolean).map((app) => app.db.end({ timeout: 5 })),
       ]);
     }
   }

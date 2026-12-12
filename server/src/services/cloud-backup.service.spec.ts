@@ -99,6 +99,25 @@ vi.mock('src/utils/cloud-backup-key-channel.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('src/utils/cloud-backup-key-channel.js')>()),
   loadBackupWorkerIdentity: vi.fn(),
 }));
+vi.mock('node:crypto', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:crypto')>();
+  return {
+    ...actual,
+    scrypt: (
+      password: Parameters<typeof actual.scrypt>[0],
+      salt: Parameters<typeof actual.scrypt>[1],
+      keylen: number,
+      optionsOrCallback: Parameters<typeof actual.scrypt>[3],
+      callback?: Parameters<typeof actual.scrypt>[4],
+    ) => {
+      if (typeof optionsOrCallback === 'function') {
+        actual.scrypt(password, salt, keylen, optionsOrCallback);
+      } else {
+        actual.scrypt(password, salt, keylen, { ...optionsOrCallback, N: 1024 }, callback!);
+      }
+    },
+  };
+});
 vi.mock('node:dns', async (importOriginal) => ({
   ...(await importOriginal<typeof import('node:dns')>()),
   lookup: vi.fn(),

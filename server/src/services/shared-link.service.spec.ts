@@ -5,7 +5,9 @@ import { controllers } from 'src/controllers/index.js';
 import { AssetIdErrorReason } from 'src/dtos/asset-ids.response.dto.js';
 import { SHARED_LINK_PASSWORD_MASK, emptySharedLinkStats, mapSharedLink } from 'src/dtos/shared-link.dto.js';
 import {
+  AlbumKind,
   AssetFileType,
+  AssetOrder,
   AssetType,
   CacheControl,
   MetadataKey,
@@ -512,6 +514,97 @@ describe(SharedLinkService.name, () => {
       expect(mocks.sharedLink.update).toHaveBeenCalledWith(expect.objectContaining({ webSizeOnly: false }));
       // a link without an option row is not limited
       expect(edited.webSizeOnly).toBe(false);
+    });
+  });
+
+  describe('includeSubAlbums', () => {
+    it('stores includeSubAlbums on create and edit, defaulting to false', async () => {
+      const album = AlbumFactory.from().asset().build();
+      const sharedLink = SharedLinkFactory.from().album(album).build();
+      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([album.id]));
+      mocks.sharedLink.create.mockResolvedValue({ ...getForSharedLink(sharedLink), includeSubAlbums: true });
+
+      const created = await sut.create(authStub.admin, {
+        type: SharedLinkType.Album,
+        albumId: album.id,
+        includeSubAlbums: true,
+      });
+
+      expect(mocks.sharedLink.create).toHaveBeenCalledWith(expect.objectContaining({ includeSubAlbums: true }));
+      expect(created.includeSubAlbums).toBe(true);
+
+      mocks.sharedLink.get.mockResolvedValue(getForSharedLink(sharedLink));
+      mocks.sharedLink.update.mockResolvedValue(getForSharedLink(sharedLink));
+      const edited = await sut.update(authStub.admin, sharedLink.id, { includeSubAlbums: false });
+      expect(mocks.sharedLink.update).toHaveBeenCalledWith(expect.objectContaining({ includeSubAlbums: false }));
+      expect(edited.includeSubAlbums).toBe(false);
+    });
+
+    it('rejects includeSubAlbums on individual shared links during update', async () => {
+      const sharedLink = SharedLinkFactory.from().asset(undefined, withExif).build();
+      mocks.sharedLink.get.mockResolvedValue(getForSharedLink(sharedLink));
+
+      await expect(sut.update(authStub.admin, sharedLink.id, { includeSubAlbums: true })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(mocks.sharedLink.update).not.toHaveBeenCalled();
+    });
+
+    it('includes reachable sub-albums on getMine when includeSubAlbums is enabled and hides NSFW thumbnails', async () => {
+      const album = AlbumFactory.from().asset().build();
+      const sharedLink = SharedLinkFactory.from().album(album).build();
+      const visibleThumb = newUuid();
+      const hiddenThumb = newUuid();
+      const subA = {
+        id: newUuid(),
+        parentId: album.id,
+        albumName: 'Day 1',
+        description: null,
+        kind: AlbumKind.Album,
+        albumThumbnailAssetId: visibleThumb,
+        assetCount: 4,
+        order: AssetOrder.Desc,
+        isCustomOrder: false,
+        icon: null,
+        color: null,
+      };
+      const subB = {
+        id: newUuid(),
+        parentId: album.id,
+        albumName: 'Day 2',
+        description: 'Hidden thumb',
+        kind: AlbumKind.Album,
+        albumThumbnailAssetId: hiddenThumb,
+        assetCount: 2,
+        order: AssetOrder.Asc,
+        isCustomOrder: false,
+        icon: null,
+        color: null,
+      };
+      mocks.sharedLink.get.mockResolvedValue({ ...getForSharedLink(sharedLink), includeSubAlbums: true });
+      mocks.sharedLink.getSubAlbums.mockResolvedValue([subA, subB]);
+      mocks.asset.getHiddenContentAssetIds.mockResolvedValue(new Set([hiddenThumb]));
+
+      const visitorAuth = {
+        ...authStub.admin,
+        sharedLink: {
+          id: sharedLink.id,
+          userId: authStub.admin.user.id,
+          albumId: album.id,
+          expiresAt: null,
+          showExif: true,
+          allowUpload: false,
+          allowDownload: true,
+          password: null,
+          includeSubAlbums: true,
+        },
+      };
+
+      const mine = await sut.getMine(visitorAuth, []);
+
+      expect(mocks.sharedLink.getSubAlbums).toHaveBeenCalledWith(album.id, expect.any(String), expect.any(Object));
+      expect(mine.includeSubAlbums).toBe(true);
+      expect(mine.subAlbums).toEqual([subA, { ...subB, albumThumbnailAssetId: null }]);
     });
   });
 

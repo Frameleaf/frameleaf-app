@@ -12,6 +12,7 @@ import type { AlbumSummary } from 'src/repositories/album-summary.repository.js'
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import type { AlbumMapMarkerSearchOptions } from 'src/repositories/map.repository.js';
 import type { DB } from 'src/schema/index.js';
+import type { SubAlbumAccessChange } from 'src/utils/album-subtree.js';
 import { ALBUM_ICON_GROUPS, ALBUM_ICON_NAMES, MDI_ICON_CATALOGUE_VERSION } from 'src/constants/album-icons.js';
 import { OnEvent } from 'src/decorators.js';
 import {
@@ -500,6 +501,19 @@ export class AlbumService extends BaseService {
       : this.partnerOriginRepository.getPartnerAlbumIds(ownerId);
   }
 
+  /** FL-2068: mark the members whose share also covers the sub-albums. */
+  private async withSubtreeMembers(album: AlbumResponseDto): Promise<AlbumResponseDto> {
+    const userIds = new Set(await this.albumUserRepository.getSubtreeUserIds(album.id));
+    return userIds.size === 0
+      ? album
+      : {
+          ...album,
+          albumUsers: album.albumUsers.map((member) =>
+            userIds.has(member.user.id) ? { ...member, includeSubAlbums: true } : member,
+          ),
+        };
+  }
+
   /** Supporter option (b): mark the members who are supporters. A shared-link visitor is not told. */
   private async withSupporters(auth: AuthDto, albums: AlbumResponseDto[]): Promise<AlbumResponseDto[]> {
     if (auth.sharedLink || albums.length === 0) {
@@ -829,7 +843,7 @@ export class AlbumService extends BaseService {
           ...withSupporters,
           albumUsers: withSupporters.albumUsers.map((member) => ({ ...member, user: { ...member.user, email: '' } })),
         }
-      : withSupporters;
+      : await this.withSubtreeMembers(withSupporters);
     return {
       ...this.withReadableParent(response, readable),
       startDate: asDateTimeString(albumMetadataForIds?.startDate ?? undefined),
@@ -1491,9 +1505,10 @@ export class AlbumService extends BaseService {
 
     // The descendant/cycle check runs inside reparent's transaction (atomic with
     // the parent update) to avoid a TOCTOU race between concurrent reparents.
-    await (expectedParentId === undefined
+    const subAlbums = await (expectedParentId === undefined
       ? this.albumRepository.reparent(album.id, newParentId)
       : this.albumRepository.reparent(album.id, newParentId, expectedParentId));
+    await this.announceSubAlbumAccess(auth, subAlbums);
   }
 
   private async requireParentAlbum(auth: AuthDto, id: string): Promise<void> {
@@ -1852,7 +1867,7 @@ export class AlbumService extends BaseService {
     }
   }
 
-  async addUsers(auth: AuthDto, id: string, { albumUsers }: AddUsersDto): Promise<AlbumResponseDto> {
+  async addUsers(auth: AuthDto, id: string, { albumUsers, includeSubAlbums }: AddUsersDto): Promise<AlbumResponseDto> {
     await this.requireAccess({ auth, permission: Permission.AlbumShare, ids: [id] });
 
     const album = await this.findOrFail(id, auth, { withAssets: false });
@@ -1884,13 +1899,15 @@ export class AlbumService extends BaseService {
       }
 
       // FL-777: one locked write, so group reconciliation never interleaves; group-given access becomes direct
-      const result = await this.albumUserRepository.shareDirectly({
+      const { result, subAlbums } = await this.albumUserRepository.shareDirectly({
         albumId: id,
         userId,
         role: invitedRole,
         invitedById: auth.user.id,
         space,
+        includeSubAlbums,
       });
+      await this.announceSubAlbumAccess(auth, subAlbums);
       if (result === 'changed') {
         // a group-given role the owner has now set directly: an open album page follows without a reload
         this.sendAccessChange(album, userId, invitedRole);
@@ -1937,7 +1954,8 @@ export class AlbumService extends BaseService {
       requireSpaceOwner(album, auth.user.id);
     }
 
-    await this.albumUserRepository.delete({ albumId: id, userId });
+    const subAlbums = await this.albumUserRepository.delete({ albumId: id, userId });
+    await this.announceSubAlbumAccess(auth, subAlbums);
     // FL-1767: a link to the album that a former member made stops working with their membership
     for (const link of await this.sharedLinkRepository.getAll({ userId, albumId: id })) {
       await this.sharedLinkRepository.remove(link.id);
@@ -1970,6 +1988,21 @@ export class AlbumService extends BaseService {
     const recipients = new Set([userId, ...album.albumUsers.map(({ user }) => user.id)]);
     for (const recipient of recipients) {
       this.websocketRepository.clientSend('AlbumUserUpdateV1', recipient, { albumId: album.id, userId, role });
+    }
+  }
+
+  /** FL-2068: the same for sub-albums whose access followed a share of an album above. */
+  private async announceSubAlbumAccess(auth: AuthDto, changes: SubAlbumAccessChange[]) {
+    for (const { albumId, userId, role } of changes) {
+      this.sendAccessChange({ id: albumId, albumUsers: [{ user: auth.user }] }, userId, role);
+      if (role === null) {
+        await this.eventRepository.emit('AlbumUserRemove', {
+          albumId,
+          userId,
+          removedById: auth.user.id,
+          viaParent: true,
+        });
+      }
     }
   }
 
@@ -2007,12 +2040,20 @@ export class AlbumService extends BaseService {
       }
     }
 
-    if (album.albumUsers.every(({ user }) => user.id !== userId)) {
+    const member = album.albumUsers.find(({ user }) => user.id === userId);
+    if (!member) {
       throw new BadRequestException('Album not shared with user');
     }
 
-    await this.albumUserRepository.update({ albumId: id, userId }, { role: dto.role });
+    const subAlbums = await this.albumUserRepository.update(
+      { albumId: id, userId },
+      { role: dto.role, includeSubAlbums: space ? undefined : dto.includeSubAlbums },
+    );
+    await this.announceSubAlbumAccess(auth, subAlbums);
     this.sendAccessChange(album, userId, dto.role);
+    if (dto.includeSubAlbums !== undefined && member.role === dto.role) {
+      return; // only the reach of the share changed, not the role
+    }
     // FL-228: the member's access changed
     await this.eventRepository.emit('PushNotify', {
       type: PushEventType.AccessChanged,

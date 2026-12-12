@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import z from 'zod';
 import {
   type DesktopModelCatalogue,
   type DesktopModelProfile,
+  loadDesktopModelCatalogue,
   parseDesktopModelCatalogue,
 } from 'src/utils/desktop-model-catalogue.js';
 import { canonicalJson } from 'src/utils/object.js';
@@ -65,3 +68,18 @@ export const parseDesktopClipSpaces = (value: unknown, catalogue: DesktopModelCa
 };
 export const findDesktopClipSpace = (catalogue: DesktopClipSpaces, key: string): DesktopClipSpace | undefined =>
   catalogue.spaces.find((space) => space.visualModelKey === key || space.textModelKeys.includes(key));
+
+let cachedRawSpaces: string | undefined;
+let cachedSpacesCatalogue: DesktopModelCatalogue | undefined;
+let releasedClipSpaces: DesktopClipSpaces | undefined;
+export const loadDesktopClipSpaces = (): DesktopClipSpaces => {
+  const raw = readFileSync(join(import.meta.dirname, '../../resources/desktop/model-spaces.json'), 'utf8');
+  const catalogue = loadDesktopModelCatalogue();
+  if (raw !== cachedRawSpaces || catalogue !== cachedSpacesCatalogue || !releasedClipSpaces) {
+    const parsed = parseDesktopClipSpaces(JSON.parse(raw), catalogue);
+    cachedRawSpaces = raw;
+    cachedSpacesCatalogue = catalogue;
+    releasedClipSpaces = parsed;
+  }
+  return releasedClipSpaces;
+};

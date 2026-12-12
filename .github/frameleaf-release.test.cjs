@@ -357,6 +357,11 @@ const testJobNames = [
   "Lint Web Half (components)",
   "Lint Web Half (rest)",
   "Test Web",
+  "Web Lane (format-build)",
+  "Web Lane (check)",
+  "Web Lane (unit-1)",
+  "Web Lane (unit-2)",
+  "Web Lane (unit-3)",
   "Test i18n",
   "End-to-End Lint",
   "Medium Test Image",
@@ -464,7 +469,7 @@ test("same-SHA Test qualification requires every real non-mobile job, including 
   const evidence = await requireTestQualification(sha, fixture.request);
   assert.equal(evidence.runId, 42);
   assert.equal(evidence.attempt, 2);
-  assert.equal(evidence.jobs.length, 73);
+  assert.equal(evidence.jobs.length, 78);
   assert.equal(
     evidence.jobs.filter((job) =>
       job.name.startsWith("End-to-End Tests (Server & CLI)"),
