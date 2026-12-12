@@ -362,7 +362,7 @@
     color: var(--fl-muted);
   }
   .pv-crumb {
-    padding: 2px var(--fl-space-2);
+    padding: var(--fl-space-1) var(--fl-space-2);
     border: 0;
     border-radius: var(--fl-radius-control);
     background: transparent;
@@ -374,7 +374,7 @@
     background: var(--fl-raised);
   }
   .pv-crumb-current {
-    padding: 2px var(--fl-space-2);
+    padding: var(--fl-space-1) var(--fl-space-2);
     color: var(--fl-muted);
     font-weight: 500;
   }
@@ -422,7 +422,7 @@
   .pv-subalbum-meta {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--fl-space-1);
     padding: var(--fl-space-3);
     min-width: 0;
   }
