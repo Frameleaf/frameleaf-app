@@ -3,7 +3,7 @@ import { get, isEqual, isNil, set } from 'lodash-es';
 import { createHash } from 'node:crypto';
 import { SAVED_SEARCH_MAX_COUNT, type UserPreferencesUpdateDto } from 'src/dtos/user-preferences.dto.js';
 import { AssetOrder, UserMetadataKey } from 'src/enum.js';
-import { DeepPartial, SavedSearch, SIDEBAR_SECTIONS, UserMetadataItem, UserPreferences } from 'src/types.js';
+import { DeepPartial, SIDEBAR_SECTIONS, SavedSearch, UserMetadataItem, UserPreferences } from 'src/types.js';
 import { DecimalSize } from 'src/utils/bytes.js';
 import { emptySuppressionPreferences } from 'src/utils/hidden-content.js';
 import { getKeysDeep } from 'src/utils/misc.js';
