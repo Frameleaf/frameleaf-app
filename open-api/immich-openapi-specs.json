@@ -68434,7 +68434,7 @@
         "x-immich-permission": "album.update"
       },
       "put": {
-        "description": "Add an album or collection you own to the shared space, or change whether its sub-albums are included. Everyone in the space can view it from then on, including people who join later; only people the album itself is shared with can change it. No item moves or is copied. An owner or editor of the space may add albums; a viewer may not. A Locked album cannot be added.",
+        "description": "Add an album or collection you own to the shared space, or change whether its sub-albums are included. With `includeSubAlbums` set, everyone in the space can view it from then on, including people who join later; left out, the album is only listed. Only people the album itself is shared with can change it. No item moves or is copied. An owner or editor of the space may add albums; a viewer may not. A Locked album cannot be added.",
         "operationId": "linkSharedSpaceAlbum",
         "parameters": [
           {
@@ -68468,7 +68468,7 @@
               }
             }
           },
-          "required": true
+          "required": false
         },
         "responses": {
           "200": {
@@ -185113,9 +185113,10 @@
         "type": "object"
       },
       "SharedSpaceAlbumLinkDto": {
+        "default": {},
         "properties": {
           "includeSubAlbums": {
-            "description": "Also put the sub-albums in the space, including ones added later. Off when left out.",
+            "description": "Share the album with everyone in the space, with its sub-albums (true, including ones added later) or without them (false). Left out, a new album is only listed and shares nothing, and one already in the space stays as it is.",
             "type": "boolean"
           }
         },

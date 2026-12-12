@@ -619,6 +619,22 @@ describe(SharedSpaceService.name, () => {
       expect(mocks.album.update).not.toHaveBeenCalled();
     });
 
+    it('only lists the album for an app that does not say, which was promised nothing is shared', async () => {
+      const { space, editor, album } = adding(AlbumUserRole.Owner, AlbumKind.Album);
+      mocks.albumUser.createLinkedAlbum.mockResolvedValue([]);
+      mocks.album.getById.mockReset();
+      mocks.album.getById
+        .mockResolvedValueOnce(getForAlbum(space))
+        .mockResolvedValueOnce(getForAlbum(album))
+        .mockResolvedValueOnce(getForAlbum(space));
+
+      await sut.linkAlbum(AuthFactory.create(editor), space.id, album.id);
+
+      expect(mocks.albumUser.createLinkedAlbum).toHaveBeenCalledWith(
+        expect.objectContaining({ linkedAlbumId: album.id, includeSubAlbums: null }),
+      );
+    });
+
     it.each([
       ['another shared space', AlbumUserRole.Owner, AlbumKind.Space, {}, BadRequestException],
       ['an album somebody else owns', AlbumUserRole.Editor, AlbumKind.Album, {}, ForbiddenException],

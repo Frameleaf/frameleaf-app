@@ -21730,7 +21730,7 @@ export type SharedSpaceAlbumsResponseDto = {
     albums: SharedSpaceAlbumResponseDto[];
 };
 export type SharedSpaceAlbumLinkDto = {
-    /** Also put the sub-albums in the space, including ones added later. Off when left out. */
+    /** Share the album with everyone in the space, with its sub-albums (true, including ones added later) or without them (false). Left out, a new album is only listed and shares nothing, and one already in the space stays as it is. */
     includeSubAlbums?: boolean;
 };
 export type SharedSpaceAssetUpdateDto = {
@@ -44805,7 +44805,7 @@ export function unlinkSharedSpaceAlbum({ albumId, id }: {
 export function linkSharedSpaceAlbum({ albumId, id, sharedSpaceAlbumLinkDto }: {
     albumId: string;
     id: string;
-    sharedSpaceAlbumLinkDto: SharedSpaceAlbumLinkDto;
+    sharedSpaceAlbumLinkDto?: SharedSpaceAlbumLinkDto;
 }, opts?: Oazapfts.RequestOpts) {
     return oazapfts.ok(oazapfts.fetchJson<{
         status: 200;

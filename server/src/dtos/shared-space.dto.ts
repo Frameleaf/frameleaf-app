@@ -177,8 +177,12 @@ const SharedSpaceAlbumLinkSchema = z
     includeSubAlbums: z
       .boolean()
       .optional()
-      .describe('Also put the sub-albums in the space, including ones added later. Off when left out.'),
+      .describe(
+        'Share the album with everyone in the space, with its sub-albums (true, including ones added later) or without them (false). Left out, a new album is only listed and shares nothing, and one already in the space stays as it is.',
+      ),
   })
+  // apps from before FL-2070 send no body
+  .prefault({})
   .meta({ id: 'SharedSpaceAlbumLinkDto' });
 
 const SharedSpaceAlbumsResponseSchema = z

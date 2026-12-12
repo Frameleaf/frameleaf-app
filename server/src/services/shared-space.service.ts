@@ -502,7 +502,7 @@ export class SharedSpaceService extends BaseService {
     auth: AuthDto,
     id: string,
     albumId: string,
-    dto: SharedSpaceAlbumLinkDto = {},
+    dto?: SharedSpaceAlbumLinkDto,
   ): Promise<SharedSpaceAlbumsResponseDto> {
     const space = await this.requireSpaceMembership(auth, id);
     requireSpaceContributor(space, auth.user.id);
@@ -519,10 +519,11 @@ export class SharedSpaceService extends BaseService {
       albumId: id,
       linkedAlbumId: albumId,
       userId: auth.user.id,
-      includeSubAlbums: dto.includeSubAlbums ?? false,
+      includeSubAlbums: dto?.includeSubAlbums ?? null,
     });
     await this.announceSubAlbumAccess(auth, changes);
-    if (!before || before.includeSubAlbums === null) {
+    const sharesNow = dto?.includeSubAlbums !== undefined && before?.includeSubAlbums === null;
+    if (!before || sharesNow) {
       await this.albumUserRepository.createSpaceEvent({
         albumId: id,
         actorId: auth.user.id,

@@ -547,10 +547,11 @@ export class AlbumUserRepository {
   }
   /**
    * Put an album in a space, or change whether its sub-albums come along. The people in the space can view it from
-   * then on. Says whose access changed.
+   * then on. `includeSubAlbums` null is an app from before FL-2070, which was promised that a link shares nothing: a new
+   * link only lists the album, and an existing one stays as it is. Says whose access changed.
    */
   async createLinkedAlbum(
-    link: AlbumPermissionId & { linkedAlbumId: string; includeSubAlbums: boolean },
+    link: AlbumPermissionId & { linkedAlbumId: string; includeSubAlbums: boolean | null },
   ): Promise<SubAlbumAccessChange[]> {
     const { albumId, linkedAlbumId, userId: linkedById, includeSubAlbums } = link;
     return this.db.transaction().execute(async (tx) => {
@@ -558,7 +559,12 @@ export class AlbumUserRepository {
       await tx
         .insertInto('shared_space_album')
         .values({ albumId, linkedAlbumId, linkedById, includeSubAlbums })
-        .onConflict((oc) => oc.columns(['albumId', 'linkedAlbumId']).doUpdateSet({ linkedById, includeSubAlbums }))
+        .onConflict((oc) => {
+          const existing = oc.columns(['albumId', 'linkedAlbumId']);
+          return includeSubAlbums === null
+            ? existing.doNothing()
+            : existing.doUpdateSet({ linkedById, includeSubAlbums });
+        })
         .execute();
       return reconcileSubAlbumAccess(tx, linkedAlbumId);
     });

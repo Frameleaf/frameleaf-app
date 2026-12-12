@@ -38,7 +38,7 @@ const setup = async () => {
   const trip = await create('trip', null, AlbumKind.Collection);
   const day = await create('day', trip);
   const evening = await create('evening', day);
-  const add = (linkedAlbumId: string, includeSubAlbums = false, userId = owner.id) =>
+  const add = (linkedAlbumId: string, includeSubAlbums: boolean | null = false, userId = owner.id) =>
     members.createLinkedAlbum({ albumId: space, linkedAlbumId, userId, includeSubAlbums });
   const roleIn = async (albumId: string, userId = friend.id) =>
     (
@@ -53,6 +53,17 @@ const setup = async () => {
 };
 
 describe('albums in a shared space (FL-2070)', () => {
+  it('shares nothing for an app that does not say, and leaves an album already shared as it is', async () => {
+    const { trip, day, add, roleIn } = await setup();
+    await expect(add(trip, null)).resolves.toEqual([]);
+    await expect(roleIn(trip)).resolves.toBeUndefined();
+
+    await add(trip, true);
+    await expect(add(trip, null)).resolves.toEqual([]);
+    await expect(roleIn(trip)).resolves.toBe(Viewer);
+    await expect(roleIn(day)).resolves.toBe(Viewer);
+  });
+
   it('lets everyone in the space view the album and its items, later ones too, and nothing below it', async () => {
     const { ctx, host, owner, friend, trip, day, add, roleIn } = await setup();
     const changes = await add(trip);

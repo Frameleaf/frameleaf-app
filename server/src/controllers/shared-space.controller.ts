@@ -12,7 +12,7 @@ import {
   Query,
   Res,
 } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiBody, ApiTags } from '@nestjs/swagger';
 import type { NextFunction, Response } from 'express';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
@@ -238,9 +238,10 @@ export class SharedSpaceController {
   @Endpoint({
     summary: 'Add an album to a shared space',
     description:
-      'Add an album or collection you own to the shared space, or change whether its sub-albums are included. Everyone in the space can view it from then on, including people who join later; only people the album itself is shared with can change it. No item moves or is copied. An owner or editor of the space may add albums; a viewer may not. A Locked album cannot be added.',
+      'Add an album or collection you own to the shared space, or change whether its sub-albums are included. With `includeSubAlbums` set, everyone in the space can view it from then on, including people who join later; left out, the album is only listed. Only people the album itself is shared with can change it. No item moves or is copied. An owner or editor of the space may add albums; a viewer may not. A Locked album cannot be added.',
     history: new HistoryBuilder().added('v3'),
   })
+  @ApiBody({ required: false, type: SharedSpaceAlbumLinkDto })
   linkSharedSpaceAlbum(
     @Auth() auth: AuthDto,
     @Param() { id, albumId }: SharedSpaceAlbumParamDto,
