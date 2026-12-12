@@ -51,9 +51,13 @@ export async function configureUnraidCompose(directory: string, hardware?: Recor
   // Saved projects from earlier releases still disable it; resumes and restarts reuse compose.json.
   const lan = compose.services['frameleaf-lan-discovery'];
   if (lan) lan.healthcheck = LAN_DISCOVERY_HEALTHCHECK;
+  const detected: any = hardware ?? await detectTranscoding();
+  // Without the reservation the saved CUDA image starts and runs on the processor, until the next update or settings change.
+  const mlReservations = compose.services['frameleaf-machine-learning']?.deploy?.resources?.reservations;
+  if (mlReservations?.devices && !detected.deploy && process.env.MANAGER_ML_ACCELERATION !== 'cuda')
+    mlReservations.devices = mlReservations.devices.filter((device: any) => device.driver !== 'nvidia');
   const server = compose.services['frameleaf-server'];
   if (server) {
-    const detected: any = hardware ?? await detectTranscoding();
     server.devices = [...(server.devices ?? []).filter((device: any) =>
       (typeof device === 'string' ? device.split(':')[0] : device.source) !== '/dev/dri'), ...(detected.devices ?? [])];
     const reservations = server.deploy?.resources?.reservations;

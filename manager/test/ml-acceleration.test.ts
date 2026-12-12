@@ -208,6 +208,32 @@ test('existing Unraid stacks refresh video devices without changing storage or M
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
+test('an Unraid start drops a saved NVIDIA reservation from machine learning when the card is gone (issue 1866)', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'manager-stale-gpu-'));
+  const labels = { 'app.frameleaf.manager': 'a'.repeat(12) };
+  const gpu = { driver: 'nvidia', count: 1, capabilities: ['gpu'] };
+  const present = { deploy: { resources: { reservations: { devices: [gpu] } } } };
+  const path = join(directory, 'compose.json');
+  const devices = async (hardware: Record<string, unknown>) => {
+    const ml = { labels, image: 'fixture/cuda', deploy: { resources: { limits: { cpus: '12' }, reservations: { devices: [gpu] } } } };
+    await writeFile(path, JSON.stringify({ name: 'frameleaf-' + 'a'.repeat(12), services: { 'frameleaf-machine-learning': ml } }));
+    await configureUnraidCompose(directory, hardware);
+    const { resources } = JSON.parse(await readFile(path, 'utf8')).services['frameleaf-machine-learning'].deploy;
+    assert.equal(resources.limits.cpus, '12');
+    return resources.reservations.devices;
+  };
+  try {
+    assert.deepEqual(await devices({}), []);
+    assert.deepEqual(await devices(present), [gpu]);
+    // The administrator's explicit choice stands.
+    process.env.MANAGER_ML_ACCELERATION = 'cuda';
+    assert.deepEqual(await devices({}), [gpu]);
+  } finally {
+    delete process.env.MANAGER_ML_ACCELERATION;
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test('the download step pulls exactly the images the compose file runs', async () => {
   const digest = (c: string) => `ghcr.io/frameleaf/frameleaf-machine-learning@sha256:${c.repeat(64)}`;
   const images = {
