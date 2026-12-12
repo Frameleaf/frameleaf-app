@@ -60,7 +60,7 @@ maps. The historical description is in
 
 `apple-gain-map-iphone-ios17.heic` is a real iPhone HDR photo (iOS 17.6.1; 1512 × 850
 primary, 756 × 426 gain map with a clean-aperture crop). Source: upstream
-`johncf/apple-hdr-heic` at commit `e64716c29abc91a3b40543d7c47fb0f526608982`, MIT licence.
+`johncf/apple-hdr-heic` at commit `e64716c29abc91a3b40543d7c47fb0f526608982`, MIT licence (notice kept in `apple-gain-map-iphone-ios17.LICENSE`).
 Its ImageIO reference (`apple-gain-map-iphone-ios17-reference.json`, macOS 27.2) was
 generated with `generate-apple-reference.swift`. Measured error: mean 0.0076, RMS 0.032,
 p99 0.147, maximum 0.425 (at bright highlight edges). This is a regression guard on real

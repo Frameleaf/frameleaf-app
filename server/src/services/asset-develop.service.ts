@@ -63,6 +63,7 @@ import {
   StorageFolder,
 } from 'src/enum.js';
 import { attemptOutputPath, jobSignal, publishJobResult } from 'src/queue/context.js';
+import { SharpResourceLimitError } from 'src/queue/sharp-protocol.js';
 import { assertPublicationMotionSource, assertPublicationSource } from 'src/queue/transaction.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import {
@@ -722,6 +723,8 @@ export class AssetDevelopService {
       return JobStatus.Failed;
     }
 
+    // FL-721: wait for the Locked key before the attempt starts (a deferral, never a failed version)
+    await assertPlainCopyPossible(source.originalPath);
     // An SDR or darktable recipe on an HDR photo is carried to HDR (or refused) before it renders, and the stored
     // version follows, so the record and the render agree.
     if (existing.kind === AssetDevelopRevisionKind.Recipe && (await this.isHdrSource(source))) {
@@ -729,7 +732,8 @@ export class AssetDevelopService {
       try {
         carried = hdrRecipeFor(existing.recipe, true);
       } catch (error) {
-        // A refused carry-over is a failed version, not one left pending forever.
+        // A refused carry-over is a failed version, not one left pending forever. A cancelled one stays cancelled.
+        if (await this.assetDevelopRepository.isCancelRequested(id)) return JobStatus.Skipped;
         const message = error instanceof Error ? error.message : 'This recipe cannot be rendered for an HDR photo';
         await this.assetDevelopRepository.update(id, { status: AssetDevelopRevisionStatus.Failed, error: message });
         await run?.fail(message, 'hdr_recipe_refused', { retry: false });
@@ -741,8 +745,6 @@ export class AssetDevelopService {
         existing.recipeVersion = carried.version;
       }
     }
-    // FL-721: wait for the Locked key before the attempt starts (a deferral, never a failed version)
-    await assertPlainCopyPossible(source.originalPath);
     const revision = await this.assetDevelopRepository.beginAttempt(
       id,
       existing.kind === AssetDevelopRevisionKind.Recipe && nativeHistoryForRecipe(existing.recipe)
@@ -2409,12 +2411,18 @@ export class AssetDevelopService {
   }) {
     if (mimeTypes.isRaw(asset.originalFileName)) return false;
     const stored = asset.exifInfo?.imageEncoding;
-    const encoding =
-      !stored || stored.dynamicRange === 'unknown'
-        ? // a Locked original is sealed on disk: inspect a plain copy, as the render does
-          await withPlainCopy(asset.originalPath, (path) => this.mediaRepository.inspectImageEncoding(path))
-        : stored;
-    return encoding?.dynamicRange === 'hdr';
+    if (stored && stored.dynamicRange !== 'unknown') return stored.dynamicRange === 'hdr';
+    try {
+      // a Locked original is sealed on disk: inspect a plain copy, as the render does
+      const encoding = await withPlainCopy(asset.originalPath, (path) =>
+        this.mediaRepository.inspectImageEncoding(path),
+      );
+      return encoding?.dynamicRange === 'hdr';
+    } catch (error) {
+      // An original too large for the HDR codec to read cannot be rendered in HDR either: it stays an SDR edit.
+      if (error instanceof SharpResourceLimitError) return false;
+      throw error;
+    }
   }
 
   private async requireEditableStill(assetId: string) {

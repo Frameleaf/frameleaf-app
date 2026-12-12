@@ -448,8 +448,16 @@ be reconstructed (`fallbackReason: apple-gain-map-interpretation-unqualified`). 
 missing-metadata queue inspects each of those once more; one the current decoder
 still cannot read is recorded and left alone until its original changes.
 
+HDR surfaces are held in memory within `FRAMELEAF_SHARP_MAX_BUFFER_BYTES` (1 GiB by
+default). A 12-megapixel gain-map photo misses that by about a megabyte at full
+size, so the library's full-size HDR rendition is made slightly smaller when it
+must be, down to a quarter of the original; the ordinary renditions then come
+from the original. A Develop render or an export keeps its exact size or fails,
+which at the default budget is the case for gain-map photos much above 12
+megapixels. Raising the budget lifts both limits.
+
 A source whose HDR renditions cannot be made (an unusable gain map, an unsupported
-layout) still gets its ordinary thumbnails from the original. It is recorded and
+layout, a photo too large for the budget) still gets its ordinary thumbnails from the original. It is recorded and
 left out of the HDR selection until its original changes or a full rerun. Changed
 bytes, a crash or a timeout fail the job, which is retried as usual.
 

@@ -747,10 +747,11 @@ export class AssetDevelopRepository {
     return rows[0];
   }
   /** Rewrites a revision's recipe and its version together, for HDR carry-over before a render. */
+  /** `updatedAt` is the render lease: it is left alone, or a recovered attempt would refuse its own claim. */
   async updateRecipe(id: string, recipe: AssetDevelopRecipe, recipeVersion: number): Promise<void> {
     await sql`
       UPDATE ${TABLE}
-      SET recipe = ${JSON.stringify(recipe)}::text::jsonb, "recipeVersion" = ${recipeVersion}, "updatedAt" = now()
+      SET recipe = ${JSON.stringify(recipe)}::text::jsonb, "recipeVersion" = ${recipeVersion}
       WHERE id = ${id}::uuid
     `.execute(this.db);
   }

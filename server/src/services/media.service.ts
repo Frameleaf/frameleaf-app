@@ -75,6 +75,7 @@ import {
 import { deferJobUntilDependency } from 'src/queue/dependency.js';
 import { processingSetAsideOverride } from 'src/queue/processing-failure.js';
 import { SharpOperationError } from 'src/queue/sharp-pool.js';
+import { SharpResourceLimitError } from 'src/queue/sharp-protocol.js';
 import { assertPublicationSource } from 'src/queue/transaction.js';
 import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
 import { lockFilePath } from 'src/repositories/physical-file.repository.js';
@@ -1045,14 +1046,31 @@ export class MediaService extends BaseService {
         asset.checksumAlgorithm === ChecksumAlgorithm.sha1Path
           ? await this.cryptoRepository.hashFile(asset.originalPath, 'sha256')
           : asset.checksum;
+      let outputs: Awaited<ReturnType<typeof this.mediaRepository.generateHdrRenditions>> | undefined;
       try {
-        const outputs = await this.mediaRepository.generateHdrRenditions(
+        outputs = await this.mediaRepository.generateHdrRenditions(
           asset.originalPath,
-          [{ path: made[0].path, size: image.preview.size }, { path: made[1].path }],
+          [
+            { path: made[0].path, size: image.preview.size },
+            { path: made[1].path, fit: true },
+          ],
           undefined,
           undefined,
           contentChecksum,
         );
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        // Only the HDR codec's own verdict on the file (an UPPER_SNAKE code) is final. Changed bytes, a full drive,
+        // a busy or crashed worker and a timeout may pass on another try: the job fails and is tried again.
+        // A photo too large for the HDR memory budget will not fit on another try either.
+        const final = error instanceof SharpResourceLimitError || /^[A-Z][A-Z0-9_]+$/.test(reason);
+        if (!final || reason === 'IMAGE_SOURCE_CHANGED') throw error;
+        // The HDR copies cannot be made from this original. It still gets its ordinary thumbnails, from the
+        // original, and catching up leaves the HDR copies out until the original changes.
+        this.logger.warn(`No HDR copies for asset ${asset.id} (${reason}); making its ordinary thumbnails`);
+        await publishJobResult(() => this.assetJobRepository.setHdrRenditionGivenUp(asset.id, asset.checksum));
+      }
+      if (outputs) {
         for (let index = 0; index < made.length; index++) {
           const output = outputs[index];
           made[index].renditionIdentity = imageRenditionIdentity({
@@ -1066,16 +1084,8 @@ export class MediaService extends BaseService {
           });
         }
         hdrFiles = made;
-        hdrMaster = made[1].path;
-      } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
-        // Only the HDR codec's own verdict on the file (an UPPER_SNAKE code) is final. Changed bytes, a full drive,
-        // a busy or crashed worker and a timeout may pass on another try: the job fails and is tried again.
-        if (!/^[A-Z][A-Z0-9_]+$/.test(reason) || reason === 'IMAGE_SOURCE_CHANGED') throw error;
-        // The HDR copies cannot be made from this original. It still gets its ordinary thumbnails, from the
-        // original, and catching up leaves the HDR copies out until the original changes.
-        this.logger.warn(`No HDR copies for asset ${asset.id} (${reason}); making its ordinary thumbnails`);
-        await publishJobResult(() => this.assetJobRepository.setHdrRenditionGivenUp(asset.id, asset.checksum));
+        // A full-size HDR copy that had to shrink to fit the memory budget is not the source of the ordinary ones.
+        hdrMaster = (outputs[1] as { fitted?: boolean }).fitted ? undefined : made[1].path;
       }
     }
 

@@ -547,6 +547,52 @@ describe(MediaService.name, () => {
       expect(mocks.media.generateImageThumbnails.mock.calls[0][0]).toBe(asset.originalPath);
     });
 
+    it('keeps ordinary thumbnails for a photo over the HDR memory budget, and stops retrying its HDR copies', async () => {
+      const asset = AssetFactory.from()
+        .exif({ imageEncoding: { dynamicRange: 'hdr', gainMap: 'iso-21496', reconstructionAvailable: true } })
+        .build();
+      mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(getForGenerateThumbnail(asset));
+      mocks.media.generateImageThumbnails.mockResolvedValue({
+        info: rawInfo,
+        thumbhash: Buffer.from('hash'),
+        isTransparent: false,
+      });
+      mocks.media.generateHdrRenditions.mockRejectedValue(new SharpResourceLimitError('over budget'));
+      await sut.handleGenerateThumbnails({ id: asset.id });
+      expect(mocks.assetJob.setHdrRenditionGivenUp).toHaveBeenCalledWith(asset.id, asset.checksum);
+      expect(mocks.asset.upsertFiles).toHaveBeenCalled();
+    });
+
+    it('lets the full-size HDR copy shrink to fit, and then makes the ordinary thumbnails from the original', async () => {
+      const asset = AssetFactory.from({ checksum: Buffer.alloc(20, 1), checksumAlgorithm: ChecksumAlgorithm.sha1File })
+        .exif({ imageEncoding: { dynamicRange: 'hdr', gainMap: 'iso-21496', reconstructionAvailable: true } })
+        .build();
+      mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(getForGenerateThumbnail(asset));
+      mocks.media.generateImageThumbnails.mockResolvedValue({
+        info: rawInfo,
+        thumbhash: Buffer.from('hash'),
+        isTransparent: false,
+      });
+      mocks.media.generateHdrRenditions.mockImplementation((_source, outputs) =>
+        Promise.resolve(
+          outputs.map((output) => ({
+            path: output.path,
+            width: 100,
+            height: 100,
+            gamut: 1 as const,
+            encoding: { dynamicRange: 'hdr' as const, gainMap: 'iso-21496', reconstructionAvailable: true },
+            ...(output.fit && { fitted: true }),
+          })),
+        ),
+      );
+      await sut.handleGenerateThumbnails({ id: asset.id });
+      expect(mocks.media.generateHdrRenditions.mock.calls[0][1][1]).toMatchObject({ fit: true });
+      expect(mocks.media.generateImageThumbnails.mock.calls[0][0]).toBe(asset.originalPath);
+      expect(mocks.asset.upsertFiles.mock.calls[0][0].map((file) => file.type)).toEqual(
+        expect.arrayContaining([AssetFileType.HdrPreview, AssetFileType.HdrFullSize]),
+      );
+    });
+
     it.each(['Sharp operation timed out', 'ENOSPC: no space left on device, write', 'IMAGE_SOURCE_CHANGED'])(
       'fails the job, to be tried again, when HDR generation stops with "%s"',
       async (reason) => {
