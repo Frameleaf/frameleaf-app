@@ -21718,7 +21718,7 @@ export type SharedSpaceActivityResponseDto = {
 export type SharedSpaceAlbumResponseDto = {
     /** The linked album name */
     albumName: string;
-    /** Items that are in both this album and the shared space. Media marked sensitive, and Locked media, are not counted. */
+    /** Items the people in the space can see in this album, and in its sub-albums where they are included. Media marked sensitive, and Locked media, are not counted. For an album with `includeSubAlbums` null, only items that are also in the shared space itself. */
     assetCount: number;
     /** True when the caller may remove this link */
     canUnlink: boolean;
@@ -21726,6 +21726,8 @@ export type SharedSpaceAlbumResponseDto = {
     icon: string | null;
     /** The linked album ID */
     id: string;
+    /** Whether the sub-albums, including ones added later, are in the space too. Null for a link made before albums in a space were shared with its members: it gives them no access. */
+    includeSubAlbums: boolean | null;
     /** When the album was linked */
     linkedAt: string;
     /** The member who linked this album */
@@ -21736,6 +21738,10 @@ export type SharedSpaceAlbumResponseDto = {
 export type SharedSpaceAlbumsResponseDto = {
     /** Albums linked into the shared space, by name */
     albums: SharedSpaceAlbumResponseDto[];
+};
+export type SharedSpaceAlbumLinkDto = {
+    /** Share the album with everyone in the space, with its sub-albums (true, including ones added later) or without them (false). Left out, a new album is only listed and shares nothing, and one already in the space stays as it is. */
+    includeSubAlbums?: boolean;
 };
 export type SharedSpaceAssetUpdateDto = {
     /** The date and time the item was taken */
@@ -44779,7 +44785,7 @@ export function getSharedSpaceActivity({ before, id, take }: {
     }));
 }
 /**
- * List albums linked into a shared space
+ * List the albums in a shared space
  */
 export function getSharedSpaceAlbums({ id }: {
     id: string;
@@ -44792,7 +44798,7 @@ export function getSharedSpaceAlbums({ id }: {
     }));
 }
 /**
- * Unlink an album from a shared space
+ * Remove an album from a shared space
  */
 export function unlinkSharedSpaceAlbum({ albumId, id }: {
     albumId: string;
@@ -44804,19 +44810,21 @@ export function unlinkSharedSpaceAlbum({ albumId, id }: {
     }));
 }
 /**
- * Link an album into a shared space
+ * Add an album to a shared space
  */
-export function linkSharedSpaceAlbum({ albumId, id }: {
+export function linkSharedSpaceAlbum({ albumId, id, sharedSpaceAlbumLinkDto }: {
     albumId: string;
     id: string;
+    sharedSpaceAlbumLinkDto?: SharedSpaceAlbumLinkDto;
 }, opts?: Oazapfts.RequestOpts) {
     return oazapfts.ok(oazapfts.fetchJson<{
         status: 200;
         data: SharedSpaceAlbumsResponseDto;
-    }>(`/shared-spaces/${encodeURIComponent(id)}/albums/${encodeURIComponent(albumId)}`, {
+    }>(`/shared-spaces/${encodeURIComponent(id)}/albums/${encodeURIComponent(albumId)}`, oazapfts.json({
         ...opts,
-        method: "PUT"
-    }));
+        method: "PUT",
+        body: sharedSpaceAlbumLinkDto
+    })));
 }
 /**
  * Change an item’s details in a shared space

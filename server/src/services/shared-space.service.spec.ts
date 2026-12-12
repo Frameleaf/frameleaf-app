@@ -325,7 +325,7 @@ describe(SharedSpaceService.name, () => {
         createdAt: newDate(),
       });
       mocks.album.getById.mockResolvedValue(getForAlbum(space));
-      mocks.albumUser.acceptInvite.mockResolvedValue(true);
+      mocks.albumUser.acceptInvite.mockResolvedValue([]);
 
       await sut.accept(AuthFactory.create(recipient), space.id);
 
@@ -337,7 +337,7 @@ describe(SharedSpaceService.name, () => {
       const space = AlbumFactory.from({ kind: AlbumKind.Space }).build();
       mocks.albumUser.getInvite.mockResolvedValue({ role: AlbumUserRole.Editor } as never);
       mocks.album.getById.mockResolvedValue(getForAlbum(space));
-      mocks.albumUser.acceptInvite.mockResolvedValue(false);
+      mocks.albumUser.acceptInvite.mockResolvedValue(undefined);
       await expect(sut.accept(AuthFactory.create(), space.id)).rejects.toBeInstanceOf(NotFoundException);
       expect(mocks.event.emit).not.toHaveBeenCalled();
     });
@@ -495,12 +495,6 @@ describe(SharedSpaceService.name, () => {
   };
 
   /** The access check answers only for the ids it is asked about, as the real one does. */
-  const readable = (...albumIds: string[]) => {
-    mocks.access.album.checkSharedAlbumAccess.mockImplementation((_userId, ids) =>
-      Promise.resolve(new Set([...ids].filter((id) => albumIds.includes(id)))),
-    );
-  };
-
   const asEditor = (space: ReturnType<typeof spaceWithEditor>['space']) => {
     mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set());
     mocks.access.album.checkSharedAlbumAccess.mockResolvedValue(new Set([space.id]));
@@ -519,6 +513,7 @@ describe(SharedSpaceService.name, () => {
           linkedAlbumName: 'Summer',
           linkedAlbumIcon: 'mdiBeach',
           linkedById: owner.id,
+          includeSubAlbums: true,
           createdAt: newDate(),
         },
       ]);
@@ -530,9 +525,14 @@ describe(SharedSpaceService.name, () => {
       const { albums } = await sut.getLinkedAlbums(AuthFactory.create(owner), space.id);
 
       expect(albums).toEqual([
-        expect.objectContaining({ id: linkedAlbumId, albumName: 'Summer', assetCount: 7, canUnlink: true }),
+        expect.objectContaining({
+          id: linkedAlbumId,
+          albumName: 'Summer',
+          assetCount: 7,
+          includeSubAlbums: true,
+          canUnlink: true,
+        }),
       ]);
-      // The intersection is taken against the space, and sensitive/Locked media are dropped first.
       expect(mocks.albumUser.getLinkedAlbumCounts).toHaveBeenCalledWith(space.id, [linkedAlbumId], {
         excludeNsfw: true,
         othersRulesViewerId: null,
@@ -548,6 +548,7 @@ describe(SharedSpaceService.name, () => {
         linkedAlbumName: 'Album',
         linkedAlbumIcon: null,
         linkedById,
+        includeSubAlbums: null,
         createdAt: newDate(),
       });
       mocks.albumUser.getLinkedAlbums.mockResolvedValue([link(owner.id), link(owner.id), link(null), link(owner.id)]);
@@ -570,51 +571,77 @@ describe(SharedSpaceService.name, () => {
   });
 
   describe('linkAlbum', () => {
-    it('links an album the member can already read, without moving or sharing it', async () => {
+    const adding = (role: AlbumUserRole, kind: AlbumKind, options: { isLocked?: boolean } = {}) => {
       const { space, editor } = spaceWithEditor();
-      const album = AlbumFactory.from({ kind: AlbumKind.Album }).build();
+      const factory = AlbumFactory.from({ kind, ...options });
+      const album = (
+        role === AlbumUserRole.Owner ? factory.owner(editor) : factory.albumUser({ userId: editor.id, role })
+      ).build();
       asEditor(space);
-      readable(space.id, album.id);
-      mocks.album.getById.mockResolvedValueOnce(getForAlbum(space)).mockResolvedValueOnce(getForAlbum(album));
+      mocks.access.album.checkOwnerAccess.mockImplementation((_, ids) =>
+        Promise.resolve(new Set([album.id].filter((id) => ids.has(id)))),
+      );
+      mocks.album.getById.mockResolvedValueOnce(getForAlbum(space)).mockResolvedValue(getForAlbum(album));
       mocks.albumUser.getLinkedAlbums.mockResolvedValue([]);
       mocks.albumUser.getLinkedAlbumCounts.mockResolvedValue([]);
-      mocks.albumUser.createLinkedAlbum.mockResolvedValue();
+      mocks.albumUser.getLinkedAlbum.mockResolvedValue(undefined);
+      mocks.albumUser.createLinkedAlbum.mockResolvedValue([]);
+      mocks.albumUser.createSpaceEvent.mockResolvedValue(undefined as never);
+      return { space, editor, album };
+    };
 
-      await sut.linkAlbum(AuthFactory.create(editor), space.id, album.id);
+    it('shares the member’s own album with the space, and tells the people it reaches (FL-2070)', async () => {
+      const { space, editor, album } = adding(AlbumUserRole.Owner, AlbumKind.Collection);
+      const userId = newUuid();
+      mocks.albumUser.createLinkedAlbum.mockResolvedValue([{ albumId: album.id, userId, role: AlbumUserRole.Viewer }]);
+      mocks.album.getById.mockReset();
+      mocks.album.getById
+        .mockResolvedValueOnce(getForAlbum(space))
+        .mockResolvedValueOnce(getForAlbum(album))
+        .mockResolvedValueOnce(getForAlbum(space));
+
+      await sut.linkAlbum(AuthFactory.create(editor), space.id, album.id, { includeSubAlbums: true });
 
       expect(mocks.albumUser.createLinkedAlbum).toHaveBeenCalledWith({
         albumId: space.id,
         linkedAlbumId: album.id,
-        linkedById: editor.id,
+        userId: editor.id,
+        includeSubAlbums: true,
       });
-      // A link is a reference: nothing about the album or its assets is touched.
+      expect(mocks.websocket.clientSend).toHaveBeenCalledWith('AlbumUserUpdateV1', userId, {
+        albumId: album.id,
+        userId,
+        role: AlbumUserRole.Viewer,
+      });
+      expect(mocks.albumUser.createSpaceEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ type: SharedSpaceEventType.AlbumLinked, subject: album.albumName }),
+      );
       expect(mocks.album.update).not.toHaveBeenCalled();
-      expect(mocks.albumUser.create).not.toHaveBeenCalled();
     });
 
-    it('refuses another shared space: spaces stay top level', async () => {
-      const { space, editor } = spaceWithEditor();
-      const other = AlbumFactory.from({ kind: AlbumKind.Space }).build();
-      asEditor(space);
-      readable(space.id, other.id);
-      mocks.album.getById.mockResolvedValueOnce(getForAlbum(space)).mockResolvedValueOnce(getForAlbum(other));
+    it('only lists the album for an app that does not say, which was promised nothing is shared', async () => {
+      const { space, editor, album } = adding(AlbumUserRole.Owner, AlbumKind.Album);
+      mocks.albumUser.createLinkedAlbum.mockResolvedValue([]);
+      mocks.album.getById.mockReset();
+      mocks.album.getById
+        .mockResolvedValueOnce(getForAlbum(space))
+        .mockResolvedValueOnce(getForAlbum(album))
+        .mockResolvedValueOnce(getForAlbum(space));
 
-      await expect(sut.linkAlbum(AuthFactory.create(editor), space.id, other.id)).rejects.toBeInstanceOf(
-        BadRequestException,
+      await sut.linkAlbum(AuthFactory.create(editor), space.id, album.id);
+
+      expect(mocks.albumUser.createLinkedAlbum).toHaveBeenCalledWith(
+        expect.objectContaining({ linkedAlbumId: album.id, includeSubAlbums: null }),
       );
-      expect(mocks.albumUser.createLinkedAlbum).not.toHaveBeenCalled();
     });
 
-    it('refuses a collection: a space lists albums, one level', async () => {
-      const { space, editor } = spaceWithEditor();
-      const collection = AlbumFactory.from({ kind: AlbumKind.Collection }).build();
-      asEditor(space);
-      readable(space.id, collection.id);
-      mocks.album.getById.mockResolvedValueOnce(getForAlbum(space)).mockResolvedValueOnce(getForAlbum(collection));
-
-      await expect(sut.linkAlbum(AuthFactory.create(editor), space.id, collection.id)).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
+    it.each([
+      ['another shared space', AlbumUserRole.Owner, AlbumKind.Space, {}, BadRequestException],
+      ['an album somebody else owns', AlbumUserRole.Editor, AlbumKind.Album, {}, ForbiddenException],
+      ['a Locked album', AlbumUserRole.Owner, AlbumKind.Album, { isLocked: true }, BadRequestException],
+    ] as const)('refuses %s', async (_, role, kind, options, error) => {
+      const { space, editor, album } = adding(role, kind, options);
+      await expect(sut.linkAlbum(AuthFactory.create(editor), space.id, album.id)).rejects.toBeInstanceOf(error);
       expect(mocks.albumUser.createLinkedAlbum).not.toHaveBeenCalled();
     });
   });
@@ -630,10 +657,11 @@ describe(SharedSpaceService.name, () => {
         linkedAlbumName: 'Summer',
         linkedAlbumIcon: null,
         linkedById: editor.id,
+        includeSubAlbums: false,
         createdAt: newDate(),
       });
 
-      mocks.albumUser.deleteLinkedAlbum.mockResolvedValue();
+      mocks.albumUser.deleteLinkedAlbum.mockResolvedValue([]);
 
       await sut.unlinkAlbum(AuthFactory.create(owner), space.id, linkedAlbumId);
 
@@ -652,6 +680,7 @@ describe(SharedSpaceService.name, () => {
         linkedAlbumName: 'Summer',
         linkedAlbumIcon: null,
         linkedById: newUuid(),
+        includeSubAlbums: false,
         createdAt: newDate(),
       });
 

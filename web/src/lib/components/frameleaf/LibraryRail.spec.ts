@@ -1260,6 +1260,7 @@ describe('LibraryRail right-click menu (approved design, 2026-11-04)', () => {
       'Lock album…',
       'Upload photos…',
       'Share…',
+      'Add to a shared space…',
       'Delete',
     ]);
   });

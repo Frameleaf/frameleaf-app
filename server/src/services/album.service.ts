@@ -12,7 +12,6 @@ import type { AlbumSummary } from 'src/repositories/album-summary.repository.js'
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import type { AlbumMapMarkerSearchOptions } from 'src/repositories/map.repository.js';
 import type { DB } from 'src/schema/index.js';
-import type { SubAlbumAccessChange } from 'src/utils/album-subtree.js';
 import { ALBUM_ICON_GROUPS, ALBUM_ICON_NAMES, MDI_ICON_CATALOGUE_VERSION } from 'src/constants/album-icons.js';
 import { OnEvent } from 'src/decorators.js';
 import {
@@ -1988,21 +1987,6 @@ export class AlbumService extends BaseService {
     const recipients = new Set([userId, ...album.albumUsers.map(({ user }) => user.id)]);
     for (const recipient of recipients) {
       this.websocketRepository.clientSend('AlbumUserUpdateV1', recipient, { albumId: album.id, userId, role });
-    }
-  }
-
-  /** FL-2068: the same for sub-albums whose access followed a share of an album above. */
-  private async announceSubAlbumAccess(auth: AuthDto, changes: SubAlbumAccessChange[]) {
-    for (const { albumId, userId, role } of changes) {
-      this.sendAccessChange({ id: albumId, albumUsers: [{ user: auth.user }] }, userId, role);
-      if (role === null) {
-        await this.eventRepository.emit('AlbumUserRemove', {
-          albumId,
-          userId,
-          removedById: auth.user.id,
-          viaParent: true,
-        });
-      }
     }
   }
 

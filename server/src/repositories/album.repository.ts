@@ -777,27 +777,37 @@ export class AlbumRepository {
     return rows.map((r) => r.id);
   }
   async restoreAll(userId: string): Promise<void> {
-    await this.db
-      .updateTable('album')
-      .set({ deletedAt: null })
-      .where(isAlbumOwned(userId))
-      // FL-1298: a merged-away album stays gone until its merge is undone or purged.
-      .where(({ not, exists, selectFrom }) =>
-        not(
-          exists(
-            selectFrom('album_change')
-              .innerJoin('album_change_run', 'album_change_run.id', 'album_change.runId')
-              .select('album_change.runId')
-              .whereRef('album_change.albumId', '=', 'album.id')
-              .where('album_change.kind', '=', ALBUM_CHANGE_SOFT_DELETED)
-              .where('album_change_run.status', '!=', AlbumChangeRunStatus.Undone),
+    await this.db.transaction().execute(async (tx) => {
+      await lockAlbumHierarchy(tx);
+      const restored = await tx
+        .updateTable('album')
+        .set({ deletedAt: null })
+        .where(isAlbumOwned(userId))
+        // FL-1298: a merged-away album stays gone until its merge is undone or purged.
+        .where(({ not, exists, selectFrom }) =>
+          not(
+            exists(
+              selectFrom('album_change')
+                .innerJoin('album_change_run', 'album_change_run.id', 'album_change.runId')
+                .select('album_change.runId')
+                .whereRef('album_change.albumId', '=', 'album.id')
+                .where('album_change.kind', '=', ALBUM_CHANGE_SOFT_DELETED)
+                .where('album_change_run.status', '!=', AlbumChangeRunStatus.Undone),
+            ),
           ),
-        ),
-      )
-      .execute();
+        )
+        .returning('album.id')
+        .execute();
+      const inSpaces = await this.getAlbumIdsInSpaces(
+        tx,
+        restored.map(({ id }) => id),
+      );
+      for (const id of inSpaces) await reconcileSubAlbumAccess(tx, id);
+    });
   }
   async softDeleteAll(userId: string): Promise<void> {
     await this.db.transaction().execute(async (tx) => {
+      await lockAlbumHierarchy(tx);
       // Match derivative publication's album order before the bulk update acquires any row locks.
       const albums = await tx
         .selectFrom('album')
@@ -811,11 +821,21 @@ export class AlbumRepository {
         .set({ deletedAt: new Date() })
         .where('id', '=', anyUuid(albums.map(({ id }) => id)))
         .execute();
+      const inSpaces = await this.getAlbumIdsInSpaces(
+        tx,
+        albums.map(({ id }) => id),
+      );
+      for (const id of inSpaces) await reconcileSubAlbumAccess(tx, id);
     });
   }
   async deleteAll(userId: string): Promise<void> {
     await this.db.transaction().execute(async (tx) => {
+      await lockAlbumHierarchy(tx);
       const albums = await tx.selectFrom('album').select('id').where(isAlbumOwned(userId)).execute();
+      const inSpaces = await this.getAlbumIdsInSpaces(
+        tx,
+        albums.map(({ id }) => id),
+      );
       await this.smartAlbums.deleteAlbums(
         albums.map(({ id }) => id),
         tx,
@@ -827,7 +847,19 @@ export class AlbumRepository {
         tx,
       );
       await tx.deleteFrom('album').where(isAlbumOwned(userId)).execute();
+      for (const id of inSpaces) await reconcileSubAlbumAccess(tx, id);
     });
+  }
+  /** FL-2070: the albums in any of these spaces, whose view access ends when the space goes. */
+  private async getAlbumIdsInSpaces(tx: Kysely<DB>, spaceIds: string[]): Promise<string[]> {
+    const rows = await tx
+      .selectFrom('shared_space_album')
+      .select('linkedAlbumId')
+      .distinct()
+      .where('albumId', '=', anyUuid(spaceIds))
+      .where('includeSubAlbums', 'is not', null)
+      .execute();
+    return rows.map(({ linkedAlbumId }) => linkedAlbumId);
   }
   @GenerateSql({ params: [[DummyValue.UUID]] })
   @Chunked()
@@ -1132,7 +1164,9 @@ export class AlbumRepository {
     await this.smartAlbums.deleteAlbums([id], tx);
     await this.deletePositions({ albumIds: [id] }, tx);
     await this.deleteCoverFollowsNewest([id], tx);
+    const inSpace = await this.getAlbumIdsInSpaces(tx, [id]);
     await tx.deleteFrom('album').where('id', '=', id).execute();
+    for (const albumId of inSpace) await reconcileSubAlbumAccess(tx, albumId);
   }
   /**
    * FL-52: forget custom-order rows for deleted albums, or for a deleted person. Cleanup never

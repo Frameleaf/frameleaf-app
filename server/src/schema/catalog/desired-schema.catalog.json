@@ -32299,6 +32299,15 @@
           "isArray": false,
           "default": "now()",
           "synchronize": true
+        },
+        {
+          "type": "boolean",
+          "primary": false,
+          "name": "includeSubAlbums",
+          "tableName": "shared_space_album",
+          "nullable": true,
+          "isArray": false,
+          "synchronize": true
         }
       ],
       "indexes": [

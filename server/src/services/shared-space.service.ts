@@ -16,6 +16,7 @@ import {
   RecipientGroupUpdateDto,
   SharedSpaceActivityResponseDto,
   SharedSpaceActivitySearchDto,
+  SharedSpaceAlbumLinkDto,
   SharedSpaceAlbumResponseDto,
   SharedSpaceAlbumsResponseDto,
   SharedSpaceAssetUpdateDto,
@@ -365,6 +366,8 @@ export class SharedSpaceService extends BaseService {
       throw new NotFoundException('No invitation to this shared space');
     }
 
+    await this.announceSubAlbumAccess(auth, accepted);
+
     const joined = await this.albumRepository.getById(id, { withAssets: false }, auth.user.id);
     if (!joined) {
       throw new NotFoundException('Shared space not found');
@@ -455,7 +458,7 @@ export class SharedSpaceService extends BaseService {
   /* The space page's panels (FL-55)                                     */
   /* ------------------------------------------------------------------ */
 
-  /** The albums members have linked into this space. */
+  /** The albums in this space. */
   async getLinkedAlbums(auth: AuthDto, id: string): Promise<SharedSpaceAlbumsResponseDto> {
     const space = await this.requireSpaceMembership(auth, id);
 
@@ -480,6 +483,7 @@ export class SharedSpaceService extends BaseService {
         linkedAt: asDateTimeString(link.createdAt),
         assetCount: count?.assetCount ?? 0,
         thumbnailAssetId: count?.thumbnailAssetId ?? null,
+        includeSubAlbums: link.includeSubAlbums,
         canUnlink: canUnlink(space, auth.user.id, link.linkedById),
       });
     }
@@ -488,48 +492,60 @@ export class SharedSpaceService extends BaseService {
   }
 
   /**
-   * Point the space at one of the caller's albums.
+   * Put one of the caller's own albums in the space, or change whether its sub-albums come along (FL-2070).
    *
-   * Two checks and no side effects. The caller must be able to contribute to
-   * the space, and must already be able to read the album — `Permission.
-   * AlbumRead` on the album itself, so linking can never be used to reach
-   * somebody else's album. Beyond writing the reference, nothing happens: no
-   * asset moves, no `album_user` grant changes, and the album stays exactly
-   * where its owner put it in their own tree.
+   * The caller must be able to contribute to the space and own the album: from then on everyone in the space can view
+   * it, so this is a share. No asset moves, a direct share of the album is untouched, and the album stays exactly where
+   * its owner put it in their own tree.
    */
-  async linkAlbum(auth: AuthDto, id: string, albumId: string): Promise<SharedSpaceAlbumsResponseDto> {
+  async linkAlbum(
+    auth: AuthDto,
+    id: string,
+    albumId: string,
+    dto?: SharedSpaceAlbumLinkDto,
+  ): Promise<SharedSpaceAlbumsResponseDto> {
     const space = await this.requireSpaceMembership(auth, id);
     requireSpaceContributor(space, auth.user.id);
 
-    await this.requireAccess({ auth, permission: Permission.AlbumRead, ids: [albumId] });
+    await this.requireAccess({ auth, permission: Permission.AlbumShare, ids: [albumId] });
     const album = await this.albumRepository.getById(albumId, { withAssets: false }, auth.user.id);
     if (!album) {
       throw new NotFoundException('Album not found');
     }
-    requireLinkableAlbum(space, album);
+    requireLinkableAlbum(album, auth.user.id);
 
-    await this.albumUserRepository.createLinkedAlbum({ albumId: id, linkedAlbumId: albumId, linkedById: auth.user.id });
-    await this.albumUserRepository.createSpaceEvent({
+    const before = await this.albumUserRepository.getLinkedAlbum(id, albumId);
+    const changes = await this.albumUserRepository.createLinkedAlbum({
       albumId: id,
-      actorId: auth.user.id,
-      type: SharedSpaceEventType.AlbumLinked,
-      subject: album.albumName,
+      linkedAlbumId: albumId,
+      userId: auth.user.id,
+      includeSubAlbums: dto?.includeSubAlbums ?? null,
     });
+    await this.announceSubAlbumAccess(auth, changes);
+    const sharesNow = dto?.includeSubAlbums !== undefined && before?.includeSubAlbums === null;
+    if (!before || sharesNow) {
+      await this.albumUserRepository.createSpaceEvent({
+        albumId: id,
+        actorId: auth.user.id,
+        type: SharedSpaceEventType.AlbumLinked,
+        subject: album.albumName,
+      });
+    }
 
     return this.getLinkedAlbums(auth, id);
   }
 
-  /** Remove the reference and only the reference. */
+  /** Take an album out of the space, with the access the space gave to it. Nothing is deleted. */
   async unlinkAlbum(auth: AuthDto, id: string, albumId: string): Promise<void> {
     const space = await this.requireSpaceMembership(auth, id);
 
     const link = await this.albumUserRepository.getLinkedAlbum(id, albumId);
     if (!link) {
-      throw new NotFoundException('That album is not linked into this shared space');
+      throw new NotFoundException('That album is not in this shared space');
     }
     requireUnlinkRights(space, auth.user.id, link.linkedById);
 
-    await this.albumUserRepository.deleteLinkedAlbum(id, albumId);
+    await this.announceSubAlbumAccess(auth, await this.albumUserRepository.deleteLinkedAlbum(id, albumId));
     await this.albumUserRepository.createSpaceEvent({
       albumId: id,
       actorId: auth.user.id,

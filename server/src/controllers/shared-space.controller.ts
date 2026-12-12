@@ -12,7 +12,7 @@ import {
   Query,
   Res,
 } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiBody, ApiTags } from '@nestjs/swagger';
 import type { NextFunction, Response } from 'express';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
@@ -23,6 +23,7 @@ import {
   RecipientGroupUpdateDto,
   SharedSpaceActivityResponseDto,
   SharedSpaceActivitySearchDto,
+  SharedSpaceAlbumLinkDto,
   SharedSpaceAlbumParamDto,
   SharedSpaceAlbumsResponseDto,
   SharedSpaceAssetParamDto,
@@ -223,9 +224,9 @@ export class SharedSpaceController {
   @Get(':id/albums')
   @Authenticated({ permission: Permission.AlbumRead })
   @Endpoint({
-    summary: 'List albums linked into a shared space',
+    summary: 'List the albums in a shared space',
     description:
-      'The albums members have linked into the shared space, one level: a space links albums, never another space and never a collection. A link is a reference, not a move and not a share — the album keeps its owner, its members, its access rules and its place in its owner’s tree, and this response grants no access to it. The count and the tile picture come only from items that are in both the album and the space, with media marked sensitive and Locked media excluded.',
+      'The albums their owners have added to the shared space. Everyone in the space can view them, including items added later; the album keeps its owner, its own members and its place in its owner’s tree. Locked albums are never listed. Media marked sensitive and Locked media are not counted and never used as the picture.',
     history: new HistoryBuilder().added('v3'),
   })
   getSharedSpaceAlbums(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<SharedSpaceAlbumsResponseDto> {
@@ -235,25 +236,27 @@ export class SharedSpaceController {
   @Put(':id/albums/:albumId')
   @Authenticated({ permission: Permission.AlbumUpdate })
   @Endpoint({
-    summary: 'Link an album into a shared space',
+    summary: 'Add an album to a shared space',
     description:
-      'Point the shared space at an album the caller can already read. Nothing else happens: no item moves or is copied, no album membership changes, and the album stays where its owner put it. Linking the same album twice is the same single link. An owner or editor of the space may link; a viewer may not.',
+      'Add an album or collection you own to the shared space, or change whether its sub-albums are included. With `includeSubAlbums` set, everyone in the space can view it from then on, including people who join later; left out, the album is only listed. Only people the album itself is shared with can change it. No item moves or is copied. An owner or editor of the space may add albums; a viewer may not. A Locked album cannot be added.',
     history: new HistoryBuilder().added('v3'),
   })
+  @ApiBody({ required: false, type: SharedSpaceAlbumLinkDto })
   linkSharedSpaceAlbum(
     @Auth() auth: AuthDto,
     @Param() { id, albumId }: SharedSpaceAlbumParamDto,
+    @Body() dto?: SharedSpaceAlbumLinkDto,
   ): Promise<SharedSpaceAlbumsResponseDto> {
-    return this.service.linkAlbum(auth, id, albumId);
+    return this.service.linkAlbum(auth, id, albumId, dto);
   }
 
   @Delete(':id/albums/:albumId')
   @Authenticated({ permission: Permission.AlbumUpdate })
   @HttpCode(HttpStatus.NO_CONTENT)
   @Endpoint({
-    summary: 'Unlink an album from a shared space',
+    summary: 'Remove an album from a shared space',
     description:
-      'Remove the reference and only the reference. The album, its items, its members and the shared space’s own items are untouched. The member who made the link, and the shared space owner, may remove it.',
+      'The people in the space lose the access the space gave them to the album; anyone the album is shared with directly keeps theirs. The album, its items and the shared space’s own items are untouched. The person who added it, and the shared space owner, may remove it.',
     history: new HistoryBuilder().added('v3'),
   })
   unlinkSharedSpaceAlbum(@Auth() auth: AuthDto, @Param() { id, albumId }: SharedSpaceAlbumParamDto): Promise<void> {

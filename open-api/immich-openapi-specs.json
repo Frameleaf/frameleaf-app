@@ -68327,7 +68327,7 @@
     },
     "/shared-spaces/{id}/albums": {
       "get": {
-        "description": "The albums members have linked into the shared space, one level: a space links albums, never another space and never a collection. A link is a reference, not a move and not a share — the album keeps its owner, its members, its access rules and its place in its owner’s tree, and this response grants no access to it. The count and the tile picture come only from items that are in both the album and the space, with media marked sensitive and Locked media excluded.",
+        "description": "The albums their owners have added to the shared space. Everyone in the space can view them, including items added later; the album keeps its owner, its own members and its place in its owner’s tree. Locked albums are never listed. Media marked sensitive and Locked media are not counted and never used as the picture.",
         "operationId": "getSharedSpaceAlbums",
         "parameters": [
           {
@@ -68364,7 +68364,7 @@
             "api_key": []
           }
         ],
-        "summary": "List albums linked into a shared space",
+        "summary": "List the albums in a shared space",
         "tags": [
           "Shared spaces"
         ],
@@ -68379,7 +68379,7 @@
     },
     "/shared-spaces/{id}/albums/{albumId}": {
       "delete": {
-        "description": "Remove the reference and only the reference. The album, its items, its members and the shared space’s own items are untouched. The member who made the link, and the shared space owner, may remove it.",
+        "description": "The people in the space lose the access the space gave them to the album; anyone the album is shared with directly keeps theirs. The album, its items and the shared space’s own items are untouched. The person who added it, and the shared space owner, may remove it.",
         "operationId": "unlinkSharedSpaceAlbum",
         "parameters": [
           {
@@ -68421,7 +68421,7 @@
             "api_key": []
           }
         ],
-        "summary": "Unlink an album from a shared space",
+        "summary": "Remove an album from a shared space",
         "tags": [
           "Shared spaces"
         ],
@@ -68434,7 +68434,7 @@
         "x-immich-permission": "album.update"
       },
       "put": {
-        "description": "Point the shared space at an album the caller can already read. Nothing else happens: no item moves or is copied, no album membership changes, and the album stays where its owner put it. Linking the same album twice is the same single link. An owner or editor of the space may link; a viewer may not.",
+        "description": "Add an album or collection you own to the shared space, or change whether its sub-albums are included. With `includeSubAlbums` set, everyone in the space can view it from then on, including people who join later; left out, the album is only listed. Only people the album itself is shared with can change it. No item moves or is copied. An owner or editor of the space may add albums; a viewer may not. A Locked album cannot be added.",
         "operationId": "linkSharedSpaceAlbum",
         "parameters": [
           {
@@ -68460,6 +68460,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedSpaceAlbumLinkDto"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "200": {
             "content": {
@@ -68483,7 +68493,7 @@
             "api_key": []
           }
         ],
-        "summary": "Link an album into a shared space",
+        "summary": "Add an album to a shared space",
         "tags": [
           "Shared spaces"
         ],
@@ -185133,6 +185143,16 @@
         ],
         "type": "object"
       },
+      "SharedSpaceAlbumLinkDto": {
+        "default": {},
+        "properties": {
+          "includeSubAlbums": {
+            "description": "Share the album with everyone in the space, with its sub-albums (true, including ones added later) or without them (false). Left out, a new album is only listed and shares nothing, and one already in the space stays as it is.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "SharedSpaceAlbumResponseDto": {
         "properties": {
           "albumName": {
@@ -185140,7 +185160,7 @@
             "type": "string"
           },
           "assetCount": {
-            "description": "Items that are in both this album and the shared space. Media marked sensitive, and Locked media, are not counted.",
+            "description": "Items the people in the space can see in this album, and in its sub-albums where they are included. Media marked sensitive, and Locked media, are not counted. For an album with `includeSubAlbums` null, only items that are also in the shared space itself.",
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
@@ -185159,6 +185179,11 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
+          },
+          "includeSubAlbums": {
+            "description": "Whether the sub-albums, including ones added later, are in the space too. Null for a link made before albums in a space were shared with its members: it gives them no access.",
+            "nullable": true,
+            "type": "boolean"
           },
           "linkedAt": {
             "description": "When the album was linked",
@@ -185188,6 +185213,7 @@
           "canUnlink",
           "icon",
           "id",
+          "includeSubAlbums",
           "linkedAt",
           "linkedBy",
           "thumbnailAssetId"

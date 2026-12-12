@@ -6,6 +6,7 @@
   import AlbumMergeDialog from '$lib/components/frameleaf/AlbumMergeDialog.svelte';
   import AlbumMergeIntoDialog from '$lib/components/frameleaf/AlbumMergeIntoDialog.svelte';
   import AlbumMoveDialog from '$lib/components/frameleaf/AlbumMoveDialog.svelte';
+  import SpaceAlbumsDialog from '$lib/components/frameleaf/SpaceAlbumsDialog.svelte';
   import AlbumShareDialog from '$lib/components/frameleaf/AlbumShareDialog.svelte';
   import SharedLinkForm from '$lib/components/frameleaf/SharedLinkForm.svelte';
   import SmartAlbumReevaluateDialog from '$lib/components/frameleaf/SmartAlbumReevaluateDialog.svelte';
@@ -117,6 +118,7 @@
   let linkDialog = $state<{ open: boolean; album?: AlbumResponseDto }>({ open: false });
   let editDialog = $state<{ open: boolean; album?: AlbumResponseDto }>({ open: false });
   let shareDialog = $state<{ open: boolean; album?: AlbumResponseDto }>({ open: false });
+  let spaceDialog = $state<{ open: boolean; album?: AlbumResponseDto }>({ open: false });
   let transferDialog = $state<{ open: boolean; album?: AlbumResponseDto }>({ open: false });
   let reevaluate = $state<{ open: boolean; rule?: ClassificationRuleResponseDto; sources: RuleSources }>({
     open: false,
@@ -297,6 +299,11 @@
           }
         : undefined,
     );
+  };
+
+  /** FL-2070: put the whole album in shared spaces, or take it out. */
+  export const addToSpace = (album: AlbumResponseDto) => {
+    spaceDialog = { open: true, album };
   };
 
   /** FL-846: hand the album or space to a member or a partner (the dialog reads the partners). */
@@ -641,6 +648,9 @@
     onCreate={createAlbum}
     onSave={saveDetails}
   />
+{/if}
+{#if spaceDialog.album}
+  <SpaceAlbumsDialog album={spaceDialog.album} bind:open={spaceDialog.open} onChanged={refresh} />
 {/if}
 {#if shareDialog.album}
   {@const album = find(shareDialog.album.id) ?? shareDialog.album}

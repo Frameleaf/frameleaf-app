@@ -451,7 +451,7 @@ describe('AlbumHeader', () => {
       const labels = (root: HTMLElement) =>
         [...root.querySelectorAll('[role^="menuitem"]')].map((item) => item.textContent?.trim());
       const names = (group: string) => labels(menu.getByRole('group', { name: group }));
-      expect(names('Organise')).toEqual(['New album']);
+      expect(names('Organise')).toEqual(['New album', 'Add to a shared space…']);
       expect(names('Export')).toEqual(['Export originals and metadata…']);
       expect(names('Album settings')).toEqual([
         'Edit details…',

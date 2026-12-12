@@ -7,7 +7,6 @@ import { AlbumKind, AlbumUserRole, SharedSpaceEventType } from 'src/enum.js';
 import { lockAlbumHierarchy } from 'src/repositories/album.repository.js';
 import { DB } from 'src/schema/index.js';
 import { AlbumUserTable } from 'src/schema/tables/album-user.table.js';
-import { SharedSpaceAlbumTable } from 'src/schema/tables/shared-space-album.table.js';
 import { SharedSpaceChangeTable } from 'src/schema/tables/shared-space-change.table.js';
 import { SharedSpaceCommentThreadTable } from 'src/schema/tables/shared-space-comment-thread.table.js';
 import { SharedSpaceEventTable } from 'src/schema/tables/shared-space-event.table.js';
@@ -19,7 +18,7 @@ import {
   UserGroupMemberTable,
   UserGroupTable,
 } from 'src/schema/tables/user-group.table.js';
-import { type SubAlbumAccessChange, reconcileSubAlbumAccess } from 'src/utils/album-subtree.js';
+import { type SubAlbumAccessChange, reconcileSubAlbumAccess, sharedAlbumIds } from 'src/utils/album-subtree.js';
 import {
   asUuid,
   hiddenContentOrOthersRules,
@@ -88,16 +87,17 @@ export type SharedSpaceInvite = {
   invitedById: string | null;
   createdAt: Date;
 };
-/** One album a member pointed at from a shared space. The album itself is untouched. */
+/** One album in a shared space. `includeSubAlbums` null: a link from before FL-2070, which shares nothing. */
 export type SharedSpaceAlbumLink = {
   albumId: string;
   linkedAlbumId: string;
   linkedAlbumName: string;
   linkedAlbumIcon: string | null;
   linkedById: string | null;
+  includeSubAlbums: boolean | null;
   createdAt: Date;
 };
-/** How much of a linked album is actually in the space, for the viewer. */
+/** How much of an album in the space its members can see. */
 export type SharedSpaceLinkedAlbumCount = {
   albumId: string;
   assetCount: number;
@@ -436,8 +436,10 @@ export class AlbumUserRepository {
       .orderBy('createdAt', 'asc')
       .execute();
   }
-  async acceptInvite({ albumId, userId }: AlbumPermissionId): Promise<boolean> {
+  /** Join the space. Says whose access to its albums followed (FL-2070), or undefined without an invitation. */
+  async acceptInvite({ albumId, userId }: AlbumPermissionId): Promise<SubAlbumAccessChange[] | undefined> {
     return this.db.transaction().execute(async (tx) => {
+      await lockAlbumHierarchy(tx);
       // FL-777: the album lock group reconciliation takes, so the two never wait on each other
       await tx.selectFrom('album').select('id').where('id', '=', albumId).forUpdate().execute();
       const invite = await tx
@@ -447,7 +449,7 @@ export class AlbumUserRepository {
         .returning(['role'])
         .executeTakeFirst();
       if (!invite) {
-        return false;
+        return;
       }
       const member = await tx
         .insertInto('album_user')
@@ -461,7 +463,7 @@ export class AlbumUserRepository {
           .values({ albumId, actorId: userId, type: SharedSpaceEventType.MemberJoined, targetUserId: userId })
           .execute();
       }
-      return true;
+      return reconcileSubAlbumAccess(tx, albumId);
     });
   }
 
@@ -478,13 +480,16 @@ export class AlbumUserRepository {
   /* Albums and people linked into a space, and each member's last-seen  */
   /* marker. All three hang off an album exactly as `album_user` does,   */
   /* which is why they live here rather than in a repository of their    */
-  /* own. None of them is a grant: a link never widens what anybody may  */
-  /* read, and every read below is confined to assets that are already   */
-  /* in the space, with Locked media (`withDefaultVisibility`) and media */
-  /* marked sensitive (`excludeNsfw`) excluded before anything is        */
-  /* counted, named or shown.                                            */
+  /* own. Only an album its owner added widens what anybody may read     */
+  /* (FL-2070); every other read below is confined to assets that are    */
+  /* already in the space. Locked media (`withDefaultVisibility`) and    */
+  /* media marked sensitive (`excludeNsfw`) are excluded before anything */
+  /* is counted, named or shown.                                         */
   /* ------------------------------------------------------------------ */
-  /** The albums linked into one space, with just enough of each album to name it. */
+  /**
+   * The albums in one space, with just enough of each album to name it. Never a Locked one, nor one that has changed
+   * hands since its owner added it.
+   */
   async getLinkedAlbums(spaceId: string, forSync = false): Promise<SharedSpaceAlbumLink[]> {
     return this.db
       .selectFrom('shared_space_album as link')
@@ -498,12 +503,26 @@ export class AlbumUserRepository {
       )
       .where('link.albumId', '=', spaceId)
       .where('album.deletedAt', 'is', null)
+      .where('album.isLocked', '=', false)
+      .where((eb) =>
+        eb.or([
+          eb('link.includeSubAlbums', 'is', null),
+          eb.exists(
+            eb
+              .selectFrom('album_user as adder')
+              .whereRef('adder.albumId', '=', 'link.linkedAlbumId')
+              .whereRef('adder.userId', '=', 'link.linkedById')
+              .where('adder.role', '=', AlbumUserRole.Owner),
+          ),
+        ]),
+      )
       .select([
         'link.albumId as albumId',
         'link.linkedAlbumId as linkedAlbumId',
         'album.albumName as linkedAlbumName',
         'album.icon as linkedAlbumIcon',
         'link.linkedById as linkedById',
+        'link.includeSubAlbums as includeSubAlbums',
         'link.createdAt as createdAt',
       ])
       .orderBy('album.albumName', 'asc')
@@ -521,35 +540,51 @@ export class AlbumUserRepository {
         'album.albumName as linkedAlbumName',
         'album.icon as linkedAlbumIcon',
         'link.linkedById as linkedById',
+        'link.includeSubAlbums as includeSubAlbums',
         'link.createdAt as createdAt',
       ])
       .executeTakeFirst();
   }
-  /** Link an album into a space. Re-linking is a no-op, never a second row. */
-  async createLinkedAlbum(link: Insertable<SharedSpaceAlbumTable>): Promise<void> {
-    await this.db
-      .insertInto('shared_space_album')
-      .values(link)
-      .onConflict((oc) => oc.columns(['albumId', 'linkedAlbumId']).doNothing())
-      .execute();
+  /**
+   * Put an album in a space, or change whether its sub-albums come along. The people in the space can view it from
+   * then on. `includeSubAlbums` null is an app from before FL-2070, which was promised that a link shares nothing: a new
+   * link only lists the album, and an existing one stays as it is. Says whose access changed.
+   */
+  async createLinkedAlbum(
+    link: AlbumPermissionId & { linkedAlbumId: string; includeSubAlbums: boolean | null },
+  ): Promise<SubAlbumAccessChange[]> {
+    const { albumId, linkedAlbumId, userId: linkedById, includeSubAlbums } = link;
+    return this.db.transaction().execute(async (tx) => {
+      await lockAlbumHierarchy(tx);
+      await tx
+        .insertInto('shared_space_album')
+        .values({ albumId, linkedAlbumId, linkedById, includeSubAlbums })
+        .onConflict((oc) => {
+          const existing = oc.columns(['albumId', 'linkedAlbumId']);
+          return includeSubAlbums === null
+            ? existing.doNothing()
+            : existing.doUpdateSet({ linkedById, includeSubAlbums });
+        })
+        .execute();
+      return reconcileSubAlbumAccess(tx, linkedAlbumId);
+    });
   }
-  /** Remove the reference. No asset, album, member or grant changes. */
-  async deleteLinkedAlbum(albumId: string, linkedAlbumId: string): Promise<void> {
-    await this.db
-      .deleteFrom('shared_space_album')
-      .where('albumId', '=', albumId)
-      .where('linkedAlbumId', '=', linkedAlbumId)
-      .execute();
+  /** Take an album out of a space, and the access the space gave to it. No album, item or direct share changes. */
+  async deleteLinkedAlbum(albumId: string, linkedAlbumId: string): Promise<SubAlbumAccessChange[]> {
+    return this.db.transaction().execute(async (tx) => {
+      await lockAlbumHierarchy(tx);
+      await tx
+        .deleteFrom('shared_space_album')
+        .where('albumId', '=', albumId)
+        .where('linkedAlbumId', '=', linkedAlbumId)
+        .execute();
+      return reconcileSubAlbumAccess(tx, linkedAlbumId);
+    });
   }
   /**
-   * How many of the space's assets are also in each linked album, and which of
-   * them to show as the tile's picture.
-   *
-   * The intersection is the point: a linked album is a reference, so the only
-   * thing the space can honestly say about it is how much of it is here. Both
-   * the count and the thumbnail therefore come from assets that are already in
-   * the space, which every member can already see — linking never turns into a
-   * way to look at an album you were not given.
+   * How many items each album in the space shows its members, and which of them to use as the tile's picture: the
+   * album's own, with its sub-albums' where they come along. For a link from before FL-2070, which shares nothing, only
+   * what is also in the space itself, so it never becomes a way to look at an album nobody was given.
    */
   async getLinkedAlbumCounts(
     spaceId: string,
@@ -563,17 +598,36 @@ export class AlbumUserRepository {
       .selectFrom('asset')
       .$call(withDefaultVisibility)
       .$call((qb) => withHiddenContentFilter(qb, options))
-      .innerJoin('album_asset as space_asset', 'space_asset.assetId', 'asset.id')
       .innerJoin('album_asset as linked_asset', 'linked_asset.assetId', 'asset.id')
-      .where('space_asset.albumId', '=', spaceId)
-      .where('linked_asset.albumId', 'in', linkedAlbumIds)
+      .innerJoin('shared_space_album as link', (join) =>
+        join.on(
+          sql<boolean>`linked_asset."albumId" in ${sharedAlbumIds(
+            sql.ref('link.linkedAlbumId'),
+            sql.ref('link.linkedById'),
+            sql<boolean>`coalesce(link."includeSubAlbums", false)`,
+          )}`,
+        ),
+      )
+      .where('link.albumId', '=', spaceId)
+      .where('link.linkedAlbumId', 'in', linkedAlbumIds)
+      .where((eb) =>
+        eb.or([
+          eb('link.includeSubAlbums', 'is not', null),
+          eb.exists(
+            eb
+              .selectFrom('album_asset as space_asset')
+              .whereRef('space_asset.assetId', '=', 'asset.id')
+              .where('space_asset.albumId', '=', spaceId),
+          ),
+        ]),
+      )
       .where('asset.deletedAt', 'is', null)
-      .select('linked_asset.albumId as albumId')
-      .select((eb) => sql<number>`${eb.fn.count('asset.id')}::int`.as('assetCount'))
+      .select('link.linkedAlbumId as albumId')
+      .select(sql<number>`count(distinct asset.id)::int`.as('assetCount'))
       .select(
         sql<string | null>`(array_agg("asset"."id" order by "asset"."fileCreatedAt" desc))[1]`.as('thumbnailAssetId'),
       )
-      .groupBy('linked_asset.albumId')
+      .groupBy('link.linkedAlbumId')
       .execute();
   }
   /**

@@ -156,15 +156,34 @@ const SharedSpaceAlbumResponseSchema = z
       .int()
       .min(0)
       .describe(
-        'Items that are in both this album and the shared space. Media marked sensitive, and Locked media, are not counted.',
+        'Items the people in the space can see in this album, and in its sub-albums where they are included. Media marked sensitive, and Locked media, are not counted. For an album with `includeSubAlbums` null, only items that are also in the shared space itself.',
       ),
     thumbnailAssetId: z
       .uuidv4()
       .nullable()
       .describe('An item that is already in the shared space, used as the tile picture'),
+    includeSubAlbums: z
+      .boolean()
+      .nullable()
+      .describe(
+        'Whether the sub-albums, including ones added later, are in the space too. Null for a link made before albums in a space were shared with its members: it gives them no access.',
+      ),
     canUnlink: z.boolean().describe('True when the caller may remove this link'),
   })
   .meta({ id: 'SharedSpaceAlbumResponseDto' });
+
+const SharedSpaceAlbumLinkSchema = z
+  .object({
+    includeSubAlbums: z
+      .boolean()
+      .optional()
+      .describe(
+        'Share the album with everyone in the space, with its sub-albums (true, including ones added later) or without them (false). Left out, a new album is only listed and shares nothing, and one already in the space stays as it is.',
+      ),
+  })
+  // apps from before FL-2070 send no body
+  .prefault({})
+  .meta({ id: 'SharedSpaceAlbumLinkDto' });
 
 const SharedSpaceAlbumsResponseSchema = z
   .object({
@@ -542,6 +561,7 @@ export class SharedSpacePreviewAssetParamDto extends createZodDto(SharedSpacePre
 export class SharedSpaceMemberResponseDto extends createZodDto(SharedSpaceMemberResponseSchema) {}
 export class SharedSpaceMembersResponseDto extends createZodDto(SharedSpaceMembersResponseSchema) {}
 export class SharedSpaceAlbumResponseDto extends createZodDto(SharedSpaceAlbumResponseSchema) {}
+export class SharedSpaceAlbumLinkDto extends createZodDto(SharedSpaceAlbumLinkSchema) {}
 export class SharedSpaceAlbumsResponseDto extends createZodDto(SharedSpaceAlbumsResponseSchema) {}
 export class SharedSpaceAlbumParamDto extends createZodDto(SharedSpaceAlbumParamSchema) {}
 export class SharedSpacePersonResponseDto extends createZodDto(SharedSpacePersonResponseSchema) {}
