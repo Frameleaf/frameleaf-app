@@ -118,7 +118,8 @@ describe('HouseholdShareService (medium)', () => {
     await ctx.get(AlbumUserRepository).createLinkedAlbum({
       albumId: space.id,
       linkedAlbumId: linked.id,
-      linkedById: owner.id,
+      userId: owner.id,
+      includeSubAlbums: true,
     });
 
     const hiddenMotion = await item({ type: AssetType.Video, visibility: AssetVisibility.Hidden }, false);

@@ -34,7 +34,11 @@ const setup = async () => {
   );
   await ctx.newAlbumUser({ albumId: space.id, userId: member.user.id, role: AlbumUserRole.Viewer });
   const links = new AlbumUserRepository(db);
-  await links.createLinkedAlbum({ albumId: space.id, linkedAlbumId: target.id, linkedById: owner.user.id });
+  // a link from before FL-2070: it names the album and shares nothing
+  await db
+    .insertInto('shared_space_album')
+    .values({ albumId: space.id, linkedAlbumId: target.id, linkedById: owner.user.id })
+    .execute();
   const { person } = await ctx.newPerson({
     ownerId: owner.user.id,
     name: 'Private secret',
@@ -265,7 +269,7 @@ it.each(['spaceAlbum', 'spacePerson'] as const)(
     for (let i = 0; i < 3; i++) {
       if (kind === 'spaceAlbum') {
         const { album } = await ctx.newAlbum({ ownerId: owner.user.id });
-        await links.createLinkedAlbum({ albumId: space.id, linkedAlbumId: album.id });
+        await db.insertInto('shared_space_album').values({ albumId: space.id, linkedAlbumId: album.id }).execute();
         keys.push(`${space.id}:${album.id}`);
       } else {
         const { person: next } = await ctx.newPerson({ ownerId: owner.user.id });

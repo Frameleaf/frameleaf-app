@@ -78,23 +78,48 @@ export type SubAlbumAccessChange = { albumId: string; userId: string; role: Albu
  * - Access given directly, and the owner, are never touched. Someone who left or was taken out of one sub-album by hand
  *   keeps their `album_user_inherited` row, so they are not put back while still covered.
  *
+ * FL-2070: an album in a shared space works the same way. Its owner put it there (`shared_space_album`), so everyone
+ * in the space has view access to it, and to its sub-albums where the owner chose that, for as long as the album, its
+ * owner and they are all in the space. `albumId` may be the space: then every album in it is brought up to date.
+ *
  * The caller holds the album hierarchy lock, so no album moves meanwhile.
  */
 export const reconcileSubAlbumAccess = async (tx: Kysely<DB>, albumId: string): Promise<SubAlbumAccessChange[]> => {
-  const scope = sql`(select id_descendant from album_closure where id_ancestor = ${albumId}::uuid)`;
+  // an owner who left the space takes their albums with them
+  const { rows: left } = await sql<{ id: string }>`
+    delete from shared_space_album link
+    where link."albumId" = ${albumId}::uuid and link."includeSubAlbums" is not null and not exists (
+      select 1 from album_user adder where adder."albumId" = link."albumId" and adder."userId" = link."linkedById"
+    )
+    returning link."linkedAlbumId" as id`.execute(tx);
+  const scope = sql`(
+    select id_descendant from album_closure
+    where id_ancestor = ${albumId}::uuid
+      or id_ancestor = any(${left.map(({ id }) => id)}::uuid[])
+      or id_ancestor in (
+        select "linkedAlbumId" from shared_space_album
+        where "albumId" = ${albumId}::uuid and "includeSubAlbums" is not null
+      )
+  )`;
   const { rows: relevant } = await sql`
     select 1 from album_user_inherited where "albumId" in ${scope}
     union all
     select 1 from album_user_subtree
     where "albumId" in (select above.id_ancestor from album_closure above where above.id_descendant in ${scope})
+    union all
+    select 1 from shared_space_album
+    where "includeSubAlbums" is not null
+      and "linkedAlbumId" in (select above.id_ancestor from album_closure above where above.id_descendant in ${scope})
     limit 1`.execute(tx);
   if (relevant.length === 0) {
     return [];
   }
 
   const desired = sql`
-    select below.id_descendant as "albumId", share."userId",
-      (case when bool_or(member.role = 'editor') then 'editor' else 'viewer' end)::album_user_role_enum as role
+    select "albumId", "userId",
+      (case when bool_or(editor) then 'editor' else 'viewer' end)::album_user_role_enum as role
+    from (
+    select below.id_descendant as "albumId", share."userId", member.role = 'editor' as editor
     from album_user_subtree share
     inner join album root on root.id = share."albumId" and root."deletedAt" is null and not root."isLocked"
     inner join album_user member
@@ -103,7 +128,27 @@ export const reconcileSubAlbumAccess = async (tx: Kysely<DB>, albumId: string): 
     inner join album_closure below on below.id_ancestor = share."albumId" and below.id_descendant <> share."albumId"
     where below.id_descendant in ${scope}
       and ${isShareablePath(sql.ref('share.albumId'), sql.ref('below.id_descendant'), sql.ref('root_owner.userId'))}
-    group by below.id_descendant, share."userId"`;
+    union all
+    select below.id_descendant, member."userId", false
+    from shared_space_album link
+    inner join album space on space.id = link."albumId" and space."deletedAt" is null and not space."isLocked"
+    inner join album root on root.id = link."linkedAlbumId" and root."deletedAt" is null and not root."isLocked"
+    inner join album_user root_owner on root_owner."albumId" = root.id and root_owner.role = 'owner'
+      and root_owner."userId" = link."linkedById"
+    inner join album_user adder on adder."albumId" = space.id and adder."userId" = link."linkedById"
+    inner join album_user member on member."albumId" = space.id and member."userId" <> link."linkedById"
+    inner join album_closure below on below.id_ancestor = root.id
+    where link."includeSubAlbums" is not null
+      and below.id_descendant in ${scope}
+      and (
+        below.id_descendant = root.id
+        or (
+          link."includeSubAlbums"
+          and ${isShareablePath(sql.ref('root.id'), sql.ref('below.id_descendant'), sql.ref('root_owner.userId'))}
+        )
+      )
+    ) reached
+    group by "albumId", "userId"`;
 
   const { rows: ended } = await sql<{ albumId: string; userId: string }>`
     delete from album_user_inherited inherited

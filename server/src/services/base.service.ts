@@ -6,6 +6,7 @@ import sanitize from 'sanitize-filename';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { DB } from 'src/schema/index.js';
 import type { ClassConstructor, JobItem } from 'src/types.js';
+import type { SubAlbumAccessChange } from 'src/utils/album-subtree.js';
 import type { SetupGateDeps } from 'src/utils/frameleaf-setup-gate.js';
 import type { MailConnectionDeps } from 'src/utils/mail-connection.js';
 import type { EnglishPlaceNames, PlaceNameLanguage, PlaceNamesLocalized } from 'src/utils/place-names.js';
@@ -1099,6 +1100,26 @@ export class BaseService {
     }
     const elevatedSessionIds = withheld.size > 0 ? ((await this.sessionRepository.getElevatedIds(ownerId)) ?? []) : [];
     return { ownerId, withheld, elevatedSessionIds };
+  }
+
+  /**
+   * FL-2068, FL-2070: somebody's access to these albums followed a share of an album above or a shared space. Tells
+   * the open pages of that person and of whoever did it.
+   */
+  protected async announceSubAlbumAccess(auth: AuthDto, changes: SubAlbumAccessChange[]) {
+    for (const { albumId, userId, role } of changes) {
+      for (const recipient of new Set([userId, auth.user.id])) {
+        this.websocketRepository.clientSend('AlbumUserUpdateV1', recipient, { albumId, userId, role });
+      }
+      if (role === null) {
+        await this.eventRepository.emit('AlbumUserRemove', {
+          albumId,
+          userId,
+          removedById: auth.user.id,
+          viaParent: true,
+        });
+      }
+    }
   }
 
   /**
