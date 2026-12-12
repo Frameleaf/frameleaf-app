@@ -16,6 +16,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -478,9 +479,10 @@ ColorProfile appleColorProfile(const Input& input, const heif_image_handle* prim
 }
 
 // Rotation and mirror of an item; a clean-aperture crop is not orientation and is excluded.
+// Kept in file order: a rotation then a mirror is not a mirror then a rotation.
 struct AppleOrientation {
-  int rotation = 0, mirror = -1;
-  bool operator!=(const AppleOrientation& other) const { return rotation != other.rotation || mirror != other.mirror; }
+  std::vector<std::pair<int, int>> sequence;
+  bool operator!=(const AppleOrientation& other) const { return sequence != other.sequence; }
 };
 AppleOrientation appleOrientation(const heif_context* ctx, heif_item_id id) {
   const int count = heif_item_get_transformation_properties(ctx, id, nullptr, 0);
@@ -491,8 +493,8 @@ AppleOrientation appleOrientation(const heif_context* ctx, heif_item_id id) {
   AppleOrientation orientation;
   for (auto property : ids) {
     const auto type = heif_item_get_property_type(ctx, id, property);
-    if (type == heif_item_property_type_transform_rotation) orientation.rotation = heif_item_get_property_transform_rotation_ccw(ctx, id, property);
-    else if (type == heif_item_property_type_transform_mirror) orientation.mirror = heif_item_get_property_transform_mirror(ctx, id, property);
+    if (type == heif_item_property_type_transform_rotation) orientation.sequence.emplace_back(0, heif_item_get_property_transform_rotation_ccw(ctx, id, property));
+    else if (type == heif_item_property_type_transform_mirror) orientation.sequence.emplace_back(1, int(heif_item_get_property_transform_mirror(ctx, id, property)));
     else if (type != heif_item_property_type_transform_crop) throw std::runtime_error("APPLE_GAIN_MAP_GEOMETRY_UNSUPPORTED");
   }
   return orientation;
@@ -541,6 +543,8 @@ void validateAppleLayout(const Input& input, const heif_context* ctx, const heif
   const AppleCrop primaryCrop = appleMapCrop(ctx, primaryId, width, height);
   if (primaryCrop.left != 0 || primaryCrop.top != 0 || primaryCrop.width != width || primaryCrop.height != height)
     throw std::runtime_error("APPLE_GAIN_MAP_GEOMETRY_UNSUPPORTED");
+  // Decode crops the map with these values: a crop it would refuse is refused here, before HDR is reported.
+  appleMapCrop(ctx, mapId, mapWidth, mapHeight);
   input.dimensions(width, height, mapWidth, mapHeight);
   heif_colorspace colorspace; heif_chroma chroma;
   check(heif_image_handle_get_preferred_decoding_colorspace(auxiliary, &colorspace, &chroma));

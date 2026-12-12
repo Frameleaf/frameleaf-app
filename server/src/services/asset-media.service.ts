@@ -1276,7 +1276,17 @@ export class AssetMediaService extends BaseService {
         // FL-721: a sealed original is exported from a plain copy, for a viewer allowed its key
         await withPlainCopy(
           filePath,
-          (input) => this.mediaRepository.exportPhotoStill(input, output, format, checksum, signal),
+          async (input) =>
+            this.mediaRepository.exportPhotoStill(
+              input,
+              output,
+              format,
+              // An external-library photo's checksum covers its path; the worker compares the bytes it reads.
+              source.checksumAlgorithm === ChecksumAlgorithm.sha1Path
+                ? await this.cryptoRepository.hashFile(input, 'sha256')
+                : checksum,
+              signal,
+            ),
           { viewerId: lockedViewerOf(auth) },
         );
         signal?.throwIfAborted();

@@ -31,6 +31,7 @@ import {
   AssetType,
   AssetVisibility,
   CacheControl,
+  ChecksumAlgorithm,
   JobName,
   LibraryScope,
   Permission,
@@ -2438,6 +2439,20 @@ describe(AssetMediaService.name, () => {
       const output = mocks.media.exportPhotoStill.mock.calls[0][1];
       await expect(stat(dirname(output))).rejects.toMatchObject({ code: 'ENOENT' });
     });
+    it('gives the worker a content checksum for an external-library photo, whose own checksum covers its path', async () => {
+      const asset = source();
+      mocks.asset.getById.mockResolvedValue({ ...getForAsset(asset), checksumAlgorithm: ChecksumAlgorithm.sha1Path });
+      const content = Buffer.alloc(32, 7);
+      mocks.crypto.hashFile.mockResolvedValue(content);
+      const result = await sut.downloadOriginal(AuthFactory.create(), asset.id, { format: 'hdr-jpeg' });
+      try {
+        expect(mocks.crypto.hashFile).toHaveBeenCalledWith(asset.originalPath, 'sha256');
+        expect(mocks.media.exportPhotoStill.mock.calls[0][3]).toEqual(content);
+      } finally {
+        await result.release?.();
+      }
+    });
+
     it('joins cancellation and removes private files without returning an export', async () => {
       const asset = source();
       const abort = new AbortController();
