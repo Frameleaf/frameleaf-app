@@ -110,6 +110,7 @@ import { installTimelineTouchEditing } from './timeline-touch'
 import { RemotePreview, frameToTime, localPreviewSupport } from './remote-preview'
 import { usePreviewBridgeStore } from '@/shared/state/preview-bridge'
 import { publishScopeOwner, scopeTimelineContent } from './scope-owner'
+import { installMediaImport } from './media-import'
 import { createMediaFileRelinker, publishRelinkSources, type RelinkCapture } from './media-file-relink'
 import { registerMediaFileRelink } from '@/features/media-library/stores/media-relinking-actions'
 import { registerSubjectCutoutHost } from '@/shared/state/subject-cutout-host'
@@ -126,6 +127,7 @@ import { registerVoiceCleanupHost } from './shims/voice-cleanup-service'
 installBrowserShims()
 installAudioWorkletShim()
 hideFileSystemPickers()
+installMediaImport()
 
 const LazyToaster = lazy(async () => {
   const { Toaster } = await import('@/components/ui/sonner')
