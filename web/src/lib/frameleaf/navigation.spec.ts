@@ -1,8 +1,10 @@
+import { SidebarSection } from '@frameleaf/sdk';
 import { describe, expect, it } from 'vitest';
 import {
   buildPhoneMenuDestinations,
   buildPrimaryDestinations,
   buildRailSections,
+  capRows,
   currentPrimaryDestination,
   currentTab,
   defaultRailCapabilities,
@@ -13,6 +15,7 @@ import {
   RAIL_CLOSED_SECTIONS_KEY,
   readClosedRailSections,
   showsTabBar,
+  SIDEBAR_ALL,
   toggleRailSection,
   type RailCapabilities,
   type RailDestination,
@@ -40,14 +43,34 @@ const find = (capabilities: RailCapabilities, id: RailDestination['id']) =>
   flatten(capabilities).find((destination) => destination.id === id);
 
 describe('Frameleaf rail destinations', () => {
-  it('keeps the section order Library, Explore, Albums, Shared spaces, with no Tools section (FL-1806)', () => {
+  it('keeps the section order Library, Shared, Explore, Albums, with no Tools section (FL-1806, FL-2069)', () => {
     expect(buildRailSections(allCapabilities()).map((section) => section.id)).toEqual([
       'library',
+      'shared',
       'explore',
       'albums',
-      'spaces',
       'footer',
     ]);
+  });
+
+  it('puts the named sections in the order the account chose, and never loses one (FL-2069)', () => {
+    const order = (value: SidebarSection[]) =>
+      buildRailSections(allCapabilities(), new Set(), value).map((section) => section.id);
+    expect(order([SidebarSection.Albums, SidebarSection.Shared, SidebarSection.Explore])).toEqual([
+      'library',
+      'albums',
+      'shared',
+      'explore',
+      'footer',
+    ]);
+    expect(order([SidebarSection.Explore])).toEqual(['library', 'explore', 'shared', 'albums', 'footer']);
+  });
+
+  it('caps a list, keeping the open row in it (FL-2069)', () => {
+    const rows = ['a', 'b', 'c', 'd'];
+    expect(capRows(rows, 2, () => false)).toEqual(['a', 'b']);
+    expect(capRows(rows, 2, (row) => row === 'd')).toEqual(['a', 'b', 'd']);
+    expect(capRows(rows, SIDEBAR_ALL, () => false)).toEqual(rows);
   });
 
   it('lists Explore as Explore, People & pets, Places & map, Memories, Tidy, Create, Documents, Tags, Folders', () => {
@@ -66,10 +89,12 @@ describe('Frameleaf rail destinations', () => {
     ]);
   });
 
-  it('puts All shared under All albums, above Shared links (FL-1809)', () => {
-    const albums = buildRailSections(allCapabilities()).find((section) => section.id === 'albums');
+  it('keeps everything shared in one section: Family feed, All shared, Shared links (FL-2069)', () => {
+    const sections = buildRailSections(allCapabilities());
+    const ids = (id: string) => sections.find((section) => section.id === id)?.destinations.map((item) => item.id);
 
-    expect(albums?.destinations.map(({ id }) => id)).toEqual(['allAlbums', 'allShared', 'sharedLinks']);
+    expect(ids('albums')).toEqual(['allAlbums']);
+    expect(ids('shared')).toEqual(['feed', 'allShared', 'sharedLinks']);
     expect(find(allCapabilities(), 'allShared')?.href).toBe(Route.sharing());
     // A shared space's own page belongs to its rail row, not to All shared.
     expect(isDestinationCurrent(Route.viewSharedSpace({ id: 'space-id' }), find(allCapabilities(), 'allShared')!)).toBe(
@@ -95,8 +120,12 @@ describe('Frameleaf rail destinations', () => {
       { favorites: false, support: false, allAlbums: false, allShared: false, archive: true },
       false,
     );
-    expect(hidden).toEqual(new Set(['allAlbums', 'allShared', 'bestPhotos', 'favorites', 'support']));
-    expect(hiddenRailDestinations(undefined).size).toBe(0);
+    expect(hidden).toEqual(
+      new Set(['allAlbums', 'allShared', 'automations', 'bestPhotos', 'favorites', 'libraryCare', 'support']),
+    );
+    // FL-2069: Library care and Automations are in Settings unless the account adds them.
+    expect(hiddenRailDestinations(undefined)).toEqual(new Set(['automations', 'libraryCare']));
+    expect(hiddenRailDestinations({ automations: true, libraryCare: true }).size).toBe(0);
 
     const sections = buildRailSections({ ...allCapabilities(), sharedLinks: false }, hidden);
     const ids = sections.flatMap(({ destinations }) => destinations.map(({ id }) => id));
@@ -104,8 +133,8 @@ describe('Frameleaf rail destinations', () => {
     expect(ids).not.toContain('favorites');
     expect(ids).not.toContain('bestPhotos');
     expect(ids).not.toContain('support');
-    // Albums had only All albums and All shared left, so its heading goes; Shared spaces stays for the rail to fill.
-    expect(sections.map(({ id }) => id)).toEqual(['library', 'explore', 'spaces', 'footer']);
+    // Albums had only All albums left, so its heading goes; Shared stays for the rail to fill.
+    expect(sections.map(({ id }) => id)).toEqual(['library', 'shared', 'explore', 'footer']);
     // Library and Settings cannot be hidden.
     expect(ids).toEqual(expect.arrayContaining(['library', 'settings']));
   });
@@ -184,13 +213,13 @@ describe('Frameleaf rail destinations', () => {
       'bestPhotos',
       'archive',
       'locked',
+      'feed',
+      'allShared',
       'places',
       'tidy',
       'create',
       'documents',
       'allAlbums',
-      'allShared',
-      'feed',
       'libraryCare',
       'automations',
       'settings',
@@ -478,9 +507,9 @@ describe('Frameleaf phone tab bar', () => {
     expect(currentTab(Route.viewAlbum({ id: 'album-id' }))).toBe('library');
   });
 
-  it('marks Albums current on the albums and shared spaces indexes only', () => {
+  it('marks Albums and Shared current on their own indexes only (FL-2069)', () => {
     expect(currentTab(Route.albums())).toBe('albums');
-    expect(currentTab(Route.sharing())).toBe('albums');
+    expect(currentTab(Route.sharing())).toBe('shared');
   });
 
   it('marks Memories and Search on their own screens', () => {

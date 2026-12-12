@@ -34,7 +34,7 @@
   let { data }: Props = $props();
 
   /**
-   * FL-1806: Import, Library care and Trash are places, so they open beside the library rail inside
+   * FL-1806: Trash is a place, so it opens beside the library rail inside
    * the app's shell; every other area is Settings, full width under its own top bar.
    */
   const place = $derived.by(() => {
@@ -46,9 +46,7 @@
       isAdmin: authManager.user.isAdmin,
     });
     // A member never sees a backup section, so the host keeps such an address in its place too.
-    return (
-      isPlaceArea(presentedArea(area, section), section) || (!authManager.user.isAdmin && isPlaceArea(area, section))
-    );
+    return isPlaceArea(presentedArea(area, section)) || (!authManager.user.isAdmin && isPlaceArea(area));
   });
 
   // Made here, above both frames, so crossing between them keeps the saved values and the draft.

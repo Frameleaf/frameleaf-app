@@ -27,7 +27,8 @@
   } from '$lib/frameleaf/creators';
   import { creatorsDownloads } from '$lib/frameleaf/creators-downloads.svelte';
   import { creatorsStore } from '$lib/frameleaf/creators-store.svelte';
-  import { feedUnseen } from '$lib/frameleaf/family-feed.svelte';
+  import { careAttention } from '$lib/frameleaf/care-attention.svelte';
+  import { feedUnseen, formatUnseenBadge } from '$lib/frameleaf/family-feed.svelte';
   import { savedSearchesStore } from '$lib/stores/saved-searches.svelte';
   import { menuButtonId } from '$lib/components/shared-components/navigation-bar/NavigationBar.svelte';
   import { sidebarStore } from '$lib/stores/sidebar.svelte';
@@ -49,12 +50,15 @@
   import {
     buildPhoneMenuDestinations,
     buildRailSections,
+    capRows,
     hiddenRailDestinations,
     currentPrimaryDestination,
     FOLDABLE_RAIL_SECTIONS,
     isDestinationCurrent,
     readClosedRailSections,
+    SIDEBAR_ALL,
     toggleRailSection,
+    USUAL_SIDEBAR,
     type RailDestination,
     type RailSectionId,
   } from '$lib/frameleaf/navigation';
@@ -110,6 +114,7 @@
     mdiChevronDoubleRight,
     mdiChevronDown,
     mdiChevronRight,
+    mdiChevronUp,
     mdiClose,
     mdiFilterVariant,
     mdiHelpCircleOutline,
@@ -146,11 +151,11 @@
    *
    * September 24 polish pass (`LibraryRail.jsx`): each labelled section folds away from its
    * heading, remembered per device, and the icon-only rail — which has no headings to reopen a
-   * section — always shows everything. Albums and Shared spaces each carry a "+" that opens the
+   * section — always shows everything. Albums and Shared each carry a "+" that opens the
    * Albums page with that create dialog, a request the page consumes so All albums never replays it.
    *
-   * As in the prototype, the header ("Library" beside the collapse toggle) and the footer (Library
-   * Care, Settings, Support) keep their places and only the list between them scrolls.
+   * As in the prototype, the header ("Library" beside the collapse toggle) and the footer (Trash,
+   * Settings, Support) keep their places and only the list between them scrolls.
    */
 
   interface Props {
@@ -168,7 +173,7 @@
   /** The "+" beside a heading: New album, New shared space (`addButton` in LibraryRail.jsx). */
   const SECTION_CREATE: Partial<Record<RailSectionId, { labelKey: Translations; href: string }>> = {
     albums: { labelKey: 'frameleaf_albums_create_album', href: Route.newAlbum({ kind: 'album' }) },
-    spaces: { labelKey: 'frameleaf_spaces_new', href: Route.newAlbum({ kind: 'space' }) },
+    shared: { labelKey: 'frameleaf_spaces_new', href: Route.newAlbum({ kind: 'space' }) },
   };
 
   /** Collections whose open state the user has flipped away from the saved default. */
@@ -239,7 +244,7 @@
 
   /*
    * Right-click (approved design, 2026-11-04): an album, collection or space opens its menu at the
-   * pointer, the Albums or Shared spaces heading opens what can be created there. Shift+F10 or the
+   * pointer, the Albums or Shared heading opens what can be created there. Shift+F10 or the
    * menu key opens the focused row's menu under it. Rename edits the row in place.
    */
   let railMenu: RailAlbumMenu | undefined = $state();
@@ -265,7 +270,7 @@
     const rect = holder.getBoundingClientRect();
     const at = point ?? { x: rect.left + 12, y: rect.bottom };
     const section = holder.dataset.railCreate;
-    if (section === 'albums' || section === 'spaces') {
+    if (section === 'albums' || section === 'shared') {
       railMenu?.openHeading(section, at);
       return true;
     }
@@ -572,11 +577,29 @@
    */
   // FL-1886: the account's own sidebar choices. Missing (an older server) reads as the usual sidebar.
   const sidebarChoices = $derived(preferences?.sidebar);
+  /** FL-2069: Library care is in Settings, so Settings says when something there needs a look. */
+  const careCount = $derived(sidebarChoices?.libraryCare ? 0 : careAttention.count);
+  $effect(() => {
+    if (authManager.authenticated && !sidebarChoices?.libraryCare) {
+      untrack(() => void careAttention.refresh());
+    }
+  });
   const recentAlbumLimit = $derived(
-    sidebarChoices?.recentAlbums === false ? 0 : (sidebarChoices?.recentAlbumsCount ?? 5),
+    sidebarChoices?.recentAlbums === false ? 0 : (sidebarChoices?.recentAlbumsCount ?? USUAL_SIDEBAR.recentAlbumsCount),
   );
-  /** All albums heads the list of every album; off, both go and the pinned and recent albums stay. */
   const showAllAlbums = $derived(sidebarChoices?.allAlbums !== false);
+  /** FL-2069: Your albums lists the first few top-level albums, or every one to sort and nest them here. */
+  const albumLimit = $derived(sidebarChoices?.albumsCount ?? USUAL_SIDEBAR.albumsCount);
+  const listedRoots = $derived(
+    capRows(albumRoots, railSession.allAlbumsShown && albumLimit > 0 ? SIDEBAR_ALL : albumLimit, (node) =>
+      isCollectionCurrent(node),
+    ),
+  );
+  const listedSpaces = $derived(
+    sidebarChoices?.sharedSpaces === false
+      ? []
+      : capRows(tree.spaces, sidebarChoices?.spacesCount ?? USUAL_SIDEBAR.spacesCount, (node) => isSpaceCurrent(node)),
+  );
   const albumNodes = $derived(new Map(flattenAlbumTree(tree).map((node) => [node.id, node])));
   const findAlbumNode = (id: string) => albumNodes.get(id);
   // The pins as they will be once any save in flight lands, so a reorder never drops a pin made a moment ago.
@@ -677,6 +700,10 @@
       sidebarChoices,
       (preferences?.bestPhotos?.enabled ?? true) && (preferences?.bestPhotos?.sidebarWeb ?? true),
     );
+    // FL-2069: once the server or the person has a licence there is nothing left to ask; Settings › Supporter thanks them.
+    if (authManager.isPurchased) {
+      hidden.add('support');
+    }
     // All albums stays in the list as the place the pinned and recent albums hang from (`showAllAlbums`).
     hidden.delete('allAlbums');
     return hidden;
@@ -698,20 +725,15 @@
         sharedLinks: !!preferences?.sharedLinks.enabled && preferences.sharedLinks.sidebarWeb,
       },
       hiddenDestinations,
-    ).filter(({ id }) => id !== 'spaces' || sidebarChoices?.sharedSpaces !== false),
+      sidebarChoices?.sectionOrder,
+    ).filter(
+      ({ id, destinations }) => id !== 'shared' || destinations.length > 0 || sidebarChoices?.sharedSpaces !== false,
+    ),
   );
 
   /** The list scrolls; the footer's entries stay at the foot of the rail (`sidebar-bottom`). */
   const listSections = $derived(sections.filter(({ id }) => id !== 'footer'));
-  // Once the server or the person has a supporter key, "Support Frameleaf" thanks them instead
-  // (owner 2026-10-16, option c). It still opens the same page.
-  const footerDestinations = $derived(
-    (sections.find(({ id }) => id === 'footer')?.destinations ?? []).map((destination) =>
-      destination.id === 'support' && authManager.isPurchased
-        ? { ...destination, labelKey: 'frameleaf_support_thanks' as Translations }
-        : destination,
-    ),
-  );
+  const footerDestinations = $derived(sections.find(({ id }) => id === 'footer')?.destinations ?? []);
 
   const pathname = $derived(page.url.pathname);
   /** UI review 2026-10-30 #8: Boards, Clients, Studio and Activity head the phone menu, then Help. */
@@ -766,6 +788,9 @@
   let railScroller = $state<HTMLElement | null>(null);
   let railEnd = $state<HTMLElement>();
   let sectionsBelow = $state<string[]>([]);
+  /** The list's first rows are out of sight, so its top edge fades as its end does. */
+  let railStart = $state<HTMLElement>();
+  let scrolled = $state(false);
   $effect(() => {
     const scroller = railElement?.parentElement;
     const rail = railElement;
@@ -811,6 +836,13 @@
       { root: scroller, rootMargin: `0px 0px -${RAIL_HEADING_SLACK}px 0px` },
     );
     endObserver.observe(end);
+    const startObserver = new IntersectionObserver(([entry]) => (scrolled = !entry.isIntersecting), {
+      root: scroller,
+      rootMargin: `${RAIL_END_SLACK}px 0px 0px 0px`,
+    });
+    if (railStart) {
+      startObserver.observe(railStart);
+    }
     // Sections fold, load and switch to the icon-only rail: keep the observed headings in step.
     const observeHeadings = () => {
       const headings = new Set(rail.querySelectorAll('.fl-heading'));
@@ -832,6 +864,7 @@
     mutations.observe(rail, { childList: true, subtree: true });
     return () => {
       endObserver.disconnect();
+      startObserver.disconnect();
       headingObserver.disconnect();
       mutations.disconnect();
     };
@@ -1149,6 +1182,8 @@
   attrs?: Record<string, unknown>,
   zone = '',
   badge?: string,
+  /** What the badge counts, said and shown on hover, when it is not about the link itself. */
+  badgeLabel?: string,
 )}
   <!-- Only the row whose menu was opened: two rename fields for one album would blur each other shut. -->
   {#if typeof icon !== 'string' && renaming === icon.id && renameZone === zone}
@@ -1161,7 +1196,7 @@
       class:fl-current={current}
       aria-current={current ? 'page' : undefined}
       title={iconOnly || nested ? label : undefined}
-      aria-label={iconOnly ? (badge ? `${label} (${badge})` : label) : undefined}
+      aria-label={iconOnly ? (badge ? `${label} (${badgeLabel ?? badge})` : label) : undefined}
       data-album-id={typeof icon === 'string' ? undefined : icon.id}
       data-sveltekit-preload-data="hover"
       {...typeof icon === 'string' ? {} : (attrs ?? moveAttrs(icon))}
@@ -1172,10 +1207,20 @@
       {#if typeof icon === 'string'}
         <Icon {icon} size="1.25em" aria-hidden={true} class="fl-icon" />
       {:else}
-        <AlbumMark icon={icon.icon} color={icon.color} size="1.25em" class="fl-icon" />
+        <AlbumMark
+          icon={icon.icon}
+          color={icon.color}
+          kind={icon.kind === 'space' ? 'space' : undefined}
+          size="1.25em"
+          class="fl-icon"
+        />
       {/if}
       {#if !iconOnly}<span class="fl-label">{label}</span>{/if}
-      {#if !iconOnly && badge}
+      {#if !iconOnly && badge && badgeLabel}
+        <small class="fl-count fl-attention" title={badgeLabel}>
+          <span aria-hidden="true">{badge}</span><span class="sr-only">{badgeLabel}</span>
+        </small>
+      {:else if !iconOnly && badge}
         <small class="fl-count">{badge}</small>
       {:else if boards && typeof icon !== 'string' && !iconOnly}
         <small class="fl-count">{icon.itemCount}</small>
@@ -1193,7 +1238,12 @@
     false,
     undefined,
     '',
-    destination.id === 'feed' ? feedUnseen.badge : undefined,
+    destination.id === 'feed'
+      ? feedUnseen.badge
+      : destination.id === 'settings' && careCount > 0
+        ? formatUnseenBadge(careCount)
+        : undefined,
+    destination.id === 'settings' ? $t('frameleaf_rail_care_attention', { values: { count: careCount } }) : undefined,
   )}
 {/snippet}
 
@@ -1559,7 +1609,7 @@
           onclick={scrollRailForMore}
         >
           <Icon icon={mdiChevronDown} size="1.25em" aria-hidden={true} class="fl-icon" />
-          {#if !iconOnly}<span class="fl-label">{$t('frameleaf_rail_more_below')}</span>{/if}
+          {#if !iconOnly}<span class="fl-label">{sectionsBelowLabel || $t('frameleaf_rail_more_below')}</span>{/if}
         </button>
       </div>
     {/if}
@@ -1664,6 +1714,8 @@
     class:is-collapsing={collapsing}
     data-theme={appTheme}
   >
+    <div bind:this={railStart} class="fl-rail-start" aria-hidden="true"></div>
+    <div class="fl-rail-fade" class:is-on={scrolled} aria-hidden="true"></div>
     <!-- Phones only (≤700px): the top bar has no section tabs, so the sections open from here. -->
     {#if !iconOnly}
       <div class="fl-phone-sections" role="group" aria-label={$t('frameleaf_primary_navigation')}>
@@ -1724,8 +1776,17 @@
             inert={!isSectionOpen(section.id)}
             aria-hidden={isSectionOpen(section.id) ? undefined : 'true'}
           >
+            {#if section.id === 'shared'}
+              <!--
+                No partner entry here (FL-1870): a partner's photos arrive in the viewer's own Library
+                (FL-326), so there is no separate library to open. The Sharing page lists partners.
+              -->
+              {#each listedSpaces as space (space.id)}
+                {@render spaceLink(space)}
+              {/each}
+            {/if}
             {#each section.destinations as destination (destination.id)}
-              <!-- With the rail open, All albums heads the album tree, below the shortcuts. -->
+              <!-- With the rail open, All albums heads Your albums, below the shortcuts. -->
               {#if destination.id !== 'allAlbums' || (iconOnly && showAllAlbums)}
                 {@render destinationLink(destination)}
               {/if}
@@ -1764,34 +1825,49 @@
                   </div>
                 {/if}
                 <!--
-                  Every album, nested as it is on the Albums page: the place to move albums by dragging and
-                  to drop photos on any of them. Pinned and Recent are shortcuts into it, not a replacement.
+                  The albums, nested as on the Albums page: the place to move albums by dragging and to drop
+                  photos on any of them. FL-2069: the first few unless the account lists every one; the
+                  open album is always among them.
                 -->
-                {#if !iconOnly && showAllAlbums}
-                  {@render destinationLink(destination)}
-                  {#if albumRoots.length > 0}
-                    <div class="fl-tree fl-album-rows" role="group" aria-label={$t(destination.labelKey)}>
+                {#if !iconOnly}
+                  {@const listAlbums = albumLimit !== 0 && albumRoots.length > 0}
+                  {#if listAlbums}<h3 class="fl-subhead">{$t('frameleaf_rail_your_albums')}</h3>{/if}
+                  {#if showAllAlbums}
+                    {@render destinationLink(destination)}
+                  {/if}
+                  {#if listAlbums}
+                    <div class="fl-tree fl-album-rows" role="group" aria-label={$t('frameleaf_rail_your_albums')}>
                       <p class="sr-only">{$t('frameleaf_rail_move_hint')}</p>
-                      {#each albumRoots as node (node.id)}
+                      {#each listedRoots as node (node.id)}
                         {@render albumBranch(node)}
                       {/each}
                     </div>
+                    {#if albumLimit !== SIDEBAR_ALL && albumRoots.length > albumLimit}
+                      <button
+                        type="button"
+                        class="fl-link fl-show-all"
+                        aria-expanded={railSession.allAlbumsShown}
+                        onclick={() => (railSession.allAlbumsShown = !railSession.allAlbumsShown)}
+                      >
+                        <Icon
+                          icon={railSession.allAlbumsShown ? mdiChevronUp : mdiChevronDown}
+                          size="1.25em"
+                          aria-hidden={true}
+                          class="fl-icon"
+                        />
+                        <span class="fl-label">
+                          {railSession.allAlbumsShown
+                            ? $t('frameleaf_eagle_show_fewer')
+                            : $t('frameleaf_albums_show_all', { values: { count: albumRoots.length } })}
+                        </span>
+                      </button>
+                    {/if}
                   {/if}
                 {/if}
-                <!-- LibraryRail.jsx: saved searches follow the albums, before Shared links. -->
+                <!-- LibraryRail.jsx: saved searches follow the albums, at the end of Albums. -->
                 <RailSavedSearches {iconOnly} />
               {/if}
             {/each}
-
-            {#if section.id === 'spaces'}
-              {#each tree.spaces as space (space.id)}
-                {@render spaceLink(space)}
-              {/each}
-              <!--
-                No partner entry here (FL-1870): a partner's photos arrive in the viewer's own Library
-                (FL-326), so there is no separate library to open. The Sharing page lists partners.
-              -->
-            {/if}
           </div>
         </div>
       {/each}
@@ -2312,6 +2388,48 @@
     font-size: 11px;
     font-variant-numeric: tabular-nums;
   }
+  /* Library care has something to look at. */
+  .fl-attention {
+    flex: none;
+    padding: 0 var(--fl-space-2);
+    border-radius: var(--fl-radius-capsule);
+    background: var(--fl-raised);
+    color: var(--fl-warning);
+    font-weight: 600;
+    line-height: 18px;
+  }
+  .fl-rail button.fl-show-all {
+    width: 100%;
+    color: var(--fl-muted);
+  }
+  .fl-rail button.fl-show-all:hover {
+    color: var(--fl-text);
+  }
+  /* The list is cut off at the top too once it scrolls: the same soft edge as above "More below". */
+  .fl-rail-start {
+    height: 1px;
+    margin-bottom: -1px; /* fl-tokens-allow: cancels the 1px marker above it */
+  }
+  .fl-rail-fade {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    height: 0;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--fl-motion-fast) var(--fl-ease);
+  }
+  .fl-rail-fade.is-on {
+    opacity: 1;
+  }
+  .fl-rail-fade::before {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    top: 0;
+    height: 24px;
+    background: linear-gradient(var(--fl-panel), transparent);
+  }
   .fl-eagle-label {
     display: flex;
     flex-direction: column;
@@ -2342,7 +2460,7 @@
     align-items: center;
     gap: var(--fl-space-2);
     height: 40px;
-    margin-bottom: -1px; /* fl-tokens-allow: hairline under the 2px step */
+    margin-bottom: -1px; /* fl-tokens-allow: cancels the 1px marker above it */ /* fl-tokens-allow: hairline under the 2px step */
     padding: 0 var(--fl-space-2);
     border-bottom: 2px solid transparent;
     color: var(--fl-muted);

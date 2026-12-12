@@ -1509,6 +1509,11 @@
   "preferences.sharedLinks.sidebarWeb": {
     "type": "boolean"
   },
+  "preferences.sidebar.albumsCount": {
+    "type": "integer",
+    "minimum": -1,
+    "maximum": 1000
+  },
   "preferences.sidebar.allAlbums": {
     "type": "boolean"
   },
@@ -1518,6 +1523,12 @@
   "preferences.sidebar.archive": {
     "type": "boolean"
   },
+  "preferences.sidebar.automations": {
+    "type": "boolean"
+  },
+  "preferences.sidebar.create": {
+    "type": "boolean"
+  },
   "preferences.sidebar.documents": {
     "type": "boolean"
   },
@@ -1525,6 +1536,9 @@
     "type": "boolean"
   },
   "preferences.sidebar.favorites": {
+    "type": "boolean"
+  },
+  "preferences.sidebar.feed": {
     "type": "boolean"
   },
   "preferences.sidebar.libraryCare": {
@@ -1544,10 +1558,26 @@
     "minimum": 1,
     "maximum": 10
   },
+  "preferences.sidebar.sectionOrder": {
+    "type": "array",
+    "itemEnum": [
+      "shared",
+      "explore",
+      "albums"
+    ]
+  },
   "preferences.sidebar.sharedSpaces": {
     "type": "boolean"
   },
+  "preferences.sidebar.spacesCount": {
+    "type": "integer",
+    "minimum": -1,
+    "maximum": 1000
+  },
   "preferences.sidebar.support": {
+    "type": "boolean"
+  },
+  "preferences.sidebar.tidy": {
     "type": "boolean"
   },
   "preferences.sidebar.trash": {

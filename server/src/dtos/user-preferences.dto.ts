@@ -11,6 +11,7 @@ import {
   getPreferencesRevision,
   withoutLockedSavedSearches,
 } from 'src/utils/preferences.js';
+import { SIDEBAR_SECTIONS } from 'src/types.js';
 
 /** FL-1836: the sidebar's Pinned list stays short enough to read at a glance. */
 export const PINNED_ALBUMS_MAX = 50;
@@ -385,6 +386,12 @@ const BestPhotosUpdateSchema = z
   })
   .optional()
   .meta({ id: 'BestPhotosUpdate' });
+/** FL-2069 */
+const SidebarSectionSchema = z
+  .enum(SIDEBAR_SECTIONS)
+  .describe('A section of the web sidebar')
+  .meta({ id: 'SidebarSection' });
+
 const SidebarUpdateSchema = z
   .object({
     favorites: z.boolean().optional().describe('Whether the web sidebar shows Favorites'),
@@ -406,6 +413,30 @@ const SidebarUpdateSchema = z
       .max(10)
       .optional()
       .describe('How many recently opened albums the web sidebar lists'),
+    tidy: z.boolean().optional().describe('Whether the web sidebar shows Tidy'),
+    create: z.boolean().optional().describe('Whether the web sidebar shows Create'),
+    automations: z.boolean().optional().describe('Whether the web sidebar shows Automations'),
+    feed: z.boolean().optional().describe('Whether the web sidebar shows Family feed'),
+    albumsCount: z
+      .int()
+      .min(-1)
+      .max(1000)
+      .optional()
+      .describe('How many top-level albums the web sidebar lists: 0 lists none, -1 every one'),
+    spacesCount: z
+      .int()
+      .min(-1)
+      .max(1000)
+      .optional()
+      .describe('How many shared spaces the web sidebar lists: -1 lists every one'),
+    sectionOrder: z
+      .array(SidebarSectionSchema)
+      .refine(
+        (order) => order.length === SIDEBAR_SECTIONS.length && new Set(order).size === order.length,
+        'Each section must be named once',
+      )
+      .optional()
+      .describe('The order of the web sidebar sections'),
   })
   .optional()
   .meta({ id: 'SidebarUpdate' });
@@ -775,6 +806,13 @@ const SidebarResponseSchema = z
     sharedSpaces: z.boolean().describe('Whether the web sidebar shows shared spaces and partner libraries'),
     recentAlbums: z.boolean().describe('Whether the web sidebar shows recently opened albums'),
     recentAlbumsCount: z.int().describe('How many recently opened albums the web sidebar lists'),
+    tidy: z.boolean().describe('Whether the web sidebar shows Tidy'),
+    create: z.boolean().describe('Whether the web sidebar shows Create'),
+    automations: z.boolean().describe('Whether the web sidebar shows Automations'),
+    feed: z.boolean().describe('Whether the web sidebar shows Family feed'),
+    albumsCount: z.int().describe('How many top-level albums the web sidebar lists: 0 lists none, -1 every one'),
+    spacesCount: z.int().describe('How many shared spaces the web sidebar lists: -1 lists every one'),
+    sectionOrder: z.array(SidebarSectionSchema).describe('The order of the web sidebar sections'),
   })
   .meta({ id: 'SidebarResponse' });
 

@@ -42,7 +42,7 @@ afterEach(() => {
 });
 
 describe('TabBar', () => {
-  it('offers Library, Memories, Albums and Search, in that order', () => {
+  it('offers Library, Memories, Albums, Shared and Search, in that order', () => {
     render(TabBar, { theme: 'dark' });
     const bar = screen.getByRole('navigation', { name: 'Sections' });
 
@@ -50,11 +50,13 @@ describe('TabBar', () => {
       'Library',
       'Memories',
       'Albums',
+      'Shared',
       'Search',
     ]);
     expect(screen.getByRole('link', { name: 'Library' })).toHaveAttribute('href', Route.photos());
     expect(screen.getByRole('link', { name: 'Memories' })).toHaveAttribute('href', Route.memories());
     expect(screen.getByRole('link', { name: 'Albums' })).toHaveAttribute('href', Route.albums());
+    expect(screen.getByRole('link', { name: 'Shared' })).toHaveAttribute('href', Route.sharing());
   });
 
   it('marks the current section', () => {
