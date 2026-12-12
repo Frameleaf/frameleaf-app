@@ -4,6 +4,7 @@
   import Menu from '$lib/components/frameleaf/Menu.svelte';
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
   import SpaceAlbumsDialog from '$lib/components/frameleaf/SpaceAlbumsDialog.svelte';
+  import { isOwner } from '$lib/frameleaf/album-directory';
   import { canContribute } from '$lib/frameleaf/shared-space';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { Route } from '$lib/route';
@@ -26,7 +27,7 @@
    * everyone in the space can view. Whoever added it, and the space's owner, may take it out; nothing is deleted.
    *
    * A link from before albums in a space were shared (`includeSubAlbums` null) gives nobody access, so its card opens
-   * nothing and says so; the person who added it can share it from the card's menu.
+   * nothing and says so; the album's owner can share it from the card's menu.
    */
   interface Props {
     space: AlbumResponseDto;
@@ -48,7 +49,9 @@
   let busy = $state(false);
 
   const nameOf = (album: SharedSpaceAlbumResponseDto) => album.albumName || $t('unnamed_album');
-  const isMine = (album: SharedSpaceAlbumResponseDto) => album.linkedBy?.id === authManager.user.id;
+  /** Only the album's owner may share it with the space, whoever first listed it here. */
+  const canShare = (album: SharedSpaceAlbumResponseDto) =>
+    contributor && library.some((item) => item.id === album.id && isOwner(item, authManager.user.id));
   /** A collection has no photos of its own, so it is always in the space with its albums. */
   const isCollection = (album: SharedSpaceAlbumResponseDto) =>
     library.some(({ id, kind }) => id === album.id && kind === AlbumKind.Collection);
@@ -122,16 +125,16 @@
           {:else}
             <a class="open" href={Route.viewAlbum({ id: album.id })}>{@render face(album)}</a>
           {/if}
-          {#if album.canUnlink || isMine(album)}
+          {#if album.canUnlink || canShare(album)}
             <div class="menu">
               <Menu label={$t('frameleaf_albums_actions_for', { values: { name: nameOf(album) } })} align="start">
                 {#snippet trigger()}<Icon icon={mdiDotsHorizontal} size="18" />{/snippet}
-                {#if isMine(album) && album.includeSubAlbums === null}
+                {#if canShare(album) && album.includeSubAlbums === null}
                   <MenuItem disabled={busy} onSelect={() => void share(album, isCollection(album))}>
                     <Icon icon={mdiAccountMultipleOutline} size="18" />
                     {$t('frameleaf_spaces_album_share_now')}
                   </MenuItem>
-                {:else if isMine(album) && !isCollection(album) && (album.includeSubAlbums || hasSubAlbums(album))}
+                {:else if canShare(album) && !isCollection(album) && (album.includeSubAlbums || hasSubAlbums(album))}
                   <MenuItem
                     disabled={busy}
                     checked={album.includeSubAlbums ?? false}

@@ -189,6 +189,26 @@ describe('albums in a shared space (FL-2070)', () => {
     await expect(again.roleIn(again.trip)).resolves.toBeUndefined();
   });
 
+  it('comes back with an album restored with its owner’s account, though the space changed meanwhile', async () => {
+    const { albums, members, owner, friend, late, space, trip, add, roleIn } = await setup();
+    await add(trip);
+    await albums.softDeleteAll(owner.id);
+    // any change to who is in the space brings its albums up to date, which ends the access to a deleted one
+    await members.shareDirectly({
+      albumId: space,
+      userId: late.id,
+      role: Viewer,
+      invitedById: owner.id,
+      space: true,
+    });
+    await members.acceptInvite({ albumId: space, userId: late.id });
+    await expect(roleIn(trip)).resolves.toBeUndefined();
+
+    await albums.restoreAll(owner.id);
+    await expect(roleIn(trip, friend.id)).resolves.toBe(Viewer);
+    await expect(roleIn(trip, late.id)).resolves.toBe(Viewer);
+  });
+
   it('ends when the album changes hands', async () => {
     const { members, late, owner, space, trip, add, roleIn } = await setup();
     await add(trip);

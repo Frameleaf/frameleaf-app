@@ -798,11 +798,10 @@ export class AlbumRepository {
         )
         .returning('album.id')
         .execute();
-      const inSpaces = await this.getAlbumIdsInSpaces(
-        tx,
-        restored.map(({ id }) => id),
-      );
-      for (const id of inSpaces) await reconcileSubAlbumAccess(tx, id);
+      const ids = restored.map(({ id }) => id);
+      // the albums in a restored space, and a restored album that is in somebody's space
+      const toReconcile = new Set([...ids, ...(await this.getAlbumIdsInSpaces(tx, ids))]);
+      for (const id of toReconcile) await reconcileSubAlbumAccess(tx, id);
     });
   }
   async softDeleteAll(userId: string): Promise<void> {

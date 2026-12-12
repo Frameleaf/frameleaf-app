@@ -68327,7 +68327,7 @@
     },
     "/shared-spaces/{id}/albums": {
       "get": {
-        "description": "The albums their owners have added to the shared space. Everyone in the space can view them, including items added later; the album keeps its owner, its own members and its place in its owner’s tree. Locked albums are never listed. Media marked sensitive and Locked media are not counted and never used as the picture.",
+        "description": "The albums their owners have added to the shared space. Everyone in the space can view them, including items added later, except an album whose `includeSubAlbums` is null: it was added by an app that shares nothing, and is only listed until its owner shares it. The album keeps its owner, its own members and its place in its owner’s tree. Locked albums are never listed. Media marked sensitive and Locked media are not counted and never used as the picture.",
         "operationId": "getSharedSpaceAlbums",
         "parameters": [
           {
@@ -185147,7 +185147,7 @@
         "default": {},
         "properties": {
           "includeSubAlbums": {
-            "description": "Share the album with everyone in the space, with its sub-albums (true, including ones added later) or without them (false). Left out, a new album is only listed and shares nothing, and one already in the space stays as it is.",
+            "description": "Share the album with everyone in the space, with its sub-albums (true, including ones added later) or without them (false; a collection always brings its albums). Left out, a new album is only listed and shares nothing, and one already in the space stays as it is.",
             "type": "boolean"
           }
         },
@@ -186013,7 +186013,7 @@
             "type": "integer"
           },
           "sectionOrder": {
-            "description": "The order of the web sidebar sections",
+            "description": "The order of the web sidebar sections. Names every section once.",
             "items": {
               "$ref": "#/components/schemas/SidebarSection"
             },
@@ -186143,7 +186143,7 @@
             "type": "integer"
           },
           "sectionOrder": {
-            "description": "The order of the web sidebar sections",
+            "description": "The order of the web sidebar sections. Names every section once.",
             "items": {
               "$ref": "#/components/schemas/SidebarSection"
             },

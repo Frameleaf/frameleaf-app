@@ -1639,7 +1639,7 @@
   "automation_mode_simple": "Simple",
   "automation_mode_simple_locked": "Quita las bifurcaciones para volver a Simple.",
   "automation_more_named": "Más para {name}",
-  "automation_moved_body": "Ahora tienen su propia página, en la navegación principal junto a Cuidado de la biblioteca.",
+  "automation_moved_body": "Ahora tienen su propia página, en Ajustes.",
   "automation_moved_open": "Abrir Automatizaciones",
   "automation_moved_title": "Los flujos de trabajo ahora son Automatizaciones",
   "automation_name": "Nombre de la automatización",

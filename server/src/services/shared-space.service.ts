@@ -41,6 +41,7 @@ import {
 } from 'src/dtos/shared-space.dto.js';
 import { UserResponseDto, mapMember, mapUser } from 'src/dtos/user.dto.js';
 import {
+  AlbumKind,
   AlbumUserRole,
   AssetFileType,
   CacheControl,
@@ -519,7 +520,9 @@ export class SharedSpaceService extends BaseService {
       albumId: id,
       linkedAlbumId: albumId,
       userId: auth.user.id,
-      includeSubAlbums: dto?.includeSubAlbums ?? null,
+      // a collection has no items of its own, so sharing one always brings its albums
+      includeSubAlbums:
+        dto?.includeSubAlbums === undefined ? null : dto.includeSubAlbums || album.kind === AlbumKind.Collection,
     });
     await this.announceSubAlbumAccess(auth, changes);
     const sharesNow = dto?.includeSubAlbums !== undefined && before?.includeSubAlbums === null;

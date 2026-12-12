@@ -1639,7 +1639,7 @@
   "automation_mode_simple": "Simple",
   "automation_mode_simple_locked": "Supprimez les branches pour revenir au mode Simple.",
   "automation_more_named": "Plus pour {name}",
-  "automation_moved_body": "Elles ont désormais leur propre page, dans la navigation principale à côté de Entretien de la bibliothèque.",
+  "automation_moved_body": "Elles ont désormais leur propre page, dans Paramètres.",
   "automation_moved_open": "Ouvrir Automatisations",
   "automation_moved_title": "Les workflows sont désormais des automatisations",
   "automation_name": "Nom de l’automatisation",

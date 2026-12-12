@@ -330,6 +330,7 @@
     const scope = workspaceScope;
     let album: AlbumResponseDto | undefined;
     const name = albumRecords.find(({ id }) => id === albumId)?.albumName ?? '';
+    movedAlbumId = albumId;
     // Through the album service, which reports a failure and announces each saved album (`AlbumUpdate`).
     let saved = true;
     for (const { id, sortOrder, parentId } of move.updates) {
@@ -580,6 +581,7 @@
   /** FL-2069: Library care is in Settings, so Settings says when something there needs a look. */
   const careCount = $derived(sidebarChoices?.libraryCare ? 0 : careAttention.count);
   $effect(() => {
+    void careAttention.resets;
     if (authManager.authenticated && !sidebarChoices?.libraryCare) {
       untrack(() => void careAttention.refresh());
     }
@@ -590,9 +592,15 @@
   const showAllAlbums = $derived(sidebarChoices?.allAlbums !== false);
   /** FL-2069: Your albums lists the first few top-level albums, or every one to sort and nest them here. */
   const albumLimit = $derived(sidebarChoices?.albumsCount ?? USUAL_SIDEBAR.albumsCount);
+  /** The album moved last stays listed, so it keeps the focus when it lands past the first few. */
+  let movedAlbumId = $state<string>();
+  const holdsMoved = (node: FrameleafAlbumNode): boolean =>
+    node.id === movedAlbumId || node.children.some((child) => holdsMoved(child));
   const listedRoots = $derived(
-    capRows(albumRoots, railSession.allAlbumsShown && albumLimit > 0 ? SIDEBAR_ALL : albumLimit, (node) =>
-      isCollectionCurrent(node),
+    capRows(
+      albumRoots,
+      railSession.allAlbumsShown && albumLimit > 0 ? SIDEBAR_ALL : albumLimit,
+      (node) => isCollectionCurrent(node) || holdsMoved(node),
     ),
   );
   const listedSpaces = $derived(
