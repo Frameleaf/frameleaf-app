@@ -2398,7 +2398,6 @@ describe(AssetMediaService.name, () => {
     it.each(['sdr-jpeg', 'hdr-jpeg', 'hdr-heic'] as const)(
       'exports %s as a private still and retains motion',
       async (format) => {
-        vitest.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
         mocks.media.getHdrCodecCapabilities.mockResolvedValue({
           libheif: 'qualified-build',
           libultrahdr: 'qualified-build',
@@ -2489,7 +2488,7 @@ describe(AssetMediaService.name, () => {
       );
       expect(mocks.media.exportPhotoStill).not.toHaveBeenCalled();
     });
-    it('refuses motion, substituted edits, and explicit HDR while processing is disabled', async () => {
+    it('refuses motion and substituted edits', async () => {
       const asset = source();
       mocks.asset.getById.mockResolvedValueOnce(getForAsset({ ...asset, type: AssetType.Video }));
       await expect(sut.downloadOriginal(AuthFactory.create(), asset.id, { format: 'sdr-jpeg' })).rejects.toBeInstanceOf(
@@ -2499,10 +2498,6 @@ describe(AssetMediaService.name, () => {
       await expect(
         sut.downloadOriginal(AuthFactory.create(), asset.id, { format: 'sdr-jpeg', edited: true }),
       ).rejects.toBeInstanceOf(BadRequestException);
-      vitest.stubEnv('FRAMELEAF_HDR_IMAGES', '');
-      await expect(sut.downloadOriginal(AuthFactory.create(), asset.id, { format: 'hdr-jpeg' })).rejects.toBeInstanceOf(
-        NotFoundException,
-      );
       expect(mocks.media.exportPhotoStill).not.toHaveBeenCalled();
     });
   });
@@ -2640,7 +2635,6 @@ describe(AssetMediaService.name, () => {
     });
 
     it('serves an authorized HDR derivative without redirecting to the original', async () => {
-      vitest.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
       try {
         const asset = AssetFactory.create();
         mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
@@ -2666,7 +2660,6 @@ describe(AssetMediaService.name, () => {
     });
 
     it('serves the last accepted HDR edit through regeneration and keeps default delivery SDR', async () => {
-      vitest.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
       try {
         const asset = AssetFactory.from({ ownerId: authStub.admin.user.id })
           .file({ type: AssetFileType.Preview })
@@ -2699,21 +2692,6 @@ describe(AssetMediaService.name, () => {
             sut.viewThumbnail(authStub.admin, asset.id, { size: AssetMediaSize.PREVIEW, edited: true, dynamicRange }),
           ).resolves.toMatchObject({ path, cacheControl: CacheControl.PrivateWithoutCache });
         }
-        vitest.stubEnv('FRAMELEAF_HDR_IMAGES', '');
-        await expect(
-          sut.viewThumbnail(authStub.admin, asset.id, {
-            size: AssetMediaSize.PREVIEW,
-            edited: true,
-            dynamicRange: 'hdr',
-          }),
-        ).rejects.toBeInstanceOf(NotFoundException);
-        await expect(
-          sut.viewThumbnail(authStub.admin, asset.id, {
-            size: AssetMediaSize.PREVIEW,
-            edited: true,
-            dynamicRange: 'auto',
-          }),
-        ).resolves.toMatchObject({ path: '/old-sdr-preview.jpg' });
       } finally {
         vitest.unstubAllEnvs();
       }
@@ -2796,7 +2774,7 @@ describe(AssetMediaService.name, () => {
       }
     });
 
-    it('redirects a never-inspected web image to the original while HDR processing is off', async () => {
+    it('never redirects a not-yet-inspected web image to the original', async () => {
       const asset = AssetFactory.from({ originalPath: '/data/original.jpg' }).build();
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
       mocks.asset.getForThumbnail.mockResolvedValue({
@@ -2805,19 +2783,10 @@ describe(AssetMediaService.name, () => {
         path: null,
         imageEncoding: null,
       });
+      // the encoding backfill decides first; an uninspected image may be HDR, so it is never served as the upstream original
       await expect(sut.viewThumbnail(authStub.admin, asset.id, { size: AssetMediaSize.FULLSIZE })).resolves.toEqual({
-        targetSize: 'original',
+        targetSize: AssetMediaSize.PREVIEW,
       });
-
-      vitest.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
-      try {
-        // with HDR on, the encoding backfill decides first
-        await expect(sut.viewThumbnail(authStub.admin, asset.id, { size: AssetMediaSize.FULLSIZE })).resolves.toEqual({
-          targetSize: AssetMediaSize.PREVIEW,
-        });
-      } finally {
-        vitest.unstubAllEnvs();
-      }
     });
 
     it('serves the owner current develop pixels but keeps the face source on ordinary edited pixels', async () => {

@@ -373,7 +373,7 @@ export class ServerService extends BaseService {
 
   private async imageCapabilities(): Promise<ImageCapabilitiesDto> {
     const result: ImageCapabilitiesDto = {
-      experimentalEnabled: process.env.FRAMELEAF_HDR_IMAGES === 'experimental',
+      experimentalEnabled: true,
       // Remains false until the pinned codec build, consented camera corpus and real HDR displays pass.
       qualified: false,
       renderer: null,

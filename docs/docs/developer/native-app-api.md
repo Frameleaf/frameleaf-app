@@ -253,21 +253,24 @@ derivative when available, otherwise SDR; explicit `hdr` fails if unavailable.
 Grids, face sources and thumbhash remain SDR. These routes retain existing asset
 authorization, shared-link access, revocation and relay full-size restrictions.
 
-HDR processing and delivery currently require `FRAMELEAF_HDR_IMAGES=experimental`.
-This is a qualification gate, disabled by default. For PR #140 integration,
-physical-device acceptance is assumed and the remaining real-camera corpus
-qualification is waived. These integration decisions do not establish measured
-display correctness or camera-media qualification; the codec remains experimental
-and reports `qualified: false`. Existing derivatives remain registered when the
-gate is disabled. New HDR and SDR renditions publish
-together through the existing job lease; failed regeneration retains the prior
-set. No original or Live Photo motion is rewritten.
+HDR processing and delivery are live on every server with the HDR codec installed;
+there is no administrator gate. `imageCapabilities.qualified` reports whether the
+build also passed physical HDR-display acceptance. It stays `false` until that
+check is done, so clients must not present HDR output as display-qualified from
+it alone. Apple gain-map HEIC decodes are qualified against a real iPhone sample
+(see `server/test/native/fixtures/README.md`), not against a physical display.
+New HDR and SDR renditions publish together through the existing job lease;
+failed regeneration retains the prior set. No original or Live Photo motion is
+rewritten.
 
-The historical Develop renderer refuses detected HDR rather than silently
-flattening it. Its `develop_hdr_render_unavailable` response retains the original,
-previous working version, and Live Photo motion. Native clients retain their
-unsaved recipe and show the server explanation. HDR-preserving recipe rendering
-and delivery require the separately qualified renderer/rendition capability.
+An SDR recipe (version 1) on an HDR photo is carried to version 6 when it is
+saved, previewed, imported or rendered. Its edits carry over. The motion keyframe
+and Redact Clean Up operations are dropped, because the HDR renderer has neither;
+the recipe the server returns is the carried one, so clients should replace their
+copy with it. A
+darktable recipe (version 2) is SDR-only and has no HDR twin. On an HDR photo it
+fails with `400` and the message `Darktable recipes are SDR; this HDR photo needs a current develop recipe`,
+and nothing is flattened. Native clients keep their unsaved recipe and show that message.
 
 ## HDR-preserving Develop revisions (experimental)
 
@@ -346,8 +349,7 @@ Live Photo still conversion retains its original motion link and files.
 `GET /server/features` also exposes optional `imageCapabilities`. Its `decode`,
 `render`, and `export` lists are independent and come from a probe inside the
 existing isolated image worker. `codecs` records the installed library versions.
-`experimentalEnabled` reports the administrator gate; `qualified` remains false
-until real-media and physical-display acceptance pass. An absent field means an
+`qualified` remains false until physical-display acceptance passes. An absent field means an
 older server with unknown capabilities. A missing codec reports empty lists,
 without preventing ordinary server feature discovery. Apple gain-map HEIC and ISO
 adaptive HEIF decoding are reported separately when installed. ISO reconstruction
@@ -428,8 +430,7 @@ These formats remain gated until codec, corpus, and hardware acceptance pass.
 
 ### Existing-library backfill
 
-With `FRAMELEAF_HDR_IMAGES=experimental`, the existing missing-metadata queue also
-selects non-RAW images without an encoding inspection. Successful and failed
+The existing missing-metadata queue also selects non-RAW images without an encoding inspection. Successful and failed
 inspections are retained, so repeat enumeration skips them; a deliberate forced
 metadata run retries failed inspections. Video and RAW metadata behavior stays
 unchanged. After inspection, the existing missing-thumbnail queue selects
@@ -439,6 +440,4 @@ are not rerendered. Hidden sources retain their existing thumbnail exclusion.
 
 Both selections use the existing durable queue manifest, concurrency, retries,
 leases and cancellation. Generated files belong to an attempt; previous SDR/HDR
-renditions remain available until the complete new set is adopted. Disabling the
-gate stops this additional selection and HDR generation without removing existing
-media, originals or recipes.
+renditions remain available until the complete new set is adopted.

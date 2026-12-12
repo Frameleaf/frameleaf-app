@@ -477,6 +477,53 @@ ColorProfile appleColorProfile(const Input& input, const heif_image_handle* prim
   return rgbProfile(raw->color_primaries, raw->transfer_characteristics);
 }
 
+// Rotation and mirror of an item; a clean-aperture crop is not orientation and is excluded.
+struct AppleOrientation {
+  int rotation = 0, mirror = -1;
+  bool operator!=(const AppleOrientation& other) const { return rotation != other.rotation || mirror != other.mirror; }
+};
+AppleOrientation appleOrientation(const heif_context* ctx, heif_item_id id) {
+  const int count = heif_item_get_transformation_properties(ctx, id, nullptr, 0);
+  if (count < 0 || count > 16) throw std::runtime_error("RESOURCE_LIMIT");
+  std::vector<heif_property_id> ids(count);
+  if (count && heif_item_get_transformation_properties(ctx, id, ids.data(), count) != count)
+    throw std::runtime_error("CORRUPT_IMAGE");
+  AppleOrientation orientation;
+  for (auto property : ids) {
+    const auto type = heif_item_get_property_type(ctx, id, property);
+    if (type == heif_item_property_type_transform_rotation) orientation.rotation = heif_item_get_property_transform_rotation_ccw(ctx, id, property);
+    else if (type == heif_item_property_type_transform_mirror) orientation.mirror = heif_item_get_property_transform_mirror(ctx, id, property);
+    else if (type != heif_item_property_type_transform_crop) throw std::runtime_error("APPLE_GAIN_MAP_GEOMETRY_UNSUPPORTED");
+  }
+  return orientation;
+}
+// The clean aperture (crop) of the gain map; a map without one covers its whole stored size.
+struct AppleCrop { int left, top, width, height; };
+AppleCrop appleMapCrop(const heif_context* ctx, heif_item_id id, int width, int height) {
+  AppleCrop crop{0, 0, width, height};
+  const int count = heif_item_get_transformation_properties(ctx, id, nullptr, 0);
+  if (count < 0 || count > 16) throw std::runtime_error("RESOURCE_LIMIT");
+  std::vector<heif_property_id> ids(count);
+  if (count && heif_item_get_transformation_properties(ctx, id, ids.data(), count) != count)
+    throw std::runtime_error("CORRUPT_IMAGE");
+  for (auto property : ids) {
+    if (heif_item_get_property_type(ctx, id, property) != heif_item_property_type_transform_crop) continue;
+    int right, bottom;
+    heif_item_get_property_transform_crop_borders(ctx, id, property, width, height, &crop.left, &crop.top, &right, &bottom);
+    if (crop.left < 0 || crop.top < 0 || right < 0 || bottom < 0 || crop.left >= width - right || crop.top >= height - bottom)
+      throw std::runtime_error("CORRUPT_IMAGE");
+    crop.width = width - crop.left - right;
+    crop.height = height - crop.top - bottom;
+  }
+  return crop;
+}
+// Apple writes its map at half or quarter resolution; rounding can differ by a pixel or two (iOS 17 photos: 756x426 of 1512x850).
+bool appleMapSize(int width, int height, int mapWidth, int mapHeight) {
+  if (mapWidth < 1 || mapHeight < 1) return false;
+  for (const int divisor : {2, 4})
+    if (std::abs(mapWidth - width / divisor) <= 2 && std::abs(mapHeight - height / divisor) <= 2) return true;
+  return false;
+}
 void validateAppleLayout(const Input& input, const heif_context* ctx, const heif_image_handle* primary, const heif_image_handle* auxiliary) {
   // Apple may associate the same primary transform properties with the auxiliary.
   // Independently authored map geometry is not part of this rendering policy.
@@ -485,28 +532,15 @@ void validateAppleLayout(const Input& input, const heif_context* ctx, const heif
   const int primaryCount = heif_item_get_transformation_properties(ctx, primaryId, nullptr, 0);
   if (mapCount < 0 || primaryCount < 0 || mapCount > 16 || primaryCount > 16)
     throw std::runtime_error("RESOURCE_LIMIT");
-  if (mapCount) {
-    std::vector<heif_property_id> mapProperties(mapCount), primaryProperties(primaryCount);
-    if (heif_item_get_transformation_properties(ctx, mapId, mapProperties.data(), mapCount) != mapCount
-        || heif_item_get_transformation_properties(ctx, primaryId, primaryProperties.data(), primaryCount) != primaryCount
-        || mapCount != primaryCount) throw std::runtime_error("APPLE_GAIN_MAP_GEOMETRY_UNSUPPORTED");
-    for (int i = 0; i < mapCount; ++i) {
-      const auto type = heif_item_get_property_type(ctx, mapId, mapProperties[i]);
-      if (type != heif_item_get_property_type(ctx, primaryId, primaryProperties[i]))
-        throw std::runtime_error("APPLE_GAIN_MAP_GEOMETRY_UNSUPPORTED");
-      if (type == heif_item_property_type_transform_rotation) {
-        if (heif_item_get_property_transform_rotation_ccw(ctx, mapId, mapProperties[i])
-            != heif_item_get_property_transform_rotation_ccw(ctx, primaryId, primaryProperties[i]))
-          throw std::runtime_error("APPLE_GAIN_MAP_GEOMETRY_UNSUPPORTED");
-      } else if (type == heif_item_property_type_transform_mirror) {
-        if (heif_item_get_property_transform_mirror(ctx, mapId, mapProperties[i])
-            != heif_item_get_property_transform_mirror(ctx, primaryId, primaryProperties[i]))
-          throw std::runtime_error("APPLE_GAIN_MAP_GEOMETRY_UNSUPPORTED");
-      } else throw std::runtime_error("APPLE_GAIN_MAP_GEOMETRY_UNSUPPORTED");
-    }
-  }
+  // iPhone maps carry a clean-aperture crop of their own (756x426 stored, 756x425 shown); only orientation must match.
+  if (appleOrientation(ctx, mapId) != appleOrientation(ctx, primaryId))
+    throw std::runtime_error("APPLE_GAIN_MAP_GEOMETRY_UNSUPPORTED");
   const int width = heif_image_handle_get_ispe_width(primary), height = heif_image_handle_get_ispe_height(primary);
   const int mapWidth = heif_image_handle_get_ispe_width(auxiliary), mapHeight = heif_image_handle_get_ispe_height(auxiliary);
+  // Mapping assumes the primary is sampled at its full stored size; a cropped primary would shift the boost.
+  const AppleCrop primaryCrop = appleMapCrop(ctx, primaryId, width, height);
+  if (primaryCrop.left != 0 || primaryCrop.top != 0 || primaryCrop.width != width || primaryCrop.height != height)
+    throw std::runtime_error("APPLE_GAIN_MAP_GEOMETRY_UNSUPPORTED");
   input.dimensions(width, height, mapWidth, mapHeight);
   heif_colorspace colorspace; heif_chroma chroma;
   check(heif_image_handle_get_preferred_decoding_colorspace(auxiliary, &colorspace, &chroma));
@@ -514,7 +548,7 @@ void validateAppleLayout(const Input& input, const heif_context* ctx, const heif
     throw std::runtime_error("INVALID_APPLE_GAIN_MAP");
   if (heif_image_handle_get_luma_bits_per_pixel(primary) != 8 || heif_image_handle_is_premultiplied_alpha(primary)
       || heif_image_handle_get_luma_bits_per_pixel(auxiliary) != 8
-      || mapWidth != (width + 3) / 4 || mapHeight != (height + 3) / 4)
+      || !appleMapSize(width, height, mapWidth, mapHeight))
     throw std::runtime_error("APPLE_GAIN_MAP_GEOMETRY_UNSUPPORTED");
 }
 struct AppleTransform { heif_item_property_type type; int width, height, value = 0, left = 0, top = 0; };
@@ -617,6 +651,7 @@ napi_value decodeApple(napi_env env, Input& input, heif_context* ctx, heif_image
     const double code = mapBytes[size_t(y) * mapStride + x] / 255.0;
     mapCodes[size_t(y) * mapWidth + x] = float(code);
   }
+  const auto mapCrop = appleMapCrop(ctx, heif_image_handle_get_item_id(auxiliary), mapWidth, mapHeight);
   int width = rawWidth, height = rawHeight;
   const auto transforms = appleTransforms(ctx, heif_image_handle_get_item_id(primary), width, height);
   input.dimensions(width, height, mapWidth, mapHeight);
@@ -628,8 +663,11 @@ napi_value decodeApple(napi_env env, Input& input, heif_context* ctx, heif_image
   for (int y = 0; y < height; ++y) for (int x = 0; x < width; ++x) {
     int sx = x, sy = y; inverseAppleGeometry(transforms, sx, sy);
     if (sx < 0 || sy < 0 || sx >= rawWidth || sy >= rawHeight) throw std::runtime_error("CORRUPT_IMAGE");
-    const double mx = std::clamp((sx + 0.5) * mapWidth / rawWidth - 0.5, 0.0, double(mapWidth - 1));
-    const double my = std::clamp((sy + 0.5) * mapHeight / rawHeight - 0.5, 0.0, double(mapHeight - 1));
+    // Sampled over the map's own clean aperture: iPhone maps are stored 756x426 and shown 756x425.
+    const double mx = std::clamp((sx + 0.5) * mapCrop.width / rawWidth - 0.5 + mapCrop.left,
+                                 double(mapCrop.left), double(mapCrop.left + mapCrop.width - 1));
+    const double my = std::clamp((sy + 0.5) * mapCrop.height / rawHeight - 0.5 + mapCrop.top,
+                                 double(mapCrop.top), double(mapCrop.top + mapCrop.height - 1));
     const int x0 = int(mx), y0 = int(my), x1 = std::min(x0 + 1, mapWidth - 1), y1 = std::min(y0 + 1, mapHeight - 1);
     const double top = mapCodes[size_t(y0) * mapWidth + x0] * (1 - (mx - x0)) + mapCodes[size_t(y0) * mapWidth + x1] * (mx - x0);
     const double bottom = mapCodes[size_t(y1) * mapWidth + x0] * (1 - (mx - x0)) + mapCodes[size_t(y1) * mapWidth + x1] * (mx - x0);

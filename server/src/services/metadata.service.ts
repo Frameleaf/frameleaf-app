@@ -422,9 +422,7 @@ export class MetadataService extends BaseService {
 
     await this.jobRepository.queueSelection(
       JobName.AssetExtractMetadata,
-      process.env.FRAMELEAF_HDR_IMAGES === 'experimental'
-        ? this.assetJobRepository.selectionForMetadataExtraction(force, true)
-        : this.assetJobRepository.selectionForMetadataExtraction(force),
+      this.assetJobRepository.selectionForMetadataExtraction(force, true),
       ...processingSetAsideOverride(force, includeSetAside),
     );
 

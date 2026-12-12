@@ -330,7 +330,7 @@ export class MediaService extends BaseService {
     const selected = this.assetJobRepository.selectionForThumbnailJob({
       force,
       fullsizeEnabled: isFullsizeEnabled,
-      ...(process.env.FRAMELEAF_HDR_IMAGES === 'experimental' && { hdrBackfill: true }),
+      hdrBackfill: true,
     });
     await this.jobRepository.queueSelection(
       JobName.AssetGenerateThumbnails,
@@ -1025,10 +1025,9 @@ export class MediaService extends BaseService {
           )
           .map((file) => ({ ...file, assetId: asset.id }));
     let hdrMaster: string | undefined;
-    // Disabled until authored-media and physical-display qualification. Reuses this job's admission and lease.
+    // Reuses this job's admission and lease.
     if (
       !useEdits &&
-      process.env.FRAMELEAF_HDR_IMAGES === 'experimental' &&
       asset.exifInfo.imageEncoding?.dynamicRange === 'hdr' &&
       asset.exifInfo.imageEncoding.reconstructionAvailable
     ) {

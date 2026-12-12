@@ -32,7 +32,6 @@ it('does not infer still-image encoding for Live Photo motion or other video', (
 });
 
 it('reports only available current HDR derivatives without exposing their identity or path', () => {
-  vi.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
   try {
     const asset = AssetFactory.from({ isEdited: true })
       .file({ type: AssetFileType.HdrPreview, isEdited: false, renditionIdentity: 'aa'.repeat(32) })
@@ -46,8 +45,6 @@ it('reports only available current HDR derivatives without exposing their identi
       hdrFullsize: true,
     });
     expect(JSON.stringify(result)).not.toContain('bb'.repeat(32));
-    vi.stubEnv('FRAMELEAF_HDR_IMAGES', '');
-    expect(mapAsset({ ...getForAsset(asset), hasCurrentDevelop: false }).imageRenditions?.hdrFullsize).toBe(false);
     expect(mapAsset({ ...getForAsset(asset), hasCurrentDevelop: true }).imageRenditions).toBeUndefined();
     expect(mapAsset(getForAsset(asset)).imageRenditions).toBeUndefined();
   } finally {

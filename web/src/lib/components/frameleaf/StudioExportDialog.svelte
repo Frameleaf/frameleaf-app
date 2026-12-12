@@ -109,7 +109,6 @@
     retryPending = false,
     renderEvidence = [],
     outputIntent = 'sdr',
-    hdrEnabled = false,
     projectId = null,
     revision = null,
     captionLanguages = [],
@@ -140,7 +139,6 @@
     projectId?: string | null;
     revision?: number | null;
     outputIntent?: 'sdr' | 'hdr';
-    hdrEnabled?: boolean;
     busy?: boolean;
     /** Preserve reviewed choices when a batch response was lost or only partly admitted. */
     retryPending?: boolean;
@@ -1014,7 +1012,7 @@
                   title={refusalTitle(availableChoices.formats, item.value)}
                   disabled={unsupported(availableChoices.formats, item.value) ||
                     (reshaped && !shapeable(item.value)) ||
-                    ((!hdrEnabled || outputIntent !== 'hdr') &&
+                    (outputIntent !== 'hdr' &&
                       [StudioExportFormat.HdrJpeg, StudioExportFormat.HdrHeic].includes(item.value))}
                   >{$t(item.label)}</option
                 >
