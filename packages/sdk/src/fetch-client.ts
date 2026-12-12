@@ -7217,6 +7217,8 @@ export type AssetMediaCreateDto = {
     metadata?: AssetMetadataUpsertItemDto[];
     /** Sidecar file data */
     sidecarData?: Blob;
+    /** FL-2055: the uploader's IANA time zone. A file with no date of its own is dated in it, so an evening upload keeps its local day. A date or zone in the file wins */
+    timeZone?: string;
     /** FL-887: through a shared link that asks for it, the visitor's name, shown to the link's owner beside what they added. Ignored otherwise */
     uploaderName?: string;
     visibility?: AssetVisibility;

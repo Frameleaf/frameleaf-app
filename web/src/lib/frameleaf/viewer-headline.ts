@@ -152,7 +152,10 @@ export const viewerWhenWhere = (
 ): { title: string; time: string } => {
   const captured = captureDateTime(asset);
   // FL-936: a date known only to a year or a decade is titled with that, and has no time
-  const approximate = formatApproximateDate(asset.localDateTime, asset.dateAccuracy, dateLocale, { heading: true });
+  const approximate = formatApproximateDate(asset.localDateTime, asset.dateAccuracy, dateLocale, {
+    heading: true,
+    detail: asset.dateDetail,
+  });
   const date =
     approximate ??
     (captured

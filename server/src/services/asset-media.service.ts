@@ -758,7 +758,7 @@ export class AssetMediaService extends BaseService {
     }
     if (!options.quotaCharged && !options.preparedOriginal) {
       await this.assetRepository.upsertExif({
-        exif: { assetId: asset.id, fileSizeInByte: file.size },
+        exif: { assetId: asset.id, fileSizeInByte: file.size, ...(dto.timeZone && { timeZone: dto.timeZone }) },
         lockedPropertiesBehavior: 'override',
       });
     }
@@ -847,7 +847,10 @@ export class AssetMediaService extends BaseService {
             tx,
           );
           await this.assetRepository.upsertExif(
-            { exif: { assetId: created.id, fileSizeInByte: file.size }, lockedPropertiesBehavior: 'override' },
+            {
+              exif: { assetId: created.id, fileSizeInByte: file.size, ...(dto.timeZone && { timeZone: dto.timeZone }) },
+              lockedPropertiesBehavior: 'override',
+            },
             tx,
           );
           // Adopt the proof without another hash. If it is stale, keep the verified upload; moving

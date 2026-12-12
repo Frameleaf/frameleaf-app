@@ -132,6 +132,7 @@ export function parseAssetUploadHeaders(headers: IncomingHttpHeaders) {
       'visibility',
       'metadata',
       'sourceIdentity',
+      'timeZone',
     ]);
     if (
       !decoded ||
@@ -166,6 +167,7 @@ export function parseAssetUploadHeaders(headers: IncomingHttpHeaders) {
         'fileCreatedAt',
         'fileModifiedAt',
         'duration',
+        'timeZone',
       ]);
       if (value.libraryScope !== LibraryScope.Design || Object.keys(value).some((key) => !captureFields.has(key))) {
         throw new Error('Unsupported capture metadata');

@@ -1245,6 +1245,23 @@ describe(AssetMediaService.name, () => {
         },
       );
 
+      it("keeps the uploader's zone, so a file with no date of its own is dated in it (FL-2055)", async () => {
+        await sut.uploadAsset(
+          authStub.user1,
+          { ...createDto, timeZone: 'America/Edmonton' },
+          file,
+          undefined,
+          publish(false),
+        );
+        expect(mocks.asset.upsertExif).toHaveBeenCalledExactlyOnceWith(
+          {
+            exif: { assetId: 'planned-asset', fileSizeInByte: file.size, timeZone: 'America/Edmonton' },
+            lockedPropertiesBehavior: 'override',
+          },
+          transaction,
+        );
+      });
+
       it.each([
         ['a phone', { id: 'token-id', deviceOS: 'iOS', deviceType: 'iPhone15,2' }, 'phone', 'iPhone15,2'],
         ['a browser', { id: 'token-id', deviceOS: 'macOS', deviceType: 'Chrome' }, 'computer', 'Chrome'],

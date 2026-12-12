@@ -426,7 +426,11 @@ export class AssetUploadResourceRepository {
         await assets.upsertFile({ assetId, path: options.sidecarPath, type: AssetFileType.Sidecar }, tx);
       }
       await assets.upsertExif({
-        exif: { assetId, fileSizeInByte: resource.offset },
+        exif: {
+          assetId,
+          fileSizeInByte: resource.offset,
+          ...(resource.metadata.timeZone && { timeZone: resource.metadata.timeZone }),
+        },
         lockedPropertiesBehavior: 'override',
       });
       await new AssetChecksumRepository(tx).recordAssetChecksums({
