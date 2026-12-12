@@ -45,7 +45,7 @@ import {
   publishJobResult,
   queueExecution,
 } from 'src/queue/context.js';
-import { processingSetAsideOverride } from 'src/queue/processing-failure.js';
+import { APPLE_GAIN_MAP_UNREAD, processingSetAsideOverride } from 'src/queue/processing-failure.js';
 import { SharpResourceLimitError } from 'src/queue/sharp-protocol.js';
 import { assertPublicationSource, lockLivePhotoPairing } from 'src/queue/transaction.js';
 import { ReverseGeocodeResult } from 'src/repositories/map.repository.js';
@@ -602,6 +602,10 @@ export class MetadataService extends BaseService {
               : 'inspection-unavailable';
         imageEncoding = { ...unknownImageEncoding(), inspectionStatus: 'failed' as const, fallbackReason: code };
         this.logger.warn(`Image encoding inspection unavailable: ${code}`);
+      }
+      // Still unread by this decoder: recorded, so catching up does not inspect it again until the original changes.
+      if (imageEncoding.fallbackReason === APPLE_GAIN_MAP_UNREAD) {
+        await this.assetJobRepository.setHdrInspectionGivenUp(asset.id, asset.checksum);
       }
       // FL-1358: a Fireworks PNG shows as its flat picture; Details names it so its owner knows it holds more.
       if (

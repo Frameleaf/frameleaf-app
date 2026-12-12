@@ -19,6 +19,8 @@ import {
   UserMetadataKey,
 } from 'src/enum.js';
 import {
+  APPLE_GAIN_MAP_UNREAD,
+  HDR_INSPECTION_STEP,
   HDR_RENDITION_STEP,
   NO_PICTURE_STEP,
   RAW_RUNG_STEP,
@@ -150,6 +152,16 @@ const pictureNotGivenUp = sql<boolean>`not exists (
     select 1 from public.asset_processing_failure none
     where none."assetId" = asset.id and none.step = ${sql.lit(NO_PICTURE_STEP)}
       and none."lastError" = encode(asset.checksum, 'hex')
+  )`;
+
+/** An Apple gain-map photo an older decoder could not read, not yet inspected again by this one. */
+const appleGainMapUnreadByOlderDecoder = sql<boolean>`exists (
+    select 1 from public.asset_exif exif
+    where exif."assetId" = asset.id and exif."imageEncoding"->>'fallbackReason' = ${sql.lit(APPLE_GAIN_MAP_UNREAD)}
+  ) and not exists (
+    select 1 from public.asset_processing_failure seen
+    where seen."assetId" = asset.id and seen.step = ${sql.lit(HDR_INSPECTION_STEP)}
+      and seen."lastError" = encode(asset.checksum, 'hex')
   )`;
 
 /** An original whose HDR copies could not be made (`setHdrRenditionGivenUp`), until the original changes. */
@@ -298,6 +310,11 @@ export class AssetJobRepository {
   /** Record that this original's HDR copies cannot be made (`HDR_RENDITION_STEP`); catching up leaves them out. */
   async setHdrRenditionGivenUp(assetId: string, checksum: Buffer): Promise<void> {
     await this.setGivenUp(assetId, HDR_RENDITION_STEP, checksum);
+  }
+
+  /** Record that this decoder inspected the original and still cannot read its Apple gain map. */
+  async setHdrInspectionGivenUp(assetId: string, checksum: Buffer): Promise<void> {
+    await this.setGivenUp(assetId, HDR_INSPECTION_STEP, checksum);
   }
 
   private async setGivenUp(assetId: string, step: string, checksum: Buffer): Promise<void> {
@@ -1203,14 +1220,17 @@ export class AssetJobRepository {
               eb.and([
                 eb('asset.type', '=', sql.lit(AssetType.Image)),
                 sql<boolean>`lower(asset."originalFileName") not like all(array[${sql.join(raw)}]::text[])`,
-                eb.not(
-                  eb.exists(
-                    eb
-                      .selectFrom('asset_exif')
-                      .whereRef('assetId', '=', 'asset.id')
-                      .where('imageEncoding', 'is not', null),
+                eb.or([
+                  eb.not(
+                    eb.exists(
+                      eb
+                        .selectFrom('asset_exif')
+                        .whereRef('assetId', '=', 'asset.id')
+                        .where('imageEncoding', 'is not', null),
+                    ),
                   ),
-                ),
+                  appleGainMapUnreadByOlderDecoder,
+                ]),
               ]),
             );
           }

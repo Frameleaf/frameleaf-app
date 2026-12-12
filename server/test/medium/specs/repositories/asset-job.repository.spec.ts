@@ -371,6 +371,24 @@ describe(AssetJobRepository.name, () => {
     expect(
       await sut.selectionForMetadataExtraction(false, true).where('asset.id', 'in', ids.slice(2)).execute(),
     ).toEqual([]);
+
+    // an Apple gain-map photo an older decoder could not read is inspected once more, then left alone
+    await ctx.database
+      .updateTable('asset_exif')
+      .set({
+        imageEncoding: {
+          dynamicRange: 'hdr',
+          gainMap: 'apple-legacy',
+          reconstructionAvailable: false,
+          fallbackReason: 'apple-gain-map-interpretation-unqualified',
+        },
+      })
+      .where('assetId', '=', ids[4])
+      .execute();
+    const stale = () => sut.selectionForMetadataExtraction(false, true).where('asset.id', '=', ids[4]).execute();
+    expect(await stale()).toEqual([{ id: ids[4] }]);
+    await sut.setHdrInspectionGivenUp(ids[4], assets[4].checksum);
+    expect(await stale()).toEqual([]);
   });
 
   it('backfills missing original HDR renditions without selecting edited, hidden, SDR or complete sources', async () => {

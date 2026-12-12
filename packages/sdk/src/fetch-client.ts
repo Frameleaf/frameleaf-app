@@ -1,6 +1,6 @@
 /**
  * Frameleaf
- * 1.3.11
+ * 1.3.12
  * DO NOT MODIFY - This file has been generated using oazapfts.
  * See https://www.npmjs.com/package/oazapfts
  */
@@ -21063,7 +21063,7 @@ export type ImageCapabilitiesDto = {
     experimentalEnabled: boolean;
     /** Available encoded still output formats, independently of input formats */
     "export": string[];
-    /** Whether the exact build passed the real-media and physical-display acceptance gates */
+    /** Whether HDR passed real-media and physical-display acceptance; false when the HDR codec is not installed */
     qualified: boolean;
     /** Available still-image render operations */
     render: string[];

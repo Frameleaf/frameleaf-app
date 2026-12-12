@@ -939,6 +939,32 @@ describe(AssetDevelopService.name, () => {
     });
   });
 
+  describe('createImportedVersion', () => {
+    it('keeps a darktable history on an HDR photo, unapplied, and says so in the version name', async () => {
+      mocks.media.inspectImageEncoding.mockResolvedValue({
+        dynamicRange: 'hdr',
+        gainMap: 'apple-legacy',
+        referenceWhite: 203,
+        reconstructionAvailable: true,
+      });
+      developRepository.create.mockResolvedValue(revisionStub({ status: AssetDevelopRevisionStatus.Rendered }));
+      const replay = { modules: [] };
+      await sut.createImportedVersion(
+        asset.id,
+        { ...defaultDevelopRecipe(), imported: { darktable: { replay } } } as never,
+        'checksum',
+        'darktable',
+      );
+      expect(developRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          label: 'From darktable (kept, not applied: HDR photo)',
+          recipeVersion: 6,
+          recipe: expect.objectContaining({ imported: { darktable: { unrendered: replay } } }),
+        }),
+      );
+    });
+  });
+
   describe('preview', () => {
     it.each([true, false])(
       'carries an SDR recipe on an HDR photo to the HDR renderer and never the SDR decoder: %s',

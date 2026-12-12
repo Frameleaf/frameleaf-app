@@ -349,7 +349,9 @@ const ImageCapabilitiesSchema = z
       ),
     qualified: z
       .boolean()
-      .describe('Whether the exact build passed the real-media and physical-display acceptance gates'),
+      .describe(
+        'Whether HDR passed real-media and physical-display acceptance; false when the HDR codec is not installed',
+      ),
     renderer: z.string().nullable().describe('HDR renderer identity, or null when the isolated codec is unavailable'),
     codecs: z.record(z.string(), z.string()).describe('Versions reported by the installed isolated codec'),
     decode: z

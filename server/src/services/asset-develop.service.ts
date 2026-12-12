@@ -325,7 +325,11 @@ export class AssetDevelopService {
       recipeVersion: envelope.version,
       importChecksum: checksum,
       requireRenderable: true,
-      label: `From ${software}`,
+      // darktable history replays on RAW originals only; on an HDR photo it is kept with the version, unapplied
+      label:
+        software === 'darktable' && envelope.version !== recipe.version
+          ? 'From darktable (kept, not applied: HDR photo)'
+          : `From ${software}`,
       software,
       status: AssetDevelopRevisionStatus.Saved,
     });

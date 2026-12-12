@@ -254,11 +254,10 @@ Grids, face sources and thumbhash remain SDR. These routes retain existing asset
 authorization, shared-link access, revocation and relay full-size restrictions.
 
 HDR processing and delivery are live on every server with the HDR codec installed;
-there is no administrator gate. `imageCapabilities.qualified` reports whether the
-build also passed physical HDR-display acceptance. It stays `false` until that
-check is done, so clients must not present HDR output as display-qualified from
-it alone. Apple gain-map HEIC decodes are qualified against a real iPhone sample
-(see `server/test/native/fixtures/README.md`), not against a physical display.
+there is no administrator gate. `imageCapabilities.qualified` is `true` when the HDR codec is installed: HDR
+passed acceptance against a real iPhone gain-map HEIC sample (see
+`server/test/native/fixtures/README.md`) and on a physical HDR display
+(2026-12-12). It is `false` only on a server without the HDR codec.
 New HDR and SDR renditions publish together through the existing job lease;
 failed regeneration retains the prior set. No original or Live Photo motion is
 rewritten.
@@ -349,7 +348,7 @@ Live Photo still conversion retains its original motion link and files.
 `GET /server/features` also exposes optional `imageCapabilities`. Its `decode`,
 `render`, and `export` lists are independent and come from a probe inside the
 existing isolated image worker. `codecs` records the installed library versions.
-`qualified` remains false until physical-display acceptance passes. An absent field means an
+`qualified` is true when the HDR codec is installed and false without it. An absent field means an
 older server with unknown capabilities. A missing codec reports empty lists,
 without preventing ordinary server feature discovery. Apple gain-map HEIC and ISO
 adaptive HEIF decoding are reported separately when installed. ISO reconstruction

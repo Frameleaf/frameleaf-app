@@ -527,7 +527,7 @@ describe(ServerService.name, () => {
       });
       const features = await sut.getFeatures();
       expect(features.imageCapabilities).toMatchObject({
-        qualified: false,
+        qualified: true,
         renderer: 'frameleaf-develop-hdr/1',
         decode: ['gain-map-jpeg', 'sdr-heic', 'pq-heic', 'hlg-heic'],
         render: ['linear-hdr-develop'],
@@ -550,7 +550,7 @@ describe(ServerService.name, () => {
           appleGainMapDecoder: true,
         });
         const { imageCapabilities } = await sut.getFeatures();
-        expect(imageCapabilities?.qualified).toBe(false);
+        expect(imageCapabilities?.qualified).toBe(true);
         expect(imageCapabilities?.decode.includes('apple-gain-map-heic')).toBe(heicDecoder);
         expect(imageCapabilities?.unavailable.includes('apple-gain-map-heic')).toBe(!heicDecoder);
       },
@@ -566,7 +566,7 @@ describe(ServerService.name, () => {
       });
       const { imageCapabilities } = await sut.getFeatures();
       expect(imageCapabilities).toMatchObject({
-        qualified: false,
+        qualified: true,
         renderer: 'frameleaf-develop-hdr/2',
         export: ['sdr-jpeg', 'hdr-jpeg'],
       });
@@ -582,7 +582,7 @@ describe(ServerService.name, () => {
         heicPqEncoder: true,
       });
       expect((await sut.getFeatures()).imageCapabilities).toMatchObject({
-        qualified: false,
+        qualified: true,
         export: ['sdr-jpeg', 'hdr-jpeg', 'hdr-heic'],
         unavailable: ['apple-gain-map-heic', 'iso-adaptive-heif'],
       });

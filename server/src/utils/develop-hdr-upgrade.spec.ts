@@ -36,14 +36,14 @@ describe('hdrRecipeFor', () => {
     ]);
   });
 
-  it('drops a darktable replay on an HDR photo but keeps the rest of the import', () => {
+  it('keeps a darktable history on an HDR photo without replaying it, with the rest of the import', () => {
     const upgraded = hdrRecipeFor(
       sdr({ imported: { darktable: { replay: { modules: [] }, xmpPath: 'a.xmp' }, lightroom: { exposure: 0.5 } } }),
       true,
     );
     expect(upgraded).toMatchObject({
       version: 6,
-      imported: { darktable: { xmpPath: 'a.xmp' }, lightroom: { exposure: 0.5 } },
+      imported: { darktable: { xmpPath: 'a.xmp', unrendered: { modules: [] } }, lightroom: { exposure: 0.5 } },
     });
     expect((upgraded as unknown as { imported: { darktable: object } }).imported.darktable).not.toHaveProperty(
       'replay',

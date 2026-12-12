@@ -427,12 +427,15 @@ describe(MetadataService.name, () => {
         fallbackReason: 'apple-gain-map-interpretation-unqualified',
       };
       mocks.media.inspectImageEncoding.mockResolvedValue(encoding);
+      mocks.assetJob.setHdrInspectionGivenUp.mockResolvedValue();
       await sut.handleMetadataExtraction({ id: asset.id, source: 'upload' });
       expect(mocks.asset.upsertExif).toHaveBeenCalledWith(
         expect.objectContaining({
           exif: expect.objectContaining({ imageEncoding: { ...encoding, inspectionStatus: 'identified' } }),
         }),
       );
+      // still unread by this decoder: recorded, so catching up does not inspect it again
+      expect(mocks.assetJob.setHdrInspectionGivenUp).toHaveBeenCalledWith(asset.id, asset.checksum);
       expect(mocks.job.queue).not.toHaveBeenCalled();
     });
 

@@ -23,11 +23,12 @@ export function hdrRecipeFor(recipe: AssetDevelopRecipe, hdrSource: boolean): As
   const source = recipe as Record<string, unknown>;
   const carried: Record<string, unknown> = {};
   for (const key of CARRIED_KEYS) if (key in source) carried[key] = source[key];
-  // A darktable replay is SDR-only history the HDR renderer cannot honour: drop it, keep the rest of the import.
+  // A darktable replay renders RAW originals only, and an HDR photo is never RAW: the history stays with the
+  // version under `unrendered`, where no renderer reads it, so the edits are kept without being applied.
   const imported = carried.imported as { darktable?: Record<string, unknown> } | undefined;
   if (imported?.darktable && typeof imported.darktable === 'object' && 'replay' in imported.darktable) {
-    const { replay: _replay, ...darktable } = imported.darktable;
-    carried.imported = { ...imported, darktable };
+    const { replay, ...darktable } = imported.darktable;
+    carried.imported = { ...imported, darktable: { ...darktable, unrendered: replay } };
   }
   if (Array.isArray(carried.cleanup))
     carried.cleanup = carried.cleanup.filter(

@@ -177,7 +177,7 @@ describe('/server', () => {
         jobCapacity: { fromEnvironment: false, value: expect.any(Number) },
         imageCapabilities: {
           experimentalEnabled: true,
-          qualified: false,
+          qualified: true,
           renderer: 'frameleaf-develop-hdr/4',
           codecs: { libheif: expect.any(String), libultrahdr: expect.any(String) },
           decode: [
