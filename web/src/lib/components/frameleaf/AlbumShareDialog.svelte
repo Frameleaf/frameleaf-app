@@ -425,6 +425,17 @@
     }
   };
 
+  /** FL-2068: whether this member's share also covers the sub-albums, now and later. Their role stays. */
+  const changeSubAlbums = async (userId: string, role: AlbumUserRole, includeSubAlbums: boolean) => {
+    busy = true;
+    try {
+      await handleUpdateUserAlbumRole({ albumId: album.id, userId, role, includeSubAlbums });
+      await reread();
+    } finally {
+      busy = false;
+    }
+  };
+
   /**
    * Removing a member asks first, as the space's Members panel does. The design removes at once,
    * but re-adding cannot undo it: a shared space member comes back only by accepting a new
@@ -568,9 +579,7 @@
                   <span>
                     <strong>{$t('frameleaf_album_share_include_sub_albums')}</strong>
                     <small id="{dialogIds}-sub-albums-hint">
-                      {$t('frameleaf_album_share_include_sub_albums_description', {
-                        values: { count: descendantCount },
-                      })}
+                      {$t('frameleaf_album_share_include_sub_albums_description')}
                     </small>
                   </span>
                   <Toggle
@@ -628,6 +637,18 @@
                     <strong>{self ? $t('frameleaf_album_you') : member.user.name}</strong>
                     {#if member.supporter}<SupporterTag />{/if}
                   </span>
+                  {#if isOwner && member.role !== AlbumUserRole.Owner && (descendantCount > 0 || member.includeSubAlbums)}
+                    <label class="member-sub-albums">
+                      <input
+                        type="checkbox"
+                        checked={!!member.includeSubAlbums}
+                        disabled={busy}
+                        onchange={(event) =>
+                          void changeSubAlbums(member.user.id, member.role, event.currentTarget.checked)}
+                      />
+                      {$t('frameleaf_album_share_include_sub_albums')}
+                    </label>
+                  {/if}
                 </span>
                 {#if member.role === AlbumUserRole.Owner || !isOwner}
                   <span class="role-static">{roleLabel(member.role)}</span>
@@ -1071,6 +1092,25 @@
   }
   button:disabled {
     opacity: 0.6;
+  }
+  .member-sub-albums {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: var(--fl-space-2);
+    min-height: 1.5rem;
+    color: var(--fl-muted);
+    font-size: 0.8125rem;
+    cursor: pointer;
+  }
+  .member-sub-albums input {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    min-height: 0;
+    padding: 0;
+    margin: 0;
+    accent-color: var(--fl-accent);
   }
   .sub-albums-toggle {
     display: flex;

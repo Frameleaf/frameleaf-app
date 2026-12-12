@@ -170,15 +170,18 @@ export const handleUpdateUserAlbumRole = async ({
   albumId,
   userId,
   role,
+  includeSubAlbums,
 }: {
   albumId: string;
   userId: string;
   role: AlbumUserRole;
+  /** FL-2068: left out, the share keeps covering what it covered. */
+  includeSubAlbums?: boolean;
 }) => {
   const $t = await getFormatter();
 
   try {
-    await updateAlbumUser({ id: albumId, userId, updateAlbumUserDto: { role } });
+    await updateAlbumUser({ id: albumId, userId, updateAlbumUserDto: { role, includeSubAlbums } });
     eventManager.emit('AlbumUserUpdate', { albumId, userId, role });
   } catch (error) {
     handleError(error, $t('errors.unable_to_change_album_user_role'));

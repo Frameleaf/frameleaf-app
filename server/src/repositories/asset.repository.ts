@@ -65,9 +65,9 @@ import { AssetJobStatusTable } from 'src/schema/tables/asset-job-status.table.js
 import { AssetMetadataTable } from 'src/schema/tables/asset-metadata.table.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { type AlbumFolderView, albumFolderPredicate, albumVersionCount } from 'src/utils/album-folders.js';
+import { assetInAlbums, sharedAlbumIds } from 'src/utils/album-subtree.js';
 import { getLivePhotoMotion } from 'src/utils/asset.util.js';
 import { releaseLockedCoverReferences } from 'src/utils/cover-references.js';
-import { assetInAlbums, sharedAlbumIds } from 'src/utils/album-subtree.js';
 import {
   anyUuid,
   asUuid,

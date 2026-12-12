@@ -12,6 +12,7 @@ import type { AlbumSummary } from 'src/repositories/album-summary.repository.js'
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import type { AlbumMapMarkerSearchOptions } from 'src/repositories/map.repository.js';
 import type { DB } from 'src/schema/index.js';
+import type { SubAlbumAccessChange } from 'src/utils/album-subtree.js';
 import { ALBUM_ICON_GROUPS, ALBUM_ICON_NAMES, MDI_ICON_CATALOGUE_VERSION } from 'src/constants/album-icons.js';
 import { OnEvent } from 'src/decorators.js';
 import {
@@ -90,7 +91,6 @@ import {
   flattenAlbumHierarchy,
   orderAlbumTree,
 } from 'src/utils/album-tree.js';
-import type { SubAlbumAccessChange } from 'src/utils/album-subtree.js';
 import { albumViewerKey } from 'src/utils/album-viewer-key.js';
 import { addAssets, removeAssets } from 'src/utils/asset.util.js';
 import { asDateTimeString } from 'src/utils/date.js';

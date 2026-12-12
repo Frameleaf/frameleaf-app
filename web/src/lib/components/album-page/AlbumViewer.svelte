@@ -62,6 +62,8 @@
         }
       : album,
   );
+  /** Uploads through a link go into the album it was made for, so a sub-album's page does not offer them. */
+  const canUpload = $derived(sharedLink.allowUpload && !activeSubAlbum);
   const childSubAlbums = $derived(subAlbums.filter((sub) => sub.parentId === currentAlbum.id));
   const breadcrumbs = $derived.by(() => {
     if (!activeSubAlbum) {
@@ -131,8 +133,8 @@
   };
 
   const stopDropUploads = getDropUploadContext()?.register((files) => {
-    if (sharedLink.allowUpload) {
-      handlePromiseError(announceUploads(fileUploadHandler({ files, albumId: currentAlbum.id })));
+    if (canUpload) {
+      handlePromiseError(announceUploads(fileUploadHandler({ files, albumId: album.id })));
     }
   });
   onDestroy(() => {
@@ -267,13 +269,13 @@
 {/snippet}
 
 <PublicViewerShell
-  {sharedLink}
+  sharedLink={{ ...sharedLink, allowUpload: canUpload }}
   title={currentAlbum.albumName}
   count={currentAlbum.assetCount}
   {selecting}
   {selectedCount}
   onSelectingChange={setSelecting}
-  onUpload={() => handlePromiseError(announceUploads(openFileUploadDialog({ albumId: currentAlbum.id })))}
+  onUpload={() => handlePromiseError(announceUploads(openFileUploadDialog({ albumId: album.id })))}
   onDownloadAll={() => handlePromiseError(handleDownloadAlbum(currentAlbum))}
   onDownloadSelected={downloadSelected}
   onSendCopy={() => void sendCopiesWithFeedback([...librarySession.selection])}
@@ -319,9 +321,7 @@
           {#if childSubAlbums.length === 0}
             <EmptyState
               title={$t('frameleaf_public_empty_title')}
-              message={sharedLink.allowUpload
-                ? $t('frameleaf_public_empty_upload')
-                : $t('frameleaf_public_empty_owner')}
+              message={canUpload ? $t('frameleaf_public_empty_upload') : $t('frameleaf_public_empty_owner')}
             />
           {/if}
         {/snippet}

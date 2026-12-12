@@ -5391,6 +5391,8 @@ export type BulkIdResponseDto = {
     success: boolean;
 };
 export type AlbumUserResponseDto = {
+    /** True when the share also covers the sub-albums, now and later. Populated by GET /albums/{id}. */
+    includeSubAlbums?: boolean;
     role: AlbumUserRole;
     /** Whether this person is a Frameleaf supporter: they hold an Individual licence, or this server holds a Server licence. Sent by GET /albums and GET /albums/{id} */
     supporter?: boolean;
@@ -6616,6 +6618,8 @@ export type AlbumTransferDto = {
     userId: string;
 };
 export type UpdateAlbumUserDto = {
+    /** Whether the share also covers the sub-albums, including ones added later. Left out: unchanged */
+    includeSubAlbums?: boolean;
     role: AlbumUserRole;
 };
 export type AlbumUserAddDto = {
@@ -6627,6 +6631,8 @@ export type AlbumUserAddDto = {
 export type AddUsersDto = {
     /** Album users to add */
     albumUsers: AlbumUserAddDto[];
+    /** Also share the sub-albums below this album or collection with the same role, including ones added later. Locked sub-albums and sub-albums of other owners stay out. Not for shared spaces. Left out: an existing member keeps their choice */
+    includeSubAlbums?: boolean;
 };
 export type AlbumVersionDto = {
     /** The folder inside the album's folder holding it ('' for the album's folder) */
@@ -21413,6 +21419,29 @@ export type SharedLinkStatsResponseDto = {
     /** How many times the link was opened, not counting its owner */
     viewCount: number;
 };
+export type SharedLinkSubAlbumResponseDto = {
+    /** Sub-album name */
+    albumName: string;
+    /** Thumbnail asset ID */
+    albumThumbnailAssetId: string | null;
+    /** Total visible items in this sub-album and its descendants */
+    assetCount: number;
+    /** Album color */
+    color?: string | null;
+    /** Sub-album description */
+    description: string | null;
+    /** Album icon */
+    icon?: string | null;
+    /** Sub-album ID */
+    id: string;
+    /** Custom order enabled */
+    isCustomOrder: boolean;
+    /** Album or collection */
+    kind: AlbumKind;
+    order: AssetOrder;
+    /** Parent album ID */
+    parentId: string | null;
+};
 export type SharedLinkResponseDto = {
     album?: AlbumResponseDto;
     /** FL-887: the album's name, sent in place of the album to visitors of an upload-only link */
@@ -21438,6 +21467,8 @@ export type SharedLinkResponseDto = {
     expiresAt: string | null;
     /** Shared link ID */
     id: string;
+    /** Include all sub-albums and their media below the shared album or collection. Always sent */
+    includeSubAlbums?: boolean;
     /** Encryption key (base64url) */
     key: string;
     /** Display name of the user who created the link, for "Shared by" on the public page */
@@ -21450,6 +21481,8 @@ export type SharedLinkResponseDto = {
     slug: string | null;
     /** FL-915: how many times the link was opened and downloaded from, and when it last was, not counting its owner's own visits. Sent only to the link's owner; left out of what the link's visitors receive. */
     stats?: (SharedLinkStatsResponseDto) | null;
+    /** Sub-albums reachable through this link when includeSubAlbums is enabled */
+    subAlbums?: SharedLinkSubAlbumResponseDto[];
     "type": SharedLinkType;
     /** FL-887: how many items have come in through the link */
     uploadCount?: number;
@@ -21479,6 +21512,8 @@ export type SharedLinkCreateDto = {
     description?: string | null;
     /** Expiration date */
     expiresAt?: string | null;
+    /** Include all sub-albums and their media below the shared album or collection. Album links only. Left out: off */
+    includeSubAlbums?: boolean;
     /** Link password */
     password?: string | null;
     /** Show metadata */
@@ -21520,6 +21555,8 @@ export type SharedLinkEditDto = {
     description?: string | null;
     /** Expiration date */
     expiresAt?: string | null;
+    /** Include all sub-albums and their media below the shared album or collection. Album links only. Left out: unchanged */
+    includeSubAlbums?: boolean;
     /** Link password */
     password?: string | null;
     /** Show metadata */
