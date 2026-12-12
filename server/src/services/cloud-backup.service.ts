@@ -1172,6 +1172,11 @@ export class CloudBackupService {
         throw new ManagedStorageRefusal('Frameleaf Cloud offered a different storage binding. Try setup again.', null);
       }
     } catch (error) {
+      if (error instanceof FrameleafCloudError) {
+        this.logger.warn(
+          `Managed backup setup refused by Frameleaf Cloud (status=${error.status ?? 'network'}, code=${error.envelope?.code ?? 'none'}, requestId=${error.envelope?.requestId ?? 'none'})`,
+        );
+      }
       await this.managedApi()
         .then((api) => this.cloudBackup.releaseLease(api, leaseId))
         .catch(() => {});
