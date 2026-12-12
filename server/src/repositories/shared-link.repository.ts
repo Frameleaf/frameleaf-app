@@ -12,15 +12,17 @@ import { jsonArrayFrom, jsonObjectFrom } from 'kysely/helpers/postgres';
 import { omit } from 'lodash-es';
 import { InjectKysely } from 'nestjs-kysely';
 import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
-import { Album, columns } from 'src/database.js';
+import { Album, SharedLinkSubAlbum, columns } from 'src/database.js';
 import { ChunkedArray, DATABASE_PARAMETER_CHUNK_SIZE, DummyValue, GenerateSql } from 'src/decorators.js';
-import { AlbumUserRole, AssetType, SharedLinkType } from 'src/enum.js';
+import { AlbumKind, AlbumUserRole, AssetOrder, AssetType, SharedLinkType } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
+import { SharedLinkOptionTable } from 'src/schema/tables/shared-link-option.table.js';
 import { SharedLinkUploadTable } from 'src/schema/tables/shared-link-upload.table.js';
 import { SharedLinkTable } from 'src/schema/tables/shared-link.table.js';
-import { withHiddenContentFilter } from 'src/utils/database.js';
+import { isShareableSubAlbum } from 'src/utils/album-subtree.js';
+import { asUuid, isPrintBack, withHiddenContentFilter } from 'src/utils/database.js';
 import { isNotLocked } from 'src/utils/locked.js';
 
 export type SharedLinkSearchOptions = HiddenContentQueryOptions & {
@@ -73,9 +75,28 @@ const COVER_ASSETS = 4;
 /** An album link's items, by the rules of `withSharedAssets`: nothing deleted, Locked or hidden from this viewer. */
 const withSharedAlbumAssets = (eb: ExpressionBuilder<DB, 'shared_link'>, options: SharedLinkPrivacyOptions = {}) => {
   return eb
-    .selectFrom('album_asset')
-    .innerJoin('asset', 'asset.id', 'album_asset.assetId')
-    .whereRef('album_asset.albumId', '=', 'shared_link.albumId')
+    .selectFrom('asset')
+    .where((eb) =>
+      eb.exists(
+        eb
+          .selectFrom('album_asset')
+          .whereRef('album_asset.assetId', '=', 'asset.id')
+          .where((eb) =>
+            eb.or([
+              eb('album_asset.albumId', '=', eb.ref('shared_link.albumId')),
+              eb.and([
+                eb.exists(
+                  eb
+                    .selectFrom('shared_link_option')
+                    .whereRef('shared_link_option.sharedLinkId', '=', 'shared_link.id')
+                    .where('shared_link_option.includeSubAlbums', '=', true),
+                ),
+                isShareableSubAlbum(sql.ref('shared_link.albumId'), sql.ref('album_asset.albumId')),
+              ]),
+            ]),
+          ),
+      ),
+    )
     .where('asset.deletedAt', 'is', null)
     .where(isNotLocked('asset'))
     .$call((qb) => withHiddenContentFilter(qb, options));
@@ -133,6 +154,18 @@ const withWebSizeOnly = (eb: ExpressionBuilder<DB, 'shared_link'>) =>
     )
     .as('webSizeOnly');
 
+/** Whether the album link includes all sub-albums and their media; a link without an option row does not. */
+const withIncludeSubAlbums = (eb: ExpressionBuilder<DB, 'shared_link'>) =>
+  eb.fn
+    .coalesce(
+      eb
+        .selectFrom('shared_link_option')
+        .select('shared_link_option.includeSubAlbums')
+        .whereRef('shared_link_option.sharedLinkId', '=', 'shared_link.id'),
+      sql<boolean>`false`,
+    )
+    .as('includeSubAlbums');
+
 /** FL-887: how many items came in through the link (`shared_link_upload`, kept out of `DB`). */
 const withUploadCount = () =>
   sql<number>`(select count(*)::int from shared_link_upload where shared_link_upload."linkId" = "shared_link"."id")`.as(
@@ -173,17 +206,37 @@ export class SharedLinkRepository {
       )
       .select(withSharedLinkOwner)
       .select(withWebSizeOnly)
+      .select(withIncludeSubAlbums)
       .select(withUploadCount)
       .leftJoinLateral(
         (eb) =>
           withSharedLinkAlbum(eb)
-            .leftJoin('album_asset', 'album_asset.albumId', 'album.id')
             .leftJoinLateral(
               (eb) =>
                 eb
                   .selectFrom('asset')
                   .selectAll('asset')
-                  .whereRef('album_asset.assetId', '=', 'asset.id')
+                  .where((eb) =>
+                    eb.exists(
+                      eb
+                        .selectFrom('album_asset')
+                        .whereRef('album_asset.assetId', '=', 'asset.id')
+                        .where((eb) =>
+                          eb.or([
+                            eb('album_asset.albumId', '=', eb.ref('album.id')),
+                            eb.and([
+                              eb.exists(
+                                eb
+                                  .selectFrom('shared_link_option')
+                                  .whereRef('shared_link_option.sharedLinkId', '=', 'shared_link.id')
+                                  .where('shared_link_option.includeSubAlbums', '=', true),
+                              ),
+                              isShareableSubAlbum(sql.ref('album.id'), sql.ref('album_asset.albumId')),
+                            ]),
+                          ]),
+                        ),
+                    ),
+                  )
                   .where('asset.deletedAt', 'is', null)
                   // an album's Locked members never show through its shared link, see withSharedAssets
                   .where(isNotLocked('asset'))
@@ -249,6 +302,7 @@ export class SharedLinkRepository {
         .selectAll('shared_link')
         .select((eb) => jsonArrayFrom(withSharedAssets(eb, options).limit(COVER_ASSETS)).as('assets'))
         .select(withWebSizeOnly)
+        .select(withIncludeSubAlbums)
         .select(withUploadCount)
         // What a card shows of the link without loading its contents: how much it shares, and an album's cover items
         // (the cover its owner chose, then the newest).
@@ -269,7 +323,7 @@ export class SharedLinkRepository {
         .select((eb) =>
           jsonArrayFrom(
             withSharedAlbumAssets(eb, options)
-              .innerJoin('album as cover_album', 'cover_album.id', 'album_asset.albumId')
+              .innerJoin('album as cover_album', 'cover_album.id', 'shared_link.albumId')
               .select('asset.id')
               .orderBy((eb) => eb('asset.id', '=', eb.ref('cover_album.albumThumbnailAssetId')), 'desc')
               .orderBy('asset.fileCreatedAt', 'desc')
@@ -338,6 +392,7 @@ export class SharedLinkRepository {
         'shared_link.askUploaderName',
         'shared_link.uploadLimit',
         withWebSizeOnly(eb),
+        withIncludeSubAlbums(eb),
         jsonObjectFrom(
           eb
             .selectFrom('user')
@@ -349,10 +404,12 @@ export class SharedLinkRepository {
       .where((eb) => eb.or([eb('shared_link.type', '=', SharedLinkType.Individual), eb('album.id', 'is not', null)]));
   }
 
-  async create(entity: Insertable<SharedLinkTable> & { assetIds?: string[]; webSizeOnly?: boolean }) {
+  async create(
+    entity: Insertable<SharedLinkTable> & { assetIds?: string[]; webSizeOnly?: boolean; includeSubAlbums?: boolean },
+  ) {
     const { id } = await this.db
       .insertInto('shared_link')
-      .values(omit(entity, 'assetIds', 'webSizeOnly'))
+      .values(omit(entity, 'assetIds', 'webSizeOnly', 'includeSubAlbums'))
       .returningAll()
       .executeTakeFirstOrThrow();
 
@@ -368,11 +425,18 @@ export class SharedLinkRepository {
     return this.getSharedLinks(id);
   }
 
-  async update(entity: Updateable<SharedLinkTable> & { id: string; assetIds?: string[]; webSizeOnly?: boolean }) {
+  async update(
+    entity: Updateable<SharedLinkTable> & {
+      id: string;
+      assetIds?: string[];
+      webSizeOnly?: boolean;
+      includeSubAlbums?: boolean;
+    },
+  ) {
     const { id } = await this.db
       .updateTable('shared_link')
       // callers spread a link loaded by `get`, whose relations (including the read-only `owner` name) are not columns
-      .set(omit(entity, 'assets', 'album', 'owner', 'assetIds', 'webSizeOnly'))
+      .set(omit(entity, 'assets', 'album', 'owner', 'assetIds', 'webSizeOnly', 'includeSubAlbums', 'subAlbums'))
       .where('shared_link.id', '=', entity.id)
       .returningAll()
       .executeTakeFirstOrThrow();
@@ -390,15 +454,113 @@ export class SharedLinkRepository {
   }
 
   /** FL-826: stores the link's Frameleaf options; an option left out keeps its stored value. */
-  private async setOptions(id: string, { webSizeOnly }: { webSizeOnly?: boolean }) {
-    if (webSizeOnly === undefined) {
+  private async setOptions(
+    id: string,
+    { webSizeOnly, includeSubAlbums }: { webSizeOnly?: boolean; includeSubAlbums?: boolean },
+  ) {
+    if (webSizeOnly === undefined && includeSubAlbums === undefined) {
       return;
     }
+    const update: Updateable<SharedLinkOptionTable> = {
+      ...(webSizeOnly !== undefined && { webSizeOnly }),
+      ...(includeSubAlbums !== undefined && { includeSubAlbums }),
+    };
     await this.db
       .insertInto('shared_link_option')
-      .values({ sharedLinkId: id, webSizeOnly })
-      .onConflict((oc) => oc.column('sharedLinkId').doUpdateSet({ webSizeOnly }))
+      .values({
+        sharedLinkId: id,
+        ...(webSizeOnly !== undefined && { webSizeOnly }),
+        ...(includeSubAlbums !== undefined && { includeSubAlbums }),
+      })
+      .onConflict((oc) => oc.column('sharedLinkId').doUpdateSet(update))
       .execute();
+  }
+
+  /**
+   * Reachable sub-albums below an album shared with `includeSubAlbums`, with each sub-album's visible
+   * subtree asset count and fallback thumbnail.
+   */
+  async getSubAlbums(albumId: string, options: SharedLinkPrivacyOptions = {}): Promise<SharedLinkSubAlbum[]> {
+    const rows = await this.db
+      .selectFrom('album')
+      .select([
+        'album.id',
+        'album.parentId',
+        'album.albumName',
+        'album.description',
+        'album.kind',
+        'album.albumThumbnailAssetId',
+        'album.order',
+        'album.isCustomOrder',
+        'album.icon',
+        'album.color',
+      ])
+      .select((eb) =>
+        eb
+          .selectFrom('asset')
+          .select(sql<number>`count(*)::int`.as('count'))
+          .where((eb) =>
+            eb.exists(
+              eb
+                .selectFrom('album_asset')
+                .whereRef('album_asset.assetId', '=', 'asset.id')
+                .where((eb) =>
+                  eb.or([
+                    eb('album_asset.albumId', '=', eb.ref('album.id')),
+                    isShareableSubAlbum(sql.ref('album.id'), sql.ref('album_asset.albumId')),
+                  ]),
+                ),
+            ),
+          )
+          .where('asset.deletedAt', 'is', null)
+          .where(isNotLocked('asset'))
+          .where(sql<boolean>`not ${isPrintBack('asset')}`)
+          .$call((qb) => withHiddenContentFilter(qb, options))
+          .as('assetCount'),
+      )
+      .select((eb) =>
+        eb
+          .selectFrom('asset')
+          .select('asset.id')
+          .where((eb) =>
+            eb.exists(
+              eb
+                .selectFrom('album_asset')
+                .whereRef('album_asset.assetId', '=', 'asset.id')
+                .where((eb) =>
+                  eb.or([
+                    eb('album_asset.albumId', '=', eb.ref('album.id')),
+                    isShareableSubAlbum(sql.ref('album.id'), sql.ref('album_asset.albumId')),
+                  ]),
+                ),
+            ),
+          )
+          .where('asset.deletedAt', 'is', null)
+          .where(isNotLocked('asset'))
+          .where(sql<boolean>`not ${isPrintBack('asset')}`)
+          .$call((qb) => withHiddenContentFilter(qb, options))
+          .orderBy('asset.fileCreatedAt', 'desc')
+          .limit(1)
+          .as('fallbackThumbnailAssetId'),
+      )
+      .where(isShareableSubAlbum(asUuid(albumId), sql.ref('album.id')))
+      .orderBy('album.sortOrder', sql`asc nulls last`)
+      .orderBy('album.createdAt', 'desc')
+      .execute();
+
+    return rows.map((row) => ({
+      id: row.id,
+      parentId: row.parentId,
+      albumName: row.albumName,
+      description: row.description,
+      kind: row.kind as AlbumKind,
+      albumThumbnailAssetId: row.albumThumbnailAssetId ?? row.fallbackThumbnailAssetId ?? null,
+      assetCount: row.assetCount ?? 0,
+      order: row.order as AssetOrder,
+      isCustomOrder: row.isCustomOrder,
+      icon: row.icon,
+      color: row.color,
+    }));
   }
 
   /**
@@ -513,6 +675,7 @@ export class SharedLinkRepository {
           .as('assets'),
       )
       .select(withWebSizeOnly)
+      .select(withIncludeSubAlbums)
       .groupBy('shared_link.id')
       .executeTakeFirstOrThrow();
   }

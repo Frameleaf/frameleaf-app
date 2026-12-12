@@ -67,6 +67,7 @@ import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { type AlbumFolderView, albumFolderPredicate, albumVersionCount } from 'src/utils/album-folders.js';
 import { getLivePhotoMotion } from 'src/utils/asset.util.js';
 import { releaseLockedCoverReferences } from 'src/utils/cover-references.js';
+import { isShareableSubAlbum } from 'src/utils/album-subtree.js';
 import {
   anyUuid,
   asUuid,
@@ -279,6 +280,8 @@ interface AssetBuilderOptions extends HiddenContentQueryOptions {
   isTrashed?: boolean;
   isDuplicate?: boolean;
   albumId?: string;
+  /** Include assets from all shareable sub-albums below `albumId` (e.g. shared link with `includeSubAlbums`). */
+  includeSubAlbums?: boolean;
   /** FL-1838: with `albumId`, what an album made from a folder shows of itself (see `albumFolderPredicate`) */
   albumView?: AlbumFolderView;
   tagId?: string;
@@ -3237,10 +3240,25 @@ export class AssetRepository {
         // hidden assets include live-photo motion parts; those of Locked stills stay private (FL-34)
         .$if(options.visibility === AssetVisibility.Hidden, (qb) => qb.where((eb) => eb.not(isMotionOfLockedStill(eb))))
         .$call((qb) => withHiddenContentFilter(qb, options))
-        .$if(!!options.albumId, (qb) =>
+        .$if(!!options.albumId && !options.includeSubAlbums, (qb) =>
           qb
             .innerJoin('album_asset', 'asset.id', 'album_asset.assetId')
             .where('album_asset.albumId', '=', asUuid(options.albumId!)),
+        )
+        .$if(!!options.albumId && !!options.includeSubAlbums, (qb) =>
+          qb.where((eb) =>
+            eb.exists(
+              eb
+                .selectFrom('album_asset')
+                .whereRef('album_asset.assetId', '=', 'asset.id')
+                .where((eb) =>
+                  eb.or([
+                    eb('album_asset.albumId', '=', asUuid(options.albumId!)),
+                    isShareableSubAlbum(asUuid(options.albumId!), sql.ref('album_asset.albumId')),
+                  ]),
+                ),
+            ),
+          ),
         )
         .$if(!!options.albumId && !!options.albumView, (qb) =>
           qb.where(albumFolderPredicate(options.albumView!, options)),
@@ -4017,13 +4035,28 @@ export class AssetRepository {
             return withBoundingBox(withBoundingCircle, bbox);
           })
           .$if(timeBucket !== undefined, (qb) => qb.where(timeBucketDate, '=', timeBucket!.replace(/^[+-]/, '')))
-          .$if(!!options.albumId, (qb) =>
+          .$if(!!options.albumId && !options.includeSubAlbums, (qb) =>
             qb.where((eb) =>
               eb.exists(
                 eb
                   .selectFrom('album_asset')
                   .whereRef('album_asset.assetId', '=', 'asset.id')
                   .where('album_asset.albumId', '=', asUuid(options.albumId!)),
+              ),
+            ),
+          )
+          .$if(!!options.albumId && !!options.includeSubAlbums, (qb) =>
+            qb.where((eb) =>
+              eb.exists(
+                eb
+                  .selectFrom('album_asset')
+                  .whereRef('album_asset.assetId', '=', 'asset.id')
+                  .where((eb) =>
+                    eb.or([
+                      eb('album_asset.albumId', '=', asUuid(options.albumId!)),
+                      isShareableSubAlbum(asUuid(options.albumId!), sql.ref('album_asset.albumId')),
+                    ]),
+                  ),
               ),
             ),
           )

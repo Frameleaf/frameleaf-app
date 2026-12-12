@@ -4,8 +4,10 @@ import type { CaptureDetails } from 'src/utils/capture-details.js';
 import type { FolderAlbumOptions } from 'src/utils/folder-albums.js';
 import { MapAsset } from 'src/dtos/asset-response.dto.js';
 import {
+  AlbumKind,
   AlbumUserRole,
   AssetFileType,
+  AssetOrder,
   AssetType,
   AssetVisibility,
   ChecksumAlgorithm,
@@ -237,10 +239,26 @@ export type AuthSharedLink = {
   password: string | null;
   /** FL-826: downloads through the link are web size only (`shared_link_option`; absent is off). */
   webSizeOnly?: boolean;
+  /** Include all sub-albums and their media below the shared album or collection (`shared_link_option`; absent is off). */
+  includeSubAlbums?: boolean;
   /** FL-887: the link only takes uploads; no read through it returns anything (absent is off). */
   uploadOnly?: boolean;
   askUploaderName?: boolean;
   uploadLimit?: number | null;
+};
+
+export type SharedLinkSubAlbum = {
+  id: string;
+  parentId: string | null;
+  albumName: string;
+  description: string | null;
+  kind: AlbumKind;
+  albumThumbnailAssetId: string | null;
+  assetCount: number;
+  order: AssetOrder;
+  isCustomOrder: boolean;
+  icon: string | null;
+  color: string | null;
 };
 
 export type SharedLink = {
@@ -266,6 +284,10 @@ export type SharedLink = {
   coverAssets?: { id: string }[];
   /** FL-826: downloads through the link are web size only (`shared_link_option`; absent is off). */
   webSizeOnly?: boolean;
+  /** Include all sub-albums and their media below the shared album or collection (`shared_link_option`; absent is off). */
+  includeSubAlbums?: boolean;
+  /** Reachable sub-albums when `includeSubAlbums` is enabled on an album link. */
+  subAlbums?: SharedLinkSubAlbum[];
   /** FL-887: upload-only links (absent is off) and how many items came in through the link. */
   uploadOnly?: boolean;
   askUploaderName?: boolean;

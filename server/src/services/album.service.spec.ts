@@ -1194,6 +1194,55 @@ describe(AlbumService.name, () => {
         userId: user.id,
         senderName: owner.name,
       });
+      expect(mocks.album.getDescendantIds).not.toHaveBeenCalled();
+    });
+
+    it('shares shareable non-locked descendant albums when includeSubAlbums is true', async () => {
+      const parent = AlbumFactory.create();
+      const { user: owner } = parent.albumUsers.find(({ role }) => role === AlbumUserRole.Owner)!;
+      const invited = UserFactory.create();
+      const child = AlbumFactory.from({ parentId: parent.id }).build();
+      const lockedChild = AlbumFactory.from({ parentId: parent.id, isLocked: true }).build();
+      const unownedChild = AlbumFactory.from({ parentId: parent.id }).build();
+      mocks.access.album.checkOwnerAccess.mockImplementation(async (_userId, ids) => {
+        const allowed = new Set<string>();
+        for (const id of ids) {
+          if (id === parent.id || id === child.id || id === lockedChild.id) {
+            allowed.add(id);
+          }
+        }
+        return allowed;
+      });
+      mocks.album.getDescendantIds.mockResolvedValue(new Set([child.id, lockedChild.id, unownedChild.id]));
+      mocks.album.getById.mockImplementation(async (id) => {
+        if (id === parent.id) return getForAlbum(parent);
+        if (id === child.id) return getForAlbum(child);
+        if (id === lockedChild.id) return getForAlbum(lockedChild);
+        return undefined;
+      });
+      mocks.user.get.mockResolvedValue(invited);
+      mocks.albumUser.shareDirectly.mockResolvedValue('added');
+
+      await sut.addUsers(AuthFactory.create(owner), parent.id, {
+        albumUsers: [{ userId: invited.id, role: AlbumUserRole.Viewer }],
+        includeSubAlbums: true,
+      });
+
+      expect(mocks.albumUser.shareDirectly).toHaveBeenCalledTimes(2);
+      expect(mocks.albumUser.shareDirectly).toHaveBeenCalledWith({
+        userId: invited.id,
+        albumId: parent.id,
+        role: AlbumUserRole.Viewer,
+        invitedById: owner.id,
+        space: false,
+      });
+      expect(mocks.albumUser.shareDirectly).toHaveBeenCalledWith({
+        userId: invited.id,
+        albumId: child.id,
+        role: AlbumUserRole.Viewer,
+        invitedById: owner.id,
+        space: false,
+      });
     });
 
     it('tells a member whose group-given role a direct share changed, without inviting them again', async () => {
@@ -1243,6 +1292,7 @@ describe(AlbumService.name, () => {
         userId: user.id,
         senderName: owner.name,
       });
+      expect(mocks.album.getDescendantIds).not.toHaveBeenCalled();
     });
   });
 

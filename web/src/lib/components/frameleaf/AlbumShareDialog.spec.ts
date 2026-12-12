@@ -223,4 +223,49 @@ describe('AlbumShareDialog', () => {
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(screen.getByRole('region', { name: 'Who has access' })).toBeInTheDocument();
   });
+
+  it('offers an Include sub-albums toggle (default off) when the album has sub-albums and sends it on invite', async () => {
+    sdkMock.searchUsers.mockResolvedValue([jamie]);
+    sdkMock.getAlbumDescendantCount.mockResolvedValue({ count: 3 });
+    sdkMock.addUsersToAlbum.mockResolvedValue({} as never);
+    const album = albumFactory.build({
+      id: 'collection-1',
+      kind: AlbumKind.Collection,
+      albumUsers: [{ user: me, role: AlbumUserRole.Owner }],
+    });
+    render(AlbumShareDialog, { album, open: true, onChanged: vi.fn(), onLeave: vi.fn() });
+
+    const toggle = await screen.findByRole('switch', { name: /Include sub-albums/ });
+    expect(toggle).not.toBeChecked();
+
+    await fireEvent.click(toggle);
+    expect(toggle).toBeChecked();
+
+    await fireEvent.click(screen.getByRole('option', { name: /Jamie/ }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Invite' }));
+
+    await waitFor(() =>
+      expect(sdkMock.addUsersToAlbum).toHaveBeenCalledWith({
+        id: 'collection-1',
+        addUsersDto: {
+          albumUsers: [{ userId: 'jamie', role: AlbumUserRole.Editor }],
+          includeSubAlbums: true,
+        },
+      }),
+    );
+  });
+
+  it('hides the Include sub-albums toggle when the album has no sub-albums', async () => {
+    sdkMock.searchUsers.mockResolvedValue([jamie]);
+    sdkMock.getAlbumDescendantCount.mockResolvedValue({ count: 0 });
+    const album = albumFactory.build({
+      id: 'album-leaf',
+      kind: AlbumKind.Album,
+      albumUsers: [{ user: me, role: AlbumUserRole.Owner }],
+    });
+    render(AlbumShareDialog, { album, open: true, onChanged: vi.fn(), onLeave: vi.fn() });
+
+    await screen.findByRole('option', { name: /Jamie/ });
+    expect(screen.queryByRole('switch', { name: /Include sub-albums/ })).toBeNull();
+  });
 });

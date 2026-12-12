@@ -1736,7 +1736,7 @@ export class AlbumService extends BaseService {
     }
   }
 
-  async addUsers(auth: AuthDto, id: string, { albumUsers }: AddUsersDto): Promise<AlbumResponseDto> {
+  async addUsers(auth: AuthDto, id: string, { albumUsers, includeSubAlbums }: AddUsersDto): Promise<AlbumResponseDto> {
     await this.requireAccess({ auth, permission: Permission.AlbumShare, ids: [id] });
 
     const album = await this.findOrFail(id, auth, { withAssets: false });
@@ -1780,6 +1780,43 @@ export class AlbumService extends BaseService {
         this.sendAccessChange(album, userId, invitedRole);
       } else if (result === 'added') {
         await this.eventRepository.emit('AlbumInvite', { id, userId, senderName: auth.user.name });
+      }
+    }
+
+    if (includeSubAlbums && !space) {
+      const descendantIds = [...(await this.albumRepository.getDescendantIds(id))];
+      if (descendantIds.length > 0) {
+        const shareableIds = await this.checkAccess({
+          auth,
+          permission: Permission.AlbumShare,
+          ids: descendantIds,
+        });
+        for (const descendantId of shareableIds) {
+          const descendant = await this.albumRepository.getById(descendantId, { withAssets: false });
+          if (!descendant || descendant.deletedAt || descendant.isLocked || isSharedSpace(descendant)) {
+            continue;
+          }
+          for (const { userId, role } of albumUsers) {
+            if (
+              descendant.albumUsers.some(
+                ({ user, role: existingRole }) => user.id === userId && existingRole === AlbumUserRole.Owner,
+              )
+            ) {
+              continue;
+            }
+            const invitedRole = role ?? AlbumUserRole.Editor;
+            const result = await this.albumUserRepository.shareDirectly({
+              albumId: descendantId,
+              userId,
+              role: invitedRole,
+              invitedById: auth.user.id,
+              space: false,
+            });
+            if (result === 'changed') {
+              this.sendAccessChange(descendant, userId, invitedRole);
+            }
+          }
+        }
       }
     }
 

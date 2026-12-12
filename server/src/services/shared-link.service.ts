@@ -221,6 +221,7 @@ export class SharedLinkService extends BaseService {
         showExif: dto.uploadOnly ? false : (dto.showMetadata ?? true),
         slug: dto.slug || null,
         webSizeOnly: dto.webSizeOnly,
+        includeSubAlbums: dto.uploadOnly ? false : dto.includeSubAlbums,
         uploadOnly: dto.uploadOnly,
         askUploaderName: dto.askUploaderName,
         uploadLimit: dto.uploadLimit,
@@ -265,6 +266,9 @@ export class SharedLinkService extends BaseService {
     if (uploadOnly && existing.type !== SharedLinkType.Album) {
       throw new BadRequestException(`uploadOnly can only be used with type ${SharedLinkType.Album}`);
     }
+    if (dto.includeSubAlbums && existing.type !== SharedLinkType.Album) {
+      throw new BadRequestException(`includeSubAlbums can only be used with type ${SharedLinkType.Album}`);
+    }
     // As in create: a link that hides metadata never allows downloads, since a download carries the metadata.
     // FL-887: an upload-only link takes uploads and never hands anything out.
     const showExif = uploadOnly ? false : (dto.showMetadata ?? existing.showExif);
@@ -281,6 +285,7 @@ export class SharedLinkService extends BaseService {
         showExif: uploadOnly ? false : dto.showMetadata,
         slug: dto.slug === undefined ? undefined : dto.slug || null,
         webSizeOnly: dto.webSizeOnly,
+        includeSubAlbums: uploadOnly ? false : dto.includeSubAlbums,
         uploadOnly: dto.uploadOnly,
         askUploaderName: dto.askUploaderName,
         uploadLimit: dto.uploadLimit,
@@ -606,7 +611,32 @@ export class SharedLinkService extends BaseService {
     sharedLink: SharedLink,
     options: { stripAssetMetadata: boolean },
   ): Promise<SharedLinkResponseDto> {
-    const response = mapSharedLink(await this.applyNsfwPrivacy(auth, sharedLink), {
+    let enriched = await this.applyNsfwPrivacy(auth, sharedLink);
+    if (
+      auth.sharedLink &&
+      enriched.type === SharedLinkType.Album &&
+      enriched.includeSubAlbums &&
+      !enriched.uploadOnly &&
+      enriched.albumId
+    ) {
+      const subAlbums = await this.sharedLinkRepository.getSubAlbums(enriched.albumId, this.visitorOptions(auth));
+      const thumbIds = subAlbums
+        .map(({ albumThumbnailAssetId }) => albumThumbnailAssetId)
+        .filter((id): id is string => !!id);
+      const hiddenThumbs =
+        thumbIds.length > 0
+          ? await this.assetRepository.getHiddenContentAssetIds(thumbIds, this.visitorOptions(auth))
+          : new Set<string>();
+      enriched = {
+        ...enriched,
+        subAlbums: subAlbums.map((sub) =>
+          sub.albumThumbnailAssetId && hiddenThumbs.has(sub.albumThumbnailAssetId)
+            ? { ...sub, albumThumbnailAssetId: null }
+            : sub,
+        ),
+      };
+    }
+    const response = mapSharedLink(enriched, {
       ...options,
       visitor: !!auth.sharedLink,
       externalDomain: await this.externalDomain(),

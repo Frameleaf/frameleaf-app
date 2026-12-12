@@ -205,11 +205,21 @@ export const handleAddUsersToAlbum = async (album: AlbumResponseDto, users: User
  * the role with each member. The grant is the album membership the server stores — never a
  * local recipient list.
  */
-export const handleInviteAlbumUsers = async (album: AlbumResponseDto, albumUsers: AlbumUserCreateDto[]) => {
+export const handleInviteAlbumUsers = async (
+  album: AlbumResponseDto,
+  albumUsers: AlbumUserCreateDto[],
+  options?: { includeSubAlbums?: boolean },
+) => {
   const $t = await getFormatter();
 
   try {
-    await addUsersToAlbum({ id: album.id, addUsersDto: { albumUsers } });
+    await addUsersToAlbum({
+      id: album.id,
+      addUsersDto: {
+        albumUsers,
+        ...(options?.includeSubAlbums && { includeSubAlbums: true }),
+      },
+    });
     eventManager.emit('AlbumShare');
     return true;
   } catch (error) {

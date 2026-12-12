@@ -8,6 +8,7 @@
   import SharedLinkForm from '$lib/components/frameleaf/SharedLinkForm.svelte';
   import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
   import SupporterTag from '$lib/components/frameleaf/SupporterTag.svelte';
+  import Toggle from '$lib/components/frameleaf/Toggle.svelte';
   import OnEvents from '$lib/components/OnEvents.svelte';
   import UserAvatar from '$lib/components/shared-components/UserAvatar.svelte';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
@@ -26,6 +27,7 @@
   import {
     AlbumKind,
     AlbumUserRole,
+    getAlbumDescendantCount,
     getAllSharedLinks,
     getSharedSpaceMembers,
     removeSharedLink,
@@ -89,7 +91,11 @@
   let invitees = $state<string[]>([]);
   let query = $state('');
   let inviteRole = $state<AlbumUserRole>(AlbumUserRole.Editor);
+  let includeSubAlbums = $state(false);
+  let descendantCount = $state(0);
+  let descendantRequest = 0;
   let linkFormOpen = $state(false);
+  const dialogIds = $props.id();
   let tab = $state<'people' | 'links'>('people');
   let tabButtons = $state<Record<string, HTMLButtonElement>>({});
   /** Two tabs: either arrow goes to the other one, and it is selected as it takes focus (APG tabs). */
@@ -221,6 +227,25 @@
     }
   };
 
+  const loadDescendantCount = async () => {
+    const request = ++descendantRequest;
+    descendantCount = 0;
+    if (!isOwner || album.kind === AlbumKind.Space) {
+      return;
+    }
+    const id = album.id;
+    try {
+      const response = await getAlbumDescendantCount({ id });
+      if (request === descendantRequest && id === album.id) {
+        descendantCount = response?.count ?? 0;
+      }
+    } catch {
+      if (request === descendantRequest && id === album.id) {
+        descendantCount = 0;
+      }
+    }
+  };
+
   // Values, not the album object: every re-read gives a new object, and restarting on it would wipe the
   // people ticked, the search and the role, and reload everything after each change made here.
   const albumId = $derived(album.id);
@@ -240,10 +265,12 @@
       invitees = [];
       query = '';
       inviteRole = AlbumUserRole.Editor;
+      includeSubAlbums = false;
       tab = opening;
       void loadCandidates();
       void loadLinks();
       void loadInvited();
+      void loadDescendantCount();
       // FL-998: a space's owner can also add people from linked households.
       const nextHousehold =
         album.kind === AlbumKind.Space && isOwner ? new HouseholdShareState(album.id, onChanged) : undefined;
@@ -267,6 +294,7 @@
       const added = await handleInviteAlbumUsers(
         album,
         chosen.map(({ id }) => ({ userId: id, role: inviteRole })),
+        { includeSubAlbums: descendantCount > 0 && includeSubAlbums },
       );
       if (added) {
         invitees = [];
@@ -487,6 +515,26 @@
                   </li>
                 {/each}
               </ul>
+              {#if descendantCount > 0}
+                <div class="sub-albums-toggle">
+                  <span>
+                    <strong>{$t('frameleaf_album_share_include_sub_albums')}</strong>
+                    <small id="{dialogIds}-sub-albums-hint">
+                      {$t('frameleaf_album_share_include_sub_albums_description', {
+                        values: { count: descendantCount },
+                      })}
+                    </small>
+                  </span>
+                  <Toggle
+                    label={$t('frameleaf_album_share_include_sub_albums')}
+                    bind:checked={includeSubAlbums}
+                    disabled={busy}
+                    onLabel={$t('enabled')}
+                    offLabel={$t('disabled')}
+                    describedBy="{dialogIds}-sub-albums-hint"
+                  />
+                </div>
+              {/if}
               <div class="invite-row">
                 <label>
                   {$t('role')}
@@ -949,6 +997,32 @@
   }
   button:disabled {
     opacity: 0.6;
+  }
+  .sub-albums-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-3);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-control);
+    background: var(--fl-raised);
+  }
+  .sub-albums-toggle > span {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .sub-albums-toggle strong {
+    font-size: var(--fl-font-small);
+    font-weight: 600;
+    color: var(--fl-text);
+  }
+  .sub-albums-toggle small {
+    font-size: 0.75rem;
+    color: var(--fl-muted);
+    line-height: 1.4;
   }
   .sr-only {
     position: absolute;

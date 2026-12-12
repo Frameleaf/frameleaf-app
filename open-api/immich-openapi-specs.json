@@ -86881,6 +86881,16 @@
             },
             "minItems": 1,
             "type": "array"
+          },
+          "includeSubAlbums": {
+            "description": "Also share all sub-albums below this album or collection with the same role (default false)",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
           }
         },
         "required": [
@@ -180577,6 +180587,16 @@
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
             "type": "string"
           },
+          "includeSubAlbums": {
+            "description": "Include all sub-albums and their media below the shared album or collection. Album links only. Left out: off",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
           "password": {
             "description": "Link password",
             "nullable": true,
@@ -180686,6 +180706,16 @@
             "nullable": true,
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
             "type": "string"
+          },
+          "includeSubAlbums": {
+            "description": "Include all sub-albums and their media below the shared album or collection. Album links only. Left out: unchanged",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
           },
           "password": {
             "description": "Link password",
@@ -180907,6 +180937,16 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
           },
+          "includeSubAlbums": {
+            "description": "Include all sub-albums and their media below the shared album or collection. Always sent",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
           "key": {
             "description": "Encryption key (base64url)",
             "type": "string"
@@ -180928,6 +180968,19 @@
             "description": "Custom URL slug",
             "nullable": true,
             "type": "string"
+          },
+          "subAlbums": {
+            "description": "Sub-albums reachable through this link when includeSubAlbums is enabled",
+            "items": {
+              "$ref": "#/components/schemas/SharedLinkSubAlbumResponseDto"
+            },
+            "type": "array",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
           },
           "type": {
             "$ref": "#/components/schemas/SharedLinkType"
@@ -181031,6 +181084,79 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "SharedLinkSubAlbumResponseDto": {
+        "description": "A sub-album reachable through a shared link",
+        "properties": {
+          "albumName": {
+            "description": "Sub-album name",
+            "type": "string"
+          },
+          "albumThumbnailAssetId": {
+            "description": "Thumbnail asset ID",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "assetCount": {
+            "description": "Total visible items in this sub-album and its descendants",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "color": {
+            "description": "Album color",
+            "nullable": true,
+            "type": "string"
+          },
+          "description": {
+            "description": "Sub-album description",
+            "nullable": true,
+            "type": "string"
+          },
+          "icon": {
+            "description": "Album icon",
+            "nullable": true,
+            "type": "string"
+          },
+          "id": {
+            "description": "Sub-album ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "isCustomOrder": {
+            "description": "Custom order enabled",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AlbumKind",
+            "description": "Album or collection"
+          },
+          "order": {
+            "$ref": "#/components/schemas/AssetOrder"
+          },
+          "parentId": {
+            "description": "Parent album ID",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "albumName",
+          "albumThumbnailAssetId",
+          "assetCount",
+          "description",
+          "id",
+          "isCustomOrder",
+          "kind",
+          "order",
+          "parentId"
+        ],
         "type": "object"
       },
       "SharedLinkType": {

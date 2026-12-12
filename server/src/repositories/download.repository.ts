@@ -10,8 +10,10 @@ import { AlbumUserRole, AssetFileType, AssetType, AssetVisibility, LibraryScope 
 import { assetAnnotationRevision } from 'src/repositories/asset-annotation.repository.js';
 import { BookmarkRepository } from 'src/repositories/bookmark.repository.js';
 import { DB } from 'src/schema/index.js';
+import { isShareableSubAlbum } from 'src/utils/album-subtree.js';
 import {
   anyUuid,
+  asUuid,
   hiddenFromSession,
   withAlbumVisibility,
   withHiddenContentFilter,
@@ -21,7 +23,10 @@ import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { portableCaptureSource } from 'src/utils/library-manifest.js';
 import { getLockedOwnerId, isLocked, isNotLocked } from 'src/utils/locked.js';
 
-type DownloadPrivacyOptions = HiddenContentQueryOptions & LockedVisibilityOptions;
+type DownloadPrivacyOptions = HiddenContentQueryOptions &
+  LockedVisibilityOptions & {
+    includeSubAlbums?: boolean;
+  };
 
 const builder = (db: Kysely<DB>, options: DownloadPrivacyOptions = {}) =>
   db
@@ -105,8 +110,24 @@ export class DownloadRepository {
   /** An album download holds the same media the album shows this viewer (see `withAlbumVisibility`). */
   downloadAlbumId(albumId: string, options?: DownloadPrivacyOptions) {
     return builder(this.db, options)
-      .innerJoin('album_asset', 'asset.id', 'album_asset.assetId')
-      .where('album_asset.albumId', '=', albumId)
+      .$if(!options?.includeSubAlbums, (qb) =>
+        qb.innerJoin('album_asset', 'asset.id', 'album_asset.assetId').where('album_asset.albumId', '=', albumId),
+      )
+      .$if(!!options?.includeSubAlbums, (qb) =>
+        qb.where((eb) =>
+          eb.exists(
+            eb
+              .selectFrom('album_asset')
+              .whereRef('album_asset.assetId', '=', 'asset.id')
+              .where((eb) =>
+                eb.or([
+                  eb('album_asset.albumId', '=', asUuid(albumId)),
+                  isShareableSubAlbum(asUuid(albumId), sql.ref('album_asset.albumId')),
+                ]),
+              ),
+          ),
+        ),
+      )
       .$call((qb) => withAlbumVisibility(qb, options?.lockedOwnerId))
       .stream();
   }

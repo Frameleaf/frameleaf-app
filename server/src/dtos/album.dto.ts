@@ -54,6 +54,11 @@ const AlbumUserAddSchema = z
 const AddUsersSchema = z
   .object({
     albumUsers: z.array(AlbumUserAddSchema).min(1).describe('Album users to add'),
+    includeSubAlbums: z
+      .boolean()
+      .optional()
+      .describe('Also share all sub-albums below this album or collection with the same role (default false)')
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
   })
   .meta({ id: 'AddUsersDto' });
 

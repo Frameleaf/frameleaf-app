@@ -4,7 +4,14 @@ import { SharedLink } from 'src/database.js';
 import { HistoryBuilder } from 'src/decorators.js';
 import { AlbumResponseSchema, mapAlbum } from 'src/dtos/album.dto.js';
 import { AssetResponseSchema, mapAsset } from 'src/dtos/asset-response.dto.js';
-import { AssetType, AssetTypeSchema, SharedLinkType, SharedLinkTypeSchema } from 'src/enum.js';
+import {
+  AlbumKindSchema,
+  AssetOrderSchema,
+  AssetType,
+  AssetTypeSchema,
+  SharedLinkType,
+  SharedLinkTypeSchema,
+} from 'src/enum.js';
 import { isoDatetimeToDate } from 'src/validation.js';
 
 const SharedLinkSearchSchema = z
@@ -44,6 +51,13 @@ const SharedLinkCreateSchema = z
         'FL-826: downloads through the link are web size only (a 2048 px JPEG of each photo; videos stay original), whatever format a visitor asks for. Left out: off',
       )
       .meta(new HistoryBuilder().added('v3').getExtensions()),
+    includeSubAlbums: z
+      .boolean()
+      .optional()
+      .describe(
+        'Include all sub-albums and their media below the shared album or collection. Album links only. Left out: off',
+      )
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
     uploadOnly: z
       .boolean()
       .optional()
@@ -65,9 +79,12 @@ const SharedLinkCreateSchema = z
       .describe('FL-887: how many items the link takes across every visitor; null for no limit. Left out: no limit')
       .meta(new HistoryBuilder().added('v3').getExtensions()),
   })
-  .superRefine(({ type, albumId, assetIds, uploadOnly }, ctx) => {
+  .superRefine(({ type, albumId, assetIds, uploadOnly, includeSubAlbums }, ctx) => {
     if (uploadOnly && type !== SharedLinkType.Album) {
       ctx.addIssue(`uploadOnly can only be used with type ${SharedLinkType.Album}`);
+    }
+    if (includeSubAlbums && type !== SharedLinkType.Album) {
+      ctx.addIssue(`includeSubAlbums can only be used with type ${SharedLinkType.Album}`);
     }
     switch (type) {
       case SharedLinkType.Album: {
@@ -107,6 +124,13 @@ const SharedLinkEditSchema = z
       .optional()
       .describe(
         'FL-826: downloads through the link are web size only (a 2048 px JPEG of each photo; videos stay original), whatever format a visitor asks for. Left out: unchanged',
+      )
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
+    includeSubAlbums: z
+      .boolean()
+      .optional()
+      .describe(
+        'Include all sub-albums and their media below the shared album or collection. Album links only. Left out: unchanged',
       )
       .meta(new HistoryBuilder().added('v3').getExtensions()),
     uploadOnly: z
@@ -161,6 +185,23 @@ const SharedLinkOwnerResponseSchema = z
   .describe('Public details of the shared link owner')
   .meta({ id: 'SharedLinkOwnerResponseDto' });
 
+const SharedLinkSubAlbumResponseSchema = z
+  .object({
+    id: z.uuidv4().describe('Sub-album ID'),
+    parentId: z.uuidv4().nullable().describe('Parent album ID'),
+    albumName: z.string().describe('Sub-album name'),
+    description: z.string().nullable().describe('Sub-album description'),
+    kind: AlbumKindSchema.describe('Album or collection'),
+    albumThumbnailAssetId: z.uuidv4().nullable().describe('Thumbnail asset ID'),
+    assetCount: z.int().min(0).describe('Total visible items in this sub-album and its descendants'),
+    order: AssetOrderSchema.describe('Asset sort order'),
+    isCustomOrder: z.boolean().describe('Custom order enabled'),
+    icon: z.string().nullable().optional().describe('Album icon'),
+    color: z.string().nullable().optional().describe('Album color'),
+  })
+  .describe('A sub-album reachable through a shared link')
+  .meta({ id: 'SharedLinkSubAlbumResponseDto' });
+
 const SharedLinkResponseSchema = z
   .object({
     id: z.uuidv4().describe('Shared link ID'),
@@ -194,6 +235,16 @@ const SharedLinkResponseSchema = z
       .describe(
         'FL-826: downloads through the link are web size only (a 2048 px JPEG of each photo; videos stay original), whatever format a visitor asks for. Always sent',
       )
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
+    includeSubAlbums: z
+      .boolean()
+      .optional()
+      .describe('Include all sub-albums and their media below the shared album or collection. Always sent')
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
+    subAlbums: z
+      .array(SharedLinkSubAlbumResponseSchema)
+      .optional()
+      .describe('Sub-albums reachable through this link when includeSubAlbums is enabled')
       .meta(new HistoryBuilder().added('v3').getExtensions()),
     uploadOnly: z
       .boolean()
@@ -367,7 +418,16 @@ export function mapSharedLink(
   if (options.visitor && sharedLink.uploadOnly) {
     return {
       ...mapSharedLink(
-        { ...sharedLink, uploadOnly: false, album: null, assets: [], assetCount: 0, coverAssets: [] },
+        {
+          ...sharedLink,
+          uploadOnly: false,
+          includeSubAlbums: false,
+          subAlbums: undefined,
+          album: null,
+          assets: [],
+          assetCount: 0,
+          coverAssets: [],
+        },
         options,
       ),
       uploadOnly: true,
@@ -402,6 +462,8 @@ export function mapSharedLink(
     allowDownload: sharedLink.allowDownload,
     showMetadata: sharedLink.showExif,
     webSizeOnly: sharedLink.webSizeOnly ?? false,
+    includeSubAlbums: sharedLink.includeSubAlbums ?? false,
+    ...(sharedLink.subAlbums !== undefined && { subAlbums: sharedLink.subAlbums }),
     uploadOnly: sharedLink.uploadOnly ?? false,
     askUploaderName: sharedLink.askUploaderName ?? false,
     uploadLimit: sharedLink.uploadLimit ?? null,

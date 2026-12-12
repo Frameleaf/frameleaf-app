@@ -6609,6 +6609,8 @@ export type AlbumUserAddDto = {
 export type AddUsersDto = {
     /** Album users to add */
     albumUsers: AlbumUserAddDto[];
+    /** Also share all sub-albums below this album or collection with the same role (default false) */
+    includeSubAlbums?: boolean;
 };
 export type AlbumVersionDto = {
     /** The folder inside the album's folder holding it ('' for the album's folder) */
@@ -20997,6 +20999,30 @@ export type SharedLinkOwnerResponseDto = {
     /** Display name of the user who created the link */
     name: string;
 };
+export type SharedLinkSubAlbumResponseDto = {
+    /** Sub-album name */
+    albumName: string;
+    /** Thumbnail asset ID */
+    albumThumbnailAssetId: string | null;
+    /** Total visible items in this sub-album and its descendants */
+    assetCount: number;
+    /** Album color */
+    color?: string | null;
+    /** Sub-album description */
+    description: string | null;
+    /** Album icon */
+    icon?: string | null;
+    /** Sub-album ID */
+    id: string;
+    /** Custom order enabled */
+    isCustomOrder: boolean;
+    /** Album or collection */
+    kind: AlbumKind;
+    /** Asset sort order */
+    order: AssetOrder;
+    /** Parent album ID */
+    parentId: string | null;
+};
 export type SharedLinkResponseDto = {
     album?: AlbumResponseDto;
     /** FL-887: the album's name, sent in place of the album to visitors of an upload-only link */
@@ -21022,6 +21048,8 @@ export type SharedLinkResponseDto = {
     expiresAt: string | null;
     /** Shared link ID */
     id: string;
+    /** Include all sub-albums and their media below the shared album or collection. Always sent */
+    includeSubAlbums?: boolean;
     /** Encryption key (base64url) */
     key: string;
     /** Display name of the user who created the link, for "Shared by" on the public page */
@@ -21032,6 +21060,8 @@ export type SharedLinkResponseDto = {
     showMetadata: boolean;
     /** Custom URL slug */
     slug: string | null;
+    /** Sub-albums reachable through this link when includeSubAlbums is enabled */
+    subAlbums?: SharedLinkSubAlbumResponseDto[];
     "type": SharedLinkType;
     /** FL-887: how many items have come in through the link */
     uploadCount?: number;
@@ -21061,6 +21091,8 @@ export type SharedLinkCreateDto = {
     description?: string | null;
     /** Expiration date */
     expiresAt?: string | null;
+    /** Include all sub-albums and their media below the shared album or collection. Album links only. Left out: off */
+    includeSubAlbums?: boolean;
     /** Link password */
     password?: string | null;
     /** Show metadata */
@@ -21102,6 +21134,8 @@ export type SharedLinkEditDto = {
     description?: string | null;
     /** Expiration date */
     expiresAt?: string | null;
+    /** Include all sub-albums and their media below the shared album or collection. Album links only. Left out: unchanged */
+    includeSubAlbums?: boolean;
     /** Link password */
     password?: string | null;
     /** Show metadata */
