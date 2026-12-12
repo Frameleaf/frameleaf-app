@@ -508,8 +508,16 @@ describe('navigation defaults (FL-30 / FL-146)', () => {
     expect(preferences.sidebar.albumsCount).toBe(0);
     preferences.sidebar.albumsCount = 10;
     const partial = getPreferencesPartial(preferences);
-    expect(partial).toEqual({ sidebar: { allAlbums: false, albumsCount: 10 } });
+    expect(partial).toEqual({ sidebar: { allAlbums: false, albumsCount: 10, libraryCare: true } });
     expect(getPreferences(stored(partial)).sidebar.albumsCount).toBe(10);
+  });
+
+  it('FL-2069: a sidebar saved before the change keeps Library care until it is turned off', () => {
+    const preferences = getPreferences(stored({ sidebar: { trash: false } }));
+    expect(preferences.sidebar.libraryCare).toBe(true);
+    preferences.sidebar.libraryCare = false;
+    const partial = getPreferencesPartial(preferences);
+    expect(getPreferences(stored(partial)).sidebar.libraryCare).toBe(false);
   });
 
   it('keeps an entry an account or administrator hid', () => {

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { goto } from '$app/navigation';
+  import { page } from '$app/state';
   import type AlbumCustomOrderView from '$lib/components/frameleaf/AlbumCustomOrderView.svelte';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import { shortcut } from '$lib/actions/shortcut';
@@ -44,7 +46,8 @@
   const album = $derived(sharedLink.album as AlbumResponseDto);
   const subAlbums = $derived<SharedLinkSubAlbumResponseDto[]>(sharedLink.subAlbums ?? []);
   const subAlbumById = $derived(new Map(subAlbums.map((sub) => [sub.id, sub])));
-  let activeAlbumId = $state<string | null>(null);
+  /** The open sub-album lives in the address (`?album=`), so Back, reload and a copied link all keep it. */
+  const activeAlbumId = $derived(page.url.searchParams.get('album'));
   const activeSubAlbum = $derived(activeAlbumId ? subAlbumById.get(activeAlbumId) : undefined);
   const currentAlbum = $derived<AlbumResponseDto>(
     activeSubAlbum
@@ -95,9 +98,15 @@
   const downloadFileName = $derived(namedArchiveName(currentAlbum.albumName, $t('frameleaf_archive_name_album')));
 
   const openSubAlbum = (id: string | null) => {
-    activeAlbumId = id === album.id ? null : id;
+    const url = new URL(page.url.href);
+    if (id && id !== album.id) {
+      url.searchParams.set('album', id);
+    } else {
+      url.searchParams.delete('album');
+    }
     selectMode = false;
     librarySession.clearSelection();
+    handlePromiseError(goto(url));
   };
 
   /**
@@ -116,7 +125,6 @@
     }
     previousLinkId = sharedLink.id;
     previousAlbumId = album.id;
-    activeAlbumId = null;
     generation++;
     selectMode = false;
   });

@@ -809,8 +809,8 @@ export class AlbumRepository {
       return changes;
     });
   }
-  async softDeleteAll(userId: string): Promise<void> {
-    await this.db.transaction().execute(async (tx) => {
+  async softDeleteAll(userId: string): Promise<SubAlbumAccessChange[]> {
+    return this.db.transaction().execute(async (tx) => {
       await lockAlbumHierarchy(tx);
       // Match derivative publication's album order before the bulk update acquires any row locks.
       const albums = await tx
@@ -829,7 +829,9 @@ export class AlbumRepository {
         tx,
         albums.map(({ id }) => id),
       );
-      for (const id of inSpaces) await reconcileSubAlbumAccess(tx, id);
+      const changes: SubAlbumAccessChange[] = [];
+      for (const id of inSpaces) changes.push(...(await reconcileSubAlbumAccess(tx, id)));
+      return changes;
     });
   }
   async deleteAll(userId: string): Promise<void> {
@@ -1133,10 +1135,10 @@ export class AlbumRepository {
     return !!result;
   }
 
-  async delete(id: string): Promise<void> {
-    await this.db.transaction().execute(async (tx) => {
+  async delete(id: string): Promise<SubAlbumAccessChange[]> {
+    return this.db.transaction().execute(async (tx) => {
       await lockAlbumHierarchy(tx);
-      await this.deleteIn(tx, id);
+      return this.deleteIn(tx, id);
     });
   }
   async deleteFailedClassificationAlbum(id: string, ownerId: string): Promise<void> {
@@ -1156,21 +1158,24 @@ export class AlbumRepository {
     });
   }
   /** Kept for existing callers; every album deletion now preserves children. */
-  async deleteCollection(id: string): Promise<void> {
-    await this.delete(id);
+  async deleteCollection(id: string): Promise<SubAlbumAccessChange[]> {
+    return this.delete(id);
   }
 
-  async deleteIn(tx: Transaction<DB>, id: string): Promise<void> {
+  /** Returns the sub-album access the delete changed, for the caller to announce. */
+  async deleteIn(tx: Transaction<DB>, id: string): Promise<SubAlbumAccessChange[]> {
     const album = await tx.selectFrom('album').select('parentId').where('id', '=', id).forUpdate().executeTakeFirst();
-    if (!album) return;
+    if (!album) return [];
+    const changes: SubAlbumAccessChange[] = [];
     const children = await tx.selectFrom('album').select('id').where('parentId', '=', id).forUpdate().execute();
-    for (const child of children) await this.reparentIn(tx, child.id, album.parentId);
+    for (const child of children) changes.push(...(await this.reparentIn(tx, child.id, album.parentId)));
     await this.smartAlbums.deleteAlbums([id], tx);
     await this.deletePositions({ albumIds: [id] }, tx);
     await this.deleteCoverFollowsNewest([id], tx);
     const inSpace = await this.getAlbumIdsInSpaces(tx, [id]);
     await tx.deleteFrom('album').where('id', '=', id).execute();
-    for (const albumId of inSpace) await reconcileSubAlbumAccess(tx, albumId);
+    for (const albumId of inSpace) changes.push(...(await reconcileSubAlbumAccess(tx, albumId)));
+    return changes;
   }
   /**
    * FL-52: forget custom-order rows for deleted albums, or for a deleted person. Cleanup never

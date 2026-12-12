@@ -331,6 +331,10 @@ export const getPreferences = (metadata: UserMetadataItem[]): FrameleafUserPrefe
   if (!preferences.sidebar.allAlbums && get(partial, 'sidebar.albumsCount') === undefined) {
     preferences.sidebar.albumsCount = 0;
   }
+  // FL-2069: Library care used to be on unless turned off; a sidebar saved before the change keeps it
+  if (get(partial, 'sidebar') !== undefined && get(partial, 'sidebar.libraryCare') === undefined) {
+    preferences.sidebar.libraryCare = true;
+  }
 
   return preferences;
 };
@@ -378,6 +382,10 @@ export const getPreferencesPartial = (newPreferences: UserPreferences) => {
   // FL-2069: without All albums, a missing count reads as none (`getPreferences`), so the usual count is kept too
   if (partial.sidebar?.allAlbums === false) {
     partial.sidebar.albumsCount = newPreferences.sidebar.albumsCount;
+  }
+  // FL-2069: a saved sidebar without Library care reads as on (`getPreferences`), so the choice is always kept
+  if (partial.sidebar) {
+    partial.sidebar.libraryCare = newPreferences.sidebar.libraryCare;
   }
 
   return partial;
