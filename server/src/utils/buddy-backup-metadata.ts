@@ -48,6 +48,24 @@ const date = (value: unknown) => {
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 };
 
+/** Album ids with every parent before its children; a parent outside `albums` does not count. Refuses a cycle. */
+export const buddyAlbumsParentsFirst = (albums: Record<string, Pick<BuddyAlbum, 'parentId'>>): string[] => {
+  const ordered = new Set<string>();
+  for (const start of Object.keys(albums).sort((left, right) => left.localeCompare(right))) {
+    const path = new Set<string>();
+    for (let id: string | null = start; id && albums[id] && !ordered.has(id); id = albums[id].parentId) {
+      if (path.has(id)) {
+        throw new Error('Invalid Buddy album parent');
+      }
+      path.add(id);
+    }
+    for (const id of [...path].toReversed()) {
+      ordered.add(id);
+    }
+  }
+  return [...ordered];
+};
+
 /** A present section must validate fully; old snapshots with no section retain their legacy format. */
 export const readBuddyMetadata = (value: unknown): BuddyMetadata | undefined => {
   if (value === undefined) {
@@ -104,18 +122,19 @@ export const readBuddyMetadata = (value: unknown): BuddyMetadata | undefined => 
       !['album', 'collection', 'space'].includes(album.kind as string) ||
       (album.icon !== null && !text(album.icon, 80)) ||
       (album.sortOrder !== null && (typeof album.sortOrder !== 'number' || !Number.isFinite(album.sortOrder))) ||
-      (album.parentId !== null && (!uuid(album.parentId) || album.parentId === id || album.kind !== 'album'))
+      (album.parentId !== null && (!uuid(album.parentId) || album.parentId === id || album.kind === 'space'))
     ) {
       throw new Error('Invalid Buddy album record');
     }
     if (
       album.parentId &&
       albums[album.parentId as string] &&
-      record(albums[album.parentId as string]).kind !== 'collection'
+      record(albums[album.parentId as string]).kind === 'space'
     ) {
       throw new Error('Invalid Buddy album parent');
     }
   }
+  buddyAlbumsParentsFirst(albums as BuddyMetadata['albums']);
   return value as BuddyMetadata;
 };
 
@@ -173,6 +192,30 @@ export const buddyLibraryForOwner = (
   albums: metadata ? metadata.albums : library.albums,
 });
 
+/** An album and every album below it that the same person owns. */
+export const buddyAlbumTree = (metadata: BuddyMetadata, albumId: string): Set<string> => {
+  const ownerId = metadata.albums[albumId]?.ownerId;
+  const children = new Map<string, string[]>();
+  for (const [id, album] of Object.entries(metadata.albums)) {
+    if (album.parentId && album.ownerId === ownerId) {
+      const siblings = children.get(album.parentId) ?? [];
+      siblings.push(id);
+      children.set(album.parentId, siblings);
+    }
+  }
+  const tree = new Set([albumId]);
+  const pending = [albumId];
+  for (let index = 0; index < pending.length; index++) {
+    for (const child of children.get(pending[index]) ?? []) {
+      if (!tree.has(child)) {
+        tree.add(child);
+        pending.push(child);
+      }
+    }
+  }
+  return tree;
+};
+
 /** Album IDs are selected independently from files. Parent dependencies can only recreate the same owner's albums. */
 export const selectBuddyAlbumIds = (
   metadata: BuddyMetadata,
@@ -193,13 +236,8 @@ export const selectBuddyAlbumIds = (
     if (!album || (!admin && album.ownerId !== ownerId)) {
       throw new Error('Buddy restore album unavailable');
     }
-    selected.add(request.albumId!);
-    if (album.kind === 'collection') {
-      for (const [id, child] of Object.entries(metadata.albums)) {
-        if (child.parentId === request.albumId && child.ownerId === album.ownerId) {
-          selected.add(id);
-        }
-      }
+    for (const id of buddyAlbumTree(metadata, request.albumId!)) {
+      selected.add(id);
     }
   }
   if (request.scope === 'asset' || request.scope === 'album') {

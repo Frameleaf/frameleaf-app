@@ -5,7 +5,7 @@ import { isValidAlbumIcon } from 'src/constants/album-icons.js';
 import { AlbumKind, AlbumUserRole, AssetOrder, MediaOperationKind, MediaOperationStatus } from 'src/enum.js';
 import { AlbumRepository, lockAlbumHierarchy } from 'src/repositories/album.repository.js';
 
-import { buddyAlbumState, readBuddyMetadata } from 'src/utils/buddy-backup-metadata.js';
+import { buddyAlbumState, buddyAlbumsParentsFirst, readBuddyMetadata } from 'src/utils/buddy-backup-metadata.js';
 import { type BackupPersonProfiles, backupPersonProfile } from 'src/utils/person-profile-backup.js';
 /** Source-library metadata only. Received peer vaults never enter these queries or the library. */
 export class BuddyBackupMetadataRepository {
@@ -226,11 +226,11 @@ export class BuddyBackupMetadataRepository {
     if (!album.parentId) {
       return;
     }
-    if (album.kind !== 'album') {
+    if (album.kind === 'space') {
       throw new Error('Buddy restore parent unavailable');
     }
     const parent = plan.albums[album.parentId]?.after;
-    if (parent && parent.ownerId === album.ownerId && parent.kind === 'collection') {
+    if (parent && parent.ownerId === album.ownerId && parent.kind !== 'space') {
       return;
     }
     const current = (await this.albums([album.parentId], lock)).get(album.parentId);
@@ -244,7 +244,7 @@ export class BuddyBackupMetadataRepository {
       grantQuery = grantQuery.forShare().noWait();
     }
     const grant = await grantQuery.executeTakeFirst();
-    if (!current || current.deleted || current.album.kind !== 'collection' || !grant) {
+    if (!current || current.deleted || current.album.kind === 'space' || !grant) {
       throw new Error('Buddy restore parent unavailable');
     }
   }
@@ -268,11 +268,11 @@ export class BuddyBackupMetadataRepository {
     const trx = this.db as Transaction<DB>;
     await lockAlbumHierarchy(trx);
     const albums = new AlbumRepository(trx);
-    const entries = Object.entries(plan.albums).sort(
-      ([leftId, left], [rightId, right]) =>
-        Number(left.after.kind === 'album') - Number(right.after.kind === 'album') || leftId.localeCompare(rightId),
+    const order = buddyAlbumsParentsFirst(
+      Object.fromEntries(Object.entries(plan.albums).map(([id, { after }]) => [id, after])),
     );
-    for (const [id, { before, after }] of entries) {
+    for (const id of order) {
+      const { before, after } = plan.albums[id];
       if (!admin && after.ownerId !== actorId) {
         throw new Error('Buddy restore album unavailable');
       }
