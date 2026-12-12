@@ -1639,7 +1639,7 @@
   "automation_mode_simple": "Enkelt",
   "automation_mode_simple_locked": "Ta bort förgreningar för att återgå till Enkelt.",
   "automation_more_named": "Mer för {name}",
-  "automation_moved_body": "De har nu en egen sida i huvudnavigeringen, bredvid Biblioteksvård.",
+  "automation_moved_body": "De har nu en egen sida i Inställningar.",
   "automation_moved_open": "Öppna Automatiseringar",
   "automation_moved_title": "Arbetsflöden är nu Automatiseringar",
   "automation_name": "Automatiseringens namn",

@@ -178,7 +178,7 @@ const SharedSpaceAlbumLinkSchema = z
       .boolean()
       .optional()
       .describe(
-        'Share the album with everyone in the space, with its sub-albums (true, including ones added later) or without them (false). Left out, a new album is only listed and shares nothing, and one already in the space stays as it is.',
+        'Share the album with everyone in the space, with its sub-albums (true, including ones added later) or without them (false; a collection always brings its albums). Left out, a new album is only listed and shares nothing, and one already in the space stays as it is.',
       ),
   })
   // apps from before FL-2070 send no body

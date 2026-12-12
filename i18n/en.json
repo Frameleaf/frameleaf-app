@@ -1591,7 +1591,7 @@
   "automation_mode_simple": "Simple",
   "automation_mode_simple_locked": "Remove branches to return to Simple.",
   "automation_more_named": "More for {name}",
-  "automation_moved_body": "They have their own page now, in the main navigation beside Library care.",
+  "automation_moved_body": "They have their own page now, in Settings.",
   "automation_moved_open": "Open Automations",
   "automation_moved_title": "Workflows are now Automations",
   "automation_name": "Automation name",

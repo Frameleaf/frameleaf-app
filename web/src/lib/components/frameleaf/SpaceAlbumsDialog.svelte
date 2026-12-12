@@ -42,6 +42,8 @@
   const before = new SvelteMap<string, boolean>();
   let words = $state('');
   let inside = $state(true);
+  /** Whether the person set "Include sub-albums" themselves. Until then each space keeps the setting it has. */
+  let insideSet = $state(false);
   let busy = $state(false);
 
   const nameOf = (item: AlbumResponseDto | undefined) => item?.albumName || $t('unnamed_album');
@@ -63,16 +65,24 @@
   );
   const wanted = $derived(words.trim().toLowerCase());
   const shown = $derived(rows.filter((item) => nameOf(item).toLowerCase().includes(wanted)));
-  const nested = $derived((album ? [album.id] : [...picked]).some((id) => !isCollection(id) && subCount(id) > 0));
+  /** The album brings its sub-albums into some of its spaces and not into others. */
+  const mixed = $derived(!insideSet && !inside && [...before.values()].includes(true));
+  const nested = $derived(
+    album
+      ? !isCollection(album.id) && (subCount(album.id) > 0 || [...before.values()].includes(true))
+      : [...picked].some((id) => !isCollection(id) && subCount(id) > 0),
+  );
 
+  let opening = 0;
   const load = async () => {
+    const request = ++opening;
     library = null;
     words = '';
     inside = true;
+    insideSet = false;
     picked.clear();
     before.clear();
-    const target = album ?? space;
-    const isCurrent = () => open && (album ?? space) === target;
+    const isCurrent = () => open && request === opening;
     try {
       const albums = await getAllAlbums({});
       const spaces = space
@@ -95,7 +105,7 @@
         for (const id of before.keys()) {
           picked.add(id);
         }
-        inside = before.size === 0 || [...before.values()].includes(true);
+        inside = [...before.values()].every(Boolean);
       }
       library = albums;
     } catch (error) {
@@ -131,8 +141,9 @@
         );
       } else if (album) {
         for (const { id } of rows) {
-          const includeSubAlbums = hasInside(album.id);
-          if (picked.has(id) && before.get(id) !== includeSubAlbums) {
+          const current = before.get(id);
+          const includeSubAlbums = insideSet ? inside : (current ?? hasInside(album.id));
+          if (picked.has(id) && current !== includeSubAlbums) {
             await linkSharedSpaceAlbum({ id, albumId: album.id, sharedSpaceAlbumLinkDto: { includeSubAlbums } });
           } else if (!picked.has(id) && before.has(id)) {
             await unlinkSharedSpaceAlbum({ id, albumId: album.id });
@@ -243,7 +254,13 @@
   </ul>
   {#if nested}
     <label class="inside">
-      <input type="checkbox" bind:checked={inside} disabled={busy} />
+      <input
+        type="checkbox"
+        bind:checked={inside}
+        indeterminate={mixed}
+        disabled={busy}
+        onchange={() => (insideSet = true)}
+      />
       <span class="text">
         <strong>{$t('frameleaf_album_share_include_sub_albums')}</strong>
         <small>{$t('frameleaf_spaces_albums_inside_hint')}</small>

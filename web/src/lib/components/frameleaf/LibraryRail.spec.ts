@@ -578,6 +578,17 @@ describe('LibraryRail', () => {
     expect(screen.getByRole('link', { name: 'Settings' })).toBeInTheDocument();
   });
 
+  it('reads the count on Settings again once the session’s access changed (FL-2069)', async () => {
+    authManager.setUser(userAdminFactory.build({ isAdmin: true }));
+    sidebar({});
+    sdkMock.getIntegrityOverview.mockResolvedValue({ missing: 1, damaged: 2, stray: 0 } as never);
+    careAttention.set(5);
+    render(LibraryRail);
+    await screen.findByRole('link', { name: /Settings.*Library care: 5 things/ });
+    eventManager.emit('SessionLocked');
+    expect(await screen.findByRole('link', { name: /Settings.*Library care: 3 things/ })).toBeInTheDocument();
+  });
+
   it('lists the spaces in Shared, as many as the account chose and always the open one (FL-2069)', async () => {
     const space = (id: string) => ({
       album: albumFactory.build({ id, albumName: `Space ${id}`, kind: AlbumKind.Space, parentId: null }),
@@ -891,6 +902,35 @@ describe('LibraryRail pinned and recent albums (FL-1836)', () => {
     render(LibraryRail);
     expect(screen.queryByRole('group', { name: 'Your albums' })).toBeNull();
     expect(albumsSection().getByRole('link', { name: 'All albums' })).toBeInTheDocument();
+  });
+
+  it('keeps an album listed and focused when a move takes it past the first ten (FL-2069)', async () => {
+    const me = authManager.user;
+    const owned = (id: string) => ({
+      album: albumFactory.build({
+        id,
+        albumName: id,
+        kind: AlbumKind.Album,
+        parentId: null,
+        albumUsers: [{ user: me, role: AlbumUserRole.Owner }],
+      } as never),
+      children: [],
+    });
+    const ids = Array.from({ length: 12 }, (_, index) => `Album ${index}`);
+    serve({ roots: ids.map((id) => owned(id)) });
+    sdkMock.updateAlbumInfo.mockImplementation(({ id }) => Promise.resolve(owned(id).album));
+    sdkMock.setAlbumOrder.mockImplementation(() => {
+      serve({ roots: [...ids.slice(0, 9), 'Album 10', 'Album 9', 'Album 11'].map((id) => owned(id)) });
+      return Promise.resolve(undefined as never);
+    });
+    render(LibraryRail);
+    await fireEvent.keyDown(await albumsSection().findByRole('link', { name: 'Album 9' }), {
+      key: 'ArrowDown',
+      altKey: true,
+    });
+
+    await waitFor(() => expect(treeRows().slice(-2)).toEqual(['Album 10', 'Album 9']));
+    await waitFor(() => expect(albumsSection().getByRole('link', { name: 'Album 9' })).toHaveFocus());
   });
 
   it('keeps the album tree under All albums, nested, below Pinned and Recent', async () => {

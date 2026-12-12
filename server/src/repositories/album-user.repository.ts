@@ -612,7 +612,20 @@ export class AlbumUserRepository {
       .where('link.linkedAlbumId', 'in', linkedAlbumIds)
       .where((eb) =>
         eb.or([
-          eb('link.includeSubAlbums', 'is not', null),
+          // checked again here: the album may have changed hands since the links were read
+          eb.and([
+            eb('link.includeSubAlbums', 'is not', null),
+            eb.exists(
+              eb
+                .selectFrom('album as root')
+                .innerJoin('album_user as root_owner', 'root_owner.albumId', 'root.id')
+                .whereRef('root.id', '=', 'link.linkedAlbumId')
+                .whereRef('root_owner.userId', '=', 'link.linkedById')
+                .where('root_owner.role', '=', AlbumUserRole.Owner)
+                .where('root.deletedAt', 'is', null)
+                .where('root.isLocked', '=', false),
+            ),
+          ]),
           eb.exists(
             eb
               .selectFrom('album_asset as space_asset')

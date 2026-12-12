@@ -5,6 +5,7 @@ import {
   unlinkSharedSpaceAlbum,
   AlbumKind,
   AlbumUserRole,
+  type AlbumResponseDto,
   type SharedSpaceAlbumResponseDto,
   type UserResponseDto,
 } from '@frameleaf/sdk';
@@ -115,6 +116,26 @@ describe('SharedSpaceAlbums', () => {
     expect(screen.getByText(en.frameleaf_spaces_album_not_shared)).toBeInTheDocument();
   });
 
+  it('offers sharing to the album’s owner, not to whoever first listed it', async () => {
+    const old = { includeSubAlbums: null, canUnlink: true };
+    render(SharedSpaceAlbums, {
+      space,
+      albums: [
+        linked({ ...old, id: 'trip', albumName: 'Trip', linkedBy: bo }),
+        linked({ ...old, id: 'bos', albumName: 'From Bo', linkedBy: ada }),
+      ],
+      library,
+      onChanged: vi.fn(),
+    });
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Actions for Trip' }));
+    expect(screen.getByRole('menuitem', { name: en.frameleaf_spaces_album_share_now })).toBeInTheDocument();
+    await fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    await fireEvent.click(screen.getByRole('button', { name: 'Actions for From Bo' }));
+    expect(await screen.findByRole('menuitem', { name: en.frameleaf_spaces_album_remove })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: en.frameleaf_spaces_album_share_now })).toBeNull();
+  });
+
   it('gives a viewer nothing to add or change', () => {
     signedInId = 'cy';
     render(SharedSpaceAlbums, { space, albums: [linked({})], onChanged: vi.fn() });
@@ -176,6 +197,68 @@ describe('SpaceAlbumsDialog', () => {
 
     expect(await screen.findByRole('checkbox', { name: /Trip.*Already in this space/ })).toBeDisabled();
     expect(screen.getByRole('checkbox', { name: /Day one/ })).toBeEnabled();
+  });
+
+  describe('an album already in two spaces, with its sub-albums in one of them', () => {
+    const second = albumFactory.build({ ...space, id: 'space-2', albumName: 'Club' });
+    const inBoth = () => {
+      vi.mocked(getAllAlbums).mockResolvedValue([...library, second]);
+      vi.mocked(getSharedSpaceAlbums).mockImplementation(({ id }) =>
+        Promise.resolve({ albums: [linked({ id: 'trip', includeSubAlbums: id === 'space-1' })] }),
+      );
+      render(SpaceAlbumsDialog, { album: trip, open: true, onChanged: vi.fn() });
+    };
+
+    it('changes neither when saved as it is', async () => {
+      inBoth();
+      const inside = await screen.findByRole<HTMLInputElement>('checkbox', { name: /Include sub-albums/ });
+      expect(inside.indeterminate).toBe(true);
+      await fireEvent.click(screen.getByRole('button', { name: en.save }));
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(linkSharedSpaceAlbum).not.toHaveBeenCalled();
+      expect(unlinkSharedSpaceAlbum).not.toHaveBeenCalled();
+    });
+
+    it('includes them in both once asked', async () => {
+      inBoth();
+      await fireEvent.click(await screen.findByRole('checkbox', { name: /Include sub-albums/ }));
+      await fireEvent.click(screen.getByRole('button', { name: en.save }));
+
+      await waitFor(() =>
+        expect(vi.mocked(linkSharedSpaceAlbum).mock.calls).toEqual([
+          [{ id: 'space-2', albumId: 'trip', sharedSpaceAlbumLinkDto: { includeSubAlbums: true } }],
+        ]),
+      );
+    });
+  });
+
+  it('keeps sub-albums included for an album that has none just now', async () => {
+    vi.mocked(getAllAlbums).mockResolvedValue([trip, space]);
+    vi.mocked(getSharedSpaceAlbums).mockResolvedValue({ albums: [linked({ id: 'trip', includeSubAlbums: true })] });
+    render(SpaceAlbumsDialog, { album: trip, open: true, onChanged: vi.fn() });
+
+    expect(await screen.findByRole('checkbox', { name: /Include sub-albums/ })).toBeChecked();
+    await fireEvent.click(screen.getByRole('button', { name: en.save }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(linkSharedSpaceAlbum).not.toHaveBeenCalled();
+  });
+
+  it('ignores an answer from before it was closed and opened again', async () => {
+    const answers: ((value: AlbumResponseDto[]) => void)[] = [];
+    vi.mocked(getAllAlbums).mockImplementation(() => new Promise((resolve) => void answers.push(resolve)));
+    vi.mocked(getSharedSpaceAlbums).mockResolvedValue({ albums: [linked({ id: 'trip', includeSubAlbums: true })] });
+    const props = { album: trip, onChanged: vi.fn() };
+    const { rerender } = render(SpaceAlbumsDialog, { ...props, open: true });
+    await rerender({ ...props, open: false });
+    await rerender({ ...props, open: true });
+
+    answers[1](library);
+    const box = await screen.findByRole('checkbox', { name: /Family Space/ });
+    await fireEvent.click(box);
+    answers[0](library);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(box).not.toBeChecked();
   });
 
   it('takes an album out of a space from the album', async () => {

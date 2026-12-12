@@ -226,7 +226,7 @@ export class SharedSpaceController {
   @Endpoint({
     summary: 'List the albums in a shared space',
     description:
-      'The albums their owners have added to the shared space. Everyone in the space can view them, including items added later; the album keeps its owner, its own members and its place in its owner’s tree. Locked albums are never listed. Media marked sensitive and Locked media are not counted and never used as the picture.',
+      'The albums their owners have added to the shared space. Everyone in the space can view them, including items added later, except an album whose `includeSubAlbums` is null: it was added by an app that shares nothing, and is only listed until its owner shares it. The album keeps its owner, its own members and its place in its owner’s tree. Locked albums are never listed. Media marked sensitive and Locked media are not counted and never used as the picture.',
     history: new HistoryBuilder().added('v3'),
   })
   getSharedSpaceAlbums(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<SharedSpaceAlbumsResponseDto> {

@@ -11,6 +11,8 @@ const FRESH_MS = 5 * 60_000;
  */
 class CareAttention {
   count = $state(0);
+  /** Goes up when what the account may see changed, so the rail reads the count again. */
+  resets = $state(0);
   #readAt = 0;
   #request = 0;
 
@@ -19,6 +21,7 @@ class CareAttention {
       this.#request++;
       this.#readAt = 0;
       this.count = 0;
+      this.resets++;
     });
   }
 

@@ -10,6 +10,7 @@ import {
   isHttpError,
 } from '@frameleaf/sdk';
 import { error } from '@sveltejs/kit';
+import { directoryAlbums } from '$lib/frameleaf/album-directory';
 import { isSpaceUnavailableStatus } from '$lib/frameleaf/error-page';
 import { authenticate } from '$lib/utils/auth';
 import { getFormatter } from '$lib/utils/i18n';
@@ -81,7 +82,7 @@ export const load = (async ({ params, url, depends }) => {
     members,
     canEditDetails,
     editorsCanEditDetails,
-    albums: [...tree.albums, ...tree.collections.flatMap((collection) => collection.albums)],
+    albums: directoryAlbums(tree),
     linkedAlbums,
     people,
     newSince,

@@ -4813,7 +4813,7 @@ export type SidebarResponse = {
     recentAlbums: boolean;
     /** How many recently opened albums the web sidebar lists */
     recentAlbumsCount: number;
-    /** The order of the web sidebar sections */
+    /** The order of the web sidebar sections. Names every section once. */
     sectionOrder: SidebarSection[];
     /** Whether the web sidebar shows shared spaces and partner libraries */
     sharedSpaces: boolean;
@@ -5112,7 +5112,7 @@ export type SidebarUpdate = {
     recentAlbums?: boolean;
     /** How many recently opened albums the web sidebar lists */
     recentAlbumsCount?: number;
-    /** The order of the web sidebar sections */
+    /** The order of the web sidebar sections. Names every section once. */
     sectionOrder?: SidebarSection[];
     /** Whether the web sidebar shows shared spaces and partner libraries */
     sharedSpaces?: boolean;
@@ -21740,7 +21740,7 @@ export type SharedSpaceAlbumsResponseDto = {
     albums: SharedSpaceAlbumResponseDto[];
 };
 export type SharedSpaceAlbumLinkDto = {
-    /** Share the album with everyone in the space, with its sub-albums (true, including ones added later) or without them (false). Left out, a new album is only listed and shares nothing, and one already in the space stays as it is. */
+    /** Share the album with everyone in the space, with its sub-albums (true, including ones added later) or without them (false; a collection always brings its albums). Left out, a new album is only listed and shares nothing, and one already in the space stays as it is. */
     includeSubAlbums?: boolean;
 };
 export type SharedSpaceAssetUpdateDto = {

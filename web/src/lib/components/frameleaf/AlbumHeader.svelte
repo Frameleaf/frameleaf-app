@@ -355,10 +355,12 @@
   const isSpace = $derived(album.kind === AlbumKind.Space);
   const addLabel = $derived(isSpace ? $t('add') : $t('add_photos'));
   const canAddToSpace = $derived(owner && !boards && album.kind !== AlbumKind.Space && !album.isLocked);
+  let spaceAlbumsRead = 0;
   const loadSpaceAlbums = async (id: string) => {
+    const read = ++spaceAlbumsRead;
     try {
       const { albums } = await getSharedSpaceAlbums({ id });
-      if (album.id === id) {
+      if (read === spaceAlbumsRead && album.id === id) {
         spaceAlbums = albums;
       }
     } catch (error) {
