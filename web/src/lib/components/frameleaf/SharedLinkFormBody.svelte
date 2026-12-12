@@ -17,7 +17,12 @@
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
   import { locale } from '$lib/stores/preferences.store';
-  import { getAllSharedLinks, SharedLinkType, type SharedLinkResponseDto } from '@frameleaf/sdk';
+  import {
+    getAlbumDescendantCount,
+    getAllSharedLinks,
+    SharedLinkType,
+    type SharedLinkResponseDto,
+  } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
     mdiAlertCircleOutline,
@@ -172,6 +177,9 @@
   let allowDownload = $state(false);
   // FL-826: the owner can limit photo downloads through the link to web size.
   let webSizeOnly = $state(false);
+  let includeSubAlbums = $state(false);
+  let descendantCount = $state(0);
+  let descendantRequest = 0;
   let allowUpload = $state(false);
   let showMetadata = $state(false);
   let preset = $state('never');
@@ -306,6 +314,25 @@
           },
         });
 
+  const loadDescendantCount = async () => {
+    const request = ++descendantRequest;
+    descendantCount = 0;
+    const id = link?.album?.id ?? target?.albumId;
+    if (type !== SharedLinkType.Album || !id) {
+      return;
+    }
+    try {
+      const response = await getAlbumDescendantCount({ id });
+      if (request === descendantRequest) {
+        descendantCount = response?.count ?? 0;
+      }
+    } catch {
+      if (request === descendantRequest) {
+        descendantCount = 0;
+      }
+    }
+  };
+
   const resetFromLink = () => {
     description = link?.description ?? '';
     password = '';
@@ -314,6 +341,7 @@
     slug = link?.slug ?? '';
     allowDownload = link ? link.allowDownload && link.showMetadata : false;
     webSizeOnly = !!link?.webSizeOnly;
+    includeSubAlbums = !!link?.includeSubAlbums;
     allowUpload = link ? link.allowUpload : false;
     showMetadata = link ? link.showMetadata : false;
     uploadOnly = !!link?.uploadOnly;
@@ -336,6 +364,7 @@
     ownLinks = undefined;
     void loadOwnLinks();
     void readAlbumCover();
+    void loadDescendantCount();
   };
 
   let wasActive = false;
@@ -578,6 +607,7 @@
             slug: slug.trim() || null,
             allowDownload,
             webSizeOnly: allowDownload && webSizeOnly,
+            ...(type === SharedLinkType.Album && { includeSubAlbums }),
             allowUpload,
             showMetadata,
             expiresAt: savedExpiry,
@@ -598,6 +628,7 @@
             slug: slug.trim() || null,
             allowDownload,
             webSizeOnly: allowDownload && webSizeOnly,
+            ...(type === SharedLinkType.Album && { includeSubAlbums }),
             allowUpload,
             showMetadata,
             expiresAt: savedExpiry,
@@ -940,6 +971,23 @@
               />
             </span>
           </div>
+          {#if type === SharedLinkType.Album && (descendantCount > 0 || includeSubAlbums)}
+            <div class="slf-toggle">
+              <span>
+                <strong>{$t('frameleaf_sharing.include_sub_albums')}</strong>
+                <small id="{ids}-sub-albums-hint">{$t('frameleaf_sharing.include_sub_albums_description')}</small>
+              </span>
+              <span class="slf-toggle-control">
+                <Toggle
+                  label={$t('frameleaf_sharing.include_sub_albums')}
+                  bind:checked={includeSubAlbums}
+                  onLabel={$t('enabled')}
+                  offLabel={$t('disabled')}
+                  describedBy="{ids}-sub-albums-hint"
+                />
+              </span>
+            </div>
+          {/if}
         </div>
 
         <div class="slf-expiry">

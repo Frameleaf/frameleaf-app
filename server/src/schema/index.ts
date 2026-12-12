@@ -63,6 +63,7 @@ import {
 import { AlbumSummaryTable } from 'src/schema/tables/album-summary.table.js';
 import { AlbumTextCardTable } from 'src/schema/tables/album-text-card.table.js';
 import { AlbumUserAuditTable } from 'src/schema/tables/album-user-audit.table.js';
+import { AlbumUserInheritedTable, AlbumUserSubtreeTable } from 'src/schema/tables/album-user-subtree.table.js';
 import { AlbumUserTable } from 'src/schema/tables/album-user.table.js';
 import { AlbumTable } from 'src/schema/tables/album.table.js';
 import { ApiKeyTable } from 'src/schema/tables/api-key.table.js';
@@ -573,6 +574,8 @@ export class ImmichDatabase {
     UserGroupMemberTable,
     AlbumGroupGrantTable,
     AlbumUserSourceTable,
+    AlbumUserSubtreeTable,
+    AlbumUserInheritedTable,
     FaceFolderExclusionTable,
     LegacyContactTable,
     LegacyClaimTable,

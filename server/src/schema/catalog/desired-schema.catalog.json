@@ -49077,61 +49077,6 @@
       "synchronize": true
     },
     {
-      "name": "shared_link_option",
-      "columns": [
-        {
-          "type": "uuid",
-          "primary": false,
-          "name": "sharedLinkId",
-          "tableName": "shared_link_option",
-          "nullable": false,
-          "isArray": false,
-          "synchronize": true
-        },
-        {
-          "type": "boolean",
-          "primary": false,
-          "name": "webSizeOnly",
-          "tableName": "shared_link_option",
-          "nullable": false,
-          "isArray": false,
-          "default": "false",
-          "synchronize": true
-        }
-      ],
-      "indexes": [],
-      "triggers": [],
-      "constraints": [
-        {
-          "type": "primary-key",
-          "name": "shared_link_option_pkey",
-          "definition": "PRIMARY KEY (\"sharedLinkId\")",
-          "tableName": "shared_link_option",
-          "columnNames": [
-            "sharedLinkId"
-          ],
-          "synchronize": true
-        },
-        {
-          "type": "foreign-key",
-          "name": "shared_link_option_sharedLinkId_fkey",
-          "definition": "FOREIGN KEY (\"sharedLinkId\") REFERENCES shared_link(id) ON UPDATE CASCADE ON DELETE CASCADE",
-          "tableName": "shared_link_option",
-          "columnNames": [
-            "sharedLinkId"
-          ],
-          "referenceTableName": "shared_link",
-          "referenceColumnNames": [
-            "id"
-          ],
-          "onUpdate": "CASCADE",
-          "onDelete": "CASCADE",
-          "synchronize": true
-        }
-      ],
-      "synchronize": true
-    },
-    {
       "name": "library_folder_album_asset",
       "columns": [
         {
@@ -64829,6 +64774,257 @@
           "tableName": "workflow_run_wait",
           "columnNames": [
             "ownerId"
+          ],
+          "referenceTableName": "user",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
+    },
+    {
+      "name": "shared_link_option",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "sharedLinkId",
+          "tableName": "shared_link_option",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "boolean",
+          "primary": false,
+          "name": "webSizeOnly",
+          "tableName": "shared_link_option",
+          "nullable": false,
+          "isArray": false,
+          "default": "false",
+          "synchronize": true
+        },
+        {
+          "type": "boolean",
+          "primary": false,
+          "name": "includeSubAlbums",
+          "tableName": "shared_link_option",
+          "nullable": false,
+          "isArray": false,
+          "default": "false",
+          "synchronize": true
+        }
+      ],
+      "indexes": [],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "primary-key",
+          "name": "shared_link_option_pkey",
+          "definition": "PRIMARY KEY (\"sharedLinkId\")",
+          "tableName": "shared_link_option",
+          "columnNames": [
+            "sharedLinkId"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "shared_link_option_sharedLinkId_fkey",
+          "definition": "FOREIGN KEY (\"sharedLinkId\") REFERENCES shared_link(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "shared_link_option",
+          "columnNames": [
+            "sharedLinkId"
+          ],
+          "referenceTableName": "shared_link",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
+    },
+    {
+      "name": "album_user_subtree",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "albumId",
+          "tableName": "album_user_subtree",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "userId",
+          "tableName": "album_user_subtree",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "createdAt",
+          "tableName": "album_user_subtree",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "album_user_subtree_userId_idx",
+          "definition": "CREATE INDEX \"album_user_subtree_userId_idx\" ON public.album_user_subtree USING btree (\"userId\")",
+          "tableName": "album_user_subtree",
+          "columnNames": [
+            "userId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        }
+      ],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "primary-key",
+          "name": "album_user_subtree_pkey",
+          "definition": "PRIMARY KEY (\"albumId\", \"userId\")",
+          "tableName": "album_user_subtree",
+          "columnNames": [
+            "albumId",
+            "userId"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "album_user_subtree_albumId_fkey",
+          "definition": "FOREIGN KEY (\"albumId\") REFERENCES album(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "album_user_subtree",
+          "columnNames": [
+            "albumId"
+          ],
+          "referenceTableName": "album",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "album_user_subtree_userId_fkey",
+          "definition": "FOREIGN KEY (\"userId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "album_user_subtree",
+          "columnNames": [
+            "userId"
+          ],
+          "referenceTableName": "user",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
+    },
+    {
+      "name": "album_user_inherited",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "albumId",
+          "tableName": "album_user_inherited",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "userId",
+          "tableName": "album_user_inherited",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "createdAt",
+          "tableName": "album_user_inherited",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "album_user_inherited_userId_idx",
+          "definition": "CREATE INDEX \"album_user_inherited_userId_idx\" ON public.album_user_inherited USING btree (\"userId\")",
+          "tableName": "album_user_inherited",
+          "columnNames": [
+            "userId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        }
+      ],
+      "triggers": [],
+      "constraints": [
+        {
+          "type": "primary-key",
+          "name": "album_user_inherited_pkey",
+          "definition": "PRIMARY KEY (\"albumId\", \"userId\")",
+          "tableName": "album_user_inherited",
+          "columnNames": [
+            "albumId",
+            "userId"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "album_user_inherited_albumId_fkey",
+          "definition": "FOREIGN KEY (\"albumId\") REFERENCES album(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "album_user_inherited",
+          "columnNames": [
+            "albumId"
+          ],
+          "referenceTableName": "album",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "album_user_inherited_userId_fkey",
+          "definition": "FOREIGN KEY (\"userId\") REFERENCES \"user\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "album_user_inherited",
+          "columnNames": [
+            "userId"
           ],
           "referenceTableName": "user",
           "referenceColumnNames": [

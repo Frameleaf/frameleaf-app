@@ -1043,6 +1043,24 @@ describe('FL-826 download formats', () => {
         totalSize: web * 2 + 90_400_000,
       });
     });
+
+    it('includes the sub-albums when downloading an album through a shared link with sub-albums enabled', async () => {
+      mocks.access.album.checkSharedLinkAccess.mockResolvedValue(new Set(['album-1']));
+      mocks.downloadRepository.downloadAlbumId.mockImplementation(async function* () {});
+
+      await sut.getDownloadInfo(
+        {
+          ...authStub.adminSharedLink,
+          sharedLink: { ...authStub.adminSharedLink.sharedLink!, includeSubAlbums: true },
+        },
+        { albumId: 'album-1' },
+      );
+
+      expect(mocks.downloadRepository.downloadAlbumId).toHaveBeenCalledWith(
+        'album-1',
+        expect.objectContaining({ subAlbumsOf: authStub.adminSharedLink.user.id }),
+      );
+    });
   });
 
   describe('downloadArchive', () => {

@@ -40,16 +40,12 @@ returning
   "albumId",
   "role"
 
--- AlbumUserRepository.update
-update "album_user"
-set
-  "role" = $1
-where
-  "userId" = $2
-  and "albumId" = $3
-
--- AlbumUserRepository.delete
-delete from "album_user"
-where
-  "userId" = $1
-  and "albumId" = $2
+-- AlbumUserRepository.getSubtreeUserIds
+SELECT
+  "userId"
+FROM
+  album_user_subtree
+WHERE
+  "albumId" = $1::uuid
+ORDER BY
+  "userId"

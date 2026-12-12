@@ -61,7 +61,12 @@ export class DownloadService extends BaseService {
       await this.requireAccess({ auth, permission: Permission.AlbumDownload, ids: [albumId] });
       // The archive holds what the album shows this viewer: their own Locked members only when elevated,
       // and never another member's item that matches its owner's Locked rules (FL-446).
-      const albumOptions = { ...nsfwOptions, ...getLockedVisibilityOptions(auth), ...getOthersRulesQueryOptions(auth) };
+      const albumOptions = {
+        ...nsfwOptions,
+        ...getLockedVisibilityOptions(auth),
+        ...getOthersRulesQueryOptions(auth),
+        ...(auth.sharedLink?.includeSubAlbums && { subAlbumsOf: auth.user.id }),
+      };
       assets = this.downloadRepository.downloadAlbumId(albumId, albumOptions);
     } else if (dto.userId) {
       const userId = dto.userId;

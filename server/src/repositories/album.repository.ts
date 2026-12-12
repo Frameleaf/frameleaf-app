@@ -37,6 +37,7 @@ import {
   subfolderSql,
   versionVisibleTo,
 } from 'src/utils/album-folders.js';
+import { type SubAlbumAccessChange, reconcileSubAlbumAccess } from 'src/utils/album-subtree.js';
 import { albumCoverReplacement, albumNewestCover, getBestPhotoScoreTable } from 'src/utils/cover-references.js';
 import {
   anyUuid,
@@ -1055,6 +1056,8 @@ export class AlbumRepository {
               .select(['id_ancestor', sql<string>`${newId}::uuid`.as('id_descendant')]),
           )
           .execute();
+        // FL-2068: people the album above was shared with, sub-albums included, get this one too
+        await reconcileSubAlbumAccess(tx, newId);
       }
       return result;
     };
@@ -1062,6 +1065,9 @@ export class AlbumRepository {
   }
   update(id: string, album: Updateable<AlbumTable>, authUserId: string) {
     return this.db.transaction().execute(async (tx) => {
+      if (album.isLocked !== undefined) {
+        await lockAlbumHierarchy(tx);
+      }
       const result = await tx
         .updateTable('album')
         .set(album)
@@ -1070,6 +1076,10 @@ export class AlbumRepository {
         .returning(withSharedLink)
         .returning(withAlbumUsers(authUserId))
         .executeTakeFirstOrThrow();
+      if (album.isLocked !== undefined) {
+        // FL-2068: a Locked album, and what is below it, is not shared by an album above
+        await reconcileSubAlbumAccess(tx, id);
+      }
       return result;
     });
   }
@@ -1219,15 +1229,19 @@ export class AlbumRepository {
    * the final backstop and will abort the transaction if a concurrent writer
    * still manages to introduce a cycle.
    */
-  async reparent(id: string, newParentId: string | null, expectedParentId?: string | null): Promise<void> {
-    await this.db.transaction().execute((tx) => this.reparentIn(tx, id, newParentId, expectedParentId));
+  async reparent(
+    id: string,
+    newParentId: string | null,
+    expectedParentId?: string | null,
+  ): Promise<SubAlbumAccessChange[]> {
+    return this.db.transaction().execute((tx) => this.reparentIn(tx, id, newParentId, expectedParentId));
   }
   async reparentIn(
     tx: Transaction<DB>,
     id: string,
     newParentId: string | null,
     expectedParentId?: string | null,
-  ): Promise<void> {
+  ): Promise<SubAlbumAccessChange[]> {
     await lockAlbumHierarchy(tx);
     if (newParentId === id) throw new BadRequestException('An album cannot be its own parent');
     if (expectedParentId !== undefined) {
@@ -1290,6 +1304,8 @@ export class AlbumRepository {
         )
         .execute();
     }
+    // FL-2068: access that came from an album above follows the move
+    return reconcileSubAlbumAccess(tx, id);
   }
   /**
    * FL-52: the custom order one person gave their album directory, as album id → position. Only
