@@ -12,6 +12,7 @@ export class BuddyPeerUnavailable extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly retryAfterMs?: number,
   ) {
     super(message);
   }
@@ -104,6 +105,12 @@ export class BuddyBackupClient {
           if (!response.ok) {
             await response.body?.cancel();
             if (![401, 403, 429, 507].includes(response.status)) throw new BuddyExecutionError('Buddy transfer failed');
+            const retryAfter = response.status === 429 ? response.headers.get('retry-after')?.trim() : undefined;
+            const retryAfterSeconds = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) : undefined;
+            const retryAfterMs =
+              retryAfterSeconds !== undefined && retryAfterSeconds >= 1 && retryAfterSeconds <= 3600
+                ? retryAfterSeconds * 1000
+                : undefined;
             throw new BuddyPeerUnavailable(
               response.status,
               response.status === 507
@@ -111,6 +118,7 @@ export class BuddyBackupClient {
                 : response.status === 401 || response.status === 403
                   ? 'Buddy authorization needs renewal'
                   : 'Buddy transfer is waiting',
+              retryAfterMs,
             );
           }
           const binary = response.headers.get('content-type')?.startsWith('application/octet-stream');

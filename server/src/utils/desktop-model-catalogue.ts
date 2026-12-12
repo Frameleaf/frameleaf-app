@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import z from 'zod';
 import { CLIP_MODEL_INFO } from 'src/constants.js';
 import { DESCRIPTION_TASK, parseBoundDescriptionResult } from 'src/utils/description-result.js';
@@ -26,6 +28,19 @@ export const desktopImageModelKey = (workload: 'ocr' | 'face', modelName: string
 };
 
 const sha = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
+type VerifiedFixture = { bytes: Buffer; digest: string };
+let activeFixtureCache: Map<string, VerifiedFixture> | null = null;
+const decodeVerifiedFixture = (encoded: string): VerifiedFixture | null => {
+  const cached = activeFixtureCache?.get(encoded);
+  if (cached) return cached;
+  const bytes = Buffer.from(encoded, 'base64');
+  if (bytes.length === 0 || bytes.length > 16 * 1024 * 1024 || bytes.toString('base64') !== encoded) {
+    return null;
+  }
+  const verified = { bytes, digest: sha(bytes) };
+  activeFixtureCache?.set(encoded, verified);
+  return verified;
+};
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const relative = z
   .string()
@@ -225,14 +240,13 @@ const profile = z
       Object.values(value.artifactBytes).reduce((a, b) => a + b, 0) > 10 * 1024 ** 3
     )
       invalid();
-    const fixture = Buffer.from(value.fixtureBase64, 'base64');
-    if (
-      fixture.length === 0 ||
-      fixture.length > 16 * 1024 * 1024 ||
-      fixture.toString('base64') !== value.fixtureBase64 ||
-      sha(fixture) !== value.spec.fixtureSha256
-    )
+    const verifiedFixture = decodeVerifiedFixture(value.fixtureBase64);
+    if (!verifiedFixture) {
       invalid();
+      return;
+    }
+    if (verifiedFixture.digest !== value.spec.fixtureSha256) invalid();
+    const fixture = verifiedFixture.bytes;
     if (value.spec.fixtureKind === 'text' && !Buffer.from(fixture.toString('utf8'), 'utf8').equals(fixture)) invalid();
     if (value.workload === 'description') {
       try {
@@ -292,13 +306,8 @@ const profile = z
   });
 const fixturesSchema = z.record(digest, z.string().min(1).max(22_369_624)).superRefine((value, context) => {
   for (const [hash, encoded] of Object.entries(value)) {
-    const bytes = Buffer.from(encoded, 'base64');
-    if (
-      bytes.length === 0 ||
-      bytes.length > 16 * 1024 * 1024 ||
-      bytes.toString('base64') !== encoded ||
-      sha(bytes) !== hash
-    ) {
+    const verified = decodeVerifiedFixture(encoded);
+    if (!verified || verified.digest !== hash) {
       context.addIssue({ code: 'custom', message: 'desktop_model_fixture_invalid' });
       return;
     }
@@ -351,8 +360,35 @@ export type DesktopModelCatalogue = z.infer<typeof catalogueSchema>;
 export type DesktopModelProfile = z.infer<typeof profile>;
 
 /** Validates release-owned catalogue data; parsing arbitrary data does not authorize a model grant. */
-export const parseDesktopModelCatalogue = (value: unknown): DesktopModelCatalogue =>
-  catalogueSchema.parse(hydrateDesktopModelCatalogue(value));
+export const parseDesktopModelCatalogue = (value: unknown): DesktopModelCatalogue => {
+  const previousCache = activeFixtureCache;
+  activeFixtureCache = previousCache ?? new Map();
+  try {
+    return catalogueSchema.parse(hydrateDesktopModelCatalogue(value));
+  } finally {
+    activeFixtureCache = previousCache;
+  }
+};
+
+let cachedRawCatalogue: string | undefined;
+let releasedCatalogueJson: { profiles: Record<string, unknown>[] } | undefined;
+let releasedCatalogue: DesktopModelCatalogue | undefined;
+
+export const loadDesktopModelCatalogueJson = (): { profiles: Record<string, unknown>[] } => {
+  const raw = readFileSync(join(import.meta.dirname, '../../resources/desktop/model-catalogue.json'), 'utf8');
+  if (raw !== cachedRawCatalogue || !releasedCatalogueJson) {
+    cachedRawCatalogue = raw;
+    releasedCatalogueJson = hydrateDesktopModelCatalogue(JSON.parse(raw)) as { profiles: Record<string, unknown>[] };
+    releasedCatalogue = undefined;
+  }
+  return releasedCatalogueJson;
+};
+
+export const loadDesktopModelCatalogue = (): DesktopModelCatalogue => {
+  const json = loadDesktopModelCatalogueJson();
+  releasedCatalogue ??= parseDesktopModelCatalogue(json);
+  return releasedCatalogue;
+};
 export const matchDesktopModelProfile = (
   catalogue: DesktopModelCatalogue,
   modelName: string,

@@ -61,6 +61,7 @@ export const writeBuddyFile = async (
 ) => {
   await createBuddyDirectory(dirname(path));
   const temporary = join(dirname(path), `.tmp-${randomUUID()}`);
+  let moved = false;
   try {
     const handle = await open(temporary, 'wx', 0o600);
     try {
@@ -71,11 +72,16 @@ export const writeBuddyFile = async (
     }
     await authorize?.();
     if (immutable) await link(temporary, path);
-    else await rename(temporary, path);
+    else {
+      await rename(temporary, path);
+      moved = true;
+    }
     await flushBuddyDirectory(dirname(path));
   } finally {
-    await rm(temporary, { force: true });
-    await flushBuddyDirectory(dirname(path));
+    if (!moved) {
+      await rm(temporary, { force: true });
+      await flushBuddyDirectory(dirname(path));
+    }
   }
 };
 

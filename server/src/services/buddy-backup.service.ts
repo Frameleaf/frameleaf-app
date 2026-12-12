@@ -615,7 +615,8 @@ export class BuddyBackupService {
 
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
   onBootstrap() {
-    this.timer = setInterval(() => this.tick(), 30_000);
+    const intervalMs = readAliasedEnv('FRAMELEAF_ENV') === 'testing' ? 2000 : 30_000;
+    this.timer = setInterval(() => this.tick(), intervalMs);
     this.tick();
   }
   @OnEvent({ name: 'AppShutdown' })
@@ -959,17 +960,16 @@ export class BuddyBackupService {
               : current.run,
         });
         if (waiting) {
+          const delayMs =
+            waiting instanceof BuddyPeerUnavailable && waiting.retryAfterMs !== undefined
+              ? waiting.retryAfterMs
+              : 60_000 + Math.floor(Math.random() * 60_000);
           // The successful requeue retains its row lock through the state write.
           // A replacement cannot claim this same operation until publication finishes.
           if (
-            !(await this.operations.requeue(
-              id,
-              token,
-              { delayMs: 60_000 + Math.floor(Math.random() * 60_000), returnAttempt: true },
-              async (trx) => {
-                await this.repository.update(update, trx);
-              },
-            ))
+            !(await this.operations.requeue(id, token, { delayMs, returnAttempt: true }, async (trx) => {
+              await this.repository.update(update, trx);
+            }))
           )
             return;
         } else {

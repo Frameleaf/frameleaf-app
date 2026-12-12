@@ -1,8 +1,6 @@
 import { type RawBuilder, sql } from 'kysely';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { type DesktopClipSpace, type DesktopClipSpaces, parseDesktopClipSpaces } from 'src/utils/desktop-clip-space.js';
-import { type DesktopModelCatalogue, parseDesktopModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
+import { type DesktopClipSpace, type DesktopClipSpaces, loadDesktopClipSpaces } from 'src/utils/desktop-clip-space.js';
+import { type DesktopModelCatalogue, loadDesktopModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
 import { canonicalJson } from 'src/utils/object.js';
 
 /**
@@ -40,12 +38,7 @@ export const compatibleClipSpaces = (
 
 let released: { catalogue: DesktopModelCatalogue; spaces: DesktopClipSpaces } | undefined;
 const load = () => {
-  if (!released) {
-    const read = (name: string) =>
-      JSON.parse(readFileSync(join(import.meta.dirname, '../../resources/desktop', name), 'utf8'));
-    const catalogue = parseDesktopModelCatalogue(read('model-catalogue.json'));
-    released = { catalogue, spaces: parseDesktopClipSpaces(read('model-spaces.json'), catalogue) };
-  }
+  released ??= { catalogue: loadDesktopModelCatalogue(), spaces: loadDesktopClipSpaces() };
   return released;
 };
 
