@@ -512,15 +512,16 @@ describe('Frameleaf theme contract', () => {
 
   it('defines the motion vocabulary as classes with exits and a Reduce Motion crossfade', () => {
     const withoutComments = baseline.replaceAll(/\/\*[\S\s]*?\*\//g, '');
-    for (const [name, duration] of [
-      ['pop', '--fl-duration-pop'],
-      ['sheet', '--fl-duration-sheet'],
-      ['dock', '--fl-duration-dock'],
+    for (const [name, duration, fill] of [
+      ['pop', '--fl-duration-pop', 'both'],
+      // FL-2071: a sheet keeps no transform once it has arrived, so a picker's fixed list stays in place.
+      ['sheet', '--fl-duration-sheet', 'backwards'],
+      ['dock', '--fl-duration-dock', 'both'],
     ]) {
       // Entrance: a fade plus the pattern's move on the spring.
       expect(withoutComments).toMatch(
         new RegExp(
-          String.raw`\.frameleaf\.fl-${name}\) {[^}]*animation:\s*fl-fade-in var\(--fl-duration-\w+\) var\(--fl-ease\) both,\s*fl-${name}-in var\(${duration}\) var\(--fl-spring\) both;`,
+          String.raw`\.frameleaf\.fl-${name}\) {[^}]*animation:\s*fl-fade-in var\(--fl-duration-\w+\) var\(--fl-ease\) both,\s*fl-${name}-in var\(${duration}\) var\(--fl-spring\) ${fill};`,
         ),
       );
       // Exit: the pattern's own, shorter duration, never on the spring.

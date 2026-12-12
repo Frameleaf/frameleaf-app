@@ -281,7 +281,8 @@
   let dropdownDirection: 'bottom' | 'top' = $derived(getComboboxDirection(bounds, viewport));
 </script>
 
-<svelte:window onresize={onPositionChange} />
+<!-- A list opened while its dialog was still arriving was measured mid-move: measure again at rest. -->
+<svelte:window onresize={onPositionChange} onanimationend={onPositionChange} />
 {#if !hideLabel}
   <Label class="mb-2 block text-xs text-(--fl-muted)" for={inputId}>{label}</Label>
 {/if}

@@ -205,7 +205,8 @@
   /*
    * template/src/styles.css `.dialog` with the apple-style.css sheet: the radius, elevation,
    * scrim and motion all come from the token scale. The entrance is the Sheet pattern (base.css
-   * keyframes `fl-fade-in` and `fl-sheet-in`); the exit is played from script (motion.ts `leave`)
+   * keyframes `fl-fade-in` and `fl-sheet-in`), which must leave no transform behind (`backwards`): that
+   * would move and clip a picker's fixed list (FL-2071). The exit is played from script (motion.ts `leave`)
    * so it can finish before the native dialog closes. Under Reduce Motion the media query below
    * turns the rise into a crossfade. A dialog mounted inside another `.frameleaf` scope is also
    * matched by the tokens.css clamp (`.frameleaf *`, !important), so that rule is !important too
@@ -228,7 +229,7 @@
     box-shadow: var(--fl-shadow-4);
     animation:
       fl-fade-in var(--fl-duration-fade) var(--fl-ease) both,
-      fl-sheet-in var(--fl-duration-sheet) var(--fl-spring) both;
+      fl-sheet-in var(--fl-duration-sheet) var(--fl-spring) backwards;
   }
   .dialog.medium {
     max-width: min(720px, calc(100vw - 32px));

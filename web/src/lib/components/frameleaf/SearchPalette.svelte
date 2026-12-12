@@ -1763,15 +1763,27 @@
     padding: 0;
     overflow: hidden;
     color: var(--fl-text);
-    background: var(--sp-glass);
-    backdrop-filter: blur(40px) saturate(180%);
+    background: none;
     border: 1px solid var(--sp-edge);
     border-radius: 20px;
     box-shadow:
       0 30px 120px color-mix(in srgb, var(--fl-viewer-canvas) 67%, transparent),
       inset 0 1px 0 color-mix(in srgb, var(--fl-viewer-text) 8%, transparent);
     font-size: 13px;
-    animation: sp-in var(--fl-duration-dock) var(--fl-spring) both;
+    /* `backwards`: a scale kept after the entrance would move the filter pickers' lists, as below. */
+    animation: sp-in var(--fl-duration-dock) var(--fl-spring) backwards;
+  }
+  /*
+   * The glass is its own layer (FL-2071): a backdrop-filter on the palette itself would make it the
+   * containing block of the filter pickers' fixed lists, which moves them away from their fields.
+   */
+  .search-palette::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: var(--sp-glass);
+    backdrop-filter: blur(40px) saturate(180%);
   }
   @keyframes sp-in {
     from {
@@ -1811,6 +1823,8 @@
   @media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
     .search-palette {
       --sp-glass: var(--fl-panel);
+    }
+    .search-palette::before {
       backdrop-filter: none;
     }
     .search-palette::backdrop {

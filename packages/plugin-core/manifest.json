@@ -1789,7 +1789,7 @@
         "properties": {
           "albumIds": {
             "type": "string",
-            "title": "Album IDs",
+            "title": "Albums",
             "array": true,
             "description": "Target album IDs",
             "uiHint": {
