@@ -2043,6 +2043,10 @@ export type UserPreferences = {
     browseNames: boolean;
     workTime: boolean;
     workNames: boolean;
+    /** The quick filters row above the library toolbar; switched in Your preferences, not in the menu. */
+    quickFilters: boolean;
+    /** The row's buttons by id; a client leaves out an id it does not know. */
+    quickFilterButtons: string[];
   };
   pets: {
     sidebarWeb: boolean;
@@ -2084,7 +2088,7 @@ export type UserPreferences = {
   };
 };
 
-export type SavedSearch = { name: string; query: Record<string, unknown> };
+export type SavedSearch = { name: string; query: Record<string, unknown>; pinned?: boolean };
 
 export type UserMetadataItem<T extends keyof UserMetadata = UserMetadataKey> = {
   key: T;

@@ -441,6 +441,13 @@ const LibraryViewUpdateSchema = z
     browseNames: z.boolean().optional().describe('Browse: whether photos show the file name'),
     workTime: z.boolean().optional().describe('Work: whether photos show the time taken'),
     workNames: z.boolean().optional().describe('Work: whether photos show the file name'),
+    quickFilters: z.boolean().optional().describe('Whether the library shows the quick filters row'),
+    // ids a client knows, not an enum: a newer client's button never breaks an older one
+    quickFilterButtons: z
+      .array(z.string().min(1).max(50))
+      .max(50)
+      .optional()
+      .describe('The buttons in the quick filters row, by id'),
   })
   .optional()
   .describe('Library View menu choices')
@@ -460,6 +467,8 @@ const SavedSearchSchema = z
         message: `Saved search query must be at most ${SAVED_SEARCH_QUERY_MAX_BYTES} bytes of JSON`,
       })
       .describe('The search body to run, as the client sends it to the search endpoints'),
+    // kept on the search itself, so a search withheld while Locked is locked takes its button with it
+    pinned: z.boolean().optional().describe('Whether the search is a button in the quick filters row'),
   })
   .meta({ id: 'SavedSearch' });
 
@@ -798,6 +807,8 @@ const LibraryViewResponseSchema = z
     browseNames: z.boolean().describe('Browse: whether photos show the file name'),
     workTime: z.boolean().describe('Work: whether photos show the time taken'),
     workNames: z.boolean().describe('Work: whether photos show the file name'),
+    quickFilters: z.boolean().describe('Whether the library shows the quick filters row'),
+    quickFilterButtons: z.array(z.string()).describe('The buttons in the quick filters row, by id'),
   })
   .describe('Library View menu choices')
   .meta({ id: 'LibraryViewResponse' });

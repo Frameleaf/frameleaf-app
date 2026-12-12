@@ -193,6 +193,9 @@ const routes = {
     return `/search` + asQueryString({ query });
   },
 
+  /** The search page with Frameleaf Assistant, whatever the person's classic search choice. */
+  askAssistant: () => '/search?assistant=1',
+
   // sharing
   sharing: () => '/sharing',
   /** FL-861: family feed of new shared photos, partner arrivals, comments, likes and reactions. */

@@ -275,6 +275,8 @@ const getDefaultPreferences = (): FrameleafUserPreferences => {
       browseNames: false,
       workTime: true,
       workNames: false,
+      quickFilters: true,
+      quickFilterButtons: ['favorites', 'topRated', 'videos', 'ask'],
     },
     pets: {
       sidebarWeb: true,

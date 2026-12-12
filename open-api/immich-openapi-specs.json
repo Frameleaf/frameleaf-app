@@ -137419,6 +137419,17 @@
             "description": "Whether the Library also shows photos a partner shares",
             "type": "boolean"
           },
+          "quickFilterButtons": {
+            "description": "The buttons in the quick filters row, by id",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "quickFilters": {
+            "description": "Whether the library shows the quick filters row",
+            "type": "boolean"
+          },
           "ratings": {
             "description": "Whether photos show their rating",
             "type": "boolean"
@@ -137457,6 +137468,8 @@
           "favorites",
           "groupBy",
           "partnerPhotos",
+          "quickFilterButtons",
+          "quickFilters",
           "ratings",
           "scrubber",
           "stacksTogether",
@@ -137507,6 +137520,20 @@
           },
           "partnerPhotos": {
             "description": "Whether the Library also shows photos a partner shares",
+            "type": "boolean"
+          },
+          "quickFilterButtons": {
+            "description": "The buttons in the quick filters row, by id",
+            "items": {
+              "maxLength": 50,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "quickFilters": {
+            "description": "Whether the library shows the quick filters row",
             "type": "boolean"
           },
           "ratings": {
@@ -180476,6 +180503,10 @@
             "maxLength": 100,
             "minLength": 1,
             "type": "string"
+          },
+          "pinned": {
+            "description": "Whether the search is a button in the quick filters row",
+            "type": "boolean"
           },
           "query": {
             "additionalProperties": {},

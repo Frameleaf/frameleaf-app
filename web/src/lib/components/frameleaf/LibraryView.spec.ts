@@ -314,6 +314,19 @@ describe('LibraryView', () => {
     libraryView.reset();
   });
 
+  it('leaves out the quick filters row once it is switched off in Your preferences', async () => {
+    await setup(false);
+    expect(screen.getByTestId('frameleaf-quick-filters')).toBeInTheDocument();
+    libraryView.set({ quickFilters: false });
+    try {
+      await tick();
+      expect(screen.queryByTestId('frameleaf-quick-filters')).not.toBeInTheDocument();
+      expect(screen.getByTestId('frameleaf-results-toolbar')).toBeInTheDocument();
+    } finally {
+      libraryView.set({ quickFilters: true });
+    }
+  });
+
   it('hides the timeline and its year scrubber while Compare is open (LIB-09)', async () => {
     sdkMock.getTimeBuckets.mockResolvedValue(SOME_PHOTOS);
     await setup(false);

@@ -1452,12 +1452,15 @@ export const fromSavedSearch = (saved: SavedSearch): DiscoveryQuery | undefined 
   return parsed.ok ? parsed.query : undefined;
 };
 
-/** Adds or replaces (by name, ignoring case) a saved search, newest first, within the server's limit. */
-export const upsertSavedSearch = (list: SavedSearch[], entry: SavedSearch): SavedSearch[] =>
-  [entry, ...list.filter((item) => item.name.toLocaleLowerCase() !== entry.name.toLocaleLowerCase())].slice(
-    0,
-    SAVED_SEARCH_LIMIT,
-  );
+/**
+ * Adds or replaces (by name, ignoring case) a saved search, newest first, within the server's limit.
+ * A replaced search keeps its place in the quick filters row.
+ */
+export const upsertSavedSearch = (list: SavedSearch[], entry: SavedSearch): SavedSearch[] => {
+  const isSame = (item: SavedSearch) => item.name.toLocaleLowerCase() === entry.name.toLocaleLowerCase();
+  const next = list.some((item) => item.pinned && isSame(item)) ? { ...entry, pinned: true } : entry;
+  return [next, ...list.filter((item) => !isSame(item))].slice(0, SAVED_SEARCH_LIMIT);
+};
 
 export const removeSavedSearch = (list: SavedSearch[], name: string): SavedSearch[] =>
   list.filter((item) => item.name !== name);
