@@ -132137,7 +132137,7 @@
             "type": "array"
           },
           "qualified": {
-            "description": "Whether HDR passed real-media and physical-display acceptance; false when the HDR codec is not installed",
+            "description": "Whether the HDR codec answered the server probe; false when it is not installed or did not answer in time",
             "type": "boolean"
           },
           "render": {

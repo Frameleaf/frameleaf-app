@@ -1069,6 +1069,10 @@ export class MediaService extends BaseService {
         // original, and catching up leaves the HDR copies out until the original changes.
         this.logger.warn(`No HDR copies for asset ${asset.id} (${reason}); making its ordinary thumbnails`);
         await publishJobResult(() => this.assetJobRepository.setHdrRenditionGivenUp(asset.id, asset.checksum));
+        // Earlier HDR copies are kept only while their files are there: a missing one would stop the ordinary
+        // thumbnails from being published.
+        const present = await Promise.all(hdrFiles.map((file) => this.storageRepository.checkFileExists(file.path)));
+        hdrFiles = hdrFiles.filter((_, index) => present[index]);
       }
       if (outputs) {
         for (let index = 0; index < made.length; index++) {

@@ -239,6 +239,34 @@ describe(AssetDevelopService.name, () => {
     expect((await sut.get(authStub.user1, asset.id)).revisions[0].recipe).toEqual(recipe);
   });
 
+  it('keeps a patch over a key-frame version of an HDR Live Photo at version 1, so the key frame is inherited', async () => {
+    const motion = revisionStub({
+      assetId: asset.id,
+      recipe: { ...defaultDevelopRecipe(), keyFrame: { timeMs: 1000 } },
+    });
+    developRepository.get.mockResolvedValue(motion);
+    mocks.media.inspectImageEncoding.mockResolvedValue({
+      dynamicRange: 'hdr',
+      gainMap: 'apple-legacy',
+      reconstructionAvailable: true,
+    });
+    developRepository.create.mockImplementation((input) => Promise.resolve(revisionStub({ recipe: input.recipe })));
+    await sut.save(authStub.user1, asset.id, {
+      recipe: { version: 1, contrast: 20 },
+      sourceRevisionId: motion.id,
+      render: false,
+    });
+    expect(developRepository.create.mock.calls[0][0]).toMatchObject({ hdrSource: false, recipeVersion: 1 });
+    // without a key frame to inherit, the same patch is carried to HDR
+    developRepository.get.mockResolvedValue(revisionStub({ assetId: asset.id, recipe: defaultDevelopRecipe() }));
+    await sut.save(authStub.user1, asset.id, {
+      recipe: { version: 1, contrast: 20 },
+      sourceRevisionId: motion.id,
+      render: false,
+    });
+    expect(developRepository.create.mock.calls[1][0]).toMatchObject({ hdrSource: true, recipeVersion: 6 });
+  });
+
   it('saves a draft on an original too large for the HDR codec to inspect, as an ordinary edit', async () => {
     mocks.media.inspectImageEncoding.mockRejectedValue(new SharpResourceLimitError('HDR encoded input is too large'));
     developRepository.create.mockImplementation((input) => Promise.resolve(revisionStub({ recipe: input.recipe })));

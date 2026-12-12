@@ -167,6 +167,14 @@ test('the database service carries the tuning at install and is re-tuned on Star
       services: { 'frameleaf-server': { environment: { FRAMELEAF_SHARP_MAX_BUFFER_BYTES: '6442450944' }, mounts: [] } },
     }, 'cpu', 4 * GiB);
     assert.equal(await budget(), '6442450944');
+    // a memory limit on the server container decides the tier, not the host's RAM
+    await renderCompose(release, installation, 'pw', stack, {
+      environment: {},
+      settings: null,
+      authority: 'database',
+      services: { 'frameleaf-server': { environment: {}, mounts: [], memory: '2g' } },
+    }, 'cpu', 128 * GiB);
+    assert.equal(await budget(), String(GiB));
 
     // A database memory limit set by the administrator caps the sizing
     await renderCompose(release, installation, 'pw', stack, {

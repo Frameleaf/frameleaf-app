@@ -547,6 +547,32 @@ describe(MediaService.name, () => {
       expect(mocks.media.generateImageThumbnails.mock.calls[0][0]).toBe(asset.originalPath);
     });
 
+    it('keeps an earlier HDR copy only while its file is there, so a missing one cannot block the ordinary thumbnails', async () => {
+      const asset = AssetFactory.from()
+        .exif({ imageEncoding: { dynamicRange: 'hdr', gainMap: 'iso-21496', reconstructionAvailable: true } })
+        .file({ type: AssetFileType.HdrPreview, path: '/data/thumbs/hdr_preview.jpeg' })
+        .file({ type: AssetFileType.HdrFullSize, path: '/data/thumbs/hdr_fullsize.jpeg' })
+        .build();
+      mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(getForGenerateThumbnail(asset));
+      mocks.media.generateHdrRenditions.mockRejectedValue(new Error('INVALID_HDR_RENDITION'));
+      mocks.media.generateImageThumbnails.mockResolvedValue({
+        info: rawInfo,
+        thumbhash: Buffer.from('hash'),
+        isTransparent: false,
+      });
+      const kept = asset.files.find((file) => file.type === AssetFileType.HdrPreview)!.path;
+      mocks.storage.checkFileExists.mockImplementation((path) => Promise.resolve(path === kept));
+
+      await sut.handleGenerateThumbnails({ id: asset.id });
+
+      const files = mocks.asset.upsertFiles.mock.calls[0][0].map((file) => file.type);
+      expect(files).toEqual(expect.arrayContaining([AssetFileType.Preview, AssetFileType.Thumbnail]));
+      expect(mocks.storage.checkFileExists).toHaveBeenCalledWith('/data/thumbs/hdr_fullsize.jpeg');
+      // the missing copy is not carried into publication, where reading it would fail the job
+      const read = mocks.crypto.hashFile.mock.calls.map(([path]) => path);
+      expect(read).not.toContain('/data/thumbs/hdr_fullsize.jpeg');
+    });
+
     it('keeps ordinary thumbnails for a photo over the HDR memory budget, and stops retrying its HDR copies', async () => {
       const asset = AssetFactory.from()
         .exif({ imageEncoding: { dynamicRange: 'hdr', gainMap: 'iso-21496', reconstructionAvailable: true } })

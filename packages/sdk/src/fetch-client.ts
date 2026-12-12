@@ -21063,7 +21063,7 @@ export type ImageCapabilitiesDto = {
     experimentalEnabled: boolean;
     /** Available encoded still output formats, independently of input formats */
     "export": string[];
-    /** Whether HDR passed real-media and physical-display acceptance; false when the HDR codec is not installed */
+    /** Whether the HDR codec answered the server probe; false when it is not installed or did not answer in time */
     qualified: boolean;
     /** Available still-image render operations */
     render: string[];

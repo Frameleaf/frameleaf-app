@@ -2444,9 +2444,14 @@ describe(AssetMediaService.name, () => {
       mocks.asset.getById.mockResolvedValue({ ...getForAsset(asset), checksumAlgorithm: ChecksumAlgorithm.sha1Path });
       const content = Buffer.alloc(32, 7);
       mocks.crypto.hashFile.mockResolvedValue(content);
+      // a file over the worker's input limit is refused before it is read
+      mocks.storage.stat.mockResolvedValue({ size: 512 * 1024 ** 2 } as never);
+      await expect(sut.downloadOriginal(AuthFactory.create(), asset.id, { format: 'hdr-jpeg' })).rejects.toBeDefined();
+      expect(mocks.crypto.hashFile).not.toHaveBeenCalled();
+      mocks.storage.stat.mockResolvedValue({ size: 1024 } as never);
       const result = await sut.downloadOriginal(AuthFactory.create(), asset.id, { format: 'hdr-jpeg' });
       try {
-        expect(mocks.crypto.hashFile).toHaveBeenCalledWith(asset.originalPath, 'sha256');
+        expect(mocks.crypto.hashFile).toHaveBeenCalledWith(asset.originalPath, 'sha256', undefined);
         expect(mocks.media.exportPhotoStill.mock.calls[0][3]).toEqual(content);
       } finally {
         await result.release?.();

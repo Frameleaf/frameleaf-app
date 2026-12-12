@@ -350,7 +350,7 @@ const ImageCapabilitiesSchema = z
     qualified: z
       .boolean()
       .describe(
-        'Whether HDR passed real-media and physical-display acceptance; false when the HDR codec is not installed',
+        'Whether the HDR codec answered the server probe; false when it is not installed or did not answer in time',
       ),
     renderer: z.string().nullable().describe('HDR renderer identity, or null when the isolated codec is unavailable'),
     codecs: z.record(z.string(), z.string()).describe('Versions reported by the installed isolated codec'),

@@ -286,7 +286,15 @@ export class AssetDevelopService {
   async save(auth: AuthDto, assetId: string, dto: AssetDevelopSaveDto): Promise<AssetDevelopRevisionResponseDto> {
     await requireAccess(this.accessRepository, { auth, permission: Permission.AssetEditCreate, ids: [assetId] });
     const asset = await this.requireEditableStill(assetId);
-    const hdrSource = await this.isHdrSource(asset, { viewerId: lockedViewerOf(auth) });
+    // A patch over a key-frame version (a Live Photo's motion frame) inherits the key frame, which stays version 1:
+    // carrying the patch alone to HDR would refuse the save for a version mismatch.
+    const inherited =
+      dto.sourceRevisionId && !dto.replaceRecipe
+        ? (await this.assetDevelopRepository.get(dto.sourceRevisionId))?.recipe
+        : undefined;
+    const hdrSource =
+      !(inherited?.version === 1 && 'keyFrame' in inherited && inherited.keyFrame) &&
+      (await this.isHdrSource(asset, { viewerId: lockedViewerOf(auth) }));
     const recipe = hdrRecipeFor(developEnvelope(dto.recipe), hdrSource);
     if (recipe.version === 2 && recipe.sensorCanvas)
       throw new BadRequestException('The mask drawing canvas is for previews only');
@@ -727,7 +735,18 @@ export class AssetDevelopService {
     await assertPlainCopyPossible(source.originalPath);
     // An SDR or darktable recipe on an HDR photo is carried to HDR (or refused) before it renders, and the stored
     // version follows, so the record and the render agree.
-    if (existing.kind === AssetDevelopRevisionKind.Recipe && (await this.isHdrSource(source))) {
+    let hdrSource: boolean;
+    try {
+      hdrSource = existing.kind === AssetDevelopRevisionKind.Recipe && (await this.isHdrSource(source));
+    } catch (error) {
+      // a Locked key that went away meanwhile is still a deferral
+      await assertPlainCopyPossible(source.originalPath);
+      // An original that cannot be read fails the version like any other render error, not left queued for good.
+      if (!run) throw error;
+      const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+      return this.failTracked(run, existing, message, false, false);
+    }
+    if (hdrSource) {
       let carried: AssetDevelopRecipe;
       try {
         carried = hdrRecipeFor(existing.recipe, true);

@@ -52,6 +52,7 @@ import {
   StorageFolder,
 } from 'src/enum.js';
 import { AuthRequest } from 'src/middleware/auth.guard.js';
+import { HDR_ENCODED_INPUT_LIMIT } from 'src/queue/image-hdr.js';
 import { SharpResourceLimitError } from 'src/queue/sharp-protocol.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { AssetOriginField } from 'src/repositories/partner-origin.repository.js';
@@ -1190,6 +1191,13 @@ export class AssetMediaService extends BaseService {
    * FL-915: `visitor` is given when the file is being saved, not shown; through a shared link that is one
    * download of the link.
    */
+  /** Hashes what the export worker will read; a file over the worker's input limit is refused before it is read. */
+  private async contentChecksumForExport(input: string, signal?: AbortSignal) {
+    if ((await this.storageRepository.stat(input)).size > HDR_ENCODED_INPUT_LIMIT)
+      throw new SharpResourceLimitError('HDR encoded input is too large');
+    return this.cryptoRepository.hashFile(input, 'sha256', signal);
+  }
+
   async downloadOriginal(
     auth: AuthDto,
     id: string,
@@ -1283,7 +1291,7 @@ export class AssetMediaService extends BaseService {
               format,
               // An external-library photo's checksum covers its path; the worker compares the bytes it reads.
               source.checksumAlgorithm === ChecksumAlgorithm.sha1Path
-                ? await this.cryptoRepository.hashFile(input, 'sha256')
+                ? await this.contentChecksumForExport(input, signal)
                 : checksum,
               signal,
             ),
