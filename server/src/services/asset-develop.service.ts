@@ -286,7 +286,7 @@ export class AssetDevelopService {
   async save(auth: AuthDto, assetId: string, dto: AssetDevelopSaveDto): Promise<AssetDevelopRevisionResponseDto> {
     await requireAccess(this.accessRepository, { auth, permission: Permission.AssetEditCreate, ids: [assetId] });
     const asset = await this.requireEditableStill(assetId);
-    const hdrSource = await this.isHdrSource(asset);
+    const hdrSource = await this.isHdrSource(asset, { viewerId: lockedViewerOf(auth) });
     const recipe = hdrRecipeFor(developEnvelope(dto.recipe), hdrSource);
     if (recipe.version === 2 && recipe.sensorCanvas)
       throw new BadRequestException('The mask drawing canvas is for previews only');
@@ -342,7 +342,7 @@ export class AssetDevelopService {
     await requireAccess(this.accessRepository, { auth, permission: Permission.AssetEditCreate, ids: [assetId] });
     const asset = await this.requireEditableStill(assetId);
     if (asset.ownerId !== auth.user.id) throw new ForbiddenException('Photo is unavailable');
-    const styled = hdrRecipeFor(recipe, await this.isHdrSource(asset));
+    const styled = hdrRecipeFor(recipe, await this.isHdrSource(asset, { viewerId: lockedViewerOf(auth) }));
     const revision = await this.assetDevelopRepository.create({
       assetId,
       ownerId: auth.user.id,
@@ -499,7 +499,7 @@ export class AssetDevelopService {
   ): Promise<{ buffer: Buffer; contentType: string; histogram?: HdrHistogram }> {
     const { image } = await this.getConfig();
     const recipe = assertRenderableDevelopRecipe(
-      hdrRecipeFor(developEnvelope(dto.recipe), await this.isHdrSource(source)),
+      hdrRecipeFor(developEnvelope(dto.recipe), await this.isHdrSource(source, { viewerId: lockedViewerOf(auth) })),
     );
     // Preserve discriminated-union narrowing for the HDR renderer.
     // eslint-disable-next-line unicorn/prefer-includes-over-repeated-comparisons
@@ -733,9 +733,8 @@ export class AssetDevelopService {
         carried = hdrRecipeFor(existing.recipe, true);
       } catch (error) {
         // A refused carry-over is a failed version, not one left pending forever. A cancelled one stays cancelled.
-        if (await this.assetDevelopRepository.isCancelRequested(id)) return JobStatus.Skipped;
         const message = error instanceof Error ? error.message : 'This recipe cannot be rendered for an HDR photo';
-        await this.assetDevelopRepository.update(id, { status: AssetDevelopRevisionStatus.Failed, error: message });
+        if (!(await this.assetDevelopRepository.failUnlessCancelled(id, message))) return JobStatus.Skipped;
         await run?.fail(message, 'hdr_recipe_refused', { retry: false });
         return JobStatus.Failed;
       }
@@ -2404,18 +2403,24 @@ export class AssetDevelopService {
   }
 
   /** Whether a still is HDR: the stored encoding when known, else read from the original. RAW is never HDR here. */
-  private async isHdrSource(asset: {
-    originalPath: string;
-    originalFileName: string;
-    exifInfo?: { imageEncoding?: { dynamicRange: string } | null } | null;
-  }) {
+  private async isHdrSource(
+    asset: {
+      originalPath: string;
+      originalFileName: string;
+      exifInfo?: { imageEncoding?: { dynamicRange: string } | null } | null;
+    },
+    // a request passes its viewer, who must be allowed a Locked photo's key; a job reads with any loaded key
+    viewer: { viewerId?: string | null } = {},
+  ) {
     if (mimeTypes.isRaw(asset.originalFileName)) return false;
     const stored = asset.exifInfo?.imageEncoding;
     if (stored && stored.dynamicRange !== 'unknown') return stored.dynamicRange === 'hdr';
     try {
       // a Locked original is sealed on disk: inspect a plain copy, as the render does
-      const encoding = await withPlainCopy(asset.originalPath, (path) =>
-        this.mediaRepository.inspectImageEncoding(path),
+      const encoding = await withPlainCopy(
+        asset.originalPath,
+        (path) => this.mediaRepository.inspectImageEncoding(path),
+        viewer,
       );
       return encoding?.dynamicRange === 'hdr';
     } catch (error) {
@@ -2498,10 +2503,14 @@ export class AssetDevelopService {
     }
     const isRaw = mimeTypes.isRaw(source.originalFileName);
     if (!isRaw) {
-      const encoding = await this.mediaRepository.inspectImageEncoding(source.originalPath);
+      // An original too large for the HDR codec to read (a big TIFF) is not one of its formats: it renders as SDR.
+      const encoding = await this.mediaRepository.inspectImageEncoding(source.originalPath).catch((error) => {
+        if (error instanceof SharpResourceLimitError) return;
+        throw error;
+      });
       // Every HDR photo is carried to an HDR recipe before any render, so reaching here is a bug. Failing is what keeps
       // the SDR renderer from flattening an HDR photo without saying so.
-      if (encoding.dynamicRange === 'hdr') throw new Error('HDR source reached the SDR develop renderer');
+      if (encoding?.dynamicRange === 'hdr') throw new Error('HDR source reached the SDR develop renderer');
     }
     const colorspace = this.isSRGB(source.exifInfo) ? Colorspace.Srgb : image.colorspace;
     // Camera JPEGs are preview evidence, never develop source. LibRaw applies orientation once.

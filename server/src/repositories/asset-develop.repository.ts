@@ -746,6 +746,16 @@ export class AssetDevelopRepository {
     `.execute(this.db);
     return rows[0];
   }
+  /** Fails a version that never started rendering, in one statement, so a cancel that lands meanwhile is kept. */
+  async failUnlessCancelled(id: string, error: string): Promise<boolean> {
+    const { rows } = await sql`
+      UPDATE ${TABLE}
+      SET status = ${AssetDevelopRevisionStatus.Failed}, error = ${error}, "updatedAt" = now()
+      WHERE id = ${id}::uuid AND NOT "cancelRequested"
+      RETURNING id
+    `.execute(this.db);
+    return rows.length > 0;
+  }
   /** Rewrites a revision's recipe and its version together, for HDR carry-over before a render. */
   /** `updatedAt` is the render lease: it is left alone, or a recovered attempt would refuse its own claim. */
   async updateRecipe(id: string, recipe: AssetDevelopRecipe, recipeVersion: number): Promise<void> {

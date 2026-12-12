@@ -15,6 +15,7 @@ import {
 } from 'src/dtos/asset-develop.dto.js';
 import { AssetType, AssetVisibility, ChecksumAlgorithm, JobName, JobStatus, Permission } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
+import { SharpResourceLimitError } from 'src/queue/sharp-protocol.js';
 import { QueueExecution } from 'src/queue/types.js';
 import {
   AssetDevelopRepository,
@@ -147,6 +148,7 @@ describe(AssetDevelopService.name, () => {
       publishBatchRendered: vi.fn(),
       requestCancel: vi.fn().mockResolvedValue(void 0),
       isCancelRequested: vi.fn().mockResolvedValue(false),
+      failUnlessCancelled: vi.fn().mockResolvedValue(true),
       releaseRemovedAssetRevisions: vi.fn().mockResolvedValue([]),
       listUnfinished: vi.fn().mockResolvedValue([]),
       getStyleBatch: vi.fn(),
@@ -1042,6 +1044,38 @@ describe(AssetDevelopService.name, () => {
       revision.id,
       expect.objectContaining({ status: AssetDevelopRevisionStatus.Failed }),
     );
+  });
+
+  it.each([
+    [true, JobStatus.Failed],
+    [false, JobStatus.Skipped],
+  ])(
+    'fails a darktable recipe on an HDR photo in one step, and leaves a cancelled one alone: %s',
+    async (failed, status) => {
+      const revision = revisionStub({
+        assetId: asset.id,
+        recipe: { version: 2 },
+        status: AssetDevelopRevisionStatus.Queued,
+      });
+      developRepository.get.mockResolvedValue(revision);
+      mocks.media.inspectImageEncoding.mockResolvedValue({
+        dynamicRange: 'hdr',
+        gainMap: 'iso-21496',
+        reconstructionAvailable: true,
+      });
+      developRepository.failUnlessCancelled.mockResolvedValue(failed);
+      await expect(sut.handleRender({ id: revision.id })).resolves.toBe(status);
+      expect(developRepository.failUnlessCancelled).toHaveBeenCalledWith(revision.id, expect.stringContaining('SDR'));
+      expect(developRepository.update).not.toHaveBeenCalled();
+      expect(developRepository.beginAttempt).not.toHaveBeenCalled();
+    },
+  );
+
+  it('renders an original too large for the HDR codec to inspect as an ordinary photo', async () => {
+    mocks.media.inspectImageEncoding.mockRejectedValue(new SharpResourceLimitError('HDR encoded input is too large'));
+    mocks.media.encodeDevelopOutput.mockResolvedValue(Buffer.from('jpeg-bytes'));
+    await sut.preview(authStub.user1, asset.id, { recipe: defaultDevelopRecipe(), size: 640 });
+    expect(mocks.media.decodeImage).toHaveBeenCalled();
   });
 
   describe.each([3, 4, 5, 6])('HDR version %s', (version) => {
