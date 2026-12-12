@@ -821,7 +821,9 @@ const SidebarResponseSchema = z
     feed: z.boolean().describe('Whether the web sidebar shows Family feed'),
     albumsCount: z.int().describe('How many top-level albums the web sidebar lists: 0 lists none, -1 every one'),
     spacesCount: z.int().describe('How many shared spaces the web sidebar lists: -1 lists every one'),
-    sectionOrder: z.array(SidebarSectionSchema).describe('The order of the web sidebar sections. Names every section once.'),
+    sectionOrder: z
+      .array(SidebarSectionSchema)
+      .describe('The order of the web sidebar sections. Names every section once.'),
   })
   .meta({ id: 'SidebarResponse' });
 
