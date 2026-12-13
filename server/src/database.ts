@@ -11,6 +11,7 @@ import {
   AssetType,
   AssetVisibility,
   ChecksumAlgorithm,
+  LibraryThumbnailMode,
   MemoryType,
   Permission,
   SharedLinkType,
@@ -56,6 +57,8 @@ export type Library = {
   folderAlbums: boolean;
   /** FL-1837: which folders become albums; null or left out, an album for every folder. */
   folderAlbumOptions?: FolderAlbumOptions | null;
+  /** FL-980: when the library's thumbnails are made; left out, ahead. */
+  thumbnailMode?: LibraryThumbnailMode;
   id: string;
   ownerId: string;
   createdAt: Date;

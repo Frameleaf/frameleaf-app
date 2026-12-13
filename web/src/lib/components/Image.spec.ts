@@ -48,6 +48,25 @@ describe('Image component', () => {
     expect(onLoad).toHaveBeenCalledOnce();
   });
 
+  it('takes a picture the server is still making as an error, unless the caller waits for it (FL-980)', async () => {
+    const placeholder = async (props: { onPending?: () => void }) => {
+      const onLoad = vi.fn();
+      const onError = vi.fn();
+      const { baseElement, unmount } = render(Image, { src: '/test.jpg', onLoad, onError, ...props });
+      const img = baseElement.querySelector('img')!;
+      Object.defineProperties(img, { naturalWidth: { value: 3 }, naturalHeight: { value: 7 } });
+      await fireEvent.load(img);
+      unmount();
+      expect(onLoad).not.toHaveBeenCalled();
+      return onError;
+    };
+    expect(await placeholder({})).toHaveBeenCalledOnce();
+
+    const onPending = vi.fn();
+    expect(await placeholder({ onPending })).not.toHaveBeenCalled();
+    expect(onPending).toHaveBeenCalledOnce();
+  });
+
   it('calls onError when image fails to load', async () => {
     const onError = vi.fn();
     const { baseElement } = render(Image, { src: '/test.jpg', onError });
