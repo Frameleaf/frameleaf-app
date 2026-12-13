@@ -139,7 +139,7 @@
         userPreferencesUpdateDto: { backup: { skipDeleted: { enabled } } },
       });
       authManager.setPreferences(preferences);
-      skipDeleted = preferences.backup.skipDeleted.enabled;
+      skipDeleted = preferences.backup?.skipDeleted?.enabled ?? enabled;
       if (skipDeleted) {
         void countSkipped();
       }
