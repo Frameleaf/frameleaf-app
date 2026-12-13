@@ -380,6 +380,13 @@ const checkFile = async (entry: Entry) => {
   const thumbnails = await runStep(media, asset.id, JobName.AssetGenerateThumbnails, () =>
     media.sut.handleGenerateThumbnails({ id: asset.id }),
   );
+  if (entry.type !== 'video') {
+    // FL-2080: the HDR copies are the same job's second part; for any other photo it has nothing to do
+    const copies = await runStep(media, asset.id, JobName.AssetGenerateThumbnails, () =>
+      media.sut.handleGenerateThumbnails({ id: asset.id, hdrCopies: true }),
+    );
+    expect(copies.error, 'the HDR copies').toBeUndefined();
+  }
   got.thumbnail = {
     ...keep('thumbnail', thumbnails),
     preview: await size(await filePath(asset.id, AssetFileType.Preview)),

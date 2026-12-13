@@ -1061,6 +1061,7 @@ where
       inner join asset as hidden_memory_item on hidden_memory_item.id = hidden_memory_asset."assetId"
     where
       hidden_memory_asset."memoriesId" = "memory"."id"
+      and "memory"."sourceSpaceId" is null
       and (
         not not exists (
           select
@@ -1072,6 +1073,20 @@ where
         )
         or ("hidden_memory_item"."is_nsfw" is true)
       )
+  )
+  and (
+    "memory"."sourceSpaceId" is null
+    or exists (
+      select
+      from
+        album_user as space_member
+        inner join album as space_album on space_album.id = space_member."albumId"
+      where
+        space_member."albumId" = "memory"."sourceSpaceId"
+        and space_member."userId" = "memory"."ownerId"
+        and space_member."includeInMemories"
+        and space_album."deletedAt" is null
+    )
   )
   and (
     not exists (

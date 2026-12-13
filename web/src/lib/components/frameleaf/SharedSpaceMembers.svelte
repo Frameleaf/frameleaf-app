@@ -77,11 +77,13 @@
     members: SharedSpaceMemberResponseDto[];
     /** FL-794: the owner's switch that lets editors change details. */
     editorsCanEditDetails?: boolean;
+    /** FL-829: the signed-in member's own switch: whether this space's items appear in their memories. */
+    includeInMemories?: boolean;
     /** Re-fetch after a change; the route owns the loader. */
     onChanged: () => Promise<void> | void;
   }
 
-  let { space, members, editorsCanEditDetails = true, onChanged }: Props = $props();
+  let { space, members, editorsCanEditDetails = true, includeInMemories = true, onChanged }: Props = $props();
 
   const currentUserId = $derived(authManager.user.id);
   const owner = $derived(canManageMembers(space, currentUserId));
@@ -126,6 +128,18 @@
       await onChanged();
     } catch (error) {
       handleError(error, $t('frameleaf_spaces_editors_details_error'));
+    } finally {
+      busy = false;
+    }
+  };
+  /** FL-829: only the signed-in member's memories change; any member may turn it off or on. */
+  const setIncludeInMemories = async (value: boolean) => {
+    busy = true;
+    try {
+      await updateSharedSpaceSettings({ id: space.id, sharedSpaceSettingsDto: { includeInMemories: value } });
+      await onChanged();
+    } catch (error) {
+      handleError(error, $t('frameleaf_spaces_memories_error'));
     } finally {
       busy = false;
     }
@@ -418,6 +432,28 @@
     </div>
   {/if}
 
+  <!-- FL-829: each member's own choice, so it is shown to everyone in the space, the owner included. -->
+  <h3 class="settings-heading">{$t('frameleaf_spaces_just_for_you')}</h3>
+  <div class="editor-rights">
+    <span class="editor-rights-text">
+      <strong>{$t('frameleaf_spaces_show_in_memories')}</strong>
+      <span id="frameleaf-space-memories">
+        {includeInMemories
+          ? $t('frameleaf_spaces_show_in_memories_on', { values: { name: space.albumName } })
+          : $t('frameleaf_spaces_show_in_memories_off', { values: { name: space.albumName } })}
+      </span>
+    </span>
+    <Toggle
+      label={$t('frameleaf_spaces_show_in_memories')}
+      checked={includeInMemories}
+      onLabel={$t('frameleaf_boards_on')}
+      offLabel={$t('frameleaf_boards_off')}
+      disabled={busy}
+      describedBy="frameleaf-space-memories"
+      onChange={(value) => void setIncludeInMemories(value)}
+    />
+  </div>
+
   {#if owner && inviting}
     <div class="cl-invite" role="group" aria-label={$t('frameleaf_spaces_invite')}>
       <div class="shortcuts">
@@ -590,6 +626,15 @@
   .editor-rights-text span {
     color: var(--fl-muted);
     font-size: 0.8125rem;
+  }
+  /* SharingPhase2.jsx .sp2-settings-heading: "Just for you" */
+  .settings-heading {
+    margin: 1.5rem 0 0.25rem;
+    color: var(--fl-muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
   }
   .members {
     display: flex;

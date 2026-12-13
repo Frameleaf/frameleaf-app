@@ -14,7 +14,8 @@ const REDACTED = '********';
  * - Body fields and query parameters whose name says they hold a secret are masked: passwords, PIN
  *   codes, any token (maintenance, OAuth, access, refresh), secrets, API / private / session keys
  *   (`sessionKey` is a full session token, used by cast URLs and widgets), the OAuth PKCE
- *   `codeVerifier`, `state` and `code`, and a shared link's `key` / `slug`.
+ *   `codeVerifier`, `state` and `code`, a frame pairing's `pollId` (it collects the frame's token), and a
+ *   shared link's `key` / `slug`.
  * - A body field named `url` keeps only its path: the OAuth callback and link bodies carry `code=` and
  *   `state=` in it, so its whole query string and fragment are masked.
  * - CLD-004: licence keys and link codes (`licenseKey`, `linkCode`) are masked wherever they appear,
@@ -23,7 +24,7 @@ const REDACTED = '********';
 const normalize = (name: string) => name.toLowerCase().replaceAll(/[^a-z0-9]/g, '');
 const SECRET_PART =
   /password|passphrase|pincode|token|secret|apikey|privatekey|sessionkey|codeverifier|licen[cs]ekey|linkcode|recovery(?:key|code|kit|phrase|seed)|keyring|(?:wrap(?:ping)?|bucket|encryption|master|root)key/;
-const SECRET_EXACT = new Set(['key', 'keys', 'code', 'state', 'slug', 'appleid']);
+const SECRET_EXACT = new Set(['key', 'keys', 'code', 'state', 'slug', 'appleid', 'pollid']);
 const isSecretName = (name: string) => {
   const normalized = normalize(name);
   return SECRET_PART.test(normalized) || SECRET_EXACT.has(normalized);
@@ -172,7 +173,8 @@ export const requestLogPath = (url: string) => {
 /** Polled by the container health check and the Manager; a successful poll is never worth a line. */
 const POLL_ROUTES = /^\/api\/server\/(?:ping|version)\/?$/i;
 /** One request per timeline tile; successes go to `debug` so browsing a large library stays readable. */
-const TILE_ROUTES = /^\/api\/(?:assets\/[^/]+\/(?:thumbnail|video\/playback)|people\/[^/]+\/thumbnail)\/?$/i;
+const TILE_ROUTES =
+  /^\/api\/(?:assets\/[^/]+\/(?:thumbnail|video\/playback)|frames\/v1\/assets\/[^/]+\/image|people\/[^/]+\/thumbnail)\/?$/i;
 
 /**
  * One line per API request once its response is sent or the client goes away: method, redacted

@@ -39,8 +39,8 @@
       "categories": ["tidy"],
       "suggest": {
         "filter": {
-          "isScreenshot": {
-            "eq": true
+          "originalFileName": {
+            "like": "screenshot"
           }
         },
         "minimum": 200
@@ -792,16 +792,44 @@
       "categories": ["documents"],
       "source": {
         "filter": {
-          "ocr": {
-            "matches": "total receipt invoice"
-          }
+          "or": [
+            {
+              "ocr": {
+                "matches": "total"
+              }
+            },
+            {
+              "ocr": {
+                "matches": "receipt"
+              }
+            },
+            {
+              "ocr": {
+                "matches": "invoice"
+              }
+            }
+          ]
         }
       },
       "suggest": {
         "filter": {
-          "ocr": {
-            "matches": "total receipt invoice"
-          }
+          "or": [
+            {
+              "ocr": {
+                "matches": "total"
+              }
+            },
+            {
+              "ocr": {
+                "matches": "receipt"
+              }
+            },
+            {
+              "ocr": {
+                "matches": "invoice"
+              }
+            }
+          ]
         },
         "minimum": 10
       }
@@ -1575,10 +1603,16 @@
       },
       "blanks": [
         {
-          "key": "people",
+          "key": "first",
           "kind": "person",
-          "label": "Which two people",
+          "label": "The first person",
           "path": "source.filter.personIds.all"
+        },
+        {
+          "key": "second",
+          "kind": "person",
+          "label": "The second person",
+          "path": "source.filter.personIds.any"
         }
       ]
     },
@@ -1760,7 +1794,7 @@
     {
       "name": "family-week",
       "title": "Send the family the week’s favourites",
-      "description": "Every Sunday, adds the photos you favourited this week to a shared space you choose",
+      "description": "Every Sunday, adds this week’s photos that are in your favourites to a shared space you choose",
       "trigger": "Schedule",
       "steps": [
         {
@@ -1847,9 +1881,28 @@
       "categories": ["documents", "safety"],
       "source": {
         "filter": {
-          "ocr": {
-            "matches": "passport licence license identity card date of birth"
-          }
+          "or": [
+            {
+              "ocr": {
+                "matches": "passport"
+              }
+            },
+            {
+              "ocr": {
+                "matches": "driving licence class"
+              }
+            },
+            {
+              "ocr": {
+                "matches": "driver license class"
+              }
+            },
+            {
+              "ocr": {
+                "matches": "national identity card"
+              }
+            }
+          ]
         }
       }
     },
@@ -1899,9 +1952,38 @@
       "categories": ["documents"],
       "source": {
         "filter": {
-          "ocr": {
-            "matches": "cups tbsp tsp oven ingredients"
-          }
+          "or": [
+            {
+              "ocr": {
+                "matches": "cups"
+              }
+            },
+            {
+              "ocr": {
+                "matches": "tbsp"
+              }
+            },
+            {
+              "ocr": {
+                "matches": "tsp"
+              }
+            },
+            {
+              "ocr": {
+                "matches": "tablespoon"
+              }
+            },
+            {
+              "ocr": {
+                "matches": "teaspoon"
+              }
+            },
+            {
+              "ocr": {
+                "matches": "oven"
+              }
+            }
+          ]
         }
       }
     },
@@ -1929,9 +2011,18 @@
       "categories": ["documents"],
       "source": {
         "filter": {
-          "ocr": {
-            "matches": "serial number warranty model"
-          }
+          "or": [
+            {
+              "ocr": {
+                "matches": "warranty"
+              }
+            },
+            {
+              "ocr": {
+                "matches": "product serial number"
+              }
+            }
+          ]
         }
       },
       "blanks": [
@@ -1995,9 +2086,23 @@
       "categories": ["documents", "safety"],
       "source": {
         "filter": {
-          "ocr": {
-            "matches": "tax return income statement T4 W-2"
-          }
+          "or": [
+            {
+              "ocr": {
+                "matches": "income tax return"
+              }
+            },
+            {
+              "ocr": {
+                "matches": "annual tax statement"
+              }
+            },
+            {
+              "ocr": {
+                "matches": "statement of remuneration paid"
+              }
+            }
+          ]
         }
       }
     },
@@ -2019,9 +2124,23 @@
       "categories": ["documents", "travel"],
       "source": {
         "filter": {
-          "ocr": {
-            "matches": "menu starters mains desserts"
-          }
+          "or": [
+            {
+              "ocr": {
+                "matches": "desserts"
+              }
+            },
+            {
+              "ocr": {
+                "matches": "appetizers"
+              }
+            },
+            {
+              "ocr": {
+                "matches": "starters and mains"
+              }
+            }
+          ]
         }
       }
     },
@@ -2325,14 +2444,14 @@
     {
       "name": "weekly-favourites",
       "title": "A weekly look at your favourites",
-      "description": "Every Sunday, tells you about the photos you favourited this week",
+      "description": "Every Sunday, tells you about this week’s photos that are in your favourites",
       "trigger": "Schedule",
       "steps": [
         {
           "method": "immich-plugin-core#notifyMe",
           "config": {
             "title": "Your week in favourites",
-            "message": "Have a look at the photos you favourited this week."
+            "message": "Have a look at this week’s photos that are in your favourites."
           }
         }
       ],
@@ -2628,9 +2747,28 @@
           "isScreenshot": {
             "eq": true
           },
-          "ocr": {
-            "matches": "password bank account card number balance"
-          }
+          "or": [
+            {
+              "ocr": {
+                "matches": "password"
+              }
+            },
+            {
+              "ocr": {
+                "matches": "bank account number"
+              }
+            },
+            {
+              "ocr": {
+                "matches": "credit card number"
+              }
+            },
+            {
+              "ocr": {
+                "matches": "debit card number"
+              }
+            }
+          ]
         }
       }
     },
@@ -3180,6 +3318,9 @@
         "filter": {
           "type": {
             "eq": "IMAGE"
+          },
+          "make": {
+            "ne": null
           }
         }
       },
@@ -3427,7 +3568,13 @@
               ]
             },
             {
-              "source": null,
+              "source": {
+                "filter": {
+                  "technicalScore": {
+                    "lt": 0.3
+                  }
+                }
+              },
               "steps": [
                 {
                   "method": "immich-plugin-core#assetAddTags",
@@ -3442,6 +3589,10 @@
                   }
                 }
               ]
+            },
+            {
+              "source": null,
+              "steps": []
             }
           ]
         }
@@ -3451,7 +3602,7 @@
       "source": {
         "filter": {
           "originalPath": {
-            "like": "Import"
+            "like": "Imports/"
           }
         }
       },
@@ -3483,16 +3634,16 @@
           }
         },
         {
-          "method": "immich-plugin-core#assetLock",
-          "config": {
-            "inverse": false
-          }
-        },
-        {
           "method": "immich-plugin-core#notifyMe",
           "config": {
             "title": "A document was locked",
             "message": "A photo that looks like an ID or bank card was moved to Locked."
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetLock",
+          "config": {
+            "inverse": false
           }
         },
         {
@@ -3516,23 +3667,47 @@
             {
               "source": {
                 "filter": {
-                  "ocr": {
-                    "matches": "passport licence license identity card bank card"
-                  }
+                  "or": [
+                    {
+                      "ocr": {
+                        "matches": "passport"
+                      }
+                    },
+                    {
+                      "ocr": {
+                        "matches": "driving licence class"
+                      }
+                    },
+                    {
+                      "ocr": {
+                        "matches": "driver license class"
+                      }
+                    },
+                    {
+                      "ocr": {
+                        "matches": "national identity card"
+                      }
+                    },
+                    {
+                      "ocr": {
+                        "matches": "valid thru date"
+                      }
+                    }
+                  ]
                 }
               },
               "steps": [
-                {
-                  "method": "immich-plugin-core#assetLock",
-                  "config": {
-                    "inverse": false
-                  }
-                },
                 {
                   "method": "immich-plugin-core#notifyMe",
                   "config": {
                     "title": "A document was locked",
                     "message": "A photo that looks like an ID or bank card was moved to Locked."
+                  }
+                },
+                {
+                  "method": "immich-plugin-core#assetLock",
+                  "config": {
+                    "inverse": false
                   }
                 }
               ]
@@ -3556,9 +3731,58 @@
       "categories": ["advanced", "documents", "safety"],
       "source": {
         "filter": {
-          "ocr": {
-            "matches": "document form statement letter account"
-          }
+          "or": [
+            {
+              "ocr": {
+                "matches": "passport"
+              }
+            },
+            {
+              "ocr": {
+                "matches": "driving licence class"
+              }
+            },
+            {
+              "ocr": {
+                "matches": "driver license class"
+              }
+            },
+            {
+              "ocr": {
+                "matches": "national identity card"
+              }
+            },
+            {
+              "ocr": {
+                "matches": "valid thru date"
+              }
+            },
+            {
+              "ocr": {
+                "matches": "account statement number"
+              }
+            },
+            {
+              "ocr": {
+                "matches": "application form signature"
+              }
+            },
+            {
+              "ocr": {
+                "matches": "insurance policy number"
+              }
+            },
+            {
+              "ocr": {
+                "matches": "dear sir or madam"
+              }
+            },
+            {
+              "ocr": {
+                "matches": "invoice"
+              }
+            }
+          ]
         }
       }
     },

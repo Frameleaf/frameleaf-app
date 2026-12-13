@@ -16,6 +16,7 @@ import { selectMlDestination } from 'src/utils/ml-destination.js';
 import {
   StudioYearsCandidate,
   alignedFaceTransform,
+  pickStudioYearsPeriods,
   studioYearsPeriodOf,
   studioYearsTooFewMessage,
 } from 'src/utils/studio-movie-years.js';
@@ -176,7 +177,7 @@ const setup = (snapshot: Record<string, unknown> = snapshotOf()) => {
     getAlbumAssetIds: vi.fn().mockResolvedValue(assetIds),
     getMemoryAssetIds: vi.fn().mockResolvedValue(assetIds),
     getMovieAssets: vi.fn().mockResolvedValue(assets),
-    getYearsPerson: vi.fn().mockResolvedValue({ name: 'Emma', birthDate: null }),
+    getYearsPerson: vi.fn().mockResolvedValue({ name: 'Emma', birthDate: null, birthIsGuess: false }),
     getYearsCandidates: vi.fn().mockResolvedValue(nineYears),
     getSong: vi.fn().mockResolvedValue({
       id: songId,
@@ -195,7 +196,8 @@ const setup = (snapshot: Record<string, unknown> = snapshotOf()) => {
     create: vi.fn().mockResolvedValue({ id: projectId }),
     acquireLease: vi.fn().mockResolvedValue({}),
     releaseLease: vi.fn().mockResolvedValue(undefined),
-    get: vi.fn().mockResolvedValue({ id: projectId, revision: 0 }),
+    remove: vi.fn().mockResolvedValue(undefined),
+    get: vi.fn().mockResolvedValue({ id: projectId, revision: 0, lease: { heldByAnother: false } }),
     save: vi.fn().mockResolvedValue({ revision: 1 }),
   };
   const imports = { upload: vi.fn().mockResolvedValue({ id: 'import' }) };
@@ -442,6 +444,27 @@ describe(StudioMovieService.name, () => {
         expect.objectContaining({ error: expect.stringMatching(/Choose a song from your library/) }),
         { retry: false },
       );
+      // nothing was saved, so the project made for it does not stay behind
+      expect(context.studio.remove).toHaveBeenCalledWith(expect.anything(), projectId);
+    });
+
+    it('leaves the project alone when the person opened it while the music was being made', async () => {
+      const context = setup();
+      context.mlDestinations.resolveRoute.mockResolvedValue([]);
+      context.studio.get.mockResolvedValue({ id: projectId, revision: 0, lease: { heldByAnother: true } });
+      await run(context);
+      expect(context.operations.fail).toHaveBeenCalled();
+      expect(context.studio.remove).not.toHaveBeenCalled();
+    });
+
+    it('takes the project again before saving, as the music can outlast the lease', async () => {
+      const context = setup();
+      await run(context);
+      const [made] = context.machineLearning.generateMusic.mock.invocationCallOrder;
+      const [saved] = context.studio.save.mock.invocationCallOrder;
+      const taken = context.studio.acquireLease.mock.invocationCallOrder.at(-1)!;
+      expect(taken).toBeGreaterThan(made);
+      expect(taken).toBeLessThan(saved);
     });
 
     it('uses a home computer when this server is not available', async () => {
@@ -539,6 +562,8 @@ describe(StudioMovieService.name, () => {
         expect.objectContaining({ error: 'Close this movie in Studio, then try another version' }),
         { retry: false },
       );
+      // another version never takes the person's own project away
+      expect(context.studio.remove).not.toHaveBeenCalled();
     });
 
     it('stops when the job is cancelled from Activity', async () => {
@@ -602,7 +627,7 @@ describe(StudioMovieService.name, () => {
 
     it('picks a photo for each month while the person is under three, then one a year', async () => {
       const { sut, movies, operations } = setup();
-      movies.getYearsPerson.mockResolvedValue({ name: 'Emma', birthDate: '2018-05-10' });
+      movies.getYearsPerson.mockResolvedValue({ name: 'Emma', birthDate: '2018-05-10', birthIsGuess: false });
       movies.getYearsCandidates.mockResolvedValue([
         candidate('a', '2018-06-01'),
         candidate('b', '2018-07-04'),
@@ -615,7 +640,7 @@ describe(StudioMovieService.name, () => {
         candidate('f-worse', '2021-11-02', { eyesOpen: 0.1 }),
         candidate('g', '2022-08-01'),
         candidate('h', '2023-08-01'),
-        // before they were born: a year, never a month
+        // before they were born: a wrong date or someone else, so never a period
         candidate('early', '2017-02-01'),
       ]);
 
@@ -624,7 +649,6 @@ describe(StudioMovieService.name, () => {
       const { years } = operations.create.mock.calls[0][0].snapshot;
       expect(years.labels).toBe(false);
       expect(years.shots.map((shot: { key: string }) => shot.key)).toEqual([
-        '2017',
         '2018-06',
         '2018-07',
         '2019-01',
@@ -635,7 +659,6 @@ describe(StudioMovieService.name, () => {
         '2023',
       ]);
       expect(years.shots.map((shot: { monthly: boolean }) => shot.monthly)).toEqual([
-        false,
         true,
         true,
         true,
@@ -646,7 +669,6 @@ describe(StudioMovieService.name, () => {
         false,
       ]);
       expect(years.shots.map((shot: { assetId: string }) => shot.assetId)).toEqual([
-        'early',
         'a',
         'b',
         'c',
@@ -656,6 +678,15 @@ describe(StudioMovieService.name, () => {
         'g',
         'h',
       ]);
+    });
+
+    it('keeps photos from before a birth that is a guess', () => {
+      const early = candidate('early', '1949-07-01');
+      const later = candidate('later', '1960-07-01');
+      const keys = (birthIsGuess: boolean) =>
+        pickStudioYearsPeriods([early, later], '1950-01-01', birthIsGuess).map(({ key }) => key);
+      expect(keys(true)).toEqual(['1949', '1960']);
+      expect(keys(false)).toEqual(['1960']);
     });
 
     it('goes by the whole date of birth: the day before a third birthday is still a month', () => {
@@ -671,7 +702,7 @@ describe(StudioMovieService.name, () => {
 
     it('counts months as months when too few periods have photos', async () => {
       const { sut, movies, operations } = setup();
-      movies.getYearsPerson.mockResolvedValue({ name: 'Emma', birthDate: '2026-01-10' });
+      movies.getYearsPerson.mockResolvedValue({ name: 'Emma', birthDate: '2026-01-10', birthIsGuess: false });
       movies.getYearsCandidates.mockResolvedValue(
         photoIds.slice(0, 6).map((id, index) => candidate(id, `2026-0${index + 2}-15`)),
       );
@@ -705,7 +736,7 @@ describe(StudioMovieService.name, () => {
 
     it('says so in plain words when fewer than 8 periods have photos', async () => {
       const { sut, movies, operations } = setup();
-      movies.getYearsPerson.mockResolvedValue({ name: 'Jamie', birthDate: '1984-03-19' });
+      movies.getYearsPerson.mockResolvedValue({ name: 'Jamie', birthDate: '1984-03-19', birthIsGuess: false });
       movies.getYearsCandidates.mockResolvedValue(nineYears.slice(0, 5));
 
       await expect(sut.create(owner, request)).rejects.toThrow(
@@ -753,6 +784,21 @@ describe(StudioMovieService.name, () => {
         minimumPeriods: 8,
         lengthSeconds: 7.2,
       });
+    });
+
+    it('says to turn the music off when nothing can make it, as the dialog offers no song', async () => {
+      const context = setup(yearsSnapshot({ music: { kind: 'generated', mood: 'warm' } }));
+      context.mlDestinations.resolveRoute.mockResolvedValue([]);
+      await run(context);
+      expect(context.operations.fail).toHaveBeenCalledWith(
+        operationId,
+        claimToken,
+        expect.objectContaining({
+          error: 'No computer that can make music is available now. Turn off the music and try again.',
+        }),
+        { retry: false },
+      );
+      expect(context.studio.remove).toHaveBeenCalledWith(expect.anything(), projectId);
     });
 
     it('lines every face up on the same frame and saves an ordinary project without music', async () => {

@@ -41,6 +41,7 @@
   import { automationConditionCount, automationTriggerLabel } from '$lib/frameleaf/automations';
   import '$lib/frameleaf/automations.css';
   import { newRequestKey } from '$lib/frameleaf/request-key';
+  import { LOOKS_LIKE_FALLBACK_DISTANCE } from '$lib/frameleaf/workflow-source';
   import {
     countTreeNodes,
     draftNodes,
@@ -113,7 +114,11 @@
 
   const DEBOUNCE_MS = 400;
 
-  let selected = $state<string | null>(null);
+  // a new automation whose "Looks like…" words still wait for their closeness opens on them: the Photos panel fetches it
+  // svelte-ignore state_referenced_locally
+  let selected = $state<string | null>(
+    !workflowId && photos && draft.source?.semantic?.maxDistance === LOOKS_LIKE_FALLBACK_DISTANCE ? PHOTOS_ID : null,
+  );
   /** Where Add block puts a block when the selected one has paths: on one of them, or after it. */
   let addTo = $state<number | 'after'>(0);
   let zoom = $state(1);

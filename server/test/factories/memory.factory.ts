@@ -42,6 +42,10 @@ export class MemoryFactory {
   }
 
   build() {
-    return { ...this.value, assets: this.#assets.map((asset) => asset.build()) };
+    return {
+      ...this.value,
+      sourceSpace: null as { id: string; name: string } | null,
+      assets: this.#assets.map((asset) => asset.build()),
+    };
   }
 }

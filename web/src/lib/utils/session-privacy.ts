@@ -1,7 +1,17 @@
 import { browser } from '$app/env';
 import { offlineSessionExit } from '$lib/frameleaf/local-offline';
-import { clearPrivateBrowserState } from '$lib/frameleaf/private-browser-state';
+import { FRAME_TOKEN_KEY, clearPrivateBrowserState } from '$lib/frameleaf/private-browser-state';
 import { downloadManager } from '$lib/managers/download-manager.svelte';
+import { Route } from '$lib/route';
+
+/** FL-858: a frame paired in this browser needs no session, so it starts again where it is instead of leaving. */
+const showsPairedFrame = () => {
+  try {
+    return location.pathname.endsWith(Route.frame()) && localStorage.getItem(FRAME_TOKEN_KEY) !== null;
+  } catch {
+    return false;
+  }
+};
 
 /** Discard route-independent protected state when elevated access is revoked. */
 export const revokeSessionView = (destination: string) => {
@@ -18,7 +28,7 @@ export const revokeSessionView = (destination: string) => {
 
   // A SvelteKit navigation retains singleton result caches and in-flight work.
   // Replace the whole document so they cannot repopulate a locked route.
-  const exit = offlineSessionExit(destination);
+  const exit = showsPairedFrame() ? location.pathname : offlineSessionExit(destination);
   if (exitingPictureInPicture) {
     void exitingPictureInPicture.then(() => location.replace(exit));
   } else {

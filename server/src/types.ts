@@ -446,6 +446,8 @@ export interface IGenerateThumbnailsJob extends IEntityJob {
    * preview then fails the job, to be retried, instead of going back to Library care (which would ask again).
    */
   afterCare?: boolean;
+  /** FL-2080: make only the HDR copies. Queued once the ordinary thumbnails are published, so a photo shows first. */
+  hdrCopies?: boolean;
   /** FL-980: someone is looking at a photo of an on-demand library, so its thumbnails are made now. */
   onDemand?: boolean;
 }
@@ -1769,6 +1771,10 @@ export type FrameleafRemoteAccess = {
 // Embedding size of each person-entered Hugging Face search model, learned when it was saved. Not a
 // `SystemMetadataKey` member: `enum.ts` is hashed into the schema catalog, and this adds no schema.
 export const CUSTOM_CLIP_MODELS_KEY = 'custom-clip-models' as SystemMetadataKey;
+
+// FL-2021: the household's frame settings: what frames show, what they leave out and how they look. Not a
+// member of the enum either, for the same reason.
+export const FRAMES_SETTINGS_KEY = 'frames-settings' as SystemMetadataKey;
 
 export interface SystemMetadata extends Record<SystemMetadataKey, Record<string, any>> {
   [SystemMetadataKey.FrameleafDesktopAssistance]: import('src/services/desktop-assistance-policy.service.js').DesktopAssistancePolicyRegistry;

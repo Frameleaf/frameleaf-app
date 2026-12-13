@@ -320,6 +320,8 @@ describe('definition version 2 (FL-1975)', () => {
       { blockId: 'guard', pathId: 'failed' },
     ]);
     expect(from('gone', [])).toBeUndefined();
+    // an If / otherwise put around the stop while the photo waited: its condition was never checked
+    expect(from('ask', [])).toBeUndefined();
   });
 
   it('Wait is over after its minutes, or at its next time of day where the server is (FL-1976)', () => {

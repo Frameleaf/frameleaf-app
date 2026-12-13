@@ -136,6 +136,8 @@ export class TagSync {
       const memories = db
         .selectFrom('memory')
         .where('memory.ownerId', '=', auth.user.id)
+        // FL-829: memories made from a shared space are not synced, as in the sync stream
+        .where('memory.sourceSpaceId', 'is', null)
         .where(
           sql<boolean>`(
           not exists(select 1 from memory_asset where memory_asset."memoriesId" = memory.id)

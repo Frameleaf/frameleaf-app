@@ -2350,8 +2350,8 @@ Adds a title. Payload: `text`, `at`, optional `duration`, `style`, `position`, `
 
 A `style` (of `title.add` and of the `clip.update` patch) is one of:
 
-- `Minimal` or `plain`: writes `fontWeight: "medium"` and nothing else.
-- `Bold` or `bold`: writes `fontWeight: "bold"` and nothing else.
+- `Minimal` or `plain`: writes `fontWeight: "medium"` and no other field.
+- `Bold` or `bold`: writes `fontWeight: "bold"` and no other field.
 - a preset `id` of the catalogue's `titleStyles.presets`, or one of the aliases `Serif` (`quote`), `Outline` (`outline-pill`), `Lower third` (`lower-third`) and `Caption bar` (`badge`).
 
 A preset writes every field of its `fields` in the catalogue, and `fontSize`:
@@ -2361,7 +2361,7 @@ step     = clamp( round( canvas height × heightFactor ), min, max )      height
 fontSize = round( step × fontSize.multiplier )                           round: nearest, halves towards positive infinity
 ```
 
-computed in doubles. The canvas height is the project's (`metadata.height`). A preset also **removes** `backgroundColor`, `textShadow` and `stroke` from the title when its `fields` do not have them. So a preset replaces the look of an earlier preset whole, while `Minimal` and `Bold` change the weight and leave the rest (`clip.update/style-replaces-style`, `…/style-bold-keeps-preset-fields`). A later change of the canvas does not resize a title.
+computed in doubles. The canvas height is the project's (`metadata.height`). A preset also **removes** `backgroundColor`, `textShadow` and `stroke` from the title when its `fields` do not have them, and always `fontWeightValue`, `fillType`, `moreStrokes` and `moreShadows` (14.3.4); `Minimal` and `Bold` remove `fontWeightValue` alone. So a preset replaces the look of an earlier preset whole, while `Minimal` and `Bold` change the weight and leave the rest (`clip.update/style-replaces-style`, `…/style-bold-keeps-preset-fields`). A later change of the canvas does not resize a title.
 
 `text` and `label` are not changed by a style. In `clip.update` an empty `style` is refused (`invalid`); `title.add` reads it as absent (`title.add/empty-style-is-ignored`).
 

@@ -96,6 +96,11 @@ export interface ClientEventMap {
 
   LibraryAssetUpdateV1: [AssetResponseDto];
   AssetUploadReadyV2: [{ asset: SyncAssetV2; exif: SyncAssetExifV1 }];
+  /**
+   * FL-2080: the HDR copies of one of the receiving account's photos are ready. Only the id travels: nothing about
+   * the photo itself changed, so lists stay as they are and an open viewer reads the photo again.
+   */
+  AssetHdrReadyV1: [string];
   AppRestartV1: [AppRestartEvent];
   AssetEditReadyV2: [{ asset: SyncAssetV2; edit: SyncAssetEditV1[] }];
   /**

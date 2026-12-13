@@ -280,6 +280,8 @@
         },
         "moreStrokes": {
           "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
           "items": {
             "type": "object",
             "required": ["width", "color"],
@@ -289,6 +291,8 @@
         },
         "moreShadows": {
           "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
           "items": {
             "type": "object",
             "required": ["offsetX", "offsetY", "blur", "color"],

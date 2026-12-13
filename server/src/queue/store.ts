@@ -657,7 +657,11 @@ export class SqlQueueStore {
       await sql`update job_attempt set outcome = 'completed', "finishedAt" = now() where token = ${claim.token}::uuid`.execute(
         tx,
       );
-      await clearProcessingFailure(tx, claim.name, claim.data.id);
+      // FL-2080: a step that goes on in a job of its own (a photo's HDR copies) has not succeeded yet. Its failures
+      // are kept, or one that always fails there would never reach the third failure that sets it aside.
+      if (followups.every(({ name, data }) => name !== claim.name || data.id !== claim.data.id)) {
+        await clearProcessingFailure(tx, claim.name, claim.data.id);
+      }
       await this.enqueueFollowups(claim, followups, tx);
       await this.scheduleLatest(claim.id, job.latestPending, tx);
       return true;

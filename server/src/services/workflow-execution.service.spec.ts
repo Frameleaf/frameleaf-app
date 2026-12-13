@@ -644,6 +644,66 @@ describe(WorkflowExecutionService.name, () => {
         );
       });
 
+      it('keeps the album learned for a plain name, not the one for a name with a value in it', async () => {
+        const [plainId, namedId] = [newUuid(), newUuid()];
+        const [plain, named] = ['Trips', '{{city}}'].map((albumName) => ({ albumName, albumIds: [] }));
+        setup({
+          definitionSteps: [
+            block('setVar', { name: 'trip', value: 'x' }),
+            action(plainId, 'assetAddToAlbums', plain),
+            action(namedId, 'assetAddToAlbums', named),
+          ] as never,
+          steps: [
+            runnableStep(plainId, 'assetAddToAlbums', 0, plain),
+            runnableStep(namedId, 'assetAddToAlbums', 1, named),
+          ],
+          methods: [method('assetAddToAlbums')],
+        });
+        mocks.workflow.getForAssetV1.mockResolvedValue({ id: assetId, ownerId, exifInfo: { city: 'Lisbon' } } as never);
+        mocks.plugin.callMethod.mockImplementation((_method, payload) => {
+          const { config } = payload as { config: Record<string, unknown> };
+          return Promise.resolve({ config: { ...config, albumIds: [newUuid()] } });
+        });
+        mocks.workflow.updateStepConfig.mockResolvedValue();
+
+        await sut.handleAssetTrigger({ workflowId, assetId });
+
+        expect(mocks.plugin.callMethod).toHaveBeenLastCalledWith(
+          expect.any(Object),
+          expect.objectContaining({ config: { albumName: 'Lisbon', albumIds: [] } }),
+          expect.any(Object),
+        );
+        expect(mocks.workflow.updateStepConfig).toHaveBeenCalledExactlyOnceWith(
+          workflowId,
+          plainId,
+          expect.any(Object),
+        );
+      });
+
+      it('does not guess who was named when a retry of a person-named run has several people', async () => {
+        const config = { url: 'https://hooks.example.test/{{person}}' };
+        const workflow = setup({
+          definitionSteps: [
+            block('setVar', { name: 'who', value: 'x' }),
+            action(webhookId, 'webhook', config),
+          ] as never,
+          steps: [runnableStep(webhookId, 'webhook', 0, config)],
+        });
+        workflow.trigger = WorkflowTrigger.PersonNamed;
+        mocks.workflow.getPersonNames.mockResolvedValue(['Emma', 'Noah']);
+        mocks.plugin.callMethod.mockResolvedValue({});
+
+        await expect(sut.handleAssetTrigger({ workflowId, assetId })).resolves.toBe(JobStatus.Skipped);
+        expect(mocks.plugin.callMethod).not.toHaveBeenCalled();
+
+        await sut.handleAssetTrigger({ workflowId, assetId, values: { person: 'Emma' } });
+        expect(mocks.plugin.callMethod).toHaveBeenCalledWith(
+          expect.any(Object),
+          expect.objectContaining({ config: { url: 'https://hooks.example.test/Emma' } }),
+          expect.any(Object),
+        );
+      });
+
       it('tries a failed step again, then runs its failure path and carries on', async () => {
         const [notifyId, afterId] = [newUuid(), newUuid()];
         const guard = block('onError', { retries: 2 }, [action(notifyId, 'webhook')]);
@@ -1015,6 +1075,20 @@ describe(WorkflowExecutionService.name, () => {
           expect(ran()).toEqual([afterId]);
         });
 
+        it('a remembered value named "answer" does not stand in for the owner’s no', async () => {
+          const ask = block('ask', {});
+          around(ask);
+
+          await sut.handleAssetTrigger({
+            workflowId,
+            assetId,
+            resume: { waitId: newUuid(), blockId: ask.id },
+            values: { answer: 'yes', 'ask:answer': 'no' },
+          });
+
+          expect(ran()).toEqual([]);
+        });
+
         it('an If / otherwise on the answer takes the yes or the otherwise path', async () => {
           const [yesId, noId] = [newUuid(), newUuid()];
           const ask = block('ask', {});
@@ -1125,10 +1199,13 @@ describe(WorkflowExecutionService.name, () => {
               },
             },
             expect.objectContaining({
-              data: expect.objectContaining({ executionId: unanswered.id, values: { answer: 'yes' } }),
+              data: expect.objectContaining({
+                executionId: unanswered.id,
+                values: { answer: 'yes', 'ask:answer': 'yes' },
+              }),
             }),
             expect.objectContaining({
-              data: expect.objectContaining({ values: { trip: 'Lisbon', answer: 'no' } }),
+              data: expect.objectContaining({ values: { trip: 'Lisbon', answer: 'no', 'ask:answer': 'no' } }),
             }),
           ]);
         });
@@ -2059,9 +2136,17 @@ describe('workflow change causation', () => {
       },
     ] as never);
     mocks.person.getAssetIdsForPeople.mockResolvedValueOnce(ids);
+    mocks.person.getByGroupId.mockResolvedValueOnce({ name: 'Emma' } as never);
     await sut.onPersonNamed({ ownerId, personGroupId: newUuid() });
     expect(mocks.workflow.search).toHaveBeenCalledWith({ trigger: WorkflowTrigger.PersonNamed, enabled: true });
     expect(mocks.job.queueAll.mock.calls[0][0]).toHaveLength(2);
+    // {{person}} is who was named, whoever else is in the photo
+    expect(mocks.job.queueAll.mock.calls[0][0][0]).toMatchObject({ data: { values: { person: 'Emma' } } });
+    // a hidden person's name is not written anywhere
+    mocks.person.getAssetIdsForPeople.mockResolvedValueOnce(ids);
+    mocks.person.getByGroupId.mockResolvedValueOnce({ name: 'Emma', isHidden: true } as never);
+    await sut.onPersonNamed({ ownerId, personGroupId: newUuid() });
+    expect(mocks.job.queueAll.mock.calls[1][0][0]).toMatchObject({ data: { values: { person: '' } } });
   });
   it('does not execute plugins from a changed frozen definition', async () => {
     const { sut, mocks } = newTestService(WorkflowExecutionService);

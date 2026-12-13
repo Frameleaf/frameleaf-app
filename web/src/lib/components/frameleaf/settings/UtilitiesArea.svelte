@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import MobileApps from '$lib/components/frameleaf/settings/utilities/MobileApps.svelte';
   import Phones from '$lib/components/frameleaf/settings/utilities/Phones.svelte';
+  import UploadSkips from '$lib/components/frameleaf/settings/utilities/UploadSkips.svelte';
   import DuplicateUtility from '$lib/components/frameleaf/DuplicateUtility.svelte';
   import LargeFilesUtility from '$lib/components/frameleaf/LargeFilesUtility.svelte';
   import LivePhotosUtility from '$lib/components/frameleaf/LivePhotosUtility.svelte';
@@ -166,6 +167,7 @@
         </section>
       {:else if data.tool === 'downloads'}<MobileApps />
       {:else if data.tool === 'phones'}<Phones />
+      {:else if data.tool === 'upload-skips'}<UploadSkips />
       {:else if data.tool === 'icloud' && reviewConnection}
         <ICloudReview connectionId={reviewConnection} onBack={closeICloudReview} />
       {:else if data.tool === 'icloud'}<ICloudSyncPanel initial={data.initial} />
@@ -182,7 +184,7 @@
       {/if}
       <!-- UT-11: every tool but Duplicate review shows the shared history (UtilitiesManager.jsx:946);
            Missing and Damaged media show Library Care's own, with its scans and searches. -->
-      {#if !['duplicates', 'missing-media', 'corrupt-media', 'location-history'].includes(data.tool)}
+      {#if !['duplicates', 'missing-media', 'corrupt-media', 'location-history', 'upload-skips'].includes(data.tool)}
         <UtilityHistory />
       {/if}
     </div>

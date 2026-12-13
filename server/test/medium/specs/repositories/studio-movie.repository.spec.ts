@@ -1,5 +1,6 @@
 import type { Kysely } from 'kysely';
 import type { DB } from 'src/schema/index.js';
+import { AssetEditAction } from 'src/dtos/editing.dto.js';
 import { AssetType, AssetVisibility } from 'src/enum.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
@@ -55,15 +56,30 @@ describe(StudioMovieRepository.name, () => {
     await photo('2022-01-01', 200, { deletedAt: new Date() });
     await photo('2022-01-01', 200, { type: AssetType.Video });
     await photo('2022-01-01', 200, { ownerId: other.id });
+    const turned = await photo('2022-01-01', 200); // its face was measured before it was turned
+    const brightened = await photo('2023-01-01', 200);
+    await database
+      .insertInto('asset_edit')
+      .values([
+        { assetId: turned, action: AssetEditAction.Rotate, parameters: { angle: 90 }, sequence: 0 },
+        { assetId: brightened, action: AssetEditAction.AutoEnhance, parameters: { enabled: true }, sequence: 0 },
+      ])
+      .execute();
 
     await expect(sut.getYearsPerson(user.id, person.personGroupId)).resolves.toEqual({
       name: 'Ava',
       birthDate: '2015-03-04',
+      birthIsGuess: false,
     });
+    await database
+      .insertInto('person_profile')
+      .values({ ownerId: user.id, personId: person.personGroupId, birthDatePrecision: 'about' })
+      .execute();
+    await expect(sut.getYearsPerson(user.id, person.personGroupId)).resolves.toMatchObject({ birthIsGuess: true });
     await expect(sut.getYearsPerson(other.id, person.personGroupId)).resolves.toBeUndefined();
 
     const candidates = await sut.getYearsCandidates(person.personGroupId, user.id);
-    expect(candidates.map(({ assetId }) => assetId)).toEqual([large, nextYear, small]);
+    expect(candidates.map(({ assetId }) => assetId)).toEqual([large, nextYear, brightened, small]);
     expect(candidates[0]).toEqual(
       expect.objectContaining({ day: '2020-06-01', aspect: 2, bestScore: null, eyesOpen: null }),
     );

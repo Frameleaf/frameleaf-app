@@ -259,9 +259,15 @@ passed acceptance against a real iPhone gain-map HEIC sample (see
 `server/test/native/fixtures/README.md`) and on a physical HDR display
 (2026-12-12). It is `false` on a server without the HDR codec, and for up to 30 seconds after a codec check
 that did not answer in time.
-New HDR and SDR renditions publish together through the existing job lease;
-failed regeneration retains the prior set. No original or Live Photo motion is
-rewritten.
+The SDR renditions of a gain-map photo publish first and the upload is announced
+then; its HDR renditions follow in a job of their own. Until they do,
+`hdrPreview` and `hdrFullsize` are `false`, `auto` returns the SDR rendition with
+`Cache-Control: private, no-cache`, and `hdr` fails. When they are ready the
+server sends `AssetHdrReadyV1` to the owner's sessions with the photo's ID and
+nothing else; read the photo again for its new `imageRenditions`. The same
+`auto` address then returns HDR. A PQ or HLG photo without a gain map publishes both together, because its SDR rendition
+is made from the HDR one. Failed regeneration retains the prior set. No original
+or Live Photo motion is rewritten.
 
 An SDR recipe (version 1) on an HDR photo is carried to version 6 when it is
 saved, previewed, imported or rendered. Its edits carry over, and only the fields

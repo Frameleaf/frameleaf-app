@@ -2981,33 +2981,89 @@ export class AssetRepository {
   }
 
   /**
-   * FL-813: a page of the owner's skip list, latest deletion first, one row per file. Items deleted while
-   * Locked are left out (and not counted) unless `includeLocked`.
+   * FL-1625: the owner's own uploads put in the Trash since the option was turned on. They are not skipped
+   * (the library still holds them), but the list can show them so they can be brought back. Locked ones only
+   * when `includeLocked`, and never what `privacy` hides, as in the Trash itself.
    */
-  @GenerateSql({ params: [DummyValue.UUID, DummyValue.DATE, { limit: 50, offset: 0, includeLocked: false }] })
+  private trashedSince(ownerId: string, since: Date, includeLocked: boolean, privacy: HiddenContentQueryOptions) {
+    return this.db
+      .selectFrom('asset')
+      .where('asset.ownerId', '=', asUuid(ownerId))
+      .where('asset.status', '=', AssetStatus.Trashed)
+      .where('asset.deletedAt', '>=', since)
+      .where('asset.libraryId', 'is', null)
+      .where('asset.isExternal', '=', false)
+      .where('asset.visibility', '!=', AssetVisibility.Hidden)
+      .$if(!includeLocked, (qb) => qb.where(isNotLocked('asset')))
+      .$call((qb) => withHiddenContentFilter(qb, privacy));
+  }
+
+  /**
+   * FL-813: a page of the owner's skip list, latest deletion first, one row per file. Items deleted while
+   * Locked are left out (and not counted) unless `includeLocked`. FL-1625: each row has the file's name
+   * when it was kept, and with `trashed` (what this session may not see there) the list also holds what is
+   * still in the Trash, with its id, so it can be brought back.
+   */
+  @GenerateSql({
+    params: [DummyValue.UUID, DummyValue.DATE, { limit: 50, offset: 0, includeLocked: false, trashed: {} }],
+  })
   async getUploadSkipList(
     ownerId: string,
     since: Date,
-    { limit, offset, includeLocked }: { limit: number; offset: number; includeLocked: boolean },
+    {
+      limit,
+      offset,
+      includeLocked,
+      trashed,
+    }: { limit: number; offset: number; includeLocked: boolean; trashed?: HiddenContentQueryOptions },
   ) {
-    const items = await this.uploadSkips(ownerId, since, { includeLocked })
-      .select((eb) => [
-        'deletion.checksum',
-        eb.fn.max('deletion.deletedAt').as('deletedAt'),
+    const skipped = this.uploadSkips(ownerId, since, { includeLocked })
+      .select([
+        sql<Buffer>`deletion.checksum`.as('checksum'),
+        sql<Date>`max(deletion."deletedAt")`.as('deletedAt'),
         sql<boolean>`bool_or(deletion."wasLocked")`.as('wasLocked'),
+        sql<string | null>`(array_agg(deletion."originalFileName" order by deletion."deletedAt" desc))[1]`.as(
+          'originalFileName',
+        ),
+        sql<string | null>`null::uuid`.as('assetId'),
       ])
-      .groupBy('deletion.checksum')
-      .orderBy('deletedAt', 'desc')
-      .orderBy('deletion.checksum')
+      .groupBy('deletion.checksum');
+    const rows = trashed
+      ? skipped.unionAll(
+          this.trashedSince(ownerId, since, includeLocked, trashed).select([
+            sql<Buffer>`asset.checksum`.as('checksum'),
+            sql<Date>`asset."deletedAt"`.as('deletedAt'),
+            isLocked('asset').as('wasLocked'),
+            sql<string | null>`asset."originalFileName"`.as('originalFileName'),
+            sql<string | null>`asset.id`.as('assetId'),
+          ]),
+        )
+      : skipped;
+    const items = await this.db
+      .selectFrom(rows.as('skip'))
+      .selectAll()
+      .orderBy('skip.deletedAt', 'desc')
+      .orderBy('skip.checksum')
       .limit(limit)
       .offset(offset)
       .execute();
-    const { total } = await this.uploadSkips(ownerId, since, { includeLocked })
-      .select(sql<string>`count(distinct deletion.checksum)`.as('total'))
+    const { total } = await this.db
+      .selectFrom(rows.as('skip'))
+      .select(sql<string>`count(*)`.as('total'))
       .executeTakeFirstOrThrow();
     return {
-      items: items.flatMap(({ checksum, deletedAt, wasLocked }) =>
-        checksum ? [{ checksum, deletedAt: new Date(deletedAt as unknown as string | Date), wasLocked }] : [],
+      items: items.flatMap(({ checksum, deletedAt, wasLocked, originalFileName, assetId }) =>
+        checksum
+          ? [
+              {
+                checksum,
+                deletedAt: new Date(deletedAt as unknown as string | Date),
+                wasLocked,
+                originalFileName,
+                assetId,
+              },
+            ]
+          : [],
       ),
       total: Number(total),
     };
