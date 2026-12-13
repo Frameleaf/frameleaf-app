@@ -3239,6 +3239,7 @@
   "frameleaf_account_request_message_problem": "Die Nachricht darf höchstens {limit} Zeichen lang sein.",
   "frameleaf_account_request_name": "Dein Name",
   "frameleaf_account_request_name_problem": "Gib deinen Namen ein.",
+  "frameleaf_account_request_name_too_long": "Verwende einen Namen mit höchstens {limit} Zeichen.",
   "frameleaf_account_request_new_here": "Neu hier?",
   "frameleaf_account_request_no_message": "Keine Nachricht",
   "frameleaf_account_request_none": "Keine Anfragen offen. Neue erscheinen hier und in deinen Mitteilungen.",

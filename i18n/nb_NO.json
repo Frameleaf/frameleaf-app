@@ -3239,6 +3239,7 @@
   "frameleaf_account_request_message_problem": "Hold meldingen under {limit} tegn.",
   "frameleaf_account_request_name": "Navnet ditt",
   "frameleaf_account_request_name_problem": "Skriv inn navnet ditt.",
+  "frameleaf_account_request_name_too_long": "Bruk et navn på maks {limit} tegn.",
   "frameleaf_account_request_new_here": "Ny her?",
   "frameleaf_account_request_no_message": "Ingen melding",
   "frameleaf_account_request_none": "Ingen forespørsler venter. Nye vises her og i varslene dine.",

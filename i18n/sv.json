@@ -3235,6 +3235,7 @@
   "frameleaf_account_request_message_problem": "Håll meddelandet under {limit} tecken.",
   "frameleaf_account_request_name": "Ditt namn",
   "frameleaf_account_request_name_problem": "Skriv ditt namn.",
+  "frameleaf_account_request_name_too_long": "Använd ett namn på högst {limit} tecken.",
   "frameleaf_account_request_new_here": "Ny här?",
   "frameleaf_account_request_no_message": "Inget meddelande",
   "frameleaf_account_request_none": "Inga förfrågningar väntar. Nya visas här och i dina aviseringar.",

@@ -3240,6 +3240,7 @@
   "frameleaf_account_request_message_problem": "Wiadomość może mieć najwyżej {limit} znaków.",
   "frameleaf_account_request_name": "Twoje imię",
   "frameleaf_account_request_name_problem": "Wpisz swoje imię.",
+  "frameleaf_account_request_name_too_long": "Użyj imienia o długości do {limit} znaków.",
   "frameleaf_account_request_new_here": "Jesteś tu nowy?",
   "frameleaf_account_request_no_message": "Brak wiadomości",
   "frameleaf_account_request_none": "Brak oczekujących próśb. Nowe pojawią się tutaj i w powiadomieniach.",

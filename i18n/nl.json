@@ -3239,6 +3239,7 @@
   "frameleaf_account_request_message_problem": "Houd het bericht onder de {limit} tekens.",
   "frameleaf_account_request_name": "Je naam",
   "frameleaf_account_request_name_problem": "Vul je naam in.",
+  "frameleaf_account_request_name_too_long": "Gebruik een naam van maximaal {limit} tekens.",
   "frameleaf_account_request_new_here": "Nieuw hier?",
   "frameleaf_account_request_no_message": "Geen bericht",
   "frameleaf_account_request_none": "Geen aanvragen die wachten. Nieuwe verschijnen hier en in je meldingen.",

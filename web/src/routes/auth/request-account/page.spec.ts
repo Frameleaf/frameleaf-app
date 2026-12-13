@@ -99,9 +99,17 @@ describe('Request an account (FL-876)', () => {
     expect(createAccountRequest).toHaveBeenCalled();
   });
 
-  it('takes a name no longer than the server does', () => {
+  it('takes a name of up to 100 characters, not counting spaces around it', async () => {
+    vi.mocked(createAccountRequest).mockResolvedValue(undefined as never);
     render(Page);
-    expect(screen.getByLabelText(en.frameleaf_account_request_name)).toHaveAttribute('maxlength', '100');
+    await fill({ name: 'a'.repeat(101), email: 'sam.rivera@example.test' });
+    await send();
+    expect(screen.getByText('Use a name of up to 100 characters.')).toBeInTheDocument();
+    expect(createAccountRequest).not.toHaveBeenCalled();
+
+    await fill({ name: ` ${'a'.repeat(100)} `, email: 'sam.rivera@example.test' });
+    await send();
+    await waitFor(() => expect(createAccountRequest).toHaveBeenCalledTimes(1));
   });
 
   it('says requests are turned off when the server is not taking them', () => {

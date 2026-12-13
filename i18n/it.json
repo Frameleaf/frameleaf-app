@@ -3239,6 +3239,7 @@
   "frameleaf_account_request_message_problem": "Il messaggio deve avere meno di {limit} caratteri.",
   "frameleaf_account_request_name": "Il tuo nome",
   "frameleaf_account_request_name_problem": "Inserisci il tuo nome.",
+  "frameleaf_account_request_name_too_long": "Usa un nome di massimo {limit} caratteri.",
   "frameleaf_account_request_new_here": "Sei nuovo?",
   "frameleaf_account_request_no_message": "Nessun messaggio",
   "frameleaf_account_request_none": "Nessuna richiesta in attesa. Le nuove compaiono qui e nelle tue notifiche.",

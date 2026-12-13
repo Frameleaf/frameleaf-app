@@ -35,6 +35,8 @@
     const found: typeof errors = {};
     if (!name.trim()) {
       found.name = $t('frameleaf_account_request_name_problem');
+    } else if (name.trim().length > NAME_LIMIT) {
+      found.name = $t('frameleaf_account_request_name_too_long', { values: { limit: NAME_LIMIT } });
     }
     if (!EMAIL.test(email.trim())) {
       found.email = $t('frameleaf_account_request_email_problem');
@@ -124,7 +126,7 @@
           id="request-name"
           name="name"
           autocomplete="name"
-          maxlength={NAME_LIMIT}
+          maxlength={NAME_LIMIT + 50}
           autofocus
           bind:value={name}
           oninput={() => (errors.name = undefined)}
