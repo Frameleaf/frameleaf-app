@@ -11064,7 +11064,7 @@
   "frameleaf_export_import_another": "Importar outra exportação",
   "frameleaf_export_importing_title": "A importar do {name}",
   "frameleaf_export_in_part": "No {name}",
-  "frameleaf_export_in_trash": "{count, plural, one {# fotografia está apenas na sua Reciclagem. Restaure-a a partir daí para a manter.} other {# fotografias estão apenas na sua Reciclagem. Restaure-as a partir daí para as manter.}}",
+  "frameleaf_export_in_trash": "{count, plural, one {# foto está apenas na tua Reciclagem. Restaura-a a partir daí para a manteres.} other {# fotos estão apenas na tua Reciclagem. Restaura-as a partir daí para as manteres.}}",
   "frameleaf_export_keep_open_body": "Depois do carregamento, tudo acontece no servidor. Com uma exportação grande, podes então fechar o navegador e voltar quando a importação terminar.",
   "frameleaf_export_keep_open_title": "Mantém esta página aberta até o carregamento terminar",
   "frameleaf_export_leave_body": "Isto corre no servidor. Volta a esta página quando quiseres para ver como está a correr.",

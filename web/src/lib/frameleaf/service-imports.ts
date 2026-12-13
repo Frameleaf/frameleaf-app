@@ -75,7 +75,7 @@ export const isFlickrPhotoPart = (name: string) => FLICKR_PART.test(name);
 
 /**
  * The first number missing from the Flickr photo files uploaded so far, when the numbers have a gap.
- * A missing last part cannot be seen from the names; the check lists its photos in the report.
+ * A missing last part cannot be seen from the names; nor does the check list its photos.
  */
 export const flickrMissingPart = (names: readonly string[]): number | undefined => {
   const numbers = new Set(names.flatMap((name) => FLICKR_PART.exec(name)?.[1] ?? []).map(Number));
@@ -106,8 +106,8 @@ export type EmptyExport = 'nomedia' | 'nofiles' | 'wrong';
 
 /**
  * Why a checked export holds nothing to import: a Telegram export saved without its files, a
- * WhatsApp chat exported "Without media" (both name photos they do not hold), or not an export of
- * this kind. The server takes any photos in a ZIP, so one with no file Flickr names, no details and
+ * WhatsApp chat exported "Without media" (only the chat's own file is in it; how it names what is
+ * missing depends on the phone's language), or not an export of this kind. The server takes any photos in a ZIP, so one with no file Flickr names, no details and
  * no albums is somebody's own photos rather than a Flickr export.
  */
 export const emptyExport = (
@@ -123,8 +123,8 @@ export const emptyExport = (
   if (items > 0) {
     return;
   }
-  if ((run.report?.notIncluded ?? 0) === 0) {
-    return 'wrong';
+  if (format === 'whatsapp') {
+    return run.counts.files > 0 ? 'nomedia' : 'wrong';
   }
-  return format === 'telegram' ? 'nofiles' : 'nomedia';
+  return (run.report?.notIncluded ?? 0) > 0 ? 'nofiles' : 'wrong';
 };

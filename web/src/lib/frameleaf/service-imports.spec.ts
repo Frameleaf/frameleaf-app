@@ -12,9 +12,9 @@ import {
 import { driveRun } from '@test-data/frameleaf/cloud-drives';
 
 type Checked = Pick<TakeoutResponseDto, 'counts' | 'albums' | 'report' | 'sources'>;
-const checked = (items: number, report: object = {}, name = 'holiday-backup.zip') =>
+const checked = (items: number, report: object = {}, name = 'holiday-backup.zip', files = items) =>
   ({
-    counts: { items },
+    counts: { items, files },
     albums: [],
     report,
     sources: [{ name }],
@@ -76,7 +76,8 @@ describe('Flickr and chat exports (FL-1045, FL-1048)', () => {
   it('says why a checked export holds nothing to import', () => {
     expect(emptyExport(checked(5), 'flickr')).toBeUndefined();
     expect(emptyExport(checked(0, { notIncluded: 40 }), 'telegram')).toBe('nofiles');
-    expect(emptyExport(checked(0, { notIncluded: 4 }), 'whatsapp')).toBe('nomedia');
+    expect(emptyExport(checked(0, {}, 'chat.zip', 1), 'whatsapp')).toBe('nomedia');
+    expect(emptyExport(checked(0, {}, 'chat.zip', 1), 'telegram')).toBe('wrong');
     // Somebody's own photos, and Flickr's photo files added without the part that describes them.
     expect(emptyExport(checked(5, { missingMetadata: 5 }), 'flickr')).toBe('wrong');
     expect(emptyExport(checked(5, { missingMetadata: 5 }, 'data-download-1 (1).zip'), 'flickr')).toBeUndefined();

@@ -778,6 +778,21 @@ describe(TakeoutWorkerService.name, () => {
       expect(assetMedia.uploadAsset).not.toHaveBeenCalled();
     });
 
+    it('matches the copy the library keeps when the other digest names one in the trash', async () => {
+      pending = [[itemOf()]];
+      assetMedia.bulkUploadCheck.mockResolvedValue({
+        results: [
+          { id: 'sha256', assetId: '0195e2a0-0000-7000-8000-0000000000ff', isTrashed: true },
+          { id: 'sha1', assetId, isTrashed: false },
+        ],
+      });
+
+      await sut.run(operationOf('import'), claimToken);
+
+      expect(repository.itemAsset).toHaveBeenCalledWith(itemOf().id, assetId, 'matched');
+      expect(repository.itemDone).toHaveBeenCalledWith(itemOf().id, 'matched');
+    });
+
     it('gives failed items one automatic retry before reporting them', async () => {
       pending = [[itemOf()]];
       albums.addAssets.mockResolvedValue([{ id: assetId, success: false, error: BulkIdErrorReason.NO_PERMISSION }]);

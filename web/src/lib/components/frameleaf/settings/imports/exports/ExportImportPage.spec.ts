@@ -291,6 +291,18 @@ describe('One Flickr or chat export’s page (FL-1045, FL-1048)', () => {
     expect(sdkMock.deleteTakeoutArchive).not.toHaveBeenCalled();
   });
 
+  it('still has the files when trying again fails before the first one goes', async () => {
+    sdkMock.getTakeoutImport.mockResolvedValueOnce(uploading());
+    sdkMock.getTakeoutImport.mockRejectedValue(new Error('offline'));
+    const { container } = open('flickr', '&import=i1');
+    await screen.findByRole('button', { name: /Add more/ });
+    await choose(container, [new File(['one'], 'data-download-1.zip'), new File(['two!'], 'data-download-2.zip')]);
+    for (const name of ['data-download-1.zip', 'data-download-2.zip']) {
+      expect(await screen.findByRole('button', { name: new RegExp(String.raw`Remove\s*${name}`) })).toBeInTheDocument();
+    }
+    expect(sdkMock.createTakeoutArchive).not.toHaveBeenCalled();
+  });
+
   it('lists a file chosen twice once', async () => {
     sdkMock.getTakeoutImport.mockResolvedValue(uploading());
     sdkMock.createTakeoutArchive.mockReturnValue(new Promise(() => {}) as never);

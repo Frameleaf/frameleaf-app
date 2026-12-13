@@ -326,6 +326,12 @@
     await refresh();
   };
 
+  /** Keeps files that did not go, once each, so trying again has them. */
+  const keep = (files: File[]) => {
+    const others = unsent.filter((old) => files.every(({ name, size }) => old.name !== name || old.size !== size));
+    unsent = [...others, ...files];
+  };
+
   /** Sends every file waiting. One that cannot be sent stays listed as stopped, and the rest still go. */
   const send = async (importId: string) => {
     controller = new AbortController();
@@ -340,7 +346,7 @@
           signal.throwIfAborted();
           problem ??= error;
           enqueue([]);
-          unsent = [...unsent, file];
+          keep([file]);
           // What the server holds is asked before the bar goes, so none shows less than arrived.
           await refresh().catch(() => {});
         }
@@ -352,6 +358,9 @@
     } finally {
       controller = undefined;
       active = undefined;
+      if (!signal.aborted) {
+        keep(queue);
+      }
       queue = [];
       waiting = [];
     }
