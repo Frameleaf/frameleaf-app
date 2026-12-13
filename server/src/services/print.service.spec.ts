@@ -220,7 +220,10 @@ describe(PrintService.name, () => {
 
     it('leaves a charge nobody answered pending, so it is settled later and never called unpaid', async () => {
       vi.spyOn(sut.cloudCheckout, 'charge').mockRejectedValueOnce(new Error('timeout'));
-      await expect(sut.createOrder(auth, dto)).rejects.toMatchObject({ status: 503, response: { code: 'unconfirmed' } });
+      await expect(sut.createOrder(auth, dto)).rejects.toMatchObject({
+        status: 503,
+        response: { code: 'unconfirmed' },
+      });
       expect(prints.setPayment).not.toHaveBeenCalled();
       expect(mocks.job.queue).not.toHaveBeenCalled();
     });
@@ -233,7 +236,10 @@ describe(PrintService.name, () => {
         }),
       );
       const charge = vi.spyOn(sut.cloudCheckout, 'charge');
-      await expect(sut.createOrder(auth, dto)).rejects.toMatchObject({ status: 409, response: { code: 'idempotency' } });
+      await expect(sut.createOrder(auth, dto)).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'idempotency' },
+      });
       expect(charge).not.toHaveBeenCalled();
     });
 
