@@ -281,6 +281,8 @@ describe('AutomationCanvas', () => {
 
   describe('test run', () => {
     const answer = {
+      evaluatedAt: '2026-12-12T00:00:00.000Z',
+      issues: [],
       count: 1204,
       nodes: [
         {

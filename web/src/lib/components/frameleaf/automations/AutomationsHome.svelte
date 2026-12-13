@@ -122,15 +122,22 @@
       return none;
     }
   };
+  let approvalsRead = 0;
   /** Read again each time the list shows, so a save that cancelled waiting photos is counted. */
   const loadWaiting = async (list: WorkflowResponseDto[]) => {
+    const mine = ++approvalsRead;
     const [requests, counts] = await Promise.all([
-      orNone(() => getWorkflowApprovals(), []),
+      orNone(() => getWorkflowApprovals(), undefined),
       // ponytail: one request per automation; the ceiling is a person with a few hundred automations
-      Promise.all(list.map((item) => orNone(async () => (await getWorkflowWaiting({ id: item.id })).count, 0))),
+      Promise.all(list.map((item) => orNone(async () => (await getWorkflowWaiting({ id: item.id })).count, undefined))),
     ]);
-    approvals = requests;
-    waiting = Object.fromEntries(list.map((item, i) => [item.id, counts[i]]));
+    // what could not be read stays as it was; a read from before an answer would bring that photo back
+    if (requests && mine === approvalsRead) {
+      approvals = requests;
+    }
+    for (const [i, item] of list.entries()) {
+      waiting[item.id] = counts[i] ?? waiting[item.id] ?? 0;
+    }
   };
 
   const load = async () => {
@@ -161,14 +168,14 @@
     }
   });
 
-  /** Answered photos carry on (or stop), so they no longer wait in their automation. */
+  /**
+   * Answered photos leave the list at once. The server hands out a hundred requests at a time, and a photo
+   * of an automation that is off still waits after its answer, so both are read again.
+   */
   const onAnswered = (ids: string[]) => {
-    for (const request of approvals) {
-      if (ids.includes(request.id)) {
-        waiting[request.workflowId] = Math.max(0, (waiting[request.workflowId] ?? 1) - 1);
-      }
-    }
+    const answered = new Set(approvals.filter(({ id }) => ids.includes(id)).map(({ workflowId }) => workflowId));
     approvals = approvals.filter((item) => !ids.includes(item.id));
+    void loadWaiting(workflows.filter(({ id }) => answered.has(id)));
   };
 
   /** Kit 3 refuses `noScroll`/`keepFocus` (and deprecates `replaceState`); `reset: false` keeps scroll and focus. */

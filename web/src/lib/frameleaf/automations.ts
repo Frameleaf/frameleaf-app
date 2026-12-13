@@ -487,7 +487,7 @@ export type ApprovalGroup = {
   id: string;
   name: string;
   requests: WorkflowApprovalResponseDto[];
-  /** The oldest request's deadline: the first photo the automation gives up on. */
+  /** The earliest deadline: the first photo the automation gives up on. */
   answerBy: string;
 };
 
@@ -499,7 +499,7 @@ export function approvalGroups(
   requests: WorkflowApprovalResponseDto[],
   order: ReadonlyArray<{ id: string; name: string | null }>,
 ): ApprovalGroup[] {
-  const groups = new Map<string, ApprovalGroup & { askedAt: string }>();
+  const groups = new Map<string, ApprovalGroup>();
   for (const request of requests) {
     const group = groups.get(request.workflowId);
     if (!group) {
@@ -509,14 +509,12 @@ export function approvalGroups(
         name: listed ? (listed.name ?? '') : request.workflowName,
         requests: [request],
         answerBy: request.answerBy,
-        askedAt: request.askedAt,
       });
       continue;
     }
     group.requests.push(request);
-    // the deadline is the oldest request's (askedAt is an ISO time, so it sorts as text)
-    if (request.askedAt < group.askedAt) {
-      group.askedAt = request.askedAt;
+    // blocks can wait for different times, so it is not always the oldest request's (ISO times sort as text)
+    if (request.answerBy < group.answerBy) {
       group.answerBy = request.answerBy;
     }
   }

@@ -149,7 +149,7 @@
         waiting = count;
       }
     } catch {
-      // ponytail: unknown counts as none; the ceiling is a save that does not ask when the count failed to load
+      // ponytail: the last count stands (none at first); the ceiling is a save that does not ask when no count could load
     }
   };
   onMount(() => {
@@ -259,12 +259,17 @@
       justSaved = false;
       return;
     }
-    if (stored && waiting > 0 && !waitingAnswer) {
-      askWaiting = true;
-      return;
-    }
     // held from the click, so a second click cannot open a second confirmation
     saving = true;
+    if (stored && !waitingAnswer) {
+      // photos may have stopped in it since the editor opened
+      await loadWaiting(stored.id);
+      if (waiting > 0) {
+        saving = false;
+        askWaiting = true;
+        return;
+      }
+    }
     const run = runsOnLibrary;
     try {
       // a run on the library is confirmed before anything is saved or run; the count is quoted only while
@@ -531,7 +536,7 @@
       photos={!isEvent}
       allowBlocks={!isEvent}
       workflowId={stored?.id}
-      {others}
+      others={others.filter((item) => item.id !== stored?.id)}
       timezone={capabilities?.timezone ?? null}
       loadFailed={capabilitiesFailed}
       retrying={capabilitiesLoading}

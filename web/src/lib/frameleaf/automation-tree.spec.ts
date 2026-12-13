@@ -232,6 +232,33 @@ describe('FL-1975 automation tree helpers & serialization', () => {
     ]);
   });
 
+  it('refuses the block settings the server refuses', () => {
+    const block = (kind: string, config: Record<string, unknown>, paths: WorkflowDraftBlock['paths'] = []) => ({
+      id: `b-${kind}`,
+      kind,
+      name: null,
+      config,
+      paths,
+      extra: {},
+    });
+    const problemsOf = (...nodes: Array<WorkflowDraftBlock | WorkflowDraftStep>) =>
+      workflowProblems(withDraftTree(emptyDraft(), nodes), methods, triggers).map(({ message }) => message);
+    const failed = [{ id: 'failed', name: null, source: null, steps: [], extra: {} }];
+    const answer = { ...createSplitBlock(), id: 'answer', config: { on: 'answer' } };
+    answer.paths[0].source = { filter: {} };
+
+    expect(problemsOf(block('wait', { minutes: 5 }))).toEqual([]);
+    expect(problemsOf(block('wait', { minutes: 5, until: '18:00' }))).toEqual([en.automation_wait_problem]);
+    expect(problemsOf(block('ask', {}))).toEqual([]);
+    expect(problemsOf(block('ask', { days: 2 }))).toEqual([en.automation_problem_ask]);
+    expect(problemsOf(step('assetArchive'), block('onError', { retries: 5 }, failed))).toEqual([]);
+    expect(problemsOf(step('assetArchive'), block('onError', { retries: 6 }, failed))).toEqual([
+      en.automation_problem_on_error_retries,
+    ]);
+    expect(problemsOf(answer)).toEqual([en.automation_problem_split_answer]);
+    expect(problemsOf(block('ask', {}), answer)).toEqual([]);
+  });
+
   it('reconciles saved ids inside nested tree nodes', () => {
     const split = createSplitBlock();
     split.paths[0].steps = [step('assetArchive')];
