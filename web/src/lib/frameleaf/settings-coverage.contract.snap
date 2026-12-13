@@ -1431,6 +1431,9 @@
   "preferences.memories.occasions": {
     "type": "boolean"
   },
+  "preferences.memories.onThisDayPush": {
+    "type": "boolean"
+  },
   "preferences.memories.pushTime": {
     "type": "string"
   },

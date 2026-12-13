@@ -226,6 +226,9 @@ export const PREFERENCE_WORDS: Readonly<Record<string, Words>> = Object.freeze({
     values: count('frameleaf_prefs_tools_seconds'),
   },
   'memories.occasions': { label: 'frameleaf_prefs_tools_memories_occasions' },
+  'memories.onThisDayPush': { label: 'frameleaf_prefs_tools_memories_day' },
+  'memories.pushTime': { label: 'frameleaf_prefs_tools_memories_day_time_label' },
+  'memories.pushTimeZone': { label: 'frameleaf_info_time_zone' },
   'memories.occasionRegion': {
     label: 'frameleaf_prefs_tools_memories_occasion_region',
     values: {
