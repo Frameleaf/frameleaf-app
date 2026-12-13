@@ -139,6 +139,8 @@
     if (added) {
       fresh = added.id;
       removedAll = false;
+      // FL-2058: list it from the save result first, so the banner never sits above "no passkey yet"
+      passkeys = [...(passkeys ?? []).filter((item) => item.id !== added.id), added];
       said = $t('frameleaf_passkey_added', { values: { name: added.name } });
       await load();
     }

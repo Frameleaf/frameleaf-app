@@ -728,6 +728,16 @@
   "machineLearning.clip.modelName": {
     "type": "string"
   },
+  "machineLearning.clip.wildlife.enabled": {
+    "type": "boolean"
+  },
+  "machineLearning.clip.wildlife.scope": {
+    "type": "string",
+    "enum": [
+      "all",
+      "birds"
+    ]
+  },
   "machineLearning.clip.zeroShotTagging.enabled": {
     "type": "boolean"
   },
@@ -1364,6 +1374,12 @@
   "preferences.libraryView.partnerPhotos": {
     "type": "boolean"
   },
+  "preferences.libraryView.quickFilterButtons": {
+    "type": "array"
+  },
+  "preferences.libraryView.quickFilters": {
+    "type": "boolean"
+  },
   "preferences.libraryView.ratings": {
     "type": "boolean"
   },
@@ -1415,7 +1431,16 @@
   "preferences.memories.occasions": {
     "type": "boolean"
   },
+  "preferences.memories.pushTime": {
+    "type": "string"
+  },
+  "preferences.memories.pushTimeZone": {
+    "type": "string"
+  },
   "preferences.memories.sidebarWeb": {
+    "type": "boolean"
+  },
+  "preferences.memories.weeklyRecapPush": {
     "type": "boolean"
   },
   "preferences.notifications.devices": {
@@ -1493,6 +1518,11 @@
   "preferences.sharedLinks.sidebarWeb": {
     "type": "boolean"
   },
+  "preferences.sidebar.albumsCount": {
+    "type": "integer",
+    "minimum": -1,
+    "maximum": 1000
+  },
   "preferences.sidebar.allAlbums": {
     "type": "boolean"
   },
@@ -1502,6 +1532,12 @@
   "preferences.sidebar.archive": {
     "type": "boolean"
   },
+  "preferences.sidebar.automations": {
+    "type": "boolean"
+  },
+  "preferences.sidebar.create": {
+    "type": "boolean"
+  },
   "preferences.sidebar.documents": {
     "type": "boolean"
   },
@@ -1509,6 +1545,9 @@
     "type": "boolean"
   },
   "preferences.sidebar.favorites": {
+    "type": "boolean"
+  },
+  "preferences.sidebar.feed": {
     "type": "boolean"
   },
   "preferences.sidebar.libraryCare": {
@@ -1528,10 +1567,26 @@
     "minimum": 1,
     "maximum": 10
   },
+  "preferences.sidebar.sectionOrder": {
+    "type": "array",
+    "itemEnum": [
+      "shared",
+      "explore",
+      "albums"
+    ]
+  },
   "preferences.sidebar.sharedSpaces": {
     "type": "boolean"
   },
+  "preferences.sidebar.spacesCount": {
+    "type": "integer",
+    "minimum": -1,
+    "maximum": 1000
+  },
   "preferences.sidebar.support": {
+    "type": "boolean"
+  },
+  "preferences.sidebar.tidy": {
     "type": "boolean"
   },
   "preferences.sidebar.trash": {

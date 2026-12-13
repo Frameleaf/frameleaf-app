@@ -109,6 +109,16 @@ export class PhotographyPhotosDto extends createZodDto(
                   closed: z.boolean().describe('The eyes are closed'),
                   soft: z.boolean().describe('The eyes are soft (out of focus)'),
                   checked: z.boolean().describe('The eyes have been checked'),
+                  // FL-1637: optional, so older clients decode the list unchanged
+                  box: z
+                    .object({
+                      x: z.number().min(0).max(1).describe('Left edge').meta({ format: 'double' }),
+                      y: z.number().min(0).max(1).describe('Top edge').meta({ format: 'double' }),
+                      width: z.number().min(0).max(1).describe('Width').meta({ format: 'double' }),
+                      height: z.number().min(0).max(1).describe('Height').meta({ format: 'double' }),
+                    })
+                    .optional()
+                    .describe('Where the face is, as fractions of the image width and height'),
                 }),
               )
               .describe('Each face, left to right'),

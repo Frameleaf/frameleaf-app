@@ -1,6 +1,9 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import {
+  FamilyTreeNodeDto,
+  FamilyTreeResponseDto,
+  FamilyTreeSearchDto,
   PersonRelationshipCreateDto,
   PersonRelationshipsResponseDto,
   PersonRelativeDto,
@@ -10,6 +13,8 @@ import { Permission } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import { PartnerPeopleService } from 'src/services/partner-people.service.js';
 import { requireEntityAccess } from 'src/utils/access.js';
+import { asDateString, asDateTimeString } from 'src/utils/date.js';
+import { mostRelatedPeople, walkFamilyTree } from 'src/utils/family-tree.js';
 import {
   type PersonRelationshipEdge,
   type PersonRelationshipRefusal,
@@ -192,6 +197,98 @@ export class PersonRelationshipService extends BaseService {
       siblings: listed(groups.siblings),
       inferredSiblingIds: groups.inferredSiblingIds.filter((id) => relatives.has(id)),
     };
+  }
+
+  /**
+   * FL-981: the family tree around one of the caller's own people: who is in it, in which generation, and the
+   * relationships between them. It starts from the person asked for, or else the person linked to the caller's own
+   * account, or else whoever has the most relationships; with no relationships at all there is no tree.
+   *
+   * The whole tree costs the same few reads however many people it holds: the owner's relationships once, then the
+   * people on it once. Hidden people are left out unless asked for, and so is anyone this session may not see
+   * (suppressed while it is not unlocked); whoever is only related through them goes with them. The person the tree
+   * was asked to start from is always shown.
+   */
+  async getFamilyTree(auth: AuthDto, dto: FamilyTreeSearchDto): Promise<FamilyTreeResponseDto> {
+    const ownerId = auth.user.id;
+    if (dto.rootId) {
+      await this.requirePerson(auth, Permission.PersonRead, dto.rootId);
+    }
+    const [edges, selfPersonId] = await Promise.all([
+      this.personRepository.getRelationships(ownerId),
+      this.personRepository.getSelfPersonId(ownerId),
+    ]);
+    const empty = { rootId: null, selfId: null, nodes: [], edges: [], truncated: false };
+    const shown = async (ids: string[]) => {
+      const [allowed, rows] = await Promise.all([
+        this.checkAccess({ auth, permission: Permission.PersonRead, ids }),
+        this.personRepository.getFamilyTreePeople(ownerId, ids),
+      ]);
+      return rows.filter((row) => allowed.has(row.personGroupId));
+    };
+
+    let rootId = dto.rootId;
+    if (!rootId && selfPersonId && edges.some((edge) => this.joinsPerson(edge, selfPersonId))) {
+      rootId = selfPersonId;
+    }
+    if (!rootId && edges.length > 0) {
+      // the best-connected people, most first; the first one that would be shown starts the tree
+      const candidates = mostRelatedPeople(edges, 25);
+      const visible = new Set(
+        (await shown(candidates)).filter((row) => dto.withHidden || !row.isHidden).map((row) => row.personGroupId),
+      );
+      rootId = candidates.find((id) => visible.has(id));
+    }
+    if (!rootId) {
+      return empty;
+    }
+
+    const start = rootId;
+    const options = { generations: dto.generations };
+    const reachable = walkFamilyTree(edges, start, options);
+    const people = new Map(
+      (await shown(reachable.generations.keys().toArray())).map((row) => [row.personGroupId, row]),
+    );
+    if (!people.has(start)) {
+      return empty;
+    }
+    const included = (id: string) => {
+      const person = people.get(id);
+      return !!person && (id === start || dto.withHidden || !person.isHidden);
+    };
+    const tree = walkFamilyTree(edges, start, { ...options, include: included });
+
+    const nodes: FamilyTreeNodeDto[] = [];
+    for (const [id, generation] of tree.generations) {
+      const person = people.get(id);
+      if (!person) {
+        continue;
+      }
+      nodes.push({
+        id,
+        name: person.name,
+        generation,
+        personId: id,
+        birthDate: asDateString(person.birthDate),
+        birthDatePrecision: person.birthDatePrecision,
+        deathDate: asDateString(person.deathDate),
+        deathDatePrecision: person.deathDatePrecision,
+        hasThumbnail: !!person.thumbnailPath,
+        isHidden: person.isHidden,
+        updatedAt: asDateTimeString(person.updatedAt),
+      });
+    }
+    return {
+      rootId: start,
+      selfId: selfPersonId && tree.generations.has(selfPersonId) ? selfPersonId : null,
+      nodes,
+      edges: tree.edges,
+      truncated: reachable.truncated || tree.truncated,
+    };
+  }
+
+  private joinsPerson(edge: PersonRelationshipEdge, personGroupId: string) {
+    return edge.personGroupId === personGroupId || edge.relatedPersonGroupId === personGroupId;
   }
 
   /**

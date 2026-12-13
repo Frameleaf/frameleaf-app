@@ -138,6 +138,16 @@ const errorMessages: Record<MediaDownloadErrorCode, string> = {
   failed: 'Media extraction failed.',
 };
 
+/**
+ * FL-1745: the code behind a stored stop reason. Only the sentence is kept with a download; each code has
+ * one sentence, so the code is read back from it and an app can say why in its own language.
+ */
+export const mediaDownloadErrorCode = (message: string | null | undefined): MediaDownloadErrorCode | null => {
+  if (!message) return null;
+  const found = Object.entries(errorMessages).find(([, text]) => text === message);
+  return found ? (found[0] as MediaDownloadErrorCode) : null;
+};
+
 export class MediaDownloadError extends Error {
   constructor(
     public readonly code: MediaDownloadErrorCode,

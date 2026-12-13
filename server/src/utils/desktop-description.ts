@@ -1,7 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { DESCRIPTION_TASK } from 'src/utils/description-result.js';
-import { type DesktopModelProfile, parseDesktopModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
+import { type DesktopModelProfile, loadDesktopModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
 import { canonicalJson } from 'src/utils/object.js';
 
 /**
@@ -22,13 +20,10 @@ export const descriptionEntries = (modelName: string) => ({
   [DESCRIPTION_TASK]: { visual: { modelName, options: {} } },
 });
 
-let catalogue: ReturnType<typeof parseDesktopModelCatalogue> | undefined;
 /** The catalogue profile `modelKey` names for the configured description model; throws when there is none. */
 export const desktopDescriptionProfile = (configured: string, modelKey?: string): DesktopModelProfile => {
   const modelName = desktopDescriptionModel(configured);
-  catalogue ??= parseDesktopModelCatalogue(
-    JSON.parse(readFileSync(join(import.meta.dirname, '../../resources/desktop/model-catalogue.json'), 'utf8')),
-  );
+  const catalogue = loadDesktopModelCatalogue();
   const profile = catalogue.profiles.find(
     (profile) =>
       profile.workload === 'description' &&

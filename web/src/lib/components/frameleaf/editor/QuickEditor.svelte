@@ -2202,7 +2202,7 @@
                           >
                             {$t('frameleaf_editor_export_hdr_jpeg')}
                           </a>
-                          {#if featureFlagsManager.value.imageCapabilities?.experimentalEnabled && featureFlagsManager.value.imageCapabilities.export.includes('hdr-heic')}
+                          {#if featureFlagsManager.value.imageCapabilities?.export.includes('hdr-heic')}
                             <a
                               class="ed-chip"
                               href={developFileUrl(

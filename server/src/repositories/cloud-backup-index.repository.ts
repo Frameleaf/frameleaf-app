@@ -25,6 +25,7 @@ import { DB } from 'src/schema/index.js';
 import { bucketRef } from 'src/utils/cloud-backup.js';
 import { isMotionOfLockedStill, withHiddenContentFilter } from 'src/utils/database.js';
 import { effectiveVisibilityOf, isLocked, isNotLocked } from 'src/utils/locked.js';
+import { backupPersonProfile } from 'src/utils/person-profile-backup.js';
 
 export type CloudBackupManifestRow = {
   id: string;
@@ -1152,22 +1153,41 @@ export class CloudBackupIndexRepository {
     const wanted = new Set(pairs.map(({ ownerId, personId }) => `${ownerId}:${personId}`));
     const rows = await this.db
       .selectFrom('person')
-      .select(['ownerId', 'personGroupId', 'name', 'birthDate', 'isHidden', 'isFavorite'])
-      .where('personGroupId', '=', sql<string>`any(${groupIds}::uuid[])`)
-      .orderBy('personGroupId')
-      .orderBy('ownerId')
+      // FL-1643: the same owner's profile of the person, never another owner's.
+      .leftJoin('person_profile', (join) =>
+        join
+          .onRef('person_profile.ownerId', '=', 'person.ownerId')
+          .onRef('person_profile.personId', '=', 'person.personGroupId'),
+      )
+      .select([
+        'person.ownerId',
+        'person.personGroupId',
+        'person.name',
+        'person.birthDate',
+        'person.isHidden',
+        'person.isFavorite',
+        'person_profile.deathDate',
+        'person_profile.notes',
+        'person_profile.birthDatePrecision',
+        'person_profile.deathDatePrecision',
+      ])
+      .where('person.personGroupId', '=', sql<string>`any(${groupIds}::uuid[])`)
+      .orderBy('person.personGroupId')
+      .orderBy('person.ownerId')
       .execute();
     const records = new Map<string, CloudBackupPerson>();
     for (const row of rows) {
       if (!wanted.has(`${row.ownerId}:${row.personGroupId}`) || records.has(row.personGroupId)) {
         continue;
       }
+      const profile = backupPersonProfile(row);
       records.set(row.personGroupId, {
         ownerId: row.ownerId,
         name: row.name,
         birthDate: row.birthDate ? new Date(row.birthDate as unknown as string).toISOString().slice(0, 10) : null,
         isHidden: row.isHidden,
         isFavorite: row.isFavorite,
+        ...(profile && { profile }),
       });
     }
     return records;

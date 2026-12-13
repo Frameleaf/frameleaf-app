@@ -1,7 +1,9 @@
+import { IANAZone } from 'luxon';
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
 import { HistoryBuilder } from 'src/decorators.js';
 import { AssetOrderSchema, DownloadFormatSchema, UserAvatarColorSchema } from 'src/enum.js';
+import { SIDEBAR_SECTIONS } from 'src/types.js';
 import { DUPLICATE_KEEP_RULES } from 'src/utils/duplicate-keep-rules.js';
 import { NotificationLocalePreferencesSchema } from 'src/utils/notification-locale.js';
 import { OCCASION_REGION_SETTINGS } from 'src/utils/occasions.js';
@@ -71,6 +73,23 @@ const MemoriesUpdateSchema = z
       .enum(OCCASION_REGION_SETTINGS)
       .optional()
       .describe("Whose Mother's Day and Father's Day dates to use; auto follows the account's language and country"),
+    weeklyRecapPush: z
+      .boolean()
+      .optional()
+      .describe('Whether to send a notification when the weekly recap is ready; off by default'),
+    pushTime: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+      .optional()
+      .describe('When the On this day notification arrives, as HH:mm on your clock'),
+    pushTimeZone: z
+      .string()
+      .max(64)
+      .refine((zone) => zone === '' || IANAZone.isValidZone(zone), 'Unknown time zone')
+      .optional()
+      .describe(
+        'Your time zone for pushTime, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too',
+      ),
   })
   .optional()
   .meta({ id: 'MemoriesUpdate' });
@@ -367,6 +386,12 @@ const BestPhotosUpdateSchema = z
   })
   .optional()
   .meta({ id: 'BestPhotosUpdate' });
+/** FL-2069 */
+const SidebarSectionSchema = z
+  .enum(SIDEBAR_SECTIONS)
+  .describe('A section of the web sidebar')
+  .meta({ id: 'SidebarSection' });
+
 const SidebarUpdateSchema = z
   .object({
     favorites: z.boolean().optional().describe('Whether the web sidebar shows Favorites'),
@@ -388,6 +413,30 @@ const SidebarUpdateSchema = z
       .max(10)
       .optional()
       .describe('How many recently opened albums the web sidebar lists'),
+    tidy: z.boolean().optional().describe('Whether the web sidebar shows Tidy'),
+    create: z.boolean().optional().describe('Whether the web sidebar shows Create'),
+    automations: z.boolean().optional().describe('Whether the web sidebar shows Automations'),
+    feed: z.boolean().optional().describe('Whether the web sidebar shows Family feed'),
+    albumsCount: z
+      .int()
+      .min(-1)
+      .max(1000)
+      .optional()
+      .describe('How many top-level albums the web sidebar lists: 0 lists none, -1 every one'),
+    spacesCount: z
+      .int()
+      .min(-1)
+      .max(1000)
+      .optional()
+      .describe('How many shared spaces the web sidebar lists: -1 lists every one'),
+    sectionOrder: z
+      .array(SidebarSectionSchema)
+      .refine(
+        (order) => order.length === SIDEBAR_SECTIONS.length && new Set(order).size === order.length,
+        'Each section must be named once',
+      )
+      .optional()
+      .describe('The order of the web sidebar sections. Names every section once.'),
   })
   .optional()
   .meta({ id: 'SidebarUpdate' });
@@ -423,6 +472,13 @@ const LibraryViewUpdateSchema = z
     browseNames: z.boolean().optional().describe('Browse: whether photos show the file name'),
     workTime: z.boolean().optional().describe('Work: whether photos show the time taken'),
     workNames: z.boolean().optional().describe('Work: whether photos show the file name'),
+    quickFilters: z.boolean().optional().describe('Whether the library shows the quick filters row'),
+    // ids a client knows, not an enum: a newer client's button never breaks an older one
+    quickFilterButtons: z
+      .array(z.string().min(1).max(50))
+      .max(50)
+      .optional()
+      .describe('The buttons in the quick filters row, by id'),
   })
   .optional()
   .describe('Library View menu choices')
@@ -442,6 +498,8 @@ const SavedSearchSchema = z
         message: `Saved search query must be at most ${SAVED_SEARCH_QUERY_MAX_BYTES} bytes of JSON`,
       })
       .describe('The search body to run, as the client sends it to the search endpoints'),
+    // kept on the search itself, so a search withheld while Locked is locked takes its button with it
+    pinned: z.boolean().optional().describe('Whether the search is a button in the quick filters row'),
   })
   .meta({ id: 'SavedSearch' });
 
@@ -543,6 +601,11 @@ const MemoriesResponseSchema = z
     occasionRegion: z
       .string()
       .describe("Whose Mother's Day and Father's Day dates to use; auto follows the account's language and country"),
+    weeklyRecapPush: z
+      .boolean()
+      .describe('Whether to send a notification when the weekly recap is ready; off by default'),
+    pushTime: z.string().describe('When the On this day notification arrives, as HH:mm on your clock'),
+    pushTimeZone: z.string().describe('Your time zone for pushTime; empty follows the server'),
   })
   .meta({ id: 'MemoriesResponse' });
 
@@ -752,6 +815,15 @@ const SidebarResponseSchema = z
     sharedSpaces: z.boolean().describe('Whether the web sidebar shows shared spaces and partner libraries'),
     recentAlbums: z.boolean().describe('Whether the web sidebar shows recently opened albums'),
     recentAlbumsCount: z.int().describe('How many recently opened albums the web sidebar lists'),
+    tidy: z.boolean().describe('Whether the web sidebar shows Tidy'),
+    create: z.boolean().describe('Whether the web sidebar shows Create'),
+    automations: z.boolean().describe('Whether the web sidebar shows Automations'),
+    feed: z.boolean().describe('Whether the web sidebar shows Family feed'),
+    albumsCount: z.int().describe('How many top-level albums the web sidebar lists: 0 lists none, -1 every one'),
+    spacesCount: z.int().describe('How many shared spaces the web sidebar lists: -1 lists every one'),
+    sectionOrder: z
+      .array(SidebarSectionSchema)
+      .describe('The order of the web sidebar sections. Names every section once.'),
   })
   .meta({ id: 'SidebarResponse' });
 
@@ -775,6 +847,8 @@ const LibraryViewResponseSchema = z
     browseNames: z.boolean().describe('Browse: whether photos show the file name'),
     workTime: z.boolean().describe('Work: whether photos show the time taken'),
     workNames: z.boolean().describe('Work: whether photos show the file name'),
+    quickFilters: z.boolean().describe('Whether the library shows the quick filters row'),
+    quickFilterButtons: z.array(z.string()).describe('The buttons in the quick filters row, by id'),
   })
   .describe('Library View menu choices')
   .meta({ id: 'LibraryViewResponse' });
@@ -876,6 +950,8 @@ export const mapPreferences = (
       },
     },
     cast: { gCastEnabled: gCastEnabled && !adminDisabled, adminDisabled },
+    // FL-1745: the Downloads page reads "Pause all" from the media imports API; it is not a setting
+    boards: { showInPhotos: preferences.boards.showInPhotos },
     privacy:
       audience === 'self'
         ? preferences.privacy

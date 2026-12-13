@@ -48,6 +48,7 @@ describe(AssetMediaController.name, () => {
   beforeEach(() => {
     service.resetAllMocks();
     service.uploadAsset.mockResolvedValue({ status: AssetMediaStatus.DUPLICATE, id: factory.uuid() });
+    restorationService.getPlaybackChoice.mockReset().mockResolvedValue({ file: null, revalidate: false });
 
     ctx.reset();
   });
@@ -185,6 +186,8 @@ describe(AssetMediaController.name, () => {
           expect.any(String),
           { edited: false },
           expect.any(AbortSignal),
+          // FL-915: who is saving the file, for a shared link's download count
+          expect.objectContaining({ sessionToken: undefined }),
         );
       });
     });
@@ -308,6 +311,86 @@ describe(AssetMediaController.name, () => {
           null,
         );
         expect(restorationService.getPlaybackChoice).not.toHaveBeenCalled();
+      });
+
+      it('serves the original inline for Authorization-authenticated fullsize requests instead of redirecting', async () => {
+        const folder = await mkdtemp(join(tmpdir(), 'frameleaf-bearer-original-'));
+        try {
+          const path = join(folder, 'photo.jpg');
+          const bytes = Buffer.from('original jpeg bytes');
+          await writeFile(path, bytes);
+          const id = factory.uuid();
+          service.viewThumbnail.mockResolvedValue({ targetSize: 'original' });
+          service.downloadOriginal.mockResolvedValue(
+            new FileDownloadResponse({ path, contentType: 'image/jpeg', cacheControl: CacheControl.PrivateWithCache }),
+          );
+
+          const response = await request(ctx.getHttpServer())
+            .get(`/assets/${id}/thumbnail?size=fullsize&edited=true&dynamicRange=auto`)
+            .set('Authorization', 'Bearer session-token');
+
+          expect(response.status).toBe(200);
+          expect(response.headers['content-type']).toMatch(/^image\/jpeg/);
+          expect(response.body).toEqual(bytes);
+          expect(service.downloadOriginal).toHaveBeenCalledWith(
+            undefined,
+            id,
+            { edited: true },
+            expect.any(AbortSignal),
+          );
+        } finally {
+          await rm(folder, { recursive: true, force: true });
+        }
+      });
+
+      it('rejects inline original fallback with 403 when a scoped key lacks AssetDownload', async () => {
+        const id = factory.uuid();
+        ctx.authenticate.mockResolvedValueOnce({
+          user: { id: factory.uuid() },
+          apiKey: { permissions: [Permission.AssetView] },
+        });
+        service.viewThumbnail.mockResolvedValue({ targetSize: 'original' });
+
+        const response = await request(ctx.getHttpServer())
+          .get(`/assets/${id}/thumbnail?size=fullsize`)
+          .set('Authorization', 'Bearer scoped-token');
+
+        expect(response.status).toBe(403);
+        expect(service.downloadOriginal).not.toHaveBeenCalled();
+      });
+
+      it('serves the preview inline for Authorization-authenticated fullsize downgrades instead of redirecting', async () => {
+        const folder = await mkdtemp(join(tmpdir(), 'frameleaf-bearer-preview-'));
+        try {
+          const path = join(folder, 'preview.webp');
+          const bytes = Buffer.from('preview webp bytes');
+          await writeFile(path, bytes);
+          const id = factory.uuid();
+          service.viewThumbnail.mockResolvedValueOnce({ targetSize: 'preview' } as never).mockResolvedValueOnce(
+            new FileDownloadResponse({
+              path,
+              contentType: 'image/webp',
+              cacheControl: CacheControl.PrivateWithCache,
+            }),
+          );
+
+          const response = await request(ctx.getHttpServer())
+            .get(`/assets/${id}/thumbnail?size=fullsize&edited=true&dynamicRange=auto`)
+            .set('Authorization', 'Bearer session-token');
+
+          expect(response.status).toBe(200);
+          expect(response.headers['content-type']).toMatch(/^image\/webp/);
+          expect(response.body).toEqual(bytes);
+          expect(service.viewThumbnail).toHaveBeenNthCalledWith(
+            2,
+            undefined,
+            id,
+            expect.objectContaining({ size: 'preview', edited: true, dynamicRange: 'auto' }),
+            null,
+          );
+        } finally {
+          await rm(folder, { recursive: true, force: true });
+        }
       });
     });
   });

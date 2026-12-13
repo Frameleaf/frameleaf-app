@@ -533,6 +533,62 @@ describe('validation input SQL concurrency', () => {
     30_000,
   );
 
+  it('waits for a busy connection without holding the global staging lock (FL-1872)', async () => {
+    const f = await settledPlan();
+    // a listing keeps the connection row for as long as its transaction runs
+    const ready = Promise.withResolvers<number>();
+    const release = Promise.withResolvers<void>();
+    const timer = setTimeout(() => release.reject(new Error('audit_listing_deadline')), TIMEOUT);
+    const listing = db
+      .transaction()
+      .execute(async (tx) => {
+        await sql`SET LOCAL idle_in_transaction_session_timeout='10s'`.execute(tx);
+        const {
+          rows: [row],
+        } = await sql<{ pid: number }>`SELECT pg_backend_pid() AS pid FROM public.icloud_connection
+          WHERE id=${f.connection.id}::uuid FOR UPDATE`.execute(tx);
+        ready.resolve(row.pid);
+        await release.promise;
+      })
+      .finally(() => clearTimeout(timer));
+    void listing.catch((error) => ready.reject(error));
+    const listingPid = await ready.promise;
+    const allocation = contender((connection) =>
+      new ICloudScheduledWorkerRepository(connection, stagingOn(connection, f)).allocate(
+        f.input.authority,
+        f.input.ownerId,
+      ),
+    );
+    try {
+      const pid = await allocation.pid;
+      const deadline = performance.now() + 4000;
+      for (;;) {
+        const {
+          rows: [row],
+        } = await sql<{ blockers: number[] }>`SELECT pg_blocking_pids(${pid}) AS blockers`.execute(db);
+        if (row.blockers.includes(listingPid)) break;
+        if (performance.now() > deadline) throw new Error('audit_connection_wait_witness_missing');
+        await setImmediate();
+      }
+      // the weekly check waits for the listing, and every other account's admission still gets the staging lock
+      await db.transaction().execute(async (tx) => {
+        const {
+          rows: [available],
+        } = await sql<{ acquired: boolean }>`SELECT
+          pg_try_advisory_xact_lock(hashtextextended(${GLOBAL},0)) AS acquired`.execute(tx);
+        expect(available.acquired).toBe(true);
+      });
+      release.resolve();
+      await listing;
+      // it comes back once the listing ends: the existing live lease then refuses a second allocation, as before
+      expect(await allocation.done).toBeUndefined();
+      expect(await exactCharge(f.input.resource.id)).toBe('10');
+    } finally {
+      release.resolve();
+      await Promise.allSettled([listing, allocation.done]);
+    }
+  }, 30_000);
+
   it('rejects the losing generation replacement and preserves an exact successor beyond uint64', async () => {
     const f = await settledPlan();
     const first = await f.staging.planValidationInput(f.input, f.plan);

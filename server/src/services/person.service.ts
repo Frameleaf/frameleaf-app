@@ -1174,6 +1174,11 @@ export class PersonService extends BaseService {
   }
 
   async createNewFeaturePhoto(changeFeaturePhoto: PersonId[]) {
+    await this.jobRepository.queueAll(await this.chooseFeaturePhotos(changeFeaturePhoto));
+  }
+
+  /** Gives each person a new main photo and returns the thumbnail jobs, for a caller that queues them itself. */
+  async chooseFeaturePhotos(changeFeaturePhoto: PersonId[]): Promise<JobItem[]> {
     this.logger.debug(
       `Changing feature photos for ${changeFeaturePhoto.length} ${changeFeaturePhoto.length > 1 ? 'people' : 'person'}`,
     );
@@ -1198,7 +1203,7 @@ export class PersonService extends BaseService {
       }
     }
 
-    await this.jobRepository.queueAll(jobs);
+    return jobs;
   }
 
   async getById(auth: AuthDto, personGroupId: string): Promise<PersonResponseDto> {

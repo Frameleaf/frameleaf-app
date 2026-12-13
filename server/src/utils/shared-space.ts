@@ -103,33 +103,21 @@ export const requireSpaceMember = (album: SpaceLike, userId: string): void => {
 };
 
 /**
- * What a space may link.
- *
- * "One level" is this rule. A space lists albums, full stop: it never links
- * another space (spaces stay top level and are not contained by anything) and
- * it never links a collection, because a collection is itself a container of
- * albums and linking one would make the space two levels deep. It also refuses
- * to link itself, which is the degenerate case of both.
- *
- * Note what this rule is *not*: it is not a move. FL-52 nests an album by
- * writing `parentId` and the closure rows, and that is deliberately not used
- * here — linking must leave the album exactly where its owner put it, because
- * FL-55's own acceptance says revoking a share must not move personal album
- * placement. The link is a reference in its own table and undoing it deletes
- * only that reference.
+ * What may be added to a space (FL-2070). Adding an album shares it with everyone in the space, so only its owner may,
+ * and never a Locked one. A space never holds another space. The album stays where its owner put it in their own tree.
  */
-export const requireLinkableAlbum = (space: { id: string }, album: { id: string; kind: AlbumKind | string }): void => {
-  if (album.id === space.id) {
-    throw new BadRequestException('A shared space cannot link itself');
+export const requireLinkableAlbum = (
+  album: SpaceLike & { kind: AlbumKind | string; isLocked: boolean },
+  userId: string,
+): void => {
+  if (asAlbumKind(album.kind) === AlbumKind.Space) {
+    throw new BadRequestException('A shared space cannot be added to another shared space');
   }
-
-  const kind = asAlbumKind(album.kind);
-  if (kind === AlbumKind.Space) {
-    throw new BadRequestException('A shared space cannot be linked into another shared space');
+  if (spaceOwnerId(album) !== userId) {
+    throw new ForbiddenException('Only an album you own can be added to a shared space');
   }
-
-  if (kind !== AlbumKind.Album) {
-    throw new BadRequestException('A shared space links albums, not collections');
+  if (album.isLocked) {
+    throw new BadRequestException('A Locked album stays private. Unlock it before adding it to a shared space');
   }
 };
 

@@ -75,6 +75,7 @@ import { isImageDescriptionEnabled } from 'src/utils/misc.js';
 import { resolveEndpoint } from 'src/utils/ml-destination.js';
 import { toPlainObject } from 'src/utils/object.js';
 import { remoteAccessPublication } from 'src/utils/public-url.js';
+import { wildlifeSetting } from 'src/utils/wildlife.js';
 
 /** Default per-asset estimate when no telemetry data is available. */
 const DEFAULT_SECONDS_PER_ASSET = 1.5;
@@ -235,6 +236,8 @@ export class SystemConfigService extends BaseService {
 
   private mapRuntimeAdminConfig(config: SystemConfig): AdminConfigDto {
     const response = mapAdminConfig(config);
+    // a config file approved before "Birds and wildlife" leaves it out; show it as off
+    response.machineLearning.clip.wildlife = wildlifeSetting(config.machineLearning.clip);
     if (this.configRepository.getEnv().metrics?.enabled) {
       response.metrics = { enabled: true };
     }

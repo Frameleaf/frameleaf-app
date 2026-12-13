@@ -1,4 +1,6 @@
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import { readFileSync } from 'node:fs';
+import EmptyState from './EmptyState.svelte';
 
 /** The `<style>` rule for `selector` in EmptyState.svelte (component styles are not applied under jsdom). */
 const rule = (selector: string) => {
@@ -18,5 +20,24 @@ describe('EmptyState type sizes (FL-1457)', () => {
     const block = rule('.fl-empty-state');
     expect(block).toContain('font: var(--fl-type-callout);');
     expect(block).toContain('line-height: 1.5;');
+  });
+});
+
+// FL-1906: a page that is busy keeps its empty state and holds the action back.
+describe('EmptyState actions (FL-1906)', () => {
+  it('disables a button action while asked to, and leaves the other usable', async () => {
+    const onClick = vi.fn();
+    const onSecond = vi.fn();
+    render(EmptyState, {
+      message: 'Nothing here yet',
+      action: { label: 'New shoot', onClick, disabled: true },
+      secondaryAction: { label: 'Clear search', onClick: onSecond },
+    });
+    const first = screen.getByRole('button', { name: 'New shoot' });
+    expect(first).toBeDisabled();
+    await fireEvent.click(first);
+    expect(onClick).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(onSecond).toHaveBeenCalledOnce();
   });
 });

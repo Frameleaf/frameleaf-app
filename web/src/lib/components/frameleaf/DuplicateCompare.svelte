@@ -20,6 +20,7 @@
     type ReviewGroup,
   } from '$lib/frameleaf/duplicate-review';
   import { formatDateTime } from '$lib/frameleaf/date-format';
+  import { cameraLabel } from '$lib/frameleaf/viewer-headline';
   import { locale } from '$lib/stores/preferences.store';
   import { getAssetMediaUrl, getAssetPlaybackUrl } from '$lib/utils';
   import { getByteUnitString } from '$lib/utils/byte-units';
@@ -64,8 +65,7 @@
     return size ? `${size.width.toLocaleString($locale)} × ${size.height.toLocaleString($locale)} · ${bytes}` : bytes;
   };
   const cameraOf = (asset: Asset) => {
-    const body = [asset.exifInfo?.make, asset.exifInfo?.model].filter(Boolean).join(' ');
-    return [body, asset.exifInfo?.lensModel].filter(Boolean).join(' · ') || NONE;
+    return [cameraLabel(asset.exifInfo), asset.exifInfo?.lensModel].filter(Boolean).join(' · ') || NONE;
   };
   const placeOf = (asset: Asset) => placeNamesLine(asset.exifInfo) || NONE;
   const albumsOf = (asset: Asset) =>

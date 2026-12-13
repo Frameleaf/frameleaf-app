@@ -29,7 +29,19 @@ describe('September 24 sheet chrome', () => {
     const css = styles('Dialog.svelte');
     expect(css).toMatch(/\.dialog {[^}]*border-radius: var\(--fl-radius-sheet\);/);
     // The Sheet pattern: the shared keyframes (base.css) on the token durations, 480ms on the spring.
-    expect(css).toMatch(/fl-sheet-in var\(--fl-duration-sheet\) var\(--fl-spring\) both/);
+    // FL-2071: `backwards`, never `both`. A transform kept after the entrance would make the dialog the
+    // containing block of a picker's fixed list, which moves it and clips it.
+    for (const file of [
+      'app.css',
+      'lib/frameleaf/base.css',
+      'lib/components/frameleaf/Dialog.svelte',
+      'lib/components/frameleaf/LockedUnlockDialog.svelte',
+      'lib/components/frameleaf/cloud/cloud-tour.css',
+    ]) {
+      expect(readFileSync(`src/${file}`, 'utf8'), file).toMatch(
+        /fl-sheet-in var\(--fl-duration-sheet\) var\(--fl-spring\) backwards;/,
+      );
+    }
     const baseline = readFileSync('src/lib/frameleaf/base.css', 'utf8');
     expect(baseline).toMatch(/@keyframes fl-sheet-in {\s*from {\s*translate: 0 40px;\s*scale: 0\.96;/);
     const tokens = readFileSync('src/lib/frameleaf/tokens.css', 'utf8');

@@ -41,6 +41,7 @@ export const serverEvents = [
   'CloudBackupKeyUpdate',
   'LockedEncryptionOff',
   'LockedKeyChanged',
+  'LegacyClaimReleased',
 ] as const;
 export type ServerEvents = (typeof serverEvents)[number];
 

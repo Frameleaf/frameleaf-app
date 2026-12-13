@@ -3358,6 +3358,25 @@ where
   "person"."ownerId" = $1
   and "person"."personGroupId" in ($2)
 
+-- PersonRepository.getFamilyTreePeople
+select
+  "person"."personGroupId",
+  "person"."name",
+  "person"."birthDate",
+  "person"."thumbnailPath",
+  "person"."isHidden",
+  "person"."updatedAt",
+  "person_profile"."deathDate",
+  "person_profile"."birthDatePrecision",
+  "person_profile"."deathDatePrecision"
+from
+  "person"
+  left join "person_profile" on "person_profile"."ownerId" = "person"."ownerId"
+  and "person_profile"."personId" = "person"."personGroupId"
+where
+  "person"."ownerId" = $1
+  and "person"."personGroupId" in ($2)
+
 -- PersonRepository.getFaceFolderExclusions
 select
   "id",
@@ -3471,5 +3490,3 @@ where
       )
   )
   and "asset"."libraryScope" in ($4, $5)
-  and "asset"."deletedAt" is null
-  and "asset"."visibility" != $6

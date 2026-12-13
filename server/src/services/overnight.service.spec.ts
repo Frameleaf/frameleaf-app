@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DatabaseLock,
   FrameleafEnvironment,
+  IntegrityReport,
   JobName,
   JobStatus,
   OvernightStepTiming,
@@ -390,6 +391,28 @@ describe(OvernightService.name, () => {
     expect(sunday.mocks.job.queue).toHaveBeenCalledWith(missing);
     expect(sunday.mocks.job.queue).toHaveBeenCalledWith(untracked);
     expect(sunday.mocks.job.queue).toHaveBeenCalledWith(damage);
+  });
+
+  it('FL-2054: makes up a weekly scan the server missed, the next night it runs', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-11T06:00:00Z')); // a Friday; the server was off every Sunday since Nov 10
+    const { sut, mocks, stored } = setup();
+    mocks.metadata.get.mockImplementation(
+      (key: SystemMetadataKey) =>
+        Promise.resolve(
+          key === SystemMetadataKey.OvernightSequence
+            ? stored.state
+            : key === SystemMetadataKey.IntegrityCheckRuns
+              ? {
+                  [IntegrityReport.MissingFile]: { lastRunAt: '2026-11-10T06:00:29Z' },
+                  [IntegrityReport.UntrackedFile]: { lastRunAt: '2026-12-10T18:00:00Z' }, // Check now, yesterday
+                }
+              : undefined,
+        ) as never,
+    );
+    await sut.handleStart();
+    expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.IntegrityMissingFilesQueueAll, data: {} });
+    expect(mocks.job.queue).not.toHaveBeenCalledWith({ name: JobName.IntegrityUntrackedFilesQueueAll, data: {} });
   });
 
   it("queues no file checks behind last night's that are still waiting (FL-1686)", async () => {

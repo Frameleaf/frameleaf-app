@@ -10,8 +10,10 @@ import { AlbumUserRole, AssetFileType, AssetType, AssetVisibility, LibraryScope 
 import { assetAnnotationRevision } from 'src/repositories/asset-annotation.repository.js';
 import { BookmarkRepository } from 'src/repositories/bookmark.repository.js';
 import { DB } from 'src/schema/index.js';
+import { assetInAlbums, sharedAlbumIds } from 'src/utils/album-subtree.js';
 import {
   anyUuid,
+  asUuid,
   hiddenFromSession,
   withAlbumVisibility,
   withHiddenContentFilter,
@@ -21,7 +23,11 @@ import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { portableCaptureSource } from 'src/utils/library-manifest.js';
 import { getLockedOwnerId, isLocked, isNotLocked } from 'src/utils/locked.js';
 
-type DownloadPrivacyOptions = HiddenContentQueryOptions & LockedVisibilityOptions;
+type DownloadPrivacyOptions = HiddenContentQueryOptions &
+  LockedVisibilityOptions & {
+    /** FL-2068: also the sub-albums a link of this person reaches. */
+    subAlbumsOf?: string;
+  };
 
 const builder = (db: Kysely<DB>, options: DownloadPrivacyOptions = {}) =>
   db
@@ -105,8 +111,12 @@ export class DownloadRepository {
   /** An album download holds the same media the album shows this viewer (see `withAlbumVisibility`). */
   downloadAlbumId(albumId: string, options?: DownloadPrivacyOptions) {
     return builder(this.db, options)
-      .innerJoin('album_asset', 'asset.id', 'album_asset.assetId')
-      .where('album_asset.albumId', '=', albumId)
+      .$if(!options?.subAlbumsOf, (qb) =>
+        qb.innerJoin('album_asset', 'asset.id', 'album_asset.assetId').where('album_asset.albumId', '=', albumId),
+      )
+      .$if(!!options?.subAlbumsOf, (qb) =>
+        qb.where(assetInAlbums(sharedAlbumIds(asUuid(albumId), asUuid(options!.subAlbumsOf!)))),
+      )
       .$call((qb) => withAlbumVisibility(qb, options?.lockedOwnerId))
       .stream();
   }

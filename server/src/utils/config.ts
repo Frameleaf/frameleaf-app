@@ -135,7 +135,14 @@ export const readConfig = async (repos: RepoDeps): Promise<SystemConfig> => {
 const configDigest = (value: SystemConfig) => createHash('sha256').update(canonicalJson(value)).digest('hex');
 
 /** Newest first, so an approved file can still match the defaults from its own version. */
-const ADDED_CONFIG_PATHS = ['server.userVisibility', 'connectedApps.allowMcp', 'localFeatures.assistant'] as const;
+// newest first: the fallback removes them one by one, so a file approved just before the newest setting
+// matches after removing only that one
+const ADDED_CONFIG_PATHS = [
+  'machineLearning.clip.wildlife',
+  'server.userVisibility',
+  'connectedApps.allowMcp',
+  'localFeatures.assistant',
+] as const;
 const epochFor = (value: SystemConfig, sourceKind: Epoch['sourceKind'], epoch: number): Epoch => ({
   format: 1,
   epoch,
@@ -355,7 +362,12 @@ export const prepareFileConfig = async (repos: RepoDeps): Promise<SystemConfig> 
   if (!repos.configRepo.getEnv().configFile) throw new ConflictException('effective_config_file_required');
   try {
     const candidate = await buildConfig(repos, true);
-    const result = AdminConfigDto.schema.safeParse(candidate);
+    // a setting the approved file predates is checked as its default, then left out again below
+    const checked = cloneDeep(candidate);
+    for (const path of ADDED_CONFIG_PATHS) {
+      if (get(checked, path) === undefined) set(checked, path, cloneDeep(get(defaults, path)));
+    }
+    const result = AdminConfigDto.schema.safeParse(checked);
     if (!result.success) throw new Error('invalid');
     const parsed = cloneDeep(result.data) as SystemConfig;
     // validation fills defaults back in; a section the approved file predates stays absent (see buildConfig)

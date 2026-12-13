@@ -7,6 +7,7 @@
   import InlineError from './InlineError.svelte';
   import SharedLinkCopyButton from './SharedLinkCopyButton.svelte';
   import SharedLinkForm from './SharedLinkForm.svelte';
+  import SharedLinkStats from './SharedLinkStats.svelte';
   import UploadLinkActivity from './UploadLinkActivity.svelte';
   import Skeleton from './Skeleton.svelte';
   import { listEnter, listFlip, listLeave } from '$lib/components/frameleaf/people/list-motion';
@@ -528,6 +529,8 @@
                   {/each}
                 </ul>
               {/if}
+              <!-- FL-915: views, downloads and the last visit, not counting the owner's own. -->
+              <SharedLinkStats {link} compact />
               <p class="sl-meta">{metaOf(link)}</p>
             </div>
             <div class="sl-actions">
@@ -597,6 +600,9 @@
           ? $t('frameleaf_sharing.empty_matches_body')
           : $t('frameleaf_sharing.empty_links_body')}
       />
+    {/if}
+    {#if !loading && visible.some(({ stats }) => stats)}
+      <p class="muted sl-note">{$t('frameleaf_sharing.stats_note')}</p>
     {/if}
     {#if !loading && nextCursor}
       <!-- FL-1795: made again for each page, so an end still in view asks for the page after. -->
@@ -940,6 +946,11 @@
   }
   .muted {
     color: var(--fl-muted);
+  }
+  /* FL-915: under the cards, what the figures on them leave out. */
+  .sl-note {
+    margin: var(--fl-space-5) 0 0;
+    font-size: var(--fl-font-small);
   }
   .sr-only {
     position: absolute;

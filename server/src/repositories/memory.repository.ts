@@ -18,6 +18,8 @@ import { MemorySearchDto } from 'src/dtos/memory.dto.js';
 import {
   AssetFileType,
   AssetOrderWithRandom,
+  AssetStatus,
+  AssetType,
   AssetVisibility,
   LibraryScope,
   MemoryExportFormat,
@@ -430,62 +432,46 @@ export class MemoryRepository implements IBulkAsset {
     await this.db.deleteFrom('memory_asset').where('memoriesId', '=', id).where('assetId', 'in', assetIds).execute();
   }
   /**
-   * FL-228: per owner, the memories that became visible in `(since, now]` and were not seen or deleted
-   * (a memory without `showAt` counts from its creation), with a few of their items. The items are only
-   * candidates for a push preview: the push service drops Locked and sensitive ones.
+   * FL-873: the items of the owner's On this day memories of one calendar day (`yyyy-MM-dd`, the owner's
+   * own), best first by Best Photos score, for a notification. The memories are the ones the owner's own
+   * memories list shows (`searchBuilder` with the same `options`: hidden memories, "show less" rules, a
+   * memory with one Locked or rule-hidden item), and the items the ones it shows of them.
    */
-  async getNewlyVisibleSummaries(
-    since: Date,
-    now: Date,
-  ): Promise<
-    Array<{
-      ownerId: string;
-      count: number;
-      assetIds: string[];
-    }>
-  > {
-    const rows = await this.db
-      .selectFrom('memory')
-      .select(['memory.id', 'memory.ownerId'])
-      .select((eb) =>
-        eb
-          .selectFrom('memory_asset')
-          .select((inner) => sql<string[]>`coalesce(array_agg(${inner.ref('memory_asset.assetId')}), '{}')`.as('ids'))
-          .whereRef('memory_asset.memoriesId', '=', 'memory.id')
-          .as('assetIds'),
-      )
-      .where('memory.deletedAt', 'is', null)
-      .where('memory.seenAt', 'is', null)
-      .where((eb) => eb.or([eb('memory.hideAt', 'is', null), eb('memory.hideAt', '>', now)]))
-      .where((eb) =>
-        eb.or([
-          eb.and([eb('memory.showAt', '>', since), eb('memory.showAt', '<=', now)]),
-          eb.and([eb('memory.showAt', 'is', null), eb('memory.createdAt', '>', since)]),
-        ]),
-      )
-      .orderBy('memory.ownerId')
-      .orderBy('memory.memoryAt', 'desc')
-      .orderBy('memory.id')
-      .execute();
-    const summaries = new Map<
-      string,
-      {
-        ownerId: string;
-        count: number;
-        assetIds: string[];
-      }
-    >();
-    for (const row of rows) {
-      const summary = summaries.get(row.ownerId) ?? { ownerId: row.ownerId, count: 0, assetIds: [] };
-      summary.count++;
-      for (const assetId of row.assetIds ?? []) {
-        if (summary.assetIds.length < 5 && !summary.assetIds.includes(assetId)) {
-          summary.assetIds.push(assetId);
-        }
-      }
-      summaries.set(row.ownerId, summary);
-    }
-    return summaries.values().toArray();
+  getOnThisDayItems(ownerId: string, day: string, options: MemoryPrivacyOptions, limit = 5) {
+    const memories = this.searchBuilder(ownerId, { type: MemoryType.OnThisDay }, options)
+      // an On this day memory shows from the start of its day, which is kept as that day in UTC
+      .where('memory.showAt', '=', new Date(`${day}T00:00:00.000Z`))
+      .select('memory.id');
+    return (
+      this.db
+        // each photo once, however many of the day's memories hold it
+        .selectFrom('asset')
+        .leftJoin('asset_best_photo_score', 'asset_best_photo_score.assetId', 'asset.id')
+        .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+        .select(['asset.id', 'asset.localDateTime', 'asset_exif.city'])
+        // the photos of each year's day, for "Moraine Lake · 14 photos"
+        .select(
+          sql<number>`(count(*) over (partition by date_part('year', asset."localDateTime")))::int`.as('yearCount'),
+        )
+        .where('asset.deletedAt', 'is', null)
+        .where('asset.visibility', '=', AssetVisibility.Timeline)
+        .where(isNotLocked('asset'))
+        .where('asset.id', 'in', (eb) =>
+          withMemoryAssetFilters(
+            eb
+              .selectFrom('memory_asset')
+              .innerJoin('memory', 'memory.id', 'memory_asset.memoriesId')
+              .innerJoin('asset', 'asset.id', 'memory_asset.assetId')
+              .select('asset.id')
+              .where('memory_asset.memoriesId', 'in', memories),
+            options,
+          ),
+        )
+        .orderBy(sql`coalesce(asset_best_photo_score.score, 0)`, 'desc')
+        .orderBy('asset.id')
+        .limit(limit)
+        .execute()
+    );
   }
   /**
    * The `memoryAt` instants of the owner's existing memories of one type in a window, used
@@ -505,6 +491,50 @@ export class MemoryRepository implements IBulkAsset {
       .where('memoryAt', '<=', to)
       .execute();
     return rows.map(({ memoryAt }) => memoryAt);
+  }
+  /** FL-970: whether this owner already has the weekly recap of the week starting this Monday ('yyyy-MM-dd'). */
+  async hasWeeklyRecap(ownerId: string, week: string): Promise<boolean> {
+    const row = await this.db
+      .selectFrom('memory')
+      .select('memory.id')
+      .where('ownerId', '=', ownerId)
+      .where(sql`"memory"."data"->'recap'->>'week'`, '=', week)
+      .limit(1)
+      .executeTakeFirst();
+    return !!row;
+  }
+  /**
+   * FL-970: what a weekly recap may pick from. The owner's own photos and videos taken (owner's local time)
+   * inside the window, as their open timeline shows them to a locked session: never Locked, matched by a
+   * Locked rule, sensitive, archived, hidden, trashed or not yet Active. Best Photos score first; an item
+   * that has no score yet ranks last. No @GenerateSql, as above.
+   */
+  getWeeklyRecapCandidates(
+    ownerId: string,
+    from: Date,
+    to: Date,
+    options: HiddenContentQueryOptions,
+  ): Promise<{ id: string; localDateTime: Date; score: number | null }[]> {
+    return (
+      this.db
+        .selectFrom('asset')
+        .leftJoin('asset_best_photo_score', 'asset_best_photo_score.assetId', 'asset.id')
+        .select(['asset.id', 'asset.localDateTime', 'asset_best_photo_score.score'])
+        .where('asset.ownerId', '=', ownerId)
+        .where(isTimelineVisible('asset'))
+        .where(libraryScopePredicate(LibraryScope.Personal))
+        .where('asset.deletedAt', 'is', null)
+        .where('asset.status', '=', AssetStatus.Active)
+        .where('asset.type', 'in', [AssetType.Image, AssetType.Video])
+        // FL-936: a photo dated to a year or a decade is of no week
+        .where('asset.dateAccuracy', 'is', null)
+        .where('asset.localDateTime', '>=', from)
+        .where('asset.localDateTime', '<=', to)
+        .$call((qb) => withHiddenContentFilter(qb, options))
+        .orderBy('asset_best_photo_score.score', (ob) => ob.desc().nullsLast())
+        .orderBy('asset.localDateTime', 'asc')
+        .execute()
+    );
   }
   /** FL-1408: whether this owner has a memory of any kind, shown or not. No @GenerateSql, as above. */
   async hasAny(ownerId: string): Promise<boolean> {

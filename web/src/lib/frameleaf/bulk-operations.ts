@@ -1341,6 +1341,12 @@ export const runBulkAction = async (
       throw new Error('add-to-library is not a bulk operation: add to the library through the selection bar');
     }
 
+    /* FL-1936: the album page that holds the custom order moves them (`ResultsView` `onOrderStep`). */
+    case 'move-earlier':
+    case 'move-later': {
+      throw new Error(`${action} is not a bulk operation: the album in Custom order moves its own photos`);
+    }
+
     /* The preservation export dialog creates its own durable job (FL-74); like send-copy, never here. */
     case 'repair-colourise': {
       throw new Error('repair-colourise is not a bulk operation: start it from its batch sheet');

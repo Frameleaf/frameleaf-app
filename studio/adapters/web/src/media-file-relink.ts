@@ -19,37 +19,34 @@ import { MEDIA_FILE_PICKER_TYPES } from '@/features/media-library/utils/media-fi
 import { probeProjectImport, projectImportRecord } from './library-media'
 import type { VirtualWorkspace } from './virtual-workspace'
 
-/** The portable picker carries bytes, never a persistent local filesystem handle. */
-export function selectRelinkFile(signal: AbortSignal): Promise<File | undefined> {
-  if (signal.aborted) return Promise.resolve(undefined)
+/** The portable picker carries bytes, never a persistent local filesystem handle. Closing it gives no files. */
+export function openMediaFileChooser(options: {
+  multiple: boolean
+  signal?: AbortSignal
+}): Promise<File[]> {
+  const { multiple, signal } = options
+  if (signal?.aborted) return Promise.resolve([])
   const input = document.createElement('input')
   input.type = 'file'
+  input.multiple = multiple
+  input.hidden = true
   input.accept = Object.entries(MEDIA_FILE_PICKER_TYPES[0]!.accept)
     .flatMap(([mime, extensions]) => [mime, ...extensions])
     .join(',')
+  // In the document while the chooser is open, so the browser cannot collect it before it answers.
+  document.body.append(input)
   return new Promise((resolve, reject) => {
-    const finish = (file?: File) => {
+    const finish = (files: File[] = []) => {
       input.onchange = null
       input.oncancel = null
-      signal.removeEventListener('abort', abort)
+      signal?.removeEventListener('abort', abort)
       input.remove()
-      resolve(file)
+      resolve(files)
     }
     const abort = () => finish()
     input.oncancel = abort
-    input.onchange = () => {
-      const file = input.files?.[0]
-      const supported =
-        file &&
-        Object.entries(MEDIA_FILE_PICKER_TYPES[0]!.accept).some(
-          ([mime, extensions]) =>
-            extensions.some((extension) => file.name.toLowerCase().endsWith(extension)) ||
-            (mime.endsWith('/*') ? file.type.startsWith(mime.slice(0, -1)) : file.type === mime),
-        )
-      if (file && !supported) reject(new Error('Choose a supported image, audio or video file'))
-      finish(supported ? file : undefined)
-    }
-    signal.addEventListener('abort', abort, { once: true })
+    input.onchange = () => finish(Array.from(input.files ?? []))
+    signal?.addEventListener('abort', abort, { once: true })
     try {
       input.click()
     } catch (error) {
@@ -57,6 +54,18 @@ export function selectRelinkFile(signal: AbortSignal): Promise<File | undefined>
       finish()
     }
   })
+}
+
+export async function selectRelinkFile(signal: AbortSignal): Promise<File | undefined> {
+  const [file] = await openMediaFileChooser({ multiple: false, signal })
+  if (!file) return undefined
+  const supported = Object.entries(MEDIA_FILE_PICKER_TYPES[0]!.accept).some(
+    ([mime, extensions]) =>
+      extensions.some((extension) => file.name.toLowerCase().endsWith(extension)) ||
+      (mime.endsWith('/*') ? file.type.startsWith(mime.slice(0, -1)) : file.type === mime),
+  )
+  if (!supported) throw new Error('Choose a supported image, audio or video file')
+  return file
 }
 
 export interface RelinkCapture {

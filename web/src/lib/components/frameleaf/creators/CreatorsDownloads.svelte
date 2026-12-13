@@ -5,8 +5,9 @@
     type MediaImportItemResponse,
     type MediaImportResponseDto,
   } from '@frameleaf/sdk';
-  import { Icon } from '@frameleaf/ui';
-  import { mdiChevronDown, mdiChevronRight, mdiDownloadOutline, mdiRefresh } from '@mdi/js';
+  import { Icon, toastManager } from '@frameleaf/ui';
+  import { mdiChevronDown, mdiChevronRight, mdiDownloadOutline, mdiPause, mdiPlay, mdiRefresh } from '@mdi/js';
+  import { onDestroy, untrack } from 'svelte';
   import { locale, t, type Translations } from 'svelte-i18n';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import EmptyRow from '$lib/components/frameleaf/EmptyRow.svelte';
@@ -16,21 +17,28 @@
   import {
     creatorsDownloads,
     DOWNLOAD_KINDS,
-    downloadCounts,
+    downloadIsDead,
     downloadItemKind,
     downloadPercent,
     downloadStatus,
+    downloadStop,
     mediaImportNeedsOwner,
+    SIGN_IN_REASON,
+    stopReason,
     type DownloadKind,
     type DownloadShow,
+    type DownloadStop,
   } from '$lib/frameleaf/creators-downloads.svelte';
+  import { creatorsStore } from '$lib/frameleaf/creators-store.svelte';
   import { getAssetMediaUrl } from '$lib/utils';
   import { getByteUnitString } from '$lib/utils/byte-units';
   import PlatformMark from './PlatformMark.svelte';
 
   /**
    * Every download in one list (prototype `Downloads`): what is running, what waits its turn, what
-   * needs the owner and what was saved. A download of several files opens to show them.
+   * needs the owner and what was saved. A download of several files opens to show them. FL-1745: the
+   * Library sends it a page at a time with its own counts, pauses and carries on every download at once,
+   * and a download that stopped can be signed in for or taken off the list.
    */
   let { show, onShow }: { show: DownloadShow; onShow: (show: DownloadShow) => void } = $props();
 
@@ -45,13 +53,46 @@
   };
 
   let opened = $state<string | null>(null);
+  /** Downloads whose owner has been to the sign-in sheet: the next thing to offer is trying again. */
+  let signedIn = $state<string[]>([]);
 
   const counts = $derived(creatorsDownloads.counts);
-  const total = $derived(creatorsDownloads.jobs.reduce((sum, { items }) => sum + items.length, 0));
-  const rows = $derived(
-    show === 'all' ? creatorsDownloads.jobs : creatorsDownloads.jobs.filter((job) => downloadCounts(job)[show] > 0),
-  );
+  const rows = $derived(creatorsDownloads.list);
+  const paused = $derived(creatorsDownloads.paused);
   const busy = $derived(creatorsDownloads.pending !== '');
+
+  // The Library narrows the list, so a list is whole however far down its downloads are.
+  $effect(() => {
+    const narrowed = show;
+    untrack(() => creatorsDownloads.view(narrowed));
+  });
+  onDestroy(() => creatorsDownloads.leave());
+
+  const pauseAll = async () => {
+    const pause = !paused;
+    if (await creatorsDownloads.setPaused(pause)) {
+      toastManager.primary($t(pause ? 'frameleaf_creators_downloads_paused_all' : 'frameleaf_creators_carrying_on'));
+    }
+  };
+  const remove = async (job: MediaImportResponseDto) => {
+    if (await creatorsDownloads.remove(job)) {
+      toastManager.primary($t('frameleaf_creators_downloads_removed'));
+    }
+  };
+  const signIn = (job: MediaImportResponseDto) => {
+    signedIn = [...signedIn, job.id];
+    creatorsStore.connectionsOpen = true;
+  };
+  /** Why it stopped, in the owner's language; the Library's own sentence for a reason this app does not know. */
+  const reason = (stop: DownloadStop, provider: string | null) => {
+    if (!stop.key) {
+      return stop.text ?? '';
+    }
+    const name = platformName(creatorPlatform(provider), provider);
+    return stop.code === SIGN_IN_REASON && !name
+      ? $t('frameleaf_creators_stop_sign_in_site')
+      : $t(stop.key, { values: { name } });
+  };
 
   const nameOf = (job: MediaImportResponseDto) =>
     job.items.length > 1
@@ -102,7 +143,7 @@
     <div class="cr-section-head">
       <div class="cr-chips" role="group" aria-label={$t('frameleaf_creators_downloads_show')}>
         <button type="button" class="cr-chip" aria-pressed={show === 'all'} onclick={() => onShow('all')}>
-          {$t('frameleaf_creators_all')} <small>{total.toLocaleString($locale ?? undefined)}</small>
+          {$t('frameleaf_creators_all')} <small>{counts.all.toLocaleString($locale ?? undefined)}</small>
         </button>
         {#each DOWNLOAD_KINDS as kind (kind)}
           <button type="button" class="cr-chip" aria-pressed={show === kind} onclick={() => onShow(kind)}>
@@ -110,16 +151,22 @@
           </button>
         {/each}
       </div>
-      {#if creatorsDownloads.retryable.length > 0}
-        <div class="cr-dl-actions">
+      <div class="cr-dl-actions">
+        <!-- Only when something read so far can be tried again: not one waiting for a sign-in or past help. -->
+        {#if creatorsDownloads.retryable.length > 0}
           <Button disabled={busy} onclick={() => void creatorsDownloads.retryAll()}>
             <Icon icon={mdiRefresh} size="18" aria-hidden={true} />{$t('frameleaf_creators_downloads_retry_all')}
           </Button>
-        </div>
-      {/if}
+        {/if}
+        <Button disabled={busy} onclick={() => void pauseAll()}>
+          <Icon icon={paused ? mdiPlay : mdiPause} size="18" aria-hidden={true} />{paused
+            ? $t('frameleaf_creators_carry_on')
+            : $t('frameleaf_creators_downloads_pause_all')}
+        </Button>
+      </div>
     </div>
     {#if creatorsDownloads.actionFailed}<InlineError compact message={$t('frameleaf_creators_action_error')} />{/if}
-    {#if creatorsDownloads.failed && creatorsDownloads.jobs.length === 0}
+    {#if creatorsDownloads.failed && rows.length === 0}
       <InlineError compact message={$t('frameleaf_creators_tray_error')} onRetry={creatorsDownloads.load} />
     {:else if rows.length === 0}
       <EmptyRow icon={mdiDownloadOutline} title={$t('frameleaf_creators_tray_empty')} />
@@ -140,6 +187,8 @@
             {@const saved = job.items.find(({ assetId }) => !!assetId)?.assetId}
             {@const platform = creatorPlatform(job.provider)}
             {@const status = downloadStatus(job, $locale)}
+            {@const stop = downloadStop(job)}
+            {@const why = active ? '' : reason(stop, job.provider)}
             {@const open = opened === job.id}
             <tr class:attention={mediaImportNeedsOwner(job.state)}>
               <th scope="row">
@@ -181,8 +230,8 @@
               <td>
                 <span class="cr-dl-state">
                   {$t(status.key, { values: status.values })}
-                  <!-- What the Library said stopped it, in its own words. -->
-                  {#if job.error && !active}<small>{job.error}</small>{/if}
+                  <!-- What stopped it. -->
+                  {#if why}<small>{why}</small>{/if}
                   {#if active}
                     <span
                       class="cr-bar"
@@ -197,20 +246,30 @@
               </td>
               <td>{sizeOf(job)}</td>
               <td>
+                <!-- One thing to do about it (prototype `DownloadAction`): stop what is going; sign in when that
+                     is what the site asked for, else try again; a download nothing can bring back is only taken
+                     off the list. A saved download needs nothing. -->
                 {#if active}
                   <Button disabled={busy} onclick={() => void creatorsDownloads.change(job, false)}>
                     {$t('frameleaf_creators_tray_stop')}
                   </Button>
-                {:else if mediaImportRetryable(job.state)}
-                  <Button disabled={busy} onclick={() => void creatorsDownloads.change(job, true)}>
-                    {job.subscriptionId ? $t('frameleaf_creators_carry_on') : $t('retry')}
+                {:else if mediaImportNeedsOwner(job.state) && stop.code === SIGN_IN_REASON && !signedIn.includes(job.id)}
+                  <Button disabled={busy} onclick={() => signIn(job)}>
+                    {$t('frameleaf_creators_downloads_sign_in')}
                   </Button>
+                {:else if mediaImportRetryable(job.state) && !downloadIsDead(job)}
+                  <Button disabled={busy} onclick={() => void creatorsDownloads.change(job, true)}>
+                    {job.subscriptionId ? $t('frameleaf_creators_carry_on') : $t('frameleaf_error_retry')}
+                  </Button>
+                {:else if mediaImportRetryable(job.state)}
+                  <Button disabled={busy} onclick={() => void remove(job)}>{$t('remove')}</Button>
                 {/if}
               </td>
             </tr>
             {#if open}
               {@const files = filesOf(job)}
               {#each files.slice(0, FILES_SHOWN) as { item, kind } (item.id)}
+                {@const fileWhy = reason(stopReason(item), item.provider)}
                 <tr class="cr-dl-file" class:attention={kind === 'needs'}>
                   <th scope="row">
                     <span class="cr-dl-name">
@@ -232,7 +291,7 @@
                   <td>
                     <span class="cr-dl-state">
                       {fileState(item, kind)}
-                      {#if item.error}<small>{item.error}</small>{/if}
+                      {#if fileWhy}<small>{fileWhy}</small>{/if}
                     </span>
                   </td>
                   <td>{item.bytes > 0 ? getByteUnitString(item.bytes, $locale ?? undefined) : ''}</td>
@@ -255,6 +314,20 @@
           {/each}
         </tbody>
       </table>
+      <!-- FL-1745: the list comes a page at a time; the counts above are of all of it. -->
+      {#if creatorsDownloads.moreFailed}
+        <InlineError
+          compact
+          message={$t('frameleaf_creators_tray_error')}
+          onRetry={() => creatorsDownloads.loadMore()}
+        />
+      {:else if creatorsDownloads.cursor}
+        <div class="cr-more">
+          <Button disabled={creatorsDownloads.loadingMore} onclick={() => void creatorsDownloads.loadMore()}>
+            {$t('frameleaf_creators_show_more')}
+          </Button>
+        </div>
+      {/if}
     {/if}
   </section>
 </div>

@@ -12,6 +12,7 @@
   import { AlbumKind, getAlbumInfo, type AlbumRailItemDto, type AlbumResponseDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
+    mdiAccountGroupOutline,
     mdiAccountMultipleOutline,
     mdiAccountPlusOutline,
     mdiAccountSwitchOutline,
@@ -56,7 +57,7 @@
 
   let { albums, fullAlbums, onRename, onRefresh }: Props = $props();
 
-  type Target = { album: AlbumRailItemDto } | { section: 'albums' | 'spaces' };
+  type Target = { album: AlbumRailItemDto } | { section: 'albums' | 'shared' };
   /** The full albums once read, for the dialogs and for what only they tell (a partner copy cannot merge). */
   let full = $state<AlbumResponseDto[] | null>(null);
   let fullRequest: Promise<AlbumResponseDto[]> | null = null;
@@ -144,7 +145,7 @@
     });
     return true;
   };
-  export const openHeading = (section: 'albums' | 'spaces', point: { x: number; y: number }) => {
+  export const openHeading = (section: 'albums' | 'shared', point: { x: number; y: number }) => {
     target = { section };
     at = point;
     used = true;
@@ -259,6 +260,11 @@
         {owner ? $t('frameleaf_boards_share_menu') : $t('frameleaf_albums_members')}
       </MenuItem>
     {/if}
+    {#if owner && !space && !album.isLocked}
+      <MenuItem onSelect={() => runFor(album.id, (loaded, album) => loaded.addToSpace(album))}>
+        <Icon icon={mdiAccountGroupOutline} size="18" aria-hidden={true} />{$t('frameleaf_spaces_album_to_menu')}
+      </MenuItem>
+    {/if}
     <div class="menu-separator" role="separator"></div>
     {#if owner}
       <MenuItem onSelect={() => runFor(album.id, (loaded, album) => loaded.remove(album))}>
@@ -281,7 +287,7 @@
         'frameleaf_albums_create_collection',
       )}
     </MenuItem>
-  {:else if target?.section === 'spaces'}
+  {:else if target?.section === 'shared'}
     <MenuItem onSelect={() => run((loaded) => loaded.create(AlbumKind.Space))}>
       <Icon icon={mdiFolderPlusOutline} size="18" aria-hidden={true} />{$t('frameleaf_albums_create_space')}
     </MenuItem>

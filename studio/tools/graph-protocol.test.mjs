@@ -291,6 +291,28 @@ test('FL-1555: a transition may name its sound curve', () => {
   assert.notDeepEqual(withCurve('loud'), []);
 });
 
+test('FL-1644: writing a weight name, a style or a scale removes a numeric weight', () => {
+  const base = structuredClone(fixtures.bases['empty-30'].graph);
+  let key = 0;
+  const run = (graph, id, payload) => {
+    const outcome = applyBatch(graph, [{ id, payload, revision: 1, idempotencyKey: `fl1644:${key++}`, issuedAt: 1758800000000 }]);
+    assert.equal(outcome.status, 'applied', JSON.stringify(outcome));
+    return outcome.graph;
+  };
+  const titleOf = (graph) => graph.timeline.items.find((item) => item.type === 'text');
+  let graph = run(base, 'title.add', { text: 'Weight', at: { num: 0, den: 1 }, duration: { num: 2, den: 1 }, style: 'clean-title' });
+  const clipId = titleOf(graph).id;
+  const heavy = (graph) => run(graph, 'title.setStyle', { clipId, style: { fontWeight: 'bold', fontWeightValue: 900 } });
+  graph = heavy(graph);
+  assert.equal(titleOf(graph).fontWeightValue, 900);
+  // the number survives a write that leaves the weight alone
+  assert.equal(titleOf(run(graph, 'title.setStyle', { clipId, style: { fontSize: 90 } })).fontWeightValue, 900);
+  for (const style of [{ fontWeight: 'normal' }, { fontWeight: 'bold' }, { textStyleScale: 2 }])
+    assert.equal(Object.hasOwn(titleOf(run(graph, 'title.setStyle', { clipId, style })), 'fontWeightValue'), false, JSON.stringify(style));
+  for (const style of ['bold', 'plain', 'clean-title'])
+    assert.equal(Object.hasOwn(titleOf(run(graph, 'clip.update', { clipId, patch: { style } })), 'fontWeightValue'), false, style);
+});
+
 test('a case is outside normal form exactly when it is marked so', () => {
   for (const entry of fixtures.cases) {
     if (!applied(entry)) {

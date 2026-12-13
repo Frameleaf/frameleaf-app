@@ -4,6 +4,16 @@
   /** FL-891: what a photo's badge says: closed eyes first, then soft focus; nothing when every face is fine. */
   export const eyeBadge = (eyes: PhotoEyes | undefined) =>
     !eyes ? null : eyes.closedCount > 0 ? 'closed' : eyes.softCount > 0 ? 'soft' : null;
+
+  /** FL-1637: what the eye check found on one face; also the colour of its box. */
+  export const eyeFaceState = (face: PhotoEyes['faces'][number]) =>
+    face.closed ? 'closed' : face.soft ? 'soft' : face.checked ? 'open' : 'unchecked';
+  export const eyeStateKeys = {
+    closed: 'frameleaf_photography_eyes_closed',
+    soft: 'frameleaf_photography_eyes_soft',
+    open: 'frameleaf_photography_eyes_open',
+    unchecked: 'frameleaf_photography_eyes_unchecked',
+  } as const;
 </script>
 
 <script lang="ts">
@@ -24,14 +34,7 @@
   const label = $derived(
     badge === 'closed' ? $t('frameleaf_photography_eyes_closed') : $t('frameleaf_photography_eyes_soft'),
   );
-  const faceLabel = (face: PhotoEyes['faces'][number]) =>
-    face.closed
-      ? $t('frameleaf_photography_eyes_closed')
-      : face.soft
-        ? $t('frameleaf_photography_eyes_soft')
-        : face.checked
-          ? $t('frameleaf_photography_eyes_open')
-          : $t('frameleaf_photography_eyes_unchecked');
+  const faceLabel = (face: PhotoEyes['faces'][number]) => $t(eyeStateKeys[eyeFaceState(face)]);
 </script>
 
 {#if eyes && badge}

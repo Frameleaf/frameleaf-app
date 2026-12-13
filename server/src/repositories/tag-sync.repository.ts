@@ -151,14 +151,17 @@ export class TagSync {
             Array.isArray(key) ? qb.where('memory.id', '=', anyUuid(key)) : qb.where('memory.id', '=', key!),
           )
           .execute();
-        // `occasion` is not part of SyncMemoryV1
-        return rows.map(({ updateId, occasion: _occasion, ...data }) => ({
-          key: data.id,
-          entityId: data.id,
-          assetId: null,
-          sourceId: updateId,
-          data,
-        }));
+        // `occasion` is not part of SyncMemoryV1, nor is the weekly recap's marker (FL-970)
+        return rows.map(({ updateId, occasion: _occasion, ...data }) => {
+          const { recap: _recap, ...story } = (data.data ?? {}) as Record<string, unknown>;
+          return {
+            key: data.id,
+            entityId: data.id,
+            assetId: null,
+            sourceId: updateId,
+            data: { ...data, data: story },
+          };
+        });
       }
       const rows = await memories
         .innerJoin('memory_asset', 'memory_asset.memoriesId', 'memory.id')

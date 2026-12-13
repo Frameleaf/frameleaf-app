@@ -31,6 +31,7 @@
   import AnalyticsDataTable from '$lib/components/frameleaf/analytics/AnalyticsDataTable.svelte';
   import LibraryHero from '$lib/components/frameleaf/analytics/LibraryHero.svelte';
   import LibraryInsights from '$lib/components/frameleaf/analytics/LibraryInsights.svelte';
+  import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
   import SettingsOverline from '$lib/components/frameleaf/settings/SettingsOverline.svelte';
   import {
@@ -358,9 +359,9 @@
         <small>{selectedLabel} · {span}</small>
       </figcaption>
       {#if notice === 'unknown'}
-        <p class="empty" role="status">{$t('frameleaf_analytics_growth_unknown')}</p>
+        <EmptyState compact message={$t('frameleaf_analytics_growth_unknown')} />
       {:else if growthReadings.length < 2}
-        <p class="empty" role="status">{$t('frameleaf_analytics_growth_one_reading')}</p>
+        <EmptyState compact message={$t('frameleaf_analytics_growth_one_reading')} />
       {:else}
         <AnalyticsChart
           kind="line"
@@ -524,7 +525,7 @@
             href: Route.queues(),
             label: $t('frameleaf_analytics_processing_link'),
           })}
-          <p class="empty" role="status">{$t('frameleaf_analytics_processing_unavailable')}</p>
+          <EmptyState compact message={$t('frameleaf_analytics_processing_unavailable')} />
         {/if}
       </section>
     {/if}
@@ -1033,6 +1034,11 @@
     font-size: 10px;
     text-align: end;
   }
+  /* FL-1906: a notice keeps the chart's frame from collapsing */
+  .card :global(.fl-empty-state.compact) {
+    min-height: 120px;
+    place-content: center;
+  }
   .note {
     margin: var(--fl-space-2) 0 var(--fl-space-3);
     color: var(--fl-muted);
@@ -1061,15 +1067,6 @@
       color-mix(in srgb, var(--fl-muted) 30%, transparent) 0 1px,
       transparent 1px 6px
     );
-  }
-  .empty {
-    display: grid;
-    place-content: center;
-    min-height: 120px;
-    margin: 0;
-    padding: var(--fl-space-4);
-    color: var(--fl-muted);
-    text-align: center;
   }
   .scroll {
     max-width: 100%;

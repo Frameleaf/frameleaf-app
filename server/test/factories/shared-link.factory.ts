@@ -72,6 +72,7 @@ export class SharedLinkFactory {
       ...this.value,
       // FL-826: kept in shared_link_option; every read of a link selects it
       webSizeOnly: false,
+      includeSubAlbums: false,
       // FL-887: every read of a link counts what came in through it
       uploadCount: 0,
       owner: this.#owner.build(),

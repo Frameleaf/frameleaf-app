@@ -75,6 +75,7 @@ import {
 import { deferJobUntilDependency } from 'src/queue/dependency.js';
 import { processingSetAsideOverride } from 'src/queue/processing-failure.js';
 import { SharpOperationError } from 'src/queue/sharp-pool.js';
+import { SharpResourceLimitError } from 'src/queue/sharp-protocol.js';
 import { assertPublicationSource } from 'src/queue/transaction.js';
 import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
 import { lockFilePath } from 'src/repositories/physical-file.repository.js';
@@ -330,7 +331,7 @@ export class MediaService extends BaseService {
     const selected = this.assetJobRepository.selectionForThumbnailJob({
       force,
       fullsizeEnabled: isFullsizeEnabled,
-      ...(process.env.FRAMELEAF_HDR_IMAGES === 'experimental' && { hdrBackfill: true }),
+      hdrBackfill: true,
     });
     await this.jobRepository.queueSelection(
       JobName.AssetGenerateThumbnails,
@@ -1025,14 +1026,13 @@ export class MediaService extends BaseService {
           )
           .map((file) => ({ ...file, assetId: asset.id }));
     let hdrMaster: string | undefined;
-    // Disabled until authored-media and physical-display qualification. Reuses this job's admission and lease.
+    // Reuses this job's admission and lease.
     if (
       !useEdits &&
-      process.env.FRAMELEAF_HDR_IMAGES === 'experimental' &&
       asset.exifInfo.imageEncoding?.dynamicRange === 'hdr' &&
       asset.exifInfo.imageEncoding.reconstructionAvailable
     ) {
-      hdrFiles = [AssetFileType.HdrPreview, AssetFileType.HdrFullSize].map((fileType) =>
+      const made: UpsertFileOptions[] = [AssetFileType.HdrPreview, AssetFileType.HdrFullSize].map((fileType) =>
         this.getImageFile(asset, {
           fileType,
           format: ImageFormat.Jpeg,
@@ -1041,31 +1041,56 @@ export class MediaService extends BaseService {
           isTransparent: false,
         }),
       );
-      for (const file of hdrFiles) assertOriginalPreserved({ originalPath: asset.originalPath, outputPath: file.path });
+      for (const file of made) assertOriginalPreserved({ originalPath: asset.originalPath, outputPath: file.path });
       const contentChecksum =
         asset.checksumAlgorithm === ChecksumAlgorithm.sha1Path
           ? await this.cryptoRepository.hashFile(asset.originalPath, 'sha256')
           : asset.checksum;
-      const outputs = await this.mediaRepository.generateHdrRenditions(
-        asset.originalPath,
-        [{ path: hdrFiles[0].path, size: image.preview.size }, { path: hdrFiles[1].path }],
-        undefined,
-        undefined,
-        contentChecksum,
-      );
-      for (let index = 0; index < hdrFiles.length; index++) {
-        const output = outputs[index];
-        hdrFiles[index].renditionIdentity = imageRenditionIdentity({
-          sourceChecksum: contentChecksum,
-          editRevision: 0,
-          rendererVersion: HDR_RENDITION_RENDERER_VERSION,
-          width: output.width,
-          height: output.height,
-          gamut: output.gamut,
-          dynamicRange: 'hdr',
-        });
+      let outputs: Awaited<ReturnType<typeof this.mediaRepository.generateHdrRenditions>> | undefined;
+      try {
+        outputs = await this.mediaRepository.generateHdrRenditions(
+          asset.originalPath,
+          [
+            { path: made[0].path, size: image.preview.size },
+            { path: made[1].path, fit: true },
+          ],
+          undefined,
+          undefined,
+          contentChecksum,
+        );
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        // Only the HDR codec's own verdict on the file (an UPPER_SNAKE code) is final. Changed bytes, a full drive,
+        // a busy or crashed worker and a timeout may pass on another try: the job fails and is tried again.
+        // A photo too large for the HDR memory budget will not fit on another try either.
+        const final = error instanceof SharpResourceLimitError || /^[A-Z][A-Z0-9_]+$/.test(reason);
+        if (!final || reason === 'IMAGE_SOURCE_CHANGED') throw error;
+        // The HDR copies cannot be made from this original. It still gets its ordinary thumbnails, from the
+        // original, and catching up leaves the HDR copies out until the original changes.
+        this.logger.warn(`No HDR copies for asset ${asset.id} (${reason}); making its ordinary thumbnails`);
+        await publishJobResult(() => this.assetJobRepository.setHdrRenditionGivenUp(asset.id, asset.checksum));
+        // Earlier HDR copies are kept only while their files are there: a missing one would stop the ordinary
+        // thumbnails from being published.
+        const present = await Promise.all(hdrFiles.map((file) => this.storageRepository.checkFileExists(file.path)));
+        hdrFiles = hdrFiles.filter((_, index) => present[index]);
       }
-      hdrMaster = hdrFiles[1].path;
+      if (outputs) {
+        for (let index = 0; index < made.length; index++) {
+          const output = outputs[index];
+          made[index].renditionIdentity = imageRenditionIdentity({
+            sourceChecksum: contentChecksum,
+            editRevision: 0,
+            rendererVersion: HDR_RENDITION_RENDERER_VERSION,
+            width: output.width,
+            height: output.height,
+            gamut: output.gamut,
+            dynamicRange: 'hdr',
+          });
+        }
+        hdrFiles = made;
+        // A full-size HDR copy that had to shrink to fit the memory budget is not the source of the ordinary ones.
+        hdrMaster = (outputs[1] as { fitted?: boolean }).fitted ? undefined : made[1].path;
+      }
     }
 
     const { info, thumbhash, convertFullsize, isTransparent } = await this.extractOriginalImage(

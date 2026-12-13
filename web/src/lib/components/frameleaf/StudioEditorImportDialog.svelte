@@ -11,6 +11,8 @@
     chooseEditorImportFiles,
     defaultEditorImportUses,
     EDITOR_IMPORT_ACCEPT,
+    EDITOR_IMPORT_MOVIE_ACCEPT,
+    EDITOR_IMPORT_MOVIE_MAX_BYTES,
     EDITOR_IMPORT_APPS,
     editorImportClock,
     editorImportMediaChoices,
@@ -42,6 +44,7 @@
     mdiCheckCircleOutline,
     mdiCircleOutline,
     mdiFileQuestionOutline,
+    mdiFilmstrip,
     mdiFolderOpenOutline,
     mdiFolderOutline,
     mdiMovieOpenOutline,
@@ -93,6 +96,9 @@
   let uses = $state(new Set<string>());
   let folder = $state<File[]>([]);
   let folderName = $state('');
+  /** FL-2042: a movie of the original, sent with the import to compare it with. */
+  let movie = $state<File | null>(null);
+  let movieTooLarge = $state(false);
   let phase = $state(0);
   let percent = $state(0);
   let builds = $state<StudioEditorImportBuildDto[]>([]);
@@ -100,6 +106,7 @@
   let fileInput = $state<HTMLInputElement>();
   let folderInput = $state<HTMLInputElement>();
   let mediaInput = $state<HTMLInputElement>();
+  let movieInput = $state<HTMLInputElement>();
   let stopped = false;
 
   onDestroy(() => {
@@ -134,6 +141,8 @@
     checkId = null;
     folder = [];
     folderName = '';
+    movie = null;
+    movieTooLarge = false;
     builds = [];
     buildFailures = 0;
     phase = 0;
@@ -163,6 +172,15 @@
     const input = event.currentTarget as HTMLInputElement;
     folder = [...(input.files ?? [])];
     folderName = folder[0]?.webkitRelativePath.split('/', 1)[0] ?? '';
+    input.value = '';
+  };
+  const onMovie = (event: Event) => {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    if (file) {
+      movieTooLarge = file.size > EDITOR_IMPORT_MOVIE_MAX_BYTES;
+      movie = movieTooLarge ? null : file;
+    }
     input.value = '';
   };
 
@@ -221,32 +239,47 @@
     if (!check || !checkId || picks.size === 0 || busy) {
       return;
     }
+    // Hiding the window resets the dialog; the import carries on with what was chosen.
+    const { media: checkMedia } = check;
+    const importId = checkId;
+    const chosenMovie = movie;
+    const files = sending;
+    const timelines = [...picks];
+    const chosenUses = new Set(uses);
+    const album = albumName;
     busy = true;
     step = 'progress';
     phase = 2;
     percent = 0;
     try {
       const sent = new Map<string, string>();
-      if (sending.size > 0) {
-        const keyOf = new Map([...sending].map(([key, file]) => [file, key]));
+      if (files.size > 0) {
+        const keyOf = new Map([...files].map(([key, file]) => [file, key]));
         await fileUploadHandler({
-          files: [...sending.values()],
+          files: [...files.values()],
           onResult: (file, result) => {
             const key = keyOf.get(file);
             if (key) {
               sent.set(key, result.id);
-              percent = Math.round((sent.size / sending.size) * 40);
+              percent = Math.round((sent.size / files.size) * 40);
             }
           },
         });
       }
+      // The movie is optional: if it cannot be sent, the import goes ahead without it.
+      const movieUploadId = chosenMovie
+        ? await uploadStudioEditorImportFile({ studioBundleUploadCreateDto: { file: chosenMovie } })
+            .then(({ id }) => id)
+            .catch(() => undefined)
+        : undefined;
       phase = 3;
       const { jobs } = await startStudioEditorImport({
-        id: checkId,
+        id: importId,
         studioEditorImportStartDto: {
-          timelines: [...picks],
-          media: editorImportMediaChoices(check.media, uses, sent),
-          ...(albumName && { albumName }),
+          timelines,
+          media: editorImportMediaChoices(checkMedia, chosenUses, sent),
+          ...(album && { albumName: album }),
+          ...(movieUploadId && { movieUploadId }),
         },
       });
       const progress = new Map<string, number>();
@@ -564,6 +597,36 @@
           {/if}
         </section>
       {/if}
+      <section>
+        <h3>
+          {tr('frameleaf_studio_editor_import_compare_title')}
+          <small>· {tr('frameleaf_studio_editor_import_optional')}</small>
+        </h3>
+        {#if movie}
+          <div class="card">
+            <Icon icon={mdiFilmstrip} size="26" />
+            <span>
+              <strong>{movie.name}</strong>
+              <small>{tr('frameleaf_studio_editor_import_movie_kept', { size: size(movie.size) })}</small>
+            </span>
+            <Button onclick={() => (movie = null)}>{$t('remove')}</Button>
+          </div>
+        {:else}
+          <div class="empty">
+            <Button onclick={() => movieInput?.click()}>
+              <Icon icon={mdiFilmstrip} size="18" />
+              {tr('frameleaf_studio_editor_import_choose_movie')}
+            </Button>
+            <small>
+              {movieTooLarge
+                ? tr('frameleaf_studio_editor_import_movie_too_large')
+                : app
+                  ? tr('frameleaf_studio_editor_import_movie_hint', { app })
+                  : tr('frameleaf_studio_editor_import_movie_hint_plain')}
+            </small>
+          </div>
+        {/if}
+      </section>
       <p class="total" role="note">
         {tr('frameleaf_studio_editor_import_total', {
           files: plan.files,
@@ -586,7 +649,7 @@
       </span>
       <ul class="phases">
         {#each PHASES as name, index (name)}
-          {#if name !== 'sending' || sending.size > 0}
+          {#if name !== 'sending' || sending.size > 0 || movie}
             <li class:now={index === phase}>
               <Icon
                 icon={index < phase ? mdiCheckCircleOutline : index === phase ? mdiProgressClock : mdiCircleOutline}
@@ -598,7 +661,7 @@
         {/each}
       </ul>
       <p class="muted small">
-        {phase === 2 && sending.size > 0
+        {phase === 2 && (sending.size > 0 || movie)
           ? tr('frameleaf_studio_editor_import_keep_open')
           : tr('frameleaf_studio_editor_import_can_close')}
       </p>
@@ -688,6 +751,15 @@
       tabindex="-1"
       aria-hidden="true"
       onchange={onMediaFolder}
+    />
+    <input
+      bind:this={movieInput}
+      class="sr-only"
+      type="file"
+      accept={EDITOR_IMPORT_MOVIE_ACCEPT}
+      tabindex="-1"
+      aria-hidden="true"
+      onchange={onMovie}
     />
   </div>
 

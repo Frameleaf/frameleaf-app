@@ -14,6 +14,7 @@ import { countPathReferences, lockFilePath } from 'src/repositories/physical-fil
 import { DB } from 'src/schema/index.js';
 import { liveBatchGrant } from 'src/utils/develop-batch-grant.js';
 import { assertRenderableDevelopRecipe, developEnvelope, preserveDevelopEnvelope } from 'src/utils/develop-envelope.js';
+import { hdrRecipeFor } from 'src/utils/develop-hdr-upgrade.js';
 import { developRenderArtifacts } from 'src/utils/develop-recipe.js';
 
 export type AssetDevelopRevision = {
@@ -466,6 +467,8 @@ export class AssetDevelopRepository {
     /** FL-431: undefined skips the check; null expects no current revision. */
     expectedCurrentRevisionId?: string | null;
     replaceRecipe?: boolean;
+    /** The photo is HDR: a stored version 1 source is carried to HDR before its envelope is preserved. */
+    hdrSource?: boolean;
     requireRenderable?: boolean;
     label: string | null;
     status: AssetDevelopRevisionStatus;
@@ -566,7 +569,11 @@ export class AssetDevelopRepository {
             trx,
           );
         if (!source.rows[0]) throw new BadRequestException('Develop source revision is not available for this asset');
-        if (!input.replaceRecipe) recipe = preserveDevelopEnvelope(source.rows[0].recipe, recipe);
+        if (!input.replaceRecipe)
+          recipe = preserveDevelopEnvelope(
+            input.hdrSource ? hdrRecipeFor(source.rows[0].recipe, true) : source.rows[0].recipe,
+            recipe,
+          );
       }
       const projection = input.requireRenderable ? assertRenderableDevelopRecipe(recipe) : undefined;
       // FL-233: the artifacts this version names start their grace period again, under their row
@@ -738,6 +745,29 @@ export class AssetDevelopRepository {
       RETURNING *
     `.execute(this.db);
     return rows[0];
+  }
+  /**
+   * Fails a version that is waiting for its render, in one statement: a cancel that lands meanwhile is kept, and a
+   * version that has since finished or failed is left as it is.
+   */
+  async failUnlessCancelled(id: string, error: string): Promise<boolean> {
+    const { rows } = await sql`
+      UPDATE ${TABLE}
+      SET status = ${AssetDevelopRevisionStatus.Failed}, error = ${error}, "updatedAt" = now()
+      WHERE id = ${id}::uuid AND NOT "cancelRequested"
+        AND status IN (${AssetDevelopRevisionStatus.Queued}, ${AssetDevelopRevisionStatus.Rendering})
+      RETURNING id
+    `.execute(this.db);
+    return rows.length > 0;
+  }
+  /** Rewrites a revision's recipe and its version together, for HDR carry-over before a render. */
+  /** `updatedAt` is the render lease: it is left alone, or a recovered attempt would refuse its own claim. */
+  async updateRecipe(id: string, recipe: AssetDevelopRecipe, recipeVersion: number): Promise<void> {
+    await sql`
+      UPDATE ${TABLE}
+      SET recipe = ${JSON.stringify(recipe)}::text::jsonb, "recipeVersion" = ${recipeVersion}
+      WHERE id = ${id}::uuid
+    `.execute(this.db);
   }
   /**
    * Moves the asset's current flag to the given revision, or clears it entirely for the

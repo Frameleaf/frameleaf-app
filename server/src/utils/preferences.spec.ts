@@ -15,6 +15,7 @@ import {
   relockMinutesOf,
   restrictPreferencesUpdate,
   uploadSkipSince,
+  withoutDownloadsPaused,
   withoutStoredLockedRuleIds,
 } from 'src/utils/preferences.js';
 
@@ -189,6 +190,30 @@ describe('preferences (FL-77 admin casting permission)', () => {
       const first = getPreferences(stored({ memories: { enabled: false, duration: 9 }, ratings: { enabled: false } }));
       const second = getPreferences(stored({ ratings: { enabled: false }, memories: { duration: 9, enabled: false } }));
       expect(getPreferencesRevision(first)).toBe(getPreferencesRevision(second));
+    });
+
+    it('leaves "Pause all" on the Downloads page out, and loads preferences stored before it (FL-1745)', () => {
+      const older = getPreferences(stored({ boards: { showInPhotos: true } }));
+      expect(older.boards).toEqual({ showInPhotos: true, downloadsPaused: false });
+      const paused = getPreferences(stored({ boards: { showInPhotos: true, downloadsPaused: true } }));
+      expect(paused.boards.downloadsPaused).toBe(true);
+      expect(getPreferencesRevision(paused)).toBe(getPreferencesRevision(older));
+      expect(getPreferencesRevision(getPreferences(stored({ boards: { downloadsPaused: true } })))).toBe(
+        getPreferencesRevision(getPreferences([])),
+      );
+      // a settings save keeps it, and the settings response does not show it
+      expect(getPreferencesPartial(paused)).toEqual({ boards: { showInPhotos: true, downloadsPaused: true } });
+      expect(mapPreferences(paused).boards).toEqual({ showInPhotos: true });
+    });
+
+    it('leaves "Pause all" out of the stored value the sync stream sends (FL-1745)', () => {
+      const value = { boards: { showInPhotos: true, downloadsPaused: true }, memories: { enabled: false } };
+      expect(withoutDownloadsPaused(value)).toEqual({ boards: { showInPhotos: true }, memories: { enabled: false } });
+      expect(withoutDownloadsPaused({ boards: { downloadsPaused: false }, cast: {} })).toEqual({ cast: {} });
+      // nothing to leave out: the same value, untouched
+      const plain = { boards: { showInPhotos: true } };
+      expect(withoutDownloadsPaused(plain)).toBe(plain);
+      expect(value.boards.downloadsPaused).toBe(true);
     });
 
     it('treats values equal to the defaults as not stored', () => {
@@ -463,6 +488,38 @@ describe('navigation defaults (FL-30 / FL-146)', () => {
     );
   });
 
+  it('FL-2069: keeps Library care and Automations in Settings unless turned on', () => {
+    expect(getPreferences([]).sidebar).toMatchObject({
+      libraryCare: false,
+      automations: false,
+      albumsCount: 10,
+      spacesCount: 5,
+      sectionOrder: ['shared', 'explore', 'albums'],
+    });
+    const preferences = getPreferences(
+      stored({ sidebar: { libraryCare: true, sectionOrder: ['albums', 'shared', 'explore'] } }),
+    );
+    expect(preferences.sidebar.libraryCare).toBe(true);
+    expect(preferences.sidebar.sectionOrder).toEqual(['albums', 'shared', 'explore']);
+  });
+
+  it('FL-2069: an account that had turned All albums off gets no album list until it picks one', () => {
+    const preferences = getPreferences(stored({ sidebar: { allAlbums: false } }));
+    expect(preferences.sidebar.albumsCount).toBe(0);
+    preferences.sidebar.albumsCount = 10;
+    const partial = getPreferencesPartial(preferences);
+    expect(partial).toEqual({ sidebar: { allAlbums: false, albumsCount: 10, libraryCare: true } });
+    expect(getPreferences(stored(partial)).sidebar.albumsCount).toBe(10);
+  });
+
+  it('FL-2069: a sidebar saved before the change keeps Library care until it is turned off', () => {
+    const preferences = getPreferences(stored({ sidebar: { trash: false } }));
+    expect(preferences.sidebar.libraryCare).toBe(true);
+    preferences.sidebar.libraryCare = false;
+    const partial = getPreferencesPartial(preferences);
+    expect(getPreferences(stored(partial)).sidebar.libraryCare).toBe(false);
+  });
+
   it('keeps an entry an account or administrator hid', () => {
     const hidden = getPreferences(stored({ people: { sidebarWeb: false }, tags: { enabled: false } }));
     expect(hidden.people.sidebarWeb).toBe(false);
@@ -576,6 +633,8 @@ describe('Library View menu choices (FL-1398)', () => {
       browseNames: false,
       workTime: true,
       workNames: false,
+      quickFilters: true,
+      quickFilterButtons: ['favorites', 'topRated', 'videos', 'ask'],
     });
   });
 
@@ -592,6 +651,13 @@ describe('Library View menu choices (FL-1398)', () => {
 
     const reset = mergePreferences(changed, { libraryView: getPreferences([]).libraryView }, 'user');
     expect(getPreferencesPartial(reset)).toEqual({});
+  });
+
+  it('stores the chosen quick filter buttons as one list, and an empty list stays empty', () => {
+    const changed = mergePreferences(getPreferences([]), { libraryView: { quickFilterButtons: ['people'] } }, 'user');
+    expect(mapPreferences(changed).libraryView?.quickFilterButtons).toEqual(['people']);
+    const none = mergePreferences(changed, { libraryView: { quickFilterButtons: [] } }, 'user');
+    expect(mapPreferences(none).libraryView?.quickFilterButtons).toEqual([]);
   });
 
   it('takes only the four groupings', () => {

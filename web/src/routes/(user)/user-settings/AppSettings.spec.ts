@@ -53,13 +53,15 @@ describe('AppSettings: Look & playback (FL-368)', () => {
     addMessages('dev', en);
   });
 
-  it('groups the page under five headings', () => {
+  it('groups the page under its headings, with the tile badges and their preview before playback', () => {
     render(AppSettings);
 
     expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual([
       'Appearance',
       'Browsing',
       'Boards',
+      'Badges on photo tiles',
+      'Preview',
       'Photos and videos',
       'Safety',
     ]);
@@ -186,6 +188,18 @@ describe('AppSettings: Look & playback (FL-368)', () => {
     // an account preference: it waits for the Save bar
     await fireEvent.click(screen.getByRole('switch', { name: 'Show archived photos in search' }));
     expect(albums.set).toHaveBeenCalledWith('search.includeArchived', true);
+  });
+
+  it('shows or hides the quick filters row, kept with the account', async () => {
+    render(AppSettings);
+    const toggle = screen.getByRole('switch', { name: 'Show quick filters' });
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await fireEvent.click(toggle);
+    expect(libraryView.value.quickFilters).toBe(false);
+    // The View menu does not offer the bar, so its "Reset view" leaves it hidden.
+    libraryView.reset();
+    expect(libraryView.value.quickFilters).toBe(false);
+    libraryView.set({ quickFilters: true });
   });
 
   it('FL-1986: keeps "Show Boards albums in Photos" as an account preference', async () => {

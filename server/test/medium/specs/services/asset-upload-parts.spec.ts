@@ -127,6 +127,7 @@ async function setup(bytes: Buffer, { visibility, before }: { visibility?: Asset
           filename: 'long.mp4',
           fileCreatedAt: new Date().toISOString(),
           fileModifiedAt: new Date().toISOString(),
+          timeZone: 'America/Edmonton',
           visibility,
         }),
       ).toString('base64url'),
@@ -171,6 +172,14 @@ it('assembles parts sent out of order and in parallel into one verified asset', 
   const row = await db.selectFrom('asset_upload_resource').selectAll().where('id', '=', f.id).executeTakeFirstOrThrow();
   expect(row.state).toBe('published');
   expect(await readFile(row.finalPath!)).toEqual(bytes);
+
+  // FL-2055: the uploader's zone is kept, unlocked, for a file with no date of its own
+  const exif = await db
+    .selectFrom('asset_exif')
+    .select(['timeZone', 'lockedProperties'])
+    .where('assetId', '=', row.resultAssetId!)
+    .executeTakeFirstOrThrow();
+  expect(exif).toEqual({ timeZone: 'America/Edmonton', lockedProperties: null });
 });
 
 // FL-1270: the Relay direct channel and older apps append sequentially; they must finish an upload begun as parts.

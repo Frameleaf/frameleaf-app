@@ -31,6 +31,25 @@ import { LockedKeyUnavailableError, lockedKeyHttpException, openLockedRead } fro
 import { AuthFactory } from 'test/factories/auth.factory.js';
 import { ServiceMocks, getMocks, newLockedEncryptionService, newLockedSealService } from 'test/utils.js';
 
+vi.mock('node:crypto', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:crypto')>();
+  return {
+    ...actual,
+    scrypt: (
+      password: Parameters<typeof actual.scrypt>[0],
+      salt: Parameters<typeof actual.scrypt>[1],
+      keylen: number,
+      optionsOrCallback: Parameters<typeof actual.scrypt>[3],
+      callback?: Parameters<typeof actual.scrypt>[4],
+    ) => {
+      if (typeof optionsOrCallback === 'function') {
+        actual.scrypt(password, salt, keylen, optionsOrCallback);
+      } else {
+        actual.scrypt(password, salt, keylen, { ...optionsOrCallback, N: 1024 }, callback!);
+      }
+    },
+  };
+});
 vi.mock('src/utils/locked-key-ipc.js', () => ({ publishLockedKey: vi.fn() }));
 
 const RECOVERY_KEY = /^FLRK(-[A-Z2-7]{4}){8}$/;

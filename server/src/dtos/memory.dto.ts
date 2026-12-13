@@ -234,6 +234,17 @@ const MemoryOccasionSchema = z
   })
   .meta({ id: 'MemoryOccasionDto' });
 
+/**
+ * FL-970: the weekly recap. The memory stays type `event_story` with ordinary event story data, so a client that
+ * ignores this field shows the week as a dated story with its English title. Plain strings, as `occasion` is.
+ */
+const MemoryRecapSchema = z
+  .object({
+    week: z.string().describe("The Monday the recapped week starts on, 'yyyy-MM-dd'"),
+    generatedBy: z.string().describe("What wrote the recap's words; 'template' for the built-in wording"),
+  })
+  .meta({ id: 'MemoryRecapDto' });
+
 const MemoryOccasionsStatusSchema = z
   .object({
     hasParent: z.boolean().describe('Whether anyone has been added as a mother or father'),
@@ -279,6 +290,9 @@ const MemoryResponseSchema = z
       .meta(new HistoryBuilder().added('v3').getExtensions()),
     occasion: MemoryOccasionSchema.optional()
       .describe("The occasion this memory was made for, such as Mother's Day")
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
+    recap: MemoryRecapSchema.optional()
+      .describe('Set when this memory is a weekly recap')
       .meta(new HistoryBuilder().added('v3').getExtensions()),
     assets: z.array(AssetResponseSchema).describe('The items; empty when the search asked for `slim`'),
     slimAssets: z
@@ -498,6 +512,10 @@ export const mapMemory = (
 ): MemoryResponseDto => {
   const assets = applyMemoryAssetOrder('assets' in entity ? entity.assets : [], curation?.assetOrder);
   const subjectId = entity.data?.subjectId;
+  // FL-970: the stored marker is served as the top-level `recap`, never inside the strictly decoded `data`
+  const { recap, ...data } = (entity.data ?? {}) as Record<string, unknown> & {
+    recap?: { week?: unknown; generatedBy?: unknown };
+  };
   return {
     id: entity.id,
     createdAt: entity.createdAt,
@@ -510,13 +528,16 @@ export const mapMemory = (
     ownerId: entity.ownerId,
     type: entity.type as MemoryType,
     data: (entity.type === MemoryType.OnThisDay
-      ? { ...entity.data, places: memoryPlaces(assets) }
-      : entity.data) as unknown as MemoryData,
+      ? { ...data, places: memoryPlaces(assets) }
+      : data) as unknown as MemoryData,
     isSaved: entity.isSaved,
     isHidden: !!curation?.hiddenAt,
     title: curation?.title ?? null,
     ...(entity.occasion &&
       typeof subjectId === 'string' && { occasion: { kind: entity.occasion, personId: subjectId } }),
+    ...(typeof recap?.week === 'string' && {
+      recap: { week: recap.week, generatedBy: typeof recap.generatedBy === 'string' ? recap.generatedBy : 'template' },
+    }),
     ...(slim
       ? {
           assets: [],

@@ -8,6 +8,7 @@ import { SessionRepository } from 'src/repositories/session.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
+import { emptySuppressionPreferences } from 'src/utils/hidden-content.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
@@ -381,35 +382,73 @@ describe('push device registry (FL-228)', () => {
     expect(await sut.getStaleBackupWakeTargets(cutoff, wakeCutoff)).toEqual([]);
   });
 
-  it('summarises the memories that became visible for each owner, for the memories notice', async () => {
+  it("lists the items of a day's On this day memories, best first, and no memory that holds a hidden item (FL-873)", async () => {
     const { ctx } = setup();
     const memories = new MemoryRepository(db);
     const { user } = await ctx.newUser();
     const { user: other } = await ctx.newUser();
-    const { asset } = await ctx.newAsset({ ownerId: user.id });
-    const now = new Date();
-    const since = new Date(now.getTime() - 86_400_000);
-    const memory = (ownerId: string, overrides: Record<string, unknown> = {}) => ({
+    const { asset: good } = await ctx.newAsset({ ownerId: user.id });
+    const { asset: best } = await ctx.newAsset({ ownerId: user.id });
+    const { asset: locked } = await ctx.newAsset({ ownerId: user.id });
+    const { asset: besideLocked } = await ctx.newAsset({ ownerId: user.id });
+    const { asset: byRule } = await ctx.newAsset({ ownerId: user.id });
+    const { asset: otherDay } = await ctx.newAsset({ ownerId: user.id });
+    const { asset: theirs } = await ctx.newAsset({ ownerId: other.id });
+    await sql`insert into asset_best_photo_score ("assetId", "ownerId", score, "scoreVersion", "computedAt") values
+      (${best.id}::uuid, ${user.id}::uuid, 0.9, 2, now()), (${besideLocked.id}::uuid, ${user.id}::uuid, 0.99, 2, now())`.execute(
+      db,
+    );
+    await sql`insert into asset_lock ("assetId", reason) values (${locked.id}::uuid, 'marked')`.execute(db);
+    const { person } = await ctx.newPerson({ ownerId: user.id, name: 'Secret' });
+    await ctx.newAssetFace({ assetId: byRule.id, personGroupId: person.personGroupId });
+    const day = '2026-12-10';
+    const memory = (ownerId: string, year: number, overrides: Record<string, unknown> = {}) => ({
       ownerId,
       type: MemoryType.OnThisDay,
-      data: { year: 2020 },
-      memoryAt: now,
-      showAt: new Date(now.getTime() - 3_600_000),
-      hideAt: new Date(now.getTime() + 86_400_000),
+      data: { year },
+      memoryAt: new Date(`${year}-12-10T00:00:00.000Z`),
+      showAt: new Date(`${day}T00:00:00.000Z`),
+      hideAt: new Date(`${day}T23:59:59.999Z`),
       ...overrides,
     });
-    await memories.create(memory(user.id), new Set([asset.id]));
-    await memories.create(memory(user.id), new Set());
-    // not yet shown, already seen, deleted: none of them is news
-    await memories.create(memory(user.id, { showAt: new Date(now.getTime() + 86_400_000) }), new Set());
-    await memories.create(memory(user.id, { seenAt: now }), new Set());
-    await db
-      .insertInto('memory')
-      .values(memory(other.id, { deletedAt: now }))
-      .execute();
+    await memories.create(memory(user.id, 2020), new Set([good.id]));
+    await memories.create(memory(user.id, 2019), new Set([best.id]));
+    // a memory with one Locked item, and one a Locked rule hides, are not announced at all
+    await memories.create(memory(user.id, 2018), new Set([besideLocked.id, locked.id]));
+    await memories.create(memory(user.id, 2017), new Set([byRule.id]));
+    // another day's memory and someone else's are not this day's
+    await memories.create(
+      memory(user.id, 2016, { showAt: new Date('2026-12-11T00:00:00.000Z'), hideAt: null }),
+      new Set([otherDay.id]),
+    );
+    await memories.create(memory(other.id, 2020), new Set([theirs.id]));
 
-    const summaries = await memories.getNewlyVisibleSummaries(since, now);
-
-    expect(summaries).toEqual([{ ownerId: user.id, count: 2, assetIds: [asset.id] }]);
+    const rules = { ...emptySuppressionPreferences(), userId: user.id, includeNsfw: true };
+    const hidden = (personIds: string[]) => ({ hiddenContent: { ...rules, personIds } });
+    const items = await memories.getOnThisDayItems(user.id, day, hidden([person.personGroupId]));
+    expect(items.map(({ id }) => id)).toEqual([best.id, good.id]);
+    // without the rule its memory counts again; the Locked one never does
+    const open = await memories.getOnThisDayItems(user.id, day, hidden([]));
+    expect(new Set(open.map(({ id }) => id))).toEqual(new Set([best.id, good.id, byRule.id]));
+    // as in the owner's memories list: a memory they hid, a type or a day they asked for less of
+    const [hiddenMemory] = await sql<{ id: string }>`select id from memory where "ownerId" = ${user.id}::uuid
+      and data->>'year' = '2019'`
+      .execute(db)
+      .then(({ rows }) => rows);
+    expect(
+      (await memories.getOnThisDayItems(user.id, day, { ...hidden([]), excludeIds: [hiddenMemory.id] })).map(
+        ({ id }) => id,
+      ),
+    ).not.toContain(best.id);
+    expect(
+      await memories.getOnThisDayItems(user.id, day, { ...hidden([]), excludeTypes: [MemoryType.OnThisDay] }),
+    ).toEqual([]);
+    expect(await memories.getOnThisDayItems(user.id, day, { ...hidden([]), excludeDates: ['12-10'] })).toEqual([]);
+    // a photo of someone the owner asked to see less of is never the preview
+    expect(
+      (await memories.getOnThisDayItems(user.id, day, { ...hidden([]), excludePersonIds: [person.personGroupId] })).map(
+        ({ id }) => id,
+      ),
+    ).not.toContain(byRule.id);
   });
 });

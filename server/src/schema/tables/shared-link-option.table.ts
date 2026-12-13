@@ -14,4 +14,8 @@ export class SharedLinkOptionTable {
   /** Downloads through the link are web size (2048 px JPEG) only, whatever format is asked for. */
   @Column({ type: 'boolean', default: false })
   webSizeOnly!: Generated<boolean>;
+
+  /** Include all sub-albums and their media below the shared album or collection. */
+  @Column({ type: 'boolean', default: false })
+  includeSubAlbums!: Generated<boolean>;
 }

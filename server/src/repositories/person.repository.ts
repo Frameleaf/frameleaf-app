@@ -3193,6 +3193,38 @@ export class PersonRepository {
   }
 
   /**
+   * FL-981: what the family tree shows of the owner's own people among these ids: name, dates and whether there is
+   * a face, read for the whole tree at once.
+   */
+  @GenerateSql({ params: [DummyValue.UUID, [DummyValue.UUID]] })
+  getFamilyTreePeople(ownerId: string, personGroupIds: string[]) {
+    if (personGroupIds.length === 0) {
+      return Promise.resolve([]);
+    }
+    return this.db
+      .selectFrom('person')
+      .leftJoin('person_profile', (join) =>
+        join
+          .onRef('person_profile.ownerId', '=', 'person.ownerId')
+          .onRef('person_profile.personId', '=', 'person.personGroupId'),
+      )
+      .select([
+        'person.personGroupId',
+        'person.name',
+        'person.birthDate',
+        'person.thumbnailPath',
+        'person.isHidden',
+        'person.updatedAt',
+        'person_profile.deathDate',
+        'person_profile.birthDatePrecision',
+        'person_profile.deathDatePrecision',
+      ])
+      .where('person.ownerId', '=', ownerId)
+      .where('person.personGroupId', 'in', personGroupIds)
+      .execute();
+  }
+
+  /**
    * FL-934: waits for, then holds until the surrounding transaction ends, the lock `withMergeWrite` takes for
    * this owner, so a face publication and leaving a folder out of face recognition never interleave.
    */
@@ -3339,10 +3371,10 @@ export class PersonRepository {
       .where('asset.ownerId', '=', ownerId)
       .where(inFaceFolder(pathPrefix))
       .where(sql<boolean>`not ${faceFolderExcluded()}`)
-      // only photos face detection reads (`selectionForDetectFacesJob`), so nothing else looks unfinished
+      // FL-1946: hidden and trashed photos too. `markFaceFolderExcludedDetected` marked them done while the folder
+      // was out, and a photo left marked would never get faces found once it is shown or restored. Unfinished
+      // is what such a photo is anyway until face detection can read it.
       .where(libraryScopePredicate(LibraryScope.Personal))
-      .where('asset.deletedAt', 'is', null)
-      .where('asset.visibility', '!=', AssetVisibility.Hidden)
       .executeTakeFirst();
     return Number(result.numUpdatedRows ?? 0);
   }
