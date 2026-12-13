@@ -81,7 +81,7 @@
     }
   });
 
-  const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
+  const firstName = (name: string) => name.trim().split(/\s+/, 1)[0] || name;
 
   /** "today, 9:12 AM", "yesterday, 6:40 PM" or "12 Nov". */
   const askedWords = (createdAt: string) => {
@@ -160,7 +160,7 @@
         accountRequestApproveDto: {
           accountKind,
           quotaSizeInBytes: bytesOfGb(storage),
-          ...(joining.length > 0 ? { spaceIds: joining } : {}),
+          ...(joining.length > 0 && { spaceIds: joining }),
         },
       });
       requests = requests.filter(({ id }) => id !== request.id);
@@ -178,7 +178,7 @@
       handleError(error, $t('frameleaf_account_request_approve_failed'));
       // the account may have been made all the same, with only its email failing: then the request is answered
       await loadRequests();
-      if (phase === 'ready' && !requests.some(({ id }) => id === request.id)) {
+      if (phase === 'ready' && requests.every(({ id }) => id !== request.id)) {
         approveOpen = false;
         onApproved?.();
       }

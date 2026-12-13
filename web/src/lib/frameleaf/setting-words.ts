@@ -340,7 +340,7 @@ export const settingPage = (kind: SettingKind, path: string): SettingPage | unde
   if (kind === 'preference') {
     return PREFERENCE_PAGES[path.split('.', 1)[0]];
   }
-  if (path === 'server.publicUsers' || path === 'server.userVisibility' || path === 'server.accountRequests') {
+  if (['server.publicUsers', 'server.userVisibility', 'server.accountRequests'].includes(path)) {
     return { area: 'users', section: 'accounts' };
   }
   const section = sectionForConfigPath(path);
