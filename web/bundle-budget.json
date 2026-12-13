@@ -847,11 +847,11 @@
       }
     },
     {
-      "date": "2026-12-13",
-      "reason": "FL-1051: the people and chapters strings for videos (viewer, search and people pages), in eleven languages",
-      "raised": 1,
-      "bytes": 5079,
       "added": 0,
+      "bytes": 5079,
+      "date": "2026-12-13",
+      "raised": 1,
+      "reason": "FL-1051: the people and chapters strings for videos (viewer, search and people pages), in eleven languages",
       "removed": 0,
       "routes": {
         "messages/core": 5079
