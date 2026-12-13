@@ -6,6 +6,7 @@ import {
   canvasPositions,
   COL,
   createBlock,
+  ENGLISH_WORDS,
   formatLimit,
   formatWait,
   insertNode,
@@ -90,6 +91,13 @@ describe('Wait', () => {
       expect(parseWait(text), text).toBeUndefined();
     }
     expect(parseWait('52 weeks')).toEqual({ minutes: 524_160 });
+    // a count as it is shown, and "until" in two words
+    for (const text of ['1,001 minutes', '1.001 minutes', '1 001 minutes', '1\u{a0}001 minutes']) {
+      expect(parseWait(text), text).toEqual({ minutes: 1001 });
+    }
+    const german = { ...ENGLISH_WORDS, until: ['bis', 'bis um'] };
+    expect(parseWait('bis um 18:00', german)).toEqual({ until: '18:00' });
+    expect(parseWait('bis 18:00', german)).toEqual({ until: '18:00' });
   });
 
   it('writes the settings back as the text that reads to the same settings', () => {

@@ -516,11 +516,11 @@ describe('photos waiting to be answered (FL-2017)', () => {
     answerBy,
   });
 
-  it('groups by automation in list order, under the listed name, the oldest request setting the deadline', () => {
+  it('groups by automation in list order, under the listed name, with the earliest deadline', () => {
     const groups = approvalGroups(
       [
         request('gone', 1, '2026-12-01T00:00:00.000Z', '2026-12-08T00:00:00.000Z'),
-        request('b', 1, '2026-12-03T00:00:00.000Z', '2026-12-10T00:00:00.000Z'),
+        request('b', 1, '2026-12-03T00:00:00.000Z', '2026-12-04T00:00:00.000Z'),
         request('a', 1, '2026-12-04T00:00:00.000Z', '2026-12-11T00:00:00.000Z'),
         request('b', 2, '2026-12-02T00:00:00.000Z', '2026-12-09T00:00:00.000Z'),
       ],
@@ -531,7 +531,7 @@ describe('photos waiting to be answered (FL-2017)', () => {
     );
     expect(groups.map(({ id, name, requests, answerBy }) => [id, name, requests.length, answerBy])).toEqual([
       ['a', 'Ask before sharing', 1, '2026-12-11T00:00:00.000Z'],
-      ['b', '', 2, '2026-12-09T00:00:00.000Z'],
+      ['b', '', 2, '2026-12-04T00:00:00.000Z'],
       ['gone', 'server gone', 1, '2026-12-08T00:00:00.000Z'],
     ]);
     expect(approvalGroups([], [{ id: 'a', name: 'A' }])).toEqual([]);

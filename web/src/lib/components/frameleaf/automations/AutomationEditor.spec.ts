@@ -1108,6 +1108,7 @@ describe('AutomationEditor', () => {
       expect(sdkMock.updateWorkflow).toHaveBeenCalledTimes(1);
       expect(toast).toHaveBeenCalledWith('Saved. 12 photos were cancelled.');
 
+      sdkMock.getWorkflowWaiting.mockResolvedValue({ count: 0 });
       await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       await waitFor(() => expect(sdkMock.updateWorkflow).toHaveBeenCalledTimes(2));
     });
@@ -1120,6 +1121,14 @@ describe('AutomationEditor', () => {
 
       expect(await screen.findByRole('alert')).toHaveTextContent(en.automation_waiting_cancel_failed);
       expect(toast).not.toHaveBeenCalled();
+    });
+
+    it('asks about photos that stopped in it after the editor opened', async () => {
+      await waitingIn({}, 0);
+      sdkMock.getWorkflowWaiting.mockResolvedValue({ count: 12 });
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(dialog()).toHaveTextContent(en.automation_waiting_save_body));
+      expect(sdkMock.updateWorkflow).not.toHaveBeenCalled();
     });
 
     it('saves without asking when nothing waits, or the automation is new', async () => {

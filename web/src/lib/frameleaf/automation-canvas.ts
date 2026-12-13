@@ -567,12 +567,14 @@ function parseTime(text: string): string | undefined {
 /** A length ("7 days") or a time ("until 6:00 pm") as the Wait block's settings; undefined when it cannot be read. */
 export function parseWait(text: string, words: UnitWords = ENGLISH_WORDS): WaitConfig | undefined {
   const typed = text.trim().toLowerCase().replaceAll(/\s+/g, ' ');
-  const until = words.until.find((word) => typed.startsWith(`${word} `));
+  // the longest that fits: "bis um 18:00" starts with "bis" too
+  const [until] = words.until.filter((word) => typed.startsWith(`${word} `)).toSorted((a, b) => b.length - a.length);
   if (until || /[:]|[ap]\.?\s?m\.?$/.test(typed)) {
     const time = parseTime(until ? typed.slice(until.length) : typed);
     return time ? { until: time } : undefined;
   }
-  const match = /^(\d{1,7}) ?(\p{L}+)\.?$/u.exec(typed);
+  // a long count comes back with the separators it was shown with: "1,001 minutes", "1.001 Minuten"
+  const match = /^(\d{1,7}|\d{1,3}(?:[.,\s\u{2019}']\d{3})+) ?(\p{L}+)\.?$/u.exec(typed);
   if (!match) {
     return undefined;
   }
@@ -585,7 +587,7 @@ export function parseWait(text: string, words: UnitWords = ENGLISH_WORDS): WaitC
         : words.weeks.includes(match[2])
           ? 10_080
           : undefined;
-  const minutes = each === undefined ? undefined : Number(match[1]) * each;
+  const minutes = each === undefined ? undefined : Number(match[1].replaceAll(/\D/g, '')) * each;
   return minutes !== undefined && minutes >= 1 && minutes <= WORKFLOW_WAIT_MAX_MINUTES ? { minutes } : undefined;
 }
 

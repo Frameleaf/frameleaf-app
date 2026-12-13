@@ -944,9 +944,20 @@ function blockSettingsProblem(block: WorkflowDraftBlock, afterAction: boolean): 
   switch (block.kind) {
     case 'wait': {
       const ok =
-        isWholeNumber(config.minutes, 1, WORKFLOW_WAIT_MAX_MINUTES) ||
-        (typeof config.until === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(config.until));
+        config.until === undefined
+          ? isWholeNumber(config.minutes, 1, WORKFLOW_WAIT_MAX_MINUTES)
+          : config.minutes === undefined &&
+            typeof config.until === 'string' &&
+            /^([01]\d|2[0-3]):[0-5]\d$/.test(config.until);
       return ok ? undefined : get(t)('automation_wait_problem');
+    }
+    case 'ask': {
+      const { by, days, onTimeout } = config;
+      const ok =
+        (by === undefined || ['notification', 'email', 'both'].includes(by as string)) &&
+        (days === undefined || [1, 3, 7].includes(days as number)) &&
+        (onTimeout === undefined || ['skip', 'continue'].includes(onTimeout as string));
+      return ok ? undefined : get(t)('automation_problem_ask');
     }
     case 'limit': {
       const ok = isWholeNumber(config.count, 1, WORKFLOW_LIMIT_MAX) && ['hour', 'day'].includes(config.per as string);
@@ -969,6 +980,9 @@ function blockSettingsProblem(block: WorkflowDraftBlock, afterAction: boolean): 
     case 'onError': {
       if (block.paths.length !== 1 || block.paths[0].source) {
         return get(t)('automation_problem_on_error_shape');
+      }
+      if (config.retries !== undefined && !isWholeNumber(config.retries, 0, 5)) {
+        return get(t)('automation_problem_on_error_retries');
       }
       return afterAction ? undefined : get(t)('automation_problem_on_error_place');
     }
@@ -1040,6 +1054,13 @@ export function workflowProblems(
       if (block.kind === 'split') {
         if (block.paths.length !== 2 || !block.paths[0].source || block.paths[1].source !== null) {
           problems.push({ blockId: block.id, message: get(t)('automation_problem_split_shape') });
+          continue;
+        }
+        if (
+          block.config?.on === 'answer' &&
+          !blocks.slice(0, blocks.indexOf(block)).some(({ kind }) => kind === 'ask')
+        ) {
+          problems.push({ blockId: block.id, message: get(t)('automation_problem_split_answer') });
           continue;
         }
       } else if (

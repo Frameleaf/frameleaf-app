@@ -40,6 +40,7 @@
   import { buildActionIndexMap, MAX_TREE_UI_DEPTH } from '$lib/frameleaf/automation-tree';
   import { automationConditionCount, automationTriggerLabel } from '$lib/frameleaf/automations';
   import '$lib/frameleaf/automations.css';
+  import { newRequestKey } from '$lib/frameleaf/request-key';
   import {
     countTreeNodes,
     draftNodes,
@@ -294,10 +295,8 @@
     const point = { x: at.x + moved.dx, y: at.y + moved.dy };
     // A position is saved under the block's id. An action the server has not stored has none yet, so it
     // is given one; without one its position would belong to its place in the tree, not to the block.
-    // ponytail: no crypto.randomUUID (a page not served securely) leaves that action's position by place,
-    // which holds until blocks before it are added or removed.
-    if (at.node && !at.node.id && typeof crypto.randomUUID === 'function') {
-      const id = crypto.randomUUID();
+    if (at.node && !at.node.id) {
+      const id = newRequestKey();
       const next = withDraftTree(draft, replaceNode(tree, moved.id, { ...at.node, id }));
       onChange(withCanvasPosition(next, id, point));
       selected = id;
@@ -324,6 +323,8 @@
       ran = false;
       return;
     }
+    // the last run counted another version of the automation
+    counts = null;
     const dto = JSON.parse(testBody);
     const mine = ++generation;
     const run = async () => {
@@ -368,7 +369,9 @@
     if (path) {
       return amount(path.count, path.upTo);
     }
-    const to = edge.path === undefined ? reached(edge.to) : undefined;
+    // where paths join again, how many came along each is not known: the block shows the total
+    const joined = graph.edges.filter((other) => other.to === edge.to).length > 1;
+    const to = edge.path === undefined && !joined ? reached(edge.to) : undefined;
     return to ? amount(to.reached, to.upTo) : undefined;
   };
 </script>
@@ -765,7 +768,6 @@
     background-color: var(--fl-canvas);
     background-image: radial-gradient(circle, var(--fl-border-strong) 1px, transparent 1.2px);
     background-size: 20px 20px;
-    touch-action: none;
   }
   .au-world {
     position: absolute;
@@ -821,6 +823,7 @@
     box-shadow: var(--fl-shadow-1);
     cursor: grab;
     pointer-events: auto;
+    touch-action: none;
     user-select: none;
   }
   .au-node:active {

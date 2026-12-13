@@ -542,12 +542,12 @@ describe('AutomationsHome', () => {
       toast = vi.spyOn(toastManager, 'primary').mockImplementation(() => '' as never);
     });
 
-    it('groups the requests by automation in list order, the oldest saying when it gives up, eight photos at first', async () => {
+    it('groups the requests by automation in list order, the earliest deadline saying when it gives up, eight photos at first', async () => {
       sdkMock.searchWorkflows.mockResolvedValue([workflow(), paused]);
       sdkMock.getWorkflowApprovals.mockResolvedValue([
         request(paused.id, 1),
         ...Array.from({ length: 11 }, (_, i) => request(workflow().id, i + 1, 0, 6)),
-        // asked first, so its deadline is the group's
+        // gives up first, so its deadline is the group's
         request(workflow().id, 12, 2, 2),
       ]);
       renderWithTooltips(AutomationsHome, {});
@@ -574,13 +574,21 @@ describe('AutomationsHome', () => {
 
     it('answers one photo, which leaves the list and its count; an emptied group and section go', async () => {
       sdkMock.searchWorkflows.mockResolvedValue([workflow(), paused]);
-      sdkMock.getWorkflowApprovals.mockResolvedValue([request(workflow().id, 1), request(paused.id, 1)]);
-      sdkMock.getWorkflowWaiting.mockImplementation(({ id }) => Promise.resolve({ count: id === paused.id ? 3 : 1 }));
+      sdkMock.getWorkflowApprovals
+        .mockResolvedValueOnce([request(workflow().id, 1), request(paused.id, 1)])
+        .mockResolvedValueOnce([request(paused.id, 1)])
+        .mockResolvedValue([]);
+      // the photo answered with No is over; the automation that is off holds its photo after the answer too
+      let receipts = 1;
+      sdkMock.getWorkflowWaiting.mockImplementation(({ id }) =>
+        Promise.resolve({ count: id === paused.id ? 3 : receipts }),
+      );
       sdkMock.answerWorkflowApproval.mockResolvedValueOnce(undefined as never).mockRejectedValueOnce({ status: 400 });
       renderWithTooltips(AutomationsHome, {});
 
       await waitFor(() => expect(section()).toBeInTheDocument());
       expect(within(row('Receipts')).getByText('1 waiting')).toBeInTheDocument();
+      receipts = 0;
       await fireEvent.click(within(group('Receipts')).getByRole('button', { name: 'No, photo 1' }));
 
       expect(sdkMock.answerWorkflowApproval).toHaveBeenCalledWith({
@@ -589,19 +597,21 @@ describe('AutomationsHome', () => {
       });
       await waitFor(() => expect(within(section()!).queryByRole('article', { name: 'Receipts' })).toBeNull());
       expect(toast).toHaveBeenCalledWith(en.automation_approvals_answered);
-      expect(within(row('Receipts')).queryByText(/waiting/)).toBeNull();
+      await waitFor(() => expect(within(row('Receipts')).queryByText(/waiting/)).toBeNull());
       expect(within(row('Old screenshots')).getByText('3 waiting')).toBeInTheDocument();
 
       // answered already somewhere else (400): it goes as an answered one does, and so does the section
       await fireEvent.click(within(group('Old screenshots')).getByRole('button', { name: 'Yes, photo 1' }));
       await waitFor(() => expect(section()).toBeNull());
-      expect(within(row('Old screenshots')).getByText('2 waiting')).toBeInTheDocument();
+      expect(within(row('Old screenshots')).getByText('3 waiting')).toBeInTheDocument();
       expect(screen.queryByRole('alert')).toBeNull();
     });
 
     it('answers a whole group with Yes to all, and keeps what failed with a message', async () => {
       sdkMock.searchWorkflows.mockResolvedValue([workflow()]);
-      sdkMock.getWorkflowApprovals.mockResolvedValue([1, 2, 3].map((n) => request(workflow().id, n)));
+      sdkMock.getWorkflowApprovals
+        .mockResolvedValueOnce([1, 2, 3].map((n) => request(workflow().id, n)))
+        .mockResolvedValue([request(workflow().id, 2)]);
       sdkMock.answerWorkflowApproval.mockImplementation(({ id }) =>
         id.endsWith('-2') ? Promise.reject(new Error('down')) : Promise.resolve(undefined as never),
       );
@@ -618,6 +628,19 @@ describe('AutomationsHome', () => {
       expect(await within(section()!).findByRole('alert')).toHaveTextContent(en.automation_approvals_failed);
       expect(group('Receipts')).toHaveTextContent('1 photo ·');
       expect(toast).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows the next requests once the ones it was handed are answered', async () => {
+      sdkMock.searchWorkflows.mockResolvedValue([workflow()]);
+      sdkMock.getWorkflowApprovals
+        .mockResolvedValueOnce([request(workflow().id, 1)])
+        .mockResolvedValue([request(workflow().id, 2), request(workflow().id, 3)]);
+      sdkMock.answerWorkflowApproval.mockResolvedValue(undefined as never);
+      renderWithTooltips(AutomationsHome, {});
+
+      await waitFor(() => expect(section()).toBeInTheDocument());
+      await fireEvent.click(within(group('Receipts')).getByRole('button', { name: 'Yes to all' }));
+      await waitFor(() => expect(group('Receipts')).toHaveTextContent('2 photos ·'));
     });
 
     it('shows nothing to answer, no count and no held note when nothing waits', async () => {
