@@ -216,4 +216,15 @@
     padding-top: var(--fl-space-3);
     border-top: 1px solid var(--fl-border);
   }
+  /* On a phone it opens across the row it belongs to, wherever its button has wrapped to. */
+  @container kit (max-width: 720px) {
+    .picker {
+      position: static;
+    }
+    .pop {
+      left: 0;
+      width: auto;
+      max-width: 360px;
+    }
+  }
 </style>

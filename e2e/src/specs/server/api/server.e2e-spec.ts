@@ -159,6 +159,7 @@ describe('/server', () => {
         ocr: false,
         imageDescription: false,
         nsfwDetection: false,
+        videoUnderstanding: false,
         nsfwHiding: false,
         passwordLogin: true,
         physicalDeduplication: true,

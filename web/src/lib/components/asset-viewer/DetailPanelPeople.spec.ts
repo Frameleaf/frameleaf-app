@@ -119,6 +119,23 @@ describe('DetailPanelPeople', () => {
     expect(screen.getByRole('button', { name: 'frameleaf_viewer_add_person_label' })).toBeInTheDocument();
   });
 
+  it('beside a read video, keeps Add person and only the people reading did not find (FL-1054)', () => {
+    const sam = personFactory.build({ name: 'Sam', isHidden: false, birthDate: null });
+    faces.data = [assigned, { id: 'face-4', person: sam, ...box } as AssetFaceResponseDto];
+    render(DetailPanelPeople, {
+      asset: assetFactory.build(),
+      isOwner: true,
+      previousRoute: '/photos',
+      onFacesChanged: vi.fn(),
+      foundPersonIds: [alex.id],
+    });
+
+    expect(screen.getByRole('button', { name: 'frameleaf_viewer_add_person_label' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'people' })).toBeNull();
+    expect(screen.queryByText('Alex')).toBeNull();
+    expect(screen.getByText('Sam')).toBeInTheDocument();
+  });
+
   it('gives an unassigned face an Unnamed person chip with its own menu', () => {
     renderPanel(true);
 
