@@ -1,8 +1,15 @@
-import { AccountKind, AlbumKind, type AccountRequestResponseDto, type AlbumResponseDto } from '@frameleaf/sdk';
+import {
+  AccountKind,
+  AlbumKind,
+  type AccountRequestResponseDto,
+  type AlbumResponseDto,
+  type ServerFeaturesDto,
+} from '@frameleaf/sdk';
 import { toastManager } from '@frameleaf/ui';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { init, register, waitLocale } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
 import AccountRequestsSection from './AccountRequestsSection.svelte';
 
 const SAM = '7a1b0c2d-0000-4000-8000-0000000000b1';
@@ -45,6 +52,8 @@ beforeAll(async () => {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(toastManager, 'primary').mockImplementation(() => {});
+  vi.spyOn(toastManager, 'warning').mockImplementation(() => {});
+  vi.spyOn(featureFlagsManager, 'value', 'get').mockReturnValue({ email: true } as ServerFeaturesDto);
   sdkMock.getAllAlbums.mockResolvedValue([recipes, album]);
 });
 
@@ -122,6 +131,30 @@ describe('Account requests on Settings › Users (FL-876)', () => {
     expect(toastManager.primary).toHaveBeenCalledWith(
       'Sam Rivera is added as a member. An email with a link to choose a password is on its way to sam.rivera@example.test.',
     );
+  });
+
+  it('says when approving cannot work yet because the server has no email', async () => {
+    vi.spyOn(featureFlagsManager, 'value', 'get').mockReturnValue({ email: false } as ServerFeaturesDto);
+    sdkMock.getAccountRequests.mockResolvedValue([sam]);
+    show();
+    expect(await screen.findByText('Email is not set up')).toBeInTheDocument();
+  });
+
+  it('says the account was made when only its email failed', async () => {
+    sdkMock.getAccountRequests.mockResolvedValueOnce([sam]).mockResolvedValue([]);
+    sdkMock.approveAccountRequest.mockRejectedValue(new Error('link'));
+    const { onApproved } = show();
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'Approve Sam Rivera' }));
+    const sheet = within(await screen.findByRole('dialog', { name: 'Approve Sam Rivera' }));
+    await fireEvent.click(sheet.getByRole('button', { name: 'Approve and email Sam' }));
+
+    await waitFor(() =>
+      expect(toastManager.warning).toHaveBeenCalledWith(
+        'Sam Rivera’s account is made, but the email with their link wasn’t sent. Send a new link from Users.',
+      ),
+    );
+    expect(onApproved).toHaveBeenCalled();
   });
 
   it('can approve as a guest, never as an administrator', async () => {

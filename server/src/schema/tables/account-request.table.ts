@@ -4,7 +4,8 @@ import { UserTable } from 'src/schema/tables/user.table.js';
 
 /**
  * FL-876: someone asked for an account from the sign-in page. Nothing is made until an administrator
- * approves it; `decidedAt`, `decidedById` and `outcome` (`approved` or `declined`) are null while it waits.
+ * approves it. An answered request is deleted, so nothing a person wrote is kept: `decidedAt`, `decidedById` and
+ * `outcome` stay null.
  * One waiting request per email address: asking again while one waits changes nothing.
  */
 @Table('account_request')

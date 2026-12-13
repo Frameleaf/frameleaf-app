@@ -21,6 +21,7 @@
   import { bytesOfGb, spaceWords } from '$lib/components/frameleaf/settings/people/space';
   import { groupNames } from '$lib/components/frameleaf/user-groups/user-groups';
   import { formatDate, formatTime } from '$lib/frameleaf/date-format';
+  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { handleError } from '$lib/utils/handle-error';
   import {
     AccountKind,
@@ -175,12 +176,14 @@
         ),
       );
     } catch (error) {
-      handleError(error, $t('frameleaf_account_request_approve_failed'));
       // the account may have been made all the same, with only its email failing: then the request is answered
       await loadRequests();
       if (phase === 'ready' && requests.every(({ id }) => id !== request.id)) {
         approveOpen = false;
         onApproved?.();
+        toastManager.warning($t('frameleaf_account_request_approved_no_link', { values: { name: request.name } }));
+      } else {
+        handleError(error, $t('frameleaf_account_request_approve_failed'));
       }
     } finally {
       approvingBusy = false;
@@ -210,6 +213,13 @@
   </Row>
 
   {#if on}
+    {#if !featureFlagsManager.value.email}
+      <div class="notice">
+        <Notice tone="warn" title={$t('frameleaf_account_request_no_email_title')}>
+          {$t('frameleaf_account_request_no_email_body')}
+        </Notice>
+      </div>
+    {/if}
     {#if phase === 'loading'}
       <div class="loading" role="status" aria-busy="true" aria-label={$t('frameleaf_account_request_loading')}>
         <Skeleton variant="block" height="3.5rem" />

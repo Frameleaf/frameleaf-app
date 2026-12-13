@@ -8,13 +8,10 @@ import {
 import { Reflector } from '@nestjs/core';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { AccountRequestController } from 'src/controllers/account-request.controller.js';
+import { AccountRequestCreateDto } from 'src/dtos/account-request.dto.js';
 import { AlbumUserRole, NotificationType } from 'src/enum.js';
 import { RateLimitGuard, type RateLimitedRequest } from 'src/middleware/rate-limit.guard.js';
-import {
-  AccountRequest,
-  AccountRequestOutcome,
-  AccountRequestRepository,
-} from 'src/repositories/account-request.repository.js';
+import { AccountRequest, AccountRequestRepository } from 'src/repositories/account-request.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { RateLimitRepository } from 'src/repositories/rate-limit.repository.js';
 import { AccountRequestService } from 'src/services/account-request.service.js';
@@ -64,8 +61,7 @@ const memoryRequests = (existingEmails: string[] = []) => {
   const repository = {
     rows,
     create: vi.fn(({ name, email, message }: { name: string; email: string; message: string | null }) => {
-      const taken =
-        existingEmails.includes(email) || rows.values().some((row) => row.email === email && !row.decidedAt);
+      const taken = existingEmails.includes(email) || rows.values().some((row) => row.email === email);
       if (taken) {
         return Promise.resolve(undefined);
       }
@@ -73,35 +69,33 @@ const memoryRequests = (existingEmails: string[] = []) => {
       rows.set(row.id, row);
       return Promise.resolve(row);
     }),
-    getWaiting: vi.fn(() =>
-      Promise.resolve(
-        rows
-          .values()
-          .filter((row) => !row.decidedAt)
-          .toArray(),
-      ),
-    ),
-    approve: vi.fn(async <T>(id: string, decidedById: string, work: (request: AccountRequest) => Promise<T>) => {
+    getWaiting: vi.fn(() => Promise.resolve(rows.values().toArray())),
+    approve: vi.fn(async <T>(id: string, work: (request: AccountRequest) => Promise<T>) => {
       const row = rows.get(id);
-      if (!row || row.decidedAt) {
+      if (!row) {
         return;
       }
       const result = await work(row);
-      rows.set(id, { ...row, decidedAt: new Date() as never, decidedById, outcome: AccountRequestOutcome.Approved });
+      rows.delete(id);
       return result;
     }),
-    decline: vi.fn((id: string, decidedById: string) => {
+    decline: vi.fn((id: string) => {
       const row = rows.get(id);
-      if (!row || row.decidedAt) {
-        return Promise.resolve(undefined);
-      }
-      const declined = { ...row, decidedAt: new Date() as never, decidedById, outcome: AccountRequestOutcome.Declined };
-      rows.set(id, declined);
-      return Promise.resolve(declined);
+      rows.delete(id);
+      return Promise.resolve(row);
     }),
   };
   return repository;
 };
+
+describe('AccountRequestCreateDto', () => {
+  it('refuses an address longer than email allows', () => {
+    const parse = (local: number) =>
+      AccountRequestCreateDto.schema.safeParse({ name: 'Sam', email: `${'a'.repeat(local)}@example.test` }).success;
+    expect(parse(60)).toBe(true);
+    expect(parse(3000)).toBe(false);
+  });
+});
 
 describe(AccountRequestService.name, () => {
   let sut: AccountRequestService;
@@ -270,9 +264,8 @@ describe(AccountRequestService.name, () => {
         quotaSizeInBytes: 200_000_000_000,
         isAdmin: false,
       });
-      expect(repository.rows.get(waitingId())).toEqual(
-        expect.objectContaining({ outcome: AccountRequestOutcome.Approved, decidedById: ADMIN }),
-      );
+      // answered, so nothing the person wrote is kept
+      expect(repository.rows.size).toBe(0);
     });
 
     it('makes a member account with the space each new person gets when nothing is chosen', async () => {
@@ -287,19 +280,20 @@ describe(AccountRequestService.name, () => {
         BadRequestException,
       );
       expect(createUser).not.toHaveBeenCalled();
-      expect(repository.rows.get(waitingId())?.decidedAt).toBeNull();
+      expect(repository.rows.size).toBe(1);
     });
 
     it('refuses a second approval of the same request', async () => {
-      await sut.approve(admin, waitingId(), {});
-      await expect(sut.approve(admin, waitingId(), {})).rejects.toBeInstanceOf(BadRequestException);
+      const id = waitingId();
+      await sut.approve(admin, id, {});
+      await expect(sut.approve(admin, id, {})).rejects.toBeInstanceOf(BadRequestException);
       expect(createUser).toHaveBeenCalledTimes(1);
     });
 
     it('keeps the request waiting when the account could not be made', async () => {
       createUser.mockRejectedValueOnce(new BadRequestException('Email is not set up on this server'));
       await expect(sut.approve(admin, waitingId(), {})).rejects.toBeInstanceOf(BadRequestException);
-      expect(repository.rows.get(waitingId())?.decidedAt).toBeNull();
+      expect(repository.rows.size).toBe(1);
     });
 
     it('counts as approved when the account was made but its password link failed', async () => {
@@ -308,7 +302,7 @@ describe(AccountRequestService.name, () => {
       await expect(sut.approve(admin, waitingId(), { spaceIds: [SPACE] })).rejects.toThrow(
         'The account was made, but its password link could not be emailed',
       );
-      expect(repository.rows.get(waitingId())?.outcome).toBe(AccountRequestOutcome.Approved);
+      expect(repository.rows.size).toBe(0);
       expect(addUsers).toHaveBeenCalledTimes(1);
     });
 
@@ -316,7 +310,7 @@ describe(AccountRequestService.name, () => {
       mocks.user.getByEmail.mockResolvedValue({ id: MEMBER } as never);
       createUser.mockRejectedValueOnce(new BadRequestException('Email is not available'));
       await expect(sut.approve(admin, waitingId(), { spaceIds: [SPACE] })).rejects.toThrow('Email is not available');
-      expect(repository.rows.get(waitingId())?.decidedAt).toBeNull();
+      expect(repository.rows.size).toBe(1);
       expect(addUsers).not.toHaveBeenCalled();
     });
 
@@ -331,24 +325,23 @@ describe(AccountRequestService.name, () => {
     it('still approves when a space could not be offered', async () => {
       addUsers.mockRejectedValue(new ForbiddenException());
       await expect(sut.approve(admin, waitingId(), { spaceIds: [SPACE] })).resolves.toBeUndefined();
-      expect(repository.rows.get(waitingId())?.outcome).toBe(AccountRequestOutcome.Approved);
+      expect(repository.rows.size).toBe(0);
     });
 
     it('declines a request, sends nothing, and refuses to decline it again', async () => {
-      await expect(sut.decline(admin, waitingId())).resolves.toBeUndefined();
-      expect(repository.rows.get(waitingId())).toEqual(
-        expect.objectContaining({ outcome: AccountRequestOutcome.Declined, decidedById: ADMIN }),
-      );
+      const id = waitingId();
+      await expect(sut.decline(admin, id)).resolves.toBeUndefined();
+      expect(repository.rows.size).toBe(0);
       expect(mocks.job.queue).not.toHaveBeenCalled();
-      await expect(sut.decline(admin, waitingId())).rejects.toBeInstanceOf(BadRequestException);
-      await expect(sut.approve(admin, waitingId(), {})).rejects.toBeInstanceOf(BadRequestException);
+      await expect(sut.decline(admin, id)).rejects.toBeInstanceOf(BadRequestException);
+      await expect(sut.approve(admin, id, {})).rejects.toBeInstanceOf(BadRequestException);
       expect(createUser).not.toHaveBeenCalled();
     });
 
     it('lets the same address ask again after a decline', async () => {
       await sut.decline(admin, waitingId());
       await sut.create({ name: 'Sam Rivera', email: 'sam.rivera@example.test' });
-      expect(repository.rows.size).toBe(2);
+      expect(repository.rows.size).toBe(1);
     });
   });
 });

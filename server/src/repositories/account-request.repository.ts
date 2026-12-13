@@ -12,13 +12,11 @@ type AccountRequestDB = Pick<DB, 'user'> & AccountRequestTables;
 
 export type AccountRequest = Selectable<AccountRequestTable>;
 
-export enum AccountRequestOutcome {
-  Approved = 'approved',
-  Declined = 'declined',
-}
-
-/** The most waiting requests the administrators' list shows at once. */
-export const ACCOUNT_REQUEST_LIST_LIMIT = 200;
+/**
+ * The most requests that can wait at once; the administrators' list shows them all. Anyone can ask, so past this a
+ * new request is not saved (and tells nobody) until some are answered.
+ */
+export const ACCOUNT_REQUEST_WAITING_LIMIT = 200;
 
 @Injectable()
 export class AccountRequestRepository {
@@ -30,7 +28,7 @@ export class AccountRequestRepository {
 
   /**
    * Saves a request in one statement, whatever the address: nothing is saved when an account already has this
-   * email or a request for it is already waiting. The caller cannot tell which happened from how long it took,
+   * email, a request for it is already waiting, or too many wait already. The caller cannot tell which happened from how long it took,
    * and neither can the person asking. Returns the new request, or undefined when nothing was saved.
    */
   async create({
@@ -47,6 +45,7 @@ export class AccountRequestRepository {
       INSERT INTO account_request (name, email, message)
       SELECT ${name}, ${email}, ${message}
       WHERE NOT EXISTS (SELECT 1 FROM "user" WHERE lower("user".email) = ${email.toLowerCase()})
+        AND (SELECT count(*) FROM account_request WHERE "decidedAt" IS NULL) < ${ACCOUNT_REQUEST_WAITING_LIMIT}
       ON CONFLICT (email) WHERE ("decidedAt" IS NULL) DO NOTHING
       RETURNING *`.execute(this.db);
     return rows[0];
@@ -59,17 +58,17 @@ export class AccountRequestRepository {
       .selectAll()
       .where('decidedAt', 'is', null)
       .orderBy('createdAt', 'desc')
-      .limit(ACCOUNT_REQUEST_LIST_LIMIT)
+      .limit(ACCOUNT_REQUEST_WAITING_LIMIT)
       .execute();
   }
 
   /**
-   * Approves a waiting request: the request stays locked while `work` makes the account, and is then marked
-   * approved. A second approval of the same request waits for the lock and then finds it decided, so it gets
-   * undefined and nothing is made twice. When `work` throws, the request keeps waiting. `work` saves on its own
+   * Approves a waiting request: the request stays locked while `work` makes the account, and is then
+   * removed, as nothing needs the person's name, email and message any more. A second approval of the same request
+   * waits for the lock and then finds it gone, so it gets undefined and nothing is made twice. When `work` throws, the request keeps waiting. `work` saves on its own
    * connection, so it must not throw once the account is saved.
    */
-  approve<T>(id: string, decidedById: string, work: (request: AccountRequest) => Promise<T>): Promise<T | undefined> {
+  approve<T>(id: string, work: (request: AccountRequest) => Promise<T>): Promise<T | undefined> {
     return this.db.transaction().execute(async (trx) => {
       const request = await trx
         .selectFrom('account_request')
@@ -82,20 +81,15 @@ export class AccountRequestRepository {
         return;
       }
       const result = await work(request);
-      await trx
-        .updateTable('account_request')
-        .set({ decidedAt: sql`now()`, decidedById, outcome: AccountRequestOutcome.Approved })
-        .where('id', '=', id)
-        .execute();
+      await trx.deleteFrom('account_request').where('id', '=', id).execute();
       return result;
     });
   }
 
-  /** Declines a waiting request; undefined when it was already decided or is not there. */
-  decline(id: string, decidedById: string): Promise<AccountRequest | undefined> {
+  /** Removes a waiting request, with everything the person wrote; undefined when it is not there. */
+  decline(id: string): Promise<AccountRequest | undefined> {
     return this.db
-      .updateTable('account_request')
-      .set({ decidedAt: sql`now()`, decidedById, outcome: AccountRequestOutcome.Declined })
+      .deleteFrom('account_request')
       .where('id', '=', id)
       .where('decidedAt', 'is', null)
       .returningAll()

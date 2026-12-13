@@ -8,11 +8,15 @@ import { toEmail } from 'src/validation.js';
 /** The longest message someone can leave with a request (the form counts to it). */
 export const ACCOUNT_REQUEST_MESSAGE_LIMIT = 300;
 export const ACCOUNT_REQUEST_NAME_LIMIT = 100;
+/** The longest address email can be sent to (RFC 5321). Anyone can call this endpoint, so it is checked here. */
+export const ACCOUNT_REQUEST_EMAIL_LIMIT = 254;
 
 const AccountRequestCreateSchema = z
   .object({
     name: z.string().trim().min(1).max(ACCOUNT_REQUEST_NAME_LIMIT).describe('Your name'),
-    email: toEmail.describe("Where you're written to if the request is approved"),
+    email: toEmail
+      .refine((email) => email.length <= ACCOUNT_REQUEST_EMAIL_LIMIT, { error: 'Email address is too long' })
+      .describe("Where you're written to if the request is approved"),
     message: z
       .string()
       .trim()

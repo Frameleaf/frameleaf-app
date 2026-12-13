@@ -92,9 +92,7 @@ export class AccountRequestService extends BaseService {
       throw new BadRequestException(NO_CHILD);
     }
     // the request stays locked while the account is made, so approving twice never makes two
-    const approved = await this.accountRequestRepository.approve(id, auth.user.id, (request) =>
-      this.makeAccount(auth, request, dto),
-    );
+    const approved = await this.accountRequestRepository.approve(id, (request) => this.makeAccount(auth, request, dto));
     if (!approved) {
       throw new BadRequestException(NOT_WAITING);
     }
@@ -146,7 +144,7 @@ export class AccountRequestService extends BaseService {
 
   async decline(auth: AuthDto, id: string): Promise<void> {
     requireAdmin(auth);
-    const declined = await this.accountRequestRepository.decline(id, auth.user.id);
+    const declined = await this.accountRequestRepository.decline(id);
     if (!declined) {
       throw new BadRequestException(NOT_WAITING);
     }
