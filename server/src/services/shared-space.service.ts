@@ -761,10 +761,7 @@ export class SharedSpaceService extends BaseService {
       await this.albumRepository.update(id, { editorsCanEditDetails: dto.editorsCanEditDetails }, auth.user.id);
     }
     if (dto.includeInMemories !== undefined) {
-      await this.albumUserRepository.update(
-        { albumId: id, userId: auth.user.id },
-        { includeInMemories: dto.includeInMemories },
-      );
+      await this.albumUserRepository.setIncludeInMemories({ albumId: id, userId: auth.user.id }, dto.includeInMemories);
     }
     return this.getMembers(auth, id);
   }

@@ -9,6 +9,7 @@ import { StorageCore } from 'src/cores/storage.core.js';
 import { BulkIdErrorReason } from 'src/dtos/asset-ids.response.dto.js';
 import { MemoryExportCreateDto } from 'src/dtos/memory.dto.js';
 import {
+  AlbumKind,
   AssetFileType,
   AssetLockReason,
   AssetVisibility,
@@ -1559,10 +1560,10 @@ describe(MemoryService.name, () => {
       for (const { id } of [theirs, mine]) {
         await ctx.newAssetFile({ assetId: id, type: AssetFileType.Preview, path: `/preview/${id}.jpg` });
       }
-      const { album: space } = await ctx.newAlbum({ ownerId: owner.id, kind: 'space', albumName: 'Family Space' }, [
-        theirs.id,
-        mine.id,
-      ]);
+      const { album: space } = await ctx.newAlbum(
+        { ownerId: owner.id, kind: AlbumKind.Space, albumName: 'Family Space' },
+        [theirs.id, mine.id],
+      );
       await ctx.newAlbumUser({ albumId: space.id, userId: member.id });
       return { owner, member, theirs, mine, space, today: DateTime.utc().startOf('day') };
     };
@@ -1577,7 +1578,7 @@ describe(MemoryService.name, () => {
         expect.objectContaining({ spaceId: space.id, spaceName: 'Family Space', id: theirs.id }),
       ]);
 
-      await ctx.get(AlbumUserRepository).update({ albumId: space.id, userId: member.id }, { includeInMemories: false });
+      await ctx.get(AlbumUserRepository).setIncludeInMemories({ albumId: space.id, userId: member.id }, false);
       await expect(memories.getSpaceOnThisDayCandidates(member.id, day, 60)).resolves.toEqual([]);
     });
 
@@ -1598,9 +1599,9 @@ describe(MemoryService.name, () => {
       ]);
 
       const albumUsers = ctx.get(AlbumUserRepository);
-      await albumUsers.update({ albumId: space.id, userId: member.id }, { includeInMemories: false });
+      await albumUsers.setIncludeInMemories({ albumId: space.id, userId: member.id }, false);
       await expect(sut.search(auth, {})).resolves.toEqual([]);
-      await albumUsers.update({ albumId: space.id, userId: member.id }, { includeInMemories: true });
+      await albumUsers.setIncludeInMemories({ albumId: space.id, userId: member.id }, true);
       await expect(sut.search(auth, {})).resolves.toHaveLength(1);
 
       await albumUsers.delete({ albumId: space.id, userId: member.id });

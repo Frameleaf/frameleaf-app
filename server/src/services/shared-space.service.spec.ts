@@ -1641,9 +1641,9 @@ describe(SharedSpaceService.name, () => {
 
       const result = await sut.updateSettings(AuthFactory.create(editor), space.id, { includeInMemories: false });
 
-      expect(mocks.albumUser.update).toHaveBeenCalledWith(
+      expect(mocks.albumUser.setIncludeInMemories).toHaveBeenCalledWith(
         { albumId: space.id, userId: editor.id },
-        { includeInMemories: false },
+        false,
       );
       expect(mocks.album.update).not.toHaveBeenCalled();
       expect(result).toEqual(expect.objectContaining({ includeInMemories: false }));
