@@ -1,32 +1,34 @@
 <script lang="ts">
   /**
-   * The Simple editor for one automation (FL-1969, prototype Automations.jsx `CardBuilder`): When, Which
-   * photos, Only if and Do this as cards over one draft of the stored workflow. The draft keeps everything
-   * it does not show (unknown steps, extra fields) and saves it unchanged. The preview beside the cards
-   * and the Activity tab are part of the editor.
+   * The editor for one automation (prototype Automations.jsx `Editor`), over one draft of the stored
+   * workflow. Simple (FL-1969, `CardBuilder`): When, Which photos, Only if and Do this as cards, with the
+   * preview beside them. Advanced (FL-1978, `CanvasBuilder`): the same draft as blocks on a canvas, which
+   * can also show the blocks Simple cannot. An automation that uses one of those always opens in Advanced.
+   * The draft keeps everything a view does not show (unknown steps, extra fields) and saves it unchanged.
    */
   import AutomationActions from './AutomationActions.svelte';
   import AutomationActivity from './AutomationActivity.svelte';
+  import AutomationCanvas from './AutomationCanvas.svelte';
   import AutomationConditions from './AutomationConditions.svelte';
   import AutomationPreview from './AutomationPreview.svelte';
-  import AutomationTreeEditor from './AutomationTreeEditor.svelte';
+  import AutomationViewSwitch from './AutomationViewSwitch.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import Menu from '$lib/components/frameleaf/Menu.svelte';
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
   import Toggle from '$lib/components/frameleaf/Toggle.svelte';
   import WorkflowAutomation from '$lib/components/frameleaf/WorkflowAutomation.svelte';
-  import { buildActionIndexMap, reconcileSavedDraftIds } from '$lib/frameleaf/automation-tree';
+  import { advancedKinds, advancedReason, createBlock } from '$lib/frameleaf/automation-canvas';
+  import { reconcileSavedDraftIds } from '$lib/frameleaf/automation-tree';
   import { automationTriggerLabel, libraryRunConfirmation } from '$lib/frameleaf/automations';
   import '$lib/frameleaf/automations.css';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import {
     cloneJson,
-    countTreeNodes,
     draftActions,
     draftFromWorkflow,
-    draftHasBlocks,
     draftNodes,
     draftToCreateDto,
     draftToUpdateDto,
@@ -35,31 +37,43 @@
     findMethod,
     withDraftTree,
     workflowProblems,
+    type WorkflowBlockKind,
     type WorkflowDraft,
     type WorkflowProblem,
   } from '$lib/frameleaf/workflows';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { pluginManager } from '$lib/managers/plugin-manager.svelte';
+  import { automationsView } from '$lib/stores/preferences.store';
   import { downloadJson } from '$lib/utils';
   import { getServerErrorMessage } from '$lib/utils/handle-error';
   import {
+    cancelWorkflowWaiting,
     createWorkflow,
     deleteWorkflow,
     getWorkflowCapabilities,
+    getWorkflowWaiting,
     runWorkflow,
     updateWorkflow,
     type WorkflowCapabilitiesDto,
     type WorkflowResponseDto,
   } from '@frameleaf/sdk';
-  import { Icon } from '@frameleaf/ui';
-  import { mdiArrowLeft, mdiCheckCircleOutline, mdiDotsHorizontal, mdiPlayCircleOutline } from '@mdi/js';
+  import { Icon, toastManager } from '@frameleaf/ui';
+  import {
+    mdiArrowLeft,
+    mdiCheckCircleOutline,
+    mdiDotsHorizontal,
+    mdiInformationOutline,
+    mdiPauseCircleOutline,
+    mdiPlayCircleOutline,
+  } from '@mdi/js';
   import { onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { locale, t } from 'svelte-i18n';
 
   let {
     workflow,
     draft: initial,
     unsaved = false,
+    others = [],
     onSaved,
     onBack,
     onDeleted,
@@ -70,6 +84,8 @@
     draft: WorkflowDraft;
     /** The draft is not stored yet (an imported file), so it starts with unsaved changes. */
     unsaved?: boolean;
+    /** The person's other automations, for a Run another automation block. */
+    others?: ReadonlyArray<{ id: string; name: string | null }>;
     onSaved: (workflow: WorkflowResponseDto) => void;
     onBack: () => void;
     /** After a delete; without it the editor goes back. */
@@ -86,9 +102,8 @@
   // svelte-ignore state_referenced_locally
   let stored = $state(workflow);
   let tab = $state<'build' | 'activity'>('build');
-  /** FL-1975: Simple card view vs Advanced branching editor; definitions with blocks open in Advanced. */
-  // svelte-ignore state_referenced_locally
-  let mode = $state<'simple' | 'advanced'>(workflow?.needsAdvanced || draftHasBlocks(initial) ? 'advanced' : 'simple');
+  /** A view picked in this editor; being forced into Advanced does not change the remembered choice. */
+  let localView = $state<'simple' | 'advanced' | null>(null);
   let error = $state('');
   let saving = $state(false);
   /** "Saved", after a save, until the next change. */
@@ -123,8 +138,25 @@
       capabilitiesLoading = false;
     }
   };
+  /** FL-2017: photos stopped in the stored automation (at a Wait, Ask me first or At most block). */
+  let waiting = $state(0);
+  /** "N photos are waiting in this automation", asked before a save. */
+  let askWaiting = $state(false);
+  const loadWaiting = async (id: string) => {
+    try {
+      const count = (await getWorkflowWaiting({ id })).count;
+      if (mounted) {
+        waiting = count;
+      }
+    } catch {
+      // ponytail: the last count stands (none at first); the ceiling is a save that does not ask when no count could load
+    }
+  };
   onMount(() => {
     void loadCapabilities();
+    if (workflow) {
+      void loadWaiting(workflow.id);
+    }
     return () => (mounted = false);
   });
 
@@ -134,9 +166,10 @@
   const problems = $derived(workflowProblems(draft, methods, triggers, eventTriggers));
   const nodes = $derived(draftNodes(draft));
   const actions = $derived(draftActions(draft));
-  const hasBlocks = $derived(draftHasBlocks(draft));
-  const actionIndices = $derived(buildActionIndexMap(nodes));
-  const totalNodes = $derived(countTreeNodes(nodes));
+  /** FL-1978: the blocks only Advanced can show that the draft uses; any of them opens it in Advanced. */
+  const kinds = $derived(advancedKinds(nodes));
+  const forced = $derived(kinds.length > 0);
+  const view = $derived(forced ? 'advanced' : (localView ?? $automationsView));
   /**
    * A step whose method is not installed (or an unknown block kind) is kept and saved as it is (the
    * server marks the automation as needing attention), so it warns where listed and does not stop a save.
@@ -152,17 +185,25 @@
   const isEvent = $derived(eventTriggers.some((item) => item.trigger === draft.trigger));
   const triggerChoices = $derived([...triggers, ...eventTriggers].map((item) => item.trigger as string));
   const scheduled = $derived(draft.trigger === 'Schedule' || !!draft.schedule);
-  // an automation with blocks cannot be edited in Simple
-  $effect(() => {
-    if (hasBlocks && mode !== 'advanced') {
-      mode = 'advanced';
-    }
-  });
 
   const update = (next: WorkflowDraft) => {
     draft = next;
     error = '';
     justSaved = false;
+    // a count is only quoted for the draft it was counted for; the preview counts again when it is showing
+    match = null;
+  };
+
+  /** The view picked here is the one automations open in from now on. */
+  const switchTo = (value: 'simple' | 'advanced') => {
+    localView = value;
+    automationsView.set(value);
+  };
+
+  /** Simple's action list offers the blocks only Advanced can show: one is added, and the automation opens there. */
+  const addAdvancedBlock = (kind: WorkflowBlockKind) => {
+    update(withDraftTree(draft, [...nodes, createBlock(kind)]));
+    localView = 'advanced';
   };
 
   const chooseTrigger = (trigger: string) => {
@@ -203,7 +244,12 @@
     }
   });
 
-  const save = async () => {
+  /**
+   * `waitingAnswer`: what happens to the photos waiting in the automation, once asked (FL-2017). Waiting
+   * photos carry on with the changes, or are cancelled after the save; closing the question saves nothing.
+   */
+  const save = async (waitingAnswer?: 'keep' | 'cancel') => {
+    askWaiting = false;
     if (blocking.length > 0 || saving) {
       return;
     }
@@ -215,6 +261,15 @@
     }
     // held from the click, so a second click cannot open a second confirmation
     saving = true;
+    if (stored && !waitingAnswer) {
+      // photos may have stopped in it since the editor opened
+      await loadWaiting(stored.id);
+      if (waiting > 0) {
+        saving = false;
+        askWaiting = true;
+        return;
+      }
+    }
     const run = runsOnLibrary;
     try {
       // a run on the library is confirmed before anything is saved or run; the count is quoted only while
@@ -245,6 +300,9 @@
       error = '';
       justSaved = true;
       onSaved(response);
+      if (waitingAnswer) {
+        await settleWaiting(response.id, waitingAnswer);
+      }
       if (run) {
         await runOnLibrary(response.id);
       }
@@ -253,6 +311,21 @@
       error = getServerErrorMessage(error_) ?? $t('automation_save_failed');
     } finally {
       saving = false;
+    }
+  };
+
+  const settleWaiting = async (id: string, answer: 'keep' | 'cancel') => {
+    const count = waiting;
+    if (answer === 'keep') {
+      toastManager.primary($t('automation_waiting_kept_toast', { values: { count } }));
+      return;
+    }
+    try {
+      await cancelWorkflowWaiting({ id });
+      waiting = 0;
+      toastManager.primary($t('automation_waiting_cancelled_toast', { values: { count } }));
+    } catch {
+      error = $t('automation_waiting_cancel_failed');
     }
   };
 
@@ -326,6 +399,7 @@
       />
     </div>
     <span class="grow"></span>
+    <AutomationViewSwitch {view} locked={forced} onChange={switchTo} />
     <Toggle
       label={$t('automation_switch')}
       checked={draft.enabled}
@@ -342,130 +416,177 @@
     <Button variant="primary" disabled={blocking.length > 0 || saving} onclick={() => void save()}>
       {$t('automation_save')}
     </Button>
+    {#if !draft.enabled && waiting > 0}
+      <p class="held" role="note">
+        <Icon icon={mdiPauseCircleOutline} size="16" aria-hidden />
+        {$t('automation_waiting_held', { values: { count: waiting } })}
+      </p>
+    {/if}
   </header>
 
-  <div class="toolbar">
-    {#if stored}
-      <div class="tabs" role="group" aria-label={$t('automation_tabs')}>
-        <Button pressed={tab === 'build'} onclick={() => (tab = 'build')}>{$t('automation_tab_build')}</Button>
-        <Button pressed={tab === 'activity'} onclick={() => (tab = 'activity')}>{$t('automation_tab_activity')}</Button>
-      </div>
-    {/if}
-    {#if tab === 'build'}
-      <div class="mode-switch" role="group" aria-label={$t('automation_editor_mode')}>
-        <Button pressed={mode === 'simple'} disabled={hasBlocks} onclick={() => (mode = 'simple')}>
-          {$t('automation_mode_simple')}
-        </Button>
-        <Button pressed={mode === 'advanced'} onclick={() => (mode = 'advanced')}>
-          {$t('automation_mode_advanced')}
-        </Button>
-      </div>
-      {#if hasBlocks}
-        <span class="au-muted">{$t('automation_mode_simple_locked')}</span>
-      {/if}
-    {/if}
-  </div>
+  <Dialog
+    bind:open={askWaiting}
+    title={$t('automation_waiting_save_title', { values: { count: waiting } })}
+    closeLabel={$t('close')}
+  >
+    <div class="waiting-body">
+      <p>{$t('automation_waiting_save_body')}</p>
+      <p class="au-muted">{$t('automation_waiting_save_cancel_help')}</p>
+    </div>
+    {#snippet actions()}
+      <Button onclick={() => void save('cancel')}>{$t('automation_waiting_cancel')}</Button>
+      <Button variant="primary" initialFocus onclick={() => void save('keep')}>{$t('automation_waiting_keep')}</Button>
+    {/snippet}
+  </Dialog>
+
+  {#if stored}
+    <div class="tabs" role="group" aria-label={$t('automation_tabs')}>
+      <Button pressed={tab === 'build'} onclick={() => (tab = 'build')}>{$t('automation_tab_build')}</Button>
+      <Button pressed={tab === 'activity'} onclick={() => (tab = 'activity')}>{$t('automation_tab_activity')}</Button>
+    </div>
+  {/if}
 
   {#if error}<p role="alert" class="au-problem">{error}</p>{/if}
   {#if justSaved}<p role="status" class="au-muted">{$t('automation_saved')}</p>{/if}
   {#each generalProblems as problem, i (i)}<p class="au-problem">{problem.message}</p>{/each}
 
+  {#if forced && tab === 'build'}
+    <p class="forced" role="note">
+      <Icon icon={mdiInformationOutline} size="18" aria-hidden />
+      <span>
+        {$t(kinds.length > 1 ? 'automation_forced_many' : 'automation_forced_one', {
+          values: { reason: advancedReason(kinds, $t, $locale ?? undefined) },
+        })}
+      </span>
+    </p>
+  {/if}
+
+  {#snippet triggerSelect(label?: string)}
+    <select aria-label={label} value={draft.trigger} onchange={(event) => chooseTrigger(event.currentTarget.value)}>
+      {#if !triggerChoices.includes(draft.trigger)}
+        <option value={draft.trigger}>{automationTriggerLabel(draft.trigger, $t)}</option>
+      {/if}
+      {#each triggerChoices as trigger (trigger)}
+        <option value={trigger}>{automationTriggerLabel(trigger, $t)}</option>
+      {/each}
+    </select>
+  {/snippet}
+
+  {#snippet scheduleFields()}
+    {#if scheduled && capabilities}
+      <WorkflowAutomation
+        {draft}
+        timezone={capabilities.timezone}
+        nextRunAt={dirty ? null : stored?.nextRunAt}
+        part="schedule"
+        onChange={update}
+      />
+    {:else if scheduled && capabilitiesFailed}
+      <InlineError
+        compact
+        message={$t('automation_settings_failed')}
+        onRetry={loadCapabilities}
+        retrying={capabilitiesLoading}
+      />
+    {/if}
+    {#if draft.schedule && draft.trigger !== 'Schedule'}
+      <Button onclick={() => update({ ...draft, schedule: null })}>{$t('automation_remove_schedule')}</Button>
+    {/if}
+  {/snippet}
+
+  {#snippet conditions()}
+    <AutomationConditions
+      {draft}
+      {methods}
+      {problems}
+      timezone={capabilities?.timezone ?? null}
+      loadFailed={capabilitiesFailed}
+      retrying={capabilitiesLoading}
+      {smartSearch}
+      {suggestion}
+      {checking}
+      adoptStoredWords={!workflow}
+      onRetry={loadCapabilities}
+      onChange={update}
+    />
+  {/snippet}
+
+  {#snippet preview()}
+    <AutomationPreview
+      {draft}
+      {methods}
+      workflowId={stored?.id}
+      paused={blocking.length > 0 || isEvent}
+      backfillHidden={libraryRunHidden}
+      oneTime={!draft.enabled}
+      bind:backfill
+      bind:match
+      bind:suggestion
+      bind:checking
+    />
+  {/snippet}
+
   {#if tab === 'activity'}
     {#if stored}<AutomationActivity workflow={stored} {dirty} />{/if}
+  {:else if view === 'advanced'}
+    <AutomationCanvas
+      {draft}
+      {methods}
+      {problems}
+      photos={!isEvent}
+      allowBlocks={!isEvent}
+      workflowId={stored?.id}
+      others={others.filter((item) => item.id !== stored?.id)}
+      timezone={capabilities?.timezone ?? null}
+      loadFailed={capabilitiesFailed}
+      retrying={capabilitiesLoading}
+      onRetry={loadCapabilities}
+      onChange={update}
+    >
+      {#snippet start()}
+        <div class="panel">
+          <label class="field">
+            {$t('automation_canvas_start_when')}
+            {@render triggerSelect()}
+          </label>
+          {@render scheduleFields()}
+        </div>
+      {/snippet}
+      {#snippet photosPanel()}
+        <div class="panel">
+          <p class="au-muted">{$t('automation_canvas_filter_help')}</p>
+          <ol class="stack">{@render conditions()}</ol>
+          {@render preview()}
+        </div>
+      {/snippet}
+    </AutomationCanvas>
   {:else}
     <div class="layout">
       <ol class="stack">
         <li>
           <section class="au-card" aria-labelledby="{uid}-when">
             <h2 id="{uid}-when"><Icon icon={mdiPlayCircleOutline} size="18" aria-hidden />{$t('automation_when')}</h2>
-            <select
-              aria-label={$t('automation_when')}
-              value={draft.trigger}
-              onchange={(event) => chooseTrigger(event.currentTarget.value)}
-            >
-              {#if !triggerChoices.includes(draft.trigger)}
-                <option value={draft.trigger}>{automationTriggerLabel(draft.trigger, $t)}</option>
-              {/if}
-              {#each triggerChoices as trigger (trigger)}
-                <option value={trigger}>{automationTriggerLabel(trigger, $t)}</option>
-              {/each}
-            </select>
-            {#if scheduled && capabilities}
-              <WorkflowAutomation
-                {draft}
-                timezone={capabilities.timezone}
-                nextRunAt={dirty ? null : stored?.nextRunAt}
-                part="schedule"
-                onChange={update}
-              />
-            {:else if scheduled && capabilitiesFailed}
-              <InlineError
-                compact
-                message={$t('automation_settings_failed')}
-                onRetry={loadCapabilities}
-                retrying={capabilitiesLoading}
-              />
-            {/if}
-            {#if draft.schedule && draft.trigger !== 'Schedule'}
-              <Button onclick={() => update({ ...draft, schedule: null })}>{$t('automation_remove_schedule')}</Button>
-            {/if}
+            {@render triggerSelect($t('automation_when'))}
+            {@render scheduleFields()}
           </section>
         </li>
 
-        {#if !isEvent}
-          <AutomationConditions
-            {draft}
-            {methods}
-            {problems}
-            timezone={capabilities?.timezone ?? null}
-            loadFailed={capabilitiesFailed}
-            retrying={capabilitiesLoading}
-            {smartSearch}
-            {suggestion}
-            {checking}
-            adoptStoredWords={!workflow}
-            onRetry={loadCapabilities}
-            onChange={update}
-          />
-        {/if}
+        {#if !isEvent}{@render conditions()}{/if}
 
         <li>
           <section class="au-card" aria-labelledby="{uid}-do">
             <h2 id="{uid}-do"><Icon icon={mdiCheckCircleOutline} size="18" aria-hidden />{$t('automation_do_this')}</h2>
-            {#if mode === 'advanced'}
-              <AutomationTreeEditor
-                {nodes}
-                {methods}
-                {problems}
-                {actionIndices}
-                {totalNodes}
-                allowBlocks={!isEvent}
-                timezone={capabilities?.timezone ?? null}
-                loadFailed={capabilitiesFailed}
-                retrying={capabilitiesLoading}
-                onRetry={loadCapabilities}
-                onChange={(nextNodes) => update(withDraftTree(draft, nextNodes))}
-              />
-            {:else}
-              <AutomationActions {draft} {methods} {problems} onChange={update} />
-            {/if}
+            <AutomationActions
+              {draft}
+              {methods}
+              {problems}
+              onAdvancedBlock={isEvent ? undefined : addAdvancedBlock}
+              onChange={update}
+            />
           </section>
         </li>
       </ol>
-      <aside class="preview">
-        <AutomationPreview
-          {draft}
-          {methods}
-          workflowId={stored?.id}
-          paused={blocking.length > 0 || isEvent}
-          backfillHidden={libraryRunHidden}
-          oneTime={!draft.enabled}
-          bind:backfill
-          bind:match
-          bind:suggestion
-          bind:checking
-        />
-      </aside>
+      <aside class="preview">{@render preview()}</aside>
     </div>
   {/if}
 </div>
@@ -487,6 +608,29 @@
   }
   .grow {
     flex: 1;
+  }
+  /* prototype automations.css `.au-held`: under the switch, on a line of its own */
+  .held {
+    display: flex;
+    flex-basis: 100%;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--fl-space-2);
+    margin: 0;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+  }
+  .held :global(svg) {
+    flex: none;
+  }
+  .waiting-body {
+    display: grid;
+    gap: var(--fl-space-3);
+    max-width: 28rem;
+  }
+  .waiting-body p {
+    margin: 0;
+    line-height: 1.5;
   }
   .titles {
     display: grid;
@@ -518,16 +662,54 @@
   .description:focus-visible {
     border-color: var(--fl-border);
   }
-  .toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--fl-space-3);
-  }
-  .tabs,
-  .mode-switch {
+  .tabs {
     display: flex;
     gap: var(--fl-space-2);
+  }
+  /* prototype automations.css `.au-forced` */
+  .forced {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--fl-space-2);
+    margin: 0;
+    padding: var(--fl-space-3) var(--fl-space-4);
+    border-radius: var(--fl-radius);
+    background: color-mix(in srgb, var(--fl-teal), transparent 86%);
+    color: var(--fl-text);
+    font-size: var(--fl-font-small);
+    line-height: 1.5;
+  }
+  .forced :global(svg) {
+    flex: none;
+    margin-top: var(--fl-space-half);
+    color: var(--fl-teal);
+  }
+  /* Start and Photos in the canvas's settings panel: the same fields, without the cards around them */
+  .panel {
+    display: grid;
+    gap: var(--fl-space-3);
+    min-width: 0;
+  }
+  .panel p {
+    margin: 0;
+  }
+  .panel .stack {
+    gap: var(--fl-space-4);
+  }
+  .panel :global(.au-card),
+  .panel :global(section.preview) {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .field {
+    display: grid;
+    gap: var(--fl-space-2);
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+  }
+  .panel > :global(button) {
+    justify-self: start;
   }
   .layout {
     display: grid;
@@ -575,6 +757,10 @@
     /* the phone gutter is 16px; cards and sections stay 24px apart */
     .automation-editor {
       padding: var(--fl-space-4);
+    }
+    .held {
+      align-items: flex-start;
+      justify-content: flex-start;
     }
   }
 </style>
