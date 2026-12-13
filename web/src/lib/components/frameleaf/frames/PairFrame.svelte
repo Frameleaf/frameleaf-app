@@ -88,7 +88,8 @@
       <h1>{$t('frameleaf_frame_pair_title')}</h1>
       <p>{$t('frameleaf_frame_pair_body')}</p>
       <label class="code" class:is-wrong={problem !== ''}>
-        <!-- svelte-ignore a11y_autofocus -- the one field of a screen that is only for typing it -->
+        <!-- the one field of a screen that is only for typing it -->
+        <!-- svelte-ignore a11y_autofocus -->
         <input
           aria-label={$t('frameleaf_frames_add_code_label')}
           value={code}

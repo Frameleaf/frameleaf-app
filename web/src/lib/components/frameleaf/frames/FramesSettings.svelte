@@ -219,7 +219,13 @@
     if (!confirmed) {
       return;
     }
-    const show = () => (settings = waiting.reduce((shown, next) => next(shown), confirmed!));
+    const show = () => {
+      let shown = confirmed!;
+      for (const next of waiting) {
+        shown = next(shown);
+      }
+      settings = shown;
+    };
     waiting.push(change);
     show();
     saved = false;
@@ -245,12 +251,12 @@
   const setChosen = (key: 'albumIds' | 'personIds', next: string[]) => {
     const now = settings?.sources[key] ?? [];
     const added = next.filter((id) => !now.includes(id));
-    const dropped = now.filter((id) => !next.includes(id));
+    const dropped = new Set(now.filter((id) => !next.includes(id)));
     void save((current) => ({
       ...current,
       sources: {
         ...current.sources,
-        [key]: [...current.sources[key].filter((id) => !dropped.includes(id) && !added.includes(id)), ...added],
+        [key]: [...current.sources[key].filter((id) => !dropped.has(id) && !added.includes(id)), ...added],
       },
     }));
   };
