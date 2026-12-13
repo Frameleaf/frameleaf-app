@@ -69,6 +69,7 @@
     clearInterval(timer);
     timer = undefined;
     waiting = undefined;
+    asking = false;
   };
   onDestroy(() => {
     gone = true;
@@ -85,16 +86,25 @@
   };
 
   const ask = async () => {
-    if (!waiting || asking) {
+    // An answer for a sign-in that was cancelled, ran out or was started again changes nothing.
+    const mine = waiting;
+    if (!mine) {
+      return;
+    }
+    if (asking) {
+      if (Date.now() >= mine.expiresAt) {
+        stop();
+        closed = {};
+      }
       return;
     }
     asking = true;
     try {
       const answer = await completeImportSignIn({
         provider: source.id,
-        importSignInCompleteDto: { signInToken: waiting.token },
+        importSignInCompleteDto: { signInToken: mine.token },
       });
-      if (!waiting) {
+      if (waiting !== mine) {
         return;
       }
       if (answer?.state === 'connected' && answer.connectionId) {
@@ -105,16 +115,21 @@
         return;
       }
       const state = answer?.state ?? 'pending';
-      if (state !== 'pending' || Date.now() >= waiting.expiresAt) {
+      if (state !== 'pending' || Date.now() >= mine.expiresAt) {
         stop();
         closed = {};
       }
     } catch (error) {
+      if (waiting !== mine) {
+        return;
+      }
       stop();
       popup?.close();
       closed = { text: getServerErrorMessage(error) };
     } finally {
-      asking = false;
+      if (waiting === mine) {
+        asking = false;
+      }
     }
   };
 

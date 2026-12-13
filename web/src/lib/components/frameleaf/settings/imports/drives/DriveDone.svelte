@@ -10,6 +10,7 @@
   import Hero from '$lib/components/frameleaf/settings/kit/Hero.svelte';
   import Item from '$lib/components/frameleaf/settings/kit/Item.svelte';
   import ItemList from '$lib/components/frameleaf/settings/kit/ItemList.svelte';
+  import Notice from '$lib/components/frameleaf/settings/kit/Notice.svelte';
   import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
@@ -24,9 +25,11 @@
     connection,
     run,
     failed = [],
+    unlisted = false,
     busy = false,
     onDaily,
     onRetry,
+    onList,
     onOpen,
     onFinish,
   }: {
@@ -35,9 +38,13 @@
     run: TakeoutResponseDto;
     /** The first few files that could not be added. */
     failed?: TakeoutItemResponseDto[];
+    /** Which files could not be added could not be read. */
+    unlisted?: boolean;
     busy?: boolean;
     onDaily: (daily: boolean) => void;
     onRetry: () => void;
+    /** Ask again which files could not be added. */
+    onList: () => void;
     onOpen: () => void;
     onFinish: () => void;
   } = $props();
@@ -46,7 +53,8 @@
   const added = $derived(run.counts.imported);
   const missed = $derived(run.counts.failed);
   const already = $derived(run.counts.matched);
-  const albums = $derived(run.options.albums ? run.albums.filter((album) => album.selected).length : 0);
+  /** The folders that became albums. With files missing, a folder may have none yet, so nothing is claimed. */
+  const albums = $derived(run.options.albums && missed === 0 ? run.albums.filter((album) => album.selected).length : 0);
   const daily = $derived(connection.dailyCheck);
   const folders = $derived(connection.roots.length);
   const fileName = (path: string) => path.split('/').at(-1) ?? path;
@@ -102,7 +110,13 @@
         />
       {/each}
     </ItemList>
-    {#if missed > failed.length}
+    {#if unlisted}
+      <Notice tone="warn" title={$t('frameleaf_drive_failed')}>
+        {#snippet action()}
+          <Button onclick={onList}>{$t('refresh')}</Button>
+        {/snippet}
+      </Notice>
+    {:else if missed > failed.length}
       <p class="more">{$t('frameleaf_drive_and_more', { values: { count: missed - failed.length } })}</p>
     {/if}
   </Section>

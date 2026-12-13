@@ -126,6 +126,24 @@ describe('A connected cloud drive (FL-1016)', () => {
     );
   });
 
+  it('keeps a finished import with files it could not add within reach', () => {
+    render(DriveConnected, {
+      source: DRIVE_SOURCES.dropbox,
+      connection: driveConnection(),
+      runs: [
+        driveRun({ id: 'r8', state: TakeoutState.Completed, phase: TakeoutPhase.Completed, counts: { failed: 2 } }),
+      ],
+      ...handlers,
+    });
+    const recent = screen.getByRole('region', { name: 'Recent checks' });
+    expect(within(recent).getByText('Could not be added')).toBeInTheDocument();
+    expect(within(recent).queryByText('Up to date')).not.toBeInTheDocument();
+    expect(within(recent).getByRole('link', { name: 'Open' })).toHaveAttribute(
+      'href',
+      expect.stringMatching(/run=r8$/),
+    );
+  });
+
   it('asks before disconnecting, and says the photos stay and nothing is deleted in the drive', async () => {
     render(DriveConnected, { source: DRIVE_SOURCES.dropbox, connection: driveConnection(), ...handlers });
     expect(

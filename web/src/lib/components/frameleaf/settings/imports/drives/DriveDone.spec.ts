@@ -22,7 +22,7 @@ const finished = (counts: Partial<TakeoutCountsDto>) =>
   });
 
 describe('A finished cloud-drive import (FL-1016)', () => {
-  const handlers = { onDaily: vi.fn(), onRetry: vi.fn(), onOpen: vi.fn(), onFinish: vi.fn() };
+  const handlers = { onDaily: vi.fn(), onRetry: vi.fn(), onList: vi.fn(), onOpen: vi.fn(), onFinish: vi.fn() };
   beforeAll(() => addMessages('dev', en));
   beforeEach(() => vi.resetAllMocks());
 
@@ -65,6 +65,21 @@ describe('A finished cloud-drive import (FL-1016)', () => {
     expect(within(missed).getAllByText('Not added')).toHaveLength(2);
     await fireEvent.click(within(missed).getByRole('button', { name: 'Try again' }));
     expect(handlers.onRetry).toHaveBeenCalled();
+  });
+
+  it('offers to read the list again when it could not be read', async () => {
+    render(DriveDone, {
+      source: DRIVE_SOURCES.dropbox,
+      connection: driveConnection(),
+      run: finished({ imported: 10, failed: 2 }),
+      unlisted: true,
+      ...handlers,
+    });
+    expect(screen.queryByText('And 2 more.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/albums were made/)).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: en.refresh }));
+    expect(handlers.onList).toHaveBeenCalled();
+    expect(handlers.onRetry).not.toHaveBeenCalled();
   });
 
   it('turns the daily check on or off from here', async () => {

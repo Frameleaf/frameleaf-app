@@ -94,6 +94,18 @@ describe('Choose the folders a drive brings in (FL-1016)', () => {
     expect(onNext).toHaveBeenCalledWith(['Photos']);
   });
 
+  it('keeps the chosen folders when the drive lists none, until they are unticked', async () => {
+    sdkMock.getImportConnectionFolders.mockResolvedValue({ folders: [] });
+    render(DriveFolders, props(['Photos']));
+    const kept = await screen.findByRole('checkbox', { name: 'Photos' });
+    await fireEvent.click(screen.getByRole('button', { name: 'Check these folders' }));
+    expect(onNext).toHaveBeenLastCalledWith(['Photos']);
+    await fireEvent.click(kept);
+    expect(screen.getByText('Everything will be checked')).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Check these folders' }));
+    expect(onNext).toHaveBeenLastCalledWith([]);
+  });
+
   it('says Camera Uploads goes to the timeline, and what happens with albums off', async () => {
     render(DriveFolders, props());
     expect(

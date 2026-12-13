@@ -113,6 +113,28 @@ describe('Connect a drive by signing in (FL-1016)', () => {
     expect(popup.close).toHaveBeenCalled();
   });
 
+  it('ignores the answer to a sign-in that was cancelled, even once another has started', async () => {
+    let answerFirst: (value: { state: string; connectionId: null }) => void = () => {};
+    sdkMock.completeImportSignIn.mockReturnValueOnce(new Promise((resolve) => (answerFirst = resolve)) as never);
+    render(DriveSignIn, { source: DRIVE_SOURCES.dropbox, onConnected, pollMs: 5 });
+    await fireEvent.click(screen.getByRole('button', { name: 'Sign in with Dropbox' }));
+    await waitFor(() => expect(sdkMock.completeImportSignIn).toHaveBeenCalledTimes(1));
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Sign in with Dropbox' }));
+    await screen.findByRole('button', { name: 'Cancel' });
+    answerFirst({ state: 'denied', connectionId: null });
+    await waitFor(() => expect(sdkMock.completeImportSignIn.mock.calls.length).toBeGreaterThan(3));
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+  });
+
+  it('stops waiting at the time limit while an answer is still outstanding', async () => {
+    sdkMock.startImportSignIn.mockResolvedValue({ ...started, expiresAt: new Date(Date.now() + 100).toISOString() });
+    sdkMock.completeImportSignIn.mockReturnValue(new Promise(() => {}) as never);
+    render(DriveSignIn, { source: DRIVE_SOURCES.dropbox, onConnected, pollMs: 5 });
+    await fireEvent.click(screen.getByRole('button', { name: 'Sign in with Dropbox' }));
+    expect(await screen.findByText('Dropbox sign-in was closed before it finished')).toBeInTheDocument();
+  });
+
   it('signs in again to a connection whose sign-in ran out', async () => {
     sdkMock.completeImportSignIn.mockResolvedValue({ state: 'connected', connectionId: 'c1' });
     render(DriveSignIn, { source: DRIVE_SOURCES.onedrive, connectionId: 'c1', onConnected, pollMs: 5 });

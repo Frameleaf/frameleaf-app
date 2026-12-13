@@ -41,6 +41,9 @@ describe('cloud drives (FL-1016)', () => {
       account: 'taylor on cloud.example.test',
       nextcloud: true,
     });
+    const long = webdavDisplayName(true, 'x'.repeat(190), 'https://cloud.example.test');
+    expect(long.length).toBeLessThanOrEqual(200);
+    expect(driveIdentity({ displayName: long }).nextcloud).toBe(true);
     expect(driveIdentity({ displayName: 'Dropbox (taylor@example.test)' }).account).toBe('taylor@example.test');
     expect(driveIdentity({ displayName: 'My drive' })).toEqual({ label: '', account: 'My drive', nextcloud: false });
   });
@@ -90,6 +93,9 @@ describe('cloud drives (FL-1016)', () => {
     expect(connectProblem('This is a private address. Allow private addresses to connect to it.')).toBe('private');
     expect(connectProblem('Something else')).toBe('other');
     expect(isPlainHttp(' http://nas.local/dav')).toBe(true);
+    // The server reads this one as http too.
+    expect(isPlainHttp('http:/192.168.1.2/dav')).toBe(true);
+    expect(isPlainHttp('nas.local')).toBe(false);
     expect(isPlainHttp('https://cloud.example.test')).toBe(false);
   });
 });

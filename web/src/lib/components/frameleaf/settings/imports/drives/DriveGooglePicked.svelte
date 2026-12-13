@@ -62,6 +62,9 @@
   let starting = $state(false);
   let failed = $state<string>();
   let removing = $state<string>();
+  /** The picks were saved and are not shown yet: changing or checking the list waits for them. */
+  let stale = $state(false);
+  let unread = $state(false);
 
   let popup: Window | null = null;
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -84,6 +87,7 @@
     clearInterval(timer);
     timer = undefined;
     picking = undefined;
+    asking = false;
   };
   onDestroy(() => {
     gone = true;
@@ -98,37 +102,63 @@
     return popup;
   };
 
+  const refresh = async () => {
+    stale = true;
+    unread = false;
+    try {
+      const fresh = await getImportConnection({ id: connection.id });
+      await loadNames();
+      stale = false;
+      if (!gone) {
+        onChanged(fresh);
+      }
+    } catch {
+      unread = true;
+    }
+  };
+
   const ask = async () => {
-    if (!picking || asking) {
+    // An answer for a window that was cancelled, ran out or was opened again changes nothing.
+    const mine = picking;
+    if (!mine) {
+      return;
+    }
+    if (asking) {
+      if (Date.now() >= mine.expiresAt) {
+        stop();
+      }
       return;
     }
     asking = true;
     try {
       const answer = await completeImportPick({
         provider: source.id,
-        importPickCompleteDto: { pickToken: picking.token },
+        importPickCompleteDto: { pickToken: mine.token },
       });
-      if (!picking) {
+      if (picking !== mine) {
         return;
       }
       const state = answer?.state ?? 'pending';
       if (state === 'picked') {
         stop();
         popup?.close();
-        const fresh = await getImportConnection({ id: connection.id });
-        await loadNames();
-        onChanged(fresh);
+        await refresh();
         return;
       }
-      if (state !== 'pending' || Date.now() >= picking.expiresAt) {
+      if (state !== 'pending' || Date.now() >= mine.expiresAt) {
         stop();
       }
     } catch (error) {
+      if (picking !== mine) {
+        return;
+      }
       stop();
       popup?.close();
       failed = getServerErrorMessage(error) ?? $t('frameleaf_drive_google_failed');
     } finally {
-      asking = false;
+      if (picking === mine) {
+        asking = false;
+      }
     }
   };
 
@@ -204,6 +234,12 @@
 
   {#if failed}
     <Notice tone="warn" title={$t('frameleaf_drive_google_failed')}>{failed}</Notice>
+  {:else if unread}
+    <Notice tone="warn" title={$t('frameleaf_drive_folders_failed')}>
+      {#snippet action()}
+        <Button onclick={refresh}>{$t('refresh')}</Button>
+      {/snippet}
+    </Notice>
   {/if}
 
   {#if picking}
@@ -229,7 +265,7 @@
         >
           {#snippet action()}
             <Button
-              disabled={busy || removing !== undefined}
+              disabled={busy || stale || removing !== undefined}
               label={$t('frameleaf_drive_google_remove_named', { values: { name: nameOf(root) } })}
               onclick={() => remove(root)}>{$t('frameleaf_drive_google_remove')}</Button
             >
@@ -267,8 +303,10 @@
         ? $t('frameleaf_drive_folders_count', { values: { count: roots.length } })
         : $t('frameleaf_drive_google_none_note')}
     </span>
-    <Button variant="primary" disabled={busy || roots.length === 0 || !!picking} onclick={() => onNext(roots)}
-      >{$t('frameleaf_drive_folders_check')}</Button
+    <Button
+      variant="primary"
+      disabled={busy || removing !== undefined || stale || roots.length === 0 || !!picking}
+      onclick={() => onNext(roots)}>{$t('frameleaf_drive_folders_check')}</Button
     >
   </DriveFoot>
 </Section>

@@ -76,6 +76,8 @@
   let run = $state<TakeoutResponseDto>();
   let runs = $state<TakeoutResponseDto[]>([]);
   let unreadable = $state<TakeoutItemResponseDto[]>([]);
+  /** They could not be read. */
+  let unlisted = $state(false);
   /** The drive or the run could not be opened at all. */
   let missing = $state(false);
   /** What the server said about the last thing pressed. */
@@ -130,6 +132,7 @@
   const said = (error: unknown) => (failed = getServerErrorMessage(error) ?? $t('frameleaf_drive_failed'));
 
   const listUnreadable = async (id: string, of: TakeoutResponseDto) => {
+    unlisted = false;
     if (of.counts.failed === 0) {
       unreadable = [];
       return;
@@ -141,9 +144,14 @@
         state: TakeoutItemState.Failed,
         limit: LISTED,
       });
-      unreadable = answer?.items ?? [];
+      if (run?.id === of.id) {
+        unreadable = answer?.items ?? [];
+      }
     } catch {
-      unreadable = [];
+      if (run?.id === of.id) {
+        unreadable = [];
+        unlisted = true;
+      }
     }
   };
 
@@ -167,15 +175,27 @@
         missing = true;
         return;
       }
-      if (connection?.id !== drive.id) {
-        daily = drive.dailyCheck || drive.importedItems === 0;
-      }
-      connection = drive;
-      if (wantedStep === 'connected' || (!wantedStep && !wantedRun)) {
-        const list = (await getImportConnectionRuns({ id })) ?? [];
+      const opened = connection?.id !== drive.id;
+      // Asked for before the drive shows, so a late answer never undoes an album choice made meanwhile.
+      let list: TakeoutResponseDto[] | undefined;
+      if (wantedStep === 'connected' || (wantedStep === 'folders' && opened) || (!wantedStep && !wantedRun)) {
+        try {
+          list = (await getImportConnectionRuns({ id })) ?? [];
+        } catch (error) {
+          // Folders can be chosen without knowing the last import.
+          if (wantedStep !== 'folders') {
+            throw error;
+          }
+        }
         if (mine !== asked) {
           return;
         }
+      }
+      if (opened) {
+        daily = drive.dailyCheck || drive.importedItems === 0;
+      }
+      connection = drive;
+      if (list) {
         runs = list;
         // Checking again starts from the choice made for the last import.
         const imported = list.find(({ phase }) => phase === TakeoutPhase.Importing || phase === TakeoutPhase.Completed);
@@ -198,6 +218,9 @@
           missing = true;
           return;
         }
+        if (run?.id !== found.id) {
+          unreadable = [];
+        }
         run = found;
         await listUnreadable(id, found);
       }
@@ -210,6 +233,7 @@
   $effect(() => {
     const [id, wantedRun, wantedStep] = [connectionId, runId, step];
     untrack(() => void load(id, wantedRun, wantedStep));
+    return () => void asked++;
   });
 
   // A run at work is asked again until it stops; the page then shows what it came to.
@@ -219,17 +243,22 @@
       return;
     }
     polling = true;
-    const [id, was] = [connection.id, run];
+    const [id, was, mine] = [connection.id, run, asked];
     try {
       const now = await getImportConnectionRun({ id, runId: was.id });
-      if (!now || run?.id !== was.id) {
+      if (!now || run?.id !== was.id || mine !== asked) {
         return;
       }
       run = now;
       if (!isRunWorking(now)) {
-        // The count of photos brought in, the last check and a sign-in that ran out are the drive's.
-        connection = (await getImportConnection({ id })) ?? connection;
         await listUnreadable(id, now);
+        // The count of photos brought in, the last check and a sign-in that ran out are the drive's.
+        const drive = await getImportConnection({ id });
+        // The person may have opened another drive meanwhile.
+        if (mine !== asked) {
+          return;
+        }
+        connection = drive ?? connection;
       }
     } catch {
       // The next ask says; a server that is away for a moment is not an import that failed.
@@ -391,7 +420,11 @@
         {connection}
         bind:albums
         {busy}
-        onChanged={(fresh) => (connection = fresh)}
+        onChanged={(fresh) => {
+          if (connection?.id === fresh.id) {
+            connection = fresh;
+          }
+        }}
         onBack={leaveFolders}
         onNext={() => check()}
       />
@@ -459,9 +492,11 @@
       {connection}
       {run}
       failed={unreadable}
+      {unlisted}
       {busy}
       onDaily={(value) => act(() => saveDaily(value))}
       onRetry={() => startImport()}
+      onList={() => listUnreadable(connection!.id, run!)}
       onOpen={() => go({ connection: connection!.id, step: 'connected' })}
       onFinish={() => goto(hub)}
     />

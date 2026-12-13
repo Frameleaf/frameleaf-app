@@ -22,7 +22,7 @@
   } from '$lib/frameleaf/cloud-drives';
   import { getServerErrorMessage } from '$lib/utils/handle-error';
   import { createImportConnection, updateImportConnection, type ImportConnectionResponseDto } from '@frameleaf/sdk';
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
 
   let {
@@ -45,6 +45,14 @@
   let refused = $state<{ field: 'address' | 'password'; text: string }>();
   /** The server asked for the home-network say-so on an https address. */
   let privateAddress = $state(false);
+  // Both were about the address as it was typed then.
+  $effect(() => {
+    void address;
+    untrack(() => (privateAddress = homeNetwork = false));
+  });
+
+  let gone = false;
+  onDestroy(() => (gone = true));
 
   const nextcloud = $derived(kind === 'nextcloud');
   const plainHttp = $derived(isPlainHttp(address));
@@ -98,7 +106,9 @@
         : await createImportConnection({
             importConnectionCreateDto: { provider: 'webdav', displayName, credentials },
           });
-      onConnected(saved);
+      if (!gone) {
+        onConnected(saved);
+      }
     } catch (error) {
       const message = getServerErrorMessage(error);
       switch (connectProblem(message)) {

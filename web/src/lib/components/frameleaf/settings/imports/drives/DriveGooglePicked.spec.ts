@@ -78,6 +78,25 @@ describe('Google Drive: folders picked in Google’s own window (FL-1016)', () =
     });
   });
 
+  it('offers to read the picks again when they were saved but could not be shown', async () => {
+    sdkMock.startImportPick.mockResolvedValue({
+      pickerUrl: 'https://cloud.example.test/pick/abc',
+      pickToken: 'sealed',
+      expiresAt: '2099-01-01T00:00:00.000Z',
+    });
+    sdkMock.completeImportPick.mockResolvedValue({ state: 'picked', connectionId: 'c1', added: 1 });
+    sdkMock.getImportConnection.mockRejectedValueOnce(new Error('offline'));
+    sdkMock.getImportConnection.mockResolvedValue(google(['id-photos']));
+    render(DriveGooglePicked, props(['id-scans']));
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_drive_google_change }));
+    const again = await screen.findByRole('button', { name: en.refresh });
+    // The list shown is out of date: removing from it would drop what was just picked.
+    expect(screen.getByRole('button', { name: /^Remove / })).toBeDisabled();
+    await fireEvent.click(again);
+    await waitFor(() => expect(onChanged).toHaveBeenCalledWith(expect.objectContaining({ roots: ['id-photos'] })));
+    expect(sdkMock.startImportPick).toHaveBeenCalledTimes(1);
+  });
+
   it('lists the picks by the names Google gives them and removes one', async () => {
     sdkMock.setImportConnectionRoots.mockResolvedValue(google(['id-scans']));
     render(DriveGooglePicked, props(['id-photos', 'id-scans']));

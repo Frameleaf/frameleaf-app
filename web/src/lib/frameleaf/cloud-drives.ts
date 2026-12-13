@@ -139,7 +139,8 @@ export const webdavDisplayName = (nextcloud: boolean, username: string, address:
   } catch {
     // An address the server accepted always parses; the typed text stands in for one that did not.
   }
-  return `${nextcloud ? NEXTCLOUD : WEBDAV} (${username} on ${host})`.slice(0, 200);
+  // Cut inside the brackets: `driveIdentity` reads the name back by them.
+  return `${nextcloud ? NEXTCLOUD : WEBDAV} (${`${username} on ${host}`.slice(0, 180)})`;
 };
 
 /** Who a connection signs in as, and whether a WebDAV one is a Nextcloud. */
@@ -234,5 +235,6 @@ export const connectProblem = (message: string | undefined): ConnectProblem => {
 
 /** An app password is at least this long (owner decision; the server refuses a shorter one). */
 export const APP_PASSWORD_MIN = 8;
-/** An address that starts with http, which the server allows only on the home network and only when asked. */
-export const isPlainHttp = (address: string) => /^http:\/\//i.test(address.trim());
+/** An http address, read as the server reads it, which it allows only on the home network and only when asked. */
+export const isPlainHttp = (address: string) =>
+  URL.canParse(address.trim()) && new URL(address.trim()).protocol === 'http:';

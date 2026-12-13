@@ -253,6 +253,35 @@ describe('One cloud drive’s page (FL-1016)', () => {
     expect(screen.getByRole('switch', { name: en.frameleaf_drive_daily_label })).not.toBeChecked();
   });
 
+  it('keeps showing the drive the person moved on to when an answer about the last one comes late', async () => {
+    const other = driveConnection({ id: 'c2', provider: 'onedrive', displayName: 'OneDrive (taylor@example.test)' });
+    const completed = driveRun({ id: 'r1', state: TakeoutState.Completed, phase: TakeoutPhase.Completed });
+    let answerLate: (value: ReturnType<typeof driveConnection>) => void = () => {};
+    sdkMock.getImportConnection
+      .mockResolvedValueOnce(driveConnection())
+      .mockReturnValueOnce(new Promise((resolve) => (answerLate = resolve)) as never)
+      .mockResolvedValue(other);
+    sdkMock.getImportConnectionRun
+      .mockResolvedValueOnce(driveRun({ id: 'r1', state: TakeoutState.Importing, phase: TakeoutPhase.Importing }))
+      .mockResolvedValue(completed);
+    open('&source=dropbox&connection=c1&run=r1');
+    await waitFor(() => expect(sdkMock.getImportConnection).toHaveBeenCalledTimes(2));
+    state.url.href = `http://localhost${BASE}&source=onedrive&connection=c2&step=connected`;
+    expect(await screen.findByRole('heading', { name: 'OneDrive is connected' })).toBeInTheDocument();
+    answerLate(driveConnection());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByRole('heading', { name: 'OneDrive is connected' })).toBeInTheDocument();
+  });
+
+  it('starts the folders from the album choice of the last import', async () => {
+    sdkMock.getImportConnectionRuns.mockResolvedValue([
+      driveRun({ state: TakeoutState.Completed, phase: TakeoutPhase.Completed, options: { albums: false } }),
+    ]);
+    open('&source=dropbox&connection=c1&step=folders');
+    const albums = await screen.findByRole('switch', { name: en.frameleaf_drive_albums_label });
+    await waitFor(() => expect(albums).not.toBeChecked());
+  });
+
   it('disconnects without touching the photos: only the connection is removed', async () => {
     open('&source=dropbox&connection=c1&step=connected');
     await fireEvent.click(await screen.findByRole('button', { name: 'Disconnect…' }));

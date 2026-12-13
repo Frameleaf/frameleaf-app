@@ -60,6 +60,8 @@ afterAll(async () => {
 });
 
 const setup = async () => {
+  // The daily check looks at every account's connections: leave it only this test's.
+  await db.updateTable('import_connection').set({ dailyCheck: false }).execute();
   const { ctx } = newMediumService(BaseService, {
     database: db,
     real: [UserRepository, AccessRepository],

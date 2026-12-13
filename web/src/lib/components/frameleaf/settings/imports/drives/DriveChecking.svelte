@@ -74,7 +74,7 @@
   {#if problem}
     <DriveFoot>
       {#snippet back()}
-        <Button onclick={onBack}>{$t('frameleaf_drive_other_folders')}</Button>
+        <Button disabled={busy} onclick={onBack}>{$t('frameleaf_drive_other_folders')}</Button>
       {/snippet}
     </DriveFoot>
   {/if}

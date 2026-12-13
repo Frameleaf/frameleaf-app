@@ -26,6 +26,7 @@
     isRunWorking,
     needsAttention,
     rootName,
+    runScreen,
     SIGN_IN_REQUIRED,
     type DriveSource,
   } from '$lib/frameleaf/cloud-drives';
@@ -119,7 +120,12 @@
             count: connection.importedItems,
           },
         })
-      : $t('frameleaf_drive_connected_once', { values: { date: day(last), count: connection.importedItems } });
+      : $t('frameleaf_drive_connected_once', {
+          values: {
+            date: day(runs.find((run) => run.counts.imported > 0)?.createdAt ?? last),
+            count: connection.importedItems,
+          },
+        });
   });
 
   type Check = { run: TakeoutResponseDto; what: string; detail: string; tone: KitTone; status: string; open: boolean };
@@ -170,6 +176,20 @@
           tone: 'off',
           status: $t('frameleaf_drive_check_stopped'),
           open,
+        };
+      }
+      if (run.counts.failed > 0 && runScreen(run) === 'done') {
+        // Finished, with files it could not add: its page lists them and tries them again.
+        return {
+          run,
+          what:
+            added > 0
+              ? $t('frameleaf_drive_check_added', { values: { count: added } })
+              : $t('frameleaf_drive_missed_title'),
+          detail: added > 0 ? $t('frameleaf_drive_missed_title') : '',
+          tone: 'warn',
+          status: $t('frameleaf_drive_check_needs_you'),
+          open: true,
         };
       }
       return added > 0

@@ -81,7 +81,12 @@
 
 {#snippet dailyRow()}
   <Row label={$t('frameleaf_drive_daily_label')} help={dailyHelp}>
-    <Switch label={$t('frameleaf_drive_daily_label')} checked={daily} onChange={(value) => (daily = value)} />
+    <Switch
+      label={$t('frameleaf_drive_daily_label')}
+      checked={daily}
+      held={busy}
+      onChange={(value) => (daily = value)}
+    />
   </Row>
 {/snippet}
 

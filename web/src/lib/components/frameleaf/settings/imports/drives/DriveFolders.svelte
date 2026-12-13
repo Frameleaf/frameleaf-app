@@ -57,8 +57,11 @@
   const account = $derived(driveIdentity(connection).account);
   const top = $derived(listings.get(TOP));
   const topFolders = $derived(top && top !== 'loading' && 'folders' in top ? top.folders : undefined);
-  /** Nothing to tick: the address is itself the folder of photos, so all of it is checked. */
-  const whole = $derived(topFolders?.length === 0);
+  /**
+   * Nothing to tick: the address is itself the folder of photos, so all of it is checked. Folders chosen
+   * before stay the choice until they are unticked, even when the drive lists none of them now.
+   */
+  const whole = $derived(topFolders?.length === 0 && picked.size === 0);
 
   /** Chosen before, and in no listing so far. */
   const unseen = $derived.by(() => {
@@ -176,7 +179,8 @@
 >
   {#if whole}
     <p class="whole">{$t('frameleaf_drive_folders_whole')}</p>
-  {:else}
+  {/if}
+  {#if !whole || unseen.length > 0}
     <ul class="folders" aria-label={$t('frameleaf_drive_folders_label', { values: { name } })}>
       {#each unseen as path (path)}
         {@const covered = [...picked].some((other) => inside(path, other))}

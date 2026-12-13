@@ -107,6 +107,23 @@ describe('Connect a Nextcloud or WebDAV server (FL-1016)', () => {
     });
   });
 
+  it('drops the home-network question when the address is changed', async () => {
+    sdkMock.createImportConnection.mockRejectedValueOnce(
+      refusal('This is a private address. Allow private addresses to connect to it.'),
+    );
+    render(DriveConnectForm, { onConnected });
+    await fill('https://nas.local', 'taylor', 'abcd-efgh-ijkl');
+    await fireEvent.click(submit());
+    await fireEvent.click(await screen.findByRole('checkbox'));
+    await fill('https://cloud.example.test', 'taylor', 'abcd-efgh-ijkl');
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    await fireEvent.click(submit());
+    await waitFor(() => expect(onConnected).toHaveBeenCalled());
+    expect(sdkMock.createImportConnection.mock.lastCall?.[0].importConnectionCreateDto.credentials).toMatchObject({
+      allowPrivateAddress: false,
+    });
+  });
+
   it('says anything else in the server’s own words', async () => {
     sdkMock.createImportConnection.mockRejectedValue(
       refusal('Only an administrator can connect to an address on the home network'),
