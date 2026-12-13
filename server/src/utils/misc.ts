@@ -147,6 +147,9 @@ export const isImageDescriptionEnabled = (machineLearning: SystemConfig['machine
   isMachineLearningEnabled(machineLearning) && machineLearning.imageDescription.enabled;
 export const isNsfwDetectionEnabled = (machineLearning: SystemConfig['machineLearning']) =>
   isMachineLearningEnabled(machineLearning) && machineLearning.nsfwDetection.enabled;
+/** Either analysis can mark a photo sensitive, so automations wait for its result (FL-2078). */
+export const isSensitiveAnalysisEnabled = (machineLearning: SystemConfig['machineLearning']) =>
+  isNsfwDetectionEnabled(machineLearning) || isImageDescriptionEnabled(machineLearning);
 export const isNsfwHidingEnabled = (machineLearning: SystemConfig['machineLearning']) =>
   machineLearning.nsfwDetection.hideFromLibrary;
 export const isFacialRecognitionEnabled = (machineLearning: SystemConfig['machineLearning']) =>
