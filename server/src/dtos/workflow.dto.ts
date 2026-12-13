@@ -456,6 +456,19 @@ export class WorkflowWaitingResponseDto extends createZodDto(
     .object({ count: z.int().nonnegative().describe('Photos stopped at a Wait, Ask me first or At most block') })
     .meta({ id: 'WorkflowWaitingResponseDto' }),
 ) {}
+export class WorkflowSuggestionResponseDto extends createZodDto(
+  z
+    .object({
+      templateKey: z.string().describe('The suggested template'),
+      count: z.int().nonnegative().describe('How many photos in your library it would help with'),
+    })
+    .meta({ id: 'WorkflowSuggestionResponseDto' }),
+) {}
+export class WorkflowSuggestionDismissDto extends createZodDto(
+  z
+    .object({ templateKey: z.string().min(1).max(300).describe('The template not to suggest again') })
+    .meta({ id: 'WorkflowSuggestionDismissDto' }),
+) {}
 export class WorkflowCapabilitiesDto extends createZodDto(
   z
     .object({
