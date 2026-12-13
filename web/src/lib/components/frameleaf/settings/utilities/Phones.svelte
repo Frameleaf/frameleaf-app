@@ -119,7 +119,7 @@
   const countSkipped = async () => {
     skippedCount = null;
     try {
-      const list = await getUploadSkips({ limit: 1, offset: 0 });
+      const list = await getUploadSkips({ limit: 1, offset: 0, includeTrashed: true });
       skippedCount = list.enabled ? list.total : null;
     } catch {
       skippedCount = null;

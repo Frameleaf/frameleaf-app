@@ -2,8 +2,8 @@
   /**
    * Phones › Deleted photos that won't upload again (FL-1625, the prototype's `Skipped` in
    * `settings-v2/library/phones.jsx`, mock `notes/backup/receipts/20-skipped.png`): what this account
-   * deleted while "Don't upload photos I deleted in Frameleaf again" is on (FL-813). For a day after it
-   * goes to the Trash an item can be brought back, which wins; after that it stays skipped until it is
+   * deleted while "Don't upload photos I deleted in Frameleaf again" is on (FL-813). An item still
+   * in the Trash can be brought back, which wins; once it is gone for good it stays skipped until it is
    * allowed again. The server lists Locked items only to an unlocked session.
    */
   import Button from '$lib/components/frameleaf/Button.svelte';
@@ -32,7 +32,6 @@
   import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
 
-  /** The server's own window (`UPLOAD_SKIP_BRING_BACK_HOURS`). */
   const BRING_BACK_HOURS = 24;
   const PAGE_SIZE = 50;
 
@@ -48,7 +47,7 @@
   const load = async () => {
     failed = false;
     try {
-      const list = await getUploadSkips({ limit: PAGE_SIZE, offset: 0 });
+      const list = await getUploadSkips({ limit: PAGE_SIZE, offset: 0, includeTrashed: true });
       enabled = list.enabled;
       items = list.items;
       total = list.total;
@@ -67,7 +66,7 @@
   const showMore = async () => {
     more = true;
     try {
-      const list = await getUploadSkips({ limit: PAGE_SIZE, offset: items.length });
+      const list = await getUploadSkips({ limit: PAGE_SIZE, offset: items.length, includeTrashed: true });
       const known = new Set(items.map(({ checksum }) => checksum));
       items = [...items, ...list.items.filter(({ checksum }) => !known.has(checksum))];
       total = list.total;
@@ -80,34 +79,39 @@
 
   const nameOf = (item: UploadSkipItemDto) => item.originalFileName ?? $t('frameleaf_upload_skips_unnamed');
   const hoursSince = (item: UploadSkipItemDto) => (Date.now() - Date.parse(item.deletedAt)) / 3_600_000;
-  const canBringBack = (item: UploadSkipItemDto) => !!item.assetId && hoursSince(item) < BRING_BACK_HOURS;
+  const inWindow = (item: UploadSkipItemDto) => !!item.assetId && hoursSince(item) < BRING_BACK_HOURS;
   const when = (item: UploadSkipItemDto) =>
     DateTime.fromISO(item.deletedAt, { locale: $locale }).toRelative({
       unit: hoursSince(item) < 1 ? 'minutes' : hoursSince(item) < BRING_BACK_HOURS ? 'hours' : 'days',
     }) ?? '';
   const statusOf = (item: UploadSkipItemDto) =>
-    canBringBack(item)
+    inWindow(item)
       ? $t('frameleaf_upload_skips_window', {
           values: { when: when(item), hours: Math.max(1, Math.ceil(BRING_BACK_HOURS - hoursSince(item))) },
         })
       : $t('frameleaf_upload_skips_skipped', { values: { when: when(item) } });
 
   const act = async (item: UploadSkipItemDto) => {
-    const back = canBringBack(item);
+    const back = !!item.assetId;
     busy = item.checksum;
     try {
-      if (back && item.assetId) {
-        await restoreAssets({ bulkIdsDto: { ids: [item.assetId] } });
-      } else {
-        await allowUploadSkips({ uploadSkipAllowDto: { checksums: [item.checksum] } });
+      const changed = item.assetId
+        ? (await restoreAssets({ bulkIdsDto: { ids: [item.assetId] } })).count
+        : (await allowUploadSkips({ uploadSkipAllowDto: { checksums: [item.checksum] } })).allowed;
+      if (changed === 0) {
+        throw new Error('The item changed since the list was loaded');
       }
       items = items.filter(({ checksum }) => checksum !== item.checksum);
       total = Math.max(0, total - 1);
       said = $t(back ? 'frameleaf_upload_skips_brought_back' : 'frameleaf_upload_skips_allowed', {
         values: { name: nameOf(item) },
       });
+      if (items.length === 0 && total > 0) {
+        await load();
+      }
     } catch (error) {
       handleError(error, $t('frameleaf_upload_skips_action_failed'));
+      await load();
     } finally {
       busy = null;
     }
@@ -135,16 +139,16 @@
       {#if items.length > 0}
         <ul class="skipped">
           {#each items as item (item.checksum)}
-            {@const back = canBringBack(item)}
+            {@const back = !!item.assetId}
             <li>
-              {#if back && item.assetId}
+              {#if item.assetId}
                 <img src={getAssetMediaUrl({ id: item.assetId, size: AssetMediaSize.Thumbnail })} alt="" />
               {:else}
                 <span class="gone" aria-hidden="true"><Icon icon={mdiImageOffOutline} size="22" /></span>
               {/if}
               <div class="words">
                 <strong>{nameOf(item)}</strong>
-                <span class:is-window={back}>{statusOf(item)}</span>
+                <span class:is-window={inWindow(item)}>{statusOf(item)}</span>
               </div>
               <div class="action">
                 <Button

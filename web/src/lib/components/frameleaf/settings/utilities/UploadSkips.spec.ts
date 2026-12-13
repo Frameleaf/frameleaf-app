@@ -1,8 +1,9 @@
 import type { UploadSkipItemDto } from '@frameleaf/sdk';
-import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import UploadSkips from '$lib/components/frameleaf/settings/utilities/UploadSkips.svelte';
+import { handleError } from '$lib/utils/handle-error';
 import en from '../../../../../../../i18n/en.json';
 
 vi.mock('$lib/utils/handle-error', () => ({ handleError: vi.fn() }));
@@ -81,6 +82,45 @@ describe('Phones › Deleted photos that won’t upload again (FL-1625)', () => 
     expect(await screen.findByText('IMG_4120.HEIC is back in your library.')).toBeInTheDocument();
   });
 
+  it('still brings back an item that has been in the Trash for longer than a day', async () => {
+    sdkMock.getUploadSkips.mockResolvedValue({ enabled: true, total: 1, items: [item({ assetId: 'trashed' })] });
+    sdkMock.restoreAssets.mockResolvedValue({ count: 1 } as never);
+    render(UploadSkips);
+
+    expect(await screen.findByText(/won’t upload again/)).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Bring back IMG_4094.HEIC' }));
+
+    expect(sdkMock.restoreAssets).toHaveBeenCalledWith({ bulkIdsDto: { ids: ['trashed'] } });
+    expect(sdkMock.allowUploadSkips).not.toHaveBeenCalled();
+  });
+
+  it('says so and reads the list again when nothing was changed', async () => {
+    sdkMock.getUploadSkips.mockResolvedValue({ enabled: true, total: 1, items: [item()] });
+    sdkMock.allowUploadSkips.mockResolvedValue({ allowed: 0 });
+    render(UploadSkips);
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'Allow IMG_4094.HEIC to upload again' }));
+
+    await waitFor(() => expect(sdkMock.getUploadSkips).toHaveBeenCalledTimes(2));
+    expect(handleError).toHaveBeenCalled();
+    expect(screen.queryByText('IMG_4094.HEIC will upload next time the phone backs up.')).toBeNull();
+    expect(rows()).toHaveLength(1);
+  });
+
+  it('reads the next page once every row on this one is dealt with', async () => {
+    sdkMock.getUploadSkips.mockResolvedValueOnce({ enabled: true, total: 2, items: [item()] }).mockResolvedValueOnce({
+      enabled: true,
+      total: 1,
+      items: [item({ checksum: 'b'.repeat(64), originalFileName: 'IMG_3410.HEIC' })],
+    });
+    sdkMock.allowUploadSkips.mockResolvedValue({ allowed: 1 });
+    render(UploadSkips);
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'Allow IMG_4094.HEIC to upload again' }));
+
+    expect(await screen.findByText('IMG_3410.HEIC')).toBeInTheDocument();
+  });
+
   it('pages through a long list', async () => {
     sdkMock.getUploadSkips.mockResolvedValueOnce({ enabled: true, total: 2, items: [item()] }).mockResolvedValueOnce({
       enabled: true,
@@ -91,7 +131,7 @@ describe('Phones › Deleted photos that won’t upload again (FL-1625)', () => 
 
     await fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
 
-    expect(sdkMock.getUploadSkips).toHaveBeenLastCalledWith({ limit: 50, offset: 1 });
+    expect(sdkMock.getUploadSkips).toHaveBeenLastCalledWith({ limit: 50, offset: 1, includeTrashed: true });
     expect(await screen.findByText('IMG_3410.HEIC')).toBeInTheDocument();
     expect(rows()).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();

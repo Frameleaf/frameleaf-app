@@ -25,7 +25,6 @@ import type { LockedVisibilityOptions } from 'src/utils/locked-visibility.js';
 import { AssetFile, LockableProperty, Stack } from 'src/database.js';
 import { Chunked, ChunkedArray, ChunkedSet, DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetDevelopRevisionStatus } from 'src/dtos/asset-develop.dto.js';
-import { UPLOAD_SKIP_BRING_BACK_HOURS } from 'src/dtos/upload-skip.dto.js';
 import {
   AlbumUserRole,
   AssetFileType,
@@ -2937,34 +2936,41 @@ export class AssetRepository {
   }
 
   /**
-   * FL-1625: the owner's own uploads put in the Trash in the last `UPLOAD_SKIP_BRING_BACK_HOURS`, since the
-   * option was turned on. They are not skipped (the library still holds them), but the list shows them so
-   * they can be brought back while that window is open. Locked ones only when `includeLocked`.
+   * FL-1625: the owner's own uploads put in the Trash since the option was turned on. They are not skipped
+   * (the library still holds them), but the list can show them so they can be brought back. Locked ones only
+   * when `includeLocked`, and never what `privacy` hides, as in the Trash itself.
    */
-  private recentlyTrashed(ownerId: string, since: Date, includeLocked: boolean) {
-    const windowStart = new Date(Date.now() - UPLOAD_SKIP_BRING_BACK_HOURS * 60 * 60 * 1000);
+  private trashedSince(ownerId: string, since: Date, includeLocked: boolean, privacy: HiddenContentQueryOptions) {
     return this.db
       .selectFrom('asset')
       .where('asset.ownerId', '=', asUuid(ownerId))
       .where('asset.status', '=', AssetStatus.Trashed)
-      .where('asset.deletedAt', '>=', since > windowStart ? since : windowStart)
+      .where('asset.deletedAt', '>=', since)
       .where('asset.libraryId', 'is', null)
       .where('asset.isExternal', '=', false)
       .where('asset.visibility', '!=', AssetVisibility.Hidden)
-      .$if(!includeLocked, (qb) => qb.where(isNotLocked('asset')));
+      .$if(!includeLocked, (qb) => qb.where(isNotLocked('asset')))
+      .$call((qb) => withHiddenContentFilter(qb, privacy));
   }
 
   /**
    * FL-813: a page of the owner's skip list, latest deletion first, one row per file. Items deleted while
    * Locked are left out (and not counted) unless `includeLocked`. FL-1625: each row has the file's name
-   * when it was kept, and the list also holds what went to the Trash in the last day, with its id, so it
-   * can be brought back.
+   * when it was kept, and with `trashed` (what this session may not see there) the list also holds what is
+   * still in the Trash, with its id, so it can be brought back.
    */
-  @GenerateSql({ params: [DummyValue.UUID, DummyValue.DATE, { limit: 50, offset: 0, includeLocked: false }] })
+  @GenerateSql({
+    params: [DummyValue.UUID, DummyValue.DATE, { limit: 50, offset: 0, includeLocked: false, trashed: {} }],
+  })
   async getUploadSkipList(
     ownerId: string,
     since: Date,
-    { limit, offset, includeLocked }: { limit: number; offset: number; includeLocked: boolean },
+    {
+      limit,
+      offset,
+      includeLocked,
+      trashed,
+    }: { limit: number; offset: number; includeLocked: boolean; trashed?: HiddenContentQueryOptions },
   ) {
     const skipped = this.uploadSkips(ownerId, since, { includeLocked })
       .select([
@@ -2977,15 +2983,19 @@ export class AssetRepository {
         sql<string | null>`null::uuid`.as('assetId'),
       ])
       .groupBy('deletion.checksum');
-    const trashed = this.recentlyTrashed(ownerId, since, includeLocked).select([
-      sql<Buffer>`asset.checksum`.as('checksum'),
-      sql<Date>`asset."deletedAt"`.as('deletedAt'),
-      isLocked('asset').as('wasLocked'),
-      sql<string | null>`asset."originalFileName"`.as('originalFileName'),
-      sql<string | null>`asset.id`.as('assetId'),
-    ]);
+    const rows = trashed
+      ? skipped.unionAll(
+          this.trashedSince(ownerId, since, includeLocked, trashed).select([
+            sql<Buffer>`asset.checksum`.as('checksum'),
+            sql<Date>`asset."deletedAt"`.as('deletedAt'),
+            isLocked('asset').as('wasLocked'),
+            sql<string | null>`asset."originalFileName"`.as('originalFileName'),
+            sql<string | null>`asset.id`.as('assetId'),
+          ]),
+        )
+      : skipped;
     const items = await this.db
-      .selectFrom(skipped.unionAll(trashed).as('skip'))
+      .selectFrom(rows.as('skip'))
       .selectAll()
       .orderBy('skip.deletedAt', 'desc')
       .orderBy('skip.checksum')
@@ -2993,7 +3003,7 @@ export class AssetRepository {
       .offset(offset)
       .execute();
     const { total } = await this.db
-      .selectFrom(skipped.unionAll(trashed).as('skip'))
+      .selectFrom(rows.as('skip'))
       .select(sql<string>`count(*)`.as('total'))
       .executeTakeFirstOrThrow();
     return {

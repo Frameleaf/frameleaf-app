@@ -1,16 +1,17 @@
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
+import { stringToBool } from 'src/validation.js';
 
 /** FL-813: at most this many items per page of the skip list, and per "Allow again" request. */
 export const UPLOAD_SKIP_PAGE_MAX = 500;
-
-/** FL-1625: for this long after it goes to the Trash, an item on the list can be brought back. */
-export const UPLOAD_SKIP_BRING_BACK_HOURS = 24;
 
 const UploadSkipListQuerySchema = z
   .object({
     limit: z.coerce.number().int().min(1).max(UPLOAD_SKIP_PAGE_MAX).default(50).describe('Items per page'),
     offset: z.coerce.number().int().min(0).default(0).describe('Items to pass over, latest deletion first'),
+    includeTrashed: stringToBool
+      .optional()
+      .describe('Also list what is still in the Trash, each with an assetId: not skipped yet, and can be brought back'),
   })
   .meta({ id: 'UploadSkipListDto' });
 
@@ -28,13 +29,13 @@ const UploadSkipItemSchema = z
       .string()
       .optional()
       .describe(
-        'The file name it had when it was deleted, when that was kept (Locked items only for an unlocked session)',
+        'The file name it had when it was deleted, when that was kept. Left out for a permanently deleted item while this session hides people, pets or tags',
       ),
     assetId: z
       .uuidv4()
       .optional()
       .describe(
-        'Set while the item is still in the Trash, within a day of being deleted: it can be brought back, and has a thumbnail',
+        'Set while the item is still in the Trash (only with includeTrashed): it can be brought back, and has a thumbnail',
       ),
   })
   .meta({ id: 'UploadSkipItemDto' });

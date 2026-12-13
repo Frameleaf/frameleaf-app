@@ -99,7 +99,7 @@ describe('Tools › Phones (FL-792)', () => {
       });
       expect(state.setPreferences).toHaveBeenCalled();
       expect(await screen.findByRole('button', { name: 'See the 4 skipped items' })).toBeInTheDocument();
-      expect(sdkMock.getUploadSkips).toHaveBeenCalledWith({ limit: 1, offset: 0 });
+      expect(sdkMock.getUploadSkips).toHaveBeenCalledWith({ limit: 1, offset: 0, includeTrashed: true });
     });
 
     it('goes back to off when the save fails', async () => {

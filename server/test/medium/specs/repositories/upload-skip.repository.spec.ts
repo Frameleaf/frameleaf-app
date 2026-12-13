@@ -5,6 +5,7 @@ import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
+import { HiddenContentQueryOptions, emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
@@ -136,7 +137,7 @@ describe('FL-1625', () => {
     ]);
   });
 
-  it('lists what went to the Trash in the last day with its id, Locked ones only when asked', async () => {
+  it('lists what is in the Trash with its id when asked, Locked ones only for an unlocked session', async () => {
     const { ctx, sut, user, partner, deleted, turnedOn } = await setup();
     const gone = await deleted(user.id, randomBytes(32), false, 'IMG_4094.HEIC');
     const { asset: trashed } = await ctx.newAsset({
@@ -154,12 +155,7 @@ describe('FL-1625', () => {
       status: AssetStatus.Trashed,
       deletedAt: new Date(Date.now() - 40_000),
     });
-    // in the Trash for longer than a day, or put there before the option was on: not listed
-    await ctx.newAsset({
-      ownerId: user.id,
-      status: AssetStatus.Trashed,
-      deletedAt: new Date(Date.now() - 25 * 60 * 60 * 1000),
-    });
+    // put there before the option was on: not listed
     await ctx.newAsset({
       ownerId: user.id,
       status: AssetStatus.Trashed,
@@ -168,7 +164,12 @@ describe('FL-1625', () => {
     // someone else's Trash never shows
     await ctx.newAsset({ ownerId: partner.id, status: AssetStatus.Trashed, deletedAt: new Date() });
 
-    const all = await sut.getUploadSkipList(user.id, turnedOn, { limit: 50, offset: 0, includeLocked: true });
+    const all = await sut.getUploadSkipList(user.id, turnedOn, {
+      limit: 50,
+      offset: 0,
+      includeLocked: true,
+      trashed: {},
+    });
     expect(all.total).toBe(3);
     expect(
       all.items.map(({ checksum, originalFileName, assetId, wasLocked }) => ({
@@ -188,14 +189,46 @@ describe('FL-1625', () => {
       },
     ]);
 
-    const unlocked = await sut.getUploadSkipList(user.id, turnedOn, { limit: 50, offset: 0, includeLocked: false });
+    const unlocked = await sut.getUploadSkipList(user.id, turnedOn, {
+      limit: 50,
+      offset: 0,
+      includeLocked: false,
+      trashed: {},
+    });
     expect(unlocked.total).toBe(2);
     expect(unlocked.items.map(({ assetId }) => assetId)).toEqual([null, trashed.id]);
 
-    const page = await sut.getUploadSkipList(user.id, turnedOn, { limit: 1, offset: 1, includeLocked: true });
+    const page = await sut.getUploadSkipList(user.id, turnedOn, {
+      limit: 1,
+      offset: 1,
+      includeLocked: true,
+      trashed: {},
+    });
     expect(page).toEqual({ items: [expect.objectContaining({ assetId: trashed.id })], total: 3 });
+
+    // a caller that doesn't ask, as older apps don't, gets only what is gone for good
+    const plain = await sut.getUploadSkipList(user.id, turnedOn, { limit: 50, offset: 0, includeLocked: true });
+    expect(plain).toEqual({ items: [expect.objectContaining({ checksum: gone, assetId: null })], total: 1 });
 
     // being in the Trash is not being skipped
     await expect(sut.getUploadSkipped(user.id, [trashed.checksum as Buffer], turnedOn)).resolves.toEqual([]);
+  });
+
+  it('leaves out of the Trash part what the session hides', async () => {
+    const { ctx, sut, user, turnedOn } = await setup();
+    const trashed = { ownerId: user.id, status: AssetStatus.Trashed, deletedAt: new Date() };
+    const { asset: hidden } = await ctx.newAsset(trashed);
+    const { asset: shown } = await ctx.newAsset(trashed);
+    const { tag } = await ctx.newTag({ userId: user.id, value: 'Surprise' });
+    await ctx.newTagAsset({ tagIds: [tag.id], assetIds: [hidden.id] });
+    const hiddenContent = { ...emptyHiddenContentFilter(user.id), tagIds: [tag.id] };
+
+    const list = (privacy: HiddenContentQueryOptions) =>
+      sut.getUploadSkipList(user.id, turnedOn, { limit: 50, offset: 0, includeLocked: false, trashed: privacy });
+    await expect(list({ hiddenContent })).resolves.toEqual({
+      items: [expect.objectContaining({ assetId: shown.id })],
+      total: 1,
+    });
+    await expect(list({})).resolves.toEqual(expect.objectContaining({ total: 2 }));
   });
 });
