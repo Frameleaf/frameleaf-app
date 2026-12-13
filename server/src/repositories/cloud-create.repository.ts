@@ -169,12 +169,12 @@ export class CloudCreateRepository {
    * `(ownerId, createdAt)` index: only these owners' jobs are looked at, never every job's JSON.
    */
   async getForAsset(assetId: string, ownerIds: string[]): Promise<CloudCreateOperationRow[]> {
-    // ponytail: per-owner scan of Create jobs; a jsonb index on the items (a migration) if one owner has thousands
+    // ponytail: reads the owner's Create jobs through media_operation_create_idx; a jsonb index on the items if one owner has thousands
     const { rows } = await sql<CloudCreateOperationRow>`
       SELECT id, "ownerId", status, progress, snapshot, result, "createdAt", error, "errorCode"
       FROM media_operation
       WHERE "ownerId" = ANY(${[...new Set(ownerIds)]}::uuid[])
-        AND kind = ${MediaOperationKind.CloudMlJob}
+        AND kind = ${sql.lit(MediaOperationKind.CloudMlJob)}
         AND snapshot ? 'create'
         AND (
           snapshot->'create'->'items' @> ${JSON.stringify([{ assetId }])}::text::jsonb
@@ -191,7 +191,7 @@ export class CloudCreateRepository {
     const { rows } = await sql<CloudCreateOperationRow>`
       SELECT id, "ownerId", status, progress, snapshot, result, "createdAt", error, "errorCode"
       FROM media_operation
-      WHERE kind = ${MediaOperationKind.CloudMlJob}
+      WHERE kind = ${sql.lit(MediaOperationKind.CloudMlJob)}
         AND "ownerId" = ${ownerId}::uuid
         AND snapshot ? 'create'
       ORDER BY "createdAt" DESC
@@ -205,7 +205,7 @@ export class CloudCreateRepository {
     const { rows } = await sql<CloudCreateOperationRow>`
       SELECT id, "ownerId", status, progress, snapshot, result, "createdAt", error, "errorCode"
       FROM media_operation
-      WHERE id = ${id}::uuid AND "ownerId" = ${ownerId}::uuid AND kind = ${MediaOperationKind.CloudMlJob}
+      WHERE id = ${id}::uuid AND "ownerId" = ${ownerId}::uuid AND kind = ${sql.lit(MediaOperationKind.CloudMlJob)}
         AND snapshot ? 'create'
     `.execute(this.db);
     return rows[0];

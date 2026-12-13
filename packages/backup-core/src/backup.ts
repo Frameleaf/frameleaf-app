@@ -1,5 +1,5 @@
 import { chunkStream } from './chunker.js';
-import { blobId } from './keys.js';
+import { UnsealError, blobId } from './keys.js';
 import { PackWriter, type Repository, type Snapshot, checkSnapshotId } from './repository.js';
 import { type Entry, type Source, type SourceEntry, encodeTree, fileChunks, readTree, safeName } from './tree.js';
 
@@ -85,8 +85,20 @@ export async function backup(
   const stats = { files: 0, folders: 0, bytes: 0, storedBytes: 0 };
   let unchanged = 0;
 
-  const parentKey = (await repository.listSnapshots()).at(-1)?.key ?? null;
-  const parent = parentKey ? await repository.readSnapshot(parentKey) : null;
+  // The newest backup that still opens. A damaged one must not stop the new backup that makes up for it.
+  let parentKey: string | null = null;
+  let parent: Snapshot | null = null;
+  for (const { key } of (await repository.listSnapshots()).toReversed()) {
+    try {
+      parent = await repository.readSnapshot(key);
+      parentKey = key;
+      break;
+    } catch (error) {
+      if (!(error instanceof UnsealError)) {
+        throw error;
+      }
+    }
+  }
 
   const store = async (writer: PackWriter, plain: Buffer) => {
     const id = blobId(repository.keys, plain);

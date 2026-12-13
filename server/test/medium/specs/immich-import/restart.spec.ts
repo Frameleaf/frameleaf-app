@@ -339,7 +339,7 @@ describe('Immich import into the canonical Frameleaf baseline', () => {
               ? { ...row, channels: null, channelLayout: null, sampleRate: null }
               : table === 'asset_keyframe'
                 ? asStoredKeyframe(row)
-                : row,
+                : { ...row, sourceTimecode: null },
           ),
         );
       }
