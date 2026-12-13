@@ -1,5 +1,5 @@
 import { LicenseKind, LicenseState } from '@frameleaf/sdk';
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import en from '../../../../../../../i18n/en.json';
 import CloudLanding from './CloudLanding.svelte';
@@ -9,11 +9,13 @@ const cloud = vi.hoisted(() => ({
   status: null as unknown,
   license: null as unknown,
   backupCoverage: null as unknown,
+  checkIn: vi.fn(),
 }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('$lib/managers/cloud-manager.svelte', () => ({
   cloudManager: {
     listen: () => () => {},
+    checkIn: cloud.checkIn,
     get status() {
       return cloud.status;
     },
@@ -35,6 +37,53 @@ describe('Frameleaf Cloud landing (FL-367)', () => {
     expect(screen.getByRole('heading', { name: 'Frameleaf Cloud is turned off for this server' })).toBeInTheDocument();
     expect(screen.queryByText('What you have')).not.toBeInTheDocument();
     expect(screen.getByText('What you need for each feature')).toBeInTheDocument();
+  });
+
+  it('puts check-ins that fail first, and says remote access may not work (FL-2030)', () => {
+    cloud.status = {
+      state: 'linked',
+      configured: true,
+      remoteAccessEnabled: true,
+      relinkRequested: false,
+      cloneSuspected: false,
+      heartbeatFailures: 3,
+      lastContactAt: '2026-12-01T09:12:00.000Z',
+      linkedAt: '2026-03-03T00:00:00.000Z',
+    };
+    cloud.license = {
+      state: LicenseState.Active,
+      plan: { kind: LicenseKind.Plan, state: LicenseState.Active, expiresAt: '2027-03-03T00:00:00.000Z' },
+      entitlements: {},
+    };
+    render(CloudLanding);
+    expect(screen.getByRole('heading', { name: 'Frameleaf Cloud can’t hear from this server' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Check in now' })).toBeInTheDocument();
+    expect(screen.getByText('May not work')).toBeInTheDocument();
+  });
+
+  it('still says the plan has ended once a check-in worked', async () => {
+    const linked = {
+      state: 'linked',
+      configured: true,
+      remoteAccessEnabled: true,
+      relinkRequested: false,
+      cloneSuspected: false,
+      lastContactAt: '2026-12-01T09:12:00.000Z',
+      linkedAt: '2026-03-03T00:00:00.000Z',
+    };
+    cloud.status = { ...linked, heartbeatFailures: 3 };
+    cloud.license = {
+      state: LicenseState.Expired,
+      plan: { kind: LicenseKind.Plan, state: LicenseState.Expired, expiresAt: '2026-11-03T00:00:00.000Z' },
+      entitlements: {},
+    };
+    cloud.checkIn.mockImplementation(() => {
+      cloud.status = { ...linked, heartbeatFailures: 0 };
+      return Promise.resolve();
+    });
+    render(CloudLanding);
+    await fireEvent.click(screen.getByRole('button', { name: 'Check in now' }));
+    expect(await screen.findByRole('heading', { name: 'Your plan has ended' })).toBeInTheDocument();
   });
 
   it('lists what a linked server has, with a plan and a licence', () => {

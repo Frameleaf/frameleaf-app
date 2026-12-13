@@ -180,6 +180,7 @@ const SHARED_LINK_ROUTES = new Set([
  */
 const ORIGINAL_TRANSFER_ROUTES = new Set([
   'GET albums/:id/desktop-offline/originals/:assetId',
+  'GET assets/:id/companions/:kind',
   'GET assets/:id/original',
   'GET develop-batches/:id/download',
   'POST download/archive',

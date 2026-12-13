@@ -187,6 +187,8 @@ export type AttentionUnexplainedOriginalsDto = {
 export type UpgradeCheckSummaryDto = {
     /** When the check ran */
     checkedAt: string | null;
+    /** The check after the upgrade to this version has not finished yet; the rest is the check before it */
+    checking: boolean;
     /** The version before the upgrade */
     fromVersion: string | null;
     /** Set when the state is attention */
@@ -4340,6 +4342,16 @@ export type TrashEveryoneResponseDto = {
     /** Whether the trash is on */
     trashEnabled: boolean;
 };
+export type UpgradeCheckedDto = {
+    /** The external libraries whose folders were looked at */
+    folders: string[];
+    /** When the newest photo or video was added */
+    newestAt: string | null;
+    /** Photos now */
+    photos: number;
+    /** Videos now */
+    videos: number;
+};
 export type UpgradeCheckCountDto = {
     /** Rows now */
     after: number | null;
@@ -4368,8 +4380,12 @@ export type UpgradeCheckResponseDto = {
     assetsAfter: number | null;
     /** Photos and videos before the upgrade */
     assetsBefore: number | null;
+    /** What the check found here; null before the first one */
+    checked: (UpgradeCheckedDto) | null;
     /** When the check ran */
     checkedAt: string | null;
+    /** The check after the upgrade to this version has not finished yet; the rest is the check before it */
+    checking: boolean;
     /** Row counts of the key tables, before and after */
     counts: UpgradeCheckCountDto[];
     /** Each difference found, a drive that is not mounted first */
@@ -7754,6 +7770,18 @@ export type CastMediaUrlResponseDto = {
     kind: CastMediaKind;
     /** The signed URL path (`/api/cast/{token}`), relative to the server origin. Prefix the server address the Cast receiver can reach. Works without a session token or cookies until `expiresAt`; never contains a session token. */
     path: string;
+};
+export type AssetCompanionFileResponseDto = {
+    /** Base64 SHA-256 of the file */
+    checksum: string;
+    /** When it was stored */
+    createdAt: string;
+    /** Suggested file name */
+    fileName: string;
+    /** ios-adjustment (Photos adjustment data, AAE) or ios-unadjusted (unedited original) */
+    kind: string;
+    /** Size in bytes */
+    size: number;
 };
 export type AssetCreationDto = {
     /** The result: a new photo (Restyle) or video (Animate) */
@@ -21217,6 +21245,16 @@ export type ServerIdentityChallengeResponseDto = {
     /** The same payload signed by the key the last rotation replaced, only while that key is still kept, so an app that pinned it keeps working until it learns the new key from a trusted path */
     retiringProof?: string;
 };
+export type LibraryMoveNoticeDto = {
+    /** When the Manager was last heard from (ISO 8601) */
+    lastContactAt: string | null;
+    /** When the pause lifts by itself (ISO 8601) */
+    leaseExpiresAt: string | null;
+    /** Uploads, changes and background work are paused for a library move */
+    paused: boolean;
+    /** The Manager has not been heard from for a while, so the move was probably left unfinished */
+    stalled: boolean;
+};
 export type LibraryMovePauseDto = {
     /** Frameleaf Manager move operation that holds the pause */
     operationId: string;
@@ -22130,6 +22168,8 @@ export type StudioMediaFactsDto = {
     /** The original file type */
     mimeType: string;
     source: StudioMediaFactsSource;
+    /** The file's own start timecode as the camera wrote it (HH:MM:SS:FF, `;` before the frames for drop-frame); null when it carries none */
+    sourceTimecode?: string | null;
     "type": AssetTypeEnum;
     videoCodec: string | null;
     /** Display width in pixels, after rotation; null when unknown */
@@ -22801,6 +22841,10 @@ export type StudioProjectResourcesDto = {
     pqSources: string[];
     /** References that were refused for the acting account */
     refusedCount: number;
+    /** Each placed library video's own start timecode (HH:MM:SS:FF, `;` before the frames for drop-frame), by asset id. Videos without one, and sources that did not resolve for the acting account, are left out */
+    sourceTimecodes?: {
+        [key: string]: string;
+    };
     /** Placed videos this server cannot decode, refused as 'unsupported-source' when admitted. The owner's only; empty for a reviewer */
     unsupportedSources: StudioUnsupportedSourceDto[];
 };
@@ -30948,6 +30992,18 @@ export function getUpgradeCheck(opts?: Oazapfts.RequestOpts) {
     }));
 }
 /**
+ * Repeat the library check after the last upgrade
+ */
+export function repeatUpgradeCheck(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: UpgradeCheckResponseDto;
+    }>("/admin/upgrade-check", {
+        ...opts,
+        method: "POST"
+    }));
+}
+/**
  * List all groups
  */
 export function getAllUserGroupsAdmin(opts?: Oazapfts.RequestOpts) {
@@ -32870,6 +32926,24 @@ export function appendAssetUploadResource({ uploadComplete, uploadDraftInteropVe
     }));
 }
 /**
+ * Attach iPhone edit companions to a resumable photo upload
+ */
+export function attachAssetUploadCompanions({ id, body }: {
+    id: string;
+    body: {
+        /** Photos adjustment data (AAE), at most 1 MB */
+        adjustmentData?: Blob;
+        /** The unedited original, when the photo uploaded is the rendered edit */
+        unadjustedOriginal?: Blob;
+    };
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/assets/uploads/${encodeURIComponent(id)}/companions`, oazapfts.multipart({
+        ...opts,
+        method: "PUT",
+        body
+    })));
+}
+/**
  * Negotiate a resource-scoped direct upload data channel
  */
 export function negotiateAssetUploadDirect({ id, assetUploadDirectDescriptionDto }: {
@@ -33058,6 +33132,33 @@ export function createCastMediaUrl({ id, castMediaUrlCreateDto }: {
         method: "POST",
         body: castMediaUrlCreateDto
     })));
+}
+/**
+ * List the iPhone edit companions of an asset
+ */
+export function getAssetCompanions({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: AssetCompanionFileResponseDto[];
+    }>(`/assets/${encodeURIComponent(id)}/companions`, {
+        ...opts
+    }));
+}
+/**
+ * Download an iPhone edit companion of an asset
+ */
+export function downloadAssetCompanion({ id, kind }: {
+    id: string;
+    kind: "ios-adjustment" | "ios-unadjusted";
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchBlob<{
+        status: 200;
+        data: Blob;
+    }>(`/assets/${encodeURIComponent(id)}/companions/${encodeURIComponent(kind)}`, {
+        ...opts
+    }));
 }
 /**
  * Discard a Create result
@@ -44217,6 +44318,17 @@ export function serverIdentityChallenge({ serverIdentityChallengeDto }: {
         method: "POST",
         body: serverIdentityChallengeDto
     })));
+}
+/**
+ * Whether a library move has paused uploads and changes, and until when
+ */
+export function getLibraryMoveNotice(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: LibraryMoveNoticeDto;
+    }>("/server/library-move", {
+        ...opts
+    }));
 }
 /**
  * Manager machine-authenticated library move pause status (renews the named operation)

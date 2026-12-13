@@ -16,10 +16,14 @@
   import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import Tiles from '$lib/components/frameleaf/settings/kit/Tiles.svelte';
+  import LibraryMoveResumeDialog from '$lib/components/frameleaf/LibraryMoveResumeDialog.svelte';
   import MigrationChecklistDialog from '$lib/components/frameleaf/settings/MigrationChecklistDialog.svelte';
+  import { formatTime } from '$lib/frameleaf/date-format';
+  import { libraryMove } from '$lib/frameleaf/library-move.svelte';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
+  import { locale } from '$lib/stores/preferences.store';
   import { getManagerAccess } from '@frameleaf/sdk';
-  import { mdiExportVariant, mdiShieldCheckOutline } from '@mdi/js';
+  import { mdiExportVariant, mdiShieldCheckOutline, mdiTruckFastOutline } from '@mdi/js';
   import { onMount } from 'svelte';
   import { t, type Translations } from 'svelte-i18n';
 
@@ -29,6 +33,10 @@
   let managerChecked = $state(false);
   let checklistOpen = $state(false);
   let notice = $state('');
+  // FL-2031: a move under way, or one that was left unfinished
+  let resuming = $state(false);
+  const clock = (iso: string | null | undefined) =>
+    iso ? formatTime(new Date(iso), { hour: 'numeric', minute: '2-digit' }, $locale) : '';
 
   onMount(() => {
     let active = true;
@@ -74,6 +82,23 @@
 </script>
 
 <KitPage>
+  {#if libraryMove.state === 'moving'}
+    <Notice icon={mdiTruckFastOutline} title={$t('frameleaf_libmove_moving_title')}
+      >{$t('frameleaf_libmove_page_moving')}</Notice
+    >
+  {:else if libraryMove.state === 'stalled'}
+    <Notice tone="warn" title={$t('frameleaf_libmove_stalled_title')}>
+      {$t('frameleaf_libmove_page_stalled', {
+        values: {
+          since: clock(libraryMove.notice?.lastContactAt),
+          time: clock(libraryMove.notice?.leaseExpiresAt),
+        },
+      })}
+      {#snippet action()}
+        <Button onclick={() => (resuming = true)}>{$t('frameleaf_libmove_resume')}</Button>
+      {/snippet}
+    </Notice>
+  {/if}
   <Section title={$t('frameleaf_move_what_title')} description={$t('frameleaf_move_what_description')}>
     <Tiles
       list
@@ -137,6 +162,8 @@
     </Advanced>
   </Section>
 </KitPage>
+
+<LibraryMoveResumeDialog bind:open={resuming} />
 
 <MigrationChecklistDialog bind:open={checklistOpen} onDone={() => (notice = $t('frameleaf_move_nothing_moved'))} />
 

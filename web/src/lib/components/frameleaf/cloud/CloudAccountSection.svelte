@@ -31,6 +31,7 @@
   import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
   import { dataRegionKey, displayHost, linkRefusalKeys, shortFingerprint } from '$lib/frameleaf/cloud';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
+  import { CHECKIN_MISSED } from '$lib/frameleaf/cloud-checkin.svelte';
   import { cloudManager } from '$lib/managers/cloud-manager.svelte';
   import { getServerErrorMessage } from '$lib/utils/handle-error';
   import { CloudLinkRefusal, type CloudHeartbeatField, type CloudPermissionsDto } from '@frameleaf/sdk';
@@ -323,7 +324,7 @@
       {#if status.relinkRequested}
         <Notice tone="warn" title={$t('frameleaf_cloud_relink_title')}>{$t('frameleaf_cloud_relink_body')}</Notice>
       {/if}
-      {#if status.heartbeatFailures > 0 && status.lastError}
+      {#if status.heartbeatFailures >= CHECKIN_MISSED && status.lastError}
         <Notice
           tone="warn"
           title={$t('frameleaf_cloud_checkin_failing', { values: { count: status.heartbeatFailures } })}

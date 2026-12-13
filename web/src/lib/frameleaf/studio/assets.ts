@@ -84,6 +84,16 @@ export const withHdrSources = (
   );
 };
 
+/** FL-1930: put each video's own start timecode (`resources.sourceTimecodes`) on its asset. */
+export const withSourceTimecodes = (
+  assets: readonly StudioAssetRef[],
+  timecodes: Record<string, string> | null | undefined,
+): StudioAssetRef[] =>
+  assets.map((asset) => {
+    const sourceTimecode = timecodes?.[asset.id];
+    return sourceTimecode ? { ...asset, sourceTimecode } : asset;
+  });
+
 /**
  * Project a list, keeping the caller's order. A "make a movie" handoff arrives in the order
  * the person selected, and that order is the editor's starting cut, so it must not be
