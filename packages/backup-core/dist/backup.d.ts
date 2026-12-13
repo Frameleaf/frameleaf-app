@@ -17,12 +17,19 @@ export interface BackupOptions {
     packTarget?: number;
     sequence?: number;
     snapshotId?: string;
+    knownDamaged?: Iterable<string>;
+    parent?: {
+        key: string;
+        snapshot: Snapshot;
+    } | null;
     signal?: AbortSignal;
     onProgress?: (progress: {
         files: number;
         bytes: number;
         storedBytes: number;
     }) => void;
+    onUnnoted?: (pack: string) => void;
     onKept?: (path: string[], size: number) => void;
+    onRestart?: () => void;
 }
 export declare function backup(repository: Repository, source: Source, options?: BackupOptions): Promise<BackupResult>;
