@@ -528,6 +528,15 @@ describe('locked-read', () => {
       expect((await fs.stat(tmp)).mode & 0o777).toBe(0o700);
     });
 
+    it('refuses a request whose viewer is not allowed the key, though the key is loaded for a job', async () => {
+      loadOwner();
+      const fn = vi.fn(() => Promise.resolve('read'));
+      await expect(withPlainCopy(sealed, fn, { viewerId: VIEWER })).rejects.toThrow(LockedKeyUnavailableError);
+      expect(fn).not.toHaveBeenCalled();
+      await expect(withPlainCopy(sealed, fn)).resolves.toBe('read');
+      await expect(withPlainCopy(sealed, fn, { viewerId: OWNER })).resolves.toBe('read');
+    });
+
     it('deletes the plain copy after fn throws', async () => {
       loadOwner();
       let seen = '';

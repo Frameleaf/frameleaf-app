@@ -5,7 +5,6 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { QueueExecution } from 'src/queue/types.js';
-import type { DesktopModelProfile } from 'src/utils/desktop-model-catalogue.js';
 import { defaults } from 'src/config.js';
 import {
   AssetLockReason,
@@ -39,6 +38,7 @@ import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
 import { DesktopAssistancePolicyService } from 'src/services/desktop-assistance-policy.service.js';
 import { DesktopMlService } from 'src/services/desktop-ml.service.js';
+import { type DesktopModelProfile, parseDesktopModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
 import { desktopImageModelKey } from 'src/utils/desktop-model-catalogue.js';
 import {
   DESKTOP_CANCELS_BEFORE_FAILURE,
@@ -55,6 +55,12 @@ import { getKyselyDB } from 'test/utils.js';
 
 let db: Kysely<DB>;
 let brokerDb: Kysely<DB & DesktopMlTables & DesktopWorkerTables>;
+const desktopProfiles: DesktopModelProfile[] = parseDesktopModelCatalogue(
+  JSON.parse(readFileSync(join(process.cwd(), 'resources/desktop/model-catalogue.json'), 'utf8')),
+).profiles;
+const desktopSpaces: { visualModelKey: string; spaceKey: string }[] = JSON.parse(
+  readFileSync(join(process.cwd(), 'resources/desktop/model-spaces.json'), 'utf8'),
+).spaces;
 beforeAll(async () => {
   db = await getKyselyDB();
   brokerDb = db.withTables<DesktopMlTables & DesktopWorkerTables>();
@@ -139,6 +145,36 @@ const setup = async (withQualification = true, profile?: DesktopModelProfile, me
   };
   return { sut: new DesktopMlRepository(db), second: new DesktopMlRepository(db), devices, grants, request, regrant };
 };
+
+/** Jobs make tasks and wait for results in one process; desktops claim and answer through another (the API). */
+it('wakes a waiter in another process when work is made and when its result arrives', async () => {
+  const { grants, request } = await setup();
+  const {
+    rows: [{ name }],
+  } = await sql<{ name: string }>`select current_database() name`.execute(db);
+  const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+  url.pathname = `/${name}`;
+  const config = {
+    getEnv: () => ({ database: { config: { connectionType: 'url', url: url.href } } }),
+  } as unknown as ConfigRepository;
+  const api = new DesktopMlRepository(db, config);
+  const jobs = new DesktopMlRepository(db, config);
+  try {
+    await Promise.all([api.listen(), jobs.listen()]);
+    const started = performance.now();
+    const work = api.waitForWork(20_000, undefined, [request.modelKey]);
+    const task = await jobs.create(request);
+    await work;
+    const result = jobs.waitForResult(task.id, 20_000);
+    const claim = (await api.claim(grants[0], [request.modelKey]))!;
+    expect(await api.complete(grants[0], claim.attempt.id, { clip: [1, 2] })).toBe(true);
+    await result;
+    // Far inside either timeout: both waits were woken, neither ran out.
+    expect(performance.now() - started).toBeLessThan(10_000);
+  } finally {
+    await Promise.all([api.onModuleDestroy(), jobs.onModuleDestroy()]);
+  }
+});
 
 it('lets an approved member claim its own work and never another account with the same model', async () => {
   const own = await setup(true, undefined, true);
@@ -668,9 +704,7 @@ it('takes a model away from a desktop that keeps failing it, until it qualifies 
 });
 
 it('gives a desktop that asks several leases at once, up to the Jobs setting of that work', async () => {
-  const profiles: DesktopModelProfile[] = JSON.parse(
-    readFileSync(join(process.cwd(), 'resources/desktop/model-catalogue.json'), 'utf8'),
-  ).profiles;
+  const profiles = desktopProfiles;
   const { sut, grants, request } = await setup(
     true,
     profiles.find((p) => p.workload === 'clip' && p.spec.fixtureKind === 'text')!,
@@ -729,9 +763,7 @@ it('gives a desktop that asks several leases at once, up to the Jobs setting of 
 });
 
 it('never gives one desktop more than 64 leases, and bounds open tasks by their bytes as well as their number', async () => {
-  const profiles: DesktopModelProfile[] = JSON.parse(
-    readFileSync(join(process.cwd(), 'resources/desktop/model-catalogue.json'), 'utf8'),
-  ).profiles;
+  const profiles = desktopProfiles;
   const { sut, grants, request } = await setup(
     true,
     profiles.find((p) => p.workload === 'clip' && p.spec.fixtureKind === 'text')!,
@@ -806,9 +838,7 @@ it('counts failures in a row in the database, per desktop and model, and holds a
 
 describe('failures and hand-backs of a desktop holding several tasks', () => {
   const several = async () => {
-    const profiles: DesktopModelProfile[] = JSON.parse(
-      readFileSync(join(process.cwd(), 'resources/desktop/model-catalogue.json'), 'utf8'),
-    ).profiles;
+    const profiles = desktopProfiles;
     const made = await setup(
       true,
       profiles.find((p) => p.workload === 'clip' && p.spec.fixtureKind === 'text')!,
@@ -1078,12 +1108,8 @@ describe('failures and hand-backs of a desktop holding several tasks', () => {
 });
 
 it('leases a search task to a desktop on another runtime revision, under the key that desktop holds', async () => {
-  const profiles: DesktopModelProfile[] = JSON.parse(
-    readFileSync(join(process.cwd(), 'resources/desktop/model-catalogue.json'), 'utf8'),
-  ).profiles;
-  const spaces: { visualModelKey: string }[] = JSON.parse(
-    readFileSync(join(process.cwd(), 'resources/desktop/model-spaces.json'), 'utf8'),
-  ).spaces;
+  const profiles = desktopProfiles;
+  const spaces = desktopSpaces;
   const visual = (index: number) => profiles.find((p) => p.modelKey === spaces[index].visualModelKey)!;
   // the same model under two desktop runtime revisions: different keys, the same request and the same vectors
   const taskProfile = visual(0);
@@ -1121,11 +1147,9 @@ it('qualification authorizes only the exact request configuration and input kind
 });
 
 it('publishes a synthetic pool result only with the real index and broker transaction fences', async () => {
-  const profiles: DesktopModelProfile[] = JSON.parse(
-    readFileSync(join(process.cwd(), 'resources/desktop/model-catalogue.json'), 'utf8'),
-  ).profiles;
+  const profiles = desktopProfiles;
   const profile = profiles.find((p) => p.spec.fixtureKind === 'image')!;
-  const space = JSON.parse(readFileSync(join(process.cwd(), 'resources/desktop/model-spaces.json'), 'utf8')).spaces[0];
+  const space = desktopSpaces[0];
   for (const table of ['smart_search', 'smart_search_description', 'video_moment_frame_embedding'])
     await sql`ALTER TABLE ${sql.table(table)} ALTER COLUMN embedding TYPE vector(768)`.execute(db);
   const index = new DesktopClipIndexRepository(db);
@@ -1503,9 +1527,7 @@ it.each([
 ])(
   'reconstructs durable $workload disclosure (legacy=$legacy) and refuses revoked source, policy, destination, config and job authority',
   async ({ workload, legacy }) => {
-    const profiles: DesktopModelProfile[] = JSON.parse(
-      readFileSync('resources/desktop/model-catalogue.json', 'utf8'),
-    ).profiles;
+    const profiles = desktopProfiles;
     const profile = profiles.find(
       (p) =>
         p.workload === workload &&
@@ -1514,7 +1536,7 @@ it.each([
           legacy ||
           p.modelKey === desktopImageModelKey(p.workload as 'ocr' | 'face', p.modelName)),
     )!;
-    const space = JSON.parse(readFileSync('resources/desktop/model-spaces.json', 'utf8')).spaces[0];
+    const space = desktopSpaces[0];
     for (const table of ['smart_search', 'smart_search_description', 'video_moment_frame_embedding'])
       await sql`ALTER TABLE ${sql.table(table)} ALTER COLUMN embedding TYPE vector(768)`.execute(db);
     const index = new DesktopClipIndexRepository(db);

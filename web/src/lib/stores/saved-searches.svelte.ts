@@ -118,6 +118,11 @@ class SavedSearchesStore {
     return this.#write((list) => upsertSavedSearch(list, entry));
   }
 
+  /** Adds the search to the library's quick filters row, or takes it out. */
+  pin(name: string, pinned: boolean) {
+    return this.#write((list) => list.map((item) => (item.name === name ? { ...item, pinned } : item)));
+  }
+
   remove(name: string) {
     return this.#write((list) => removeSavedSearch(list, name));
   }

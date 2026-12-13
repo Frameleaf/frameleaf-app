@@ -1,0 +1,116 @@
+import type { TidySummaryDto } from '@frameleaf/sdk';
+import { render, screen, within } from '@testing-library/svelte';
+import { addMessages } from 'svelte-i18n';
+import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import en from '../../../../../../i18n/en.json';
+import TidyHub from './TidyHub.svelte';
+
+vi.mock('$lib/managers/server-config-manager.svelte', () => ({
+  serverConfigManager: { value: { trashDays: 30 } },
+}));
+vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
+  featureFlagsManager: { value: { trash: true } },
+}));
+
+/** Tidy hub (FL-971, FL-975): Freed so far, today's Rewind and the piles that have something in them. */
+const queue = (key: string, count: number, bytes: number, available = true) => ({ key, count, bytes, available });
+const summary = (overrides: Partial<TidySummaryDto> = {}): TidySummaryDto => ({
+  rewind: {
+    date: '2026-12-10',
+    total: 46,
+    years: [
+      { year: 2025, count: 7 },
+      { year: 2024, count: 6 },
+    ],
+    decided: 0,
+    kept: 0,
+    favourited: 0,
+    trashed: 0,
+    trashedBytes: 0,
+  },
+  queues: [
+    queue('videos', 18, 21_600_000_000),
+    queue('blurry', 0, 0),
+    queue('screenshots', 46, 120_000_000),
+    queue('documents', 52, 176_000_000),
+    queue('memes', 0, 0, false),
+    queue('bursts', 0, 0),
+  ],
+  freed: { bytes: 14_200_000_000, since: '2026-01-04T10:00:00.000Z', inTrashBytes: 2_100_000_000 },
+  ...overrides,
+});
+
+describe('Tidy hub (FL-975)', () => {
+  beforeAll(() => addMessages('dev', en));
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sdkMock.getTidySummary.mockResolvedValue(summary());
+    sdkMock.getTidyRewind.mockResolvedValue({ totals: summary().rewind, items: [] });
+    sdkMock.getDuplicateReviewSummary.mockResolvedValue({ bestCopies: 212, bestBytes: 3_400_000_000 } as never);
+    sdkMock.getTidyLane.mockResolvedValue({
+      lane: 'videos',
+      total: 0,
+      bytes: 0,
+      available: true,
+      items: [],
+      nextPage: null,
+    });
+    sdkMock.getBaseUrl.mockReturnValue('/api');
+  });
+
+  it('shows the piles in order, hides empty ones, and says when one needs Visual search', async () => {
+    render(TidyHub);
+
+    const room = await screen.findByRole('region', { name: 'Make room' });
+    const names = within(room)
+      .getAllByRole('strong')
+      .map((element) => element.textContent);
+    expect(names).toEqual([
+      'Duplicates',
+      'Large videos',
+      'Screenshots',
+      'Receipts and documents',
+      'Memes and downloads',
+    ]);
+    expect(within(room).getByText('Needs Visual search')).toBeInTheDocument();
+    expect(within(room).getByText(/Together: about 25\.3 GB\./)).toBeInTheDocument();
+    expect(screen.getByText('14.2 GB')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Start' })).toHaveAttribute('href', '/tidy/rewind');
+    expect(screen.getByRole('link', { name: /Large videos/ })).toHaveAttribute('href', '/tidy/lanes/videos');
+    expect(sdkMock.getTidySummary).toHaveBeenCalledWith({ date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
+  });
+
+  it("says when today's Rewind is done", async () => {
+    sdkMock.getTidySummary.mockResolvedValue(
+      summary({
+        rewind: { ...summary().rewind, decided: 46, kept: 31, favourited: 8, trashed: 7, trashedBytes: 41_000_000 },
+      }),
+    );
+    render(TidyHub);
+
+    expect(await screen.findByText('Today’s Rewind is done')).toBeInTheDocument();
+    expect(screen.getByText(/^31 kept, 8 favourites, 7 moved to trash\./)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'See what you chose' })).toBeInTheDocument();
+  });
+
+  it('says there is nothing to tidy when Rewind and every pile are empty', async () => {
+    sdkMock.getTidySummary.mockResolvedValue(
+      summary({
+        rewind: { ...summary().rewind, total: 0, years: [] },
+        queues: [queue('videos', 0, 0)],
+      }),
+    );
+    sdkMock.getDuplicateReviewSummary.mockResolvedValue({ bestCopies: 0, bestBytes: 0 } as never);
+    render(TidyHub);
+
+    expect(await screen.findByText('Nothing to tidy today')).toBeInTheDocument();
+  });
+
+  it('offers Try again when Tidy cannot load', async () => {
+    sdkMock.getTidySummary.mockRejectedValue(new Error('offline'));
+    render(TidyHub);
+
+    expect(await screen.findByText('Couldn’t load Tidy just now.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+});

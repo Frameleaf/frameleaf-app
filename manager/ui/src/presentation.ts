@@ -865,3 +865,8 @@ export function libraryCheckSummary(findings: LibraryCheckFinding[]) {
   const sentence = `${text[0].toUpperCase()}${text.slice(1)}.`;
   return missing.length ? `${sentence} Check that the drive is connected first: often that’s all it is.` : sentence;
 }
+
+/** FL-2028: whether a Server Backup check found something a restore could trip over. */
+export const unsoundBackups = (outcome: any): boolean => !!outcome && (outcome.missing > 0 || outcome.damaged > 0 || outcome.unsafe > 0);
+/** The result that stands: the newest check that got to the end, even when a later one was cut short. */
+export const standingCheck = (check: any) => (check?.state === 'done' ? check : (check?.complete ?? null));

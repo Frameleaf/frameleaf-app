@@ -31,6 +31,8 @@ const flatten = (nodes: AlbumHierarchyNode[]): AlbumResponseDto[] =>
  */
 class RailSession {
   albums = $state.raw<Record<string, RailAlbums>>({});
+  /** FL-2069: "Show all" was pressed under Your albums; kept while the rail mounts again from page to page. */
+  allAlbumsShown = $state(false);
 
   #albumVersion = new Map<string, number>();
   #fullAlbums = new Map<string, Promise<AlbumResponseDto[]>>();
@@ -44,6 +46,7 @@ class RailSession {
   reset() {
     this.#generation++;
     this.albums = {};
+    this.allAlbumsShown = false;
     this.#fullAlbums.clear();
     this.#railJson.clear();
   }

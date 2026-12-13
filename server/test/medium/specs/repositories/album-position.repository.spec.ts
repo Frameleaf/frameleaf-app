@@ -79,7 +79,7 @@ it('deletes an album and its canonical position row', async () => {
   const { user } = await ctx.newUser();
   const { album } = await ctx.newAlbum({ ownerId: user.id });
   await sut.setPositions(user.id, [album.id]);
-  await expect(sut.delete(album.id)).resolves.toBeUndefined();
+  await expect(sut.delete(album.id)).resolves.toEqual([]);
 });
 
 it('creates album membership without a cached custom enum-array serializer', async () => {

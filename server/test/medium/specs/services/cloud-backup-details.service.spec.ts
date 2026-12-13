@@ -301,6 +301,14 @@ describe(CloudBackupDetailsService.name, () => {
     const { album } = await ctx.newAlbum({ ownerId: user.id, albumName: 'Lake house' }, [asset.id]);
     await ctx.newAlbumUser({ albumId: album.id, userId: friend.id, role: AlbumUserRole.Viewer });
     const { person } = await ctx.newPerson({ ownerId: user.id, name: 'Jamie' });
+    // FL-1643: what the owner kept about the person comes back with them
+    const profile = {
+      deathDate: '2019-03-01',
+      notes: 'Loved the lake house.',
+      birthDatePrecision: null,
+      deathDatePrecision: 'month' as const,
+    };
+    await ctx.get(PersonRepository).upsertProfile({ ownerId: user.id, personGroupId: person.personGroupId! }, profile);
     await ctx.newAssetFace({
       assetId: asset.id,
       personGroupId: person.personGroupId,
@@ -320,6 +328,7 @@ describe(CloudBackupDetailsService.name, () => {
     const people = Object.fromEntries(
       await index.getPersonRecords([{ ownerId: user.id, personId: person.personGroupId! }]),
     );
+    expect(people[person.personGroupId!].profile).toEqual(profile);
 
     // deleted for good: the item, its album and its person
     await defaultDatabase.deleteFrom('asset').where('id', '=', asset.id).execute();
@@ -349,10 +358,76 @@ describe(CloudBackupDetailsService.name, () => {
     await expect(
       ctx.get(PersonRepository).getByGroupId({ ownerId: user.id, personGroupId: person.personGroupId! }),
     ).resolves.toMatchObject({ name: 'Jamie' });
+    const restoredProfile = await ctx
+      .get(PersonRepository)
+      .getProfile({ ownerId: user.id, personGroupId: person.personGroupId! });
+    expect(restoredProfile).toMatchObject({
+      notes: profile.notes,
+      birthDatePrecision: null,
+      deathDatePrecision: 'month',
+    });
+    expect(new Date(restoredProfile!.deathDate!).toISOString().slice(0, 10)).toBe(profile.deathDate);
     expect(ctx.getMock(JobRepository).queue).toHaveBeenCalledWith({
       name: JobName.AssetExtractMetadata,
       data: { id: asset.id },
     });
+  });
+
+  // FL-1643: a restore that stopped after making a person and before their profile finds the person there next time
+  it.each([
+    { kept: false, notes: 'From the backup' },
+    { kept: true, notes: 'Kept in the library' },
+  ])('gives a person who is still there the profile they lack (has one already: $kept)', async ({ kept, notes }) => {
+    const { ctx, sut, index } = setup();
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: user.id });
+    const { person } = await ctx.newPerson({ ownerId: user.id, name: 'Jamie' });
+    const personId = person.personGroupId!;
+    await ctx.newAssetFace({
+      assetId: asset.id,
+      personGroupId: personId,
+      boundingBoxX1: 1,
+      boundingBoxY1: 2,
+      boundingBoxX2: 30,
+      boundingBoxY2: 40,
+      imageWidth: 100,
+      imageHeight: 80,
+    });
+    const saved = (await index.getAssetDetails([asset.id])).get(asset.id)!;
+    const record = (await index.getPersonRecords([{ ownerId: user.id, personId }])).get(personId)!;
+    const people = {
+      [personId]: {
+        ...record,
+        profile: {
+          deathDate: '2019-03-01',
+          notes: 'From the backup',
+          birthDatePrecision: null,
+          deathDatePrecision: null,
+        },
+      },
+    };
+    if (kept) {
+      await ctx.get(PersonRepository).upsertProfile({ ownerId: user.id, personGroupId: personId }, { notes });
+    }
+    await defaultDatabase.deleteFrom('asset').where('id', '=', asset.id).execute();
+
+    await expect(
+      sut.recreate({
+        assetId: asset.id,
+        ownerId: user.id,
+        record: saved.record,
+        details: saved.details,
+        sha256: sha('profile'),
+        size: 12,
+        originalPath: asset.originalPath,
+        sidecarPath: null,
+        people,
+      }),
+    ).resolves.toEqual({ status: 'created', assetId: asset.id });
+
+    const profile = await ctx.get(PersonRepository).getProfile({ ownerId: user.id, personGroupId: personId });
+    expect(profile).toMatchObject({ notes });
+    expect(profile!.deathDate === null).toBe(kept);
   });
 
   it('gives a deleted item back as the item its owner already has with the same file', async () => {

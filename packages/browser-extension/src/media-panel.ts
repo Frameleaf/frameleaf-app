@@ -253,7 +253,7 @@ export function creatorAddress(
       address = `https://www.reddit.com/user/${path[1]}`;
   } else if (read.platform === 'facebook') {
     if (
-      site.endsWith('facebook.com') &&
+      (site === 'facebook.com' || site.endsWith('.facebook.com')) &&
       ['videos', 'posts'].includes(path[1]) &&
       !FACEBOOK_NOT_A_PAGE.includes(path[0]) &&
       name(path[0])

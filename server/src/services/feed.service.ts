@@ -103,6 +103,8 @@ export class FeedService {
   async getFeed(auth: AuthDto, dto: FeedSearchDto): Promise<FeedPageResponseDto> {
     const take = dto.take ?? DEFAULT_TAKE;
     const before = dto.before ? decodeFeedCursor(dto.before) : undefined;
+    // FL-875: read before the page, so a client that marks the page seen still knows what was new in it
+    const seenAt = await this.feed.getSeenAt(auth.user.id);
     const rows = await this.feed.getPage(auth.user.id, feedViewerOptions(auth), { before, take: take + 1 });
     // every page of one traversal counts the source rows committed when its first page was read. A snapshot
     // too long to carry gives way to that page's time cutoff, so every cursor the server hands out passes its
@@ -119,6 +121,7 @@ export class FeedService {
       items: page.map((row) => this.map(row)),
       nextCursor:
         rows.length > take && last ? encodeFeedCursor({ createdAt: last.createdAt, id: last.id, ...seen }) : null,
+      seenAt: seenAt?.toISOString() ?? null,
     };
   }
 

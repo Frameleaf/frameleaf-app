@@ -48,6 +48,32 @@ it('atomically replaces provenance', async () => {
   });
 });
 
+it("keys the vectors this server's own AI stored without a producer key, a share at a time (FL-2056)", async () => {
+  await db.transaction().execute(async (tx) => {
+    // the real table's admission key, without its producer bookkeeping
+    await sql`CREATE TEMP TABLE smart_search ("assetId" uuid PRIMARY KEY, embedding vector(3),
+      "producerModelKey" character varying,
+      "producerAdmissionKey" text GENERATED ALWAYS AS (coalesce('image:' || "producerModelKey", 'legacy')) STORED)
+      ON COMMIT DROP`.execute(tx);
+    const cloudKey = `clip:${'c'.repeat(64)}`;
+    const localKey = `clip:${'a'.repeat(64)}`;
+    await sql`INSERT INTO smart_search ("assetId", embedding, "producerModelKey") VALUES
+      (gen_random_uuid(), '[1,0,0]', NULL), (gen_random_uuid(), '[0,1,0]', NULL),
+      (gen_random_uuid(), '[0,0,1]', NULL), (gen_random_uuid(), '[1,1,0]', ${cloudKey})`.execute(tx);
+    const repository = new SearchRepository(tx);
+    const keys = async () =>
+      (
+        await sql<{ key: string | null }>`SELECT "producerModelKey" key FROM smart_search ORDER BY 1`.execute(tx)
+      ).rows.map(({ key }) => key);
+
+    expect(await repository.keyLegacyEmbeddings(localKey, 2)).toBe(2);
+    expect(await repository.keyLegacyEmbeddings(localKey, 2)).toBe(1);
+    expect(await repository.keyLegacyEmbeddings(localKey, 2)).toBe(0);
+    // a vector that already had its key keeps it
+    expect(await keys()).toEqual([localKey, localKey, localKey, cloudKey]);
+  });
+});
+
 // Opt in only with the owned signed CPU candidate, staged public model and synthetic fixture.
 it.skipIf(!process.env.FRAMELEAF_TEST_BOUND_ML_URL)(
   'publishes a real bound model response through the NAS consumer and search repository',

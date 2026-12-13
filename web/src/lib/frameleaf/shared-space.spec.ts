@@ -9,20 +9,20 @@ import { describe, expect, it } from 'vitest';
 import {
   activityUnreadHint,
   addSourceOptions,
+  albumIdsInside,
   alreadyInvolvedIds,
   canContribute,
   canManageMembers,
   canRemoveMember,
   defaultSpacePersonName,
   filterToNew,
+  groupCommentThreads,
   hasNewSinceVisit,
   insertMention,
   isNewSpaceEvent,
   isSpace,
   isSpaceOwner,
   isSpacePanel,
-  linkableAlbums,
-  linkedAlbumIsEmpty,
   mentionCandidates,
   mentionQueryAt,
   mentionToken,
@@ -31,18 +31,17 @@ import {
   newSinceMessageKey,
   panelFromSearch,
   pendingInvitations,
+  replyPrefill,
   shouldPageForNew,
   sortMembers,
+  SPACE_PANELS,
+  SPACE_ROLE_OPTIONS,
   spaceAddScope,
   spaceEventMessageKey,
   spaceOwner,
   spacePersonCandidates,
   spaceRole,
   splitMentions,
-  SPACE_PANELS,
-  SPACE_ROLE_OPTIONS,
-  groupCommentThreads,
-  replyPrefill,
   threadRootId,
   withoutComment,
   withReply,
@@ -178,20 +177,19 @@ describe('shared space panels', () => {
   });
 });
 
-describe('linked albums', () => {
-  it('offers plain albums only, never the space, a collection or one already linked', () => {
-    const album = albumFactory.build({ id: 'album-1', kind: AlbumKind.Album });
-    const linked = albumFactory.build({ id: 'album-2', kind: AlbumKind.Album });
-    const collection = albumFactory.build({ id: 'collection-1', kind: AlbumKind.Collection });
-    const otherSpace = albumFactory.build({ id: 'space-2', kind: AlbumKind.Space });
-    expect(
-      linkableAlbums([album, linked, collection, otherSpace, space], space.id, ['album-2']).map(({ id }) => id),
-    ).toEqual(['album-1']);
-  });
-
-  it('calls a link with nothing in the space empty rather than broken', () => {
-    expect(linkedAlbumIsEmpty({ assetCount: 0 })).toBe(true);
-    expect(linkedAlbumIsEmpty({ assetCount: 3 })).toBe(false);
+describe('albumIdsInside', () => {
+  it('finds albums at any depth, but not a Locked one or what is in it', () => {
+    const album = (id: string, parentId: string | null, isLocked = false) => ({ id, parentId, isLocked });
+    const albums = [
+      album('trip', null),
+      album('day', 'trip'),
+      album('evening', 'day'),
+      album('secret', 'trip', true),
+      album('in-secret', 'secret'),
+      album('other', null),
+    ];
+    expect(albumIdsInside(albums, 'trip')).toEqual(['day', 'evening']);
+    expect(albumIdsInside(albums, 'other')).toEqual([]);
   });
 });
 

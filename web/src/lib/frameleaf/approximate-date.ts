@@ -7,6 +7,7 @@ import type { DateAccuracy as SdkDateAccuracy } from '@frameleaf/sdk';
 import type { MessageFormatter } from 'svelte-i18n';
 import { t } from 'svelte-i18n';
 import { get } from 'svelte/store';
+import { formatDate } from '$lib/frameleaf/date-format';
 
 export type DateAccuracy = 'year' | 'decade';
 /** The earliest year the server takes for a year or a decade. */
@@ -80,6 +81,8 @@ export type ApproximateDateOptions = {
   heading?: boolean;
   /** The translator; the page's own by default. */
   $t?: MessageFormatter;
+  /** FL-2055: a year's `dateDetail`: `about` reads "Around 1975", `month` "March 1975". */
+  detail?: string | null;
 };
 
 /**
@@ -90,7 +93,7 @@ export const formatApproximateDate = (
   date: DateInput,
   accuracy: string | null | undefined,
   locale?: string,
-  { heading = false, $t = get(t) }: ApproximateDateOptions = {},
+  { heading = false, $t = get(t), detail }: ApproximateDateOptions = {},
 ): string | null => {
   const known = dateAccuracyOf(accuracy);
   const year = yearOf(date);
@@ -98,6 +101,22 @@ export const formatApproximateDate = (
     return null;
   }
   if (known === 'year') {
+    if (detail === 'about') {
+      return $t('frameleaf_date_field_around', { values: { year: yearText(year, locale) } });
+    }
+    const month = detail === 'month' && typeof date === 'string' ? /^\d{4}-(\d{2})/.exec(date)?.[1] : undefined;
+    if (month) {
+      // the stored date is the 1st of the month at midnight UTC, so it is read in UTC
+      return formatDate(
+        new Date(Date.UTC(year, Number(month) - 1, 1)),
+        {
+          year: 'numeric',
+          month: 'long',
+          timeZone: 'UTC',
+        },
+        locale,
+      );
+    }
     return yearText(year, locale);
   }
   return $t(heading ? 'frameleaf_date_circa_decade_heading' : 'frameleaf_date_circa_decade', {

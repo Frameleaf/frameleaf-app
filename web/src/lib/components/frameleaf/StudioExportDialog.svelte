@@ -85,7 +85,7 @@
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { getCloudManager } from '$lib/managers/get-cloud-manager.svelte';
   import { Icon } from '@frameleaf/ui';
-  import { mdiAlertOutline, mdiExportVariant } from '@mdi/js';
+  import { mdiAlertOutline, mdiExportVariant, mdiFileExportOutline } from '@mdi/js';
   import type { Translations } from 'svelte-i18n';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import { locale } from '$lib/stores/preferences.store';
@@ -109,7 +109,6 @@
     retryPending = false,
     renderEvidence = [],
     outputIntent = 'sdr',
-    hdrEnabled = false,
     projectId = null,
     revision = null,
     captionLanguages = [],
@@ -117,6 +116,7 @@
     hdrPicture = false,
     mixedHdr = false,
     onExport,
+    onSendBack,
   }: {
     /**
      * FL-674: an export that keeps the source colour keeps an HDR picture (every placed video is an
@@ -139,7 +139,6 @@
     projectId?: string | null;
     revision?: number | null;
     outputIntent?: 'sdr' | 'hdr';
-    hdrEnabled?: boolean;
     busy?: boolean;
     /** Preserve reviewed choices when a batch response was lost or only partly admitted. */
     retryPending?: boolean;
@@ -147,6 +146,8 @@
     /** What the qualified render workers verified, per destination (FL-42). */
     renderEvidence?: readonly StudioRenderEvidence[];
     onExport: (choice: StudioExportChoice) => void;
+    /** FL-1566: offers "Send to another editor…"; the route opens that dialog. Absent hides it. */
+    onSendBack?: () => void;
   } = $props();
 
   // A film is exported as a video far more often than as one frame of it, so video comes first.
@@ -1011,7 +1012,7 @@
                   title={refusalTitle(availableChoices.formats, item.value)}
                   disabled={unsupported(availableChoices.formats, item.value) ||
                     (reshaped && !shapeable(item.value)) ||
-                    ((!hdrEnabled || outputIntent !== 'hdr') &&
+                    (outputIntent !== 'hdr' &&
                       [StudioExportFormat.HdrJpeg, StudioExportFormat.HdrHeic].includes(item.value))}
                   >{$t(item.label)}</option
                 >
@@ -1276,6 +1277,20 @@
     <footer>
       {#if batchBlocker && !busy}
         <p class="note blocker" role="status" data-testid="studio-export-blocker">{batchBlocker}</p>
+      {/if}
+      {#if onSendBack}
+        <!-- FL-1566: another editor's file, from the same place as a movie. -->
+        <Button
+          disabled={busy}
+          onclick={() => {
+            open = false;
+            onSendBack();
+          }}
+        >
+          <Icon icon={mdiFileExportOutline} size="16" aria-hidden={true} />
+          {$t('frameleaf_studio_send_back_action')}
+        </Button>
+        <span class="spacer"></span>
       {/if}
       <Button onclick={() => (open = false)}>{$t('cancel')}</Button>
       <Button variant="primary" disabled={!canExport} onclick={submit}>
@@ -1576,6 +1591,9 @@
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: 0.5rem;
+  }
+  footer .spacer {
+    flex: 1;
   }
   @media (max-width: 520px) {
     .grid,

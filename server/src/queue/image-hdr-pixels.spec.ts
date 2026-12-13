@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PairedHdrImage } from 'src/queue/image-hdr.js';
-import { resizeHdrImage } from 'src/queue/image-hdr-pixels.js';
+import { hdrRenditionTarget, resizeHdrImage } from 'src/queue/image-hdr-pixels.js';
+import { SharpResourceLimitError } from 'src/queue/sharp-protocol.js';
 
 const pixels = new Float32Array([2, 4, 8, 1, 6, 8, 12, 1, 10, 12, 16, 1, 14, 16, 20, 1]);
 const image = (): PairedHdrImage => ({
@@ -32,10 +33,48 @@ describe('HDR area resize', () => {
   it('rejects malformed surfaces and combined buffer budgets', () => {
     expect(() => resizeHdrImage(image(), 1, 20)).toThrow('budget');
     expect(() => resizeHdrImage({ ...image(), data: Buffer.alloc(4) }, 1, 1024 ** 3)).toThrow('surface');
+    expect(() => resizeHdrImage({ ...image(), data: Buffer.alloc(4) }, 1, 1024 ** 3)).toThrow(SharpResourceLimitError);
+    expect(() => resizeHdrImage(image(), 1, 20)).toThrow(SharpResourceLimitError);
     expect(() => resizeHdrImage(image(), NaN, 1024 ** 3)).toThrow('dimensions');
   });
   it('does not upscale or copy a full-resolution rendition', () => {
     const source = image();
     expect(resizeHdrImage(source, 8, 1024 ** 3)).toBe(source);
+    // its own size is no resize either
+    expect(resizeHdrImage(source, 2, 1024 ** 3)).toBe(source);
+  });
+});
+
+// a 12-megapixel iPhone gain-map photo, decoded with its authored SDR: 16 + 4 bytes a pixel held, 68 more to encode
+const width = 4032;
+const height = 3024;
+const photo = { width, height, retained: 2 * 1024 ** 2 + width * height * 20, perPixel: 68, maxBytes: 1024 ** 3 };
+
+describe('hdrRenditionTarget', () => {
+  it('refuses a full-size copy of a 12-megapixel photo at the default budget unless it may shrink', () => {
+    expect(() => hdrRenditionTarget(photo)).toThrow(SharpResourceLimitError);
+  });
+
+  it('shrinks a library copy just enough to fit', () => {
+    const target = hdrRenditionTarget({ ...photo, fit: true });
+    expect(target).toBeLessThan(width);
+    expect(target).toBeGreaterThan(width * 0.99);
+    const scale = target / width;
+    expect(photo.retained + Math.round(width * scale) * Math.round(height * scale) * 68).toBeLessThanOrEqual(
+      photo.maxBytes,
+    );
+  });
+
+  it('keeps an asked size and a photo that fits as they are', () => {
+    expect(hdrRenditionTarget({ ...photo, fit: true, size: 1440 })).toBe(1440);
+    expect(hdrRenditionTarget({ ...photo, fit: true, maxBytes: 2 * 1024 ** 3 })).toBe(width);
+  });
+
+  it('refuses rather than shrink below a quarter, or when nothing is left', () => {
+    const large = { ...photo, width: 8064, height: 6048, retained: 8064 * 6048 * 20 };
+    expect(() => hdrRenditionTarget({ ...large, fit: true })).toThrow(SharpResourceLimitError);
+    expect(() => hdrRenditionTarget({ ...photo, fit: true, maxBytes: photo.retained + 68 * 1000 })).toThrow(
+      SharpResourceLimitError,
+    );
   });
 });

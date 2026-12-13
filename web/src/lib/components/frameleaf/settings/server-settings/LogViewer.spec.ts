@@ -96,6 +96,24 @@ describe('Server logs (FL-893)', () => {
     expect(lines().getAllByRole('button')).toHaveLength(3);
   });
 
+  // FL-1906: nothing to show is the shared empty state, and clearing the filters leads.
+  it('says nothing matches these choices and clears them from the empty state', async () => {
+    vi.mocked(listServerLogs).mockResolvedValue({ entries: [line(1), line(2)], nextCursor: null });
+    render(LogViewer);
+    await screen.findByText('Made previews 1');
+
+    await fireEvent.change(screen.getByRole('combobox', { name: en.frameleaf_logs_show }), {
+      target: { value: 'problems' },
+    });
+    const empty = within(screen.getByTestId('frameleaf-empty-state'));
+    expect(empty.getByRole('heading', { name: en.frameleaf_logs_empty })).toBeInTheDocument();
+    expect(empty.queryByRole('button', { name: en.frameleaf_logs_older })).not.toBeInTheDocument();
+
+    await fireEvent.click(empty.getByRole('button', { name: en.frameleaf_logs_clear }));
+    expect(lines().getAllByRole('button')).toHaveLength(2);
+    expect(screen.queryByTestId('frameleaf-empty-state')).not.toBeInTheDocument();
+  });
+
   it('reads older pages to fill the screen and keeps every line in time order', async () => {
     vi.mocked(listServerLogs)
       .mockResolvedValueOnce({ entries: PAGE, nextCursor: 'cursor-1' })

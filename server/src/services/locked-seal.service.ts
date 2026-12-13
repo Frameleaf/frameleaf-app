@@ -1028,13 +1028,26 @@ export class LockedSealService {
    * plain, read again under the owner's per-user lock in exclusive mode so no seal's rename can land in
    * between (I3). False when it has to wait (C2).
    */
-  private finishUnlock(assetId: string, ownerId: string): Promise<boolean> {
-    return this.databaseRepository.withLockedKeyFileLock(ownerId, async () => {
+  private async finishUnlock(assetId: string, ownerId: string): Promise<boolean> {
+    const finished = await this.databaseRepository.withLockedKeyFileLock(ownerId, async () => {
       if (blocksFinish(await this.fileStates(await this.lockedFileRepository.filesOf(assetId)))) {
         return false;
       }
       return this.lockedFileRepository.finishPendingUnlock(assetId);
     });
+    if (finished) {
+      // FL-2023: a guardian copy queued at the unlock was skipped while the item was still sealed
+      const guardians = await this.lockedFileRepository.getGuardianIds(ownerId);
+      if (guardians.length > 0) {
+        await this.jobRepository.queueAll(
+          guardians.map((targetOwnerId) => ({
+            name: JobName.PartnerCopyAsset as const,
+            data: { sourceAssetId: assetId, targetOwnerId, partnerSharedById: ownerId },
+          })),
+        );
+      }
+    }
+    return finished;
   }
 
   private async fileState(ref: LockedFileRef): Promise<FileState> {

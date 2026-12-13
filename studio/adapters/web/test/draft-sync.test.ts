@@ -16,6 +16,7 @@ import {
   reportLost,
   shouldResendDraft,
   supersededEditLost,
+  takeFirstDraft,
   type DraftSendState,
   type EditorMount,
   type MountTimer,
@@ -1128,6 +1129,74 @@ describe('the Studio host and editor under every interleaving (FL-174)', () => {
     }
     // The interleavings reach the lost-edit path, so the second property is exercised.
     expect(lostAtAll).toBeGreaterThan(0)
+  })
+})
+
+describe('opening a saved project the host is still reading (FL-1612)', () => {
+  /** The editor as it mounts ahead of the host: an empty project, no graph, no lease yet. */
+  const early = (): DraftSendState => ({
+    hostContent: 'null',
+    mount: { generation: 0, projectId: 'p', revision: 0, graphVersion: 0, loaded: false },
+    pendingSend: false,
+    pendingSuperseded: false,
+    disposed: false,
+  })
+  /** The frame's remount, as far as the notice goes. */
+  const remount = (state: DraftSendState, unsent: boolean): boolean => {
+    const replaced = state.mount.generation
+    const lost = editsLostOnRemount(state, unsent)
+    beginMount(state, `p-m${replaced + 1}`, 4, 0)
+    return lost && reportLost(state, replaced)
+  }
+
+  it('sends no first draft while the host has neither the graph nor the lease, so the remount onto the movie reports nothing', async () => {
+    const state = early()
+    let staged = 0
+    const io = {
+      read: () => Promise.resolve('{"timeline":"empty"}'),
+      contentOf: (graph: unknown) => JSON.stringify(graph),
+      stage: () => {
+        staged += 1
+        // What the host answers while its session is still loading.
+        return Promise.resolve({ status: 'rejected', reason: 'lease-lost' })
+      },
+      dirty: () => undefined,
+    }
+    // Handoff order: the editor finishes loading its empty project before the host has read the movie.
+    expect(loadFinished(state, 'p', true)).toBe('loaded')
+    if (takeFirstDraft(state, { hasGraph: false, hasLease: false })) await sendEditorDraft(state, state.mount, io)
+    expect(staged).toBe(0)
+    expect(state.pendingSend).toBe(false)
+    // The host's read lands: the movie's graph replaces the empty instance. Nothing was lost.
+    expect(remount(state, false)).toBe(false)
+    // The movie's own instance never sends a first draft.
+    markLoaded(state, state.mount)
+    expect(takeFirstDraft(state, { hasGraph: true, hasLease: true })).toBe(false)
+  })
+
+  it('still reports an edit the person made before a remount', () => {
+    const state = early()
+    loadFinished(state, 'p', true)
+    expect(takeFirstDraft(state, { hasGraph: false, hasLease: false })).toBe(false)
+    // A write the host has not taken when the graph arrives.
+    state.writePending = true
+    expect(remount(state, false)).toBe(true)
+  })
+
+  it('sends a brand-new project’s first draft once, when the host can take it', () => {
+    const state = early()
+    // Not before the instance has loaded.
+    expect(takeFirstDraft(state, { hasGraph: false, hasLease: true })).toBe(false)
+    loadFinished(state, 'p', true)
+    expect(takeFirstDraft(state, { hasGraph: false, hasLease: true })).toBe(true)
+    expect(takeFirstDraft(state, { hasGraph: false, hasLease: true })).toBe(false)
+  })
+
+  it('sends it when the lease arrives after the load, for a saved project that has no graph', () => {
+    const state = early()
+    loadFinished(state, 'p', true)
+    expect(takeFirstDraft(state, { hasGraph: false, hasLease: false })).toBe(false)
+    expect(takeFirstDraft(state, { hasGraph: false, hasLease: true })).toBe(true)
   })
 })
 

@@ -288,6 +288,46 @@ describe('fileUploader error handling', () => {
     }
   });
 
+  it('skips a file the account deleted and asked not to have uploaded again (FL-835)', async () => {
+    authManager.setUser(mockUserObject);
+    class FakeWorker extends EventTarget {
+      postMessage() {
+        const result = { sha256: 'b'.repeat(64), sha1: 'a'.repeat(40) };
+        queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', { data: { result } })));
+      }
+      terminate() {}
+    }
+    vi.stubGlobal('Worker', FakeWorker);
+    sdkMock.checkBulkUpload.mockResolvedValue({
+      results: [
+        { id: mockFile.name, action: 'reject', deletedByOwner: true },
+        { id: mockFile.name, action: 'accept' },
+      ],
+    } as never);
+    const upload = vi.spyOn(utils, 'uploadRequest');
+    try {
+      const ids = await fileUploadHandler({ files: [mockFile] });
+
+      expect(upload).not.toHaveBeenCalled();
+      expect(ids).toEqual([]);
+      expect(get(uploadAssetsStore)[0].state).toBe(UploadState.SKIPPED);
+      expect(get(uploadAssetsStore.stats)).toMatchObject({ skipped: 1, errors: 0 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('skips a file the server refuses as deleted by its owner, rather than failing it (FL-835)', async () => {
+    vi.spyOn(utils, 'uploadRequest').mockRejectedValue(
+      new utils.ApiError('Conflict', 409, { message: 'deleted_by_owner' } as never),
+    );
+
+    await fileUploadHandler({ files: [mockFile] });
+
+    expect(get(uploadAssetsStore)[0].state).toBe(UploadState.SKIPPED);
+    expect(get(uploadAssetsStore.stats)).toMatchObject({ skipped: 1, errors: 0 });
+  });
+
   it('does not send a file whose only copy is Locked and not named (no asset id)', async () => {
     authManager.setUser(mockUserObject);
     class FakeWorker extends EventTarget {

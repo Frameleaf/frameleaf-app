@@ -405,6 +405,22 @@ describe(LockedFileRepository.name, () => {
 
       await expect(sut.partnerRecipients(user.id)).resolves.toEqual([{ userId: partner.id, publicKey }]);
     });
+
+    it("leaves a child's guardians out of the child's Locked keys (FL-2023)", async () => {
+      const { ctx, sut } = setup();
+      const repository = new LockedEncryptionRepository(db);
+      const { user: child } = await ctx.newUser();
+      const { user: guardian } = await ctx.newUser();
+      const { user: partner } = await ctx.newUser();
+      await ctx.newPartner({ sharedById: child.id, sharedWithId: guardian.id });
+      await ctx.newPartner({ sharedById: child.id, sharedWithId: partner.id });
+      await sql`insert into "user_guardian" ("childId", "guardianId") values (${child.id}, ${guardian.id})`.execute(db);
+      await turnOn(child.id);
+
+      await expect(sut.getPartnerIds(child.id)).resolves.toEqual([partner.id]);
+      await expect(repository.getOwnersSharingWith(guardian.id)).resolves.toEqual([]);
+      await expect(repository.getOwnersSharingWith(partner.id)).resolves.toEqual([child.id]);
+    });
   });
 
   describe('getOwnersSharingWith (Task 8)', () => {

@@ -178,7 +178,11 @@ export class CryptoRepository {
    *   New code that needs to verify against a stored asset checksum should
    *   pass the algorithm explicitly — see `hashFileMatching` for a helper.
    */
-  async hashFile(filepath: string | Buffer, algorithm: 'sha1' | 'sha256' = 'sha1'): Promise<Buffer> {
+  async hashFile(
+    filepath: string | Buffer,
+    algorithm: 'sha1' | 'sha256' = 'sha1',
+    signal?: AbortSignal,
+  ): Promise<Buffer> {
     const hash = createHash(algorithm);
     await pipeline(
       createReadStream(filepath),
@@ -189,7 +193,7 @@ export class CryptoRepository {
           done();
         },
       }),
-      { signal: executionSignal() },
+      { signal: signal ?? executionSignal() },
     );
     return hash.digest();
   }

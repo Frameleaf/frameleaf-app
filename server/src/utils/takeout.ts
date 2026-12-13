@@ -62,6 +62,30 @@ export type TakeoutMetadata = {
   locked?: boolean;
   /** The photo was in the Google Photos trash when it was exported. It is not imported. */
   trashed?: boolean;
+  /** FL-1045: tags the source recorded for the photo; same-name tags in the library are reused. */
+  tags?: string[];
+  /** FL-1045: the source said the photo was not public. It goes into Locked only when `lockPrivate` is chosen. */
+  private?: boolean;
+};
+
+/**
+ * FL-1045: what kind of export an import reads. `google` is a Google Photos Takeout and is what an
+ * import without a format is; `flickr` is a Flickr account export. Chosen when the import is created
+ * and never changed afterwards, because the scan reads the archives by it.
+ */
+export const TAKEOUT_FORMATS = ['google', 'flickr'] as const;
+export type TakeoutFormat = (typeof TAKEOUT_FORMATS)[number];
+
+/** The format stored in an import's options; anything missing or unknown is a Google Photos export. */
+export const parseTakeoutFormat = (options: unknown): TakeoutFormat => {
+  const stored = options && typeof options === 'object' ? (options as Record<string, unknown>).format : undefined;
+  return TAKEOUT_FORMATS.includes(stored as TakeoutFormat) ? (stored as TakeoutFormat) : 'google';
+};
+
+/** The source's own name, for Activity ("… from Flickr") and the server log. */
+export const TAKEOUT_FORMAT_LABELS: Readonly<Record<TakeoutFormat, string>> = {
+  google: 'Google Photos',
+  flickr: 'Flickr',
 };
 
 export type TakeoutSidecar = { id: string; name: string; metadata: TakeoutMetadata };
@@ -97,6 +121,10 @@ export type TakeoutOptions = {
   includeTrashed: boolean;
   /** Album folders to recreate; absent means every folder that is not a year folder. */
   selectedAlbums?: string[];
+  /** FL-1045: the export's format; absent for a Google Photos export. Set when the import is created. */
+  format?: Exclude<TakeoutFormat, 'google'>;
+  /** FL-1045: put photos the source marked as not public into Locked. Absent means off. */
+  lockPrivate?: boolean;
 };
 
 export const TAKEOUT_DEFAULT_OPTIONS: Readonly<TakeoutOptions> = Object.freeze({
@@ -114,11 +142,12 @@ export const TAKEOUT_DEFAULT_OPTIONS: Readonly<TakeoutOptions> = Object.freeze({
 /** Stored options, read leniently: anything missing or malformed falls back to the default. */
 export const parseTakeoutOptions = (value: unknown): TakeoutOptions => {
   const stored = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
-  const flag = (key: keyof Omit<TakeoutOptions, 'selectedAlbums'>) =>
+  const flag = (key: keyof Omit<TakeoutOptions, 'selectedAlbums' | 'format' | 'lockPrivate'>) =>
     typeof stored[key] === 'boolean' ? (stored[key] as boolean) : TAKEOUT_DEFAULT_OPTIONS[key];
   const selected = Array.isArray(stored.selectedAlbums)
     ? stored.selectedAlbums.filter((folder): folder is string => typeof folder === 'string')
     : undefined;
+  const format = parseTakeoutFormat(stored);
 
   return {
     descriptions: flag('descriptions'),
@@ -131,6 +160,8 @@ export const parseTakeoutOptions = (value: unknown): TakeoutOptions => {
     updateMatchedMetadata: flag('updateMatchedMetadata'),
     includeTrashed: flag('includeTrashed'),
     ...(selected && { selectedAlbums: selected }),
+    ...(format !== 'google' && { format }),
+    ...(stored.lockPrivate === true && { lockPrivate: true }),
   };
 };
 
@@ -212,7 +243,14 @@ export function isTakeoutYearFolder(folder: string) {
 export const isTakeoutLockedFolder = (folder: string) => !!folder && lockedFolders.test(path.posix.basename(folder));
 
 /** A folder the import recreates as an album. */
-export const isTakeoutAlbumSelected = (folder: string, options: Pick<TakeoutOptions, 'albums' | 'selectedAlbums'>) => {
+export const isTakeoutAlbumSelected = (
+  folder: string,
+  options: Pick<TakeoutOptions, 'albums' | 'selectedAlbums' | 'format'>,
+) => {
+  if (options.format) {
+    // FL-1045: another source's albums are named by their titles; "2019" or "Locked Folder" is an album there.
+    return options.albums && !!folder && (options.selectedAlbums ? options.selectedAlbums.includes(folder) : true);
+  }
   if (!options.albums || !folder || isTakeoutLockedFolder(folder)) {
     return false;
   }
@@ -436,7 +474,9 @@ export const takeoutCreatedPatch = (metadata: TakeoutMetadata, options: TakeoutO
   if (options.descriptions && metadata.description) {
     patch.description = metadata.description;
   }
-  if (options.dates && metadata.takenAt) {
+  // FL-1045: Google's date replaces the file's; another source's date is only for a file without one,
+  // which the importer checks before it writes it (`TakeoutWorkerService.importItem`).
+  if (options.dates && metadata.takenAt && !options.format) {
     patch.dateTimeOriginal = metadata.takenAt;
   }
   if (options.locations && metadata.latitude !== undefined && metadata.longitude !== undefined) {

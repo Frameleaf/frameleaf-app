@@ -95,6 +95,8 @@ export interface DraftSendState {
   lostReportedFor?: number
   /** What that instance showed when it was reported; a later edit there is reported again. */
   lostReportedMark?: string
+  /** The brand-new project's first draft was sent (FL-1612); it goes once. */
+  firstDraftSent?: boolean
   disposed: boolean
 }
 
@@ -165,6 +167,25 @@ export function reportLost(state: DraftSendState, generation: number, mark?: str
 /** The mount's timeline finished loading: from now on its writes are drafts. */
 export function markLoaded(state: DraftSendState, mount: EditorMount): void {
   if (state.mount === mount) mount.loaded = true
+}
+
+/**
+ * Whether the first editor instance sends what it loaded as the project's first draft now (FL-1612),
+ * so a brand-new project is kept before any edit. Only a project with no graph has one, and only
+ * once the host can take it (`hasLease`). The editor can mount before the host has read a saved
+ * project: its graph is still absent then, and so is the lease. A draft sent in that window would be
+ * refused and left waiting, and the remount onto the project's real graph would then report an edit
+ * the person never made as lost. Asked when the load finishes and on every host update; true once.
+ */
+export function takeFirstDraft(
+  state: DraftSendState,
+  host: { hasGraph: boolean; hasLease: boolean },
+): boolean {
+  const { mount } = state
+  if (state.disposed || state.firstDraftSent || mount.generation !== 0 || !mount.loaded) return false
+  if (host.hasGraph || !host.hasLease) return false
+  state.firstDraftSent = true
+  return true
 }
 
 /** A timer the current mount armed (a draft debounce, a settled-save timer). */

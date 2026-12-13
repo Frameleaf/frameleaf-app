@@ -2,6 +2,7 @@ import { parseRecoveryCode } from '@frameleaf/backup-core';
 import z from 'zod';
 import type { CloudBackupKeyMode } from 'src/types.js';
 import { ChecksumAlgorithm } from 'src/enum.js';
+import { type BackupPersonProfile, isBackupPersonProfile } from 'src/utils/person-profile-backup.js';
 
 /**
  * Cloud backup (FL-160): the bucket key's formats, the claim and the checks every part of the backup agent
@@ -228,7 +229,22 @@ export type CloudBackupManifestFile = {
   sha256: string;
   size: number;
   mtime: string | null;
+  /**
+   * FL-1033: set when the backup stores something other than the file's own bytes. `jxl-jpeg-recon`: a
+   * JPEG stored as JPEG XL that turns back into the very same file. `sha256` and `size` above are always
+   * the original's; these are what storage holds. Absent in every backup made before this, and for every
+   * file stored as it is.
+   */
+  transform?: 'jxl-jpeg-recon';
+  storedSha256?: string;
+  storedSize?: number;
 };
+
+/** FL-1033: the fields of a catalog file that say its stored bytes are not the file's own, or nothing. */
+export const manifestFileTransform = (
+  file: Pick<CloudBackupManifestFile, 'transform' | 'storedSha256' | 'storedSize'>,
+): Pick<CloudBackupManifestFile, 'transform' | 'storedSha256' | 'storedSize'> =>
+  file.transform ? { transform: file.transform, storedSha256: file.storedSha256, storedSize: file.storedSize } : {};
 
 const isoText = z.string().max(64);
 
@@ -334,6 +350,11 @@ export const cloudBackupPersonSchema = z.object({
   birthDate: z.string().max(32).nullable(),
   isHidden: z.boolean(),
   isFavorite: z.boolean(),
+  /**
+   * FL-1643: that owner's date of passing and private notes for the person, when they kept any. Absent in older
+   * backups; one this server cannot read is left out and the person still comes back.
+   */
+  profile: z.custom<BackupPersonProfile>(isBackupPersonProfile).optional().catch(undefined),
 });
 export type CloudBackupPerson = z.infer<typeof cloudBackupPersonSchema>;
 

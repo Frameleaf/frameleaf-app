@@ -8,6 +8,7 @@ import { OnEvent } from 'src/decorators.js';
 import { BulkIdErrorReason } from 'src/dtos/asset-ids.response.dto.js';
 import { AssetMediaStatus } from 'src/dtos/asset-media-response.dto.js';
 import { AssetVisibility, FrameleafWorker, MediaOperationKind, MediaOperationStatus, StorageFolder } from 'src/enum.js';
+import { isFlickrDetailsJson, joinFlickrExport, parseFlickrJson } from 'src/import-connectors/flickr-export.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import {
@@ -15,9 +16,11 @@ import {
   MediaOperationRepository,
   type MediaOperationWriteState,
 } from 'src/repositories/media-operation.repository.js';
+import { MetadataRepository } from 'src/repositories/metadata.repository.js';
 import {
   OpenArchive,
   StagedDigest,
+  TAKEOUT_FLICKR_SIDECAR_MAX_BYTES,
   TAKEOUT_SIDECAR_MAX_BYTES,
   TAKEOUT_STAGING_RESERVE_BYTES,
   TakeoutStagingError,
@@ -37,20 +40,26 @@ import { AssetMediaService } from 'src/services/asset-media.service.js';
 import { AssetService } from 'src/services/asset.service.js';
 import { ImportConnectorWorkerService } from 'src/services/import-connector-worker.service.js';
 import { LivePhotoService } from 'src/services/live-photo.service.js';
+import { firstDateTime } from 'src/services/metadata.service.js';
+import { TagService } from 'src/services/tag.service.js';
 import { UPLOADS_PAUSED_MESSAGE } from 'src/utils/access.js';
 import { MEDIA_OPERATION_AUTO_RETRY_DELAY_MS, mediaOperationProgress } from 'src/utils/media-operation.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { TakeoutTarError } from 'src/utils/takeout-tar.js';
 import { TakeoutZipEntry, TakeoutZipError } from 'src/utils/takeout-zip.js';
 import {
+  TAKEOUT_FORMAT_LABELS,
   TakeoutAction,
   TakeoutAssetPatch,
   TakeoutEntryRejected,
+  TakeoutFormat,
   TakeoutJobError,
+  TakeoutMetadata,
   TakeoutOptions,
   TakeoutPhase,
   createTakeoutSidecarIndex,
   isTakeoutAlbumSelected,
+  parseTakeoutFormat,
   parseTakeoutOptions,
   parseTakeoutSidecar,
   takeoutCreatedPatch,
@@ -114,6 +123,10 @@ type TakeoutRun = {
   lastWrite: number;
   result: ImportResult;
   albums: Map<string, string | null>;
+  /** FL-1045: the kind of export this import reads; `google` unless it was created as another. */
+  format: TakeoutFormat;
+  /** FL-1045: the library tag each source tag became, so a tag is looked up once a run. */
+  tags: Map<string, string>;
   heartbeat?: Promise<void>;
 };
 
@@ -157,6 +170,11 @@ const isFile = (name: string) => {
  * - **Retry once.** A job that fails is retried once by `MediaOperationRepository.fail`; items that
  *   failed inside a finished pass get one more attempt, after a pause, before they are reported.
  * - **Pause and cancel** are honoured at every progress write; the work done so far stays done.
+ * - **Other exports (FL-1045).** An import created with a `format` reads another source's export
+ *   through the same steps. A Flickr export's photos are joined to their details by photo id across
+ *   every part (`joinFlickrExport`), its albums are the ones its own lists name, its tags become tags,
+ *   and its date is written only to a file that carries none. An import without a format is a Google
+ *   Photos export and takes none of these paths.
  */
 @Injectable()
 export class TakeoutWorkerService {
@@ -181,6 +199,8 @@ export class TakeoutWorkerService {
     private livePhoto: LivePhotoService,
     private config: ConfigRepository,
     private connectors: ImportConnectorWorkerService,
+    private tags: TagService,
+    private metadata: MetadataRepository,
   ) {
     this.logger.setContext(TakeoutWorkerService.name);
   }
@@ -337,6 +357,9 @@ export class TakeoutWorkerService {
       lastWrite: 0,
       result: (operation.result ?? {}) as ImportResult,
       albums: new Map(),
+      // A connection's run is never another export's format, whatever its options hold.
+      format: current.connectionId ? 'google' : parseTakeoutFormat(current.options),
+      tags: new Map(),
     };
 
     // Keeps the lease while a long step runs, and notices a pause or cancel asked for meanwhile.
@@ -434,13 +457,17 @@ export class TakeoutWorkerService {
       await this.checkpoint(run, true);
     }
 
-    const folders = await this.repository.folders(row.id);
-    run.total = (run.total ?? 0) + folders.length;
-    await this.checkpoint(run, true);
-    for (const folder of folders) {
-      await this.matchFolder(row.id, folder);
-      run.processed++;
-      await this.checkpoint(run);
+    if (run.format === 'flickr') {
+      await this.matchFlickr(run);
+    } else {
+      const folders = await this.repository.folders(row.id);
+      run.total = (run.total ?? 0) + folders.length;
+      await this.checkpoint(run, true);
+      for (const folder of folders) {
+        await this.matchFolder(row.id, folder);
+        run.processed++;
+        await this.checkpoint(run);
+      }
     }
 
     // The sidecars' metadata now lives on the items; the staged JSON is not needed again.
@@ -648,8 +675,18 @@ export class TakeoutWorkerService {
       return 'ignored';
     }
     const kind = isFile(boundary.name);
-    if (!kind || (kind === 'sidecar' && entry.size > TAKEOUT_SIDECAR_MAX_BYTES)) {
+    if (!kind) {
       return 'ignored';
+    }
+    const flickrDetails = kind === 'sidecar' && run.format === 'flickr' && isFlickrDetailsJson(boundary.name);
+    if (kind === 'sidecar' && entry.size > this.sidecarMaxBytes(run, boundary.name)) {
+      if (!flickrDetails) {
+        return 'ignored';
+      }
+      // FL-1045: a photo's details or the album lists, too large even so: counted as refused, so the
+      // import says something was left out. The photo itself still imports (into Locked when asked).
+      this.logger.warn(`Flickr import ${run.row.id}: ${boundary.relativePath} is too large to read`);
+      return 'rejected';
     }
     if (entry.refused) {
       return 'rejected';
@@ -682,8 +719,7 @@ export class TakeoutWorkerService {
       throw error;
     }
 
-    const metadata =
-      kind === 'sidecar' ? (parseTakeoutSidecar(await this.staging.readSidecar(destination)) ?? null) : null;
+    const metadata = kind === 'sidecar' ? await this.readSidecar(run, boundary.name, destination) : null;
     await this.repository.recordFile({
       id,
       importId: run.row.id,
@@ -701,6 +737,55 @@ export class TakeoutWorkerService {
       metadata,
     });
     return 'staged';
+  }
+
+  /** The largest JSON file of this name the import stages and reads. */
+  private sidecarMaxBytes(run: TakeoutRun, name: string) {
+    return run.format === 'flickr' && isFlickrDetailsJson(name)
+      ? TAKEOUT_FLICKR_SIDECAR_MAX_BYTES
+      : TAKEOUT_SIDECAR_MAX_BYTES;
+  }
+
+  /** What a staged JSON file says, read as the import's format reads it; null when it is not one of its files. */
+  private async readSidecar(run: TakeoutRun, name: string, staged: string): Promise<TakeoutMetadata | null> {
+    const content = await this.staging.readSidecar(staged, this.sidecarMaxBytes(run, name));
+    if (run.format === 'flickr') {
+      // The file's row carries how the JSON joins (photo id, albums) beside the photo's details.
+      return (parseFlickrJson(name, content) as TakeoutMetadata | undefined) ?? null;
+    }
+    return parseTakeoutSidecar(content) ?? null;
+  }
+
+  /**
+   * FL-1045: a Flickr export. Photos are joined to their `photo_<id>.json` and to `albums.json` by
+   * photo id across every part, whichever archive or folder each file arrived in and whatever order
+   * the parts were read in. A photo without its JSON is recorded all the same and carries the
+   * `no_sidecar` warning, which the import's report counts, and goes into Locked when the owner asks
+   * for private photos to (`TakeoutRepository.lockPrivate`). Flickr has no Live Photos to pair.
+   */
+  private async matchFlickr(run: TakeoutRun): Promise<void> {
+    const { row } = run;
+    const joined = joinFlickrExport(await this.repository.flickrJoinFiles(row.id));
+    run.total = (run.total ?? 0) + joined.length;
+    await this.checkpoint(run, true);
+    for (const item of joined) {
+      const scanned = takeoutScannedItem({
+        name: item.name,
+        folder: '',
+        candidates: item.candidates,
+        invalidSidecar: false,
+      });
+      await this.repository.recordItem({
+        id: item.fileId,
+        importId: row.id,
+        ...scanned,
+        candidates: item.candidates,
+        albums: item.albums,
+        refreshAlbums: true,
+      });
+      run.processed++;
+      await this.checkpoint(run);
+    }
   }
 
   /**
@@ -775,6 +860,10 @@ export class TakeoutWorkerService {
   private async importItems(run: TakeoutRun): Promise<void> {
     const { row } = run;
     const options = parseTakeoutOptions(row.options);
+    if (run.format === 'google') {
+      // A connection's run is read the Google Photos way whatever its options say (see `run`).
+      delete options.format;
+    }
     // Progress counts unique photos, as the check step does (FL-668): an album's copy of a photo is
     // the same photo, so it moves the count once, and linking Live Photos adds nothing to it.
     const pending = await this.repository.pendingPhotos(row.id);
@@ -942,13 +1031,38 @@ export class TakeoutWorkerService {
               },
               options,
             );
+    // FL-1045: another source's date is only for a file that carries none; Google's replaces it (above).
+    if (
+      resultKind === 'created' &&
+      options.format &&
+      options.dates &&
+      item.metadata.takenAt &&
+      !(await this.hasOwnDate(item.path))
+    ) {
+      patch.dateTimeOriginal = item.metadata.takenAt;
+    }
     const update = this.toUpdate(patch, asset.visibility);
+    let filled = true;
     if (Object.keys(update).length > 0) {
       if (resultKind === 'created') {
         await this.assets.update(auth, asset.id, update);
       } else if (!(await this.assets.fillMissingMetadata(auth, asset.id, update))) {
         skipAlbums = true;
+        filled = false;
       }
+    }
+
+    // FL-1045: the source's tags. A photo this import created takes them all; one the library already
+    // had only when the owner asked for missing details to be filled. Never a Locked photo, whether it
+    // was Locked already or this run just locked it: a tag would show it outside Locked.
+    const tags = item.metadata.tags ?? [];
+    if (
+      tags.length > 0 &&
+      !item.locked &&
+      !asset.locked &&
+      (resultKind === 'created' || (options.updateMatchedMetadata && filled))
+    ) {
+      await this.applyTags(run, asset.id, tags);
     }
 
     for (const folder of skipAlbums ? [] : item.albums) {
@@ -961,13 +1075,39 @@ export class TakeoutWorkerService {
       }
       const [outcome] = await this.albums.addAssets(auth, albumId, { ids: [asset.id] });
       if (outcome && !outcome.success && outcome.error !== BulkIdErrorReason.DUPLICATE) {
-        throw new TakeoutItemError(`Album membership for “${path.posix.basename(folder)}” could not be restored`);
+        throw new TakeoutItemError(`Album membership for “${this.albumName(run, folder)}” could not be restored`);
       }
     }
 
     await this.repository.itemDone(item.id, resultKind === 'created' ? 'imported' : 'matched');
     // The original is in the library now; the staged copy only took up space.
     await this.staging.remove(item.path);
+  }
+
+  /**
+   * Whether the staged file carries a date of its own. A file that cannot be read counts as having
+   * one: its date is then left to what the library reads from it, never replaced on a guess.
+   */
+  private async hasOwnDate(staged: string): Promise<boolean> {
+    try {
+      return !!firstDateTime(await this.metadata.readTags(staged));
+    } catch {
+      return true;
+    }
+  }
+
+  /** Give the asset the source's tags, reusing the library's tag of the same name where there is one. */
+  private async applyTags(run: TakeoutRun, assetId: string, names: string[]): Promise<void> {
+    const fresh = names.filter((name) => !run.tags.has(name));
+    if (fresh.length > 0) {
+      for (const tag of await this.tags.upsert(run.auth, { tags: fresh })) {
+        run.tags.set(tag.value, tag.id);
+      }
+    }
+    const tagIds = [...new Set(names.flatMap((name) => run.tags.get(name) ?? []))];
+    if (tagIds.length > 0) {
+      await this.tags.bulkTagAssets(run.auth, { tagIds, assetIds: [assetId] });
+    }
   }
 
   /**
@@ -1046,7 +1186,11 @@ export class TakeoutWorkerService {
       undefined,
       // FL-1478: Activity says these came from Google Photos, not from the owner's computer; FL-920: or
       // from the connection, by the name its owner gave it
-      row.connectionId ? { origin: 'import', label: row.name } : TAKEOUT_RUN_ORIGIN,
+      row.connectionId
+        ? { origin: 'import', label: row.name }
+        : run.format === 'google'
+          ? TAKEOUT_RUN_ORIGIN
+          : { origin: 'import', label: TAKEOUT_FORMAT_LABELS[run.format] },
     );
     if (response.status === AssetMediaStatus.DUPLICATE && /^0{8}-(?:0{4}-){3}0{12}$/.test(response.id)) {
       throw new TakeoutItemError('A matching photo exists but could not be read');
@@ -1088,8 +1232,9 @@ export class TakeoutWorkerService {
     if (cached !== undefined) {
       return cached;
     }
-    // A connection's albums are its own: a Dropbox "Trips" and a Drive "Trips" are two albums.
-    const source = run.row.connectionId ?? '';
+    // A connection's albums are its own: a Dropbox "Trips" and a Drive "Trips" are two albums. FL-1045: so
+    // are another export's: a Flickr "Trips" is not the Google Photos folder "Trips".
+    const source = run.row.connectionId ?? (run.format === 'google' ? '' : run.format);
     const { ownerId } = run.row;
     let albumId: string | null | undefined = await this.repository.getAlbumFor(ownerId, source, folder);
     if (!albumId) {
@@ -1097,7 +1242,7 @@ export class TakeoutWorkerService {
         run.albums.set(folder, null);
         return null;
       }
-      const album = await this.albums.create(run.auth, { albumName: path.posix.basename(folder).slice(0, 255) });
+      const album = await this.albums.create(run.auth, { albumName: this.albumName(run, folder).slice(0, 255) });
       albumId = await this.repository.setAlbumFor(ownerId, source, folder, album.id);
       if (albumId !== album.id) {
         // Another run made this folder's album first, or the person removed it meanwhile; keep theirs.
@@ -1106,6 +1251,11 @@ export class TakeoutWorkerService {
     }
     run.albums.set(folder, albumId);
     return albumId;
+  }
+
+  /** A Google Photos album is named after its folder; another export's album by the title the export gives it. */
+  private albumName(run: TakeoutRun, folder: string) {
+    return run.format === 'google' ? path.posix.basename(folder) : folder;
   }
 
   /** Link an approved Live Photo pair; returns why it could not be linked, or null. */

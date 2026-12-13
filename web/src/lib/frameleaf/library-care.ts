@@ -11,6 +11,7 @@ import {
   type MediaHealthSummaryResponseDto,
 } from '@frameleaf/sdk';
 import type { Translations } from 'svelte-i18n';
+import { isRawFileName } from '$lib/frameleaf/raw-file-names';
 
 /**
  * Library Care (FL-69): the view model behind Settings → Utilities → Missing media and Damaged
@@ -199,42 +200,8 @@ export const trashable = (rows: readonly LibraryCareRow[]) =>
     (row) => row.status === MediaHealthStatus.CorruptConfirmed || row.status === MediaHealthStatus.TrashQueued,
   );
 
-/** RAW originals, by the extensions the server reads as RAW (server/src/utils/mime-types.ts `raw`). */
-const RAW_EXTENSIONS: ReadonlySet<string> = new Set([
-  '3fr',
-  'ari',
-  'arw',
-  'cap',
-  'cr2',
-  'cr3',
-  'crw',
-  'dcr',
-  'dng',
-  'erf',
-  'fff',
-  'gpr',
-  'iiq',
-  'k25',
-  'kdc',
-  'mef',
-  'mos',
-  'mrw',
-  'nef',
-  'nrw',
-  'orf',
-  'ori',
-  'pef',
-  'raf',
-  'raw',
-  'rw2',
-  'rwl',
-  'sr2',
-  'srf',
-  'srw',
-  'x3f',
-]);
-
-export const isRawName = (name: string) => RAW_EXTENSIONS.has(name.split('.').pop()?.toLowerCase() ?? '');
+/** RAW originals, by the extensions the server reads as RAW (`raw-file-names.ts`). */
+export const isRawName = (name: string) => isRawFileName(name);
 
 /**
  * Rows a search for originals can cover. With Library care's "Suggest recoverable RAW sources" off,

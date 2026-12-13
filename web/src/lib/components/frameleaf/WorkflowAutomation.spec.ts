@@ -42,6 +42,12 @@ describe('When it runs', () => {
     });
   });
 
+  it('ends with one full stop when the time itself ends with one', () => {
+    addMessages('dev', { ...en, frameleaf_workflows: { ...t, summary_daily: 'Every day at 9:00 a.m..' } });
+    scheduled('0 9 * * *');
+    expect(screen.getByText('Every day at 9:00 a.m.')).toBeInTheDocument();
+  });
+
   it('offers the weekday buttons for chosen days and never leaves a schedule without a day', async () => {
     const onChange = scheduled('0 9 * * 1,3');
     expect(screen.getByText(/^Monday and Wednesday at 9:00/)).toBeInTheDocument();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isLinkExpired, relativeTime, sharedLinkBadges } from './shared-link-badges';
+import { isLinkExpired, lastViewedLabel, relativeTime, sharedLinkBadges } from './shared-link-badges';
 
 const now = Date.parse('2026-09-24T12:00:00.000Z');
 const link = {
@@ -34,5 +34,23 @@ describe('shared link badges (AL-21)', () => {
     expect(relativeTime('2026-09-27T12:00:00.000Z', now, 'en')).toBe('in 3 days');
     expect(relativeTime('2026-06-24T12:00:00.000Z', now, 'en')).toBe('3 months ago');
     expect(relativeTime('2024-09-24T12:00:00.000Z', now, 'en')).toBe('2 years ago');
+  });
+});
+
+describe('last viewed (FL-915)', () => {
+  const ago = (ms: number) => now - ms;
+  const HOUR = 60 * 60 * 1000;
+
+  it('counts minutes and hours within a day, then says yesterday, then days', () => {
+    expect(lastViewedLabel(ago(5 * 60 * 1000), now, 'en')).toBe('5 minutes ago');
+    expect(lastViewedLabel(ago(3 * HOUR), now, 'en')).toBe('3 hours ago');
+    expect(lastViewedLabel(ago(30 * HOUR), now, 'en')).toBe('Yesterday');
+    expect(lastViewedLabel(ago(12 * 24 * HOUR), now, 'en')).toBe('12 days ago');
+    expect(lastViewedLabel(ago(90 * 24 * HOUR), now, 'en')).toBe('90 days ago');
+  });
+
+  it('starts with a capital in languages that open with a word', () => {
+    expect(lastViewedLabel(ago(3 * HOUR), now, 'de')).toBe('Vor 3 Stunden');
+    expect(lastViewedLabel(ago(30 * HOUR), now, 'de')).toBe('Gestern');
   });
 });

@@ -141,18 +141,47 @@ export function automationConditionCount(draft: WorkflowDraft, methods: PluginMe
 const lowerFirst = (text: string, locale?: string) =>
   locale && /^de(?:[-_]|$)/i.test(locale) ? text : text.charAt(0).toLowerCase() + text.slice(1);
 
-/** One sentence: when it happens, how many conditions apply, and what it does. Steps that are off are left out. */
+/** The people a "Share with" step shares with; undefined for any other step. */
+const shareUserIds = (step: WorkflowDraftStep, methods: PluginMethodResponseDto[]): string[] | undefined => {
+  if (findMethod(methods, step.method)?.name !== 'assetShare') {
+    return;
+  }
+  const ids = step.config?.userIds;
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+};
+
+/** Everyone the summary names; resolve them and hand the names to `automationSummary`. */
+export const automationShareUserIds = (draft: WorkflowDraft, methods: PluginMethodResponseDto[]): string[] =>
+  draftActions(draft).flatMap((step) => (step.enabled ? (shareUserIds(step, methods) ?? []) : []));
+
+/** More people than this are counted, not named, so the sentence stays short. */
+const NAMED_PEOPLE = 3;
+
+/**
+ * One sentence: when it happens, how many conditions apply, and what it does. Steps that are off are left out.
+ * `userNames` names the people a share goes to (FL-2071); without every name it says how many.
+ */
 export function automationSummary(
   draft: WorkflowDraft,
   methods: PluginMethodResponseDto[],
   translator: Translator,
   locale?: string,
+  userNames: Readonly<Record<string, string>> = {},
 ): string {
   const $t = plain(translator);
   const actions = automationParts(draft, methods).actions.filter(({ step }) => step.enabled);
   const conditions = automationConditionCount(draft, methods);
   const label = triggerLabel(draft.trigger, $t);
   const titles = actions.map(({ step }) => {
+    const people = shareUserIds(step, methods);
+    if (people) {
+      const names = people.map((id) => userNames[id]).filter(Boolean);
+      return names.length > 0 && names.length === people.length && names.length <= NAMED_PEOPLE
+        ? $t('automation_summary_share_with', {
+            values: { names: new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).format(names) },
+          })
+        : $t('automation_summary_share_with_people', { values: { count: people.length } });
+    }
     const title = findMethod(methods, step.method)?.title;
     return title ? lowerFirst(title, locale) : $t('automation_summary_unavailable_action');
   });

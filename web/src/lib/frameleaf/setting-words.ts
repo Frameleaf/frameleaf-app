@@ -52,6 +52,11 @@ export const SERVER_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   // Search & intelligence: the one switch and each feature's own (FL-1870: these read "Enabled turned off")
   'machineLearning.enabled': { label: 'frameleaf_intel_master' },
   'machineLearning.clip.enabled': { label: 'frameleaf_intel_search_describe' },
+  'machineLearning.clip.wildlife.enabled': { label: 'wildlife_settings_switch' },
+  'machineLearning.clip.wildlife.scope': {
+    label: 'wildlife_settings_scope',
+    values: { all: 'wildlife_settings_scope_all', birds: 'wildlife_settings_scope_birds' },
+  },
   'machineLearning.facialRecognition.enabled': { label: 'frameleaf_intel_faces_recognise' },
   'machineLearning.ocr.enabled': { label: 'frameleaf_intel_text_read' },
   // Intelligence › Faces (FL-927)
@@ -298,6 +303,8 @@ export const PREFERENCE_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   'libraryView.browseNames': { label: 'frameleaf_library_view_file_name_browse' },
   'libraryView.workTime': { label: 'frameleaf_library_view_time_work' },
   'libraryView.workNames': { label: 'frameleaf_prefs_look_file_names' },
+  'libraryView.quickFilters': { label: 'frameleaf_prefs_look_quick_filters' },
+  'libraryView.quickFilterButtons': { label: 'frameleaf_quick_filters_choose' },
   'emailNotifications.enabled': { label: 'frameleaf_notify_yours_send' },
   'emailNotifications.albumInvite': { label: 'frameleaf_notify_yours_shares' },
   'emailNotifications.albumUpdate': { label: 'frameleaf_notify_yours_updates' },

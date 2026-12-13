@@ -1039,7 +1039,22 @@
       "path": "patches/0228-hdr-every-transition-and-grade.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "cb48bc4fee615c363cc2c079b67ad1ba6e7b56fe3aa373508b05b9e4d8aad244"
+    },
+    {
+      "path": "patches/0229-title-font-weight-value.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "f4657a293147d4b28533bc979bf8fa3b5ff1a9084bf0f894e8a0437597db4048"
+    },
+    {
+      "path": "patches/0230-title-strikethrough-and-case.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "c1886dce9c09c88e325c5ec5ff7c311bb7bca0a7ceab5ccb039f6e2cc72c9edd"
+    },
+    {
+      "path": "patches/0231-cloud-caption-count.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "3a860dcf6ec45a5a5c11725f268b9a35745fb99dea1d67bfd5250218d0853075"
     }
   ],
-  "sourceSha256": "a6974ad6b356f58bf78b51f9768fd234f0206d68c1a96f6c059dcaeb7486c1c0"
+  "sourceSha256": "bb250376b4b1d9681e792d61ed6867065032bebe4107827239665c77b80df379"
 }

@@ -258,6 +258,31 @@
       }
     }
   };
+  /** The mock's list line: "Child, guardian Taylor", "Guest until 31 Jan 2027", or the role. */
+  const kindOrRole = (user: UserAdminResponseDto) => {
+    if (user.accountKind === 'child') {
+      const guardians = (user.guardianIds ?? [])
+        .map((id) => users.find((other) => other.id === id)?.name)
+        .filter(Boolean);
+      return guardians.length > 0
+        ? $t('frameleaf_users_detail_child', { values: { guardian: guardians.join(', ') } })
+        : $t('frameleaf_userpage_kind_child');
+    }
+    if (user.accountKind === 'guest') {
+      return user.accessEndsAt
+        ? $t('frameleaf_users_detail_guest_until', {
+            values: {
+              date: formatDate(
+                new Date(user.accessEndsAt),
+                { day: 'numeric', month: 'short', year: 'numeric' },
+                $locale,
+              ),
+            },
+          })
+        : $t('frameleaf_userpage_kind_guest');
+    }
+    return user.isAdmin ? $t('frameleaf_users_role_admin') : $t('frameleaf_userpage_role_member');
+  };
   const joined = (user: UserAdminResponseDto) => {
     const date = formatDate(new Date(user.createdAt), { day: 'numeric', month: 'short', year: 'numeric' }, $locale);
     const active = lastActive.get(user.id);
@@ -387,15 +412,9 @@
   {@const status = statusOf(user)}
   {@const quota = accountQuotaUsage(user)}
   {@const used = user.quotaUsageInBytes ?? 0}
-  {@const identity = user.email || user.username || ''}
-  {@const roleText =
-    user.accountKind === 'child'
-      ? $t('frameleaf_userpage_kind_child')
-      : user.accountKind === 'guest'
-        ? $t('frameleaf_userpage_kind_guest')
-        : user.isAdmin
-          ? $t('frameleaf_users_role_admin')
-          : $t('frameleaf_userpage_role_member')}
+  {@const identity =
+    user.email || (user.username ? $t('frameleaf_users_detail_username', { values: { username: user.username } }) : '')}
+  {@const roleText = kindOrRole(user)}
   <Item
     name={user.id === selfId ? $t('frameleaf_users_you', { values: { name: user.name } }) : user.name}
     tag={isSupporter(user) ? supporter : undefined}

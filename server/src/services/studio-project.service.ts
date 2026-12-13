@@ -547,6 +547,7 @@ export class StudioProjectService {
       clientId: dto.clientId,
       leaseMs: STUDIO_LEASE_MS,
       takeover: dto.takeover === true,
+      expectedExpiresAt: dto.expectedExpiresAt ? new Date(dto.expectedExpiresAt) : undefined,
     });
 
     if (!leased) {

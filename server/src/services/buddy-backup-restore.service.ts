@@ -62,7 +62,12 @@ import { StudioResourceService } from 'src/services/studio-resource.service.js';
 import { BuddyExecutionError, BuddyPeerUnavailable } from 'src/utils/buddy-backup-client.js';
 import { BUDDY_UUID } from 'src/utils/buddy-backup-crypto.js';
 import { buddyFidelityFiles, buddyRestoreChecksum, readBuddyAssetFidelity } from 'src/utils/buddy-backup-fidelity.js';
-import { assertBuddyAlbumPlan, buddyLibraryForOwner, selectBuddyAlbumIds } from 'src/utils/buddy-backup-metadata.js';
+import {
+  assertBuddyAlbumPlan,
+  buddyAlbumTree,
+  buddyLibraryForOwner,
+  selectBuddyAlbumIds,
+} from 'src/utils/buddy-backup-metadata.js';
 import { BuddyBackupReader } from 'src/utils/buddy-backup-reader.js';
 import { buddyFileHash } from 'src/utils/buddy-backup-recovery.js';
 import {
@@ -389,11 +394,10 @@ export class BuddyBackupRestoreService {
     )
       throw new NotFoundException('Backup album unavailable');
     const all = Object.keys(manifest.library.assets);
+    // The albums above the chosen one come back too, but as structure only: their own items were not chosen.
     const albumIds =
       request.scope === 'album' && manifest.metadata
-        ? new Set(
-            selectBuddyAlbumIds(manifest.metadata, { ...request, assetIds: [] }, library.assets, auth.user.id, admin),
-          )
+        ? buddyAlbumTree(manifest.metadata, request.albumId!)
         : new Set(request.albumId ? [request.albumId] : []);
     let ids =
       request.scope === 'asset'

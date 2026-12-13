@@ -11,7 +11,7 @@ import type {
 } from 'src/schema/tables/photo-locations.table.js';
 import type { CloudLocationEstimate, PhotoLocationInsight } from 'src/utils/photo-locations.js';
 import { AssetType, AssetVisibility, UserStatus } from 'src/enum.js';
-import { withHiddenContentFilter } from 'src/utils/database.js';
+import { lockAssetRowsForExif, withHiddenContentFilter } from 'src/utils/database.js';
 import { isNotLocked } from 'src/utils/locked.js';
 import { LOCATION_ACTIVE_STATUSES } from 'src/utils/photo-locations.js';
 
@@ -363,6 +363,17 @@ export class PhotoLocationsRepository {
       )
         return false;
       const itemKeys = results.map((r) => r.itemKey);
+      // FL-2046: the asset rows before their exif rows, as metadata extraction takes them
+      const scanAssets = await tx
+        .selectFrom('photo_location_scan_item')
+        .select('assetId')
+        .where('scanId', '=', id)
+        .where('itemKey', 'in', itemKeys)
+        .execute();
+      await lockAssetRowsForExif(
+        tx,
+        scanAssets.map(({ assetId }) => assetId),
+      );
       // Lock coordinates before reading the snapshot: a concurrent GPS edit then clears any published result.
       await tx
         .selectFrom('asset_exif')
@@ -454,6 +465,8 @@ export class PhotoLocationsRepository {
 
   async dismiss(assetId: string, ownerId: string) {
     return this.db.transaction().execute(async (tx) => {
+      // FL-2046: the asset row before its exif row, as metadata extraction takes them
+      await lockAssetRowsForExif(tx, [assetId]);
       const asset = await tx
         .selectFrom('asset_exif')
         .innerJoin('asset', 'asset.id', 'asset_exif.assetId')

@@ -557,10 +557,6 @@ export async function createClaimImageInputs(
         assert.ok(retainedPixels <= 64_000_000, "IMAGE_RASTER_RESOURCE_LIMIT");
       }
       if (source.format === "hdr-png") {
-        assert.ok(
-          process.env.FRAMELEAF_HDR_IMAGES === "experimental",
-          "HDR_IMAGE_PROCESSING_DISABLED",
-        );
         const decoded = await decodeHdrRaster(
           source.bytes,
           sharp,
@@ -609,10 +605,6 @@ export async function createClaimImageInputs(
           );
         }
         if (encoding.dynamicRange === "hdr") {
-          assert.ok(
-            process.env.FRAMELEAF_HDR_IMAGES === "experimental",
-            "HDR_IMAGE_PROCESSING_DISABLED",
-          );
           assert.ok(
             encoding.reconstructionAvailable,
             "HDR_RECONSTRUCTION_UNAVAILABLE",

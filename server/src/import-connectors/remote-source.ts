@@ -38,6 +38,22 @@ export type RemoteItem = {
   /** Becomes the photo's description. */
   caption?: string;
   favourite?: boolean;
+  /** Keywords the source holds for the file (FL-1047). They become tags; a tag of the same name is used again. */
+  tags?: string[];
+  /** Hidden or private at the source. Whether that means Locked is the connection's choice, not the source's. */
+  private?: boolean;
+};
+
+/**
+ * What the import does with a file beyond its listing (FL-1047). A scan's `tags` and `private` are
+ * not kept between the scan and the download, so a source that has them answers here when the file
+ * is downloaded, from what that download already read.
+ */
+export type RemoteItemDetails = {
+  /** Become the photo's tags. */
+  tags?: string[];
+  /** The photo goes into Locked: it was private at the source and the connection asks for that. */
+  locked?: boolean;
 };
 
 /** Where a scan got to, as the source wants it remembered (a delta token, ETags per folder). */
@@ -70,6 +86,8 @@ export interface RemoteSource {
     range: { start: number; contentHash?: string; size?: number },
     signal: AbortSignal,
   ): Promise<Readable>;
+  /** Asked once per file, after its bytes arrived. A failure fails the file, so nothing private is imported unlocked. */
+  details?(remoteId: string, signal: AbortSignal): Promise<RemoteItemDetails>;
 }
 
 /**

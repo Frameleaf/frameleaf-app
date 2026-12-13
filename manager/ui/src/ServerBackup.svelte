@@ -6,7 +6,7 @@
   import { untrack } from 'svelte';
   import FolderPicker from './FolderPicker.svelte';
   import Icon from './Icon.svelte';
-  import { formatBytes, midSentence } from './presentation';
+  import { formatBytes, midSentence, standingCheck, unsoundBackups } from './presentation';
   import { when } from './OverviewPage.svelte';
 
   type Settings = {
@@ -78,6 +78,31 @@
   const measured = $derived(data.folders.some((folder: any) => folder.bytes !== undefined));
   const running = $derived(data.running);
   const failed = $derived(data.last?.state === 'failed');
+  const checking = $derived(running?.kind === 'verify');
+  const weekly = 'Checked every week, after Sunday’s backup.';
+  const count = (many: number, one: string, more: string) => (many === 1 ? `1 ${one}` : `${many.toLocaleString()} ${more}`);
+  /** What a check found wrong, as one sentence. */
+  function wrong({ snapshots = 0, missing = 0, damaged = 0, unsafe = 0 }: any) {
+    const found = [
+      damaged ? `${damaged} of ${count(snapshots + damaged, 'backup', 'backups')} can’t be opened` : '',
+      missing ? `${count(missing, 'stored piece is', 'stored pieces are')} missing` : '',
+      unsafe ? 'some stored data is damaged' : '',
+    ].filter(Boolean);
+    const sentence = found.length > 1 ? `${found.slice(0, -1).join(', ')} and ${found.at(-1)}` : found[0]!;
+    return `${sentence[0]!.toUpperCase()}${sentence.slice(1)}.`;
+  }
+  /** FL-2028: the newest check that ended, for its own row. One that was cut short doesn't hide a problem found before it. */
+  const checked = $derived.by(() => {
+    const last = data.check;
+    if (!last) return { tone: 'good', title: 'Not checked yet', detail: `Manager looks for anything missing or damaged in your backups. ${weekly}` };
+    const found = standingCheck(last);
+    if (unsoundBackups(found?.outcome))
+      return { tone: 'warning', title: 'Some backups may not restore fully', detail: `${wrong(found.outcome)} The files on this server aren’t affected. Back up now to make a complete new backup, then check again.` };
+    if (last.state === 'stopped') return { tone: 'good', title: 'The last check was stopped', detail: weekly };
+    if (last.state === 'failed') return { tone: 'warning', title: 'The last check didn’t finish', detail: `${problem[last.error] ?? last.error ?? 'Something went wrong.'} Your backups aren’t affected.` };
+    const { snapshots } = last.outcome;
+    return { tone: 'good', title: snapshots === 1 ? 'Your backup is complete' : `All ${snapshots} backups are complete`, detail: `Nothing is missing, and a sample was read back. Checked ${midSentence(when(last.at))}. ${weekly}` };
+  });
   const percent = $derived(running?.totalBytes ? Math.min(100, Math.floor((running.bytes / running.totalBytes) * 100)) : 0);
   const pickedBytes = $derived((entries ?? []).filter((entry) => picked.includes(entry.name)).reduce((sum, entry) => sum + entry.bytes, 0));
   const photosProtected = $derived(!!photosPath && draft.folders.includes(photosPath));
@@ -394,9 +419,9 @@
     if (item.kind === 'restore')
       return { icon: 'restore', title: `Restored ${outcome.files.toLocaleString()} ${outcome.files === 1 ? 'file' : 'files'}`, detail: formatBytes(outcome.bytes) + (outcome.movedAside ? ` · ${outcome.movedAside} already there, kept under another name` : '') };
     if (item.kind === 'verify')
-      return outcome.missing || outcome.damaged
-        ? { icon: 'warning', title: 'Check found a problem', detail: `${outcome.missing} stored pieces are missing and ${outcome.damaged} backups can’t be opened.` }
-        : { icon: 'shield', title: 'Check passed', detail: `All ${outcome.snapshots} backups can be restored.` };
+      return unsoundBackups(outcome)
+        ? { icon: 'warning', title: 'Check found a problem', detail: wrong(outcome) }
+        : { icon: 'shield', title: 'Check passed', detail: `${outcome.snapshots === 1 ? 'Your backup is' : `All ${outcome.snapshots} backups are`} complete · ${took(item)}` };
     return {
       icon: 'check-circle',
       title: 'Backed up',
@@ -668,12 +693,15 @@
     <div class="card-body">{@render scheduleFields()}</div>
     <div class="card-footer"><span>{data.next ? `Next backup ${nextText(data.next)}` : ''}</span><button class="button primary" disabled={busy || !edited} onclick={saveSettings}>Save</button></div>
   </section>
+  <section class="card mt16">
+    <div class="list-row sb-first"><Icon name="shield" /><div class="grow"><strong>Backup check</strong><p>Every week, after Sunday’s backup, Manager makes sure nothing in your backups is missing, and reads back a sample. If it finds a problem, the overview says so.</p></div></div>
+  </section>
 {:else if page === 'restore'}
   {@render heading('Restore', 'Bring back a file, a folder or everything, as it was on a date you choose.')}
   {@render restoringNow()}
   {@render restoreBody()}
 {:else if page === 'activity'}
-  {@render heading('Activity', 'Every backup and restore, newest first.')}
+  {@render heading('Activity', 'Every backup, check and restore, newest first.')}
   <section class="card">{@render history(data.runs)}</section>
 {:else if page === 'key'}
   {@render heading('Recovery key', 'The only way to open your backups on another server.')}
@@ -756,6 +784,9 @@
       {#if running?.kind === 'backup'}
         <div><span class="sb-eyebrow">Backing up now</span><h2 id="sb-status-title">{running.totalBytes ? `${percent}% · ${formatBytes(running.bytes)} of ${formatBytes(running.totalBytes)}` : 'Looking at your folders…'}</h2><p class="meta">{running.bytesPerSecond ? `${formatBytes(running.bytesPerSecond)} a second` : 'Starting'}{left(running.secondsLeft) ? `, ${left(running.secondsLeft)}` : ''}. The first backup takes the longest.</p></div>
         <button class="button quiet" disabled={busy} onclick={() => act('server-backup-stop')}><Icon name="stop" />Stop</button>
+      {:else if checking}
+        <div><span class="sb-eyebrow">Checking your backups</span><h2 id="sb-status-title">{running.totalBytes ? `${percent}% done` : 'Getting ready…'}</h2><p class="meta">Looking for anything missing or damaged. If a backup is due, it goes first.</p></div>
+        <button class="button quiet" disabled={busy} onclick={() => act('server-backup-stop')}><Icon name="stop" />Stop</button>
       {:else if running}
         <div><span class="sb-eyebrow">Restoring now</span><h2 id="sb-status-title">{running.files.toLocaleString()} files · {formatBytes(running.bytes)}</h2><p class="meta">Backups wait until the restore finishes.</p></div>
         <button class="button quiet" onclick={() => go('restore')}>Open Restore</button>
@@ -767,7 +798,10 @@
         <button class="button primary" disabled={busy} onclick={() => act('server-backup-run')}><Icon name="shield" />Back up now</button>
       {/if}
     </div>
-    {#if running?.kind === 'backup' && running.totalBytes}<div class="sb-bar"><div class="progress"><span style="width: {percent}%"></span></div></div>{/if}
+    {#if (running?.kind === 'backup' || checking) && running.totalBytes}<div class="sb-bar"><div class="progress"><span style="width: {percent}%"></span></div></div>{/if}
+  </section>
+  <section class="card mt16">
+    <div class="list-row sb-first sb-run sb-check-row" class:sb-failed={checked.tone === 'warning'}><Icon name={checked.tone === 'warning' ? 'warning' : 'check-circle'} /><div class="grow"><strong>{checked.title}</strong><p>{checked.detail}</p></div><button class="button quiet" disabled={busy || !!running || !data.snapshots.length} onclick={() => act('server-backup-check')}>{checking ? 'Checking…' : 'Check now'}</button></div>
   </section>
   <section class="card mt16">
     <div class="card-header"><h2>Protected</h2><button class="text-button sb-plain" onclick={() => go('folders')}>Manage</button></div>
@@ -811,6 +845,7 @@
   .sb-status .meta { font-size: 14px; }
   .sb-bar { padding: 0 20px 20px; }
   .sb-failed > :global(svg) { color: var(--amber) !important; }
+  .sb-check-row { align-items: center; padding: 20px; }
   .sb-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
   .sb-fields input { background: var(--raised); border: 1px solid var(--border); border-radius: 9px; color: var(--text); padding: 10px 11px; font-size: 14px; min-height: 40px; width: 100%; }
   .sb-chips { display: flex; flex-wrap: wrap; gap: 8px; }

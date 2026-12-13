@@ -54,12 +54,15 @@ export class StudioEditorImportController {
   @HttpCode(HttpStatus.CREATED)
   @Authenticated()
   @ApiConsumes('multipart/form-data')
-  @ApiBody({ description: 'A project file, or a CDL or LUT file to go with it', type: StudioBundleUploadCreateDto })
+  @ApiBody({
+    description: 'A project file, a CDL or LUT file to go with it, or a movie of the original',
+    type: StudioBundleUploadCreateDto,
+  })
   @UseInterceptors(StudioEditorImportUploadInterceptor)
   @Endpoint({
     summary: 'Upload a project file from another editor',
     description:
-      'Keeps a Final Cut Pro XML (.fcpxml, or a .fcpxmld bundle as a ZIP archive), Final Cut Pro 7 XML (.xml, which Premiere Pro and DaVinci Resolve also export), OpenTimelineIO (.otio, .otioz, or .otiod as a ZIP archive) or EDL (.edl) file for an import, or a CDL (.cdl, .cc, .ccc) or LUT (.cube) file to apply to the clips it names. Uploads are kept for 24 hours.',
+      'Keeps a Final Cut Pro XML (.fcpxml, or a .fcpxmld bundle as a ZIP archive), Final Cut Pro 7 XML (.xml, which Premiere Pro and DaVinci Resolve also export), OpenTimelineIO (.otio, .otioz, or .otiod as a ZIP archive) or EDL (.edl) file for an import, a CDL (.cdl, .cc, .ccc) or LUT (.cube) file to apply to the clips it names, or a movie exported from the other editor (.mov, .mp4, .m4v, .mxf) to compare the import with. Uploads are kept for 24 hours.',
     history: new HistoryBuilder().added('v3.5.0').beta('v3.5.0'),
   })
   uploadStudioEditorImportFile(

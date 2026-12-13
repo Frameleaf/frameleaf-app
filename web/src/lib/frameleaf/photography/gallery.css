@@ -662,7 +662,8 @@
   max-height: 65dvh;
   object-fit: contain;
 }
-.pc-comparison button {
+/* The favourite button under each photograph, not Try again inside a failed side (FL-1906). */
+.pc-comparison > div > button {
   margin-top: var(--fl-space-4);
 }
 /* The entrance sits between the studio's header and footer, in the studio's colours. */

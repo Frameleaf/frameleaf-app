@@ -1,7 +1,8 @@
 /**
  * The words of the editor controls added in one engine pass (FL-1562 "Your fonts", FL-1555 the
  * transition's sound and alignment, FL-1561 a sound clip's channels, FL-1563 marker ranges, notes and
- * clip markers, FL-1559 the grade panels, FL-1560 the timecode settings), translated by the host.
+ * clip markers, FL-1559 the grade panels, FL-1560 the timecode settings, FL-1644 the weight names),
+ * translated by the host.
  *
  * The controls live in the engine, whose locale files carry only its English for strings Frameleaf
  * adds. The host sends its own translation of each in `context.strings`, and the adapter writes it
@@ -19,6 +20,60 @@ export const ENGINE_CONTROLS_STRINGS = {
     host: 'frameleaf_studio_controls_fonts_weight_count',
     engine: 'engineControls.fonts.weightCount',
     values: ['number'],
+  },
+  // FL-1644: the Weight list's names, 100 to 900.
+  controlsFontsWeightName100: {
+    host: 'frameleaf_studio_controls_fonts_weight_name_100',
+    engine: 'engineControls.fonts.weightNames.100',
+  },
+  controlsFontsWeightName200: {
+    host: 'frameleaf_studio_controls_fonts_weight_name_200',
+    engine: 'engineControls.fonts.weightNames.200',
+  },
+  controlsFontsWeightName300: {
+    host: 'frameleaf_studio_controls_fonts_weight_name_300',
+    engine: 'engineControls.fonts.weightNames.300',
+  },
+  controlsFontsWeightName400: {
+    host: 'frameleaf_studio_controls_fonts_weight_name_400',
+    engine: 'engineControls.fonts.weightNames.400',
+  },
+  controlsFontsWeightName500: {
+    host: 'frameleaf_studio_controls_fonts_weight_name_500',
+    engine: 'engineControls.fonts.weightNames.500',
+  },
+  controlsFontsWeightName600: {
+    host: 'frameleaf_studio_controls_fonts_weight_name_600',
+    engine: 'engineControls.fonts.weightNames.600',
+  },
+  controlsFontsWeightName700: {
+    host: 'frameleaf_studio_controls_fonts_weight_name_700',
+    engine: 'engineControls.fonts.weightNames.700',
+  },
+  controlsFontsWeightName800: {
+    host: 'frameleaf_studio_controls_fonts_weight_name_800',
+    engine: 'engineControls.fonts.weightNames.800',
+  },
+  controlsFontsWeightName900: {
+    host: 'frameleaf_studio_controls_fonts_weight_name_900',
+    engine: 'engineControls.fonts.weightNames.900',
+  },
+  controlsTextStrikethrough: {
+    host: 'frameleaf_studio_controls_text_strikethrough',
+    engine: 'engineControls.text.strikethrough',
+  },
+  controlsTextCase: { host: 'frameleaf_studio_controls_text_case', engine: 'engineControls.text.case' },
+  controlsTextCaseAsTyped: {
+    host: 'frameleaf_studio_controls_text_case_as_typed',
+    engine: 'engineControls.text.caseAsTyped',
+  },
+  controlsTextCaseAllCaps: {
+    host: 'frameleaf_studio_controls_text_case_all_caps',
+    engine: 'engineControls.text.caseAllCaps',
+  },
+  controlsTextCaseSmallCaps: {
+    host: 'frameleaf_studio_controls_text_case_small_caps',
+    engine: 'engineControls.text.caseSmallCaps',
   },
   controlsFontsKeptNote: { host: 'frameleaf_studio_controls_fonts_kept_note', engine: 'engineControls.fonts.keptNote' },
   controlsFontsAddFailed: {

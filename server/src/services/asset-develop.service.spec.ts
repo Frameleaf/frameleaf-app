@@ -1,10 +1,12 @@
+import { encryptFile, generateKeyPair } from '@frameleaf/locked-crypto';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { stat, writeFile } from 'node:fs/promises';
+import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
 import type { Mock } from 'vitest';
+import { StorageCore } from 'src/cores/storage.core.js';
 import {
   AssetDevelopArtifactKind,
   AssetDevelopFileKind,
@@ -15,6 +17,7 @@ import {
 } from 'src/dtos/asset-develop.dto.js';
 import { AssetType, AssetVisibility, ChecksumAlgorithm, JobName, JobStatus, Permission } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
+import { SharpResourceLimitError } from 'src/queue/sharp-protocol.js';
 import { QueueExecution } from 'src/queue/types.js';
 import {
   AssetDevelopRepository,
@@ -38,6 +41,13 @@ import {
 import { importDarktable } from 'src/utils/develop-import/darktable.js';
 import { readDevelopXmp } from 'src/utils/develop-import/xmp.js';
 import { defaultDevelopRecipe } from 'src/utils/develop-recipe.js';
+import { lockedKeys } from 'src/utils/locked-key-holder.js';
+import {
+  LockedKeyUnavailableError,
+  clearLockedKeyOwners,
+  clearLockedPathCache,
+  resetLockedTmpCheck,
+} from 'src/utils/locked-read.js';
 import { MEDIA_OPERATION_AUTO_RETRY_DELAY_MS } from 'src/utils/media-operation.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
@@ -130,6 +140,7 @@ describe(AssetDevelopService.name, () => {
       get: vi.fn(),
       getCurrent: vi.fn(),
       create: vi.fn(),
+      updateRecipe: vi.fn(),
       update: vi
         .fn()
         .mockImplementation((id: string, patch: Partial<AssetDevelopRevision>) =>
@@ -146,6 +157,7 @@ describe(AssetDevelopService.name, () => {
       publishBatchRendered: vi.fn(),
       requestCancel: vi.fn().mockResolvedValue(void 0),
       isCancelRequested: vi.fn().mockResolvedValue(false),
+      failUnlessCancelled: vi.fn().mockResolvedValue(true),
       releaseRemovedAssetRevisions: vi.fn().mockResolvedValue([]),
       listUnfinished: vi.fn().mockResolvedValue([]),
       getStyleBatch: vi.fn(),
@@ -234,6 +246,115 @@ describe(AssetDevelopService.name, () => {
     expect(developRepository.create.mock.calls[0][0].recipe).toEqual(recipe);
     developRepository.listByAsset.mockResolvedValue([revisionStub({ recipe })]);
     expect((await sut.get(authStub.user1, asset.id)).revisions[0].recipe).toEqual(recipe);
+  });
+
+  it('keeps a patch over a key-frame version of an HDR Live Photo at version 1, so the key frame is inherited', async () => {
+    const motion = revisionStub({
+      assetId: asset.id,
+      recipe: { ...defaultDevelopRecipe(), keyFrame: { timeMs: 1000 } },
+    });
+    developRepository.get.mockResolvedValue(motion);
+    mocks.media.inspectImageEncoding.mockResolvedValue({
+      dynamicRange: 'hdr',
+      gainMap: 'apple-legacy',
+      reconstructionAvailable: true,
+    });
+    developRepository.create.mockImplementation((input) => Promise.resolve(revisionStub({ recipe: input.recipe })));
+    await sut.save(authStub.user1, asset.id, {
+      recipe: { version: 1, contrast: 20 },
+      sourceRevisionId: motion.id,
+      render: false,
+    });
+    expect(developRepository.create.mock.calls[0][0]).toMatchObject({ hdrSource: false, recipeVersion: 1 });
+    // without a key frame to inherit, the same patch is carried to HDR
+    developRepository.get.mockResolvedValue(revisionStub({ assetId: asset.id, recipe: defaultDevelopRecipe() }));
+    await sut.save(authStub.user1, asset.id, {
+      recipe: { version: 1, contrast: 20 },
+      sourceRevisionId: motion.id,
+      render: false,
+    });
+    expect(developRepository.create.mock.calls[1][0]).toMatchObject({ hdrSource: true, recipeVersion: 6 });
+    // a patch that brings the key frame itself, over an ordinary version, stays version 1 too
+    await sut.save(authStub.user1, asset.id, {
+      recipe: { version: 1, keyFrame: { timeMs: 1000 } },
+      sourceRevisionId: motion.id,
+      render: false,
+    });
+    expect(developRepository.create.mock.calls[2][0]).toMatchObject({ hdrSource: false, recipeVersion: 1 });
+  });
+
+  it('refuses a save and a preview of a Locked original whose key the viewer is not allowed, though it is loaded', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'develop-locked-'));
+    vi.stubEnv('FRAMELEAF_LOCKED_TMP', path.join(dir, 'shm'));
+    vi.stubEnv('FRAMELEAF_LOCKED_TMP_ALLOW_DISK', 'true');
+    resetLockedTmpCheck();
+    clearLockedPathCache();
+    clearLockedKeyOwners();
+    StorageCore.setMediaLocation(dir);
+    const someoneElse = '00000000-0000-4000-8000-0000000000ee';
+    const keys = generateKeyPair();
+    const sealed = path.join(dir, 'IMG_0001.jpg');
+    writeFileSync(`${sealed}.src`, Buffer.alloc(4096, 1));
+    await encryptFile(`${sealed}.src`, sealed, [{ publicKey: keys.publicKey }], {
+      assetId: asset.id,
+      kind: 'original',
+      originalFileName: 'IMG_0001.jpg',
+      mime: 'image/jpeg',
+    });
+    await mkdir(path.join(dir, 'locked-keys'));
+    writeFileSync(
+      path.join(dir, 'locked-keys', `${someoneElse}.json`),
+      JSON.stringify({
+        format: 'frameleaf-locked-key/1',
+        userId: someoneElse,
+        publicKey: keys.publicKey.toString('base64'),
+      }),
+    );
+    // the key is in memory, as it is while its owner is signed in, but not for this viewer
+    lockedKeys.load(someoneElse, keys.publicKey, Buffer.from(keys.privateKey), null);
+    try {
+      mocks.asset.getById.mockResolvedValue({ ...asset, originalPath: sealed } as never);
+      mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue({
+        ...getForGenerateThumbnail(asset),
+        originalPath: sealed,
+      });
+      await expect(
+        sut.save(authStub.user1, asset.id, { recipe: defaultDevelopRecipe(), render: false }),
+      ).rejects.toBeInstanceOf(LockedKeyUnavailableError);
+      await expect(
+        sut.preview(authStub.user1, asset.id, { recipe: defaultDevelopRecipe(), size: 640 }),
+      ).rejects.toBeInstanceOf(LockedKeyUnavailableError);
+      expect(mocks.media.inspectImageEncoding).not.toHaveBeenCalled();
+      expect(developRepository.create).not.toHaveBeenCalled();
+      // once the owner lets this viewer use the key, the same request reads the photo
+      lockedKeys.grant(authStub.user1.user.id, someoneElse);
+      mocks.media.inspectImageEncoding.mockResolvedValue({
+        dynamicRange: 'sdr',
+        gainMap: 'none',
+        reconstructionAvailable: false,
+      });
+      developRepository.create.mockImplementation((input) => Promise.resolve(revisionStub({ recipe: input.recipe })));
+      await sut.save(authStub.user1, asset.id, { recipe: defaultDevelopRecipe(), render: false });
+      expect(mocks.media.inspectImageEncoding).toHaveBeenCalledTimes(1);
+      mocks.media.encodeDevelopOutput.mockResolvedValue(Buffer.from('jpeg-bytes'));
+      await sut.preview(authStub.user1, asset.id, { recipe: defaultDevelopRecipe(), size: 640 });
+      // the preview was decoded from a plain copy, never from the sealed file
+      expect(mocks.media.decodeImage).toHaveBeenCalledTimes(1);
+      expect(mocks.media.decodeImage.mock.calls[0][0]).not.toBe(sealed);
+    } finally {
+      lockedKeys.clear();
+      clearLockedKeyOwners();
+      clearLockedPathCache();
+      vi.unstubAllEnvs();
+      resetLockedTmpCheck();
+    }
+  });
+
+  it('saves a draft on an original too large for the HDR codec to inspect, as an ordinary edit', async () => {
+    mocks.media.inspectImageEncoding.mockRejectedValue(new SharpResourceLimitError('HDR encoded input is too large'));
+    developRepository.create.mockImplementation((input) => Promise.resolve(revisionStub({ recipe: input.recipe })));
+    const saved = await sut.save(authStub.user1, asset.id, { recipe: defaultDevelopRecipe(), render: false });
+    expect(saved.recipe).toMatchObject({ version: 1 });
   });
 
   it.each([
@@ -825,7 +946,6 @@ describe(AssetDevelopService.name, () => {
       await expect(stat(outputPath)).rejects.toMatchObject({ code: 'ENOENT' });
     });
     it('returns the published HDR JPEG without another encode and labels it as a still', async () => {
-      vi.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
       developRepository.get.mockResolvedValue(published());
       const file = await sut.getFile(authStub.user1, asset.id, 'rev', AssetDevelopFileKind.Master, 'sdr', 'hdr-jpeg');
       expect(file).toMatchObject({ path: '/data/hdr.jpg', contentType: 'image/jpeg' });
@@ -850,7 +970,6 @@ describe(AssetDevelopService.name, () => {
       ).rejects.toThrow('HDR HEIC export is unavailable');
     });
     it('exports an independently encoded HDR HEIC still through the admitted worker and releases its copy', async () => {
-      vi.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
       developRepository.get.mockResolvedValue(published());
       mocks.media.getHdrCodecCapabilities.mockResolvedValue({ heicPqEncoder: true } as never);
       mocks.media.generateHdrRenditions.mockImplementation(async (_input, outputs) => {
@@ -883,7 +1002,6 @@ describe(AssetDevelopService.name, () => {
       vi.unstubAllEnvs();
     });
     it.each(['cancel', 'changed', 'revoked'])('removes the HEIC attempt when %s prevents delivery', async (failure) => {
-      vi.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
       developRepository.get.mockResolvedValue(published());
       mocks.media.getHdrCodecCapabilities.mockResolvedValue({ heicPqEncoder: true } as never);
       const controller = new AbortController();
@@ -914,12 +1032,11 @@ describe(AssetDevelopService.name, () => {
       await expect(stat(output)).rejects.toMatchObject({ code: 'ENOENT' });
       vi.unstubAllEnvs();
     });
-    it('requires a master and refuses disabled HDR output', async () => {
-      developRepository.get.mockResolvedValue(published());
+    it('requires a master, and an HDR master for HDR output', async () => {
+      developRepository.get.mockResolvedValue({ ...published(), hdrMasterPath: null });
       await expect(
         sut.getFile(authStub.user1, asset.id, 'rev', AssetDevelopFileKind.Preview, 'sdr', 'sdr-jpeg'),
       ).rejects.toThrow('Still exports require the full-resolution master');
-      vi.stubEnv('FRAMELEAF_HDR_IMAGES', '');
       await expect(
         sut.getFile(authStub.user1, asset.id, 'rev', AssetDevelopFileKind.Master, 'sdr', 'hdr-jpeg'),
       ).rejects.toThrow('HDR rendition is unavailable');
@@ -942,9 +1059,35 @@ describe(AssetDevelopService.name, () => {
     });
   });
 
+  describe('createImportedVersion', () => {
+    it('keeps a darktable history on an HDR photo, unapplied, and says so in the version name', async () => {
+      mocks.media.inspectImageEncoding.mockResolvedValue({
+        dynamicRange: 'hdr',
+        gainMap: 'apple-legacy',
+        referenceWhite: 203,
+        reconstructionAvailable: true,
+      });
+      developRepository.create.mockResolvedValue(revisionStub({ status: AssetDevelopRevisionStatus.Rendered }));
+      const replay = { modules: [] };
+      await sut.createImportedVersion(
+        asset.id,
+        { ...defaultDevelopRecipe(), imported: { darktable: { replay } } } as never,
+        'checksum',
+        'darktable',
+      );
+      expect(developRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          label: 'From darktable (kept, not applied: HDR photo)',
+          recipeVersion: 6,
+          recipe: expect.objectContaining({ imported: { darktable: { unrendered: replay } } }),
+        }),
+      );
+    });
+  });
+
   describe('preview', () => {
     it.each([true, false])(
-      'refuses silent HDR flattening even when reconstruction is available: %s',
+      'carries an SDR recipe on an HDR photo to the HDR renderer and never the SDR decoder: %s',
       async (available) => {
         mocks.media.inspectImageEncoding.mockResolvedValue({
           dynamicRange: 'hdr',
@@ -957,7 +1100,7 @@ describe(AssetDevelopService.name, () => {
             recipe: defaultDevelopRecipe(),
             size: 640,
           }),
-        ).rejects.toThrow('HDR-preserving Develop rendering is not available');
+        ).rejects.toThrow('HDR renderer');
         expect(mocks.media.decodeImage).not.toHaveBeenCalled();
         expect(mocks.media.encodeDevelopOutput).not.toHaveBeenCalled();
         expect(mocks.storage.rename).not.toHaveBeenCalled();
@@ -1021,6 +1164,50 @@ describe(AssetDevelopService.name, () => {
     );
   });
 
+  it.each([
+    [true, JobStatus.Failed],
+    [false, JobStatus.Skipped],
+  ])(
+    'fails a darktable recipe on an HDR photo in one step, and leaves a cancelled one alone: %s',
+    async (failed, status) => {
+      const revision = revisionStub({
+        assetId: asset.id,
+        recipe: { version: 2 },
+        status: AssetDevelopRevisionStatus.Queued,
+      });
+      developRepository.get.mockResolvedValue(revision);
+      mocks.media.inspectImageEncoding.mockResolvedValue({
+        dynamicRange: 'hdr',
+        gainMap: 'iso-21496',
+        reconstructionAvailable: true,
+      });
+      developRepository.failUnlessCancelled.mockResolvedValue(failed);
+      await expect(sut.handleRender({ id: revision.id })).resolves.toBe(status);
+      expect(developRepository.failUnlessCancelled).toHaveBeenCalledWith(revision.id, expect.stringContaining('SDR'));
+      expect(developRepository.update).not.toHaveBeenCalled();
+      expect(developRepository.beginAttempt).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['scan.tif', true],
+    ['IMG_0001.HEIC', false],
+    ['pano.jpg', false],
+  ])(
+    'an original too large for the HDR codec to inspect renders as SDR only when it cannot be HDR: %s',
+    async (name, renders) => {
+      mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue({
+        ...getForGenerateThumbnail(asset),
+        originalFileName: name,
+      });
+      mocks.media.inspectImageEncoding.mockRejectedValue(new SharpResourceLimitError('HDR encoded input is too large'));
+      mocks.media.encodeDevelopOutput.mockResolvedValue(Buffer.from('jpeg-bytes'));
+      const preview = sut.preview(authStub.user1, asset.id, { recipe: defaultDevelopRecipe(), size: 640 });
+      await (renders ? preview : expect(preview).rejects.toBeInstanceOf(SharpResourceLimitError));
+      expect(mocks.media.decodeImage).toHaveBeenCalledTimes(renders ? 1 : 0);
+    },
+  );
+
   describe.each([3, 4, 5, 6])('HDR version %s', (version) => {
     beforeEach(() =>
       mocks.media.getHdrCodecCapabilities.mockResolvedValue({
@@ -1033,7 +1220,6 @@ describe(AssetDevelopService.name, () => {
     );
     const recipe = { version, exposure: 1 };
     it('rejects an unavailable historical renderer before saving or publishing', async () => {
-      vi.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
       try {
         mocks.media.getHdrCodecCapabilities.mockResolvedValue({
           libheif: '1.23.3',
@@ -1054,23 +1240,18 @@ describe(AssetDevelopService.name, () => {
         vi.unstubAllEnvs();
       }
     });
-    it('refuses rendering while disabled before creating history or media', async () => {
-      vi.stubEnv('FRAMELEAF_HDR_IMAGES', '');
-      try {
-        await expect(sut.save(authStub.user1, asset.id, { recipe, render: true })).rejects.toBeInstanceOf(
-          BadRequestException,
-        );
-        expect(developRepository.create).not.toHaveBeenCalled();
-        await expect(sut.preview(authStub.user1, asset.id, { recipe, size: 256 })).rejects.toBeInstanceOf(
-          BadRequestException,
-        );
-        expect(mocks.media.generateHdrRenditions).not.toHaveBeenCalled();
-      } finally {
-        vi.unstubAllEnvs();
-      }
+    it('refuses HDR rendering without the installed HDR renderer, before creating history or media', async () => {
+      mocks.media.getHdrCodecCapabilities.mockResolvedValue(null);
+      await expect(sut.save(authStub.user1, asset.id, { recipe, render: true })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(developRepository.create).not.toHaveBeenCalled();
+      await expect(sut.preview(authStub.user1, asset.id, { recipe, size: 256 })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(mocks.media.generateHdrRenditions).not.toHaveBeenCalled();
     });
     it('publishes HDR and compatible SDR together without legacy pixel decoding or motion changes', async () => {
-      vi.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
       try {
         const revision = revisionStub({
           assetId: asset.id,
@@ -1136,7 +1317,6 @@ describe(AssetDevelopService.name, () => {
       }
     });
     it('never adopts a failed four-output set or deletes previous working files', async () => {
-      vi.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
       try {
         const revision = revisionStub({
           assetId: asset.id,
@@ -1168,7 +1348,6 @@ describe(AssetDevelopService.name, () => {
       }
     });
     it('aborts the isolated HDR call on a shared-row cancellation without publication', async () => {
-      vi.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
       try {
         const revision = revisionStub({
           assetId: asset.id,
@@ -1192,7 +1371,6 @@ describe(AssetDevelopService.name, () => {
       }
     });
     it('rejects a changed normalized fill before the worker consumes it', async () => {
-      vi.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
       try {
         const fill = 'e'.repeat(64);
         developRepository.getArtifacts.mockImplementation((_assetId: string, ids: string[]) =>
@@ -1219,7 +1397,6 @@ describe(AssetDevelopService.name, () => {
       }
     });
     it('retains HDR preview bytes only until the response has been read and defaults to SDR', async () => {
-      vi.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
       try {
         mocks.media.generateHdrRenditions.mockResolvedValue([]);
         mocks.storage.readFile.mockResolvedValue(Buffer.from('server-authoritative-preview'));

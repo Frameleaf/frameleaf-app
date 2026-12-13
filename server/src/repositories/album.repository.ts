@@ -37,6 +37,7 @@ import {
   subfolderSql,
   versionVisibleTo,
 } from 'src/utils/album-folders.js';
+import { type SubAlbumAccessChange, reconcileSubAlbumAccess } from 'src/utils/album-subtree.js';
 import { albumCoverReplacement, albumNewestCover, getBestPhotoScoreTable } from 'src/utils/cover-references.js';
 import {
   anyUuid,
@@ -775,28 +776,42 @@ export class AlbumRepository {
       .execute();
     return rows.map((r) => r.id);
   }
-  async restoreAll(userId: string): Promise<void> {
-    await this.db
-      .updateTable('album')
-      .set({ deletedAt: null })
-      .where(isAlbumOwned(userId))
-      // FL-1298: a merged-away album stays gone until its merge is undone or purged.
-      .where(({ not, exists, selectFrom }) =>
-        not(
-          exists(
-            selectFrom('album_change')
-              .innerJoin('album_change_run', 'album_change_run.id', 'album_change.runId')
-              .select('album_change.runId')
-              .whereRef('album_change.albumId', '=', 'album.id')
-              .where('album_change.kind', '=', ALBUM_CHANGE_SOFT_DELETED)
-              .where('album_change_run.status', '!=', AlbumChangeRunStatus.Undone),
+  /** FL-2070: also returns whose access to shared albums changed, to tell their open pages. */
+  async restoreAll(userId: string): Promise<SubAlbumAccessChange[]> {
+    return this.db.transaction().execute(async (tx) => {
+      await lockAlbumHierarchy(tx);
+      const restored = await tx
+        .updateTable('album')
+        .set({ deletedAt: null })
+        .where(isAlbumOwned(userId))
+        // FL-1298: a merged-away album stays gone until its merge is undone or purged.
+        .where(({ not, exists, selectFrom }) =>
+          not(
+            exists(
+              selectFrom('album_change')
+                .innerJoin('album_change_run', 'album_change_run.id', 'album_change.runId')
+                .select('album_change.runId')
+                .whereRef('album_change.albumId', '=', 'album.id')
+                .where('album_change.kind', '=', ALBUM_CHANGE_SOFT_DELETED)
+                .where('album_change_run.status', '!=', AlbumChangeRunStatus.Undone),
+            ),
           ),
-        ),
-      )
-      .execute();
+        )
+        .returning('album.id')
+        .execute();
+      const ids = restored.map(({ id }) => id);
+      // the albums in a restored space, and a restored album that is in somebody's space
+      const toReconcile = new Set([...ids, ...(await this.getAlbumIdsInSpaces(tx, ids))]);
+      const changes: SubAlbumAccessChange[] = [];
+      for (const id of toReconcile) {
+        changes.push(...(await reconcileSubAlbumAccess(tx, id)));
+      }
+      return changes;
+    });
   }
-  async softDeleteAll(userId: string): Promise<void> {
-    await this.db.transaction().execute(async (tx) => {
+  async softDeleteAll(userId: string): Promise<SubAlbumAccessChange[]> {
+    return this.db.transaction().execute(async (tx) => {
+      await lockAlbumHierarchy(tx);
       // Match derivative publication's album order before the bulk update acquires any row locks.
       const albums = await tx
         .selectFrom('album')
@@ -810,11 +825,23 @@ export class AlbumRepository {
         .set({ deletedAt: new Date() })
         .where('id', '=', anyUuid(albums.map(({ id }) => id)))
         .execute();
+      const inSpaces = await this.getAlbumIdsInSpaces(
+        tx,
+        albums.map(({ id }) => id),
+      );
+      const changes: SubAlbumAccessChange[] = [];
+      for (const id of inSpaces) changes.push(...(await reconcileSubAlbumAccess(tx, id)));
+      return changes;
     });
   }
   async deleteAll(userId: string): Promise<void> {
     await this.db.transaction().execute(async (tx) => {
+      await lockAlbumHierarchy(tx);
       const albums = await tx.selectFrom('album').select('id').where(isAlbumOwned(userId)).execute();
+      const inSpaces = await this.getAlbumIdsInSpaces(
+        tx,
+        albums.map(({ id }) => id),
+      );
       await this.smartAlbums.deleteAlbums(
         albums.map(({ id }) => id),
         tx,
@@ -826,7 +853,19 @@ export class AlbumRepository {
         tx,
       );
       await tx.deleteFrom('album').where(isAlbumOwned(userId)).execute();
+      for (const id of inSpaces) await reconcileSubAlbumAccess(tx, id);
     });
+  }
+  /** FL-2070: the albums in any of these spaces, whose view access ends when the space goes. */
+  private async getAlbumIdsInSpaces(tx: Kysely<DB>, spaceIds: string[]): Promise<string[]> {
+    const rows = await tx
+      .selectFrom('shared_space_album')
+      .select('linkedAlbumId')
+      .distinct()
+      .where('albumId', '=', anyUuid(spaceIds))
+      .where('includeSubAlbums', 'is not', null)
+      .execute();
+    return rows.map(({ linkedAlbumId }) => linkedAlbumId);
   }
   @GenerateSql({ params: [[DummyValue.UUID]] })
   @Chunked()
@@ -1055,6 +1094,8 @@ export class AlbumRepository {
               .select(['id_ancestor', sql<string>`${newId}::uuid`.as('id_descendant')]),
           )
           .execute();
+        // FL-2068: people the album above was shared with, sub-albums included, get this one too
+        await reconcileSubAlbumAccess(tx, newId);
       }
       return result;
     };
@@ -1062,6 +1103,9 @@ export class AlbumRepository {
   }
   update(id: string, album: Updateable<AlbumTable>, authUserId: string) {
     return this.db.transaction().execute(async (tx) => {
+      if (album.isLocked !== undefined) {
+        await lockAlbumHierarchy(tx);
+      }
       const result = await tx
         .updateTable('album')
         .set(album)
@@ -1070,6 +1114,10 @@ export class AlbumRepository {
         .returning(withSharedLink)
         .returning(withAlbumUsers(authUserId))
         .executeTakeFirstOrThrow();
+      if (album.isLocked !== undefined) {
+        // FL-2068: a Locked album, and what is below it, is not shared by an album above
+        await reconcileSubAlbumAccess(tx, id);
+      }
       return result;
     });
   }
@@ -1087,10 +1135,10 @@ export class AlbumRepository {
     return !!result;
   }
 
-  async delete(id: string): Promise<void> {
-    await this.db.transaction().execute(async (tx) => {
+  async delete(id: string): Promise<SubAlbumAccessChange[]> {
+    return this.db.transaction().execute(async (tx) => {
       await lockAlbumHierarchy(tx);
-      await this.deleteIn(tx, id);
+      return this.deleteIn(tx, id);
     });
   }
   async deleteFailedClassificationAlbum(id: string, ownerId: string): Promise<void> {
@@ -1110,19 +1158,24 @@ export class AlbumRepository {
     });
   }
   /** Kept for existing callers; every album deletion now preserves children. */
-  async deleteCollection(id: string): Promise<void> {
-    await this.delete(id);
+  async deleteCollection(id: string): Promise<SubAlbumAccessChange[]> {
+    return this.delete(id);
   }
 
-  async deleteIn(tx: Transaction<DB>, id: string): Promise<void> {
+  /** Returns the sub-album access the delete changed, for the caller to announce. */
+  async deleteIn(tx: Transaction<DB>, id: string): Promise<SubAlbumAccessChange[]> {
     const album = await tx.selectFrom('album').select('parentId').where('id', '=', id).forUpdate().executeTakeFirst();
-    if (!album) return;
+    if (!album) return [];
+    const changes: SubAlbumAccessChange[] = [];
     const children = await tx.selectFrom('album').select('id').where('parentId', '=', id).forUpdate().execute();
-    for (const child of children) await this.reparentIn(tx, child.id, album.parentId);
+    for (const child of children) changes.push(...(await this.reparentIn(tx, child.id, album.parentId)));
     await this.smartAlbums.deleteAlbums([id], tx);
     await this.deletePositions({ albumIds: [id] }, tx);
     await this.deleteCoverFollowsNewest([id], tx);
+    const inSpace = await this.getAlbumIdsInSpaces(tx, [id]);
     await tx.deleteFrom('album').where('id', '=', id).execute();
+    for (const albumId of inSpace) changes.push(...(await reconcileSubAlbumAccess(tx, albumId)));
+    return changes;
   }
   /**
    * FL-52: forget custom-order rows for deleted albums, or for a deleted person. Cleanup never
@@ -1219,15 +1272,19 @@ export class AlbumRepository {
    * the final backstop and will abort the transaction if a concurrent writer
    * still manages to introduce a cycle.
    */
-  async reparent(id: string, newParentId: string | null, expectedParentId?: string | null): Promise<void> {
-    await this.db.transaction().execute((tx) => this.reparentIn(tx, id, newParentId, expectedParentId));
+  async reparent(
+    id: string,
+    newParentId: string | null,
+    expectedParentId?: string | null,
+  ): Promise<SubAlbumAccessChange[]> {
+    return this.db.transaction().execute((tx) => this.reparentIn(tx, id, newParentId, expectedParentId));
   }
   async reparentIn(
     tx: Transaction<DB>,
     id: string,
     newParentId: string | null,
     expectedParentId?: string | null,
-  ): Promise<void> {
+  ): Promise<SubAlbumAccessChange[]> {
     await lockAlbumHierarchy(tx);
     if (newParentId === id) throw new BadRequestException('An album cannot be its own parent');
     if (expectedParentId !== undefined) {
@@ -1290,6 +1347,8 @@ export class AlbumRepository {
         )
         .execute();
     }
+    // FL-2068: access that came from an album above follows the move
+    return reconcileSubAlbumAccess(tx, id);
   }
   /**
    * FL-52: the custom order one person gave their album directory, as album id → position. Only

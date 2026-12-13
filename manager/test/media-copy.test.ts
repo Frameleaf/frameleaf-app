@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, rm, symlink, chmod, stat, utimes } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, readlink, rm, symlink, chmod, stat, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -43,6 +43,41 @@ test('source links are refused without following them', async () => {
     await symlink('/outside-the-authorized-library', join(source, 'link'));
     await assert.rejects(freeze(source, manifest), /unsupported_media_entry/);
   });
+});
+test("Frameleaf's landmark-icon link is copied as a link, at the thumbnails root or in a library's thumbs (FL-2050)", async () => {
+  for (const prefix of ['', 'thumbs/']) {
+    await fixture(async (source, destination, manifest, cancel) => {
+      await mkdir(join(source, prefix, '.landmark-icons', 'v1'), { recursive: true });
+      await writeFile(join(source, prefix, '.landmark-icons', 'v1', 'icons.json'), '{}');
+      await symlink('v1', join(source, prefix, '.landmark-icons', 'current'));
+      await freeze(source, manifest);
+      await copy(source, destination, manifest, cancel);
+      // A retry copies over the link already in the destination.
+      await copy(source, destination, manifest, cancel);
+      await verify(source, destination, manifest);
+      assert.equal(await readlink(join(destination, prefix, '.landmark-icons', 'current')), 'v1');
+      assert.equal(await readFile(join(destination, prefix, '.landmark-icons', 'current', 'icons.json'), 'utf8'), '{}');
+      await rm(join(destination, prefix, '.landmark-icons', 'current'));
+      await symlink('v2', join(destination, prefix, '.landmark-icons', 'current'));
+      await assert.rejects(verify(source, destination, manifest), /media_copy_mismatch/);
+    });
+  }
+});
+test('any other link, or the landmark-icon link aimed outside its folder, is still refused', async () => {
+  for (const [path, target] of [
+    ['.landmark-icons/current', '/outside-the-authorized-library'],
+    ['.landmark-icons/current', '../thumbs'],
+    ['.landmark-icons/current', '..'],
+    ['.landmark-icons/other', 'v1'],
+    ['current', 'v1'],
+    ['library/.landmark-icons/current', 'v1'],
+  ]) {
+    await fixture(async (source, _destination, manifest) => {
+      await mkdir(join(source, path, '..', 'v1'), { recursive: true });
+      await symlink(target, join(source, path));
+      await assert.rejects(freeze(source, manifest), /unsupported_media_entry/, `${path} -> ${target}`);
+    });
+  }
 });
 test('changed source or destination bytes and unexpected files refuse verification', async () => {
   await fixture(async (source, destination, manifest, cancel) => {

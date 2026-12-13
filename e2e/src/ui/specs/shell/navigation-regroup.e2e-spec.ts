@@ -4,9 +4,11 @@ import { setupBaseMockApiRoutes } from 'src/ui/mock-network/base-network.js';
 
 /**
  * FL-1806 (approved 2026-11-26): the rail has no Tools section; Explore shows People & pets and
- * Places & map; All shared sits under Albums; the footer reads Library care, Trash, Settings,
- * Support. Settings lists preferences only, grouped You, Library, Server, and Library care and
- * Trash open beside the library rail. Clients is always in the top bar.
+ * Places & map. Settings is grouped You, Library, Server, and Trash opens beside the library rail.
+ * Clients is always in the top bar.
+ *
+ * FL-2069 (approved 2026-12-12): everything shared is one section of the rail, and Library care and
+ * Automations are in Settings' list instead of the footer, which reads Trash, Settings, Support.
  *
  * FL-1886 (owner, 2026-12-01): Import is seldom used, so it is in Settings again and off the rail,
  * and an account can take any entry but Library and Settings out of its own sidebar.
@@ -33,7 +35,7 @@ test.describe('Navigation and Settings regroup (FL-1806)', () => {
   });
 
   test('the rail has no Tools section and the footer lists the places', async ({ page }) => {
-    await page.goto('/user-settings?area=care');
+    await page.goto('/user-settings?area=trash&section=contents');
     const nav = rail(page);
 
     // The mocked account has People turned off, so People & pets opens Pets.
@@ -44,32 +46,40 @@ test.describe('Navigation and Settings regroup (FL-1806)', () => {
     for (const name of ['Pets', 'Map', 'Workflows', 'RAW support', 'Clients']) {
       await expect(nav.getByRole('link', { name, exact: true })).toHaveCount(0);
     }
-    for (const name of ['Library care', 'Trash', 'Settings']) {
+    for (const name of ['Trash', 'Settings']) {
       await expect(railLink(page, name)).toBeVisible();
     }
-    await expect(railLink(page, 'Import')).toHaveCount(0);
-    await expect(railLink(page, 'Library care')).toHaveAttribute('aria-current', 'page');
-  });
-
-  test('Library care and Trash open beside the rail, without the Settings list', async ({ page }) => {
-    for (const [address, current] of [
-      ['/user-settings?area=care', 'Library care'],
-      ['/user-settings?area=trash&section=contents', 'Trash'],
-    ]) {
-      await page.goto(address);
-      await expect(rail(page)).toBeVisible();
-      await expect(page.getByRole('navigation', { name: 'Settings navigation' })).toHaveCount(0);
-      await expect(railLink(page, current)).toHaveAttribute('aria-current', 'page');
+    for (const name of ['Import', 'Library care', 'Automations']) {
+      await expect(railLink(page, name)).toHaveCount(0);
     }
+    await expect(railLink(page, 'Trash')).toHaveAttribute('aria-current', 'page');
   });
 
-  test('Settings lists preferences only, grouped You, Library, Server', async ({ page }) => {
+  test('Trash opens beside the rail, without the Settings list', async ({ page }) => {
+    await page.goto('/user-settings?area=trash&section=contents');
+    await expect(rail(page)).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Settings navigation' })).toHaveCount(0);
+  });
+
+  test('Library care opens in Settings, with Automations under it (FL-2069)', async ({ page }) => {
+    await page.goto('/user-settings?area=care');
+    const settings = page.getByRole('navigation', { name: 'Settings navigation' });
+    await expect(settings.getByRole('button', { name: 'Library care', exact: true })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await expect(rail(page)).toHaveCount(0);
+    await settings.getByRole('link', { name: 'Automations', exact: true }).click();
+    await expect(page).toHaveURL(/\/automations$/);
+  });
+
+  test('Settings is grouped You, Library, Server', async ({ page }) => {
     await page.goto('/user-settings?area=preferences');
     const settings = page.getByRole('navigation', { name: 'Settings navigation' });
 
     await expect(settings).toBeVisible();
     await expect(settings.locator('.cc-nav-group > p')).toHaveText(['Settings', 'You', 'Library', 'Server']);
-    for (const name of ['Library care', 'Tools', 'Trash']) {
+    for (const name of ['Tools', 'Trash']) {
       await expect(settings.getByRole('button', { name, exact: true })).toHaveCount(0);
     }
     await expect(rail(page)).toHaveCount(0);
@@ -99,7 +109,7 @@ test.describe('Navigation and Settings regroup (FL-1806)', () => {
     // FL-1969: Workflows became Automations, a page of its own.
     await page.goto('/workflows');
     await expect(page).toHaveURL(/\/automations$/);
-    await expect(railLink(page, 'Automations')).toHaveAttribute('aria-current', 'page');
+    await expect(rail(page)).toBeVisible();
   });
 
   test('Clients is always in the top bar', async ({ page }) => {

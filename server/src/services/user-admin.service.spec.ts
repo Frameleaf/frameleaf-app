@@ -1,8 +1,9 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import { describe } from 'vitest';
+import { describe, vi } from 'vitest';
 import { SALT_ROUNDS } from 'src/constants.js';
 import { UserAdminDeleteDto, mapUserAdmin } from 'src/dtos/user.dto.js';
-import { AdminAuditAction, AssetVisibility, JobName, UserMetadataKey, UserStatus } from 'src/enum.js';
+import { AdminAuditAction, AlbumUserRole, AssetVisibility, JobName, UserMetadataKey, UserStatus } from 'src/enum.js';
+import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
 import { UserAdminService } from 'src/services/user-admin.service.js';
 import { UserMetadataItem } from 'src/types.js';
 import { getPreferences, getPreferencesRevision } from 'src/utils/preferences.js';
@@ -431,6 +432,26 @@ describe(UserAdminService.name, () => {
       expect(mocks.partner.create).toHaveBeenCalledWith({ sharedById: child.id, sharedWithId: guardianB.id });
       // everything in scope: no scope is set on a new partnership
       expect(mocks.partner.setScope).not.toHaveBeenCalled();
+    });
+
+    it("ends a new guardian's Locked grant before partner setup, so a failed setup leaves no grant (FL-2023)", async () => {
+      const ended = vi.spyOn(LockedEncryptionService.prototype, 'onPartnershipEnded');
+      mocks.user.create.mockResolvedValue(child);
+      mocks.user.setGuardians.mockResolvedValue({ added: [guardianA.id], removed: [] });
+      mocks.partner.create.mockRejectedValue(new Error('setup failed'));
+
+      await expect(
+        sut.create(authStub.admin, {
+          username: 'kid',
+          name: 'Kid',
+          password: 'password1',
+          accountKind: 'child',
+          guardianIds: [guardianA.id],
+        }),
+      ).rejects.toThrow('setup failed');
+
+      expect(ended).toHaveBeenCalledWith(child.id, guardianA.id);
+      ended.mockRestore();
     });
 
     it('refuses a child without a guardian', async () => {
@@ -880,9 +901,16 @@ describe(UserAdminService.name, () => {
 
     it('should restore an user', async () => {
       mocks.user.get.mockResolvedValue(userStub.user1);
+      mocks.album.restoreAll.mockResolvedValue([{ albumId: 'album', userId: 'member', role: AlbumUserRole.Viewer }]);
       mocks.user.restore.mockResolvedValue(userStub.user1);
       await expect(sut.restore(authStub.admin, userStub.user1.id)).resolves.toEqual(mapUserAdmin(userStub.user1));
       expect(mocks.user.restore).toHaveBeenCalledWith(userStub.user1.id);
+      // somebody who sees the account's albums through a space gets them back on their open page (FL-2070)
+      expect(mocks.websocket.clientSend).toHaveBeenCalledWith('AlbumUserUpdateV1', 'member', {
+        albumId: 'album',
+        userId: 'member',
+        role: AlbumUserRole.Viewer,
+      });
     });
   });
 
@@ -1205,6 +1233,7 @@ describe(UserAdminService.name, () => {
     });
 
     it('records a restore', async () => {
+      mocks.album.restoreAll.mockResolvedValue([]);
       mocks.user.restore.mockResolvedValue(userStub.user1);
 
       await sut.restore(authStub.admin, userStub.user1.id);
@@ -1245,6 +1274,7 @@ describe(UserAdminService.name, () => {
     });
 
     it('never fails the change when recording it fails', async () => {
+      mocks.album.restoreAll.mockResolvedValue([]);
       mocks.user.restore.mockResolvedValue(userStub.user1);
       mocks.adminAudit.create.mockRejectedValue(new Error('database unavailable'));
 

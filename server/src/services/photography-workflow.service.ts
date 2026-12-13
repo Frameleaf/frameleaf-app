@@ -56,6 +56,7 @@ import { PhotographyWorkspaceRepository } from 'src/repositories/photography-wor
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { AlbumService } from 'src/services/album.service.js';
 import { type ClientsPaymentEvent, ClientsPaymentsService } from 'src/services/clients-payments.service.js';
+import { cameraName } from 'src/utils/analytics.js';
 import { isOwnAddress, legacyStripeEnv, legacyStripeOwner, refundsWholePayment } from 'src/utils/clients-payments.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
@@ -895,7 +896,7 @@ export class PhotographyWorkflowService {
           assetIds: group.map((asset) => asset.id),
           checksum: asset.checksum.toString('hex'),
           fileName: asset.originalFileName,
-          camera: [asset.make, asset.model].filter(Boolean).join(' '),
+          camera: cameraName(asset.make, asset.model) ?? asset.make ?? '',
           capturedAt: new Date(asset.dateTimeOriginal ?? asset.fileCreatedAt).toISOString(),
           rating: asset.rating,
           isRaw: group.some((asset) => mimeTypes.isRaw(asset.originalFileName)),

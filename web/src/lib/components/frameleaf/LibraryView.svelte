@@ -45,7 +45,7 @@
   import LibraryTimeline from '$lib/components/frameleaf/LibraryTimeline.svelte';
   import LibraryWorkInspector from '$lib/components/frameleaf/LibraryWorkInspector.svelte';
   import ResultsToolbar from '$lib/components/frameleaf/ResultsToolbar.svelte';
-  import VisualQueryRibbon from '$lib/components/frameleaf/VisualQueryRibbon.svelte';
+  import QuickFilters from '$lib/components/frameleaf/QuickFilters.svelte';
   import MakeMovieSheet from '$lib/components/frameleaf/MakeMovieSheet.svelte';
   import type { MakeMovieSource } from '$lib/frameleaf/studio/make-movie';
   import SelectionBar from '$lib/components/frameleaf/SelectionBar.svelte';
@@ -53,6 +53,7 @@
   import ShowMore from '$lib/components/frameleaf/ShowMore.svelte';
   import {
     activeFilterFields,
+    discoveryUrl,
     withoutDiscoveryFilter,
     withoutDiscoveryFilters,
     type DiscoveryDestination,
@@ -425,6 +426,14 @@
   const applyFilterPanelQuery = (query: DiscoveryQuery) => {
     session.setQuery(query);
   };
+  /** A pinned search with words, a similar photo or a shared space in it cannot run here, so it opens as a search. */
+  const openPinnedSearch = (query: DiscoveryQuery) => {
+    if (query.queryAssetId || query.spaceId || timelineQueryOptions(query, options ?? {}).unapplied.length > 0) {
+      void goto(discoveryUrl(query));
+      return;
+    }
+    session.setQuery(query);
+  };
   /** The panel's counts are for the search this page stands for. */
   const filterCountQuery = $derived(
     filterPanelOpen ? (searchQueryForTimeline(session.query, options ?? {}) ?? session.query) : session.query,
@@ -637,6 +646,25 @@
         return albumSortId ? { ...base, order: AssetOrder.Desc } : base;
       }
     }
+  });
+
+  /**
+   * The quick filters' date chart shows every month the page has, by capture date. The timeline's own
+   * months are that until a date is chosen, or the page is ordered by anything else; then it asks.
+   */
+  const quickFilterMonths = $derived.by((): TimelineManagerOptions | null => {
+    const timeline = sortedOptions;
+    if (!timeline || !options) {
+      return null;
+    }
+    const byCapture = !timeline.orderedBy && (!timeline.dateType || timeline.dateType === TimeBucketDateType.Taken);
+    if (byCapture && !session.query.filter.takenAt) {
+      return null;
+    }
+    return {
+      ...timelineQueryOptions(withoutDiscoveryFilter(session.query, 'takenAt'), options).options,
+      dateType: TimeBucketDateType.Taken,
+    };
   });
 
   $effect(() => {
@@ -2165,12 +2193,15 @@
               {/if}
             {/snippet}
             {#if !publicView && !bare}
-              {#if libraryChrome && !comparing}
-                <VisualQueryRibbon
+              {#if libraryChrome && !comparing && view.quickFilters}
+                <QuickFilters
                   query={session.query}
+                  {destination}
                   months={timelineManager?.scrubberMonths ?? []}
+                  loading={!timelineManager?.isInitialized}
+                  monthsQuery={quickFilterMonths}
                   onApply={applyFilterPanelQuery}
-                  onOpenSearch={() => openFilterPanel('media')}
+                  onOpenSearch={openPinnedSearch}
                 />
               {/if}
               <div class="fl-library-toolbar" bind:this={toolbarStrip}>

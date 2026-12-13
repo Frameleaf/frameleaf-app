@@ -31,6 +31,7 @@ export class MemoryFactory {
       showAt: newDate(),
       hideAt: newDate(),
       occasion: null,
+      sourceSpaceId: null,
       ...dto,
     });
   }
