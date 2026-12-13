@@ -333,6 +333,24 @@ describe('library media across editor remounts', () => {
     }
   })
 
+  it('records the source timecode again on an item restored after a removal', async () => {
+    const media = createLibraryMediaSeeder({ workspace, projectId: () => 'fl-lib-timecode', onChange: () => {} })
+    const withTimecode = { ...libraryAsset, sourceTimecode: '14:22:31;07' }
+    try {
+      await media.seed([withTimecode])
+      await removeMediaFromProject('fl-lib-timecode', LIBRARY)
+      await deleteMedia(LIBRARY)
+      media.forget(LIBRARY)
+      // The Library view offers it without a timecode; the next host update names it again.
+      await media.restore([libraryAsset])
+      expect(await getMedia(LIBRARY)).not.toHaveProperty('sourceTimecode')
+      await media.seed([withTimecode])
+      expect((await getMedia(LIBRARY))?.sourceTimecode).toBe('14:22:31;07')
+    } finally {
+      media.dispose()
+    }
+  })
+
   it('marks a restored item as HDR again when the server reports it after the restore (FL-636)', async () => {
     const media = createLibraryMediaSeeder({ workspace, projectId: () => 'fl-lib-hdr', onChange: () => {} })
     try {
