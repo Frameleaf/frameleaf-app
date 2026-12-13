@@ -1,6 +1,7 @@
 import { WorkflowTrigger } from '@frameleaf/plugin-sdk';
 import { Kysely, sql } from 'kysely';
 import { createHash, randomUUID } from 'node:crypto';
+import type { WorkflowDefinitionDocument } from 'src/schema/tables/workflow-definition.table.js';
 import { AssetMetadataKey, AssetVisibility, JobStatus, WorkflowType } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
@@ -70,7 +71,14 @@ class WorkflowWriteTestContext extends MediumTestContext<typeof WorkflowExecutio
   }
 }
 
-const createWorkflow = async (ctx: WorkflowWriteTestContext, ownerId: string) => {
+type DefinitionNode = WorkflowDefinitionDocument['steps'][number];
+
+/** `build` places the steps it asks for; by default the workflow is one step. */
+const createWorkflow = async (
+  ctx: WorkflowWriteTestContext,
+  ownerId: string,
+  build: (step: () => DefinitionNode) => DefinitionNode[] = (step) => [step()],
+) => {
   const pluginId = randomUUID();
   const methodId = randomUUID();
   await sql`
@@ -86,7 +94,12 @@ const createWorkflow = async (ctx: WorkflowWriteTestContext, ownerId: string) =>
       ARRAY[${WorkflowType.AssetV1}]::varchar[], false, ARRAY[]::varchar[], NULL)
   `.execute(ctx.database);
 
-  const stepId = randomUUID();
+  const stepIds: string[] = [];
+  const steps = build(() => {
+    const id = randomUUID();
+    stepIds.push(id);
+    return { id, method: `write-restriction-${pluginId}#fakeAssetWriter`, config: {}, enabled: true, extra: {} };
+  });
   // the plugin repository is mocked: what the run checks the definition against (FL-82)
   ctx.getMock(PluginRepository).getForValidation.mockResolvedValue([
     {
@@ -101,6 +114,7 @@ const createWorkflow = async (ctx: WorkflowWriteTestContext, ownerId: string) =>
     {
       enabled: true,
       name: 'Write restriction workflow',
+      logging: true,
       ownerId,
       trigger: WorkflowTrigger.AssetCreate,
     },
@@ -108,11 +122,9 @@ const createWorkflow = async (ctx: WorkflowWriteTestContext, ownerId: string) =>
       version: 1,
       trigger: WorkflowTrigger.AssetCreate,
       extra: {},
-      steps: [
-        { id: stepId, method: `write-restriction-${pluginId}#fakeAssetWriter`, config: {}, enabled: true, extra: {} },
-      ],
+      steps,
     },
-    [{ id: stepId, order: 0, enabled: true, pluginMethodId: methodId, config: {} }],
+    stepIds.map((id, order) => ({ id, order, enabled: true, pluginMethodId: methodId, config: {} })),
   );
 };
 
@@ -207,5 +219,50 @@ describe('workflow execution write restriction', () => {
     await expect(ctx.sut.handleAssetTrigger({ workflowId: workflow.id, assetId: asset.id })).resolves.toBeUndefined();
 
     await expect(getAssetRow(ctx, asset.id)).resolves.toMatchObject({ visibility: AssetVisibility.Archive });
+  });
+
+  it('a block inside a block takes the path the changed photo matches (FL-2008)', async () => {
+    const ctx = await newContext();
+    const { user } = await ctx.newUser();
+    const asset = await newEligibleAsset(ctx, { ownerId: user.id });
+    const split = (id: string, isFavorite: boolean, yes: DefinitionNode[]): DefinitionNode => ({
+      id,
+      kind: 'split',
+      name: null,
+      config: null,
+      extra: {},
+      paths: [
+        { id: 'yes', name: null, source: { filter: { isFavorite: { eq: isFavorite } } }, steps: yes, extra: {} },
+        { id: 'no', name: null, source: null, steps: [], extra: {} },
+      ],
+    });
+    // not a favourite, so the photo is made one; the block after that, inside the path, sees the favourite
+    const workflow = await createWorkflow(ctx, user.id, (step) => [
+      split('outer', false, [step(), split('inner', true, [step()])]),
+    ]);
+    ctx
+      .getMock(PluginRepository)
+      .callMethod.mockResolvedValueOnce({ changes: { asset: { isFavorite: true } } })
+      .mockResolvedValueOnce({ changes: { asset: { visibility: AssetVisibility.Archive } } });
+    const job = { workflowId: workflow.id, assetId: asset.id, runId: randomUUID(), executionId: randomUUID() };
+
+    await expect(ctx.sut.handleAssetTrigger(job)).resolves.toBeUndefined();
+
+    await expect(getAssetRow(ctx, asset.id)).resolves.toMatchObject({
+      isFavorite: true,
+      visibility: AssetVisibility.Archive,
+    });
+    const logged = () =>
+      ctx.database.selectFrom('workflow_log_detail').select(['path']).where('workflowId', '=', workflow.id).execute();
+    const path = [
+      { blockId: 'outer', pathId: 'yes' },
+      { blockId: 'inner', pathId: 'yes' },
+    ];
+    await expect(logged()).resolves.toEqual([{ path }]);
+
+    // a replay of the job: the photo is a favourite now, yet it stays on its path and runs nothing again
+    await expect(ctx.sut.handleAssetTrigger(job)).resolves.toBeUndefined();
+    expect(ctx.getMock(PluginRepository).callMethod).toHaveBeenCalledTimes(2);
+    await expect(logged()).resolves.toEqual([{ path }]);
   });
 });
