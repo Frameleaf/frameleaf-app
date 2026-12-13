@@ -101,7 +101,7 @@
     "/frame": 479454,
     "/link": 469557,
     "/maintenance": 491612,
-    "/photography/gallery/[id]": 490861,
+    "/photography/gallery/[id]": 500726,
     "/photography/invoice/[token]": 470545,
     "/photography/pay/[slug]": 470267,
     "/photography/sign/[token]": 471129,
@@ -855,6 +855,17 @@
       "removed": 0,
       "routes": {
         "messages/settings": 8690
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 9865,
+      "date": "2026-12-13",
+      "raised": 1,
+      "reason": "FL-1016: a few more bytes of shared code; the page was already at its limit",
+      "removed": 0,
+      "routes": {
+        "/photography/gallery/[id]": 9865
       }
     }
   ]
