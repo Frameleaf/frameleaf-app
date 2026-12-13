@@ -155,15 +155,19 @@ describe('ThroughTheYearsDialog', () => {
 
   it('opens nothing when the movie is ready after the dialog was closed', async () => {
     const onOpenProject = vi.fn();
-    const reading = Promise.withResolvers<never>();
-    sdkMock.getStudioMovie.mockReturnValue(reading.promise);
+    let finishReading!: (value: never) => void;
+    sdkMock.getStudioMovie.mockReturnValue(
+      new Promise<never>((resolve) => {
+        finishReading = resolve;
+      }),
+    );
     const { rerender } = render(ThroughTheYearsDialog, { open: true, onOpenProject });
     await fireEvent.click(await screen.findByRole('button', { name: 'Make movie' }));
     await waitFor(() => expect(sdkMock.getStudioMovie).toHaveBeenCalledOnce());
 
     await rerender({ open: false });
-    reading.resolve(job(MediaOperationStatus.Completed) as never);
-    await new Promise((resolve) => setTimeout(resolve));
+    finishReading(job(MediaOperationStatus.Completed) as never);
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(onOpenProject).not.toHaveBeenCalled();
 
     // Opening it again finds the finished movie.
