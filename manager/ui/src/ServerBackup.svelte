@@ -78,6 +78,19 @@
   const measured = $derived(data.folders.some((folder: any) => folder.bytes !== undefined));
   const running = $derived(data.running);
   const failed = $derived(data.last?.state === 'failed');
+  const checking = $derived(running?.kind === 'verify');
+  /** FL-2028 (design preview): the newest check that ended, in words for its own row. */
+  const weekly = 'Checked every week, after Sunday’s backup.';
+  const checked = $derived.by(() => {
+    const last = data.runs.find((item: any) => item.kind === 'verify' && item.state !== 'running');
+    if (!last) return { tone: 'good', title: 'Not checked yet', detail: `Manager makes sure your backups can be restored. ${weekly}` };
+    if (last.state === 'stopped') return { tone: 'good', title: 'The last check was stopped', detail: weekly };
+    if (last.state === 'failed') return { tone: 'warning', title: 'The last check didn’t finish', detail: `${problem[last.error] ?? last.error ?? 'Something went wrong.'} Your backups aren’t affected.` };
+    const { missing = 0, damaged = 0, snapshots = 0 } = last.outcome ?? {};
+    return missing || damaged
+      ? { tone: 'warning', title: 'Some backups may not restore fully', detail: `${damaged} of ${snapshots + damaged} backups can’t be opened, and ${missing} stored pieces are missing. The files on this server aren’t affected. Back up now, then check again.` }
+      : { tone: 'good', title: `All ${snapshots} backups can be restored`, detail: `Checked ${midSentence(when(last.finishedAt))}. ${weekly}` };
+  });
   const percent = $derived(running?.totalBytes ? Math.min(100, Math.floor((running.bytes / running.totalBytes) * 100)) : 0);
   const pickedBytes = $derived((entries ?? []).filter((entry) => picked.includes(entry.name)).reduce((sum, entry) => sum + entry.bytes, 0));
   const photosProtected = $derived(!!photosPath && draft.folders.includes(photosPath));
@@ -668,12 +681,15 @@
     <div class="card-body">{@render scheduleFields()}</div>
     <div class="card-footer"><span>{data.next ? `Next backup ${nextText(data.next)}` : ''}</span><button class="button primary" disabled={busy || !edited} onclick={saveSettings}>Save</button></div>
   </section>
+  <section class="card mt16">
+    <div class="list-row sb-first"><Icon name="shield" /><div class="grow"><strong>Backup check</strong><p>Every week, after Sunday’s backup, Manager makes sure your backups can be restored. It tells you if it finds a problem.</p></div></div>
+  </section>
 {:else if page === 'restore'}
   {@render heading('Restore', 'Bring back a file, a folder or everything, as it was on a date you choose.')}
   {@render restoringNow()}
   {@render restoreBody()}
 {:else if page === 'activity'}
-  {@render heading('Activity', 'Every backup and restore, newest first.')}
+  {@render heading('Activity', 'Every backup, check and restore, newest first.')}
   <section class="card">{@render history(data.runs)}</section>
 {:else if page === 'key'}
   {@render heading('Recovery key', 'The only way to open your backups on another server.')}
@@ -756,6 +772,9 @@
       {#if running?.kind === 'backup'}
         <div><span class="sb-eyebrow">Backing up now</span><h2 id="sb-status-title">{running.totalBytes ? `${percent}% · ${formatBytes(running.bytes)} of ${formatBytes(running.totalBytes)}` : 'Looking at your folders…'}</h2><p class="meta">{running.bytesPerSecond ? `${formatBytes(running.bytesPerSecond)} a second` : 'Starting'}{left(running.secondsLeft) ? `, ${left(running.secondsLeft)}` : ''}. The first backup takes the longest.</p></div>
         <button class="button quiet" disabled={busy} onclick={() => act('server-backup-stop')}><Icon name="stop" />Stop</button>
+      {:else if checking}
+        <div><span class="sb-eyebrow">Checking your backups</span><h2 id="sb-status-title">{running.totalBytes ? `${percent}% done` : 'Getting ready…'}</h2><p class="meta">Making sure everything can be restored{left(running.secondsLeft) ? `, ${left(running.secondsLeft)}` : ''}. Backups wait until it finishes.</p></div>
+        <button class="button quiet" disabled={busy} onclick={() => act('server-backup-stop')}><Icon name="stop" />Stop</button>
       {:else if running}
         <div><span class="sb-eyebrow">Restoring now</span><h2 id="sb-status-title">{running.files.toLocaleString()} files · {formatBytes(running.bytes)}</h2><p class="meta">Backups wait until the restore finishes.</p></div>
         <button class="button quiet" onclick={() => go('restore')}>Open Restore</button>
@@ -767,7 +786,10 @@
         <button class="button primary" disabled={busy} onclick={() => act('server-backup-run')}><Icon name="shield" />Back up now</button>
       {/if}
     </div>
-    {#if running?.kind === 'backup' && running.totalBytes}<div class="sb-bar"><div class="progress"><span style="width: {percent}%"></span></div></div>{/if}
+    {#if (running?.kind === 'backup' || checking) && running.totalBytes}<div class="sb-bar"><div class="progress"><span style="width: {percent}%"></span></div></div>{/if}
+  </section>
+  <section class="card mt16">
+    <div class="list-row sb-first sb-run sb-check-row" class:sb-failed={checked.tone === 'warning'}><Icon name={checked.tone === 'warning' ? 'warning' : 'check-circle'} /><div class="grow"><strong>{checked.title}</strong><p>{checked.detail}</p></div><button class="button quiet" disabled={busy || !!running} onclick={() => act('server-backup-check')}>{checking ? 'Checking…' : 'Check now'}</button></div>
   </section>
   <section class="card mt16">
     <div class="card-header"><h2>Protected</h2><button class="text-button sb-plain" onclick={() => go('folders')}>Manage</button></div>
@@ -811,6 +833,7 @@
   .sb-status .meta { font-size: 14px; }
   .sb-bar { padding: 0 20px 20px; }
   .sb-failed > :global(svg) { color: var(--amber) !important; }
+  .sb-check-row { align-items: center; padding: 20px; }
   .sb-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
   .sb-fields input { background: var(--raised); border: 1px solid var(--border); border-radius: 9px; color: var(--text); padding: 10px 11px; font-size: 14px; min-height: 40px; width: 100%; }
   .sb-chips { display: flex; flex-wrap: wrap; gap: 8px; }
