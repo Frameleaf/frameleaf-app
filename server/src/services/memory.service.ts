@@ -49,6 +49,7 @@ import { ReadStreamResponse, ZipDownloadStream } from 'src/repositories/storage.
 import { BaseService } from 'src/services/base.service.js';
 import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
 import { MemoryHighlightService } from 'src/services/memory-highlight.service.js';
+import { SPACE_CONTENT_OPTIONS } from 'src/services/shared-space.service.js';
 import { addAssets, removeAssets } from 'src/utils/asset.util.js';
 import { nextArchiveName } from 'src/utils/file.js';
 import { PUSH_DEVICE_ZONES, pushDeviceZonesOf } from 'src/utils/frameleaf-push.js';
@@ -141,6 +142,12 @@ const MAX_WEEKLY_RECAP_ASSETS = 30;
 
 /** FL-970: the most items one day gives a weekly recap, so one busy day does not fill it */
 const MAX_WEEKLY_RECAP_ASSETS_PER_DAY = 8;
+
+/**
+ * FL-829: the most items read from one shared space for one day's memory, before the space's own visibility
+ * check and burst suppression leave at most `MAX_ON_THIS_DAY_ASSETS`
+ */
+const MAX_SPACE_ON_THIS_DAY_CANDIDATES = 60;
 
 /** how often the running export re-reads its own row to notice a cancel */
 const EXPORT_CANCEL_POLL_MS = 500;
@@ -266,6 +273,16 @@ export class MemoryService extends BaseService {
     const users = await this.userRepository.getList({ withDeleted: false });
 
     await this.databaseRepository.withLock(DatabaseLock.MemoryCreation, async () => {
+      // FL-829: memories from a space their owner has left go; reads hid them the moment they left
+      try {
+        const left = await this.memoryRepository.getLeftSpaceMemories();
+        for (const { id, ownerId } of left) {
+          await this.highlights.removeForMemory(ownerId, id);
+        }
+        await this.memoryRepository.removeLeftSpaceMemories(left.map(({ id }) => id));
+      } catch (error) {
+        this.logger.error(`Failed to remove memories from spaces their owners left: ${error}`);
+      }
       const state = await this.systemMetadataRepository.get(SystemMetadataKey.MemoriesState);
       const start = DateTime.utc().startOf('day').minus({ days: DAYS });
       const lastOnThisDayDate = state?.lastOnThisDayDate ? DateTime.fromISO(state.lastOnThisDayDate) : start;
@@ -294,6 +311,12 @@ export class MemoryService extends BaseService {
             owners.map(async (owner) => {
               const rules = await this.memoryRepository.getShowLess(owner.id);
               await this.createOnThisDayMemories(owner.id, target, rules);
+              try {
+                await this.createSpaceOnThisDayMemories(owner.id, target, rules);
+              } catch (error) {
+                // the owner's own birthdays and occasions below must not depend on it
+                this.logger.error(`Failed to create shared space memories for ${owner.id}: ${error}`);
+              }
               await this.createBirthdayMemories(owner.id, target, rules);
               await this.createOccasionMemories(owner.id, target, rules);
             }),
@@ -608,6 +631,11 @@ export class MemoryService extends BaseService {
       } catch (error) {
         this.logger.error(`Failed to create the ${year} recap for ${ownerId}: ${error}`);
       }
+      try {
+        await this.createSpaceYearInReviews(ownerId, year);
+      } catch (error) {
+        this.logger.error(`Failed to create the ${year} shared space recaps for ${ownerId}: ${error}`);
+      }
     }
 
     await this.systemMetadataRepository.set(SystemMetadataKey.MemoriesState, {
@@ -655,6 +683,68 @@ export class MemoryService extends BaseService {
       },
       new Set(candidates.map(({ id }) => id)),
     );
+  }
+
+  /**
+   * FL-829: a year-in-review recap of each shared space the owner is in and has on for memories, made of the
+   * other members' items the space shows them. One query for all the spaces, then the space's own visibility
+   * query once per space; a space with fewer than `MIN_YEAR_IN_REVIEW_ASSETS` such items gets no recap.
+   */
+  private async createSpaceYearInReviews(ownerId: string, year: number) {
+    const rules = await this.memoryRepository.getShowLess(ownerId);
+    if (rules.some(({ kind, value }) => kind === MemoryShowLessKind.Type && value === MemoryType.YearInReview)) {
+      return;
+    }
+    const memoryAt = DateTime.fromObject({ year, month: 12, day: 31 }, { zone: 'utc' }).endOf('day');
+    const candidates = await this.memoryRepository.getSpaceYearInReviewCandidates(ownerId, year);
+    if (candidates.length === 0) {
+      return;
+    }
+    const existing = await this.memoryRepository.getSpaceMemorySources(
+      ownerId,
+      MemoryType.YearInReview,
+      memoryAt.toJSDate(),
+    );
+    for (const [spaceId, items] of Map.groupBy(candidates, ({ spaceId }) => spaceId)) {
+      if (existing.has(spaceId) || items.length < MIN_YEAR_IN_REVIEW_ASSETS) {
+        continue;
+      }
+      const shown = await this.spaceShows(
+        spaceId,
+        items.map(({ id }) => id),
+      );
+      const kept = items.filter(({ id }) => shown.has(id));
+      if (kept.length < MIN_YEAR_IN_REVIEW_ASSETS) {
+        continue;
+      }
+      await this.memoryRepository.create(
+        {
+          ownerId,
+          type: MemoryType.YearInReview,
+          data: {
+            kind: 'year_in_review',
+            year,
+            assetCount: kept.length,
+            monthCount: new Set(kept.map(({ month }) => month)).size,
+          },
+          memoryAt: memoryAt.toISO()!,
+          showAt: memoryAt.toISO()!,
+          sourceSpaceId: spaceId,
+        },
+        new Set(kept.map(({ id }) => id)),
+      );
+    }
+  }
+
+  /**
+   * FL-829: of these items of a shared space, the ones the space shows its members. This is the space's own
+   * visibility query, with the space panels' options, so Locked, sensitive and rule-hidden items never reach a
+   * memory through a space.
+   */
+  private spaceShows(spaceId: string, assetIds: string[]) {
+    return this.albumUserRepository.filterVisibleSpaceAssetIds(spaceId, assetIds, SPACE_CONTENT_OPTIONS, {
+      inSpace: true,
+    });
   }
 
   /**
@@ -819,6 +909,72 @@ export class MemoryService extends BaseService {
         );
       }),
     );
+  }
+
+  /**
+   * FL-829: "on this day" from each shared space the owner is in and has on for memories: the other members'
+   * items taken on this day in earlier years, as one memory per space, dated to the newest of those years and
+   * labelled with the space (`sourceSpaceId`). Items of the owner's own are left out, as their own memory has
+   * them. One query for all the spaces, then the space's own visibility query once per space that has any.
+   */
+  private async createSpaceOnThisDayMemories(ownerId: string, target: DateTime, rules: MemoryShowLessRow[] = []) {
+    if (
+      rules.some(
+        ({ kind, value }) =>
+          (kind === MemoryShowLessKind.Type && value === MemoryType.OnThisDay) ||
+          (kind === MemoryShowLessKind.Date && value === target.toFormat('MM-dd')),
+      )
+    ) {
+      return;
+    }
+    const candidates = await this.memoryRepository.getSpaceOnThisDayCandidates(
+      ownerId,
+      { year: target.year, month: target.month, day: target.day },
+      MAX_SPACE_ON_THIS_DAY_CANDIDATES,
+    );
+    if (candidates.length === 0) {
+      return;
+    }
+    const showAt = target.startOf('day');
+    const existing = await this.memoryRepository.getSpaceMemorySources(
+      ownerId,
+      MemoryType.OnThisDay,
+      showAt.toJSDate(),
+    );
+    for (const [spaceId, items] of Map.groupBy(candidates, ({ spaceId }) => spaceId)) {
+      if (existing.has(spaceId)) {
+        continue;
+      }
+      const shown = await this.spaceShows(
+        spaceId,
+        items.map(({ id }) => id),
+      );
+      // FL-62: one moment of a burst stands for the rest; the newest moments are kept
+      const kept = suppressBursts(
+        items
+          .filter(({ id }) => shown.has(id))
+          .map(({ id, localDateTime }) => ({ id, localDateTime: new Date(localDateTime) }))
+          .toSorted((a, b) => a.localDateTime.getTime() - b.localDateTime.getTime()),
+      ).slice(-MAX_ON_THIS_DAY_ASSETS);
+      if (kept.length === 0) {
+        continue;
+      }
+      // `localDateTime` is the wall clock stored as UTC, so its UTC year is the year it was taken
+      const year = Math.max(...kept.map(({ localDateTime }) => localDateTime.getUTCFullYear()));
+      const ids = kept.map(({ id }) => id);
+      await this.memoryRepository.create(
+        {
+          ownerId,
+          type: MemoryType.OnThisDay,
+          data: { year },
+          memoryAt: target.set({ year }).toISO()!,
+          showAt: showAt.toISO()!,
+          hideAt: target.endOf('day').toISO()!,
+          sourceSpaceId: spaceId,
+        },
+        new Set(ids),
+      );
+    }
   }
 
   /**
@@ -1465,12 +1621,17 @@ export class MemoryService extends BaseService {
       this.storageCore.ensureFolders(partial);
 
       // The worker has no `AuthDto`. Owner scoping is therefore enforced against the row's
-      // own `ownerId`: an asset that is not the owner's, is trashed, or is no longer on the
+      // own `ownerId`: an asset that is neither the owner's nor shared with them, is trashed, or is no longer on the
       // timeline is skipped rather than written into the archive. The owner's Locked items stay
       // in (FL-195 follow-up): only a session that saw them could ask for this export, and the
       // export is hidden from every session that may not see them (`withoutHiddenExports`).
+      // FL-829: a shared space's memory holds other members' items; those go in while the owner can still open them.
       const assets = await this.assetRepository.getByIds(assetIds);
       const byId = new Map(assets.map((asset) => [asset.id, asset]));
+      const shared = await this.accessRepository.asset.checkAlbumAccess(
+        claimed.ownerId,
+        new Set(assets.filter(({ ownerId }) => ownerId !== claimed.ownerId).map(({ id }) => id)),
+      );
 
       let sealed = false;
       for (const asset of assets) {
@@ -1516,7 +1677,7 @@ export class MemoryService extends BaseService {
 
         if (
           !asset ||
-          asset.ownerId !== claimed.ownerId ||
+          (asset.ownerId !== claimed.ownerId && !shared.has(asset.id)) ||
           asset.deletedAt !== null ||
           asset.visibility !== AssetVisibility.Timeline
         ) {
