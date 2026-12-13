@@ -69,7 +69,18 @@
   // Leaving frame mode drops requests in flight, and nothing is shown or retried after.
   const abort = new AbortController();
   let destroyed = false;
-  const queue = new FrameQueue((cursor) => getFrameFeed({ cursor }, { signal: abort.signal }));
+  const queue = new FrameQueue(async (cursor) => {
+    const page = await getFrameFeed({ cursor }, { signal: abort.signal });
+    // the feed knows hearts given or taken back elsewhere; the list in local storage is for saved photos offline
+    for (const { assetId, isFavorite } of page.items) {
+      if (isFavorite) {
+        favorites.add(assetId);
+      } else if (isFavorite === false) {
+        favorites.delete(assetId);
+      }
+    }
+    return page;
+  });
   let cache: FrameImageCache | undefined;
   const timer = new ControlsTimer((visible) => (controls = visible), CONTROLS_TIMEOUT_MS);
   let layerKey = 0;
@@ -257,7 +268,7 @@
   const preload = () => {
     const wide = isWide();
     for (const slide of queue.upcoming(PRELOAD_SLIDES, wide, options.twoUp)) {
-      for (const item of slide) {
+      for (const item of slide.filter((item) => !refusedIds.has(item.assetId))) {
         void cache?.load(item, urlOf(item)).catch((error) => {
           if (isRefused(error)) {
             refusedIds.add(item.assetId);

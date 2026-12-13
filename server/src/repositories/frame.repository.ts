@@ -7,6 +7,7 @@ import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetStatus, AssetType, AssetVisibility, LibraryScope } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { anyUuid, asUuid, isScreenshotAsset, withHiddenContentFilter } from 'src/utils/database.js';
+import { favoriteFor } from 'src/utils/favorite.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { isNotLocked } from 'src/utils/locked.js';
 
@@ -127,6 +128,7 @@ export class FrameRepository {
             and person."isHidden" is false
         )`.as('hasNamedFace'),
         )
+        .select(favoriteFor(userId).as('isFavorite'))
         .where(chosen.length > 0 ? sql<SqlBool>`(${sql.join(chosen, sql` or `)})` : sql<SqlBool>`false`)
         .where('asset.type', '=', sql.lit(AssetType.Image))
         .where('asset.deletedAt', 'is', null)
