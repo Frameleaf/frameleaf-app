@@ -56,6 +56,7 @@ const videoRow = (assetId: string, n: number) => ({
   formatName: `format-${n}`,
   formatLongName: `format long ${n}`,
   pixelFormat: `pixfmt-${n}`,
+  sourceTimecode: null,
 });
 
 const keyframeRow = (assetId: string, n: number) => ({

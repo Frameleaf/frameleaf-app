@@ -18,4 +18,6 @@ export class AssetBackupDeletionTable {
   @Column({ type: 'uuid', nullable: true, index: true }) livePhotoVideoId!: string | null;
   @Column({ type: 'integer' }) evidenceVersion!: number;
   @Column({ type: 'boolean' }) modernPrivacyEvidenceUnavailable!: boolean;
+  /** FL-1625: the file's name when it was deleted, for the skip list; null for deletions recorded before it was kept. */
+  @Column({ type: 'text', nullable: true }) originalFileName!: string | null;
 }
