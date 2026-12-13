@@ -24625,7 +24625,6 @@
   "frameleaf_trash_review_retained": "{count, plural, one {# elemento condivide il suo originale} other {# elementi condividono i loro originali}} con altri elementi, quindi {size} restano su disco finché non vengono rimossi anche quelli.",
   "frameleaf_trash_review_scope_all": "Questo include l’intero cestino, indipendentemente dai filtri attuali.",
   "frameleaf_trash_review_scope_selected": "Verranno eliminati solo gli elementi selezionati.",
-  "frameleaf_trash_review_submit": "Elimina definitivamente {count, plural, one {# elemento} other {# elementi}}",
   "frameleaf_trash_review_title": "Rimuovere definitivamente {items}?",
   "frameleaf_trash_select_all": "Seleziona tutti gli elementi corrispondenti del cestino",
   "frameleaf_trash_select_item": "Seleziona {name}",

@@ -24625,7 +24625,6 @@
   "frameleaf_trash_review_retained": "{count, plural, one {# Element teilt sein Original} other {# Elemente teilen ihre Originale}} mit anderen Elementen, daher bleiben {size} auf dem Datenträger, bis auch diese entfernt sind.",
   "frameleaf_trash_review_scope_all": "Das umfasst deinen gesamten Papierkorb, unabhängig von den aktuellen Filtern.",
   "frameleaf_trash_review_scope_selected": "Nur die ausgewählten Elemente werden gelöscht.",
-  "frameleaf_trash_review_submit": "{count, plural, one {# Element} other {# Elemente}} endgültig löschen",
   "frameleaf_trash_review_title": "Endgültig entfernen: {items}?",
   "frameleaf_trash_select_all": "Alle passenden Elemente im Papierkorb auswählen",
   "frameleaf_trash_select_item": "{name} auswählen",

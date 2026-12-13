@@ -213,7 +213,7 @@ describe('TrashManager (FL-47)', () => {
     );
     // A few of the account's own selected items: the summary and the danger button confirm it, with
     // nothing to type (design review finding 74).
-    const confirm = await screen.findByRole('button', { name: 'Permanently delete 1 item' });
+    const confirm = await screen.findByRole('button', { name: 'Delete permanently' });
     expect(screen.queryByLabelText(en.frameleaf_trash_review_confirm_label)).toBeNull();
     expect(confirm).toBeEnabled();
     await fireEvent.click(confirm);
@@ -242,7 +242,7 @@ describe('TrashManager (FL-47)', () => {
     render(TrashManager);
     await fireEvent.click(await screen.findByLabelText('Select lake.jpg'));
     await fireEvent.click(screen.getByRole('button', { name: 'Delete permanently (1)' }));
-    await fireEvent.click(await screen.findByRole('button', { name: 'Permanently delete 1 item' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Delete permanently' }));
     await waitFor(() => expect(applyTrashReview).toHaveBeenCalled());
 
     // The server's account-local effect for this very deletion arrives over the socket first.
@@ -257,7 +257,7 @@ describe('TrashManager (FL-47)', () => {
     applied.resolve({ count: 1 });
 
     expect(await screen.findByText('Permanently deleted 1 item from your trash.')).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Permanently delete 1 item' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete permanently' })).toBeNull());
   });
 
   it('says so when the trash changed after the review, and changes nothing', async () => {
@@ -277,7 +277,7 @@ describe('TrashManager (FL-47)', () => {
     await screen.findByText('lake.jpg');
     await fireEvent.click(screen.getByRole('button', { name: 'Empty Trash (1)' }));
     // Emptying the whole trash still asks for the count to be typed; capitals do not matter.
-    const confirm = await screen.findByRole('button', { name: 'Permanently delete 1 item' });
+    const confirm = await screen.findByRole('button', { name: 'Delete permanently' });
     expect(confirm).toBeDisabled();
     await fireEvent.input(await screen.findByLabelText(en.frameleaf_trash_review_confirm_label), {
       target: { value: 'delete 1' },
@@ -531,7 +531,7 @@ describe('TrashManager (FL-47)', () => {
       expect(screen.getByText(/Notes and tags on saved links go too/)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Keep them' })).toBeInTheDocument();
       expect(applyTrashReview).not.toHaveBeenCalled();
-      await fireEvent.click(screen.getByRole('button', { name: 'Permanently delete 2 items' }));
+      await fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }));
       await waitFor(() =>
         expect(applyTrashReview).toHaveBeenCalledWith({
           trashApplyDto: {

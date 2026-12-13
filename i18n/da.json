@@ -24619,7 +24619,6 @@
   "frameleaf_trash_review_retained": "{count, plural, one {# element deler sin original} other {# elementer deler deres originaler}} med andre elementer, så {size} bliver på disken, til de også er fjernet.",
   "frameleaf_trash_review_scope_all": "Dette omfatter hele din papirkurv uanset de aktuelle filtre.",
   "frameleaf_trash_review_scope_selected": "Kun de valgte elementer slettes.",
-  "frameleaf_trash_review_submit": "Slet {count, plural, one {# element} other {# elementer}} permanent",
   "frameleaf_trash_review_title": "Fjern {items} for altid?",
   "frameleaf_trash_select_all": "Vælg alle matchende elementer i papirkurven",
   "frameleaf_trash_select_item": "Vælg {name}",

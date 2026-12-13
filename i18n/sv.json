@@ -24621,7 +24621,6 @@
   "frameleaf_trash_review_retained": "{count, plural, one {# objekt delar} other {# objekt delar}} sitt original med andra objekt, så {size} ligger kvar på disken tills även de tas bort.",
   "frameleaf_trash_review_scope_all": "Det här omfattar hela din papperskorg, oavsett aktuella filter.",
   "frameleaf_trash_review_scope_selected": "Bara de markerade objekten raderas.",
-  "frameleaf_trash_review_submit": "Radera {count, plural, one {# objekt} other {# objekt}} permanent",
   "frameleaf_trash_review_title": "Ta bort {items} för gott?",
   "frameleaf_trash_select_all": "Markera alla matchande objekt i papperskorgen",
   "frameleaf_trash_select_item": "Markera {name}",

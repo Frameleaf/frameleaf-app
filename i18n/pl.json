@@ -24626,7 +24626,6 @@
   "frameleaf_trash_review_retained": "{count, plural, one {# element współdzieli swój oryginał} few {# elementy współdzielą swoje oryginały} many {# elementów współdzieli swoje oryginały} other {# elementu współdzieli swoje oryginały}} z innymi elementami, więc {size} pozostaje na dysku, dopóki i one nie zostaną usunięte.",
   "frameleaf_trash_review_scope_all": "Obejmuje to cały Twój kosz, niezależnie od bieżących filtrów.",
   "frameleaf_trash_review_scope_selected": "Usunięte zostaną tylko zaznaczone elementy.",
-  "frameleaf_trash_review_submit": "Trwale usuń {count, plural, one {# element} few {# elementy} many {# elementów} other {# elementu}}",
   "frameleaf_trash_review_title": "Usunąć na stałe: {items}?",
   "frameleaf_trash_select_all": "Zaznacz wszystkie pasujące elementy w koszu",
   "frameleaf_trash_select_item": "Zaznacz {name}",

@@ -24528,7 +24528,6 @@
   "frameleaf_trash_review_retained": "{count, plural, one {# item shares its original} other {# items share their originals}} with other items, so {size} stays on disk until those are removed too.",
   "frameleaf_trash_review_scope_all": "This includes your entire trash, regardless of the current filters.",
   "frameleaf_trash_review_scope_selected": "Only the selected items will be deleted.",
-  "frameleaf_trash_review_submit": "Permanently delete {count, plural, one {# item} other {# items}}",
   "frameleaf_trash_review_title": "Remove {items} for good?",
   "frameleaf_trash_select_all": "Select all matching trash items",
   "frameleaf_trash_select_item": "Select {name}",

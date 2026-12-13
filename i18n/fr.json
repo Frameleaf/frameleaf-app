@@ -24623,7 +24623,6 @@
   "frameleaf_trash_review_retained": "{count, plural, one {# élément partage son original} other {# éléments partagent leurs originaux}} avec d’autres éléments, donc {size} restent sur le disque jusqu’à ce qu’ils soient eux aussi supprimés.",
   "frameleaf_trash_review_scope_all": "Cela inclut toute votre corbeille, quels que soient les filtres actuels.",
   "frameleaf_trash_review_scope_selected": "Seuls les éléments sélectionnés seront supprimés.",
-  "frameleaf_trash_review_submit": "Supprimer définitivement {count, plural, one {# élément} other {# éléments}}",
   "frameleaf_trash_review_title": "Supprimer définitivement {items} ?",
   "frameleaf_trash_select_all": "Sélectionner tous les éléments correspondants de la corbeille",
   "frameleaf_trash_select_item": "Sélectionner {name}",

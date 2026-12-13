@@ -1050,11 +1050,13 @@
   {#if review}
     {@const links = review.bookmarkCount ?? 0}
     <div class="tm-dialog">
-      <p>
-        <strong>
-          {$t('frameleaf_trash_review_count', { values: { count: review.count, size: formatBytes(review.bytes) } })}
-        </strong>
-      </p>
+      {#if links < review.count}
+        <p>
+          <strong>
+            {$t('frameleaf_trash_review_count', { values: { count: review.count, size: formatBytes(review.bytes) } })}
+          </strong>
+        </p>
+      {/if}
       <Notice tone="warn" title={$t('frameleaf_trash_review_cannot_undo')}>
         {review.action === TrashReviewAction.Empty
           ? $t('frameleaf_trash_review_scope_all')
@@ -1100,7 +1102,7 @@
           {$t('frameleaf_trash_review_keep', { values: { count: review.count } })}
         </Button>
         <Button variant="danger" disabled={!canConfirm} onclick={() => void remove()}>
-          {$t('frameleaf_trash_review_submit', { values: { count: review.count } })}
+          {$t('delete_permanently')}
         </Button>
       </div>
     </div>

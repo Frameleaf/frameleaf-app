@@ -24625,7 +24625,6 @@
   "frameleaf_trash_review_retained": "{count, plural, one {# elemento comparte su original} other {# elementos comparten sus originales}} con otros elementos, así que {size} permanecen en el disco hasta que también se eliminen.",
   "frameleaf_trash_review_scope_all": "Esto incluye toda tu papelera, sin importar los filtros actuales.",
   "frameleaf_trash_review_scope_selected": "Solo se eliminarán los elementos seleccionados.",
-  "frameleaf_trash_review_submit": "Eliminar de forma permanente {count, plural, one {# elemento} other {# elementos}}",
   "frameleaf_trash_review_title": "¿Eliminar definitivamente {items}?",
   "frameleaf_trash_select_all": "Seleccionar todos los elementos coincidentes de la papelera",
   "frameleaf_trash_select_item": "Seleccionar {name}",

@@ -24625,7 +24625,6 @@
   "frameleaf_trash_review_retained": "{count, plural, one {# item deelt zijn origineel} other {# items delen hun originelen}} met andere items, dus {size} blijft op schijf staan totdat die ook zijn verwijderd.",
   "frameleaf_trash_review_scope_all": "Dit omvat je hele prullenbak, ongeacht de huidige filters.",
   "frameleaf_trash_review_scope_selected": "Alleen de geselecteerde items worden verwijderd.",
-  "frameleaf_trash_review_submit": "{count, plural, one {# item} other {# items}} definitief verwijderen",
   "frameleaf_trash_review_title": "{items} definitief verwijderen?",
   "frameleaf_trash_select_all": "Alle overeenkomende items in de prullenbak selecteren",
   "frameleaf_trash_select_item": "{name} selecteren",

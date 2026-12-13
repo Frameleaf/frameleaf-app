@@ -24626,7 +24626,6 @@
   "frameleaf_trash_review_retained": "{count, plural, one {# item partilha o seu original} other {# itens partilham os seus originais}} com outros itens, por isso {size} permanece no disco até que esses também sejam removidos.",
   "frameleaf_trash_review_scope_all": "Isto inclui toda a sua reciclagem, independentemente dos filtros atuais.",
   "frameleaf_trash_review_scope_selected": "Apenas os itens selecionados serão eliminados.",
-  "frameleaf_trash_review_submit": "Eliminar definitivamente {count, plural, one {# item} other {# itens}}",
   "frameleaf_trash_review_title": "Remover definitivamente {items}?",
   "frameleaf_trash_select_all": "Selecionar todos os itens correspondentes da reciclagem",
   "frameleaf_trash_select_item": "Selecionar {name}",
