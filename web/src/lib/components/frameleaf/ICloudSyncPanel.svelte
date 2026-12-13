@@ -975,7 +975,7 @@
     border-radius: var(--fl-radius-xs);
   }
   .ic-badge.warning {
-    color: var(--fl-warning-text);
+    color: var(--fl-warning);
   }
   .ic-badge.danger {
     color: var(--fl-danger);
