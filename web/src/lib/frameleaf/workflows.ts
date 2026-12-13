@@ -1058,7 +1058,7 @@ export function workflowProblems(
         }
         if (
           block.config?.on === 'answer' &&
-          !blocks.slice(0, blocks.indexOf(block)).some(({ kind }) => kind === 'ask')
+          blocks.slice(0, blocks.indexOf(block)).every(({ kind }) => kind !== 'ask')
         ) {
           problems.push({ blockId: block.id, message: get(t)('automation_problem_split_answer') });
           continue;
