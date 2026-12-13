@@ -898,7 +898,7 @@ class Api {
     return { ...serverBackup.view(), purge };
   }
   @Post('server-backup-keep') async serverBackupKeep() {
-    await cloudly((cloud) => cloud.cancelPurge());
+    await cloudly(() => serverBackup.keepBackups());
     return { ...serverBackup.view(), purge: null };
   }
   @Post('server-backup-cloud-locations') async serverBackupCloudLocations() {

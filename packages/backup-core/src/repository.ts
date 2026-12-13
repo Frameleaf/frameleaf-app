@@ -194,7 +194,10 @@ export class Repository {
         this.index.set(id, location);
       }
     };
-    for (const object of await this.store.list('i/')) {
+    // Oldest first, so of two copies the one stored last is read: a backup stores a piece again only when the copy
+    // before it is damaged, and this holds even when that damage could not be noted.
+    const indexes = (await this.store.list('i/')).toSorted((a, b) => a.modified.getTime() - b.modified.getTime());
+    for (const object of indexes) {
       const sealed = await this.store.get(object.key);
       let data: Buffer;
       try {

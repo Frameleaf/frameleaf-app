@@ -264,6 +264,10 @@ test('the weekly Server Backup check says what to do only when it helps', () => 
 
   const early = { state: 'stopped', at: 0, outcome: null, error: null, complete: null, found: true };
   assert.equal(checkNeedsLook(early), true);
+  // What it found came after the last full result, which can't call the newest backup complete any more.
+  const later = checkRow({ ...early, complete: { state: 'done', at: 0, outcome: { ...sound, unsafe: 2 }, error: null } }, (error) => error, () => '');
+  assert.doesNotMatch(later.detail, /newest backup is complete/);
+  assert.match(later.detail, /Back up now/);
   assert.equal(checkNeedsLook({ ...early, found: false }), false);
   assert.doesNotMatch(checkRow({ ...early, state: 'failed', found: false, error: 'worker_exited' }, (error) => error, () => '').detail, /aren’t affected/);
 });

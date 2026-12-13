@@ -29,7 +29,7 @@ export async function backup(repository, source, options = {}) {
     const problems = [];
     const stats = { files: 0, folders: 0, bytes: 0, storedBytes: 0 };
     let unchanged = 0;
-    const parent = await repository.newestSnapshot();
+    const parent = options.parent === undefined ? await repository.newestSnapshot() : options.parent;
     const store = async (writer, plain) => {
         const id = blobId(repository.keys, plain);
         await writer.add(id, plain);
@@ -140,7 +140,30 @@ export async function backup(repository, source, options = {}) {
                 return totals(await store(trees, encodeTree(earlierTree)), earlierTree);
             }
         }
-        for (const now of listed) {
+        let suspects = repository.suspectPacks.size;
+        for (let at = 0;; at++) {
+            if (path.length === 0) {
+                const tree = before.get(listed[at]?.name ?? '')?.tree;
+                if (tree) {
+                    await readList(tree);
+                }
+                if (repository.suspectPacks.size > suspects) {
+                    suspects = repository.suspectPacks.size;
+                    await data.flush();
+                    await trees.flush();
+                    entries.length = 0;
+                    problems.length = 0;
+                    Object.assign(stats, { files: 0, folders: 0, bytes: 0 });
+                    unchanged = 0;
+                    options.onRestart?.();
+                    at = -1;
+                    continue;
+                }
+            }
+            const now = listed[at];
+            if (!now) {
+                break;
+            }
             options.signal?.throwIfAborted();
             const child = [...path, now.name];
             if (!safeName(now.name)) {

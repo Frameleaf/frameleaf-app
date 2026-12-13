@@ -39,6 +39,7 @@ export interface PruneOptions {
         key: string;
         time: string;
     }[]) => Iterable<string>;
+    onRemove?: (snapshot: string) => void;
     dryRun?: boolean;
     now?: Date;
     minAgeDays?: number;

@@ -227,6 +227,7 @@ export async function prune(repository, options = {}) {
         };
     }
     for (const key of removedSnapshots) {
+        options.onRemove?.(key);
         await repository.store.delete(key);
     }
     for (const move of moves) {

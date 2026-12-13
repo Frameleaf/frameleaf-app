@@ -83,6 +83,8 @@ interface Saved {
   checkTriedAfter?: string | null;
   /** Stored files a check found damaged. The next backup notes them in storage and stores their pieces again. */
   damaged?: string[];
+  /** `damaged` as the last check that got to the end left it: anything else there was found by a later one. */
+  damagedAtCheck?: string[];
   /** `snapshots` is known to match storage. Before this was kept, backups cleared out stayed on the list. */
   tracked?: boolean;
   /** Backups the last check did not find. They leave the list once a newer backup is stored. */
@@ -360,6 +362,12 @@ export class ServerBackup {
       this.starting = false;
     }
   }
+  /** The owner keeps the backups after all. Storage found empty from here on is a loss again. */
+  async keepBackups() {
+    if (!this.options.cloud?.linked) throw new Refusal('server_backup_cloud_not_linked');
+    await this.options.cloud.cancelPurge();
+    this.save({ purged: false });
+  }
 
   /**
    * Keeps a copy of the recovery key in Frameleaf Cloud, locked with a passphrase here first: Cloud can't open it.
@@ -485,17 +493,22 @@ export class ServerBackup {
             });
           } else if (message.outcome.kind === 'verify') {
             const { lost = [], stored } = message.notes;
+            const { snapshots, damaged = [], removing = [] } = this.saved();
             this.save({
               checkOwed: 0,
               lost,
-              ...(stored ? { tracked: true, snapshots: this.saved().snapshots.filter(({ key }) => stored.includes(key) || lost.includes(key)) } : {}),
+              damagedAtCheck: damaged,
+              // One still stored was not cleared out after all, so it is missed again if it goes.
+              ...(stored
+                ? { tracked: true, snapshots: snapshots.filter(({ key }) => stored.includes(key) || lost.includes(key)), removing: removing.filter((key) => !stored.includes(key)) }
+                : {}),
             });
           }
           settle({ state: 'done', outcome: message.outcome });
         } else if (message.type === 'damaged') {
           this.save({ damaged: [...new Set([...(this.saved().damaged ?? []), message.pack])] });
         } else if (message.type === 'removing') {
-          this.save({ removing: [...new Set([...(this.saved().removing ?? []), ...message.snapshots])] });
+          this.save({ removing: [...new Set([...(this.saved().removing ?? []), message.snapshot])] });
         } else if (message.type === 'ask') {
           const { id, ask } = message;
           const reply = (answer: Omit<Reply, 'type' | 'id'>) => child.connected && child.send({ type: 'answer', id, ...answer } satisfies Reply);
@@ -707,7 +720,7 @@ export class ServerBackup {
   }
   /** The newest check that ended, and the newest that got to the end: a stopped one must not hide what that one found. */
   private lastChecks() {
-    const { checksAfter: after = 0, damaged = [] } = this.saved();
+    const { checksAfter: after = 0, damaged = [], damagedAtCheck = [] } = this.saved();
     const newest = (states: string) => {
       const row = this.store.db.prepare(`SELECT value FROM server_backup_runs WHERE id > ? AND json_extract(value, '$.kind')='verify' AND json_extract(value, '$.state') IN (${states}) ORDER BY id DESC LIMIT 1`).get(after) as { value: string } | undefined;
       if (!row) return null;
@@ -715,8 +728,8 @@ export class ServerBackup {
       return { state, at: finishedAt, outcome: outcome?.kind === 'verify' ? outcome : null, error };
     };
     const last = newest("'done','failed','stopped'");
-    // Damage found by one that ended early, until a backup has stored those pieces again.
-    return last && { ...last, complete: last.state === 'done' ? null : newest("'done'"), found: last.state !== 'done' && damaged.length > 0 };
+    // New damage found by one that ended early, until a backup has stored those pieces again.
+    return last && { ...last, complete: last.state === 'done' ? null : newest("'done'"), found: last.state !== 'done' && damaged.some((pack) => !damagedAtCheck.includes(pack)) };
   }
 
   private async opened(): Promise<Repository> {

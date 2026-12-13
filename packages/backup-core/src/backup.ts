@@ -39,12 +39,21 @@ export interface BackupOptions {
   snapshotId?: string;
   /** Packs known to be damaged that storage has no note of. Their pieces are stored again. */
   knownDamaged?: Iterable<string>;
+  /** What to compare with, when the caller needs the same one (see `Repository.newestSnapshot`). Otherwise the newest that opens. */
+  parent?: { key: string; snapshot: Snapshot } | null;
   /** Stops the run, for a window that closes or a user who presses Stop. What was stored is kept for the next run. */
   signal?: AbortSignal;
   /** Called as the run goes: after every file, and after every chunk of a file being read. */
   onProgress?: (progress: { files: number; bytes: number; storedBytes: number }) => void;
   /** Called for a file that could not be read when the new backup keeps it as the last one held it, all of it still stored. */
   onKept?: (path: string[], size: number) => void;
+  /**
+   * The run found damage in the last backup after it had already reused pieces of it, and goes through the source
+   * again from the first top-level folder. Everything said about files so far no longer counts. Damage in what the last
+   * backup lists of a top-level folder itself is found before that folder is listed, so a last folder without folders
+   * of its own, made from what the run saw of the others, is listed once.
+   */
+  onRestart?: () => void;
 }
 
 /** The source could not give a file's content. */
@@ -88,7 +97,7 @@ export async function backup(
   let unchanged = 0;
 
   // A damaged newest backup must not stop the new one that makes up for it.
-  const parent = await repository.newestSnapshot();
+  const parent = options.parent === undefined ? await repository.newestSnapshot() : options.parent;
 
   const store = async (writer: PackWriter, plain: Buffer) => {
     const id = blobId(repository.keys, plain);
@@ -129,6 +138,7 @@ export async function backup(
       );
       const pack = repository.index.get(id)?.pack;
       if (damaged && pack) {
+        // Without the note a later run still reads the new copy: its index is the newer one (see `loadIndex`).
         await repository.recordDamagedPacks([pack]).catch(() => repository.suspectPacks.add(pack));
       }
       return null;
@@ -227,7 +237,31 @@ export async function backup(
         return totals(await store(trees, encodeTree(earlierTree)), earlierTree);
       }
     }
-    for (const now of listed) {
+    let suspects = repository.suspectPacks.size;
+    for (let at = 0; ; at++) {
+      if (path.length === 0) {
+        const tree = before.get(listed[at]?.name ?? '')?.tree;
+        if (tree) {
+          await readList(tree);
+        }
+        // Pieces reused before this damage was found may sit in the same pack. What is stored again by now is kept.
+        if (repository.suspectPacks.size > suspects) {
+          suspects = repository.suspectPacks.size;
+          await data.flush();
+          await trees.flush();
+          entries.length = 0;
+          problems.length = 0;
+          Object.assign(stats, { files: 0, folders: 0, bytes: 0 });
+          unchanged = 0;
+          options.onRestart?.();
+          at = -1;
+          continue;
+        }
+      }
+      const now = listed[at];
+      if (!now) {
+        break;
+      }
       options.signal?.throwIfAborted();
       const child = [...path, now.name];
       if (!safeName(now.name)) {

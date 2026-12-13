@@ -18,6 +18,10 @@ export interface BackupOptions {
     sequence?: number;
     snapshotId?: string;
     knownDamaged?: Iterable<string>;
+    parent?: {
+        key: string;
+        snapshot: Snapshot;
+    } | null;
     signal?: AbortSignal;
     onProgress?: (progress: {
         files: number;
@@ -25,5 +29,6 @@ export interface BackupOptions {
         storedBytes: number;
     }) => void;
     onKept?: (path: string[], size: number) => void;
+    onRestart?: () => void;
 }
 export declare function backup(repository: Repository, source: Source, options?: BackupOptions): Promise<BackupResult>;

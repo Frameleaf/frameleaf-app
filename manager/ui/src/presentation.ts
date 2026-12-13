@@ -896,6 +896,8 @@ export function checkRow(check: any, problem: (error: string) => string, when: (
   const unharmed = 'The files on this server aren’t affected.';
   const again = 'Back up now to make a complete new backup, then check again.';
   if (!check) return { tone: 'good', title: 'Not checked yet', detail: `Manager looks for anything missing or damaged in your backups. ${weekly}` };
+  // Found after the result that stands, so that one can't vouch for the newest backup any more.
+  if (check.found) return { tone: 'warning', title: 'Some backups may not restore fully', detail: `The last check ended early, after it found damaged stored data. ${unharmed} ${again}` };
   const outcome = standingCheck(check)?.outcome;
   if (unsoundBackups(outcome)) {
     const { snapshots, damaged, missing, newest, unopened } = outcome;
@@ -906,7 +908,6 @@ export function checkRow(check: any, problem: (error: string) => string, when: (
       return { tone: 'warning', title: 'Some older backups may not restore fully', detail: `Your newest backup is complete. ${checkFindings(outcome)}${damaged || missing ? ' Older backups aren’t cleared out meanwhile.' : ''}` };
     return { tone: 'warning', title: 'Some backups may not restore fully', detail: `${checkFindings(outcome)} ${unharmed} ${again}` };
   }
-  if (check.found) return { tone: 'warning', title: 'Some backups may not restore fully', detail: `The last check ended early, after it found damaged stored data. ${unharmed} ${again}` };
   if (check.state === 'stopped') return { tone: 'good', title: 'The last check was stopped', detail: weekly };
   if (check.state === 'failed') return { tone: 'warning', title: 'The last check didn’t finish', detail: `${problem(check.error ?? 'Something went wrong.')}${outOfReach(check.error) ? ' Your backups aren’t affected.' : ''}` };
   return {

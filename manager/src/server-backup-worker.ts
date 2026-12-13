@@ -75,8 +75,8 @@ export type Message =
   | { type: 'done'; outcome: Outcome; notes: Notes }
   /** A check found this stored file damaged. Said at once, so a check that ends early doesn't lose it. */
   | { type: 'damaged'; pack: string }
-  /** These backups are about to be cleared out, so their absence is no loss even if this run ends halfway. */
-  | { type: 'removing'; snapshots: string[] }
+  /** This backup is being cleared out, so its absence is no loss even if this run ends halfway. */
+  | { type: 'removing'; snapshot: string }
   | { type: 'failed'; message: string }
   | { type: 'ask'; id: number; ask: Ask };
 export type Reply = { type: 'answer'; id: number; value?: unknown; error?: string };
@@ -208,11 +208,8 @@ async function run(job: Job, report: (progress: Progress) => void, signal: Abort
         const thinned = job.target.kind === 'cloud' ? await Repository.open(open(job.target, 'prune', ask), { rootKey }) : repository;
         notes.removed = (
           await prune(thinned, {
-            keep: (snapshots) => {
-              const keep = retain(snapshots, job.retention, new Date());
-              tell({ type: 'removing', snapshots: snapshots.map(({ key }) => key).filter((key) => !keep.has(key)) });
-              return keep;
-            },
+            keep: (snapshots) => retain(snapshots, job.retention, new Date()),
+            onRemove: (snapshot) => tell({ type: 'removing', snapshot }),
           })
         ).removedSnapshots;
         removed = notes.removed.length;
@@ -262,7 +259,7 @@ async function run(job: Job, report: (progress: Progress) => void, signal: Abort
         unsafe: result.unsafe,
         lost: lost.length,
         packsRead: result.packsRead,
-        newest: result.newestComplete && !lost.some((key) => key > stored.at(-1)!),
+        newest: result.newestComplete && stored.length > 0 && !lost.some((key) => key > stored.at(-1)!),
       },
       notes: { lost, stored },
     };

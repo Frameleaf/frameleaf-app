@@ -6,7 +6,7 @@ import { join, sep } from 'node:path';
 import test, { after, before } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { DEFAULT_SETTINGS, ServerBackup, type Run } from '../src/server-backup.js';
-import { inSlice, skips, sliceOf } from '../src/server-backup-worker.js';
+import { inSlice, skips, sliceOf, toRead } from '../src/server-backup-worker.js';
 import { Store } from '../src/store.js';
 
 let root: string;
@@ -312,6 +312,9 @@ async function ended(backups: ServerBackup): Promise<Run> {
   throw new Error('The run did not finish');
 }
 const packs = async (repository: string) => (await readdir(join(repository, 'p'))).map((pack) => join(repository, 'p', pack));
+/** How many stored files a check at `when` reads back, leaving out those known to be damaged. */
+const readBack = async (repository: string, when: Date, damaged: string[] = []) =>
+  toRead((await readdir(join(repository, 'p'))).map((pack) => `p/${pack}`).filter((pack) => !damaged.includes(pack)), sliceOf(when)).size;
 /** The week whose share a stored file is in. */
 const weekOf = (pack: string) =>
   Array.from({ length: 52 }, (_, index) => new Date(sunday(3).getTime() + index * 7 * 86_400_000)).find((date) => inSlice(`p/${pack.split(sep).at(-1)}`, sliceOf(date)))!;
@@ -329,11 +332,11 @@ test('a check by hand is kept as its own result, removes nothing, and passes on 
   const { backups, repository } = await checkable('sound');
   assert.equal(backups.view()!.check, null);
   const before = (await readdir(repository, { recursive: true })).sort();
-  await backups.check();
+  await backups.check('you', sunday(3));
   assert.equal(backups.view()!.running?.kind, 'verify');
   await assert.rejects(backups.check(), refused('server_backup_checking'));
   const run = await ended(backups);
-  assert.deepEqual([run.state, run.outcome], ['done', { kind: 'verify', snapshots: 1, missing: 0, damaged: 0, unsafe: 0, lost: 0, packsRead: 1, newest: true }]);
+  assert.deepEqual([run.state, run.outcome], ['done', { kind: 'verify', snapshots: 1, missing: 0, damaged: 0, unsafe: 0, lost: 0, packsRead: await readBack(repository, sunday(3)), newest: true }]);
   assert.deepEqual((await readdir(repository, { recursive: true })).sort(), before);
   // Many backups later it is off the recent list, and still known.
   for (let index = 0; index < 25; index++) {
@@ -359,8 +362,8 @@ test('missing pieces are found, and the next backup stores them again', async ()
 
   await backups.backUp();
   assert.equal((await ended(backups)).state, 'done');
-  await backups.check();
-  assert.deepEqual((await ended(backups)).outcome, { kind: 'verify', snapshots: 2, missing: 0, damaged: 0, unsafe: 0, lost: 0, packsRead: 1, newest: true });
+  await backups.check('you', sunday(3));
+  assert.deepEqual((await ended(backups)).outcome, { kind: 'verify', snapshots: 2, missing: 0, damaged: 0, unsafe: 0, lost: 0, packsRead: await readBack(repository, sunday(3)), newest: true });
 });
 
 test('damage a check could only read about is handed to the next backup, which stores those pieces again', async () => {
@@ -385,7 +388,7 @@ test('damage a check could only read about is handed to the next backup, which s
   assert.deepEqual(state.get<{ damaged: string[] }>('server-backup')!.damaged, []);
   assert.equal((await readdir(join(repository, 'd'))).length, 1);
   await backups.check('you', week);
-  assert.deepEqual((await ended(backups)).outcome, { kind: 'verify', snapshots: 2, missing: 0, damaged: 0, unsafe: 0, lost: 0, packsRead: 1, newest: true });
+  assert.deepEqual((await ended(backups)).outcome, { kind: 'verify', snapshots: 2, missing: 0, damaged: 0, unsafe: 0, lost: 0, packsRead: await readBack(repository, week, [name]), newest: true });
 });
 
 test('a damaged stored file and a damaged folder list are stored again by the next backup, which then restores', async () => {
@@ -456,6 +459,52 @@ test('a check never passes while a stored backup, or all of them, is gone', asyn
   await backups.check();
   found = (await ended(backups)).outcome;
   assert.ok(found?.kind === 'verify' && found.unopened === 'gone' && !found.newest);
+});
+
+test('a backup marked for clearing out that a check still finds is missed again when it goes', async () => {
+  const { backups, repository, state } = await checkable('spared');
+  await backups.backUp();
+  await ended(backups);
+  const saved = state.get<{ snapshots: { key: string }[] }>('server-backup')!;
+  const first = saved.snapshots[0]!.key;
+  // As a clearing out that failed leaves it.
+  state.set('server-backup', { ...saved, removing: [first] });
+  await backups.check();
+  let found = (await ended(backups)).outcome;
+  assert.ok(found?.kind === 'verify' && found.lost === 0);
+  await rm(join(repository, first));
+  await backups.check();
+  found = (await ended(backups)).outcome;
+  assert.ok(found?.kind === 'verify' && found.lost === 1);
+});
+
+test('keeping the backups after all makes empty storage a loss again, once Cloud has agreed', async () => {
+  const state = new Store(at('kept-state'));
+  let agrees = false;
+  const cancelPurge = async () => {
+    if (!agrees) throw new Error('cloud_unreachable');
+  };
+  const backups = new ServerBackup(state, { target: null, cloud: { linked: true, cancelPurge } as never, inside: () => true, always: [] });
+  state.set('server-backup', { on: false, settings: DEFAULT_SETTINGS, keySavedAt: null, sizes: {}, snapshots: [], scheduledOn: null, purged: true });
+  const purged = () => state.get<{ purged: boolean }>('server-backup')!.purged;
+  await assert.rejects(backups.keepBackups());
+  assert.equal(purged(), true);
+  agrees = true;
+  await backups.keepBackups();
+  assert.equal(purged(), false);
+});
+
+test('a check cut short counts as a finding only for damage the last complete one didn’t have', async () => {
+  const { backups, state } = await checkable('later');
+  await backups.check();
+  const { id: _, ...value } = { ...(await ended(backups)), state: 'stopped', outcome: null };
+  state.db.prepare('INSERT INTO server_backup_runs (value) VALUES (?)').run(JSON.stringify(value));
+  const known = `p/${'1'.repeat(32)}`;
+  const set = (change: object) => state.set('server-backup', { ...state.get<object>('server-backup')!, ...change });
+  set({ damaged: [known], damagedAtCheck: [known] });
+  assert.equal(backups.view()!.check?.found, false);
+  set({ damaged: [known, `p/${'2'.repeat(32)}`] });
+  assert.equal(backups.view()!.check?.found, true);
 });
 
 test('backups an older Manager cleared out but kept on its list are no loss', async () => {

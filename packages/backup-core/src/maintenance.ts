@@ -229,6 +229,8 @@ export interface PruneOptions {
    * `snapshots` is oldest first. Whatever it answers, the newest backup is kept.
    */
   keep?: (snapshots: { key: string; time: string }[]) => Iterable<string>;
+  /** Told of each backup right before it is removed. */
+  onRemove?: (snapshot: string) => void;
   /** Works out what a prune would remove and changes nothing. */
   dryRun?: boolean;
   now?: Date;
@@ -346,6 +348,7 @@ export async function prune(repository: Repository, options: PruneOptions = {}):
     };
   }
   for (const key of removedSnapshots) {
+    options.onRemove?.(key);
     await repository.store.delete(key);
   }
   for (const move of moves) {

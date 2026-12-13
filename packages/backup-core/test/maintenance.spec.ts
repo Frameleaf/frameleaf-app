@@ -207,11 +207,15 @@ describe('prune', () => {
     const { store, repository, a } = await twoBackups();
     const before = [...store.objects.keys()].toSorted();
     const now = new Date(Date.now() + DAY);
-    const preview = await prune(repository, { ...everything, now, dryRun: true });
+    const told: string[] = [];
+    const onRemove = (key: string) => void told.push(key);
+    const preview = await prune(repository, { ...everything, now, dryRun: true, onRemove });
+    expect(told).toEqual([]);
 
     expect([...store.objects.keys()].toSorted()).toEqual(before);
     expect(preview).toMatchObject({ keptSnapshots: 1, removedSnapshots: [a.key] });
-    const done = await prune(await Repository.open(store, { rootKey }), { ...everything, now });
+    const done = await prune(await Repository.open(store, { rootKey }), { ...everything, now, onRemove });
+    expect(told).toEqual([a.key]);
     expect(done).toMatchObject({
       removedSnapshots: preview.removedSnapshots,
       deletedPacks: preview.deletedPacks,
@@ -304,9 +308,12 @@ describe('a check that does not finish, or finds damage', () => {
   });
 
   /** A repository seen through S3, so errors are the ones Cloud storage really gives. */
-  const overS3 = async (held: Map<string, Buffer>, credentials: () => Promise<{ accessKeyId: string; secretAccessKey: string }>) => {
+  const overS3 = async (held: Map<string, Buffer>, credentials: () => Promise<{ accessKeyId: string; secretAccessKey: string }>, refuses = (_key: string) => false) => {
     const server = createServer((request, response) => {
       const url = new URL(request.url!, 'http://storage');
+      if (refuses(decodeURIComponent(url.pathname.slice('/bucket/'.length)))) {
+        return response.writeHead(403).end('<Error><Code>AccessDenied</Code></Error>');
+      }
       if (url.searchParams.has('list-type')) {
         const keys = [...held.keys()].filter((key) => key.startsWith(url.searchParams.get('prefix') ?? '')).sort();
         return response.end(`<ListBucketResult>${keys.map((key) => `<Contents><Key>${key}</Key><Size>${held.get(key)!.length}</Size><LastModified>2026-01-01T00:00:00Z</LastModified></Contents>`).join('')}</ListBucketResult>`);
@@ -333,6 +340,17 @@ describe('a check that does not finish, or finds damage', () => {
     const found: string[] = [];
     const check = verify(repository, { readPack: () => true, onDamage: (pack) => found.push(pack), onProgress: ({ done }) => (refuse = done >= 2) });
     await expect(check).rejects.toThrow('cloud_unreachable');
+    expect(found).toEqual([]);
+  });
+
+  it('does not call a pack damaged when storage refuses to hand it over', async () => {
+    const { store } = await twoBackups();
+    let refuse = false;
+    const remote = await overS3(store.objects, () => Promise.resolve(allowed), (key) => refuse && key.startsWith('p/'));
+    const repository = await Repository.open(remote, { rootKey });
+    const found: string[] = [];
+    const check = verify(repository, { readPack: () => true, onDamage: (pack) => found.push(pack), onProgress: ({ done }) => (refuse = done >= 2) });
+    await expect(check).rejects.toMatchObject({ status: 403, code: 'AccessDenied' });
     expect(found).toEqual([]);
   });
 
@@ -435,6 +453,42 @@ describe('damaged packs', () => {
     const b = await backup(repository, folder(files), { packTarget, knownDamaged: [pack] });
     expect(repository.index.get((await find(repository, b.snapshot, ['large.bin']))!.lists![0]!)!.pack).not.toBe(pack);
     expect(await verify(repository, { knownDamaged: [pack] })).toMatchObject({ newestComplete: true, unsafe: 0 });
+  });
+
+  it('a backup that finds damage part-way also stores again what it had already reused from that pack', async () => {
+    const files = { 'a.bin': noise(8_000_000, 7), 'b.bin': noise(8_000_000, 8), 'c.bin': noise(50_000, 9) };
+    const store = memoryStore();
+    const repository = await Repository.init(store, { rootKey, chunker });
+    const a = await backup(repository, folder(files), { packTarget: 64 * 1024 * 1024 });
+    const listOf = async (name: string) => repository.index.get((await find(repository, a.snapshot, [name]))!.lists![0]!)!;
+    expect((await listOf('a.bin')).pack).toBe((await listOf('b.bin')).pack);
+    spoil(store, await listOf('b.bin'));
+    let restarts = 0;
+    const b = await backup(repository, folder(files), { packTarget, onRestart: () => restarts++ });
+    expect(restarts).toBe(1);
+    expect(b.snapshot.stats).toMatchObject({ files: 3, bytes: 16_050_000 });
+    expect(await verify(await Repository.open(store, { rootKey }))).toMatchObject({ newestComplete: true });
+    await restores(store, b.key, files);
+  });
+
+  it('a restore reads the piece stored again even when the damage could not be noted', async () => {
+    const { store, repository, b } = await twoBackups();
+    spoil(store, repository.index.get((await repository.readSnapshot(b.key)).tree)!);
+    // No room for notes, and a listing that names the newest index first.
+    let newest = Date.now();
+    const times = new Map<string, Date>();
+    const noNotes: Store = {
+      ...store,
+      put: (key, body) => {
+        times.set(key, new Date((newest += 1000)));
+        return key.startsWith('d/') ? Promise.reject(new Error('refused')) : store.put(key, body);
+      },
+      list: async (prefix) =>
+        (await store.list(prefix)).map((object) => ({ ...object, modified: times.get(object.key) ?? object.modified })).toReversed(),
+    };
+    const c = await backup(await Repository.open(noNotes, { rootKey }), folder(second), { packTarget });
+    expect(await store.list('d/')).toEqual([]);
+    await restores(noNotes, c.key, second);
   });
 
   it('tells damage only an older backup has from damage in the newest', async () => {

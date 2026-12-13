@@ -111,7 +111,8 @@ export class Repository {
                 this.index.set(id, location);
             }
         };
-        for (const object of await this.store.list('i/')) {
+        const indexes = (await this.store.list('i/')).toSorted((a, b) => a.modified.getTime() - b.modified.getTime());
+        for (const object of indexes) {
             const sealed = await this.store.get(object.key);
             let data;
             try {

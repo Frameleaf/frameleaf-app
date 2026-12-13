@@ -1,4 +1,4 @@
-import { type Repository, memoryStore } from '@frameleaf/backup-core';
+import { type Repository, find, memoryStore } from '@frameleaf/backup-core';
 import {
   LOCKED_MAGIC,
   encryptFile as encryptLockedFile,
@@ -303,6 +303,21 @@ describe('a cloud backup run on the backup engine (FL-1676)', () => {
     const catalog = await readVaultCatalog(repository, third.stored.snapshot);
     const [original] = catalog.assets[A1].files;
     expect(original.sha256).toBe(sha256(bodies[original.path]));
+  });
+
+  it('goes through the files again when it finds damage part-way, and the catalog still describes every one', async () => {
+    const first = await run();
+    const folder = fileTreePath(join(media, 'library', 'b', 'theirs.jpg')).slice(0, -1);
+    const { pack, offset } = repository.index.get((await find(repository, first.stored.snapshot, folder))!.tree!)!;
+    store.current.objects.get(pack)![offset + 20] ^= 1;
+    const second = await run();
+    expect(second).toMatchObject({ uploaded: 0, skipped: 5, missing: 0, changed: 0 });
+    const catalog = await readVaultCatalog(repository, second.stored.snapshot);
+    expect(Object.keys(catalog.assets)).toEqual([A1, A2, B1]);
+    for (const file of Object.values(catalog.assets).flatMap(({ files }) => files)) {
+      expect(file.sha256).toBe(sha256(bodies[file.path]));
+      expect((await content(second.stored.key, file.objectKey!)).equals(bodies[file.path])).toBe(true);
+    }
   });
 
   describe.skipIf(!hasJxlTools)('JPEG originals as lossless JPEG XL (FL-1033)', () => {
