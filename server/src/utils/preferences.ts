@@ -171,6 +171,7 @@ const getDefaultPreferences = (): FrameleafUserPreferences => {
       occasions: true,
       occasionRegion: 'auto',
       weeklyRecapPush: false,
+      onThisDayPush: true,
       pushTime: '09:00',
       pushTimeZone: '',
     },

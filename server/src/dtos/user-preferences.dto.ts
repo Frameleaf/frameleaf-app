@@ -77,18 +77,22 @@ const MemoriesUpdateSchema = z
       .boolean()
       .optional()
       .describe('Whether to send a notification when the weekly recap is ready; off by default'),
+    onThisDayPush: z
+      .boolean()
+      .optional()
+      .describe('Whether to send one photo from this day in past years, at most once a day; on by default'),
     pushTime: z
       .string()
       .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
       .optional()
-      .describe('When the On this day notification arrives, as HH:mm on your clock'),
+      .describe("When the On this day notification arrives, as HH:mm on each device's own clock"),
     pushTimeZone: z
       .string()
       .max(64)
       .refine((zone) => zone === '' || IANAZone.isValidZone(zone), 'Unknown time zone')
       .optional()
       .describe(
-        'Your time zone for pushTime, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too',
+        'The time zone for pushTime on a device that has not registered its own, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too',
       ),
   })
   .optional()
@@ -604,8 +608,13 @@ const MemoriesResponseSchema = z
     weeklyRecapPush: z
       .boolean()
       .describe('Whether to send a notification when the weekly recap is ready; off by default'),
-    pushTime: z.string().describe('When the On this day notification arrives, as HH:mm on your clock'),
-    pushTimeZone: z.string().describe('Your time zone for pushTime; empty follows the server'),
+    onThisDayPush: z
+      .boolean()
+      .describe('Whether to send one photo from this day in past years, at most once a day; on by default'),
+    pushTime: z.string().describe("When the On this day notification arrives, as HH:mm on each device's own clock"),
+    pushTimeZone: z
+      .string()
+      .describe('The time zone for pushTime on a device that has not registered its own; empty follows the server'),
   })
   .meta({ id: 'MemoriesResponse' });
 
