@@ -98,7 +98,7 @@
     "/auth/onboarding": 531488,
     "/auth/pin-prompt": 476845,
     "/auth/register": 514073,
-    "/auth/request-account": 484193,
+    "/auth/request-account": 480966,
     "/frame": 479454,
     "/link": 469557,
     "/maintenance": 491612,
@@ -110,7 +110,7 @@
     "messages/automations": 14331,
     "messages/boards": 4653,
     "messages/clients": 22643,
-    "messages/core": 204074,
+    "messages/core": 199748,
     "messages/rest": 45509,
     "messages/settings": 270313,
     "messages/studio": 14464
@@ -894,14 +894,12 @@
     },
     {
       "added": 1,
-      "bytes": 4326,
+      "bytes": 0,
       "date": "2026-12-13",
-      "raised": 1,
-      "reason": "FL-876: the Request an account page and its messages, in eleven languages",
+      "raised": 0,
+      "reason": "FL-876: the new Request an account page",
       "removed": 0,
-      "routes": {
-        "messages/core": 4326
-      }
+      "routes": {}
     }
   ]
 }
