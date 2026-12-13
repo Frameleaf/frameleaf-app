@@ -41,6 +41,8 @@ import { localeOf } from 'src/utils/preferences.js';
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** FL-833: while a claim waits, its owner is told again every 3 days. */
 export const LEGACY_CLAIM_REMINDER_DAYS = 3;
+/** Told before this, an owner is due another reminder. The hour keeps a nightly run from slipping to the next night. */
+const reminderCutoff = (now: Date) => new Date(now.getTime() - LEGACY_CLAIM_REMINDER_DAYS * DAY_MS + 60 * 60 * 1000);
 
 type LegacyNoticeKey =
   | 'legacy-contact-invited'
@@ -418,7 +420,7 @@ export class LegacyContactService extends BaseService {
       }
     }
 
-    const before = new Date(now.getTime() - LEGACY_CLAIM_REMINDER_DAYS * DAY_MS + 60 * 60 * 1000);
+    const before = reminderCutoff(now);
     for (const claim of await this.legacyContactRepository.getDueReminders(before)) {
       if (new Date(claim.releaseAt) <= now) {
         continue;
@@ -562,9 +564,11 @@ export class LegacyContactService extends BaseService {
     reminder: boolean,
     repository = this.legacyContactRepository,
   ) {
-    // a channel already delivered since the last finished round isn't sent again
+    // a channel already delivered since the last finished round isn't sent again, until its own 3 days are up: while
+    // the other keeps failing, the one that works must go on reminding
     const roundStart = claim.notifiedAt ? new Date(claim.notifiedAt).getTime() : -Infinity;
-    const arrived = (at: Date | string | null) => !!at && new Date(at).getTime() > roundStart;
+    const since = Math.max(roundStart, reminderCutoff(new Date()).getTime());
+    const arrived = (at: Date | string | null) => !!at && new Date(at).getTime() > since;
     const skip = { app: arrived(claim.appNotifiedAt), email: arrived(claim.emailNotifiedAt) };
     const sent = await this.notifyUser(
       claim.ownerId,

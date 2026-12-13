@@ -837,6 +837,50 @@ describe(LegacyContactService.name, () => {
       });
     });
 
+    it('retries only the email when it failed and the in-app notice arrived (FL-1995)', async () => {
+      mocks.systemMetadata.get.mockResolvedValue({ notifications: { smtp: { enabled: true } } });
+      const waiting = claimRow({
+        releaseAt: new Date(Date.now() + 5 * DAY) as never,
+        notifiedAt: new Date(Date.now() - 4 * DAY) as never,
+        appNotifiedAt: new Date(Date.now() - DAY) as never,
+      });
+      legacy.getDueReminders.mockResolvedValue([waiting]);
+      legacy.getClaim.mockResolvedValue(waiting);
+      legacy.getContact.mockResolvedValue(contactRow());
+
+      await sut.handleLegacyClaimRelease();
+
+      expect(notifiedUsers()).toEqual([]);
+      expect(mailedTo()).toEqual([`${OWNER}@example.com`]);
+      expect(legacy.markNotified).toHaveBeenCalledWith(CLAIM, expect.any(Date), {
+        app: false,
+        email: true,
+        round: true,
+      });
+    });
+
+    it('goes on reminding in the app every 3 days while the email keeps failing (FL-1995)', async () => {
+      mocks.systemMetadata.get.mockResolvedValue({ notifications: { smtp: { enabled: true } } });
+      const waiting = claimRow({
+        releaseAt: new Date(Date.now() + 5 * DAY) as never,
+        notifiedAt: new Date(Date.now() - 6 * DAY) as never,
+        appNotifiedAt: new Date(Date.now() - LEGACY_CLAIM_REMINDER_DAYS * DAY) as never,
+      });
+      legacy.getDueReminders.mockResolvedValue([waiting]);
+      legacy.getClaim.mockResolvedValue(waiting);
+      legacy.getContact.mockResolvedValue(contactRow());
+      mocks.job.queue.mockRejectedValue(new Error('queue unavailable'));
+
+      await sut.handleLegacyClaimRelease();
+
+      expect(notifiedUsers()).toEqual([OWNER]);
+      expect(legacy.markNotified).toHaveBeenCalledWith(CLAIM, expect.any(Date), {
+        app: true,
+        email: false,
+        round: false,
+      });
+    });
+
     it('owner sign-in during the wait does not refuse: only an explicit refusal stops release', async () => {
       // the release reads only the claim and contact; nothing about the owner's sessions or sign-ins
       legacy.getDueReleases.mockResolvedValue([claimRow()]);
