@@ -33,6 +33,7 @@ export const AREAS = {
   clients: ['(user)/photography', 'photography'],
   boards: ['(user)/pro'],
   automations: ['(user)/automations'],
+  prints: ['(user)/prints'],
 };
 
 /** Every bundle a language can have, in the order the app asks for them. */

@@ -404,7 +404,7 @@
     font-style: normal;
   }
   .pd-history-copy em.refused {
-    color: var(--fl-warning-text);
+    color: var(--fl-warning);
   }
   .note {
     padding: 0 var(--fl-space-5) var(--fl-space-3);

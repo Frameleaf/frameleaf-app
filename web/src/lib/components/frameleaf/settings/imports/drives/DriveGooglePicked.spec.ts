@@ -133,7 +133,8 @@ describe('Google Drive: folders picked in Google’s own window (FL-1016)', () =
     await waitFor(() => expect(onChanged).toHaveBeenCalledWith(expect.objectContaining({ roots: ['id-scans'] })));
     expect(sdkMock.setImportConnectionRoots).toHaveBeenCalledWith({
       id: 'c1',
-      importConnectionRootsDto: { roots: ['id-scans'] },
+      // What the list showed goes with it, so a pick saved meanwhile is kept.
+      importConnectionRootsDto: { roots: ['id-scans'], previous: ['id-photos', 'id-scans'] },
     });
   });
 

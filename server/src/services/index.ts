@@ -192,6 +192,8 @@ import { PluginService } from 'src/services/plugin.service.js';
 import { PreservationWorkerService } from 'src/services/preservation-worker.service.js';
 import { PreservationService } from 'src/services/preservation.service.js';
 import { PrintBackService } from 'src/services/print-back.service.js';
+import { PrintStoreService } from 'src/services/print-store.service.js';
+import { PrintService } from 'src/services/print.service.js';
 import { PrivateLogsService } from 'src/services/private-logs.service.js';
 import { PrivateMlLogsService } from 'src/services/private-ml-logs.service.js';
 import { PushService } from 'src/services/push.service.js';
@@ -260,6 +262,7 @@ import { UserService } from 'src/services/user.service.js';
 import { UtilitiesService } from 'src/services/utilities.service.js';
 import { VersionService } from 'src/services/version.service.js';
 import { VideoMomentIndexService } from 'src/services/video-moment-index.service.js';
+import { VideoUnderstandingService } from 'src/services/video-understanding.service.js';
 import { ViewService } from 'src/services/view.service.js';
 import { WildlifeService } from 'src/services/wildlife.service.js';
 import { WorkerInventoryService } from 'src/services/worker-inventory.service.js';
@@ -442,6 +445,8 @@ export const services = [
   PartnerLockedNoticeService,
   PartnerPeopleService,
   LegacyContactService,
+  PrintService,
+  PrintStoreService,
   AccountRequestService,
   PartnerService,
   PasskeyService,
@@ -532,6 +537,7 @@ export const services = [
   UserService,
   VersionService,
   VideoMomentIndexService,
+  VideoUnderstandingService,
   ViewService,
   WorkflowExecutionService,
   WorkflowService,

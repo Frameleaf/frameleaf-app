@@ -225,7 +225,8 @@
     try {
       const fresh = await setImportConnectionRoots({
         id: connection.id,
-        importConnectionRootsDto: { roots: roots.filter((other) => other !== root) },
+        // A pick that finishes meanwhile is in neither list, so the server keeps it.
+        importConnectionRootsDto: { roots: roots.filter((other) => other !== root), previous: roots },
       });
       onChanged(fresh);
     } catch (error) {

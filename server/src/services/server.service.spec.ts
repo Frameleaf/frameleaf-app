@@ -494,6 +494,7 @@ describe(ServerService.name, () => {
         ocr: true,
         imageDescription: true,
         nsfwDetection: false,
+        videoUnderstanding: false,
         nsfwHiding: false,
         passwordLogin: true,
         physicalDeduplication: true,
@@ -508,6 +509,8 @@ describe(ServerService.name, () => {
         cloudMl: false,
         cloudBackup: false,
         supporter: false,
+        // FL-754: a released server has no prints until a print partner is set up
+        prints: false,
         jobCapacity: { value: 8, fromEnvironment: false },
       });
       expect(mocks.systemMetadata.get).toHaveBeenCalled();

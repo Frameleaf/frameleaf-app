@@ -34,6 +34,7 @@ const allCapabilities = (): RailCapabilities => ({
   tags: true,
   folders: true,
   sharedLinks: true,
+  prints: true,
 });
 
 const flatten = (capabilities: RailCapabilities) =>
@@ -73,7 +74,7 @@ describe('Frameleaf rail destinations', () => {
     expect(capRows(rows, SIDEBAR_ALL, () => false)).toEqual(rows);
   });
 
-  it('lists Explore as Explore, People & pets, Places & map, Memories, Tidy, Create, Documents, Tags, Folders', () => {
+  it('lists Explore as Explore, People & pets, Places & map, Memories, Tidy, Create, Prints & books, Documents, Tags, Folders', () => {
     const explore = buildRailSections(allCapabilities()).find((section) => section.id === 'explore');
 
     expect(explore?.destinations.map(({ id, labelKey }) => [id, labelKey])).toEqual([
@@ -83,6 +84,7 @@ describe('Frameleaf rail destinations', () => {
       ['memories', 'memories'],
       ['tidy', 'tidy_title'],
       ['create', 'frameleaf_create_title'],
+      ['prints', 'frameleaf_prints_title'],
       ['documents', 'frameleaf_documents_title'],
       ['tags', 'tags'],
       ['folders', 'folders'],

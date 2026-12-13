@@ -201,7 +201,7 @@
     border-color: var(--fl-danger);
   }
   .problem {
-    color: var(--fl-danger-text);
+    color: var(--fl-danger);
   }
   .request-back {
     display: inline-flex;

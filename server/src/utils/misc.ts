@@ -140,6 +140,9 @@ export const isSmartSearchEnabled = (machineLearning: SystemConfig['machineLearn
   isMachineLearningEnabled(machineLearning) && machineLearning.clip.enabled;
 export const isOcrEnabled = (machineLearning: SystemConfig['machineLearning']) =>
   isMachineLearningEnabled(machineLearning) && machineLearning.ocr.enabled;
+/** FL-1044: "Read videos for people and chapters", off by default. */
+export const isVideoUnderstandingEnabled = (machineLearning: SystemConfig['machineLearning']) =>
+  isMachineLearningEnabled(machineLearning) && machineLearning.videoUnderstanding.enabled;
 export const isImageDescriptionEnabled = (machineLearning: SystemConfig['machineLearning']) =>
   isMachineLearningEnabled(machineLearning) && machineLearning.imageDescription.enabled;
 export const isNsfwDetectionEnabled = (machineLearning: SystemConfig['machineLearning']) =>

@@ -67,6 +67,7 @@ import {
   isNsfwDetectionEnabled,
   isOcrEnabled,
   isSmartSearchEnabled,
+  isVideoUnderstandingEnabled,
 } from 'src/utils/misc.js';
 import { overnightCron } from 'src/utils/overnight.js';
 import { ScheduleLock } from 'src/utils/schedule-lock.js';
@@ -98,7 +99,9 @@ export const QUEUE_FEATURES: Partial<Record<QueueName, (machineLearning: Machine
   [QueueName.SmartSearch]: isSmartSearchEnabled,
   [QueueName.PetRecognition]: isSmartSearchEnabled,
   [QueueName.DuplicateDetection]: isDuplicateDetectionEnabled,
-  [QueueName.VideoDuplicateDetection]: isDuplicateDetectionEnabled,
+  // FL-1044: videos are read for their people and chapters on the same queue
+  [QueueName.VideoDuplicateDetection]: (machineLearning) =>
+    isDuplicateDetectionEnabled(machineLearning) || isVideoUnderstandingEnabled(machineLearning),
   [QueueName.Ocr]: isOcrEnabled,
   [QueueName.ImageDescription]: isImageDescriptionEnabled,
   [QueueName.NsfwDetection]: isNsfwDetectionEnabled,
@@ -741,6 +744,11 @@ export class QueueService extends BaseService {
       jobs.push({ name: JobName.AutoStackQueueAll });
     }
 
+    // FL-1044: videos still to be read, while "Read videos" is on; their queue keeps to quiet hours
+    if (isVideoUnderstandingEnabled(config.machineLearning)) {
+      jobs.push({ name: JobName.VideoUnderstandingQueueAll, data: {} });
+    }
+
     // FL-79: the local analytics collector runs every night. It only reads counts and sizes and
     // writes them to this server's database, never elsewhere. FL-71: an administrator can turn it
     // off ("Collect local metrics"); the collector also checks the setting when it runs.
@@ -755,6 +763,8 @@ export class QueueService extends BaseService {
       { name: JobName.UserAccessEnd },
       // FL-833: due legacy claims are released, and waiting ones reminded, every night whatever the tidy-up step does
       { name: JobName.LegacyClaimRelease },
+      // FL-1065: print orders' statuses, and book and calendar drafts trashed over 30 days ago
+      { name: JobName.PrintOrderSync },
     );
 
     await this.jobRepository.queueAll(jobs);

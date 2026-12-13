@@ -42,7 +42,9 @@ import {
   isNsfwHidingEnabled,
   isOcrEnabled,
   isSmartSearchEnabled,
+  isVideoUnderstandingEnabled,
 } from 'src/utils/misc.js';
+import { arePrintsAvailable } from 'src/utils/print-lab.js';
 import { remoteAccessPublication } from 'src/utils/public-url.js';
 import { systemTimeZone } from 'src/utils/server-time-zone.js';
 import { startupSummary } from 'src/utils/startup-summary.js';
@@ -335,7 +337,7 @@ export class ServerService extends BaseService {
       ffmpeg,
       localFeatures,
     } = await this.getConfig({ withCache: true });
-    const { configFile } = this.configRepository.getEnv();
+    const { configFile, environment } = this.configRepository.getEnv();
     const cloud = await this.frameleafCloudFlags();
     const capacity = this.jobRepository.getExecutionCapacity();
 
@@ -363,10 +365,12 @@ export class ServerService extends BaseService {
       email: notifications.smtp.enabled,
       imageDescription: isImageDescriptionEnabled(machineLearning),
       nsfwDetection: isNsfwDetectionEnabled(machineLearning),
+      videoUnderstanding: isVideoUnderstandingEnabled(machineLearning),
       nsfwHiding: isNsfwHidingEnabled(machineLearning),
       // universal storage: one file per content is always on
       physicalDeduplication: true,
       realtimeTranscoding: ffmpeg.realtime.enabled,
+      prints: arePrintsAvailable(environment),
       jobCapacity: { value: capacity.value, fromEnvironment: capacity.source === 'environment' },
     };
   }

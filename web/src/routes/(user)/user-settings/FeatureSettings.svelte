@@ -209,6 +209,7 @@
         tags: on('tags'),
         folders: on('folders'),
         sharedLinks: on('shared_links'),
+        prints: featureFlagsManager.value.prints,
       },
       hidden,
       draft['sidebar.sectionOrder'],

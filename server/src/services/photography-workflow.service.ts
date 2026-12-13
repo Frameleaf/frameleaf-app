@@ -1341,6 +1341,61 @@ export class PhotographyWorkflowService {
       welcomeMessage: row.value.config.welcomeMessage ?? '',
     };
   }
+  /**
+   * FL-1069: the published photos this gallery session may order prints of, each at its approved edit (else the
+   * published one). Never a studio preview session.
+   */
+  async printableCaptures(id: string, token: string | undefined) {
+    const { row, recipient } = await this.guest(id, token);
+    return this.printable(row, recipient);
+  }
+  /**
+   * FL-1069: the same, checked again when a store order's files are made: an empty list when the gallery or the
+   * client's access is gone.
+   */
+  async printableCapturesFor(shootId: string, recipientId: string) {
+    const row = await this.repository.get(shootId);
+    if (!row) return [];
+    let recipient: Recipient;
+    try {
+      await this.repository.live(row);
+      recipient = this.requireRecipient(row, recipientId);
+    } catch {
+      return [];
+    }
+    return (await this.printable(row, recipient)).photos;
+  }
+  private async printable(row: WorkflowRow, recipient: Recipient) {
+    const published = row.value.published?.photos ?? [];
+    const captures = new Map(row.value.captures.map((capture) => [capture.id, capture]));
+    const wanted = published.map((photo) => ({
+      photo,
+      capture: captures.get(photo.captureId),
+      revisionId: captures.get(photo.captureId)?.approvedRevisionId ?? photo.revisionId,
+    }));
+    const eligible = await this.eligible(
+      row,
+      published.map((photo) => photo.captureId),
+      true,
+    );
+    const revisions = await this.repository.eligibleRevisions(row, [
+      ...new Set(wanted.flatMap(({ revisionId }) => (revisionId ? [revisionId] : []))),
+    ]);
+    return {
+      ownerId: row.ownerId,
+      shootId: row.id,
+      title: row.value.config.title,
+      recipient: { id: recipient.id, name: recipient.name },
+      photos: wanted.flatMap(({ photo, capture, revisionId }) =>
+        capture &&
+        eligible.has(photo.captureId) &&
+        (!revisionId || revisions.has(revisionId)) &&
+        this.proofPermission(recipient, photo.captureId)
+          ? [{ captureId: capture.id, number: photo.number, assetId: capture.assetId, revisionId }]
+          : [],
+      ),
+    };
+  }
   async gallery(id: string, token: string | undefined) {
     const { row, recipient, preview } = await this.guest(id, token, true);
     return this.guestView(row, recipient, preview);

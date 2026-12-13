@@ -360,6 +360,8 @@ export const endpointTags: Record<ApiTag, string> = {
     "A pet is a durable named animal identity. Pets carry a species, an optional birthday and a featured photo, and collect observations: the owner's own record of which photos the animal appears in. Recognition proposals are reviewed against those identities and never overwrite them.",
   [ApiTag.Plugins]:
     'A plugin is an installed module that makes filters and actions available for the workflow feature.',
+  [ApiTag.Prints]:
+    'Prints, wall art, photo books and calendars, and the Clients print store. Products, prices, delivery, tax, the fee and the print lab are sample figures until the print partner is chosen; nothing is charged or printed for real.',
   [ApiTag.Preservation]:
     'A preservation package is an independent copy of selected originals with checksums, metadata sidecars, album structure, people, tags, Locked records and edit recipes. Packages are written, verified, reviewed and restored by durable media operations; a restoration never overwrites an existing original and never creates a duplicate.',
   [ApiTag.Push]:
@@ -399,6 +401,8 @@ export const endpointTags: Record<ApiTag, string> = {
     'Administrative endpoints for managing users, including creating, updating, deleting, and restoring users. Also includes endpoints for resetting passwords and PIN codes.',
   [ApiTag.Users]:
     'Endpoints for viewing and updating the current users, including product key information, profile picture data, onboarding progress, and more.',
+  [ApiTag.VideoUnderstanding]:
+    'Frameleaf reads videos in the background: the people in them, with the times they appear, and for videos of two minutes or more scene chapters with a title and a caption each. Results follow the video’s own access; Locked and hidden items reach only those who could already open them.',
   [ApiTag.Views]: 'Endpoints for specialized views, such as the folder view.',
   [ApiTag.Workflows]:
     'A workflow is a set of actions that run whenever a triggering event occurs. Workflows also can include filters to further limit execution.',

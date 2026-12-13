@@ -12,6 +12,7 @@ import {
   type RemoteCursor,
   type RemoteFolder,
   type RemoteItem,
+  type RemoteListing,
   type RemoteScanBatch,
   type RemoteSource,
   RemoteSourceAuthError,
@@ -170,7 +171,7 @@ export class GoogleDriveSource implements RemoteSource {
   }
 
   /** The folders the API shows this app: at the top, whatever was granted; inside a folder, its visible folders. */
-  async listFolders(folder: string): Promise<RemoteFolder[]> {
+  async listFolders(folder: string): Promise<RemoteListing> {
     const signal = AbortSignal.timeout(5 * 60_000);
     if (folder && !isDriveId(folder)) {
       throw new RemoteSourceError('That folder is no longer in Google Drive');
@@ -184,7 +185,7 @@ export class GoogleDriveSource implements RemoteSource {
         folders.push({ path: file.id, name: file.name });
       }
     }
-    return folders.toSorted((a, b) => a.name.localeCompare(b.name));
+    return { folders: folders.toSorted((a, b) => a.name.localeCompare(b.name)) };
   }
 
   async *scan(roots: string[], cursor: RemoteCursor | null, signal: AbortSignal): AsyncIterable<RemoteScanBatch> {

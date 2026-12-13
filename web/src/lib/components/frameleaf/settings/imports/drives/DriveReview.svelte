@@ -8,6 +8,7 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import DriveEmpty from '$lib/components/frameleaf/settings/imports/drives/DriveEmpty.svelte';
   import DriveFoot from '$lib/components/frameleaf/settings/imports/drives/DriveFoot.svelte';
+  import DriveLeftOut from '$lib/components/frameleaf/settings/imports/drives/DriveLeftOut.svelte';
   import Advanced from '$lib/components/frameleaf/settings/kit/Advanced.svelte';
   import Facts from '$lib/components/frameleaf/settings/kit/Facts.svelte';
   import Item from '$lib/components/frameleaf/settings/kit/Item.svelte';
@@ -16,17 +17,24 @@
   import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
-  import type { DriveSource } from '$lib/frameleaf/cloud-drives';
+  import { driveChoice, driveName, nightlyKey, type DriveSource } from '$lib/frameleaf/cloud-drives';
   import { formatCount } from '$lib/frameleaf/number-format';
   import { locale } from '$lib/stores/preferences.store';
-  import type { ImportConnectionResponseDto, TakeoutItemResponseDto, TakeoutResponseDto } from '@frameleaf/sdk';
+  import {
+    getImportConnectionFolders,
+    type ImportConnectionResponseDto,
+    type TakeoutItemResponseDto,
+    type TakeoutResponseDto,
+  } from '@frameleaf/sdk';
   import {
     mdiCheckCircleOutline,
     mdiFileOutline,
     mdiFolderOutline,
+    mdiImageMultipleOutline,
     mdiImageOffOutline,
     mdiShieldCheckOutline,
   } from '@mdi/js';
+  import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
 
   let {
@@ -58,26 +66,57 @@
   /** Folders listed before "and more": a drive can hold thousands. */
   const SHOWN = 12;
 
-  const name = $derived(source.name);
+  const name = $derived(driveName(source, connection));
   const count = (value: number) => formatCount(value, $locale);
   const fresh = $derived(run.counts.ready);
   const cannot = $derived(run.counts.rejected + run.counts.failed);
   const folders = $derived(run.albums.filter((album) => album.selected));
-  const looked = $derived(
-    connection.roots.length > 0
-      ? $t('frameleaf_drive_review_looked', { values: { count: connection.roots.length, name } })
-      : $t('frameleaf_drive_review_looked_all', { values: { name } }),
+  const choice = $derived(
+    source.picks ? { whole: false, loose: false, folders: connection.roots } : driveChoice(connection.roots),
   );
+  const looked = $derived.by(() => {
+    if (choice.whole) {
+      return $t('frameleaf_drive_review_looked_all', { values: { name } });
+    }
+    if (choice.folders.length === 0) {
+      return $t('frameleaf_drive_review_looked_loose', { values: { name } });
+    }
+    const values = { count: choice.folders.length, name };
+    return choice.loose
+      ? $t('frameleaf_drive_review_looked_folders_loose', { values })
+      : $t('frameleaf_drive_review_looked', { values });
+  });
+
+  /** Photos at the top of the drive outside any folder; a drive that cannot say is not spoken for. */
+  let outside = $state(0);
+  onMount(async () => {
+    if (source.picks) {
+      return;
+    }
+    try {
+      outside = (await getImportConnectionFolders({ id: connection.id, path: '' }))?.loose ?? 0;
+    } catch {
+      // The review stands without it.
+    }
+  });
   const fileName = (path: string) => path.split('/').at(-1) ?? path;
 
   const dailyHelp = $derived(
     daily
       ? source.picks
         ? $t('frameleaf_drive_daily_help_google')
-        : $t('frameleaf_drive_daily_help')
+        : $t(nightlyKey(connection.roots), { values: { name } })
       : $t('frameleaf_drive_daily_help_off'),
   );
 </script>
+
+{#snippet leftOut()}
+  {#if outside > 0 && !source.picks && !choice.loose}
+    <div class="left-out">
+      <DriveLeftOut count={outside} tone="warn" label={$t('frameleaf_drive_change_choice')} onAdd={onBack} />
+    </div>
+  {/if}
+{/snippet}
 
 {#snippet dailyRow()}
   <Row label={$t('frameleaf_drive_daily_label')} help={dailyHelp}>
@@ -101,6 +140,7 @@
         <Button variant="primary" onclick={onBack}>{$t('frameleaf_drive_other_folders')}</Button>
       {/snippet}
     </DriveEmpty>
+    {@render leftOut()}
   </Section>
 {:else if fresh === 0}
   <Section title={$t('frameleaf_drive_review_nothing_new_title')} description={looked}>
@@ -111,6 +151,7 @@
       })}
       body={$t('frameleaf_drive_review_all_here_body')}
     />
+    {@render leftOut()}
     {@render dailyRow()}
     <DriveFoot>
       {#snippet back()}
@@ -154,7 +195,7 @@
         ]}
       />
     </div>
-    {#if folders.length > 0}
+    {#if folders.length > 0 || (choice.loose && outside > 0)}
       <ItemList noMeasure>
         {#each folders.slice(0, SHOWN) as folder (folder.folder)}
           <Item
@@ -168,11 +209,21 @@
             status={$t('frameleaf_drive_folder_items', { values: { count: folder.count } })}
           />
         {/each}
+        {#if choice.loose && outside > 0}
+          <!-- No number: the drive says how many lie there, not how many of them are new. -->
+          <Item
+            icon={mdiImageMultipleOutline}
+            quiet
+            name={$t('frameleaf_drive_loose_name')}
+            detail={$t('frameleaf_drive_loose_detail')}
+          />
+        {/if}
       </ItemList>
       {#if folders.length > SHOWN}
         <p class="more">{$t('frameleaf_drive_and_more', { values: { count: folders.length - SHOWN } })}</p>
       {/if}
     {/if}
+    {@render leftOut()}
     {#if unreadable.length > 0}
       <Advanced summary={$t('frameleaf_drive_cannot_summary', { values: { count: run.counts.failed } })}>
         <ItemList noMeasure>
@@ -222,6 +273,9 @@
 <style>
   .facts {
     padding-bottom: var(--fl-space-5);
+  }
+  .left-out {
+    padding: var(--fl-space-5) 0 var(--fl-space-6);
   }
   .form {
     max-width: 640px;

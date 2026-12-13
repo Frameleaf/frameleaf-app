@@ -975,19 +975,19 @@
     border-radius: var(--fl-radius-xs);
   }
   .ic-badge.warning {
-    color: var(--fl-warning-text);
+    color: var(--fl-warning);
   }
   .ic-badge.danger {
-    color: var(--fl-danger-text);
+    color: var(--fl-danger);
   }
   .ic-badge.neutral {
     color: var(--fl-muted);
   }
   .ic-badge.info {
-    color: var(--fl-blue-text);
+    color: var(--fl-blue);
   }
   .ic-badge.success {
-    color: var(--fl-teal-text);
+    color: var(--fl-teal);
   }
   .ic-run {
     margin-bottom: var(--fl-space-6);
@@ -1080,7 +1080,7 @@
   .ic-problem {
     margin: var(--fl-space-2) 0;
     font-size: var(--fl-font-micro);
-    color: var(--fl-danger-text);
+    color: var(--fl-danger);
   }
   .ic-result-panel {
     margin: var(--fl-space-5) 0;

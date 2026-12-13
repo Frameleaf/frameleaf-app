@@ -145,6 +145,7 @@ import { PluginRepository } from 'src/repositories/plugin.repository.js';
 import { PreservationFileRepository } from 'src/repositories/preservation-files.repository.js';
 import { PreservationRepository } from 'src/repositories/preservation.repository.js';
 import { PrintBackRepository } from 'src/repositories/print-back.repository.js';
+import { PrintRepository } from 'src/repositories/print.repository.js';
 import { ProcessRepository } from 'src/repositories/process.repository.js';
 import { PushDeviceRepository } from 'src/repositories/push-device.repository.js';
 import { RateLimitRepository } from 'src/repositories/rate-limit.repository.js';
@@ -185,6 +186,7 @@ import { UserRepository } from 'src/repositories/user.repository.js';
 import { VersionHistoryRepository } from 'src/repositories/version-history.repository.js';
 import { VideoMomentRepository } from 'src/repositories/video-moment.repository.js';
 import { VideoStreamRepository } from 'src/repositories/video-stream.repository.js';
+import { VideoUnderstandingRepository } from 'src/repositories/video-understanding.repository.js';
 import { ViewRepository } from 'src/repositories/view-repository.js';
 import { WebsocketRepository } from 'src/repositories/websocket.repository.js';
 import { WorkflowRepository } from 'src/repositories/workflow.repository.js';
@@ -212,6 +214,7 @@ export const repositories = [
   ConnectMediaRepository,
   AssetSourceRepository,
   LegacyContactRepository,
+  PrintRepository,
   AccountRequestRepository,
   BookmarkRepository,
   FeedRepository,
@@ -376,6 +379,7 @@ export const repositories = [
   ViewRepository,
   VersionHistoryRepository,
   VideoMomentRepository,
+  VideoUnderstandingRepository,
   VideoStreamRepository,
   WebsocketRepository,
   WorkflowRepository,

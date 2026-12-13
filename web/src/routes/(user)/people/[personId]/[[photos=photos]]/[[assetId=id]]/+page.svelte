@@ -14,6 +14,7 @@
   import { namedArchiveName } from '$lib/frameleaf/archive-name';
   import { librarySession } from '$lib/frameleaf/library-session.svelte';
   import { personTimelineOptions } from '$lib/frameleaf/person-timeline';
+  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { handleError } from '$lib/utils/handle-error';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
@@ -180,6 +181,12 @@
         onOpenRecognitionGroups={() => goto(Route.userSettings({ isOpen: OpenQueryParam.SHARING }))}
       />
       <PersonAbout {person} onPersonChange={(updated) => (person = updated)} />
+      <!-- FL-1054: the videos this person is in, with the times they appear. -->
+      {#if featureFlagsManager.value.videoUnderstanding}
+        {#await import('$lib/components/frameleaf/video-understanding/PersonInVideos.svelte') then { default: PersonInVideos }}
+          <PersonInVideos {person} />
+        {/await}
+      {/if}
       <FamilySection {person} />
 
       {#snippet viewer()}

@@ -311,9 +311,21 @@ describe('webdav walking', () => {
 
   it('lists folders without the skipped ones', async () => {
     const { fetcher } = walk();
-    await expect(new WebDavSource(credentials, fetcher).listFolders('')).resolves.toEqual([
-      { path: 'Trips', name: 'Trips' },
-    ]);
+    const source = new WebDavSource(credentials, fetcher);
+    // One photo lies beside them; the hidden one and the text file are not counted.
+    await expect(source.listFolders('')).resolves.toEqual({ folders: [{ path: 'Trips', name: 'Trips' }], loose: 1 });
+    await expect(source.listFolders('Trips/Rome 2024')).resolves.toEqual({ folders: [] });
+  });
+
+  it.each([
+    { roots: ['.'], found: ['top.jpg'] },
+    { roots: ['Trips/Rome 2024', '.'], found: ['Trips/Rome 2024/b c.jpg', 'top.jpg'] },
+    { roots: ['Trips'], found: ['Trips/Rome 2024/b c.jpg', 'Trips/a.jpg'] },
+    { roots: ['.', ''], found: ['Trips/Rome 2024/b c.jpg', 'Trips/a.jpg', 'top.jpg'] },
+  ])('brings in $found for $roots', async ({ roots, found }) => {
+    const { fetcher } = walk();
+    const { items } = await collect(new WebDavSource(credentials, fetcher), roots);
+    expect(items.map(({ path }) => path).toSorted()).toEqual(found);
   });
 
   it('refuses a path with .. before sending anything', async () => {
@@ -433,9 +445,9 @@ describe('webdav requests', () => {
     const { calls, fetcher } = seam((url) =>
       url === BASE ? redirect('/moved/') : listing(folder('/moved/'), folder('/moved/Inside/')),
     );
-    await expect(new WebDavSource(credentials, fetcher).listFolders('')).resolves.toEqual([
-      { path: 'Inside', name: 'Inside' },
-    ]);
+    await expect(new WebDavSource(credentials, fetcher).listFolders('')).resolves.toMatchObject({
+      folders: [{ path: 'Inside', name: 'Inside' }],
+    });
     expect(calls[1].init.headers.authorization).toBe(AUTH);
     expect(calls[1].init.method).toBe('PROPFIND');
   });
@@ -614,7 +626,7 @@ describe('webdav downloads', () => {
       await expect(readText(await source.open('a.jpg', { start: 6, contentHash: etag }, signal))).resolves.toBe('ghij');
       honourRange = false;
       await expect(readText(await source.open('a.jpg', { start: 6, contentHash: etag }, signal))).resolves.toBe('ghij');
-      await expect(source.listFolders('')).resolves.toEqual([{ path: 'Inside', name: 'Inside' }]);
+      await expect(source.listFolders('')).resolves.toMatchObject({ folders: [{ path: 'Inside', name: 'Inside' }] });
       expect(depths).toEqual(['1']);
       expect(new Set(methods)).toEqual(new Set(['GET', 'PROPFIND']));
     } finally {

@@ -395,6 +395,7 @@ const ServerFeaturesSchema = z
     ocr: z.boolean().describe('Whether OCR is enabled'),
     imageDescription: z.boolean().describe('Whether image description and tag generation is enabled'),
     nsfwDetection: z.boolean().describe('Whether NSFW detection is enabled'),
+    videoUnderstanding: z.boolean().describe('Whether videos are read for the people and chapters in them (FL-1044)'),
     nsfwHiding: z.boolean().describe('Whether NSFW-tagged assets are hidden from non-elevated library views'),
     physicalDeduplication: z.boolean().describe('Whether physical file deduplication is enabled'),
     realtimeTranscoding: z.boolean().describe('Whether real-time transcoding is enabled'),
@@ -403,6 +404,7 @@ const ServerFeaturesSchema = z
     cloudMl: z.boolean().describe('Whether the Frameleaf Cloud plan includes cloud processing (FL-156)'),
     cloudBackup: z.boolean().describe('Whether the Frameleaf Cloud plan includes cloud backup (FL-156)'),
     supporter: z.boolean().describe('Whether this server carries a Frameleaf supporter licence (FL-156)'),
+    prints: z.boolean().describe('Whether prints, photo books and the Clients print store are available (FL-754)'),
     jobCapacity: z
       .object({
         value: z.int().min(1).max(32).describe('Jobs this server runs at once across all tasks, as in effect now'),

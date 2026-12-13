@@ -6,15 +6,18 @@
    * brings everything inside it, so the folders inside show as ticked and cannot be unticked on
    * their own. A drive with no folders at all is checked whole. A folder chosen before that the drive has
    * not shown yet (renamed, removed, or deeper down) is listed first by its path, so it can be unticked.
+   * The whole drive is the first row and the photos outside any folder the last (owner, 2026-12-13), shown
+   * only when the drive has some.
    */
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Spinner from '$lib/components/frameleaf/Spinner.svelte';
   import DriveFoot from '$lib/components/frameleaf/settings/imports/drives/DriveFoot.svelte';
+  import DriveLeftOut from '$lib/components/frameleaf/settings/imports/drives/DriveLeftOut.svelte';
   import Notice from '$lib/components/frameleaf/settings/kit/Notice.svelte';
   import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
-  import { driveIdentity, type DriveSource } from '$lib/frameleaf/cloud-drives';
+  import { driveIdentity, driveName, LOOSE_ROOT, WHOLE_ROOT, type DriveSource } from '$lib/frameleaf/cloud-drives';
   import { getServerErrorMessage } from '$lib/utils/handle-error';
   import {
     getImportConnectionFolders,
@@ -22,7 +25,13 @@
     type ImportConnectionResponseDto,
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
-  import { mdiChevronDown, mdiChevronRight, mdiFolderOutline } from '@mdi/js';
+  import {
+    mdiChevronDown,
+    mdiChevronRight,
+    mdiFolderMultipleOutline,
+    mdiFolderOutline,
+    mdiImageMultipleOutline,
+  } from '@mdi/js';
   import { onMount, untrack } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { t } from 'svelte-i18n';
@@ -46,22 +55,61 @@
   } = $props();
 
   const TOP = '';
-  type Listing = 'loading' | { folders: ImportConnectionFolderDto[] } | { error: string };
+  type Listing = 'loading' | { folders: ImportConnectionFolderDto[]; loose: number } | { error: string };
 
   const listings = new SvelteMap<string, Listing>();
   const open = new SvelteSet<string>();
-  const saved = untrack(() => connection.roots);
+  const chosen = untrack(() => connection.roots);
+  const saved = chosen.filter((root) => root !== WHOLE_ROOT && root !== LOOSE_ROOT);
   const picked = new SvelteSet<string>(saved);
+  /** The whole drive. The ticks below are kept meanwhile, so turning it off brings them back. */
+  let all = $state(
+    // No roots is the whole drive once it was checked that way; before that, nothing has been chosen yet.
+    chosen.includes(WHOLE_ROOT) || (chosen.length === 0 && untrack(() => !!connection.lastScanAt)),
+  );
+  let loose = $state(chosen.includes(LOOSE_ROOT));
+  let list = $state<HTMLUListElement>();
+  const include = () => {
+    loose = true;
+    // The button goes away with the notice; its row, the last one, takes the focus.
+    list?.querySelector<HTMLInputElement>(':scope > li:last-child input')?.focus();
+  };
 
-  const name = $derived(source.name);
+  const name = $derived(driveName(source, connection));
   const account = $derived(driveIdentity(connection).account);
   const top = $derived(listings.get(TOP));
-  const topFolders = $derived(top && top !== 'loading' && 'folders' in top ? top.folders : undefined);
+  const topListing = $derived(top && top !== 'loading' && 'folders' in top ? top : undefined);
+  const topFolders = $derived(topListing?.folders);
+  const outside = $derived(topListing?.loose ?? 0);
+  /** Chosen before, it stays listed when there are none now, so it can be unticked. */
+  const offersLoose = $derived(outside > 0 || (!!topListing && chosen.includes(LOOSE_ROOT)));
   /**
    * Nothing to tick: the address is itself the folder of photos, so all of it is checked. Folders chosen
    * before stay the choice until they are unticked, even when the drive lists none of them now.
    */
-  const whole = $derived(topFolders?.length === 0 && picked.size === 0);
+  const whole = $derived(topFolders?.length === 0 && picked.size === 0 && !chosen.includes(LOOSE_ROOT));
+  const ready = $derived(whole || all || loose || picked.size > 0);
+  const roots = $derived.by(() => {
+    if (whole) {
+      return [];
+    }
+    return all ? [WHOLE_ROOT] : [...picked, ...(loose ? [LOOSE_ROOT] : [])];
+  });
+  const note = $derived.by(() => {
+    if (whole || all) {
+      return $t('frameleaf_drive_folders_whole_note');
+    }
+    if (picked.size > 0) {
+      const values = { count: picked.size };
+      return loose
+        ? $t('frameleaf_drive_folders_count_loose', { values })
+        : $t('frameleaf_drive_folders_count', { values });
+    }
+    if (loose) {
+      return $t('frameleaf_drive_loose_name');
+    }
+    return offersLoose ? $t('frameleaf_drive_folders_none_any') : $t('frameleaf_drive_folders_none');
+  });
 
   /** Chosen before, and in no listing so far. */
   const unseen = $derived.by(() => {
@@ -77,7 +125,7 @@
     listings.set(path, 'loading');
     try {
       const answer = await getImportConnectionFolders({ id: connection.id, path });
-      listings.set(path, { folders: answer?.folders ?? [] });
+      listings.set(path, { folders: answer?.folders ?? [], loose: answer?.loose ?? 0 });
     } catch (error) {
       listings.set(path, { error: getServerErrorMessage(error) ?? '' });
     }
@@ -118,6 +166,28 @@
       : $t('frameleaf_drive_albums_help_off'),
   );
 </script>
+
+{#snippet choice(
+  icon: string,
+  label: string,
+  detail: string | undefined,
+  tag: string | undefined,
+  checked: boolean,
+  disabled: boolean,
+  onchange: () => void,
+)}
+  <li class="folder choice" style:--drive-depth={0}>
+    <label>
+      <input type="checkbox" {checked} {disabled} {onchange} />
+      <span class="folder-icon" aria-hidden="true"><Icon {icon} size="20" /></span>
+      <span>
+        <strong>{label}</strong>
+        {#if detail}<small>{detail}</small>{/if}
+      </span>
+    </label>
+    {#if tag}<span class="tag">{tag}</span>{/if}
+  </li>
+{/snippet}
 
 {#snippet branch(path: string, depth: number, covered: boolean)}
   {@const listing = listings.get(path)}
@@ -181,9 +251,20 @@
     <p class="whole">{$t('frameleaf_drive_folders_whole')}</p>
   {/if}
   {#if !whole || unseen.length > 0}
-    <ul class="folders" aria-label={$t('frameleaf_drive_folders_label', { values: { name } })}>
+    <ul bind:this={list} class="folders" aria-label={$t('frameleaf_drive_folders_label', { values: { name } })}>
+      {#if topListing && !whole}
+        {@render choice(
+          mdiFolderMultipleOutline,
+          $t('frameleaf_drive_everything', { values: { name } }),
+          $t('frameleaf_drive_everything_detail'),
+          undefined,
+          all,
+          busy,
+          () => (all = !all),
+        )}
+      {/if}
       {#each unseen as path (path)}
-        {@const covered = [...picked].some((other) => inside(path, other))}
+        {@const covered = all || [...picked].some((other) => inside(path, other))}
         <li class="folder" style:--drive-depth={0}>
           <label>
             <input
@@ -197,8 +278,24 @@
           </label>
         </li>
       {/each}
-      {@render branch(TOP, 0, false)}
+      {@render branch(TOP, 0, all)}
+      {#if offersLoose && !whole}
+        {@render choice(
+          mdiImageMultipleOutline,
+          $t('frameleaf_drive_loose_name'),
+          outside > 0 ? $t('frameleaf_drive_folder_items', { values: { count: outside } }) : undefined,
+          $t('frameleaf_drive_loose_tag'),
+          all || loose,
+          all || busy,
+          () => (loose = !loose),
+        )}
+      {/if}
     </ul>
+    {#if outside > 0 && !whole && !all && !loose}
+      <div class="left-out">
+        <DriveLeftOut count={outside} label={$t('frameleaf_drive_loose_include')} disabled={busy} onAdd={include} />
+      </div>
+    {/if}
   {/if}
 
   <Row label={$t('frameleaf_drive_albums_label')} help={albumHelp}>
@@ -209,20 +306,16 @@
     {#snippet back()}
       <Button onclick={onBack}>{$t('back')}</Button>
     {/snippet}
-    <span class="note" role="status">
-      {#if whole}
-        {$t('frameleaf_drive_folders_whole_note')}
-      {:else if picked.size > 0}
-        {$t('frameleaf_drive_folders_count', { values: { count: picked.size } })}
+    <span class="note" role="status">{note}</span>
+    <Button variant="primary" disabled={busy || !topFolders || !ready} onclick={() => onNext(roots)}>
+      {#if whole || all}
+        {$t('frameleaf_drive_check_everything')}
+      {:else if loose && picked.size === 0}
+        {$t('frameleaf_drive_check_photos')}
       {:else}
-        {$t('frameleaf_drive_folders_none')}
+        {$t('frameleaf_drive_folders_check')}
       {/if}
-    </span>
-    <Button
-      variant="primary"
-      disabled={busy || !topFolders || (!whole && picked.size === 0)}
-      onclick={() => onNext(whole ? [] : [...picked])}>{$t('frameleaf_drive_folders_check')}</Button
-    >
+    </Button>
   </DriveFoot>
 </Section>
 
@@ -243,6 +336,26 @@
     padding: var(--fl-space-1);
     padding-inline-start: calc(var(--fl-space-3) + var(--drive-depth, 0) * var(--fl-space-8));
     border-radius: var(--fl-radius-card);
+  }
+  .choice {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .tag {
+    padding: var(--fl-space-1) var(--fl-space-3);
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+    white-space: nowrap;
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-pill);
+  }
+  small {
+    display: block;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+    line-height: 1.45;
+  }
+  .left-out {
+    padding-bottom: var(--fl-space-6);
   }
   .folder:hover {
     background: var(--fl-raised);
@@ -324,6 +437,15 @@
     }
     label {
       grid-template-columns: 20px minmax(0, 1fr);
+    }
+    /* Under the name, level with it. */
+    .choice {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .tag {
+      justify-self: start;
+      margin-inline-start: calc(var(--fl-space-5) + var(--fl-space-3));
+      margin-bottom: var(--fl-space-2);
     }
   }
 </style>

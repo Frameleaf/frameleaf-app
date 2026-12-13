@@ -150,6 +150,8 @@ import { PlaybackSelfTestController } from 'src/controllers/playback-self-test.c
 import { PluginController } from 'src/controllers/plugin.controller.js';
 import { PreservationController } from 'src/controllers/preservation.controller.js';
 import { PrintBackController } from 'src/controllers/print-back.controller.js';
+import { PrintStoreController } from 'src/controllers/print-store.controller.js';
+import { PrintController } from 'src/controllers/print.controller.js';
 import { PrivateLogsController } from 'src/controllers/private-logs.controller.js';
 import { PushController } from 'src/controllers/push.controller.js';
 import { QueueController } from 'src/controllers/queue.controller.js';
@@ -201,6 +203,7 @@ import { UserPlaceController } from 'src/controllers/user-place.controller.js';
 import { UserController } from 'src/controllers/user.controller.js';
 import { UtilitiesController } from 'src/controllers/utilities.controller.js';
 import { VideoStreamController } from 'src/controllers/video-stream.controller.js';
+import { VideoUnderstandingController } from 'src/controllers/video-understanding.controller.js';
 import { ViewController } from 'src/controllers/view.controller.js';
 import { WildlifeController } from 'src/controllers/wildlife.controller.js';
 import { WorkerInventoryController } from 'src/controllers/worker-inventory.controller.js';
@@ -351,6 +354,8 @@ export const controllers = [
   OAuthController,
   PasskeyController,
   LegacyContactController,
+  PrintController,
+  PrintStoreController,
   AccountRequestController,
   AccountRequestAdminController,
   PartnerController,
@@ -415,6 +420,7 @@ export const controllers = [
   UserPlaceController,
   UserController,
   VideoStreamController,
+  VideoUnderstandingController,
   ViewController,
   WorkflowController,
   StudioSourceResolutionController,

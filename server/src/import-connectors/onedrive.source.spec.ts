@@ -103,6 +103,7 @@ describe('OneDrive source', () => {
   it('drops a chosen folder another chosen folder covers', () => {
     expect(onedriveRoots(['Trips', 'trips/Spain', '/Family/'])).toEqual(['Trips', 'Family']);
     expect(onedriveRoots([])).toEqual(['']);
+    expect(onedriveRoots(['.', ''])).toEqual(['']);
   });
 
   it('accepts only the documented download hosts, over https', () => {
@@ -350,11 +351,55 @@ describe('OneDrive source', () => {
         ],
       }),
     );
-    await expect(source.listFolders('My Pics')).resolves.toEqual([
-      { path: 'My Pics/Art', name: 'Art' },
-      { path: 'My Pics/Zoo', name: 'Zoo' },
-    ]);
+    await expect(source.listFolders('My Pics')).resolves.toEqual({
+      folders: [
+        { path: 'My Pics/Art', name: 'Art' },
+        { path: 'My Pics/Zoo', name: 'Zoo' },
+      ],
+    });
     expect(calls[0].url).toContain('/root:/My%20Pics:/children');
+  });
+
+  it('counts the photos beside the folders at the top', async () => {
+    const { source, calls } = setup(() =>
+      json({
+        value: [
+          folder('t', 'Trips'),
+          file('a', 'a.jpg', 'root'),
+          file('n', 'notes.txt', 'root'),
+          file('v', 'virus.jpg', 'root', { malware: {} }),
+          file('s', 'shared.jpg', 'root', { remoteItem: { id: 'r' } }),
+        ],
+      }),
+    );
+    await expect(source.listFolders('')).resolves.toEqual({ folders: [{ path: 'Trips', name: 'Trips' }], loose: 1 });
+    expect(calls[0].url).toContain('file,size,malware');
+  });
+
+  it('reads only the photos at the top when they are what was chosen', async () => {
+    const all = [rootItem, folder('trips', 'Trips'), file('in', 'in.jpg', 'trips'), file('top', 'top.jpg', 'root')];
+    const { source, calls } = setup(noCameraRoll, () => delta(all));
+    const { items, cursor } = await collect(source, ['.']);
+    // No folder is asked for by name: there is none to have gone.
+    expect(calls).toHaveLength(2);
+    expect(items.map((item) => [item.path, item.albumHint])).toEqual([['top.jpg', null]]);
+    expect(cursor.roots).toEqual(['.']);
+
+    // A new folder beside them is not among them, so what changed is still enough.
+    const next = setup(noCameraRoll, () => delta([rootItem, folder('new', 'New'), file('x', 'x.jpg', 'new')]));
+    expect((await collect(next.source, ['.'], cursor)).items).toEqual([]);
+    expect(next.calls).toHaveLength(2);
+  });
+
+  it('lists everything again when the photos at the top are added to the folders', async () => {
+    const { source, calls } = setup(
+      () => json({ id: 'trips' }),
+      noCameraRoll,
+      () => delta([rootItem, file('top', 'top.jpg', 'root')]),
+    );
+    const saved = { version: 1, deltaLink: `${GRAPH}/root/delta?token=2`, roots: ['Trips'] };
+    expect((await collect(source, ['Trips', '.'], saved)).items.map((item) => item.path)).toEqual(['top.jpg']);
+    expect(calls[2].url).toContain('/root/delta?$select=');
   });
 
   describe('open', () => {

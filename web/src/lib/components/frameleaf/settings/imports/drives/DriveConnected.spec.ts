@@ -98,6 +98,32 @@ describe('A connected cloud drive (FL-1016)', () => {
     expect(handlers.onFix).toHaveBeenCalled();
   });
 
+  it('says photos outside any folder are left out, and goes to add them', async () => {
+    sdkMock.getImportConnectionFolders.mockResolvedValue({ folders: [], loose: 214 });
+    render(DriveConnected, { source: DRIVE_SOURCES.dropbox, connection: driveConnection(), ...handlers });
+    expect(await screen.findByText('214 photos and videos are outside any folder')).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Add them' }));
+    expect(handlers.onChange).toHaveBeenCalled();
+  });
+
+  it.each([{ roots: [''] }, { roots: [] }])('shows the whole drive as one line for $roots', ({ roots }) => {
+    render(DriveConnected, { source: DRIVE_SOURCES.dropbox, connection: driveConnection({ roots }), ...handlers });
+    const section = screen.getByRole('region', { name: 'What comes in' });
+    expect(within(section).getByText('Everything in Dropbox')).toBeInTheDocument();
+    expect(within(section).getAllByText('Included')).toHaveLength(1);
+    expect(within(section).getByText(/^Each night Frameleaf looks through everything in Dropbox/)).toBeInTheDocument();
+    expect(within(section).getByRole('button', { name: 'Change what comes in' })).toBeInTheDocument();
+  });
+
+  it('lists the photos outside any folder beside the folders', () => {
+    const connection = driveConnection({ roots: ['Photos', '.'] });
+    render(DriveConnected, { source: DRIVE_SOURCES.dropbox, connection, ...handlers });
+    const section = screen.getByRole('region', { name: 'What comes in' });
+    expect(within(section).getByText('Photos')).toBeInTheDocument();
+    expect(within(section).getByText('Photos outside any folder')).toBeInTheDocument();
+    expect(within(section).getByText(en.frameleaf_drive_daily_folders_loose)).toBeInTheDocument();
+  });
+
   it('names Google Drive’s folders as Google does and says how to add a new one', async () => {
     sdkMock.getImportConnectionFolders.mockResolvedValue({ folders: [{ path: 'id-scans', name: 'Scans' }] });
     render(DriveConnected, {

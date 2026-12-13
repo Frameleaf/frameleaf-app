@@ -199,7 +199,7 @@ export class ImportConnectorService {
   async setRoots(auth: AuthDto, id: string, dto: ImportConnectionRootsDto): Promise<ImportConnectionResponseDto> {
     this.requireSession(auth);
     await this.findOwned(auth, id);
-    await this.repository.update(id, { roots: dto.roots });
+    await this.repository.update(id, { roots: dto.roots, previousRoots: dto.previous });
     return this.get(auth, id);
   }
 
@@ -256,11 +256,11 @@ export class ImportConnectorService {
   async folders(auth: AuthDto, id: string, folder: string): Promise<ImportConnectionFoldersResponseDto> {
     this.requireSession(auth);
     const connection = await this.findOwned(auth, id);
-    const folders = await this.asking(async () => {
+    const { folders, loose } = await this.asking(async () => {
       const source = await openImportConnection(this.sealDeps, connection);
       return source.listFolders(folder);
     });
-    return { folders: folders.map(({ path, name }) => ({ path, name })) };
+    return { folders: folders.map(({ path, name }) => ({ path, name })), loose };
   }
 
   /** Look at the source for what is new. The scan runs on the server; closing the browser does not stop it. */

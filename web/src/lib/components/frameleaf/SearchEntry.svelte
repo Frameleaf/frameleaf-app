@@ -110,6 +110,7 @@
       tags: !!preferences?.tags.enabled,
       folders: !!preferences?.folders.enabled,
       sharedLinks: !!preferences?.sharedLinks.enabled,
+      prints: featureFlagsManager.value.prints,
     },
   });
 

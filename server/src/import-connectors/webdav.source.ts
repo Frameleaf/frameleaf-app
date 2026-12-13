@@ -1,7 +1,8 @@
 import { Readable, Transform, pipeline } from 'node:stream';
 import {
-  type RemoteFolder,
+  LOOSE_ROOT,
   type RemoteItem,
+  type RemoteListing,
   type RemoteScanBatch,
   type RemoteSource,
   RemoteSourceAuthError,
@@ -235,20 +236,33 @@ export class WebDavSource implements RemoteSource {
     return children;
   }
 
-  async listFolders(path: string): Promise<RemoteFolder[]> {
+  async listFolders(path: string): Promise<RemoteListing> {
     const prefix = relativeSegments(path).join('/');
     // At the very top a refusal is about the account, which is what connecting needs to report.
     const children = await this.children(prefix, undefined, prefix === '');
-    return children
+    const folders = children
       .filter(({ isCollection, name }) => isCollection && !isSkippedName(name, true))
       .map(({ name }) => ({ path: prefix ? `${prefix}/${name}` : name, name }))
       .toSorted((a, b) => (a.name < b.name ? -1 : Number(a.name > b.name)));
+    if (prefix) {
+      return { folders };
+    }
+    const loose = children.filter(
+      ({ isCollection, name }) => !isCollection && !isSkippedName(name, false) && mimeTypes.isAsset(name),
+    ).length;
+    return { folders, loose };
   }
 
   /** Walks one Depth 1 listing at a time. A limit stops the scan, so a partial walk never stores a cursor. */
   async *scan(roots: string[], _cursor: unknown, signal: AbortSignal): AsyncGenerator<RemoteScanBatch> {
-    const starts = roots.length === 0 ? [''] : roots.map((root) => relativeSegments(root).join('/'));
-    const stack = (starts.includes('') ? [''] : [...new Set(starts)]).map((path) => ({ path, depth: 0 }));
+    const starts =
+      roots.length === 0
+        ? ['']
+        : roots.map((root) => (root === LOOSE_ROOT ? LOOSE_ROOT : relativeSegments(root).join('/')));
+    const stack = (starts.includes('') ? [''] : [...new Set(starts)]).map((path) =>
+      // The photos at the top, without going into the folders beside them.
+      path === LOOSE_ROOT ? { path: '', depth: 0, looseOnly: true } : { path, depth: 0, looseOnly: false },
+    );
     const visited = new Set<string>();
     let entriesSeen = 0;
     let skippedFolders = 0;
@@ -256,7 +270,7 @@ export class WebDavSource implements RemoteSource {
 
     while (stack.length > 0) {
       signal.throwIfAborted();
-      const { path: folder, depth } = stack.pop()!;
+      const { path: folder, depth, looseOnly } = stack.pop()!;
       if (visited.has(folder)) {
         continue;
       }
@@ -279,7 +293,7 @@ export class WebDavSource implements RemoteSource {
         if (++entriesSeen > WEBDAV_MAX_ENTRIES) {
           throw new RemoteSourceError('This source has too many files to import at once. Choose fewer folders.');
         }
-        if (isSkippedName(entry.name, entry.isCollection)) {
+        if (isSkippedName(entry.name, entry.isCollection) || (looseOnly && entry.isCollection)) {
           continue;
         }
         const path = folder ? `${folder}/${entry.name}` : entry.name;
@@ -287,7 +301,7 @@ export class WebDavSource implements RemoteSource {
           if (depth + 1 > WEBDAV_MAX_DEPTH) {
             throw new RemoteSourceError('These folders are nested too deeply to import. Choose a folder further down.');
           }
-          stack.push({ path, depth: depth + 1 });
+          stack.push({ path, depth: depth + 1, looseOnly: false });
         } else if (mimeTypes.isAsset(entry.name)) {
           batch.push({
             remoteId: path,

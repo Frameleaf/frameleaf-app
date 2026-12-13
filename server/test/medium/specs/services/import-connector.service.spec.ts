@@ -441,6 +441,21 @@ describe('import connections on PostgreSQL (FL-920)', () => {
     ]);
   });
 
+  it('keeps a folder added since the change was made, and only that one (FL-1016)', async () => {
+    const { owner, service, repository, connect } = await setup();
+    const connection = await connect();
+    await service.setRoots(owner, connection.id, { roots: ['a', 'b'] });
+    // A pick finishes after the page read [a, b], and then the person removes b.
+    await repository.addRoots(connection.id, owner.user.id, ['c'], 1000);
+    const kept = await service.setRoots(owner, connection.id, { roots: ['a'], previous: ['a', 'b'] });
+    expect(kept.roots).toEqual(['a', 'c']);
+    const last = await service.setRoots(owner, connection.id, { roots: [], previous: ['a', 'c'] });
+    expect(last.roots).toEqual([]);
+    // Without it the list is replaced, as before.
+    await service.setRoots(owner, connection.id, { roots: ['a', 'b'] });
+    expect((await service.setRoots(owner, connection.id, { roots: ['b'] })).roots).toEqual(['b']);
+  });
+
   it('shows a connection and its runs to its owner only; an administrator gets counts', async () => {
     const { owner, stranger, source, service, worker, takeout, remote, connect } = await setup();
     source.files = [remote({ path: 'Trips/a.jpg' })];
