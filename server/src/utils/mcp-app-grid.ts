@@ -1,11 +1,13 @@
 /**
  * FL-1015: the photo grid card Frameleaf draws inside a chat app (MCP Apps). The host renders this
- * page in a sandboxed iframe and posts the `search_library` result to it; the card reads its
+ * page in a sandboxed iframe and posts the `search_library` or `get_recap` result to it; the card reads its
  * thumbnails from the result's `_meta`, so the model never sees the signed URLs. The page holds no
  * credentials: each thumbnail URL is a short-lived signed URL for one photo of that result.
  * Design: prototype `?screen=assistant&view=recap&state=chat` (FL-799, `23-chat-card.png`).
  */
 export const GRID_URI = 'ui://frameleaf/grid';
+/** The weekly recap's card: the same page, with the week beside the count. */
+export const RECAP_URI = 'ui://frameleaf/recap';
 export const MCP_APP_MIME_TYPE = 'text/html;profile=mcp-app';
 /** Where the card's data sits in a tool result's `_meta`. */
 export const GRID_META_KEY = 'frameleaf/grid';
@@ -16,6 +18,8 @@ export type GridMeta = {
   serverName: string;
   /** How many items the result holds; the card shows at most GRID_SIZE of them. */
   total: number;
+  /** A recap's week, by its Monday ('yyyy-MM-dd'), shown after the count ("6 of 212 photos, Nov 2–8"). */
+  week?: string;
   items: { url: string; alt: string }[];
   openUrl?: string;
 };
@@ -111,13 +115,25 @@ button svg{width:18px;height:18px;fill:currentColor}
     const noun = total === 1 ? (s.ofOne || s.one) : s.many;
     return shown + ' ' + s.of + ' ' + total + ' ' + noun;
   };
+  const formatWeek = (week) => {
+    const start = new Date(week + 'T00:00:00Z');
+    if (!week || Number.isNaN(start.getTime())) {
+      return '';
+    }
+    const format = new Intl.DateTimeFormat(document.documentElement.lang, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    return ', ' + format.formatRange(start, new Date(start.getTime() + 6 * 86400000));
+  };
+  const showCount = () => {
+    if (lastCount) {
+      const { shown, total, week } = lastCount;
+      document.getElementById('count').textContent = formatCount(shown, total) + formatWeek(week);
+    }
+  };
   const applyLocale = (raw) => {
     lang = resolveLocale(raw);
     document.documentElement.lang = lang.replaceAll('_', '-');
     document.getElementById('open-label').textContent = (strings[lang] || strings.en).open;
-    if (lastCount) {
-      document.getElementById('count').textContent = formatCount(lastCount.shown, lastCount.total);
-    }
+    showCount();
   };
   const applyHostContext = (context) => {
     if (!context) {
@@ -163,9 +179,8 @@ button svg{width:18px;height:18px;fill:currentColor}
       return image;
     });
     document.querySelector('.grid').replaceChildren(...images);
-    const shown = images.length;
-    lastCount = { shown, total: grid.total };
-    document.getElementById('count').textContent = formatCount(shown, grid.total);
+    lastCount = { shown: images.length, total: grid.total, week: grid.week };
+    showCount();
     openUrl = grid.openUrl;
     document.getElementById('open').hidden = !openUrl;
     card.hidden = false;
