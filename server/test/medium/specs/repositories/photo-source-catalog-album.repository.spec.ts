@@ -51,6 +51,17 @@ describe(PhotoSourceRepository.prototype.findCatalogAlbum.name, () => {
     await expect(find()).resolves.toBeUndefined();
   });
 
+  it('leaves an album chosen for a partner alone', async () => {
+    const { ctx, owner, album, find } = await setup();
+    const { user: partner } = await ctx.newUser();
+    await ctx.newPartner({ sharedById: owner.id, sharedWithId: partner.id });
+    await db
+      .insertInto('partner_scope')
+      .values({ sharedById: owner.id, sharedWithId: partner.id, albumIds: [album.id] })
+      .execute();
+    await expect(find()).resolves.toBeUndefined();
+  });
+
   it('leaves an album that is in a shared space alone, and takes a private one of the same name', async () => {
     const { ctx, owner, album, find } = await setup();
     const { album: space } = await ctx.newAlbum({ ownerId: owner.id, kind: AlbumKind.Space });
