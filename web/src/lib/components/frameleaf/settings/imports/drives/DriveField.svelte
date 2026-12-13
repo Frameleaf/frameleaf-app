@@ -91,11 +91,11 @@
   small.error {
     display: flex;
     align-items: flex-start;
-    gap: 6px;
+    gap: var(--fl-space-2);
     color: var(--fl-danger);
   }
   small.error :global(svg) {
     flex-shrink: 0;
-    margin-top: 1px;
+    margin-top: 1px; /* fl-tokens-allow: lines the icon up with the text */
   }
 </style>

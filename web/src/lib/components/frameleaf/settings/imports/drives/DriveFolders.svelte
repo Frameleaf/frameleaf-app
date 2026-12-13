@@ -210,7 +210,7 @@
     gap: var(--fl-space-3);
     min-height: 60px;
     padding: var(--fl-space-1);
-    padding-inline-start: calc(var(--fl-space-3) + var(--drive-depth, 0) * 32px);
+    padding-inline-start: calc(var(--fl-space-3) + var(--drive-depth, 0) * var(--fl-space-8));
     border-radius: var(--fl-radius-card);
   }
   .folder:hover {
@@ -269,7 +269,7 @@
     align-items: center;
     gap: var(--fl-space-3);
     min-height: 52px;
-    padding-inline-start: calc(var(--fl-space-3) + var(--drive-depth, 0) * 32px);
+    padding-inline-start: calc(var(--fl-space-3) + var(--drive-depth, 0) * var(--fl-space-8));
     color: var(--fl-muted);
     font-size: var(--fl-font-callout);
   }
@@ -286,7 +286,7 @@
   @container kit (max-width: 620px) {
     .folder,
     .state {
-      padding-inline-start: calc(var(--fl-space-1) + var(--drive-depth, 0) * 20px);
+      padding-inline-start: calc(var(--fl-space-1) + var(--drive-depth, 0) * var(--fl-space-5));
     }
     .folder-icon {
       display: none;

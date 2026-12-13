@@ -111,7 +111,7 @@
     "messages/clients": 22643,
     "messages/core": 199748,
     "messages/rest": 45509,
-    "messages/settings": 270313,
+    "messages/settings": 279003,
     "messages/studio": 13692
   },
   "raises": [
@@ -821,6 +821,17 @@
       "removed": 0,
       "routes": {
         "/(user)/feed": 13260
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 8690,
+      "date": "2026-12-12",
+      "raised": 1,
+      "reason": "FL-1016: cloud-drive import screens and their strings",
+      "removed": 0,
+      "routes": {
+        "messages/settings": 8690
       }
     }
   ]

@@ -203,7 +203,7 @@
   .check {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--fl-space-2);
     min-height: 44px;
     margin-top: var(--fl-space-2);
     color: var(--fl-text);

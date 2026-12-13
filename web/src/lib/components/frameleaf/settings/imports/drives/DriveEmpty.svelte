@@ -36,7 +36,7 @@
     display: grid;
     justify-items: center;
     gap: var(--fl-space-3);
-    padding: var(--fl-space-6) var(--fl-space-4) 40px;
+    padding: var(--fl-space-6) var(--fl-space-4) var(--fl-space-10);
     text-align: center;
   }
   .icon {
