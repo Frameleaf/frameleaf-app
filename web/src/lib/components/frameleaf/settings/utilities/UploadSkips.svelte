@@ -32,7 +32,6 @@
   import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
 
-  const BRING_BACK_HOURS = 24;
   const PAGE_SIZE = 50;
 
   let enabled = $state<boolean | null>(null);
@@ -79,17 +78,14 @@
 
   const nameOf = (item: UploadSkipItemDto) => item.originalFileName ?? $t('frameleaf_upload_skips_unnamed');
   const hoursSince = (item: UploadSkipItemDto) => (Date.now() - Date.parse(item.deletedAt)) / 3_600_000;
-  const inWindow = (item: UploadSkipItemDto) => !!item.assetId && hoursSince(item) < BRING_BACK_HOURS;
   const when = (item: UploadSkipItemDto) =>
     DateTime.fromISO(item.deletedAt, { locale: $locale }).toRelative({
-      unit: hoursSince(item) < 1 ? 'minutes' : hoursSince(item) < BRING_BACK_HOURS ? 'hours' : 'days',
+      unit: hoursSince(item) < 1 ? 'minutes' : hoursSince(item) < 24 ? 'hours' : 'days',
     }) ?? '';
   const statusOf = (item: UploadSkipItemDto) =>
-    inWindow(item)
-      ? $t('frameleaf_upload_skips_window', {
-          values: { when: when(item), hours: Math.max(1, Math.ceil(BRING_BACK_HOURS - hoursSince(item))) },
-        })
-      : $t('frameleaf_upload_skips_skipped', { values: { when: when(item) } });
+    $t(item.assetId ? 'frameleaf_upload_skips_window' : 'frameleaf_upload_skips_skipped', {
+      values: { when: when(item) },
+    });
 
   const act = async (item: UploadSkipItemDto) => {
     const back = !!item.assetId;
@@ -129,7 +125,7 @@
   {:else}
     <Said message={said} onDismiss={() => (said = '')} />
     <Notice tone="info" title={$t('frameleaf_upload_skips_notice_title')}>
-      {$t('frameleaf_upload_skips_notice_body', { values: { hours: BRING_BACK_HOURS } })}
+      {$t('frameleaf_upload_skips_notice_body')}
     </Notice>
     <Section
       title={total > 0
@@ -148,7 +144,7 @@
               {/if}
               <div class="words">
                 <strong>{nameOf(item)}</strong>
-                <span class:is-window={inWindow(item)}>{statusOf(item)}</span>
+                <span class:is-window={back}>{statusOf(item)}</span>
               </div>
               <div class="action">
                 <Button

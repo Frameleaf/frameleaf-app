@@ -21,7 +21,7 @@ describe('Phones › Deleted photos that won’t upload again (FL-1625)', () => 
   beforeAll(() => addMessages('dev', en));
   beforeEach(() => vi.clearAllMocks());
 
-  it('counts the list and offers Bring back inside the day, Allow again after it', async () => {
+  it('counts the list and offers Bring back while an item is in the Trash, Allow again after it', async () => {
     sdkMock.getUploadSkips.mockResolvedValue({
       enabled: true,
       total: 3,
@@ -42,7 +42,7 @@ describe('Phones › Deleted photos that won’t upload again (FL-1625)', () => 
     expect(screen.getByText('Nothing is deleted from your phone')).toBeInTheDocument();
     const [recent, older, unnamed] = rows();
     expect(within(recent).getByText('IMG_4120.HEIC')).toBeInTheDocument();
-    expect(within(recent).getByText(/can be brought back for 18 more hours/)).toBeInTheDocument();
+    expect(within(recent).getByText(/can be brought back/)).toBeInTheDocument();
     expect(within(recent).getByRole('button', { name: 'Bring back IMG_4120.HEIC' })).toBeInTheDocument();
     // a thumbnail only while the item is still in the Trash
     expect(recent.querySelector('img')).not.toBeNull();
@@ -66,7 +66,7 @@ describe('Phones › Deleted photos that won’t upload again (FL-1625)', () => 
     expect(screen.getByRole('heading', { name: 'Nothing is skipped' })).toBeInTheDocument();
   });
 
-  it('brings an item back from the Trash inside the day', async () => {
+  it('brings an item back from the Trash', async () => {
     sdkMock.getUploadSkips.mockResolvedValue({
       enabled: true,
       total: 1,
@@ -87,7 +87,7 @@ describe('Phones › Deleted photos that won’t upload again (FL-1625)', () => 
     sdkMock.restoreAssets.mockResolvedValue({ count: 1 } as never);
     render(UploadSkips);
 
-    expect(await screen.findByText(/won’t upload again/)).toBeInTheDocument();
+    expect(await screen.findByText(/can be brought back/)).toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: 'Bring back IMG_4094.HEIC' }));
 
     expect(sdkMock.restoreAssets).toHaveBeenCalledWith({ bulkIdsDto: { ids: ['trashed'] } });
