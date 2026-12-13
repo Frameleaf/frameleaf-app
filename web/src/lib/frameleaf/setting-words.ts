@@ -59,6 +59,7 @@ export const SERVER_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   },
   'machineLearning.facialRecognition.enabled': { label: 'frameleaf_intel_faces_recognise' },
   'machineLearning.ocr.enabled': { label: 'frameleaf_intel_text_read' },
+  'machineLearning.videoUnderstanding.enabled': { label: 'frameleaf_intel_video_understanding' },
   // Intelligence › Faces (FL-927)
   'metadata.faces.write': { label: 'frameleaf_intel_faces_write' },
   // Intelligence › Visual search › Library Assistant (FL-885)

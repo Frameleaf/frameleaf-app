@@ -109,7 +109,7 @@
     "messages/automations": 7251,
     "messages/boards": 4653,
     "messages/clients": 22643,
-    "messages/core": 199748,
+    "messages/core": 204827,
     "messages/rest": 45509,
     "messages/settings": 270313,
     "messages/studio": 14464
@@ -832,6 +832,17 @@
       "removed": 0,
       "routes": {
         "messages/studio": 772
+      }
+    },
+    {
+      "date": "2026-12-13",
+      "reason": "FL-1051: the people and chapters strings for videos (viewer, search and people pages), in eleven languages",
+      "raised": 1,
+      "bytes": 5079,
+      "added": 0,
+      "removed": 0,
+      "routes": {
+        "messages/core": 5079
       }
     }
   ]

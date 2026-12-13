@@ -146,7 +146,7 @@
     height: 16px;
     border-radius: var(--fl-radius-xs);
     background: var(--fl-warning);
-    color: #000;
+    color: #000; /* fl-tokens-allow: dark text on the warning colour, in either theme */
     font-size: var(--fl-font-micro);
     font-weight: 600;
     line-height: 1;

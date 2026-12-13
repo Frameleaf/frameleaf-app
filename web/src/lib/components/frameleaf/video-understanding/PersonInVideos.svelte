@@ -242,10 +242,10 @@
     display: inline-flex;
     align-items: center;
     gap: var(--fl-space-1);
-    padding: 2px var(--fl-space-2);
+    padding: 2px var(--fl-space-2); /* fl-tokens-allow: a tight label over the frame */
     border-radius: var(--fl-radius-xs);
-    background: rgb(0 0 0 / 66%);
-    color: #fff;
+    background: rgb(0 0 0 / 66%); /* fl-tokens-allow: sits over a photo, in either theme */
+    color: #fff; /* fl-tokens-allow: sits over a photo, in either theme */
     font-size: var(--fl-font-small);
     font-variant-numeric: tabular-nums;
   }
@@ -308,7 +308,7 @@
   }
   .banner > :global(svg) {
     flex: none;
-    margin-top: 2px;
+    margin-top: 2px; /* fl-tokens-allow: lines the icon up with the first line of text */
   }
   .banner strong {
     color: var(--fl-text);

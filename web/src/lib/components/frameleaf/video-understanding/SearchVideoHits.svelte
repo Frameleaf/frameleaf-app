@@ -294,9 +294,9 @@
     top: var(--fl-space-2);
     left: var(--fl-space-2);
     display: grid;
-    padding: 2px;
+    padding: 2px; /* fl-tokens-allow: a thin edge round the face */
     border-radius: var(--fl-radius-sm);
-    background: rgb(0 0 0 / 50%);
+    background: rgb(0 0 0 / 50%); /* fl-tokens-allow: sits over a photo, in either theme */
   }
   .text {
     display: grid;

@@ -51,17 +51,18 @@
     top: 50%;
     width: 2px;
     height: 12px;
-    margin: -6px 0 0 -1px;
+    margin: -6px 0 0 -1px; /* fl-tokens-allow: half the tick, to centre it */
     border-radius: 1px;
-    background: #fff;
-    box-shadow: 0 0 0 1px rgb(0 0 0 / 45%);
+    background: #fff; /* fl-tokens-allow: sits over the video, in either theme */
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 45%); /* fl-tokens-allow: sits over the video, in either theme */
   }
   .unread {
     position: absolute;
     top: 50%;
     right: 0;
     height: 4px;
-    margin-top: -2px;
+    margin-top: -2px; /* fl-tokens-allow: half the bar, to centre it */
+    /* fl-tokens-allow: sits over the video, in either theme */
     background: repeating-linear-gradient(135deg, rgb(0 0 0 / 60%) 0 3px, transparent 3px 6px);
   }
   .presence {

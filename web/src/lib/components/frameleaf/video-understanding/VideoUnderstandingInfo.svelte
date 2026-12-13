@@ -261,7 +261,7 @@
     font-size: var(--fl-font-small);
   }
   .indent {
-    padding-inline-start: 52px;
+    padding-inline-start: 52px; /* fl-tokens-allow: lines up past the face */
   }
   .quiet {
     margin: 0;
@@ -280,7 +280,7 @@
   }
   .status > :global(svg) {
     flex: none;
-    margin-top: 1px;
+    margin-top: 1px; /* fl-tokens-allow: lines the icon up with the first line of text */
   }
   .status > div {
     display: grid;
