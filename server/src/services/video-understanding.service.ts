@@ -3,6 +3,7 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SystemConfig } from 'src/config.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import type { JobDependencyReason } from 'src/queue/types.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import type { MachineLearningRepository, MlSelection } from 'src/repositories/machine-learning.repository.js';
 import type { VideoMomentSourceRow } from 'src/repositories/video-moment.repository.js';
@@ -108,6 +109,13 @@ class ReadFailure extends Error {
   }
 }
 
+/** Refusals that last until someone changes something, so waiting for them would read the video again and again. */
+const LASTING_REFUSALS = new Set<string | undefined>([
+  'destination-consent',
+  'destination-budget',
+  'destination-configuration',
+]);
+
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 const isEligible = (source: Pick<VideoMomentSourceRow, 'status' | 'deletedAt' | 'visibility'>) =>
@@ -206,6 +214,8 @@ export class VideoUnderstandingService extends BaseService {
       return JobStatus.Skipped;
     }
 
+    // taken before the original is looked at: a file replaced from here on is newer than this read
+    const readAt = new Date();
     const source = await this.videoMomentRepository.getVideoSource(id);
     if (!source || !isEligible(source)) {
       return JobStatus.Skipped;
@@ -218,24 +228,24 @@ export class VideoUnderstandingService extends BaseService {
     const wanted = coverageOf(config);
     if (!force && existing && DONE.has(existing.state) && sameSource && isReadCurrent(existing.version, wanted)) {
       // checked against the original as it is now, so the nightly selection leaves it alone until it changes again
-      await this.videoUnderstandingRepository.setState(id, { readAt: new Date() });
+      await this.videoUnderstandingRepository.setState(id, { readAt });
       return JobStatus.Skipped;
     }
 
     const { since, renamed } = await this.videoUnderstandingRepository.startRead(id, {
-      sourceFingerprint: fingerprint,
       durationMs,
       // a short video gets no chapters whatever is switched on
       version: readVersion({ ...wanted, chapters: wanted.chapters || !long, captions: wanted.captions || !long }),
     });
     // a part that is switched off is not looked for, so what an earlier read (and the owner) left of it stays
     const keep = { chapters: sameSource && long && !wanted.chapters, faces: sameSource && !wanted.faces };
+    const keepCaptions = sameSource && !wanted.captions;
     try {
       if (!Number.isFinite(durationMs) || durationMs <= 0) {
         throw new ReadFailure('unreadable', 'The video has no length');
       }
       const state = await withPlainCopy(source.originalPath, (path) =>
-        this.read({ ...source, originalPath: path }, durationMs, config, { since, renamed, keep }),
+        this.read({ ...source, originalPath: path }, durationMs, config, { since, renamed, keep, keepCaptions }),
       );
       const unavailable = queueExecution.getStore()?.dependencyReason;
       if (unavailable) {
@@ -247,8 +257,12 @@ export class VideoUnderstandingService extends BaseService {
       await this.videoUnderstandingRepository.finishRead(
         id,
         since,
-        { state, progress: 1, readUpToMs: durationMs, readAt: new Date() },
+        { state, progress: 1, readUpToMs: durationMs, readAt, sourceFingerprint: fingerprint },
         keep,
+      );
+      // and once more now the earlier faces are gone: the first may have run while they still counted
+      await this.mirrorLocks([id]).catch((error) =>
+        this.logger.warn(`Partner copies of video ${id} may stay Locked: ${errorMessage(error)}`),
       );
       return JobStatus.Success;
     } catch (error) {
@@ -283,12 +297,17 @@ export class VideoUnderstandingService extends BaseService {
       since: string;
       renamed: Array<TimeRange & { title: string }>;
       keep: { chapters: boolean; faces: boolean };
+      /** Captions are switched off: chapters that match an earlier one keep its caption. */
+      keepCaptions: boolean;
     },
   ): Promise<VideoUnderstandingState> {
     const { machineLearning } = config;
     const work = await makeWorkDirFor(source.originalPath, 'video-understanding');
     try {
       const wantsChapters = durationMs >= CHAPTER_MIN_VIDEO_MS && isSmartSearchEnabled(machineLearning);
+      // asked first: a description model that is away for now makes the video wait before any work is done on it
+      const caption = wantsChapters ? await this.captioner(source.ownerId, source.id, config) : undefined;
+      const described = wantsChapters && earlier.keepCaptions ? await this.describedChapters(source.id) : [];
       const chapters = wantsChapters ? await this.findScenes(source, durationMs, config, work) : [];
       const base = wantsChapters ? SCENE_PASS_SHARE : 0;
       if (wantsChapters) {
@@ -303,8 +322,8 @@ export class VideoUnderstandingService extends BaseService {
       const faces = isFacialRecognitionEnabled(machineLearning)
         ? await this.faceReader(source.ownerId, source.id, config, earlier.since)
         : undefined;
-      const caption = chapters.length > 0 ? await this.captioner(source.ownerId, source.id, config) : undefined;
       const titles = carryRenamedTitles(earlier.renamed, chapters);
+      const captions = carryRenamedTitles(described, chapters);
 
       let framesCut = 0;
       for (const [index, timeMs] of frameTimes.entries()) {
@@ -319,7 +338,7 @@ export class VideoUnderstandingService extends BaseService {
 
         const chapter = chapters[index];
         if (chapter) {
-          const text = path && caption ? await caption(path) : null;
+          const text = path && caption ? await caption(path) : (captions.get(index) ?? null);
           await this.videoUnderstandingRepository.insertChapter({
             assetId: source.id,
             startMs: chapter.startMs,
@@ -345,6 +364,28 @@ export class VideoUnderstandingService extends BaseService {
     } finally {
       await rm(work, { recursive: true, force: true });
     }
+  }
+
+  /** The captions an earlier read gave, by their chapter's place in the video. */
+  private async describedChapters(assetId: string) {
+    const chapters = await this.videoUnderstandingRepository.getChapters(assetId);
+    return chapters.flatMap(({ startMs, endMs, caption }) => (caption ? [{ startMs, endMs, title: caption }] : []));
+  }
+
+  /**
+   * Whether describing was refused until someone changes something (consent, budget, settings). The wait the
+   * refusal noted on this job goes, so the video is read without captions.
+   */
+  private refusedForGood(error: unknown, before: JobDependencyReason | undefined): boolean {
+    const context = queueExecution.getStore();
+    const reason = error instanceof JobDependencyUnavailable ? error.reason : context?.dependencyReason;
+    if (!LASTING_REFUSALS.has(reason)) {
+      return false;
+    }
+    if (context) {
+      context.dependencyReason = before;
+    }
+    return true;
   }
 
   /** The scene pass: small frames in one ffmpeg run (one seek each past ten minutes), CLIP-encoded and cut. */
@@ -575,13 +616,15 @@ export class VideoUnderstandingService extends BaseService {
    * One short caption per chapter frame through the saved description model. It never names anyone: everyone
    * who may open the video reads it, and names are only shown to each viewer from their own people. Frameleaf Cloud describes only in
    * batches, so chapters routed there keep a plain title. A caption that fails leaves the chapter without one;
-   * it does not fail the video, unless the model is only away for now.
+   * it does not fail the video. A model that is only away for now makes the video wait; one that refuses until
+   * something is changed (no consent, an empty wallet) leaves the chapters without captions.
    */
   private async captioner(ownerId: string, assetId: string, config: SystemConfig) {
     const { imageDescription } = config.machineLearning;
     if (!isImageDescriptionEnabled(config.machineLearning)) {
       return;
     }
+    const before = queueExecution.getStore()?.dependencyReason;
     let selection: MlSelection;
     try {
       selection = await this.selectRoutedMlDestination({
@@ -591,8 +634,10 @@ export class VideoUnderstandingService extends BaseService {
         ownerId,
       });
     } catch (error) {
-      if (error instanceof JobDependencyUnavailable) {
-        throw error;
+      const lasting = this.refusedForGood(error, before);
+      const waiting = queueExecution.getStore()?.dependencyReason;
+      if (!lasting && (error instanceof JobDependencyUnavailable || waiting)) {
+        throw error instanceof JobDependencyUnavailable ? error : new JobDependencyUnavailable(waiting!);
       }
       this.logger.warn(`Chapters of video ${assetId} get no captions: ${errorMessage(error)}`);
       return;
@@ -618,7 +663,10 @@ export class VideoUnderstandingService extends BaseService {
         return result.description?.trim() || null;
       } catch (error) {
         jobSignal()?.throwIfAborted();
-        if (error instanceof JobDependencyUnavailable || queueExecution.getStore()?.dependencyReason) {
+        if (
+          !this.refusedForGood(error, before) &&
+          (error instanceof JobDependencyUnavailable || queueExecution.getStore()?.dependencyReason)
+        ) {
           throw error;
         }
         this.logger.warn(`Could not caption a chapter of video ${assetId}: ${errorMessage(error)}`);

@@ -9,6 +9,7 @@ import {
   MlWorkload,
   VideoUnderstandingState,
 } from 'src/enum.js';
+import { queueExecution } from 'src/queue/context.js';
 import { JobDependencyUnavailable } from 'src/queue/dependency.js';
 import { AssetOriginField } from 'src/repositories/partner-origin.repository.js';
 import { VideoMomentRepository } from 'src/repositories/video-moment.repository.js';
@@ -453,6 +454,40 @@ describe(VideoUnderstandingService.name, () => {
       // a model that is only away for now stops the read, so it is not finished without captions
       mocks.machineLearning.describeImage.mockRejectedValue(new JobDependencyUnavailable('ml' as never));
       await expect(caption!('/frame.jpeg')).rejects.toBeInstanceOf(JobDependencyUnavailable);
+
+      // an empty wallet stays empty: the chapter goes without a caption rather than have the video wait
+      mocks.machineLearning.describeImage.mockRejectedValue(new JobDependencyUnavailable('destination-budget'));
+      await expect(caption!('/frame.jpeg')).resolves.toBeNull();
+    });
+
+    it('reads without captions when describing is refused until something is changed, and waits for an outage', async () => {
+      const select = vi.spyOn(
+        sut as unknown as { selectRoutedMlDestination: () => Promise<unknown> },
+        'selectRoutedMlDestination',
+      );
+      mocks.systemMetadata.get.mockResolvedValue({
+        machineLearning: { videoUnderstanding: { enabled: true }, imageDescription: { enabled: true } },
+      });
+      const config = await sut['getConfig']({ withCache: false });
+      const dependencyContext = { dependencyReason: undefined as string | undefined };
+      const run = () =>
+        queueExecution.run(dependencyContext as never, () => sut['captioner'](ownerId, assetId, config));
+
+      for (const reason of ['destination-consent', 'destination-budget', 'destination-configuration']) {
+        select.mockImplementation(() => {
+          dependencyContext.dependencyReason = reason;
+          return Promise.reject(new Error('refused'));
+        });
+        await expect(run()).resolves.toBeUndefined();
+        expect(dependencyContext.dependencyReason).toBeUndefined();
+      }
+
+      select.mockImplementation(() => {
+        dependencyContext.dependencyReason = 'destination-unavailable';
+        return Promise.reject(new Error('away'));
+      });
+      await expect(run()).rejects.toBeInstanceOf(JobDependencyUnavailable);
+      expect(dependencyContext.dependencyReason).toBe('destination-unavailable');
     });
   });
 

@@ -13,12 +13,29 @@ describe(VideoUnderstandingRepository.name, () => {
     );
     try {
       const result = await new VideoUnderstandingRepository(db).startRead(assetId, {
-        sourceFingerprint: 'x',
         durationMs: 1000,
         version: '1:cdf',
       });
       expect(result).toEqual({ since, renamed: [] });
       expect(queries.some(({ sql }) => sql.startsWith('delete'))).toBe(false);
+    } finally {
+      await db.destroy();
+    }
+  });
+
+  it('clears what a read that never ended left behind before reading again', async () => {
+    const { db, queries } = scriptedKysely(({ sql }) =>
+      sql.startsWith('insert into "video_understanding"') || sql.startsWith('select "readAt"')
+        ? { rows: [{ readAt }] }
+        : {},
+    );
+    try {
+      await new VideoUnderstandingRepository(db).startRead(assetId, { durationMs: 1000, version: '1:cdf' });
+      const deletes = queries.filter(({ sql }) => sql.startsWith('delete'));
+      expect(deletes.map(({ sql, parameters }) => [sql, parameters[1]])).toEqual([
+        ['delete from "video_chapter" where "assetId" = $1::uuid and "id" >= $2', since],
+        ['delete from "video_face" where "assetId" = $1::uuid and "id" >= $2', since],
+      ]);
     } finally {
       await db.destroy();
     }

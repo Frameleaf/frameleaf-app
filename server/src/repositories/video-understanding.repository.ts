@@ -91,13 +91,28 @@ export class VideoUnderstandingRepository {
   /**
    * Starts a read. What an earlier read wrote stays until this one finishes (`finishRead`), so a failed or
    * interrupted read loses no rename and no naming. Rows of this read are told apart by their v7 ids: every
-   * row at or after `since` (from the read's start, kept in `readAt` while reading) belongs to it.
+   * row at or after `since` (from the read's start, kept in `readAt` while reading) belongs to it. What a read
+   * that never ended (its server stopped) left behind goes first. The original's fingerprint is saved only when
+   * a read finishes, so what is kept is never taken for a replaced file's.
    */
   startRead(
     assetId: string,
-    state: { sourceFingerprint: string; durationMs: number; version: string },
+    state: { durationMs: number; version: string },
   ): Promise<{ since: string; renamed: Array<Pick<VideoChapter, 'startMs' | 'endMs'> & { title: string }> }> {
     return this.db.transaction().execute(async (trx) => {
+      const unfinished = await trx
+        .selectFrom('video_understanding')
+        .select('readAt')
+        .where('assetId', '=', asUuid(assetId))
+        .where('state', '=', VideoUnderstandingState.Reading)
+        .forUpdate()
+        .executeTakeFirst();
+      if (unfinished?.readAt) {
+        const left = uuidV7Floor(unfinished.readAt);
+        await trx.deleteFrom('video_chapter').where('assetId', '=', asUuid(assetId)).where('id', '>=', left).execute();
+        await trx.deleteFrom('video_face').where('assetId', '=', asUuid(assetId)).where('id', '>=', left).execute();
+        await noteTimelineChange.execute(trx);
+      }
       const renamed = await trx
         .selectFrom('video_chapter')
         .select(['startMs', 'endMs', 'title'])
@@ -109,7 +124,6 @@ export class VideoUnderstandingRepository {
         progress: 0,
         readUpToMs: 0,
         durationMs: state.durationMs,
-        sourceFingerprint: state.sourceFingerprint,
         version: state.version,
         failureReason: null,
         readAt: sql<Date>`now()`,

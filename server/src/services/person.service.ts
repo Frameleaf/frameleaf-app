@@ -2542,14 +2542,19 @@ export class PersonService extends BaseService {
           continue;
         }
 
-        // FL-57: the merge is kept in the correction history, and generated text naming either person is
-        // brought up to date; neither undoes the merge when it fails
+        // FL-1022: a video the merge brings under (or out of) the owner's Locked rules takes its copies along
         try {
-          // FL-1022: a video the merge brings under (or out of) the owner's Locked rules takes its copies along
           await this.propagateFaces(
             await this.personRepository.getVideoIdsForPerson(targetPerson.ownerId, targetPerson.personGroupId),
             AssetOriginField.Visibility,
           );
+        } catch (error: any) {
+          this.logger.error(`Unable to update video copies after merging ${mergeId}: ${error}`, error?.stack);
+        }
+
+        // FL-57: the merge is kept in the correction history, and generated text naming either person is
+        // brought up to date; neither undoes the merge when it fails
+        try {
           await this.recordFaceCorrections([
             {
               ownerId: targetPerson.ownerId,
