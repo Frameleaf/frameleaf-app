@@ -1,5 +1,5 @@
 import { getFrameSettings } from '@frameleaf/sdk';
-import { commandCenterUrl } from '$lib/frameleaf/command-center-routes';
+import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
 
 /** FL-848: how frame mode looks, from the household's Frames settings (FL-2021). */
 export type FrameClock = 'off' | 'time' | 'date';
