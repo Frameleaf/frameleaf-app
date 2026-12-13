@@ -356,7 +356,7 @@ export class FrameRepository {
     if (
       device &&
       !device.revokedAt &&
-      (!device.lastSeenAt || Date.now() - new Date(device.lastSeenAt).getTime() > 5 * 60 * 1000)
+      (!device.lastSeenAt || Date.now() - new Date(device.lastSeenAt).getTime() > 4 * 60 * 1000)
     ) {
       await this.devices
         .updateTable('frame_device')

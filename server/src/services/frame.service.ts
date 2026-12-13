@@ -191,6 +191,11 @@ const MAX_PENDING_PAIRINGS = 500;
 /** FL-812 guess 5: what a frame's own sources start from, Highlights and Memories on, as the household mix does. */
 const HOUSEHOLD_FRAME_SOURCES: FrameSources = { highlights: true, memories: true, albumIds: [], personIds: [] };
 
+/** Not 410: the frame keeps its token and goes on by itself if the access is extended. */
+const FRAME_ACCESS_ENDED = {
+  message: 'The access of whoever paired this frame has ended.',
+  code: 'frame_access_ended',
+};
 const FRAME_REMOVED = { message: 'This frame was removed.', code: 'frame_removed' };
 const FRAME_LIMIT = {
   message: `A household can pair up to ${MAX_FRAMES} frames. Remove one to add another.`,
@@ -494,9 +499,12 @@ export class FrameService {
     if (!device) {
       throw new UnauthorizedException('This frame is not paired.');
     }
-    // a frame whose owner's account is being deleted, or whose access has ended, stops at once, like a removed one
-    if (device.revokedAt || device.ownerDeletedAt || accessHasEnded(device)) {
+    // a frame whose owner's account is being deleted stops at once, like a removed one
+    if (device.revokedAt || device.ownerDeletedAt) {
       throw new GoneException(FRAME_REMOVED);
+    }
+    if (accessHasEnded(device)) {
+      throw new ForbiddenException(FRAME_ACCESS_ENDED);
     }
     if (via === 'relay') {
       const license = await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafLicense);

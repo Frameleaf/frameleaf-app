@@ -62,6 +62,9 @@ export const backoffDelay = (failures: number) =>
 export const statusOf = (error: unknown) =>
   isHttpError(error) ? error.status : (error as { status?: number } | undefined)?.status;
 
+/** The server's own code for a refusal, when it gave one. */
+export const codeOf = (error: unknown) => (error as { data?: { code?: string } } | undefined)?.data?.code;
+
 export const isUnauthorized = (error: unknown) => statusOf(error) === 401;
 
 /** The server answered and refused, so a saved copy must not stand in (429 only means wait). */

@@ -254,7 +254,10 @@ describe('household frame settings (FL-2021)', () => {
       accessEndsAt: new Date(Date.now() - 1),
     };
     frameRepository.getDeviceByToken.mockResolvedValueOnce(ended);
-    await expect(sut.getDeviceLook('token', null)).rejects.toMatchObject({ status: 410 });
+    await expect(sut.getDeviceLook('token', null)).rejects.toMatchObject({
+      status: 403,
+      response: { code: 'frame_access_ended' },
+    });
   });
 
   it('gives a paired frame with no sources of its own the household mix, and keeps its own otherwise', async () => {

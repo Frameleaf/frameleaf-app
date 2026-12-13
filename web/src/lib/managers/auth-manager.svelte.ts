@@ -201,9 +201,12 @@ class AuthManager {
   async logout(options: { continue?: string } = {}): Promise<boolean> {
     let redirectUri = Route.login(options.continue ? { continue: options.continue } : undefined);
 
+    // false when the session had already ended by itself
+    let signedOut = false;
     const attempt = async () => {
       try {
         const response = await logout();
+        signedOut = true;
         if (response.redirectUri) {
           // FL-962: the server names its own pages (`/auth/login`) at the root of the app
           redirectUri = withBase(response.redirectUri);
@@ -226,7 +229,7 @@ class AuthManager {
 
     // FL-80: the account's private browser state goes with the session, also when the provider's
     // sign-out page takes over (which skips the in-app reset below)
-    clearPrivateBrowserState({ signedOut: true });
+    clearPrivateBrowserState({ signedOut });
 
     // Signing out already deleted the session, which revokes its offline album grants on the server.
     // A provider sign-out page still has to run, so Desktop's revoke step is only used without one.

@@ -138,7 +138,12 @@ describe('FrameMode', () => {
   });
 
   it('carries on after a reload with the photo it showed, for what was left of its turn', async () => {
-    sdkMock.getFrameFeed.mockResolvedValue({ items: ['a', 'b', 'c', 'd'].map((id) => item(id)), nextCursor: 'next' });
+    // a fresh answer each time, as from the server
+    const answer = (...ids: string[]) =>
+      sdkMock.getFrameFeed.mockImplementation(() =>
+        Promise.resolve({ items: ids.map((id) => item(id)), nextCursor: 'next' }),
+      );
+    answer('a', 'b', 'c', 'd');
     const first = render(FrameMode);
     await settle();
     await vi.advanceTimersByTimeAsync(60_000);
@@ -146,7 +151,7 @@ describe('FrameMode', () => {
     first.unmount();
 
     // ranked anew meanwhile; 'a' was shown and 'b' is on screen
-    sdkMock.getFrameFeed.mockResolvedValue({ items: ['d', 'a', 'b', 'c'].map((id) => item(id)), nextCursor: 'next' });
+    answer('d', 'a', 'b', 'c');
     await vi.advanceTimersByTimeAsync(30_000);
     const { container, unmount } = render(FrameMode);
     await settle();
@@ -243,6 +248,17 @@ describe('FrameMode', () => {
       sdkMock.getPairedFrameLook.mockRejectedValue(refused(410));
       await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
       expect(onGone).toHaveBeenCalledWith(true);
+    });
+
+    it('says it can’t show photos, and keeps its token, when the access of whoever paired it ended', async () => {
+      sdkMock.getPairedFrameFeed.mockRejectedValue(
+        Object.assign(refused(403), { data: { code: 'frame_access_ended' } }),
+      );
+      const onGone = vi.fn();
+      render(FrameMode, { paired: { token: 'secret', onGone } });
+      await settle();
+      expect(screen.getByText('frameleaf_frame_error_title')).toBeInTheDocument();
+      expect(onGone).not.toHaveBeenCalled();
     });
 
     it('says it is away from home when the server lets it in only there', async () => {

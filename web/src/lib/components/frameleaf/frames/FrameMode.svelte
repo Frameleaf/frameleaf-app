@@ -16,6 +16,7 @@
     RELOAD_MS,
     WAKE_MS,
     backoffDelay,
+    codeOf,
     frameFavorites,
     framePlace,
     isAborted,
@@ -265,7 +266,7 @@
     if (isRefused(error)) {
       // A refused feed shows a message and tries again; a refused photo is skipped.
       if (error instanceof FeedError) {
-        away = !!device && error.status === 403;
+        away = !!device && error.status === 403 && codeOf(error.reason) !== 'frame_access_ended';
         status = 'error';
         scheduleRetry();
       }
@@ -524,8 +525,9 @@
     // A change in Settings reaches a running frame, and a removed one hears of it however slow its pace.
     const look = setInterval(async () => {
       options = await loadFrameOptions(device?.token, options, (error) => {
-        if (isGone(error)) {
-          fail(error);
+        // refused means no photos either (the frame removed, the access of whoever paired it ended)
+        if (device && isRefused(error)) {
+          fail(new FeedError(error));
         }
       });
     }, LOOK_MS);
