@@ -11,6 +11,7 @@ import {
   WorkflowExecutionService,
   addedByContentsChainId,
   getAutomaticRetryExecutionId,
+  pathChoiceId,
 } from 'src/services/workflow-execution.service.js';
 import { WorkflowService } from 'src/services/workflow.service.js';
 import { fetchAutomationHop, sendWebhook } from 'src/utils/public-fetch.js';
@@ -736,6 +737,116 @@ describe(WorkflowExecutionService.name, () => {
 
         expect(mocks.job.queue.mock.calls[0]?.[0]).toMatchObject({
           data: { fromStepId: webhookId, path: [{ blockId: split, pathId: yes }] },
+        });
+      });
+
+      describe('FL-2008 paths chosen on the way', () => {
+        const [first, split, yes, no] = [newUuid(), newUuid(), newUuid(), newUuid()];
+        const [changeId, yesId, noId] = [newUuid(), newUuid(), newUuid()];
+        const favourites = { filter: { isFavorite: { eq: true } } };
+        const favouriteSplit = {
+          id: split,
+          kind: 'split',
+          name: null,
+          extra: {},
+          paths: [
+            { id: yes, name: null, source: favourites, extra: {}, steps: [action(yesId, 'webhook')] },
+            { id: no, name: null, source: null, extra: {}, steps: [action(noId, 'webhook')] },
+          ],
+        };
+        const ran = () => mocks.plugin.callMethod.mock.calls.map(([, payload]) => (payload as any).workflow.stepId);
+        let prepareSource: ReturnType<typeof vitest.spyOn>;
+
+        beforeEach(() => {
+          setup({
+            definitionSteps: [action(changeId, 'webhook'), favouriteSplit] as never,
+            steps: [
+              runnableStep(changeId, 'webhook', 0, hook),
+              runnableStep(yesId, 'webhook', 1, hook),
+              runnableStep(noId, 'webhook', 2, hook),
+            ],
+          });
+          prepareSource = vi
+            .spyOn(WorkflowService.prototype, 'prepareSource')
+            .mockImplementation((source) => Promise.resolve({ source } as never)) as never;
+          // the photo is a favourite once the first step ran
+          mocks.workflow.matchesSource.mockImplementation(() => Promise.resolve(ran().includes(changeId)));
+          mocks.plugin.callMethod.mockResolvedValue({});
+        });
+
+        it('a block after an action sees what the action changed, and the choice is kept', async () => {
+          const executionId = newUuid();
+          await sut.handleAssetTrigger({ workflowId, assetId, executionId });
+
+          expect(ran()).toEqual([changeId, yesId]);
+          expect(mocks.workflow.completeStep.mock.calls.map(([step]) => step.stepId)).toEqual([
+            changeId,
+            pathChoiceId(split, yes),
+            yesId,
+          ]);
+          expect(mocks.workflow.log).toHaveBeenCalledWith(
+            expect.objectContaining({ result: WorkflowResult.Completed, path: [{ blockId: split, pathId: yes }] }),
+          );
+        });
+
+        it('a replay stays on the path the photo took', async () => {
+          mocks.workflow.getCompletedSteps.mockResolvedValue(
+            new Map([changeId, pathChoiceId(split, no)].map((id) => [id, { halted: false }])),
+          );
+          await sut.handleAssetTrigger({ workflowId, assetId, executionId: newUuid() });
+
+          expect(ran()).toEqual([noId]);
+          expect(mocks.workflow.matchesSource).not.toHaveBeenCalled();
+        });
+
+        it('a retry of a library run finds the path its first attempt took', async () => {
+          const runId = newUuid();
+          mocks.workflow.isBatchActive.mockResolvedValue(true);
+          mocks.workflow.getCompletedSteps.mockImplementation((id) =>
+            Promise.resolve(new Map(id === runId ? [[pathChoiceId(split, no), { halted: false }]] : [])),
+          );
+          mocks.plugin.callMethod.mockRejectedValueOnce(new Error('down'));
+          await sut.handleAssetTrigger({ workflowId, assetId });
+          const { definitionSha256 } = (mocks.job.queue.mock.calls[0]![0] as any).data;
+          mocks.plugin.callMethod.mockClear();
+
+          await sut.handleAssetTrigger({
+            workflowId,
+            assetId,
+            batchId: newUuid(),
+            runId,
+            executionId: newUuid(),
+            attempt: 1,
+            fromStepId: noId,
+            definitionSha256,
+          });
+          expect(ran()).toEqual([noId]);
+        });
+
+        it('prepares a condition once for the photo, however often it is asked', async () => {
+          const again = {
+            ...favouriteSplit,
+            id: first,
+            paths: favouriteSplit.paths.map((path) => ({ ...path, id: newUuid(), steps: [] })),
+          };
+          setup({
+            definitionSteps: [again, favouriteSplit] as never,
+            steps: [runnableStep(yesId, 'webhook', 0, hook), runnableStep(noId, 'webhook', 1, hook)],
+          });
+          await sut.handleAssetTrigger({ workflowId, assetId });
+          expect(mocks.workflow.matchesSource).toHaveBeenCalledTimes(2);
+          expect(prepareSource).toHaveBeenCalledOnce();
+        });
+
+        it('a condition that cannot be checked is tried once more from its block, not from the start', async () => {
+          mocks.workflow.matchesSource.mockRejectedValueOnce(new Error('model away'));
+          await expect(sut.handleAssetTrigger({ workflowId, assetId })).resolves.toBe(JobStatus.Failed);
+          expect(ran()).toEqual([changeId]);
+          const { data } = mocks.job.queue.mock.calls[0]![0] as any;
+          expect(data.path).toBeUndefined();
+
+          await sut.handleAssetTrigger(data);
+          expect(ran()).toEqual([changeId, yesId]);
         });
       });
 
