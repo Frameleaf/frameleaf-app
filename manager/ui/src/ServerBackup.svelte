@@ -6,7 +6,7 @@
   import { untrack } from 'svelte';
   import FolderPicker from './FolderPicker.svelte';
   import Icon from './Icon.svelte';
-  import { formatBytes, midSentence, standingCheck, unsoundBackups } from './presentation';
+  import { checkFindings, checkRow, formatBytes, midSentence, unsoundBackups } from './presentation';
   import { when } from './OverviewPage.svelte';
 
   type Settings = {
@@ -79,30 +79,8 @@
   const running = $derived(data.running);
   const failed = $derived(data.last?.state === 'failed');
   const checking = $derived(running?.kind === 'verify');
-  const weekly = 'Checked every week, after Sunday’s backup.';
-  const count = (many: number, one: string, more: string) => (many === 1 ? `1 ${one}` : `${many.toLocaleString()} ${more}`);
-  /** What a check found wrong, as one sentence. */
-  function wrong({ snapshots = 0, missing = 0, damaged = 0, unsafe = 0 }: any) {
-    const found = [
-      damaged ? `${damaged} of ${count(snapshots + damaged, 'backup', 'backups')} can’t be opened` : '',
-      missing ? `${count(missing, 'stored piece is', 'stored pieces are')} missing` : '',
-      unsafe ? 'some stored data is damaged' : '',
-    ].filter(Boolean);
-    const sentence = found.length > 1 ? `${found.slice(0, -1).join(', ')} and ${found.at(-1)}` : found[0]!;
-    return `${sentence[0]!.toUpperCase()}${sentence.slice(1)}.`;
-  }
-  /** FL-2028: the newest check that ended, for its own row. One that was cut short doesn't hide a problem found before it. */
-  const checked = $derived.by(() => {
-    const last = data.check;
-    if (!last) return { tone: 'good', title: 'Not checked yet', detail: `Manager looks for anything missing or damaged in your backups. ${weekly}` };
-    const found = standingCheck(last);
-    if (unsoundBackups(found?.outcome))
-      return { tone: 'warning', title: 'Some backups may not restore fully', detail: `${wrong(found.outcome)} The files on this server aren’t affected. Back up now to make a complete new backup, then check again.` };
-    if (last.state === 'stopped') return { tone: 'good', title: 'The last check was stopped', detail: weekly };
-    if (last.state === 'failed') return { tone: 'warning', title: 'The last check didn’t finish', detail: `${problem[last.error] ?? last.error ?? 'Something went wrong.'} Your backups aren’t affected.` };
-    const { snapshots } = last.outcome;
-    return { tone: 'good', title: snapshots === 1 ? 'Your backup is complete' : `All ${snapshots} backups are complete`, detail: `Nothing is missing, and a sample was read back. Checked ${midSentence(when(last.at))}. ${weekly}` };
-  });
+  /** FL-2028: the newest check that ended, for its own row. */
+  const checked = $derived(checkRow(data.check, (error) => problem[error] ?? error, (time) => midSentence(when(time))));
   const percent = $derived(running?.totalBytes ? Math.min(100, Math.floor((running.bytes / running.totalBytes) * 100)) : 0);
   const pickedBytes = $derived((entries ?? []).filter((entry) => picked.includes(entry.name)).reduce((sum, entry) => sum + entry.bytes, 0));
   const photosProtected = $derived(!!photosPath && draft.folders.includes(photosPath));
@@ -420,12 +398,12 @@
       return { icon: 'restore', title: `Restored ${outcome.files.toLocaleString()} ${outcome.files === 1 ? 'file' : 'files'}`, detail: formatBytes(outcome.bytes) + (outcome.movedAside ? ` · ${outcome.movedAside} already there, kept under another name` : '') };
     if (item.kind === 'verify')
       return unsoundBackups(outcome)
-        ? { icon: 'warning', title: 'Check found a problem', detail: wrong(outcome) }
+        ? { icon: 'warning', title: 'Check found a problem', detail: checkFindings(outcome) }
         : { icon: 'shield', title: 'Check passed', detail: `${outcome.snapshots === 1 ? 'Your backup is' : `All ${outcome.snapshots} backups are`} complete · ${took(item)}` };
     return {
       icon: 'check-circle',
       title: 'Backed up',
-      detail: `${formatBytes(outcome.storedBytes)} new · ${outcome.files.toLocaleString()} files · ${took(item)}` + (outcome.problems ? ` · ${outcome.problems} couldn’t be read` : ''),
+      detail: `${formatBytes(outcome.storedBytes)} new · ${outcome.files.toLocaleString()} files · ${took(item)}` + (outcome.problems ? ` · ${outcome.problems} couldn’t be read` : '') + (outcome.notThinned ? ' · older backups couldn’t be cleared out' : ''),
     };
   }
 
