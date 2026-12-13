@@ -402,7 +402,7 @@ export class ServerBackup {
     try {
       await this.options.cloud.unlink();
       this.repository = null;
-      this.save({ on: false, snapshots: [], sizes: {}, damaged: [], lost: [], removing: [], purged: false, checkOwed: 0, checksAfter: this.runs(1)[0]?.id ?? 0 });
+      this.save({ on: false, snapshots: [], sizes: {}, damaged: [], damagedAtCheck: [], lost: [], removing: [], purged: false, checkOwed: 0, checksAfter: this.runs(1)[0]?.id ?? 0 });
     } finally {
       this.starting = false;
     }

@@ -391,6 +391,31 @@ test('damage a check could only read about is handed to the next backup, which s
   assert.deepEqual((await ended(backups)).outcome, { kind: 'verify', snapshots: 2, missing: 0, damaged: 0, unsafe: 0, lost: 0, packsRead: await readBack(repository, week, [name]), newest: true });
 });
 
+test('damage a backup finds itself and can’t note down keeps the older backups, and is handed to the next one', { skip: process.getuid?.() === 0 }, async () => {
+  const { backups, repository, state } = await checkable('scribble');
+  for (const pack of await packs(repository)) {
+    const body = await readFile(pack);
+    body[20]! ^= 1;
+    await writeFile(pack, body);
+  }
+  // Everything can be stored except a note of what is damaged.
+  const notes = join(repository, 'd');
+  await mkdir(notes, { recursive: true });
+  await chmod(notes, 0o500);
+  await backups.backUp('schedule', sunday(3));
+  const first = await ended(backups);
+  await chmod(notes, 0o700);
+  assert.ok(first.outcome?.kind === 'backup' && first.outcome.notThinned);
+  const kept = state.get<{ damaged: string[] }>('server-backup')!.damaged;
+  assert.ok(kept.length > 0);
+
+  await backups.backUp('schedule', sunday(3));
+  const second = await ended(backups);
+  assert.ok(second.outcome?.kind === 'backup' && !second.outcome.notThinned);
+  assert.deepEqual(state.get<{ damaged: string[] }>('server-backup')!.damaged, []);
+  assert.equal((await readdir(notes)).length, 1);
+});
+
 test('a damaged stored file and a damaged folder list are stored again by the next backup, which then restores', async () => {
   const { backups, documents, repository } = await checkable('both');
   await mkdir(join(documents, 'deep'));

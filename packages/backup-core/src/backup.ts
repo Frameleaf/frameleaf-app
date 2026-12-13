@@ -23,6 +23,8 @@ export interface BackupResult {
   problems: BackupProblem[];
   /** Files taken from the previous backup without being read again. */
   unchanged: number;
+  /** Packs this run found damaged and could not leave a note of in storage, for the caller to keep in mind (`knownDamaged`). */
+  unnoted: string[];
 }
 
 export interface BackupOptions {
@@ -94,6 +96,7 @@ export async function backup(
   const trees = new PackWriter(repository, options.packTarget);
   const problems: BackupProblem[] = [];
   const stats = { files: 0, folders: 0, bytes: 0, storedBytes: 0 };
+  const unnoted: string[] = [];
   let unchanged = 0;
 
   // A damaged newest backup must not stop the new one that makes up for it.
@@ -139,7 +142,10 @@ export async function backup(
       const pack = repository.index.get(id)?.pack;
       if (damaged && pack) {
         // Without the note a later run still reads the new copy: its index is the newer one (see `loadIndex`).
-        await repository.recordDamagedPacks([pack]).catch(() => repository.suspectPacks.add(pack));
+        await repository.recordDamagedPacks([pack]).catch(() => {
+          unnoted.push(pack);
+          repository.suspectPacks.add(pack);
+        });
       }
       return null;
     }
@@ -343,5 +349,5 @@ export async function backup(
     options.signal,
     options.snapshotId,
   );
-  return { ...written, problems, unchanged };
+  return { ...written, problems, unchanged, unnoted };
 }

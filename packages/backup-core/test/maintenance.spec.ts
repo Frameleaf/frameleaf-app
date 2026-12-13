@@ -473,7 +473,8 @@ describe('damaged packs', () => {
 
   it('a restore reads the piece stored again even when the damage could not be noted', async () => {
     const { store, repository, b } = await twoBackups();
-    spoil(store, repository.index.get((await repository.readSnapshot(b.key)).tree)!);
+    const hurt = repository.index.get((await repository.readSnapshot(b.key)).tree)!;
+    spoil(store, hurt);
     // No room for notes, and a listing that names the newest index first.
     let newest = Date.now();
     const times = new Map<string, Date>();
@@ -488,6 +489,7 @@ describe('damaged packs', () => {
     };
     const c = await backup(await Repository.open(noNotes, { rootKey }), folder(second), { packTarget });
     expect(await store.list('d/')).toEqual([]);
+    expect(c.unnoted).toEqual([hurt.pack]);
     await restores(noNotes, c.key, second);
   });
 

@@ -28,6 +28,7 @@ export async function backup(repository, source, options = {}) {
     const trees = new PackWriter(repository, options.packTarget);
     const problems = [];
     const stats = { files: 0, folders: 0, bytes: 0, storedBytes: 0 };
+    const unnoted = [];
     let unchanged = 0;
     const parent = options.parent === undefined ? await repository.newestSnapshot() : options.parent;
     const store = async (writer, plain) => {
@@ -55,7 +56,10 @@ export async function backup(repository, source, options = {}) {
             const damaged = await repository.assertDamage(error).then(() => true, () => false);
             const pack = repository.index.get(id)?.pack;
             if (damaged && pack) {
-                await repository.recordDamagedPacks([pack]).catch(() => repository.suspectPacks.add(pack));
+                await repository.recordDamagedPacks([pack]).catch(() => {
+                    unnoted.push(pack);
+                    repository.suspectPacks.add(pack);
+                });
             }
             return null;
         }
@@ -238,5 +242,5 @@ export async function backup(repository, source, options = {}) {
         parent: parent?.key ?? null,
         stats,
     }, options.sequence, options.signal, options.snapshotId);
-    return { ...written, problems, unchanged };
+    return { ...written, problems, unchanged, unnoted };
 }

@@ -11,6 +11,7 @@ export interface BackupResult {
     versionId: string | null;
     problems: BackupProblem[];
     unchanged: number;
+    unnoted: string[];
 }
 export interface BackupOptions {
     time?: Date;

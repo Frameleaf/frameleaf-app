@@ -195,13 +195,15 @@ async function run(job: Job, report: (progress: Progress) => void, signal: Abort
       onProgress: (progress) => report({ ...progress, totalFiles: total.files, totalBytes: total.bytes }),
       ...(job.sequence === undefined ? {} : { sequence: job.sequence }),
     });
+    // Manager keeps these names too, and the next backup notes them.
+    for (const pack of done.unnoted) tell({ type: 'damaged', pack });
     // Before anything is thinned, the new backup joins Cloud's signed history.
     if (job.target.kind === 'cloud') await ask({ what: 'record', stored: { key: done.key, versionId: done.versionId, ciphertextSha256: done.ciphertextSha256, time: done.snapshot.time } });
     // Removing needs credentials of its own, which uploading ones don't carry.
     let removed = 0;
     let notThinned = false;
     // Without the note in storage, thinning could keep the damaged copy of a piece and forget the good one.
-    if (job.prune && damaged.length > 0 && !notes.noted) notThinned = true;
+    if (job.prune && ((damaged.length > 0 && !notes.noted) || done.unnoted.length > 0)) notThinned = true;
     else if (job.prune) {
       // The backup is stored and recorded by now: thinning old ones failing must not report it as lost.
       try {
