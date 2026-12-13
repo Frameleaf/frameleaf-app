@@ -137,6 +137,31 @@ describe('FrameMode', () => {
     expect(shown(container)).toBe('e');
   });
 
+  it('carries on after a reload with the photo it showed, for what was left of its turn', async () => {
+    sdkMock.getFrameFeed.mockResolvedValue({ items: ['a', 'b', 'c', 'd'].map((id) => item(id)), nextCursor: 'next' });
+    const first = render(FrameMode);
+    await settle();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(shown(first.container)).toBe('b');
+    first.unmount();
+
+    // ranked anew meanwhile; 'a' was shown and 'b' is on screen
+    sdkMock.getFrameFeed.mockResolvedValue({ items: ['d', 'a', 'b', 'c'].map((id) => item(id)), nextCursor: 'next' });
+    await vi.advanceTimersByTimeAsync(30_000);
+    const { container, unmount } = render(FrameMode);
+    await settle();
+    expect(shown(container)).toBe('b');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(shown(container)).toBe('d');
+    unmount();
+
+    // a turn that ran out while the page was away ends at once
+    await vi.advanceTimersByTimeAsync(120_000);
+    const last = render(FrameMode);
+    await settle();
+    expect(shown(last.container)).toBe('c');
+  });
+
   it('starts the heart from the feed, whatever this frame remembers', async () => {
     frameFavorites.write(user, ['b']);
     feed(item('a', true), item('b', false));
@@ -208,6 +233,16 @@ describe('FrameMode', () => {
         expect(localStorage.getItem('frameleaf-frame-saved:paired')).toBeNull();
         unmount();
       }
+    });
+
+    it('asks every five minutes how to look, and stops then when it was removed', async () => {
+      sdkMock.getPairedFrameFeed.mockResolvedValue({ items: [item('a')], nextCursor: null });
+      const onGone = vi.fn();
+      render(FrameMode, { paired: { token: 'secret', onGone } });
+      await settle();
+      sdkMock.getPairedFrameLook.mockRejectedValue(refused(410));
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+      expect(onGone).toHaveBeenCalledWith(true);
     });
 
     it('says it is away from home when the server lets it in only there', async () => {

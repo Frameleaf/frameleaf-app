@@ -11199,7 +11199,7 @@
   "frameleaf_frames_name": "Navn",
   "frameleaf_frames_never_help": "En ramme er til skue for alle i rummet, så disse udelades altid.",
   "frameleaf_frames_never_hidden": "Fotos, du har skjult",
-  "frameleaf_frames_never_hidden_detail": "Skjult af dig, af en regel eller med “Skjul fra rammer” på en ramme.",
+  "frameleaf_frames_never_hidden_detail": "Skjult af dig eller af en regel.",
   "frameleaf_frames_never_locked": "Fotos i Locked",
   "frameleaf_frames_never_locked_detail": "Intet i Locked forlader nogensinde Locked, på nogen ramme.",
   "frameleaf_frames_never_receipts": "Genkendte kvitteringer og dokumenter",

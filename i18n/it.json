@@ -11205,7 +11205,7 @@
   "frameleaf_frames_name": "Nome",
   "frameleaf_frames_never_help": "Una cornice è in vista a chiunque sia nella stanza, quindi questi contenuti restano sempre esclusi.",
   "frameleaf_frames_never_hidden": "Foto che hai nascosto",
-  "frameleaf_frames_never_hidden_detail": "Nascoste da te, da una regola o con “Nascondi dalle cornici” su una cornice.",
+  "frameleaf_frames_never_hidden_detail": "Nascoste da te o da una regola.",
   "frameleaf_frames_never_locked": "Foto bloccate",
   "frameleaf_frames_never_locked_detail": "Nulla di ciò che è in Bloccati ne esce, su nessuna cornice.",
   "frameleaf_frames_never_receipts": "Ricevute e documenti riconosciuti",

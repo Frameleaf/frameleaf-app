@@ -113,6 +113,33 @@ describe('FrameService (medium)', () => {
     expect(item).toMatchObject({ assetId: shown.id, caption: 'Calgary, 2020' });
   });
 
+  it('skips photos with a face of nobody named, grouped or not, hidden or not', async () => {
+    const { ctx, sut, user, photo, ids } = await setup();
+    const settings = await sut.getSettings();
+    const nobody = await photo();
+    const named = await photo();
+    const { person: ada } = await ctx.newPerson({ ownerId: user.id, name: 'Ada' });
+    await ctx.newAssetFace({ assetId: named.id, personGroupId: ada.personGroupId });
+    for (const isHidden of [false, true]) {
+      const { person } = await ctx.newPerson({ ownerId: user.id, name: '', isHidden });
+      await ctx.newAssetFace({ assetId: (await photo()).id, personGroupId: person.personGroupId });
+    }
+    // seen once, so never made a person; and one beside somebody named
+    await ctx.newAssetFace({ assetId: (await photo()).id, personGroupId: null });
+    const both = await photo();
+    await ctx.newAssetFace({ assetId: both.id, personGroupId: ada.personGroupId });
+    await ctx.newAssetFace({ assetId: both.id, personGroupId: null });
+
+    await expect(ids()).resolves.toHaveLength(6);
+    const feed = await sut.feedFor(
+      user.id,
+      { highlights: true, memories: false, albumIds: [], personIds: [] },
+      undefined,
+      { ...settings, skips: { ...settings.skips, unnamedPeople: true } },
+    );
+    expect(feed.items.map(({ assetId }) => assetId).toSorted()).toEqual([nobody.id, named.id].toSorted());
+  });
+
   it('narrows to albums, people and memories the viewer may see', async () => {
     const { ctx, user, photo, ids } = await setup();
     await photo();

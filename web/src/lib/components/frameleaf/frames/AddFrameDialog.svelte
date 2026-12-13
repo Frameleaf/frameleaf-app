@@ -94,7 +94,7 @@
     }
     if (answer?.status === 'paired' && answer.device) {
       await paired(answer.device);
-    } else if (answer?.status === 'expired' || new Date(expiresAt).getTime() <= Date.now()) {
+    } else if (answer ? answer.status === 'expired' : new Date(expiresAt).getTime() <= Date.now()) {
       stopPolling();
       step = 'expired';
     }

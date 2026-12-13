@@ -11203,7 +11203,7 @@
   "frameleaf_frames_name": "Nom",
   "frameleaf_frames_never_help": "Un cadre est visible de toutes les personnes présentes dans la pièce : ces photos sont donc toujours exclues.",
   "frameleaf_frames_never_hidden": "Photos que vous avez masquées",
-  "frameleaf_frames_never_hidden_detail": "Masquées par vous, par une règle ou avec « Masquer sur les cadres » sur un cadre.",
+  "frameleaf_frames_never_hidden_detail": "Masquées par vous ou par une règle.",
   "frameleaf_frames_never_locked": "Photos verrouillées",
   "frameleaf_frames_never_locked_detail": "Rien de ce qui est dans Verrouillé n’en sort, sur aucun cadre.",
   "frameleaf_frames_never_receipts": "Reçus et documents reconnus",

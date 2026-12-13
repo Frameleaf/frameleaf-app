@@ -11205,7 +11205,7 @@
   "frameleaf_frames_name": "Navn",
   "frameleaf_frames_never_help": "En ramme er synlig for alle i rommet, så disse blir alltid utelatt.",
   "frameleaf_frames_never_hidden": "Bilder du har skjult",
-  "frameleaf_frames_never_hidden_detail": "Skjult av deg, av en regel eller med «Skjul fra rammer» på en ramme.",
+  "frameleaf_frames_never_hidden_detail": "Skjult av deg eller av en regel.",
   "frameleaf_frames_never_locked": "Bilder i Locked",
   "frameleaf_frames_never_locked_detail": "Ingenting i Locked forlater noen gang Locked, på noen ramme.",
   "frameleaf_frames_never_receipts": "Gjenkjente kvitteringer og dokumenter",

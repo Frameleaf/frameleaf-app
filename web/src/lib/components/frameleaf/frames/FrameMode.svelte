@@ -10,11 +10,14 @@
     FeedError,
     FrameImageCache,
     FrameQueue,
+    LOOK_MS,
+    PAIRED_FRAME_ID,
     PRELOAD_SLIDES,
     RELOAD_MS,
     WAKE_MS,
     backoffDelay,
     frameFavorites,
+    framePlace,
     isAborted,
     isRefused,
     isUnauthorized,
@@ -22,6 +25,7 @@
     pairedFrame,
     statusOf,
     timeToday,
+    turnLeft,
   } from '$lib/frameleaf/frame-mode';
   import { DEFAULT_FRAME_OPTIONS, FRAME_SETTINGS_URL, loadFrameOptions } from '$lib/frameleaf/frame-options';
   import { prefersReducedMotion } from '$lib/frameleaf/motion';
@@ -88,7 +92,10 @@
   let wokenUntil = $state(0);
   const favorites = new SvelteSet<string>();
 
-  const userId = device ? 'paired' : (authManager.user?.id ?? '');
+  const userId = device ? PAIRED_FRAME_ID : (authManager.user?.id ?? '');
+  const place = framePlace.read(userId);
+  // when the turn of the photo on screen began
+  let turnAt = $state(place?.turnAt ?? Date.now());
   // Leaving frame mode drops requests in flight, and nothing is shown or retried after.
   const abort = new AbortController();
   let destroyed = false;
@@ -114,7 +121,7 @@
       frameFavorites.write(userId, favorites);
     }
     return page;
-  });
+  }, place);
   let cache: FrameImageCache | undefined;
   const timer = new ControlsTimer((visible) => (controls = visible), CONTROLS_TIMEOUT_MS);
   let layerKey = 0;
@@ -195,6 +202,10 @@
     }
     if (turn === displays) {
       show(items, srcs);
+      const shown = queue.place(isWide(), options.twoUp);
+      if (shown && !abort.signal.aborted) {
+        framePlace.write(userId, { ...shown, turnAt });
+      }
     }
   };
 
@@ -483,13 +494,19 @@
     wake();
   };
 
-  // Photos change at the chosen pace, unless paused or asleep.
+  // Photos change at the chosen pace, unless paused or asleep; a turn that ran out meanwhile ends at once.
   $effect(() => {
     if (status !== 'playing' || paused || phase === 'asleep') {
       return;
     }
-    const id = setInterval(() => void step(true), options.intervalSeconds * 1000);
-    return () => clearInterval(id);
+    const id = setTimeout(
+      () => {
+        turnAt = Date.now();
+        void step(true);
+      },
+      turnLeft(turnAt, options.intervalSeconds),
+    );
+    return () => clearTimeout(id);
   });
 
   onMount(() => {
@@ -504,6 +521,14 @@
     }
     void acquireWakeLock('frame');
     const clock = setInterval(() => (now = new Date()), 15_000);
+    // A change in Settings reaches a running frame, and a removed one hears of it however slow its pace.
+    const look = setInterval(async () => {
+      options = await loadFrameOptions(device?.token, options, (error) => {
+        if (isGone(error)) {
+          fail(error);
+        }
+      });
+    }, LOOK_MS);
     // A fresh page once a day, once the server answers; else an hour later.
     let reloadTimer: ReturnType<typeof setTimeout>;
     const scheduleReload = (delay: number) => {
@@ -524,6 +549,9 @@
 
     void (async () => {
       options = await loadFrameOptions(device?.token);
+      if (!place) {
+        turnAt = Date.now();
+      }
       try {
         await queue.fill(PRELOAD_SLIDES * 2);
         await begin();
@@ -540,6 +568,7 @@
       destroyed = true;
       abort.abort();
       clearInterval(clock);
+      clearInterval(look);
       clearTimeout(reloadTimer);
       clearTimeout(retryTimer);
       clearTimeout(toastTimer);

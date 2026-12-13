@@ -45,8 +45,15 @@ const CLOCKS: Record<FrameClockStyle, FrameClock> = {
   [FrameClockStyle.TimeAndDate]: 'date',
 };
 
-/** How the household set its frames to look, asked with a paired frame's token; the defaults when the server can't say. */
-export const loadFrameOptions = async (token?: string): Promise<FrameOptions> => {
+/**
+ * How the household set its frames to look, asked with a paired frame's token; `fallback` when the server can't
+ * say, which `onError` hears about.
+ */
+export const loadFrameOptions = async (
+  token?: string,
+  fallback = DEFAULT_FRAME_OPTIONS,
+  onError?: (error: unknown) => void,
+): Promise<FrameOptions> => {
   try {
     const signal = AbortSignal.timeout(SETTINGS_TIMEOUT_MS);
     const look = token
@@ -63,7 +70,8 @@ export const loadFrameOptions = async (token?: string): Promise<FrameOptions> =>
       nightStyle: look.night.mode === FrameNightMode.Dim ? 'dim' : 'sleep',
       depth: look.depthMotion,
     };
-  } catch {
-    return { ...DEFAULT_FRAME_OPTIONS };
+  } catch (error) {
+    onError?.(error);
+    return { ...fallback };
   }
 };

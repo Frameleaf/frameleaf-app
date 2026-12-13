@@ -11206,7 +11206,7 @@
   "frameleaf_frames_name": "Nazwa",
   "frameleaf_frames_never_help": "Ramka jest widoczna dla każdego w pokoju, dlatego te zdjęcia są zawsze pomijane.",
   "frameleaf_frames_never_hidden": "Zdjęcia, które ukryjesz",
-  "frameleaf_frames_never_hidden_detail": "Ukryte przez Ciebie, przez regułę lub opcją „Ukryj przed ramkami” na ramce.",
+  "frameleaf_frames_never_hidden_detail": "Ukryte przez Ciebie lub przez regułę.",
   "frameleaf_frames_never_locked": "Zdjęcia w Locked",
   "frameleaf_frames_never_locked_detail": "Nic z Locked nigdy go nie opuszcza, na żadnej ramce.",
   "frameleaf_frames_never_receipts": "Rozpoznane paragony i dokumenty",

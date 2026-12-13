@@ -245,6 +245,16 @@ describe('household frame settings (FL-2021)', () => {
       intervalSeconds: 300,
     });
     await expect(sut.getDeviceLook('nope', null)).rejects.toThrow(UnauthorizedException);
+    // whoever paired it can no longer sign in, so their library is no longer shown
+    const ended = {
+      id: 'frame',
+      ownerId: userId,
+      sources: {},
+      revokedAt: null,
+      accessEndsAt: new Date(Date.now() - 1),
+    };
+    frameRepository.getDeviceByToken.mockResolvedValueOnce(ended);
+    await expect(sut.getDeviceLook('token', null)).rejects.toMatchObject({ status: 410 });
   });
 
   it('gives a paired frame with no sources of its own the household mix, and keeps its own otherwise', async () => {

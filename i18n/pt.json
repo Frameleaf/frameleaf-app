@@ -11205,7 +11205,7 @@
   "frameleaf_frames_name": "Nome",
   "frameleaf_frames_never_help": "Uma moldura fica à vista de quem estiver na divisão, por isso estes conteúdos ficam sempre de fora.",
   "frameleaf_frames_never_hidden": "Fotografias que ocultou",
-  "frameleaf_frames_never_hidden_detail": "Ocultadas por si, por uma regra ou com «Ocultar das molduras» numa moldura.",
+  "frameleaf_frames_never_hidden_detail": "Ocultadas por si ou por uma regra.",
   "frameleaf_frames_never_locked": "Fotografias bloqueadas",
   "frameleaf_frames_never_locked_detail": "Nada do que está em Bloqueados sai de lá, em nenhuma moldura.",
   "frameleaf_frames_never_receipts": "Recibos e documentos reconhecidos",

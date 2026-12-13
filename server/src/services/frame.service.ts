@@ -42,7 +42,7 @@ import { SystemMetadataRepository } from 'src/repositories/system-metadata.repos
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { FRAMES_SETTINGS_KEY } from 'src/types.js';
 import { checkAccess, requireAccess } from 'src/utils/access.js';
-import { AccountKind } from 'src/utils/account-kind.js';
+import { AccountKind, accessHasEnded } from 'src/utils/account-kind.js';
 import { getDimensions } from 'src/utils/asset.util.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
 import { RELAY_NEEDS_PLAN, remoteEntitlement } from 'src/utils/frameleaf-remote-access.js';
@@ -494,8 +494,8 @@ export class FrameService {
     if (!device) {
       throw new UnauthorizedException('This frame is not paired.');
     }
-    // a frame whose owner's account is being deleted stops at once, like a removed one
-    if (device.revokedAt || device.ownerDeletedAt) {
+    // a frame whose owner's account is being deleted, or whose access has ended, stops at once, like a removed one
+    if (device.revokedAt || device.ownerDeletedAt || accessHasEnded(device)) {
       throw new GoneException(FRAME_REMOVED);
     }
     if (via === 'relay') {

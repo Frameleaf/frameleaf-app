@@ -1,11 +1,14 @@
 import { getBaseUrl, isHttpError, type FrameFeedResponseDto, type FrameItemDto } from '@frameleaf/sdk';
 import type { FrameOptions } from '$lib/frameleaf/frame-options';
+import { FRAME_TOKEN_KEY } from '$lib/frameleaf/private-browser-state';
 
 /** FL-848: the logic of frame mode, kept apart from the page so it can be tested. */
 
 export const CONTROLS_TIMEOUT_MS = 4000;
 export const WAKE_MS = 60_000;
 export const RELOAD_MS = 24 * 60 * 60 * 1000;
+/** How often a running frame asks how it should look (and, paired, says it is still here). */
+export const LOOK_MS = 5 * 60 * 1000;
 export const PRELOAD_SLIDES = 3;
 export const CACHE_LIMIT = 50;
 /** Refused photos passed over in a row before the frame waits for the next turn. */
@@ -108,7 +111,14 @@ export class ControlsTimer {
   }
 }
 
+/** Time left of a photo's turn, by the clock: it runs on through a reload, the night and a device's sleep. */
+export const turnLeft = (turnAt: number, intervalSeconds: number, now = Date.now()) =>
+  Math.min(intervalSeconds * 1000, Math.max(0, turnAt + intervalSeconds * 1000 - now));
+
 export type FeedPage = (cursor?: string) => Promise<FrameFeedResponseDto>;
+
+/** Where a frame is in its feed: the page it reads, the photos on screen and those of the page shown before. */
+export type FeedPlace = { cursor?: string; current: string[]; seen: string[] };
 
 /**
  * The photos of the feed in order, read a page at a time. A slide is one photo, or two upright
@@ -126,8 +136,12 @@ export class FrameQueue {
   #restarts = 0;
 
   #page: FeedPage;
+  #resume: FeedPlace | undefined;
+  #pages = new WeakMap<FrameItemDto, { cursor?: string; seen: string[] }>();
 
-  constructor(page: FeedPage) {
+  /** `resume`: the first read takes up the feed there, as after the daily reload. */
+  constructor(page: FeedPage, resume?: FeedPlace) {
+    this.#resume = resume;
     this.#page = async (cursor) => {
       try {
         return await page(cursor);
@@ -183,20 +197,59 @@ export class FrameQueue {
     return next;
   }
 
-  async #read() {
+  async #read(): Promise<number> {
     const { cursor } = this;
     if (cursor === null) {
       return 0;
     }
     const restarts = this.#restarts;
-    const result = await this.#page(cursor);
+    const resume = this.#resume;
+    const from = resume ? resume.cursor : cursor;
+    const result = await this.#page(from);
     // a restart while it was on its way drops the page
     if (restarts !== this.#restarts) {
       return 0;
     }
-    this.items.push(...result.items);
+    this.#resume = undefined;
+    if (resume?.cursor && result.items.length === 0) {
+      // the feed no longer reaches that far: from its start
+      return this.#read();
+    }
+    let { items } = result;
+    let seen: string[] = [];
+    if (resume) {
+      // the page is ranked anew each day, so what was shown of it is told by name
+      const left = [
+        ...items.filter(({ assetId }) => resume.current.includes(assetId)),
+        ...items.filter(({ assetId }) => !resume.current.includes(assetId) && !resume.seen.includes(assetId)),
+      ];
+      if (left.length > 0) {
+        items = left;
+        seen = resume.seen;
+      }
+    }
+    const page = { cursor: from, seen };
+    for (const item of items) {
+      this.#pages.set(item, page);
+    }
+    this.items.push(...items);
     this.cursor = result.nextCursor;
-    return result.items.length;
+    return items.length;
+  }
+
+  /** The place of the slide on screen, to take the feed up from later. */
+  place(wide: boolean, twoUp: boolean): FeedPlace | undefined {
+    const slide = this.current(wide, twoUp);
+    const page = slide[0] && this.#pages.get(slide[0]);
+    if (!page) {
+      return;
+    }
+    const shown = this.items.slice(0, this.position).filter((item) => this.#pages.get(item) === page);
+    return {
+      cursor: page.cursor,
+      current: slide.map(({ assetId }) => assetId),
+      seen: [...page.seen, ...shown.map(({ assetId }) => assetId)],
+    };
   }
 
   /** Starts the feed over with no cursor, as after the server refused one. */
@@ -204,6 +257,7 @@ export class FrameQueue {
     this.#restarts++;
     // a load from before the restart no longer counts as this feed's load
     this.#loading = undefined;
+    this.#resume = undefined;
     this.items = [];
     this.position = 0;
     this.cursor = undefined;
@@ -299,7 +353,26 @@ export const frameStorageKeys = (userId: string) => ({
   cache: `${CACHE_PREFIX}:${userId}`,
   saved: `${CACHE_PREFIX}-saved:${userId}`,
   favorites: `${CACHE_PREFIX}-favorites:${userId}`,
+  place: `${CACHE_PREFIX}-place:${userId}`,
 });
+
+/** Where this frame was in its feed and when that photo's turn began, so a reload carries on from there. */
+export const framePlace = {
+  read: (userId: string): (FeedPlace & { turnAt: number }) | undefined => {
+    try {
+      return JSON.parse(localStorage.getItem(frameStorageKeys(userId).place) ?? 'null') ?? undefined;
+    } catch {
+      return undefined;
+    }
+  },
+  write: (userId: string, place: FeedPlace & { turnAt: number }) => {
+    try {
+      localStorage.setItem(frameStorageKeys(userId).place, JSON.stringify(place));
+    } catch {
+      // Storage full: the next reload starts the feed over.
+    }
+  },
+};
 
 /** Favourites set from this frame, so the heart survives a reload. */
 export const frameFavorites = {
@@ -319,27 +392,30 @@ export const frameFavorites = {
   },
 };
 
-const PAIRED_TOKEN_KEY = `${CACHE_PREFIX}-token`;
+/** Stands in for the account in the names a paired frame stores its photos under. */
+export const PAIRED_FRAME_ID = 'paired';
 
 /** FL-858: this browser's own frame token, once it was paired with a code. Signing out here forgets it too. */
 export const pairedFrame = {
   read: (): string | undefined => {
     try {
-      return localStorage.getItem(PAIRED_TOKEN_KEY) ?? undefined;
+      return localStorage.getItem(FRAME_TOKEN_KEY) ?? undefined;
     } catch {
       return undefined;
     }
   },
   write: (token: string) => {
+    // a new pairing may be someone else's library: nothing of the last one stays
+    new FrameImageCache(PAIRED_FRAME_ID).forget();
     try {
-      localStorage.setItem(PAIRED_TOKEN_KEY, token);
+      localStorage.setItem(FRAME_TOKEN_KEY, token);
     } catch {
       // Blocked storage: the frame runs until the page is left, then asks for a code again.
     }
   },
   forget: () => {
     try {
-      localStorage.removeItem(PAIRED_TOKEN_KEY);
+      localStorage.removeItem(FRAME_TOKEN_KEY);
     } catch {
       // Blocked storage keeps nothing.
     }
@@ -527,12 +603,14 @@ export class FrameImageCache {
     }
   }
 
-  /** Forgets this account’s saved photos (object URLs, the list and the cache) and saves nothing more. */
+  /** Forgets this account’s photos here (object URLs, the lists, its place and the cache) and saves nothing more. */
   forget() {
     this.release();
     this.#saved = [];
     try {
-      localStorage.removeItem(this.#keys.saved);
+      for (const key of [this.#keys.saved, this.#keys.favorites, this.#keys.place]) {
+        localStorage.removeItem(key);
+      }
     } catch {
       // Blocked storage keeps nothing.
     }

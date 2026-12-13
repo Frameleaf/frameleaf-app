@@ -226,7 +226,7 @@ class AuthManager {
 
     // FL-80: the account's private browser state goes with the session, also when the provider's
     // sign-out page takes over (which skips the in-app reset below)
-    clearPrivateBrowserState();
+    clearPrivateBrowserState({ signedOut: true });
 
     // Signing out already deleted the session, which revokes its offline album grants on the server.
     // A provider sign-out page still has to run, so Desktop's revoke step is only used without one.

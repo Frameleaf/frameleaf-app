@@ -11108,7 +11108,7 @@
   "frameleaf_frames_name": "Name",
   "frameleaf_frames_never_help": "A frame is on show to anyone in the room, so these are always left out.",
   "frameleaf_frames_never_hidden": "Photos you’ve hidden",
-  "frameleaf_frames_never_hidden_detail": "Hidden by you, by a rule, or with “Hide from frames” on a frame.",
+  "frameleaf_frames_never_hidden_detail": "Hidden by you or by a rule.",
   "frameleaf_frames_never_locked": "Locked photos",
   "frameleaf_frames_never_locked_detail": "Nothing in Locked ever leaves it, on any frame.",
   "frameleaf_frames_never_receipts": "Recognized receipts and documents",

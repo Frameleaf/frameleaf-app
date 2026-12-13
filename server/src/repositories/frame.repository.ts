@@ -166,17 +166,20 @@ export class FrameRepository {
         )
         // only someone else's photo can come in, through an album; this leaves those out
         .$if(skips.sharedWithYou, (qb) => qb.where(mine))
-        // a face that belongs to a person with no name
+        // a face of nobody named: a person with no name (hidden or not), or a face not grouped into a person yet
         .$if(skips.unnamedPeople, (qb) =>
           qb.where(
             sql<SqlBool>`not exists (
           select 1 from asset_face
-          inner join person on person."personGroupId" = asset_face."personGroupId" and person."ownerId" = asset."ownerId"
           where asset_face."assetId" = asset.id
             and asset_face."deletedAt" is null
             and asset_face."isVisible" is true
-            and person.name = ''
-            and person."isHidden" is false
+            and not exists (
+              select 1 from person
+              where person."personGroupId" = asset_face."personGroupId"
+                and person."ownerId" = asset."ownerId"
+                and person.name <> ''
+            )
         )`,
           ),
         )
@@ -346,6 +349,7 @@ export class FrameRepository {
         'frame_device.lastSeenAt',
         'frame_device.revokedAt',
         'user.deletedAt as ownerDeletedAt',
+        'user.accessEndsAt',
       ])
       .where('frame_device.tokenHash', '=', tokenHash)
       .executeTakeFirst();

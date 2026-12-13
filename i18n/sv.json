@@ -11201,7 +11201,7 @@
   "frameleaf_frames_name": "Namn",
   "frameleaf_frames_never_help": "En ram syns för alla i rummet, så de här lämnas alltid utanför.",
   "frameleaf_frames_never_hidden": "Foton du har dolt",
-  "frameleaf_frames_never_hidden_detail": "Dolda av dig, av en regel eller med ”Dölj från ramar” på en ram.",
+  "frameleaf_frames_never_hidden_detail": "Dolda av dig eller av en regel.",
   "frameleaf_frames_never_locked": "Foton i Locked",
   "frameleaf_frames_never_locked_detail": "Inget i Locked lämnar Locked, på någon ram.",
   "frameleaf_frames_never_receipts": "Igenkända kvitton och dokument",

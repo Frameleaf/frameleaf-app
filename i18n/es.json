@@ -11205,7 +11205,7 @@
   "frameleaf_frames_name": "Nombre",
   "frameleaf_frames_never_help": "Un marco está a la vista de cualquiera que esté en la habitación, así que esto siempre se deja fuera.",
   "frameleaf_frames_never_hidden": "Fotos que has ocultado",
-  "frameleaf_frames_never_hidden_detail": "Ocultas por ti, por una regla o con «Ocultar de los marcos» en un marco.",
+  "frameleaf_frames_never_hidden_detail": "Ocultas por ti o por una regla.",
   "frameleaf_frames_never_locked": "Fotos bloqueadas",
   "frameleaf_frames_never_locked_detail": "Nada de lo que está en Bloqueado sale de allí, en ningún marco.",
   "frameleaf_frames_never_receipts": "Recibos y documentos reconocidos",
