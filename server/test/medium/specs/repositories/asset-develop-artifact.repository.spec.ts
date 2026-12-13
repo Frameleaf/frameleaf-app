@@ -536,6 +536,31 @@ describe('generative edit masks (FL-871)', () => {
     await expect(sut.settleCloudGenerative(revision.id, AssetDevelopRevisionStatus.Failed, 'x')).resolves.toBe(false);
   });
 
+  it('fails a waiting version in one step, and never a cancelled or finished one (FL-1023)', async () => {
+    const { ctx, sut } = setup();
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: user.id });
+    const version = async (status: AssetDevelopRevisionStatus, cancelRequested = false) => {
+      const revision = await generativeVersion(sut, asset.id, user.id);
+      await sut.update(revision.id, { status, cancelRequested });
+      return revision.id;
+    };
+    const waiting = await version(AssetDevelopRevisionStatus.Queued);
+    await expect(sut.failUnlessCancelled(waiting, 'refused')).resolves.toBe(true);
+    await expect(sut.get(waiting)).resolves.toMatchObject({
+      status: AssetDevelopRevisionStatus.Failed,
+      error: 'refused',
+    });
+
+    const cancelled = await version(AssetDevelopRevisionStatus.Cancelled, true);
+    await expect(sut.failUnlessCancelled(cancelled, 'refused')).resolves.toBe(false);
+    await expect(sut.get(cancelled)).resolves.toMatchObject({ status: AssetDevelopRevisionStatus.Cancelled });
+
+    const finished = await version(AssetDevelopRevisionStatus.Rendered);
+    await expect(sut.failUnlessCancelled(finished, 'refused')).resolves.toBe(false);
+    await expect(sut.get(finished)).resolves.toMatchObject({ status: AssetDevelopRevisionStatus.Rendered });
+  });
+
   it('fails or cancels a Frameleaf Cloud version that got no master, and never one that did (FL-906)', async () => {
     const { ctx, sut } = setup();
     const { user } = await ctx.newUser();

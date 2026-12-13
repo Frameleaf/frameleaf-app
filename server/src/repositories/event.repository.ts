@@ -66,7 +66,8 @@ type EventMap = {
   ];
   /** FL-90: a member left, or was taken out of, an album or shared space; their access ended. */
   /** `removedById` is `userId` when the member left by themselves. */
-  AlbumUserRemove: [{ albumId: string; userId: string; removedById: string }];
+  /** `viaParent`: a sub-album's access ended with a share of an album above (FL-2068), so nobody is told about it on its own. */
+  AlbumUserRemove: [{ albumId: string; userId: string; removedById: string; viaParent?: boolean }];
 
   // cluster group events
   ClusterGroupRequest: [{ clusterGroupId: string; userId: string; senderName: string }];
@@ -111,7 +112,7 @@ type EventMap = {
    * FL-1532: the stray-file check found these files on the drive that nothing in the database lists.
    * A handler that puts one in a library adds its path to `placed`, so it is not reported as a finding.
    */
-  IntegrityUntrackedFound: [{ paths: string[]; placed: string[] }];
+  IntegrityUntrackedFound: [{ paths: string[]; placed: string[]; manual?: boolean }];
 
   // asset bulk events
   AssetTrashAll: [{ assetIds: string[]; userId: string }];
@@ -221,6 +222,8 @@ type EventMap = {
   LockedEncryptionOff: [{ userId: string }];
   /** FL-721: a restore changed a person's key file; every process drops the key it holds for them. */
   LockedKeyChanged: [{ userId: string }];
+  /** FL-1994: a legacy release was recorded by the job worker. Identifiers only; the receiver re-reads the claim. */
+  LegacyClaimReleased: [{ claimId: string; ownerId: string; contactId: string }];
 };
 
 export type AdminNotice = {

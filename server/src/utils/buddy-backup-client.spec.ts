@@ -248,6 +248,26 @@ describe('Buddy peer fetch authentication (FL-310, FC-100)', () => {
     await expect(fixture.client.request('GET', 'snapshots')).rejects.toBeInstanceOf(BuddyPeerUnavailable);
   });
 
+  it('captures a bounded Retry-After seconds header on 429 and ignores invalid values', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(null, { status: 429, headers: { 'retry-after': '5' } }),
+    );
+    await expect(fixture.client.request('GET', 'snapshots')).rejects.toMatchObject({
+      status: 429,
+      retryAfterMs: 5000,
+    });
+
+    for (const header of ['0', '3601', 'not-a-number']) {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        new Response(null, { status: 429, headers: { 'retry-after': header } }),
+      );
+      await expect(fixture.client.request('GET', 'snapshots')).rejects.toMatchObject({
+        status: 429,
+        retryAfterMs: undefined,
+      });
+    }
+  });
+
   it('sends nothing if the source key cannot sign', async () => {
     const { client, source } = fixture;
     vi.spyOn(source, 'sign').mockImplementation(() => {

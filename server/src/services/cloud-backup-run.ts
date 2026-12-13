@@ -18,6 +18,12 @@ import {
   lockedKeyTreePath,
   treeKey,
 } from 'src/utils/cloud-backup-catalog.js';
+import {
+  JXL_JPEG_RECON,
+  cloudBackupJxlEnabled,
+  jxlReconstruct,
+  sha256OfFile as measure,
+} from 'src/utils/cloud-backup-jxl.js';
 import { BackupSource, type BackupSourceFile } from 'src/utils/cloud-backup-source.js';
 import { VaultFileError, readVaultCatalog, readVaultFile } from 'src/utils/cloud-backup-vault.js';
 import {
@@ -28,6 +34,7 @@ import {
   type CloudBackupManifestFile,
   backupRecordFor,
   isSha256Hex,
+  manifestFileTransform,
 } from 'src/utils/cloud-backup.js';
 import { compareCodeUnits } from 'src/utils/compare.js';
 import {
@@ -61,6 +68,10 @@ type RunFile = {
 };
 
 type AssetRunFile = RunFile & { assetId: string };
+
+/** FL-1033: a JPEG original is offered to the engine as lossless JPEG XL when that is switched on. */
+const mayRecompress = (file: RunFile) =>
+  cloudBackupJxlEnabled() && file.role === 'original' && /\.jpe?g$/i.test(file.path);
 
 const assetFileSuffix = (file: AssetRunFile) => (file.role === 'original' ? 'original' : `${file.role}:${file.path}`);
 
@@ -259,9 +270,13 @@ export class CloudBackupRunner {
         yield { treePath: tree.split('/'), path };
       }
     };
+    // FL-1033: JPEG originals as lossless JPEG XL, when switched on; anything else as it is
     const librarySourceFiles = function* (): Generator<BackupSourceFile> {
-      for (const { path, tree } of assetFiles) {
-        yield { treePath: tree.split('/'), path };
+      for (const file of assetFiles) {
+        const { path, tree } = file;
+        yield mayRecompress(file)
+          ? { treePath: tree.split('/'), path, recompress: true }
+          : { treePath: tree.split('/'), path };
       }
       for (const { path, tree } of profileFiles) {
         yield { treePath: tree.split('/'), path };
@@ -293,6 +308,7 @@ export class CloudBackupRunner {
         },
       ],
       options.fail,
+      options.scratch,
     );
 
     try {
@@ -498,6 +514,44 @@ export class CloudBackupRunner {
     };
 
     /**
+     * FL-1033: how the last backup holds a file it has no record of: as it is, or as a JPEG XL that turns back
+     * into it. Null when it holds neither. ponytail: reads the stored file whole into memory; only for a file
+     * the last catalog does not describe, which is rare.
+     */
+    const storedAs = async (
+      tree: string,
+      path: string,
+      size: number,
+    ): Promise<{
+      read: { sha256: string; size: number };
+      transform: ReturnType<typeof manifestFileTransform>;
+    } | null> => {
+      const disk = await measure(path);
+      if (!last || disk.size !== size) {
+        return null;
+      }
+      return withStored(tree, Number.MAX_SAFE_INTEGER, async () => {
+        const stored = await measure(copy);
+        if (stored.sha256 === disk.sha256 && stored.size === disk.size) {
+          return { read: disk, transform: {} };
+        }
+        const back = `${copy}.jpg`;
+        try {
+          await jxlReconstruct(copy, back);
+          const again = await measure(back);
+          return again.sha256 === disk.sha256 && again.size === disk.size
+            ? {
+                read: disk,
+                transform: { transform: JXL_JPEG_RECON, storedSha256: stored.sha256, storedSize: stored.size },
+              }
+            : null;
+        } finally {
+          await rm(back, { force: true });
+        }
+      });
+    };
+
+    /**
      * What the last backup holds of a file that could not be read, when this one still describes it truly: the
      * engine kept those bytes, they were recorded for this very item (or person) in this role, never only for
      * this path, which another item may have had, and the key file an encrypted one needs is in this backup too.
@@ -509,7 +563,8 @@ export class CloudBackupRunner {
       }
       await earlier(file.tree);
       const before = recorded.get(earlierKey(file.role, file.assetId ?? file.ownerId, file.tree));
-      if (!before || before.file.size !== size) {
+      // FL-1033: of a file kept as JPEG XL the engine holds the JPEG XL's size, not the file's own
+      if (!before || (before.file.storedSize ?? before.file.size) !== size) {
         return null;
       }
       try {
@@ -557,7 +612,15 @@ export class CloudBackupRunner {
         keptOriginals.set(file.assetId, before.checksum);
       }
       const { sha256, size, mtime } = before.file;
-      return { role: file.role, path: file.path, objectKey: file.tree, sha256, size, mtime };
+      return {
+        role: file.role,
+        path: file.path,
+        objectKey: file.tree,
+        sha256,
+        size,
+        mtime,
+        ...manifestFileTransform(before.file),
+      };
     };
 
     const stored = async (file: RunFile): Promise<CloudBackupManifestFile | null> => {
@@ -567,6 +630,8 @@ export class CloudBackupRunner {
         return leftOut(file);
       }
       let read: { sha256: string; size: number };
+      // FL-1033: set when storage holds the file's JPEG XL; `read` is the file's own hash and size either way
+      let transform: ReturnType<typeof manifestFileTransform> = {};
       let sealed: string | null;
       if (source.opened.has(file.tree)) {
         const hashed = source.hashed.get(file.tree);
@@ -574,6 +639,13 @@ export class CloudBackupRunner {
           return leftOut(file);
         }
         read = hashed;
+        if (hashed.stored) {
+          transform = {
+            transform: JXL_JPEG_RECON,
+            storedSha256: hashed.stored.sha256,
+            storedSize: hashed.stored.size,
+          };
+        }
         // FL-738: encrypted or not as stored, whatever the file on disk is by now
         sealed =
           file.role !== LOCKED_KEY_BACKUP_ROLE && hashed.sealed ? await sealedOwnerKeyIdOrUnreadable(file.path) : null;
@@ -590,7 +662,21 @@ export class CloudBackupRunner {
           file.role !== LOCKED_KEY_BACKUP_ROLE &&
           (file.ownerId === null || lockedOwners.has(file.ownerId) || previousSealed.has(file.tree));
         sealed = mayBeSealed ? await sealedFileOwnerKeyId(file.path) : null;
-        read = before?.size === listed.size ? before : { sha256: await this.hashFile(file.path), size: listed.size };
+        if (before?.size === listed.size) {
+          read = before;
+          transform = manifestFileTransform(before);
+        } else if (before?.transform || mayRecompress(file)) {
+          // FL-1033: storage may hold this file as JPEG XL, and the last catalog does not say (a run that left
+          // it out, say). Hashing the file on disk would describe bytes storage may not hold, so what storage
+          // holds is read and compared instead; a file it does not truly hold is reported as not backed up.
+          const found = await storedAs(file.tree, file.path, listed.size).catch(() => null);
+          if (!found) {
+            return leftOut(file);
+          }
+          ({ read, transform } = found);
+        } else {
+          read = { sha256: await this.hashFile(file.path), size: listed.size };
+        }
         outcome.skipped++;
       }
       if (sealed && !sealedKeyIdSet.has(sealed)) {
@@ -607,6 +693,7 @@ export class CloudBackupRunner {
         sha256: read.sha256,
         size: read.size,
         mtime: new Date(listed.mtime).toISOString(),
+        ...transform,
       };
     };
     const sealedOriginals = new Set<string>();

@@ -128,3 +128,19 @@ export const inOrder = <T>(entries: OrderedEntry<T>[], ids: Iterable<string>) =>
   const wanted = new Set(ids);
   return entries.filter(({ id }) => wanted.has(id));
 };
+
+/**
+ * FL-1936: where "Add text" sits on the seam between two photos. Each photo that follows another photo, mapped
+ * to that photo, which a card added there goes after. The first photo of the album and of each run after a card
+ * has no seam before it.
+ */
+export const photoSeams = <T>(entries: OrderedEntry<T>[]): Map<string, string> => {
+  const seams = new Map<string, string>();
+  for (const [index, entry] of entries.entries()) {
+    const before = entries[index - 1];
+    if (entry.kind === 'asset' && before?.kind === 'asset') {
+      seams.set(entry.id, before.id);
+    }
+  }
+  return seams;
+};

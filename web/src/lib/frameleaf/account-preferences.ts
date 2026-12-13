@@ -11,8 +11,15 @@
  * update sent to the server all work on the same keys. Only changed keys are ever sent, which is
  * what keeps unrelated groups (and the account's private Locked choices) untouched.
  */
-import { AssetOrder, type UserPreferencesResponseDto, type UserPreferencesUpdateDto } from '@frameleaf/sdk';
+import {
+  AssetOrder,
+  type SidebarSection,
+  type UserPreferencesResponseDto,
+  type UserPreferencesUpdateDto,
+} from '@frameleaf/sdk';
+import { isEqual } from 'lodash-es';
 import type { DisplayFormat } from '$lib/frameleaf/date-format';
+import { USUAL_SIDEBAR } from '$lib/frameleaf/navigation';
 
 /** D5: one GB is 1,000,000,000 bytes. Archive sizes are stored as exact byte counts. */
 export const GB = 1000 ** 3;
@@ -76,6 +83,16 @@ export type AccountPreferencesDraft = {
   'sidebar.recentAlbums': boolean;
   /** How many recently opened albums the sidebar lists: 3, 5 or 10. */
   'sidebar.recentAlbumsCount': number;
+  /** FL-2069 */
+  'sidebar.tidy': boolean;
+  'sidebar.create': boolean;
+  'sidebar.automations': boolean;
+  'sidebar.feed': boolean;
+  /** Top-level albums listed: 0 lists none, -1 every one. */
+  'sidebar.albumsCount': number;
+  /** Shared spaces listed while `sidebar.sharedSpaces` is on: -1 lists every one. */
+  'sidebar.spacesCount': number;
+  'sidebar.sectionOrder': SidebarSection[];
   'emailNotifications.enabled': boolean;
   'emailNotifications.albumInvite': boolean;
   'emailNotifications.albumUpdate': boolean;
@@ -223,14 +240,21 @@ export const createDefaultDraft = (): AccountPreferencesDraft => ({
   'sidebar.explore': true,
   'sidebar.places': true,
   'sidebar.documents': true,
-  'sidebar.libraryCare': true,
+  'sidebar.libraryCare': false,
   'sidebar.trash': true,
   'sidebar.support': true,
   'sidebar.allAlbums': true,
   'sidebar.allShared': true,
   'sidebar.sharedSpaces': true,
   'sidebar.recentAlbums': true,
-  'sidebar.recentAlbumsCount': 5,
+  'sidebar.recentAlbumsCount': USUAL_SIDEBAR.recentAlbumsCount,
+  'sidebar.tidy': true,
+  'sidebar.create': true,
+  'sidebar.automations': false,
+  'sidebar.feed': true,
+  'sidebar.albumsCount': USUAL_SIDEBAR.albumsCount,
+  'sidebar.spacesCount': USUAL_SIDEBAR.spacesCount,
+  'sidebar.sectionOrder': USUAL_SIDEBAR.sectionOrder,
   'emailNotifications.enabled': true,
   'emailNotifications.albumInvite': true,
   'emailNotifications.albumUpdate': true,
@@ -286,14 +310,21 @@ export const draftFromPreferences = (preferences: UserPreferencesResponseDto): A
   'sidebar.explore': preferences.sidebar?.explore ?? true,
   'sidebar.places': preferences.sidebar?.places ?? true,
   'sidebar.documents': preferences.sidebar?.documents ?? true,
-  'sidebar.libraryCare': preferences.sidebar?.libraryCare ?? true,
+  'sidebar.libraryCare': preferences.sidebar?.libraryCare ?? false,
   'sidebar.trash': preferences.sidebar?.trash ?? true,
   'sidebar.support': preferences.sidebar?.support ?? true,
   'sidebar.allAlbums': preferences.sidebar?.allAlbums ?? true,
   'sidebar.allShared': preferences.sidebar?.allShared ?? true,
   'sidebar.sharedSpaces': preferences.sidebar?.sharedSpaces ?? true,
   'sidebar.recentAlbums': preferences.sidebar?.recentAlbums ?? true,
-  'sidebar.recentAlbumsCount': preferences.sidebar?.recentAlbumsCount ?? 5,
+  'sidebar.recentAlbumsCount': preferences.sidebar?.recentAlbumsCount ?? USUAL_SIDEBAR.recentAlbumsCount,
+  'sidebar.tidy': preferences.sidebar?.tidy ?? true,
+  'sidebar.create': preferences.sidebar?.create ?? true,
+  'sidebar.automations': preferences.sidebar?.automations ?? false,
+  'sidebar.feed': preferences.sidebar?.feed ?? true,
+  'sidebar.albumsCount': preferences.sidebar?.albumsCount ?? USUAL_SIDEBAR.albumsCount,
+  'sidebar.spacesCount': preferences.sidebar?.spacesCount ?? USUAL_SIDEBAR.spacesCount,
+  'sidebar.sectionOrder': preferences.sidebar?.sectionOrder ?? USUAL_SIDEBAR.sectionOrder,
   'emailNotifications.enabled': preferences.emailNotifications.enabled,
   'emailNotifications.albumInvite': preferences.emailNotifications.albumInvite,
   'emailNotifications.albumUpdate': preferences.emailNotifications.albumUpdate,
@@ -319,7 +350,7 @@ export const changedPreferenceKeys = (
   baseline: AccountPreferencesDraft,
   draft: AccountPreferencesDraft,
   keys: readonly AccountPreferenceKey[] = ALL_PREFERENCE_KEYS,
-): AccountPreferenceKey[] => keys.filter((key) => !Object.is(draft[key], baseline[key]));
+): AccountPreferenceKey[] => keys.filter((key) => !isEqual(draft[key], baseline[key]));
 
 export const isDraftDirty = (
   baseline: AccountPreferencesDraft,

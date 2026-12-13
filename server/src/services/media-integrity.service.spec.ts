@@ -503,11 +503,11 @@ describe(MediaIntegrityService.name, () => {
     const storage = new StorageRepository(mocks.logger as never);
     const stat = storage.stat.bind(storage);
     let calls = 0;
-    // the check's own two looks at the file see it as it is; the look before extraction sees 2 GiB
+    // the check's own two looks at the file see it as it is; the look before extraction sees 9 GiB, over any budget
     vi.spyOn(storage, 'stat').mockImplementation(async (path) => {
       const real = await stat(path);
       return ++calls === 2
-        ? Object.assign(Object.create(Object.getPrototypeOf(real)), real, { size: 2 * 1024 ** 3 })
+        ? Object.assign(Object.create(Object.getPrototypeOf(real)), real, { size: 9 * 1024 ** 3 })
         : real;
     });
     sut = new MediaIntegrityService(storage, new CryptoRepository(), mocks.media as never);

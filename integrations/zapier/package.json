@@ -14,10 +14,22 @@
     "validate": "zapier-platform validate"
   },
   "dependencies": {
-    "zapier-platform-core": "19.3.0"
+    "zapier-platform-core": "19.4.0"
   },
   "devDependencies": {
     "nock": "14.0.16",
-    "zapier-platform-cli": "19.3.0"
+    "zapier-platform-cli": "19.4.0"
+  },
+  "overrides": {
+    "@sigstore/core": "^3.2.1",
+    "@simple-git/argv-parser": "^2.0.1",
+    "cross-spawn": "^7.1.1",
+    "glob": "^14.0.6",
+    "minimatch@>=7 <11.0.10": "^11.0.10",
+    "sigstore": "^4.1.1",
+    "simple-git": "^4.0.1",
+    "tar": "^8.0.2",
+    "tmp": "^0.2.7",
+    "yeoman-environment": "^6.0.1"
   }
 }

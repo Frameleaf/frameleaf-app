@@ -163,6 +163,16 @@ describe(FoundFilesService.name, () => {
     ]);
   });
 
+  it('FL-2054: remembers whether Check now or the overnight check found the file', async () => {
+    const { sut, found } = setup();
+    await sut.onUntrackedFound({ paths: [photo], placed: [], manual: true });
+    await sut.onUntrackedFound({ paths: [photo], placed: [] });
+    expect(found.upsert.mock.calls.map(([row]) => row.steps[0].facts)).toEqual([
+      { by: 'check-now' },
+      { by: 'schedule' },
+    ]);
+  });
+
   it('puts a missing photo’s file back and remembers where the photo pointed before', async () => {
     const { sort, found, mediaHealth } = setup();
     mediaHealth.placeUntrackedFile.mockResolvedValue({
@@ -648,10 +658,20 @@ describe(FoundFilesService.name, () => {
         found.get.mockResolvedValue(listed({ outcome: 'added' }));
         asset.getById.mockResolvedValue({ id: 'asset-1', originalPath: moved });
         await sut.undo(auth, ID);
-        expect(found.upsert.mock.calls.map(([row]) => [row.path, row.outcome])).toEqual([
-          [moved, 'left'],
-          [photo, 'left'],
-        ]);
+        expect(found.upsert.mock.calls.map(([row]) => [row.path, row.outcome])).toEqual([[moved, 'left']]);
+        expect(found.upsert.mock.calls[0][0].steps.at(-1)).toEqual(
+          expect.objectContaining({ step: 'undone', facts: { was: 'added', foundAt: photo, movedTo: moved } }),
+        );
+      });
+
+      it('FL-2054: keeps one row for a moved file, so the summary does not count it twice', async () => {
+        const { sut, found, asset } = setup();
+        const moved = '/data/library/taylor/2026/2026-12-10/IMG_3109+1.jpg';
+        found.get.mockResolvedValue(listed({ outcome: 'added' }));
+        asset.getById.mockResolvedValue({ id: 'asset-1', originalPath: moved });
+        await sut.undo(auth, ID);
+        expect(found.delete).toHaveBeenCalledExactlyOnceWith(ID);
+        expect(found.upsert).not.toHaveBeenCalledWith(expect.objectContaining({ path: photo }));
       });
 
       it('has nothing to undo for a spare copy', async () => {

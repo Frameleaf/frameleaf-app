@@ -3,6 +3,7 @@
   import { formatDateTime } from '$lib/frameleaf/date-format';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
+  import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
   import { locale } from '$lib/stores/preferences.store';
   import {
@@ -18,6 +19,7 @@
     type PhotographyContractTemplateDto,
     type PhotographyContractTemplateListDto,
   } from '@frameleaf/sdk';
+  import { mdiFileDocumentOutline } from '@mdi/js';
   import { onDestroy, onMount, tick } from 'svelte';
   import { t } from 'svelte-i18n';
 
@@ -167,13 +169,12 @@
       {$t('frameleaf_clients_contract_mail_needed')}
     </p>{/if}
   {#if templates && templates.items.length === 0}
-    <div class="empty">
-      <h2>{$t('frameleaf_clients_contract_empty_heading')}</h2>
-      <p>{$t('frameleaf_clients_contract_empty_body')}</p>
-      <Button variant="primary" disabled={busy} onclick={() => openEditor()}
-        >{$t('frameleaf_clients_contract_new_template')}</Button
-      >
-    </div>
+    <EmptyState
+      icon={mdiFileDocumentOutline}
+      title={$t('frameleaf_clients_contract_empty_heading')}
+      message={$t('frameleaf_clients_contract_empty_body')}
+      action={{ label: $t('frameleaf_clients_contract_new_template'), onClick: () => openEditor(), disabled: busy }}
+    />
   {:else if templates}
     <div class="heading">
       <h2>{$t('frameleaf_clients_contract_templates')}</h2>
@@ -371,15 +372,6 @@
   h2,
   h3 {
     margin: 0;
-  }
-  .empty {
-    display: grid;
-    justify-items: start;
-    gap: 1rem;
-    padding: 2rem;
-    border: 1px solid var(--fl-border);
-    border-radius: var(--fl-radius-card);
-    background: var(--fl-panel);
   }
   .list {
     margin: 0;

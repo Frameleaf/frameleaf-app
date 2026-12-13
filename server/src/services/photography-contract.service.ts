@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { render, toPlainText } from '@react-email/render';
+import { render } from '@react-email/render';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { createElement } from 'react';
@@ -13,6 +13,7 @@ import {
   PhotographyContractTemplateSaveDto,
 } from 'src/dtos/photography-contract.dto.js';
 import { EmailLocaleContext, emailText } from 'src/emails/components/email-locale.js';
+import { clientPlainText } from 'src/emails/components/plain-text.js';
 import PhotographyContractEmail from 'src/emails/photography-contract.email.js';
 import { StorageFolder } from 'src/enum.js';
 import { ContractRow, PhotographyContractRepository } from 'src/repositories/photography-contract.repository.js';
@@ -388,7 +389,7 @@ export class PhotographyContractService extends BaseService {
       to,
       subject: message.subject,
       html,
-      text: toPlainText(html),
+      text: clientPlainText(html),
       imageAttachments: message.attachment
         ? [{ filename: 'contract-signed.pdf', path: message.attachment, cid: 'contract-signed.pdf' }]
         : undefined,

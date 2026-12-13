@@ -176,14 +176,16 @@ describe('the Command Center (FL-71)', () => {
     expect(screen.getByRole('button', { name: 'Collapse settings navigation' })).toBeInTheDocument();
     expect(screen.getByText('Administrator')).toBeInTheDocument();
     const names = areaNames();
-    // FL-1806: the Overview, then You, Library and Server; the places (Library care, Tools, Trash) are
-    // on the library rail instead. FL-1886: Import is back in the list, after Storage & originals.
+    // FL-1806: the Overview, then You, Library and Server; Tools and Trash are
+    // not in it. FL-2069: Library care is, with Automations under it. FL-1886: Import is back in the list, after Storage & originals.
     expect(groupNames()).toEqual(['Settings', 'You', 'Library', 'Server']);
     expect(names.slice(0, 4)).toEqual(['Overview', 'Your preferences', 'Your sign-in & privacy', 'Change history']);
     expect(names[4]).toBe('Library analytics');
     expect(names).toContain('Backup');
     expect(names.indexOf('Notifications')).toBeGreaterThan(names.indexOf('Backup'));
-    for (const place of ['Library care', 'Tools', 'Trash']) {
+    expect(names).toContain('Library care');
+    expect(screen.getByRole('link', { name: 'Automations' })).toHaveAttribute('href', '/automations');
+    for (const place of ['Tools', 'Trash']) {
       expect(names).not.toContain(place);
     }
     expect(names.indexOf('Import')).toBe(names.indexOf('Storage & originals') + 1);
@@ -434,6 +436,7 @@ describe('the Command Center (FL-71)', () => {
       'Change history',
       'Import',
       'People & sharing',
+      'Library care',
       'Notifications',
     ]);
     // A server area falls back to the first area the account may open, never to a place.
@@ -656,16 +659,23 @@ describe('the Command Center (FL-71)', () => {
     }
   });
 
-  it('opens Library care, its tools and Trash as places, without the Settings list (FL-1806)', () => {
-    for (const [address, name] of [
-      ['/user-settings?area=care', 'Library care'],
-      ['/user-settings?area=utilities&section=duplicates&from=care', 'Library care'],
-      ['/user-settings?area=trash', 'Trash'],
+  it('opens Trash as a place, without the Settings list (FL-1806)', () => {
+    open('/user-settings?area=trash');
+    const { container } = render(SettingsHost, { sections });
+    expect(screen.queryByRole('navigation', { name: 'Settings navigation' })).toBeNull();
+    expect(container.querySelector('.cc-context')).toHaveTextContent('Trash');
+  });
+
+  it('opens Library care and its tools in Settings, with Library care current (FL-2069)', () => {
+    for (const address of [
+      '/user-settings?area=care',
+      '/user-settings?area=utilities&section=duplicates&from=care',
+      '/user-settings?area=utilities&section=duplicates',
     ]) {
       open(address);
-      const { container, unmount } = render(SettingsHost, { sections });
-      expect(screen.queryByRole('navigation', { name: 'Settings navigation' })).toBeNull();
-      expect(container.querySelector('.cc-context')).toHaveTextContent(name);
+      const { unmount } = render(SettingsHost, { sections });
+      const list = screen.getByRole('navigation', { name: 'Settings navigation' });
+      expect(within(list).getByRole('button', { name: 'Library care' })).toHaveAttribute('aria-current', 'page');
       unmount();
     }
   });

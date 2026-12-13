@@ -5,6 +5,7 @@ import {
   inOrder,
   mergeOrder,
   orderSections,
+  photoSeams,
   placementAt,
   placementStep,
   type OrderedEntry,
@@ -105,5 +106,14 @@ describe('album custom order (FL-869, FL-881)', () => {
     const moved = applyPlacement(many, moving, placement!);
     expect(ids(moved).slice(0, 3)).toEqual(['p50', 'p51', 'p52']);
     expect(moved).toHaveLength(600);
+  });
+
+  it('puts an Add text seam only between two photos (FL-1936)', () => {
+    // first (card), a, b, x (card), c, d: no seam before the first photo of the album or of a run after a card
+    expect([...photoSeams(entries)]).toEqual([
+      ['b', 'a'],
+      ['d', 'c'],
+    ]);
+    expect(photoSeams([]).size).toBe(0);
   });
 });

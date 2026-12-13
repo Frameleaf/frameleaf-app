@@ -54,6 +54,13 @@ const AlbumUserAddSchema = z
 const AddUsersSchema = z
   .object({
     albumUsers: z.array(AlbumUserAddSchema).min(1).describe('Album users to add'),
+    includeSubAlbums: z
+      .boolean()
+      .optional()
+      .describe(
+        'Also share the sub-albums below this album or collection with the same role, including ones added later. Locked sub-albums and sub-albums of other owners stay out. Not for shared spaces. Left out: an existing member keeps their choice',
+      )
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
   })
   .meta({ id: 'AddUsersDto' });
 
@@ -235,6 +242,11 @@ const AlbumStatisticsResponseSchema = z
 const UpdateAlbumUserSchema = z
   .object({
     role: AlbumUserRoleSchema,
+    includeSubAlbums: z
+      .boolean()
+      .optional()
+      .describe('Whether the share also covers the sub-albums, including ones added later. Left out: unchanged')
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
   })
   .meta({ id: 'UpdateAlbumUserDto' });
 
@@ -242,6 +254,11 @@ const AlbumUserResponseSchema = z
   .object({
     user: UserResponseSchema,
     role: AlbumUserRoleSchema,
+    includeSubAlbums: z
+      .boolean()
+      .optional()
+      .describe('True when the share also covers the sub-albums, now and later. Populated by GET /albums/{id}.')
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
     supporter: z
       .boolean()
       .optional()

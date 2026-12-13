@@ -89,4 +89,14 @@ describe('Passkeys page (FL-859)', () => {
     expect(within(status.closest('[role="status"]')!).getByText(/is removed/)).toBeInTheDocument();
     expect(screen.queryByText('Security key')).not.toBeInTheDocument();
   });
+
+  it('lists a new passkey from the save result before the list is fetched again (FL-2058)', async () => {
+    sdk.getPasskeys.mockResolvedValueOnce([]).mockReturnValue(new Promise(() => {}));
+    modal.show.mockResolvedValue(passkey('c', 'MacBook'));
+    render(PasskeysSection);
+    await userEvent.click(await screen.findByRole('button', { name: /Add a passkey/ }));
+    expect(await screen.findByText(/“MacBook” is added/)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'You don’t have a passkey yet' })).not.toBeInTheDocument();
+    expect(screen.getByText('MacBook')).toBeInTheDocument();
+  });
 });

@@ -65,6 +65,15 @@ export const TakeoutItemKindSchema = z
   .describe('Photo or video')
   .meta({ id: 'TakeoutItemKind' });
 
+/**
+ * FL-1045: an input choice only. A response names the format as plain text (`options.format`), so a
+ * format added later never breaks a client that decodes responses strictly.
+ */
+export const TakeoutFormatSchema = z
+  .enum(['google', 'flickr'])
+  .describe('The kind of export the import reads: a Google Photos Takeout, or a Flickr account export')
+  .meta({ id: 'TakeoutFormat' });
+
 const TakeoutMetadataSchema = z
   .object({
     title: z.string().describe('File name Google Photos recorded'),
@@ -77,6 +86,11 @@ const TakeoutMetadataSchema = z
     archived: z.boolean().optional().describe('Archived in Google Photos'),
     locked: z.boolean().optional().describe('In the Google Photos Locked Folder; imported into Locked'),
     trashed: z.boolean().optional().describe('In the Google Photos trash; not imported'),
+    tags: z.array(z.string()).optional().describe('Tags the source recorded'),
+    private: z
+      .boolean()
+      .optional()
+      .describe('The source said the photo was not public; it goes into Locked only when `lockPrivate` is chosen'),
   })
   .meta({ id: 'TakeoutMetadataDto' });
 
@@ -110,6 +124,12 @@ export const TakeoutOptionsSchema = z
       .max(20_000)
       .optional()
       .describe('Album folders to recreate; omitted means every folder that is not a year folder'),
+    lockPrivate: z
+      .boolean()
+      .optional()
+      .describe(
+        'Put photos the source marked as not public into Locked; omitted or false imports them as normal photos',
+      ),
   })
   .meta({ id: 'TakeoutOptionsDto' });
 
@@ -128,6 +148,11 @@ const TakeoutOptionsResponseSchema = z
     updateMatchedMetadata: z.boolean(),
     includeTrashed: z.boolean(),
     selectedAlbums: z.array(z.string()).optional(),
+    format: z
+      .string()
+      .optional()
+      .describe('The kind of export the import reads, when it is not a Google Photos Takeout: `flickr`'),
+    lockPrivate: z.boolean().optional().describe('Photos the source marked as not public go into Locked'),
   })
   .meta({ id: 'TakeoutOptionsResponseDto' });
 
@@ -145,6 +170,9 @@ export class TakeoutCreateDto extends createZodDto(
         .max(4096)
         .optional()
         .describe('Administrators only: the directory inside the root, relative to it; empty for the root itself'),
+      format: TakeoutFormatSchema.optional().describe(
+        'The kind of export to import; omitted means a Google Photos Takeout. It cannot be changed afterwards',
+      ),
     })
     .meta({ id: 'TakeoutCreateDto' }),
 ) {}
@@ -283,6 +311,12 @@ const TakeoutCountsSchema = z
   })
   .meta({ id: 'TakeoutCountsDto' });
 
+const TakeoutReportSchema = z
+  .object({
+    missingMetadata: z.int().describe('Photos and videos imported without the details the source kept for them'),
+  })
+  .meta({ id: 'TakeoutReportDto' });
+
 export const TakeoutResponseSchema = z
   .object({
     id: z.uuid(),
@@ -301,6 +335,9 @@ export const TakeoutResponseSchema = z
     sources: z.array(TakeoutSourceSchema),
     options: TakeoutOptionsResponseSchema,
     albums: z.array(TakeoutAlbumSchema),
+    report: TakeoutReportSchema.optional().describe(
+      'What could not be brought over as the source had it; only for an import that is not a Google Photos Takeout, and only when one import is read',
+    ),
   })
   .meta({ id: 'TakeoutResponseDto' });
 export class TakeoutResponseDto extends createZodDto(TakeoutResponseSchema) {}

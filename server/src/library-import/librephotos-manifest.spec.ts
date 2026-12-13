@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { copyFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { Readable } from 'node:stream';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SourceArchiveRecord } from 'src/library-import/source-archive-codec.js';
 import { CanonicalAssetWriter } from 'src/library-import/asset-writer.js';
 import { destinationPlanFingerprint, parseDestinationImportPlan } from 'src/library-import/destination-plan.js';
@@ -69,6 +69,8 @@ const input = () => ({
 });
 
 describe('LibrePhotos common manifest mapping', () => {
+  let templateDir: string;
+  let templatePath: string;
   let directory: string;
   let path: string;
   let database: DatabaseSync;
@@ -78,48 +80,64 @@ describe('LibrePhotos common manifest mapping', () => {
     opened.push(source);
     return source;
   };
+  beforeAll(async () => {
+    templateDir = await mkdtemp(join(tmpdir(), 'frameleaf-librephotos-template-'));
+    templatePath = join(templateDir, 'source.sqlite');
+    const seed = new DatabaseSync(templatePath);
+    try {
+      seed.exec('PRAGMA foreign_keys=OFF; BEGIN');
+      for (const type of ['table', 'index', 'trigger', 'view']) {
+        for (const object of sqliteSchema.objects) {
+          if (object.type === type && object.sql && !object.name.startsWith('sqlite_')) seed.exec(object.sql);
+        }
+      }
+      const insertMigration = seed.prepare('INSERT INTO django_migrations(app,name,applied) VALUES(?,?,?)');
+      for (const migration of sqliteSchema.migrations)
+        insertMigration.run(migration.app, migration.name, '2026-11-01 00:00:00');
+      for (const [table, captured] of Object.entries(content.rows)) {
+        // eslint-disable-next-line unicorn/no-unsafe-sqlite-interpolation -- Fixture identifiers only; values are bound.
+        const columns = seed.prepare(`PRAGMA table_info("${table}")`).all();
+        for (const value of captured) {
+          const row: Record<string, SQLInputValue> = { ...value };
+          if (table === 'api_user')
+            Object.assign(row, {
+              llm_settings: '{}',
+              burst_detection_rules: '[]',
+              default_timeline_filter: '{}',
+              excluded_folders: '[]',
+            });
+          for (const column of columns) {
+            const name = String(column.name);
+            if (column.notnull && !Object.hasOwn(row, name))
+              row[name] = String(column.type).includes('BLOB')
+                ? new Uint8Array()
+                : /int|bool|real/i.test(String(column.type))
+                  ? 0
+                  : '';
+          }
+          const names = Object.keys(row);
+          seed
+            .prepare(
+              // eslint-disable-next-line unicorn/no-unsafe-sqlite-interpolation -- Fixture identifiers only; values are bound.
+              `INSERT INTO "${table}" (${names.map((name) => `"${name}"`).join(',')}) VALUES (${names.map(() => '?').join(',')})`,
+            )
+            .run(...Object.values(row));
+        }
+      }
+      seed.exec('COMMIT');
+    } finally {
+      seed.close();
+    }
+  });
+  afterAll(async () => {
+    await rm(templateDir, { recursive: true, force: true });
+  });
   beforeEach(async () => {
     directory = await mkdtemp(join(tmpdir(), 'frameleaf-librephotos-manifest-'));
     path = join(directory, 'source.sqlite');
+    await copyFile(templatePath, path);
     database = new DatabaseSync(path);
     database.exec('PRAGMA foreign_keys=OFF');
-    for (const type of ['table', 'index', 'trigger', 'view']) {
-      for (const object of sqliteSchema.objects) {
-        if (object.type === type && object.sql && !object.name.startsWith('sqlite_')) database.exec(object.sql);
-      }
-    }
-    for (const migration of sqliteSchema.migrations)
-      database
-        .prepare('INSERT INTO django_migrations(app,name,applied) VALUES(?,?,?)')
-        .run(migration.app, migration.name, '2026-11-01 00:00:00');
-    for (const [table, captured] of Object.entries(content.rows)) {
-      const columns = database.prepare(`PRAGMA table_info("${table}")`).all();
-      for (const value of captured) {
-        const row: Record<string, SQLInputValue> = { ...value };
-        if (table === 'api_user')
-          Object.assign(row, {
-            llm_settings: '{}',
-            burst_detection_rules: '[]',
-            default_timeline_filter: '{}',
-            excluded_folders: '[]',
-          });
-        for (const column of columns) {
-          const name = String(column.name);
-          if (column.notnull && !Object.hasOwn(row, name))
-            row[name] = String(column.type).includes('BLOB')
-              ? new Uint8Array()
-              : /int|bool|real/i.test(String(column.type))
-                ? 0
-                : '';
-        }
-        const names = Object.keys(row);
-        database
-          .prepare(
-            `INSERT INTO "${table}" (${names.map((name) => `"${name}"`).join(',')}) VALUES (${names.map(() => '?').join(',')})`,
-          )
-          .run(...Object.values(row));
-      }
-    }
   });
   afterEach(async () => {
     for (const source of opened.splice(0)) source.close();

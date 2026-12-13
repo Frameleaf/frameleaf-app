@@ -1,6 +1,7 @@
 /* eslint-disable no-restricted-imports -- Offline recovery reads this format without application aliases. */
 import { BUDDY_UUID } from './buddy-backup-crypto.ts';
 import type { CloudBackupAlbum, CloudBackupManifest, CloudBackupPerson } from './cloud-backup.ts';
+import type { BackupPersonProfiles } from './person-profile-backup.ts';
 
 export type BuddyAlbum = CloudBackupAlbum & {
   parentId: string | null;
@@ -17,7 +18,11 @@ export type BuddyAlbumPlan = {
   version: 1;
   albums: Record<string, { before: BuddyAlbum | null; after: BuddyAlbum }>;
 };
-type MetadataManifest = { library: CloudBackupManifest; metadata?: BuddyMetadata };
+type MetadataManifest = {
+  library: CloudBackupManifest;
+  metadata?: BuddyMetadata;
+  personProfiles?: BackupPersonProfiles;
+};
 
 const record = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -41,6 +46,24 @@ const date = (value: unknown) => {
   }
   const parsed = new Date(`${value}T00:00:00Z`);
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+};
+
+/** Album ids with every parent before its children; a parent outside `albums` does not count. Refuses a cycle. */
+export const buddyAlbumsParentsFirst = (albums: Record<string, Pick<BuddyAlbum, 'parentId'>>): string[] => {
+  const ordered = new Set<string>();
+  for (const start of Object.keys(albums).sort((left, right) => left.localeCompare(right))) {
+    const path = new Set<string>();
+    for (let id: string | null = start; id && albums[id] && !ordered.has(id); id = albums[id].parentId) {
+      if (path.has(id)) {
+        throw new Error('Invalid Buddy album parent');
+      }
+      path.add(id);
+    }
+    for (const id of [...path].toReversed()) {
+      ordered.add(id);
+    }
+  }
+  return [...ordered];
 };
 
 /** A present section must validate fully; old snapshots with no section retain their legacy format. */
@@ -99,33 +122,99 @@ export const readBuddyMetadata = (value: unknown): BuddyMetadata | undefined => 
       !['album', 'collection', 'space'].includes(album.kind as string) ||
       (album.icon !== null && !text(album.icon, 80)) ||
       (album.sortOrder !== null && (typeof album.sortOrder !== 'number' || !Number.isFinite(album.sortOrder))) ||
-      (album.parentId !== null && (!uuid(album.parentId) || album.parentId === id || album.kind !== 'album'))
+      (album.parentId !== null && (!uuid(album.parentId) || album.parentId === id || album.kind === 'space'))
     ) {
       throw new Error('Invalid Buddy album record');
     }
     if (
       album.parentId &&
       albums[album.parentId as string] &&
-      record(albums[album.parentId as string]).kind !== 'collection'
+      record(albums[album.parentId as string]).kind === 'space'
     ) {
       throw new Error('Invalid Buddy album parent');
     }
   }
+  buddyAlbumsParentsFirst(albums as BuddyMetadata['albums']);
   return value as BuddyMetadata;
+};
+
+/** One owner's people with their profiles, made once per snapshot: this is asked for again for every item. */
+const profiledPeople = new WeakMap<BackupPersonProfiles, Map<string, Record<string, CloudBackupPerson>>>();
+
+/**
+ * FL-1643: the owner's people, each with what that owner kept about them (date of passing, private notes). The
+ * profiles are in a section of their own in the snapshot; only this owner's are read, and only onto this owner's
+ * records, so no one is given another's notes.
+ */
+const withOwnProfiles = (
+  people: () => Record<string, CloudBackupPerson>,
+  profiles: BackupPersonProfiles | undefined,
+  ownerId: string,
+): Record<string, CloudBackupPerson> => {
+  const own = profiles && Object.hasOwn(profiles, ownerId) ? profiles[ownerId] : undefined;
+  if (!profiles || !own) {
+    return people();
+  }
+  let byOwner = profiledPeople.get(profiles);
+  if (!byOwner) {
+    byOwner = new Map();
+    profiledPeople.set(profiles, byOwner);
+  }
+  let merged = byOwner.get(ownerId);
+  if (!merged) {
+    merged = { ...people() };
+    for (const [personId, profile] of Object.entries(own)) {
+      const person = Object.hasOwn(merged, personId) ? merged[personId] : undefined;
+      if (person?.ownerId === ownerId) {
+        merged[personId] = { ...person, profile };
+      }
+    }
+    byOwner.set(ownerId, merged);
+  }
+  return merged;
 };
 
 /** The same owner view feeds preview hashes, item checks and details publication. Never use another owner's name. */
 export const buddyLibraryForOwner = (
-  { library, metadata }: MetadataManifest,
+  { library, metadata, personProfiles }: MetadataManifest,
   ownerId: string,
 ): CloudBackupManifest => ({
   ...library,
-  people: metadata
-    ? (metadata.peopleByOwner[ownerId] ?? {})
-    : Object.fromEntries(Object.entries(library.people).filter(([, person]) => person.ownerId === ownerId)),
+  people: withOwnProfiles(
+    () =>
+      metadata
+        ? (metadata.peopleByOwner[ownerId] ?? {})
+        : Object.fromEntries(Object.entries(library.people).filter(([, person]) => person.ownerId === ownerId)),
+    personProfiles,
+    ownerId,
+  ),
   // New metadata carries an explicitly empty sharing list; using the map directly avoids scanning every album per item.
   albums: metadata ? metadata.albums : library.albums,
 });
+
+/** An album and every album below it that the same person owns. */
+export const buddyAlbumTree = (metadata: BuddyMetadata, albumId: string): Set<string> => {
+  const ownerId = metadata.albums[albumId]?.ownerId;
+  const children = new Map<string, string[]>();
+  for (const [id, album] of Object.entries(metadata.albums)) {
+    if (album.parentId && album.ownerId === ownerId) {
+      const siblings = children.get(album.parentId) ?? [];
+      siblings.push(id);
+      children.set(album.parentId, siblings);
+    }
+  }
+  const tree = new Set([albumId]);
+  const pending = [albumId];
+  for (let index = 0; index < pending.length; index++) {
+    for (const child of children.get(pending[index]) ?? []) {
+      if (!tree.has(child)) {
+        tree.add(child);
+        pending.push(child);
+      }
+    }
+  }
+  return tree;
+};
 
 /** Album IDs are selected independently from files. Parent dependencies can only recreate the same owner's albums. */
 export const selectBuddyAlbumIds = (
@@ -147,13 +236,8 @@ export const selectBuddyAlbumIds = (
     if (!album || (!admin && album.ownerId !== ownerId)) {
       throw new Error('Buddy restore album unavailable');
     }
-    selected.add(request.albumId!);
-    if (album.kind === 'collection') {
-      for (const [id, child] of Object.entries(metadata.albums)) {
-        if (child.parentId === request.albumId && child.ownerId === album.ownerId) {
-          selected.add(id);
-        }
-      }
+    for (const id of buddyAlbumTree(metadata, request.albumId!)) {
+      selected.add(id);
     }
   }
   if (request.scope === 'asset' || request.scope === 'album') {

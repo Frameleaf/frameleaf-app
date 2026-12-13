@@ -16,6 +16,7 @@ import {
   type DateScanRow,
   dateFromFileName,
   detectDateFindings,
+  groupKeyOf,
 } from 'src/utils/date-doctor.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import { FIXTURE_NOW, buildDateDoctorFixture, scoreFindings } from 'test/fixtures/date-doctor.fixture.js';
@@ -104,6 +105,30 @@ describe('detectDateFindings, edge cases', () => {
     expect(detectDateFindings([row({ ...urumqi, takenAt, timeZone: 'Asia/Shanghai' })], now)).toEqual([]);
     expect(detectDateFindings([row({ ...urumqi, takenAt, timeZone: 'Europe/Paris' })], now)).toMatchObject([
       { cause: DateFindingCause.GpsZoneMismatch },
+    ]);
+  });
+
+  // FL-2053: the card said "Canon Canon EOS R6"
+  it('names a camera once when its model repeats the maker', () => {
+    expect(groupKeyOf(row({ make: 'Canon', model: 'Canon EOS R6' }))).toBe('Canon EOS R6|2023-05-12');
+  });
+
+  // FL-2053: "These have no date inside" for a camera photo whose EXIF date is Nov 30
+  it("keeps a camera's own date over the date in its name", () => {
+    const named = { originalFileName: 'IMG_20231201_120000.jpg', timeZone: null };
+    const exif = {
+      ...named,
+      takenAt: new Date('2023-11-30T10:00:00Z'),
+      localDateTime: new Date('2023-11-30T10:00:00Z'),
+    };
+    const copied = {
+      ...exif,
+      takenAt: new Date('2023-12-20T10:00:00Z'),
+      localDateTime: new Date('2023-12-20T10:00:00Z'),
+    };
+    expect(detectDateFindings([row(exif)], now)).toEqual([]);
+    expect(detectDateFindings([row({ ...copied, make: null, model: null })], now)).toMatchObject([
+      { cause: DateFindingCause.FilenameDate },
     ]);
   });
 

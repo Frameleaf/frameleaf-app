@@ -147,6 +147,44 @@ it('sets an asset aside on its third failed attempt and leaves other assets avai
   });
 });
 
+// FL-1744: Refresh asked for by hand was dropped without a word once the file had been set aside
+it('queues a set-aside file again only when the request says to include it', async () => {
+  const db = await getKyselyDB();
+  onTestFinished(() => db.destroy());
+  const { ctx } = newMediumService(BaseService, { database: db, real: [], mock: [LoggingRepository] });
+  const { user } = await ctx.newUser();
+  const { asset } = await ctx.newAsset({ ownerId: user.id });
+  const queue = QueueName.ThumbnailGeneration;
+  const step = JobName.AssetGenerateThumbnails;
+  const worker = randomUUID();
+  const store = new SqlQueueStore(db);
+  const jobs = new JobRepository({} as never, {} as never, {} as never, { setContext: vi.fn() } as never, db);
+  jobs['handlers'][step] = { queueName: queue } as never;
+  await store.initialize([queue], worker);
+  await db
+    .insertInto('asset_processing_failure')
+    .values({
+      assetId: asset.id,
+      step,
+      attempts: 3,
+      lastError: 'unreadable',
+      lastFailedAt: new Date(),
+      quarantinedAt: new Date(),
+    })
+    .execute();
+  const queued = () => db.selectFrom('job').select('id').where('queue', '=', queue).execute();
+
+  await jobs.queueAll([{ name: step, data: { id: asset.id } }]);
+  expect(await queued()).toEqual([]);
+
+  await jobs.queueAll([{ name: step, data: { id: asset.id, includeSetAside: true } }]);
+  expect(await queued()).toHaveLength(1);
+  const [claim] = await store.claim(queue, worker, 1);
+  expect(claim.data.id).toBe(asset.id);
+  expect(await store.complete(claim, [])).toBe(true);
+  expect(await db.selectFrom('asset_processing_failure').select('assetId').execute()).toEqual([]);
+});
+
 it('retries an item even when a concurrent claim is about to block its pending job', async () => {
   const db = await getKyselyDB();
   onTestFinished(() => db.destroy());

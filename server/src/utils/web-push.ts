@@ -26,7 +26,14 @@ const HEADER_BYTES = WEB_PUSH_SALT_BYTES + 4 + 1 + WEB_PUSH_KEY_BYTES;
 /** UnifiedPush distributors must accept 4096-byte messages; this is the most plaintext that fits one. */
 export const WEB_PUSH_MAX_PLAINTEXT_BYTES = 4096 - HEADER_BYTES - TAG_BYTES - 1;
 
-const decode = (value: string) => Buffer.from(value.trim().replace(/=+$/, ''), 'base64url');
+const decode = (value: string) => {
+  const trimmed = value.trim();
+  let end = trimmed.length;
+  while (end > 0 && trimmed[end - 1] === '=') {
+    end -= 1;
+  }
+  return Buffer.from(trimmed.slice(0, end), 'base64url');
+};
 
 /** A device's `p256dh` key as raw bytes; throws unless it is an uncompressed point on P-256. */
 export const parseWebPushPublicKey = (value: string): Buffer => {

@@ -804,6 +804,7 @@ const UPLOAD_TONE: Record<UploadState, ActivityTone> = {
   [UploadState.DONE]: 'success',
   [UploadState.ERROR]: 'danger',
   [UploadState.DUPLICATED]: 'warning',
+  [UploadState.SKIPPED]: 'neutral',
 };
 
 /** `UploadState` is a numeric enum, so the i18n key comes from a name map, not the value. */
@@ -813,6 +814,7 @@ const UPLOAD_STATUS_KEY: Record<UploadState, Translations> = {
   [UploadState.DONE]: 'frameleaf_activity_upload_done',
   [UploadState.ERROR]: 'frameleaf_activity_upload_error',
   [UploadState.DUPLICATED]: 'frameleaf_activity_upload_duplicated',
+  [UploadState.SKIPPED]: 'frameleaf_transfer_status_skipped',
 };
 
 /**

@@ -18,6 +18,7 @@
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import LandmarkBadge from '$lib/components/frameleaf/LandmarkBadge.svelte';
   import PersonAvatar from '$lib/components/frameleaf/PersonAvatar.svelte';
+  import WildlifeChips from '$lib/components/frameleaf/wildlife/WildlifeChips.svelte';
   import type {
     ExploreBestPhotosPreview,
     ExploreCoverCard,
@@ -418,6 +419,9 @@
         </div>
       </section>
     {/if}
+
+    <!-- FL-1002: wildlife names as chips, while "Name birds and wildlife" is on and something is named -->
+    <WildlifeChips placement="explore" />
 
     <!-- FL-1284: the media types the library has, from the same facet request as Places -->
     {#if !failed.places && mediaKinds.length > 0}

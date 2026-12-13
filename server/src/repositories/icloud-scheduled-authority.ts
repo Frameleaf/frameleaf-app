@@ -1,4 +1,4 @@
-import { Transaction, sql } from 'kysely';
+import { Kysely, Transaction, sql } from 'kysely';
 import { createHash } from 'node:crypto';
 import type { AuditAuthority, ICloudAuditRow } from 'src/repositories/icloud-audit.repository.js';
 import { AssetVisibility, UserMetadataKey } from 'src/enum.js';
@@ -107,6 +107,36 @@ export async function lockScheduledAuditAssets(
   return canonicalJson(locked) === canonicalJson(hints) && canonicalJson(await group()) === canonicalJson(related);
 }
 
+/** FL-1872: the guard found the connection row locked while its caller holds the global staging lock. */
+export class ScheduledConnectionBusy extends Error {
+  constructor(readonly connectionId: string) {
+    super('scheduled_connection_busy');
+  }
+}
+
+/**
+ * FL-1872: a transaction that takes the global staging lock and then `guardScheduledAudit` with `holdsStagingLock`.
+ * The staging lock admits every account's downloads, so it is never held while waiting for one connection (a
+ * listing can keep its row a long while). When the guard finds the row locked the transaction ends, the wait for
+ * the row happens here with nothing else held, and the transaction starts again from its first lock. It waits as
+ * long as the lock wait it replaces did; `callback` must only read and write the database.
+ */
+export async function scheduledStagingTransaction<T>(
+  db: Kysely<DB>,
+  callback: (tx: Transaction<DB>) => Promise<T>,
+): Promise<T> {
+  for (;;) {
+    try {
+      return await db.transaction().execute(callback);
+    } catch (error) {
+      if (!(error instanceof ScheduledConnectionBusy)) {
+        throw error;
+      }
+      await sql`SELECT 1 FROM public.icloud_connection WHERE id=${error.connectionId}::uuid FOR SHARE`.execute(db);
+    }
+  }
+}
+
 /**
  * Repository admission only, not provider/byte authority or a proof writer. Always a real transaction;
  * no AuthDto, user session, PIN-session expiry, or operation snapshot can select this authority branch.
@@ -121,6 +151,8 @@ export async function guardScheduledAudit(
     candidateAssetIds?: string[];
     managedPaths?: string[];
     recoveryChecksum?: Buffer;
+    /** FL-1872: the caller is inside `scheduledStagingTransaction` with the global staging lock held. */
+    holdsStagingLock?: boolean;
   } = {},
 ): Promise<GuardedScheduledAudit | undefined> {
   if (!db.isTransaction || authority.purpose !== 'scheduled-weekly') {
@@ -187,12 +219,21 @@ export async function guardScheduledAudit(
     .where('key', '=', UserMetadataKey.Preferences)
     .forShare()
     .execute();
+  const live = sql`id=${hint.connectionId}::uuid AND "ownerId"=${ownerId}::uuid AND state='connected'
+      AND "encryptedSession" IS NOT NULL AND "lastError" IS DISTINCT FROM 'owner_removed'`;
   const {
     rows: [connection],
   } = await sql<ICloudConnection>`SELECT * FROM public.icloud_connection
-    WHERE id=${hint.connectionId}::uuid AND "ownerId"=${ownerId}::uuid AND state='connected'
-      AND "encryptedSession" IS NOT NULL AND "lastError" IS DISTINCT FROM 'owner_removed' FOR SHARE`.execute(db);
+    WHERE ${live} FOR SHARE ${options.holdsStagingLock ? sql`SKIP LOCKED` : sql``}`.execute(db);
   if (!connection) {
+    // FL-1872: a row that is there but was skipped is locked by somebody else. The staging lock is not held
+    // through that wait: the transaction ends here and `scheduledStagingTransaction` waits, then starts it again.
+    if (
+      options.holdsStagingLock &&
+      (await sql`SELECT 1 FROM public.icloud_connection WHERE ${live}`.execute(db)).rows.length > 0
+    ) {
+      throw new ScheduledConnectionBusy(hint.connectionId);
+    }
     return;
   }
   const {

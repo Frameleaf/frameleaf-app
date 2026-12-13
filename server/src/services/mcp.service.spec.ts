@@ -7,6 +7,7 @@ import { defaults } from 'src/dtos/config.dto.js';
 import { SearchFacetField } from 'src/dtos/search.dto.js';
 import { AssetType, AssetVisibility } from 'src/enum.js';
 import { LIBRARY_TEXT_NOTICE, McpService } from 'src/services/mcp.service.js';
+import { GRID_URI } from 'src/utils/mcp-app-grid.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import { newTestService } from 'test/utils.js';
 
@@ -222,6 +223,7 @@ describe(McpService.name, () => {
           ],
         },
       },
+      reasons: [],
     });
 
     const result = await client.callTool({ name: 'search_library', arguments: { query: 'family', limit: 1 } });
@@ -567,6 +569,120 @@ describe(McpService.name, () => {
       const details = mocks.accountEvent.create.mock.calls.map(([{ detail }]) => JSON.parse(detail!));
       expect(details.map(({ tool }) => tool)).toEqual(['unknown', 'unknown', 'unknown', 'unknown']);
       expect(details.at(-1)).toMatchObject({ outcome: 'denied', count: 0 });
+    });
+  });
+
+  describe('the grid card in chat apps (FL-1015)', () => {
+    const lockedId = '6f1b8e0a-2c3d-4e5f-8a9b-0c1d2e3f4a5b';
+
+    it('lists the grid resource and audits each fetch of it', async () => {
+      resource = 'https://photos.example.test/api/mcp';
+      await connect('library:read');
+
+      const { resources } = await client.listResources();
+      expect(resources).toEqual([expect.objectContaining({ uri: GRID_URI, mimeType: 'text/html;profile=mcp-app' })]);
+
+      const { contents } = await client.readResource({ uri: GRID_URI });
+      expect(contents).toHaveLength(1);
+      expect(contents[0]).toMatchObject({
+        uri: GRID_URI,
+        mimeType: 'text/html;profile=mcp-app',
+        _meta: { ui: { csp: { resourceDomains: ['https://photos.example.test'] } } },
+      });
+      expect('text' in contents[0] && contents[0].text).toContain('ui/initialize');
+      const [event] = mocks.accountEvent.create.mock.calls.at(-1)!;
+      expect(event).toMatchObject({ action: 'mcp-ui-fetched', subject: 'Test app' });
+      expect(JSON.parse(event.detail!)).toEqual({ clientId: 'client', grantId: 'grant', resource: GRID_URI });
+
+      await expect(client.readResource({ uri: 'ui://frameleaf/other' })).rejects.toThrow();
+      expect(mocks.accountEvent.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('offers no resources to the official assistant', async () => {
+      resource = 'https://photos.example.test/api/mcp/assistant';
+      await connect('library:read');
+      expect(client.getServerCapabilities()?.resources).toBeUndefined();
+    });
+
+    it('links search_library to the grid, keeps the text result and signs thumbnails only for visible photos', async () => {
+      resource = 'https://photos.example.test/api/mcp';
+      await connect('library:read');
+      vi.spyOn(sut, 'getConfig').mockResolvedValue({
+        ...defaults,
+        server: { ...defaults.server, name: 'Home archive' },
+      });
+      askAssistant.mockResolvedValue({
+        results: {
+          assets: {
+            items: [
+              { id: assetId, visibility: AssetVisibility.Timeline },
+              { id: lockedId, visibility: AssetVisibility.Locked },
+              { id: otherAssetId, visibility: AssetVisibility.Timeline },
+            ],
+          },
+        },
+        reasons: [{ assetId, items: [{ kind: 'place', text: 'Taken at Lake Louise' }] }],
+      });
+      // otherAssetId is hidden by one of the person's hide rules
+      mocks.asset.isCastable.mockImplementation((id: string) => Promise.resolve(id === assetId));
+
+      const { tools } = await client.listTools();
+      expect(tools.find(({ name }) => name === 'search_library')?._meta).toEqual({
+        ui: { resourceUri: GRID_URI },
+        'ui/resourceUri': GRID_URI,
+      });
+      expect(tools.find(({ name }) => name === 'get_asset')?._meta).toBeUndefined();
+
+      const result = await client.callTool({ name: 'search_library', arguments: { query: 'lake' } });
+
+      expect(result.structuredContent).toEqual({
+        data: [{ id: assetId, reasons: ['Taken at Lake Louise'] }, { id: otherAssetId }],
+      });
+      const content = result.content as { type: string; text: string }[];
+      expect(JSON.parse(content[0].text)).toEqual(result.structuredContent);
+      expect(JSON.stringify(result)).not.toContain(lockedId);
+      expect(previewUrl).toHaveBeenCalledTimes(1);
+      expect(previewUrl).toHaveBeenCalledWith(assetId);
+      expect(mocks.asset.isCastable).toHaveBeenCalledWith(assetId, undefined, true);
+      expect(result._meta).toEqual({
+        'frameleaf/grid': {
+          serverName: 'Home archive',
+          total: 2,
+          items: [{ url: `https://example.test/preview/${assetId}`, alt: 'Taken at Lake Louise' }],
+          openUrl: `https://photos.example.test/search?query=${encodeURIComponent('{"query":"lake"}')}`,
+        },
+      });
+      // the signed URLs reach the card only, never the model's text
+      expect(content[0].text).not.toContain('preview');
+    });
+
+    it('keeps search results when signing preview URLs for the grid card fails', async () => {
+      resource = 'https://photos.example.test/api/mcp';
+      await connect('library:read');
+      askAssistant.mockResolvedValue({
+        results: { assets: { items: [{ id: assetId, visibility: AssetVisibility.Timeline }] } },
+        reasons: [],
+      });
+      previewUrl.mockRejectedValueOnce(new Error('signing key unavailable'));
+
+      const result = await client.callTool({ name: 'search_library', arguments: { query: 'lake' } });
+
+      expect(result.isError).toBeUndefined();
+      expect(result.structuredContent).toEqual({ data: [{ id: assetId }] });
+      expect(result._meta).toBeUndefined();
+    });
+
+    it('ships all eleven languages, ResizeObserver sizing and teardown handling in the grid card', async () => {
+      resource = 'https://photos.example.test/api/mcp';
+      await connect('library:read');
+
+      const { contents } = await client.readResource({ uri: GRID_URI });
+      const html = 'text' in contents[0] ? contents[0].text : '';
+      for (const locale of ['en', 'fr', 'es', 'de', 'it', 'pt', 'nl', 'pl', 'sv', 'da', 'nb_NO']) {
+        expect(html).toContain(`"${locale}":`);
+      }
+      expect(html).toContain('ResizeObserver');
+      expect(html).toContain('ui/resource-teardown');
     });
   });
 });

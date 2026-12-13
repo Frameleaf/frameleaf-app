@@ -303,6 +303,24 @@ it('revalidates every completed target, including preserved files, before a rest
   }
 });
 
+it('restores the items of an album and the albums below it, not of the albums above (FL-2073)', async () => {
+  const album = (parentId: string | null) => ({ ownerId: 'owner', kind: 'album', parentId });
+  const albums = { top: album(null), middle: album('top'), bottom: album('middle') };
+  const item = (id: string) => ({ owner: 'owner', details: { albums: [{ id }], faces: [] } });
+  const manifest: any = {
+    metadata: { version: 1, peopleByOwner: {}, albums },
+    library: { assets: { top: item('top'), middle: item('middle'), bottom: item('bottom') }, albums: {}, people: {} },
+  };
+  const service = Object.assign(Object.create(BuddyBackupRestoreService.prototype), {
+    visible: () => Promise.resolve(['top', 'middle', 'bottom']),
+  });
+  const auth: any = { user: { id: 'owner' } };
+  expect(await service.selection(auth, { scope: 'album', albumId: 'middle' }, manifest, false)).toEqual([
+    'middle',
+    'bottom',
+  ]);
+});
+
 it('authorizes a hidden Live Photo component only through its selected, still-authorized owner still', async () => {
   const auth: any = { user: { id: 'owner' }, session: { hasElevatedPermission: true } };
   const asset = (visibility: string) => ({

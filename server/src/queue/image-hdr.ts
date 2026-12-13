@@ -66,8 +66,11 @@ export function imageHdrOperation<T>(operation: (codec: NativeCodec) => T): T {
   }
 }
 
+/** The largest encoded file the HDR codec is handed. */
+export const HDR_ENCODED_INPUT_LIMIT = 128 * 1024 * 1024;
+
 export async function imageHdrInput(input: string | Buffer, maximum: number): Promise<Buffer> {
-  const limit = Math.min(maximum, 128 * 1024 * 1024);
+  const limit = Math.min(maximum, HDR_ENCODED_INPUT_LIMIT);
   if (Buffer.isBuffer(input)) {
     if (input.length > limit) throw new SharpResourceLimitError('HDR encoded input is too large');
     return input;

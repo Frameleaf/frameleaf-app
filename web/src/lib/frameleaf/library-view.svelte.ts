@@ -42,9 +42,13 @@ export class LibraryViewStore {
     this.#timer = setTimeout(() => void this.save(), SAVE_DELAY_MS);
   }
 
-  /** "Reset view": every option back to its default. */
+  /**
+   * "Reset view": every option of the menu back to its default. The quick filters row is not in the
+   * menu (Your preferences and the row itself change it), so it stays as it was chosen.
+   */
   reset() {
-    this.set({ ...DEFAULT_LIBRARY_VIEW });
+    const { quickFilters, quickFilterButtons } = this.value;
+    this.set({ ...DEFAULT_LIBRARY_VIEW, quickFilters, quickFilterButtons });
   }
 
   /** Save what is waiting now. */

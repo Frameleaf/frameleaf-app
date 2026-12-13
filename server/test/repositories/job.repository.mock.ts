@@ -81,7 +81,6 @@ export const newJobRepositoryMock = (): Mocked<RepositoryInterface<JobRepository
       noDispatchBacklog: false,
     }),
     hasRunnableJobs: vitest.fn(),
-    hasIncomingWork: vitest.fn(),
     hasDedupJob: vitest.fn(),
     getRollingAvgMs: vitest.fn().mockReturnValue(null),
     clear: vitest.fn(),

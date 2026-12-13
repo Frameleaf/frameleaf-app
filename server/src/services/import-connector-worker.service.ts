@@ -4,6 +4,7 @@ import { OnEvent } from 'src/decorators.js';
 import { FrameleafWorker } from 'src/enum.js';
 import {
   type RemoteItem,
+  type RemoteItemDetails,
   type RemoteScanBatch,
   type RemoteSource,
   RemoteSourceAuthError,
@@ -37,6 +38,8 @@ export const IMPORT_CONNECTION_TICK_MS = 60 * 60_000;
 export const IMPORT_CONNECTION_DAILY_MS = 24 * 60 * 60_000;
 
 const CAPTION_MAX = 100_000;
+const TAGS_MAX = 100;
+const TAG_MAX = 256;
 const NO_SPACE = 'The server ran out of space for staging this import. Free some space, then retry.';
 
 /** A file the framework can import: a safe relative path naming a photo or video, with a sane size and date. */
@@ -63,7 +66,9 @@ const acceptable = ({ remoteId, path: filePath, albumHint, size, modifiedAt }: R
  * - **Stage** downloads the next few files of a run into staging just before they are imported,
  *   resuming a download that was cut short, and records each as the `takeout_file` and `takeout_item`
  *   the import path expects: the caption as its description, the favourite flag, the album hint as its
- *   album folder. The library's digests are computed here, from the bytes that arrived.
+ *   album folder, and what the source says of the file once it is downloaded (FL-1047): its keywords
+ *   as tags, and Locked for a private file of a connection that asks for that. The library's digests
+ *   are computed here, from the bytes that arrived.
  * - **Daily check** starts a scan for each connection that asks for one and has not been scanned for a
  *   day; that scan's run imports what it found without waiting for a review.
  *
@@ -253,6 +258,30 @@ export class ImportConnectorWorkerService {
     // Files already staged are imported before the run stops or moves on, which can also free the space.
     const canDrain = async () => handled > 0 || (await this.takeout.pendingItems(row.id, 1)).length > 0;
 
+    /**
+     * A file the source would not hand over. True stops the batch with the file still to do; false
+     * means the file is reported on its own and the run carries on. A refused sign-in ends the job.
+     */
+    const unread = async (item: { id: string; path: string }, error: unknown): Promise<boolean> => {
+      if (signal.aborted || error instanceof RemoteSourceAuthError) {
+        throw await this.sourceFailure(connection, signal, error, 'The source could not be read');
+      }
+      if (error instanceof RemoteSourceUnavailableError) {
+        // Not this file's fault: it stays to do, and the job stops once what is staged is imported.
+        if (await canDrain()) {
+          return true;
+        }
+        throw await this.sourceFailure(connection, signal, error, 'The source could not be read');
+      }
+      const reason =
+        error instanceof RemoteSourceError || error instanceof TakeoutStagingError
+          ? error.message.slice(0, 1000)
+          : 'The file could not be downloaded';
+      this.logger.warn(`Import connection ${connection.id}: ${item.path} was not downloaded: ${reason}`);
+      await this.repository.itemFailed(item.id, row.id, reason);
+      return false;
+    };
+
     for (const item of items) {
       signal.throwIfAborted();
       const fileId = takeoutStableId(`${stagingSource.id}:${item.id}`);
@@ -288,22 +317,9 @@ export class ImportConnectorWorkerService {
             signal,
           );
         } catch (error) {
-          if (signal.aborted || error instanceof RemoteSourceAuthError) {
-            throw await this.sourceFailure(connection, signal, error, 'The source could not be read');
+          if (await unread(item, error)) {
+            return handled;
           }
-          if (error instanceof RemoteSourceUnavailableError) {
-            // Not this file's fault: it stays to do, and the job stops once what is staged is imported.
-            if (await canDrain()) {
-              return handled;
-            }
-            throw await this.sourceFailure(connection, signal, error, 'The source could not be read');
-          }
-          const reason =
-            error instanceof RemoteSourceError || error instanceof TakeoutStagingError
-              ? error.message.slice(0, 1000)
-              : 'The file could not be downloaded';
-          this.logger.warn(`Import connection ${connection.id}: ${item.path} was not downloaded: ${reason}`);
-          await this.repository.itemFailed(item.id, row.id, reason);
           handled++;
           continue;
         }
@@ -324,6 +340,28 @@ export class ImportConnectorWorkerService {
           metadata: null,
         });
       }
+      // Asked before the item exists, so a private file whose details cannot be read is never imported unlocked.
+      let details: RemoteItemDetails = {};
+      if (source.details) {
+        try {
+          details = await source.details(item.remoteId, signal);
+        } catch (error) {
+          if (await unread(item, error)) {
+            return handled;
+          }
+          handled++;
+          continue;
+        }
+      }
+      const tags = [
+        ...new Set(
+          (Array.isArray(details.tags) ? details.tags : [])
+            .filter((tag) => typeof tag === 'string')
+            .map((tag) => tag.trim())
+            .filter((tag) => tag.length > 0 && tag.length <= TAG_MAX),
+        ),
+      ].slice(0, TAGS_MAX);
+      const locked = details.locked === true;
       // Outside the check above, so a stop between the two writes cannot leave a file with no item.
       await this.takeout.recordItem({
         id: fileId,
@@ -333,12 +371,13 @@ export class ImportConnectorWorkerService {
           title: name,
           ...(item.caption && { description: item.caption }),
           ...(item.favourite && { favorite: true }),
+          ...(tags.length > 0 && { tags }),
         },
         sidecarId: null,
         candidates: [],
         albums: item.albumHint ? [item.albumHint] : [],
-        warnings: [],
-        locked: false,
+        warnings: locked ? ['locked'] : [],
+        locked,
       });
       if (!(await this.repository.itemStaged(item.id, row.id, fileId))) {
         this.logger.warn(`Import connection ${connection.id}: ${item.path} moved to a newer run`);

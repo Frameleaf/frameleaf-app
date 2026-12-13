@@ -18,6 +18,7 @@ import type { PhysicalFileRepository } from 'src/repositories/physical-file.repo
 import type { DB } from 'src/schema/index.js';
 import type { UploadFile, UploadRequest } from 'src/types.js';
 import type { FrameleafVia } from 'src/utils/frameleaf-sign-in.js';
+import type { SharedLinkVisitor } from 'src/utils/shared-link-activity.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { Asset, AuthSharedLink, type LockableProperty, lockableProperties } from 'src/database.js';
 import {
@@ -51,6 +52,7 @@ import {
   StorageFolder,
 } from 'src/enum.js';
 import { AuthRequest } from 'src/middleware/auth.guard.js';
+import { HDR_ENCODED_INPUT_LIMIT } from 'src/queue/image-hdr.js';
 import { SharpResourceLimitError } from 'src/queue/sharp-protocol.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { AssetOriginField } from 'src/repositories/partner-origin.repository.js';
@@ -533,7 +535,8 @@ export class AssetMediaService extends BaseService {
       }
 
       case UploadFieldName.SIDECAR_DATA: {
-        if (mimeTypes.isSidecar(filename)) {
+        // FL-2057: `filename` names the photo; the sidecar part is judged by its own name
+        if (mimeTypes.isSidecar(file.originalName)) {
           return true;
         }
         break;
@@ -547,8 +550,9 @@ export class AssetMediaService extends BaseService {
       }
     }
 
-    this.logger.error(`Unsupported file type ${filename}`);
-    throw new BadRequestException(`Unsupported file type ${filename}`);
+    const refused = fieldName === UploadFieldName.SIDECAR_DATA ? file.originalName : filename;
+    this.logger.error(`Unsupported file type ${refused}`);
+    throw new BadRequestException(`Unsupported file type ${refused}`);
   }
 
   getUploadFilename({ auth, fieldName, file, body }: UploadRequest): string {
@@ -755,7 +759,7 @@ export class AssetMediaService extends BaseService {
     }
     if (!options.quotaCharged && !options.preparedOriginal) {
       await this.assetRepository.upsertExif({
-        exif: { assetId: asset.id, fileSizeInByte: file.size },
+        exif: { assetId: asset.id, fileSizeInByte: file.size, ...(dto.timeZone && { timeZone: dto.timeZone }) },
         lockedPropertiesBehavior: 'override',
       });
     }
@@ -844,7 +848,10 @@ export class AssetMediaService extends BaseService {
             tx,
           );
           await this.assetRepository.upsertExif(
-            { exif: { assetId: created.id, fileSizeInByte: file.size }, lockedPropertiesBehavior: 'override' },
+            {
+              exif: { assetId: created.id, fileSizeInByte: file.size, ...(dto.timeZone && { timeZone: dto.timeZone }) },
+              lockedPropertiesBehavior: 'override',
+            },
             tx,
           );
           // Adopt the proof without another hash. If it is stale, keep the verified upload; moving
@@ -1180,7 +1187,33 @@ export class AssetMediaService extends BaseService {
     }
   }
 
+  /**
+   * FL-915: `visitor` is given when the file is being saved, not shown; through a shared link that is one
+   * download of the link.
+   */
+  /** Hashes what the export worker will read; a file over the worker's input limit is refused before it is read. */
+  private async contentChecksumForExport(input: string, signal?: AbortSignal) {
+    if ((await this.storageRepository.stat(input)).size > HDR_ENCODED_INPUT_LIMIT)
+      throw new SharpResourceLimitError('HDR encoded input is too large');
+    return this.cryptoRepository.hashFile(input, 'sha256', signal);
+  }
+
   async downloadOriginal(
+    auth: AuthDto,
+    id: string,
+    dto: AssetDownloadOriginalDto,
+    signal?: AbortSignal,
+    visitor?: SharedLinkVisitor,
+  ): Promise<FileDownloadResponse> {
+    const file = await this.getOriginalDownload(auth, id, dto, signal);
+    if (visitor) {
+      // not waited for
+      void this.recordSharedLinkActivity(auth, 'download', visitor);
+    }
+    return file;
+  }
+
+  private async getOriginalDownload(
     auth: AuthDto,
     id: string,
     dto: AssetDownloadOriginalDto,
@@ -1233,8 +1266,6 @@ export class AssetMediaService extends BaseService {
       const policy = getOriginalLocationPolicies({ auth, assets: [source], purpose: 'download' });
       if (policy(source) !== OriginalLocationPolicy.Serve)
         throw new ForbiddenException('Downloads are turned off while metadata is hidden');
-      if (format !== 'sdr-jpeg' && process.env.FRAMELEAF_HDR_IMAGES !== 'experimental')
-        throw new NotFoundException('HDR export is unavailable');
       if (format === 'hdr-heic' && !(await this.mediaRepository.getHdrCodecCapabilities())?.heicPqEncoder)
         throw new BadRequestException({
           code: 'hdr_heic_export_unavailable',
@@ -1253,7 +1284,17 @@ export class AssetMediaService extends BaseService {
         // FL-721: a sealed original is exported from a plain copy, for a viewer allowed its key
         await withPlainCopy(
           filePath,
-          (input) => this.mediaRepository.exportPhotoStill(input, output, format, checksum, signal),
+          async (input) =>
+            this.mediaRepository.exportPhotoStill(
+              input,
+              output,
+              format,
+              // An external-library photo's checksum covers its path; the worker compares the bytes it reads.
+              source.checksumAlgorithm === ChecksumAlgorithm.sha1Path
+                ? await this.contentChecksumForExport(input, signal)
+                : checksum,
+              signal,
+            ),
           { viewerId: lockedViewerOf(auth) },
         );
         signal?.throwIfAborted();
@@ -1451,11 +1492,10 @@ export class AssetMediaService extends BaseService {
         const fullSizeAllowed = size !== AssetFileType.FullSize || (await this.fullSizeAllowed(via));
         const hdrPath =
           size === AssetFileType.FullSize && fullSizeAllowed ? current.hdrMasterPath : current.hdrPreviewPath;
-        const hdrEnabled = process.env.FRAMELEAF_HDR_IMAGES === 'experimental';
-        if (dto.dynamicRange === 'hdr' && (!hdrEnabled || !hdrPath))
+        if (dto.dynamicRange === 'hdr' && !hdrPath)
           throw new NotFoundException('Current developed HDR rendition is unavailable');
         const developedPath =
-          hdrEnabled && dto.dynamicRange && dto.dynamicRange !== 'sdr' && hdrPath
+          dto.dynamicRange && dto.dynamicRange !== 'sdr' && hdrPath
             ? hdrPath
             : size === AssetFileType.FullSize && fullSizeAllowed
               ? current.masterPath
@@ -1473,13 +1513,11 @@ export class AssetMediaService extends BaseService {
       }
     }
 
-    const hdrEnabled = process.env.FRAMELEAF_HDR_IMAGES === 'experimental';
     const hdrSize = size === AssetFileType.Preview || size === AssetFileType.FullSize;
     if (dto.dynamicRange === 'hdr' && (!hdrSize || dto.faceSource)) {
       throw new BadRequestException('HDR is available for focused previews and full-size stills only');
     }
-    if (dto.dynamicRange === 'hdr' && !hdrEnabled) throw new NotFoundException('HDR rendition is unavailable');
-    if (hdrEnabled && hdrSize && !dto.faceSource && (dto.dynamicRange === 'auto' || dto.dynamicRange === 'hdr')) {
+    if (hdrSize && !dto.faceSource && (dto.dynamicRange === 'auto' || dto.dynamicRange === 'hdr')) {
       if (size === AssetFileType.FullSize && !(await this.fullSizeAllowed(via))) {
         return { targetSize: AssetMediaSize.PREVIEW };
       }
@@ -1506,8 +1544,8 @@ export class AssetMediaService extends BaseService {
       // Missing edit evidence must not permit a redirect to unedited pixels.
       // eslint-disable-next-line unicorn/no-unnecessary-boolean-comparison
       (!dto.edited || (dto.dynamicRange && dto.dynamicRange !== 'hdr' && isEdited === false && !dto.faceSource)) &&
-      // Never inspected (no HDR processing, or an import from before it) was always served as upstream.
-      (imageEncoding ? imageEncoding.dynamicRange === 'sdr' : !hdrEnabled)
+      // Never inspected is not known to be SDR, so it is never served as the upstream original.
+      (imageEncoding ? imageEncoding.dynamicRange === 'sdr' : false)
     ) {
       // FL-161: through the relay the original is refused unless an administrator allowed it, so the
       // viewer gets the preview instead of a redirect it cannot follow

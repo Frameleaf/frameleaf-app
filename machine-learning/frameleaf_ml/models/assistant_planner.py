@@ -235,6 +235,11 @@ _CHECKED = {
     "pattern",
 }
 _DATE_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$")
+_ZOD_ISO_DATETIME_PATTERN = (
+    r"^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|"
+    r"\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|"
+    r"(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z))$"
+)
 
 
 def check_schema(schema: Any, depth: int = 0) -> None:
@@ -244,6 +249,10 @@ def check_schema(schema: Any, depth: int = 0) -> None:
     unknown = set(schema) - _ANNOTATIONS - _CHECKED
     if unknown:
         raise SchemaError(f"The tool schema uses unsupported keywords: {', '.join(sorted(unknown))}")
+    if "pattern" in schema and not (
+        schema.get("format") == "date-time" and schema["pattern"] == _ZOD_ISO_DATETIME_PATTERN
+    ):
+        raise SchemaError("The tool schema uses an unsupported pattern constraint")
     if depth == 0 and schema.get("type") != "object":
         raise SchemaError("The tool schema must describe an object")
     for child in (schema.get("properties") or {}).values():
@@ -279,15 +288,12 @@ def _conforms_string(value: str, schema: dict[str, Any]) -> bool:
     if schema.get("format") == "date-time":
         if not _DATE_TIME.match(value):
             return False
+        if schema.get("pattern") == _ZOD_ISO_DATETIME_PATTERN and not value.endswith("Z"):
+            return False
         try:
             datetime.fromisoformat(value.replace("Z", "+00:00"))
         except ValueError:
             return False
-    if "pattern" in schema:
-        try:
-            return re.search(schema["pattern"], value) is not None
-        except re.error:
-            return True  # a JavaScript-only pattern; `format` above still checks date-times
     return True
 
 

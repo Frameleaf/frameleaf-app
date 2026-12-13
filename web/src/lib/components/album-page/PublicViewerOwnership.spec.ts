@@ -1,4 +1,4 @@
-import { SharedLinkType } from '@frameleaf/sdk';
+import { AlbumKind, AssetOrder, SharedLinkType } from '@frameleaf/sdk';
 import { toastManager } from '@frameleaf/ui';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
@@ -13,6 +13,21 @@ import { sharedLinkFactory } from '@test-data/factories/shared-link-factory';
 import IndividualSharedViewer from '../share-page/IndividualSharedViewer.svelte';
 import AlbumViewer from './AlbumViewer.svelte';
 
+const route = vi.hoisted(() => ({
+  error: null,
+  params: {},
+  route: { id: null },
+  state: {},
+  url: new URL('http://localhost/share/key'),
+}));
+vi.mock('$app/state', () => ({ page: route }));
+vi.mock('$app/navigation', async (original) => ({
+  ...(await original<typeof import('$app/navigation')>()),
+  goto: vi.fn((url: URL) => {
+    route.url = url;
+    return Promise.resolve();
+  }),
+}));
 vi.mock('$lib/components/frameleaf/PublicViewerShell.svelte', async () => ({
   default: (await import('@test-data/components/PublicViewerFixture.svelte')).default,
 }));
@@ -41,6 +56,7 @@ const individualLink = () => sharedLinkFactory.build({ type: SharedLinkType.Indi
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 beforeEach(() => {
   vi.resetAllMocks();
+  route.url = new URL('http://localhost/share/key');
   authManager.reset();
   librarySession.clearSelection();
   publicViewState.timeline = undefined;
@@ -55,6 +71,34 @@ it('follows replacement album metadata and timeline options', async () => {
   await view.rerender({ sharedLink: second });
   expect(screen.getByTestId('album-id')).toHaveTextContent(second.album!.id);
   expect(screen.getByTestId('public-title')).toHaveTextContent(second.album!.albumName);
+});
+
+it('opens a sub-album the link covers, where uploads are not offered because they go to the linked album (FL-2068)', async () => {
+  const link = albumLink();
+  const day = {
+    id: 'day',
+    parentId: link.album!.id,
+    albumName: 'Day 1',
+    description: null,
+    kind: AlbumKind.Album,
+    albumThumbnailAssetId: null,
+    assetCount: 2,
+    order: AssetOrder.Desc,
+    isCustomOrder: false,
+  };
+  const sharedLink = { ...link, includeSubAlbums: true, subAlbums: [day] };
+  const top = render(AlbumViewer, { sharedLink });
+  expect(screen.getByTestId('upload-offered')).toHaveTextContent('true');
+  // The open sub-album is a place in the address, so Back, reload and a copied link keep it.
+  await fireEvent.click(screen.getByRole('button', { name: /Day 1/ }));
+  expect(route.url.searchParams.get('album')).toBe('day');
+  top.unmount();
+  render(AlbumViewer, { sharedLink });
+  expect(screen.getByTestId('album-id')).toHaveTextContent('day');
+  expect(screen.getByTestId('public-title')).toHaveTextContent('Day 1');
+  expect(screen.getByTestId('upload-offered')).toHaveTextContent('false');
+  await fireEvent.click(screen.getByRole('button', { name: link.album!.albumName }));
+  expect(route.url.searchParams.has('album')).toBe(false);
 });
 
 it.each(['current', 'replace', 'close', 'session'])(

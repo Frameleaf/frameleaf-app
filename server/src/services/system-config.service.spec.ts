@@ -174,6 +174,10 @@ const updatedConfig = Object.freeze<SystemConfig>({
         minSimilarity: 0.25,
         maxTags: 6,
       },
+      wildlife: {
+        enabled: false,
+        scope: 'all',
+      },
     },
     duplicateDetection: {
       enabled: true,

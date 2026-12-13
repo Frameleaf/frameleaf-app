@@ -533,4 +533,43 @@ describe('SharedLinkForm', () => {
       expect(screen.getByText(/200 items\./)).toBeInTheDocument();
     });
   });
+
+  describe('includeSubAlbums', () => {
+    it('shows the Include sub-albums toggle (default off) when an album has sub-albums and submits it', async () => {
+      sdkMock.getAlbumDescendantCount.mockResolvedValue({ count: 2 });
+      render(SharedLinkForm, {
+        props: { open: true, target: { type: SharedLinkType.Album, albumId: 'collection-1', name: 'Trips' } },
+      });
+
+      const toggle = await screen.findByRole('switch', {
+        name: new RegExp(`^${en.frameleaf_sharing.include_sub_albums}`),
+      });
+      expect(toggle).not.toBeChecked();
+
+      await fireEvent.click(toggle);
+      expect(toggle).toBeChecked();
+
+      await fireEvent.click(screen.getByRole('button', { name: en.create_link }));
+      expect(handleCreateSharedLink).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: SharedLinkType.Album,
+          albumId: 'collection-1',
+          includeSubAlbums: true,
+        }),
+        saveOptions,
+      );
+    });
+
+    it('hides the Include sub-albums toggle when an album has no sub-albums', async () => {
+      sdkMock.getAlbumDescendantCount.mockResolvedValue({ count: 0 });
+      render(SharedLinkForm, {
+        props: { open: true, target: { type: SharedLinkType.Album, albumId: 'leaf-1', name: 'Day 1' } },
+      });
+
+      await tick();
+      expect(
+        screen.queryByRole('switch', { name: new RegExp(`^${en.frameleaf_sharing.include_sub_albums}`) }),
+      ).toBeNull();
+    });
+  });
 });

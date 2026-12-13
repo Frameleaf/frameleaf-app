@@ -541,7 +541,7 @@ export class ImageEnrichmentService extends BaseService {
       await this.clearSafeReviewTags(reviewed);
       await this.notifyAssetsUpdated(unlocked, auth.user.id);
       await this.recordPartnerUnlock(auth, unlocked);
-      await this.afterAssetsUnlocked(unlocked);
+      await this.afterAssetsUnlocked(unlocked, auth.user.id);
     }
   }
   /**
@@ -643,7 +643,7 @@ export class ImageEnrichmentService extends BaseService {
     await this.clearSafeReviewTags(reviewed);
     await this.notifyAssetsUpdated(unlocked, auth.user.id);
     await this.recordPartnerUnlock(auth, unlocked);
-    await this.afterAssetsUnlocked(unlocked);
+    await this.afterAssetsUnlocked(unlocked, auth.user.id);
   }
   /**
    * Writes the owner's safe review on each of `members` in `trx`, with its privacy projection. An asset

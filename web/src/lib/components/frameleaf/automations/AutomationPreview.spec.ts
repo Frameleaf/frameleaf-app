@@ -42,6 +42,16 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('AutomationPreview', () => {
+  it('names who a share goes to', async () => {
+    sdkMock.previewWorkflow.mockResolvedValue(response() as never);
+    sdkMock.searchUsers.mockResolvedValue([{ id: 'sam', name: 'Sam Rivers' }] as never);
+    const draft = draftWith('assetShare');
+    draft.steps[0].config = { userIds: ['sam'] };
+    render(AutomationPreview, { draft, methods: [...methods, method('assetShare', 'Share with')] });
+    await vi.runAllTimersAsync();
+    expect(screen.getByText(/, share with Sam Rivers\.$/)).toBeInTheDocument();
+  });
+
   it('shows the match count and photos after the draft stops changing', async () => {
     sdkMock.previewWorkflow.mockResolvedValue(response() as never);
     render(AutomationPreview, { draft: draftWith('assetFavorite'), methods, workflowId: 'wf' });

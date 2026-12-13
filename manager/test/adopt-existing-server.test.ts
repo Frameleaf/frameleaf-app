@@ -365,7 +365,8 @@ test('Operations review, adopt cutover, canonical checkpoint, and pre-takeover r
     if (!reviewed.ready) throw new Error('expected ready review');
 
     const op = operations.start(reviewed.id, '11111111-1111-4111-8111-111111111111');
-    for (let i = 0; i < 100; i++) {
+    // Up to 30 s: rendering asks the real `docker info`, which takes seconds on a cold CI runner.
+    for (let i = 0; i < 1500; i++) {
       const current = operations.history().find((item) => item.id === op.id)!;
       if (current.state !== 'running') break;
       await new Promise((r) => setTimeout(r, 20));
@@ -524,7 +525,7 @@ test('failed adopt before server start can recover original containers safely', 
     assert.equal(reviewed.ready, true);
     if (!reviewed.ready) throw new Error('expected ready');
     const op = operations.start(reviewed.id, '22222222-2222-4222-8222-222222222222');
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < 1500; i++) {
       if (operations.history().find((item) => item.id === op.id)!.state !== 'running') break;
       await new Promise((r) => setTimeout(r, 20));
     }

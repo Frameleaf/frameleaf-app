@@ -20,6 +20,18 @@ export const RAW_RUNG_STEP = 'RawSensorRender';
  * the original changes; a full rerun tries it again.
  */
 export const NO_PICTURE_STEP = 'NoPicture';
+/**
+ * Not a job either: this original (its checksum is `lastError`) is HDR, but its HDR copies could not be made. It keeps
+ * its ordinary thumbnails, and catching up leaves the HDR copies out until the original changes or a full rerun.
+ */
+export const HDR_RENDITION_STEP = 'HdrRendition';
+/**
+ * What an inspection records for an Apple gain-map photo it could not read. Decoders before 1.3.12 recorded it for
+ * every real iPhone photo (their gain maps carry a crop box), so catching up inspects such a photo once more.
+ */
+export const APPLE_GAIN_MAP_UNREAD = 'apple-gain-map-interpretation-unqualified';
+/** Not a job either: this original (its checksum is `lastError`) was inspected by this decoder and is still unread. */
+export const HDR_INSPECTION_STEP = 'HdrInspection';
 
 export const isProcessingFailureStep = (name: string): name is (typeof processingFailureSteps)[number] =>
   (processingFailureSteps as readonly string[]).includes(name);

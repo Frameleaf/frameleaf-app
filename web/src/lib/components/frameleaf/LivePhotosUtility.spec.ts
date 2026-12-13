@@ -97,6 +97,20 @@ describe('Live Photo utility filters', () => {
     render(LivePhotosUtility, { data });
     expect(screen.getByText('No candidate pairs need review.')).toBeInTheDocument();
   });
+  // FL-1906: pairs a filter hides are not "no pairs"; the row says so and clears the filter.
+  it('says nothing matches and clears the filters when a filter hides every pair', async () => {
+    const data = fixture();
+    data.candidates.suggestionsEnabled = true;
+    render(LivePhotosUtility, { data });
+    const find = screen.getByRole('searchbox', { name: 'Find items' });
+    await userEvent.type(find, 'nothing-like-this');
+    expect(screen.getByText('No pairs match these filters.')).toBeInTheDocument();
+    expect(screen.queryByText('No candidate pairs need review.')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(find).toHaveValue('');
+    expect(screen.getByRole('img', { name: 'Lake.heic' })).toBeInTheDocument();
+    expect(screen.queryByText('No pairs match these filters.')).not.toBeInTheDocument();
+  });
   it('announces a link with Undo that unlinks the motion video (UT-8)', async () => {
     render(LivePhotosUtility, { data: fixture() });
     await confirmHighConfidence();

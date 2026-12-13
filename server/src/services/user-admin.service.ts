@@ -411,6 +411,12 @@ export class UserAdminService extends BaseService {
    */
   private async changeGuardians(child: { id: string; name: string }, guardianIds: string[]) {
     const { added, removed } = await this.userRepository.setGuardians(child.id, guardianIds);
+    // FL-2023: a guardian never reads the child's Locked items. Any Locked grant they held as a partner ends first,
+    // before a step below can fail (a retry no longer reports them as added), and the re-wrap that follows (which
+    // leaves guardians out) drops their key entries from the child's encrypted files
+    for (const sharedWithId of added) {
+      await this.lockedEncryption.onPartnershipEnded(child.id, sharedWithId);
+    }
     for (const sharedWithId of added) {
       const partnerId = { sharedById: child.id, sharedWithId };
       if (await this.partnerRepository.get(partnerId)) {
@@ -424,7 +430,6 @@ export class UserAdminService extends BaseService {
         child.id,
         sharedWithId,
       );
-      await this.lockedEncryption.onPartnershipStarted(child.id, sharedWithId);
     }
     for (const sharedWithId of removed) {
       const partnerId = { sharedById: child.id, sharedWithId };
@@ -532,7 +537,7 @@ export class UserAdminService extends BaseService {
       throw new BadRequestException('The email typed does not match this account');
     }
 
-    await this.albumRepository.softDeleteAll(id);
+    await this.announceSubAlbumAccess(auth, await this.albumRepository.softDeleteAll(id));
 
     const status = force ? UserStatus.Removing : UserStatus.Deleted;
     const user = await this.userRepository.update(id, { status, deletedAt: new Date() });
@@ -561,9 +566,10 @@ export class UserAdminService extends BaseService {
 
   async restore(auth: AuthDto, id: string): Promise<UserAdminResponseDto> {
     await this.findOrFail(id, { withDeleted: true });
-    await this.albumRepository.restoreAll(id);
+    const subAlbums = await this.albumRepository.restoreAll(id);
     const user = await this.userRepository.restore(id);
     await this.eventRepository.emit('UserRestore', user);
+    await this.announceSubAlbumAccess(auth, subAlbums);
     await this.recordAdminEvents([accountEvent(auth, user, AdminAuditAction.AccountRestored)]);
     return this.mapAdmin(user);
   }

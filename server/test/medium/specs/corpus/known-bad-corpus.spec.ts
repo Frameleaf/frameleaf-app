@@ -10,6 +10,7 @@
  * every difference from the manifest, and known-bad-corpus-actual.json, what each step did for every file.
  */
 import { Kysely } from 'kysely';
+import { createHash } from 'node:crypto';
 import { Stats, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -356,6 +357,8 @@ const checkFile = async (entry: Entry) => {
     originalPath,
     originalFileName: basename(entry.file),
     type: entry.type === 'video' ? AssetType.Video : AssetType.Image,
+    // HDR copies are made only from the bytes the checksum names, as on a real import
+    checksum: createHash('sha1').update(readFileSync(originalPath)).digest(),
     fileCreatedAt: FILE_DATE,
     fileModifiedAt: FILE_DATE,
     localDateTime: FILE_DATE,

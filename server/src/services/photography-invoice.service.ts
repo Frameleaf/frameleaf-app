@@ -6,13 +6,14 @@ import {
   NotFoundException,
   OnModuleInit,
 } from '@nestjs/common';
-import { render, toPlainText } from '@react-email/render';
+import { render } from '@react-email/render';
 import { createHash, randomBytes } from 'node:crypto';
 import { createElement } from 'react';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { OnEvent } from 'src/decorators.js';
 import { PhotographyInvoiceSaveDto } from 'src/dtos/photography-invoice.dto.js';
 import { EmailLocaleContext, emailText } from 'src/emails/components/email-locale.js';
+import { clientPlainText } from 'src/emails/components/plain-text.js';
 import PhotographyContractEmail from 'src/emails/photography-contract.email.js';
 import { FrameleafWorker } from 'src/enum.js';
 import { InvoiceRow, PhotographyInvoiceRepository } from 'src/repositories/photography-invoice.repository.js';
@@ -396,7 +397,7 @@ export class PhotographyInvoiceService extends BaseService implements OnModuleIn
       to,
       subject: message.subject,
       html,
-      text: toPlainText(html),
+      text: clientPlainText(html),
     };
     await (provider
       ? sendConnectedEmail(this.mailDeps, provider, payload)

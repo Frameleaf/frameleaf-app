@@ -25,6 +25,7 @@
   import PetCard from '$lib/components/frameleaf/pets/PetCard.svelte';
   import PetRecognitionPanel from '$lib/components/frameleaf/pets/PetRecognitionPanel.svelte';
   import PetReviewPanel from '$lib/components/frameleaf/pets/PetReviewPanel.svelte';
+  import WildlifeChips from '$lib/components/frameleaf/wildlife/WildlifeChips.svelte';
   import UserPageLayout from '$lib/components/layouts/UserPageLayout.svelte';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import { toastPetDecision } from '$lib/frameleaf/pet-undo';
@@ -419,6 +420,9 @@
         </FrameleafButton>
       </div>
     </header>
+
+    <!-- FL-1002: birds and wildlife sit at the top of Pets as chips, while the setting is on. -->
+    <WildlifeChips placement="pets" />
 
     <!-- Suggestions come first while there is something to review, as on People. -->
     {#if candidates.length > 0}

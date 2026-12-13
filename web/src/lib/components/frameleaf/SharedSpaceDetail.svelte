@@ -11,9 +11,9 @@
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
   import ResultsAssetViewer from '$lib/components/frameleaf/ResultsAssetViewer.svelte';
   import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';
+  import SharedSpaceAlbums from '$lib/components/frameleaf/SharedSpaceAlbums.svelte';
   import SharedSpaceActivity from '$lib/components/frameleaf/SharedSpaceActivity.svelte';
   import SharedSpaceAddMatching from '$lib/components/frameleaf/SharedSpaceAddMatching.svelte';
-  import SharedSpaceLinkedAlbums from '$lib/components/frameleaf/SharedSpaceLinkedAlbums.svelte';
   import SharedSpaceMap from '$lib/components/frameleaf/SharedSpaceMap.svelte';
   import HouseholdSpaceStatus from '$lib/components/frameleaf/households/HouseholdSpaceStatus.svelte';
   import SharedSpaceMembers from '$lib/components/frameleaf/SharedSpaceMembers.svelte';
@@ -807,13 +807,7 @@
           onChanged={onRefresh}
         />
       {:else if panel === 'albums'}
-        <SharedSpaceLinkedAlbums
-          {space}
-          albums={linkedAlbums}
-          library={albums}
-          onChanged={onRefresh}
-          onOpenAsset={(assetId) => void openAsset(assetId)}
-        />
+        <SharedSpaceAlbums {space} albums={linkedAlbums} library={albums} showEmpty onChanged={onRefresh} />
       {:else if panel === 'people'}
         <SharedSpacePeople
           {space}

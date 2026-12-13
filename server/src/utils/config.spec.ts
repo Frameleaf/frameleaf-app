@@ -222,6 +222,8 @@ describe('canonical system configuration storage', () => {
   it('keeps a file approved before "Who people can see when sharing" listing everyone (FL-865)', async () => {
     const approved = cloneDeep(defaults) as typeof defaults;
     delete (approved.server as Partial<typeof defaults.server>).userVisibility;
+    // approved before FL-865, so before Birds and wildlife too
+    delete (approved.machineLearning.clip as Partial<typeof defaults.machineLearning.clip>).wildlife;
     mocks.config.getEnv.mockReturnValue({ ...mockEnvData({}), configFile: 'settings.json' });
     mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify({ trash: { days: defaults.trash.days } }));
     mocks.systemMetadata.getEffectiveConfigEpoch.mockResolvedValue({
@@ -238,9 +240,33 @@ describe('canonical system configuration storage', () => {
     expect(mocks.systemMetadata.set).not.toHaveBeenCalled();
   });
 
+  it('keeps a file approved just before Birds and wildlife, and still rejects an edit', async () => {
+    const approved = cloneDeep(defaults) as typeof defaults;
+    delete (approved.machineLearning.clip as Partial<typeof defaults.machineLearning.clip>).wildlife;
+    mocks.config.getEnv.mockReturnValue({ ...mockEnvData({}), configFile: 'settings.json' });
+    mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify({ trash: { days: defaults.trash.days } }));
+    mocks.systemMetadata.getEffectiveConfigEpoch.mockResolvedValue({
+      format: 1 as const,
+      epoch: 1,
+      sourceKind: 'file' as const,
+      digest: createHash('sha256').update(canonicalJson(approved)).digest('hex'),
+      trashEnabled: approved.trash.enabled,
+    });
+
+    await expect(readConfig(repos())).resolves.toEqual(approved);
+
+    mocks.systemMetadata.readFile.mockResolvedValue(JSON.stringify({ trash: { days: defaults.trash.days + 1 } }));
+    const restarted = getMocks().config;
+    restarted.getEnv.mockReturnValue({ ...mockEnvData({}), configFile: 'settings.json' });
+    await expect(readConfig({ ...repos(), configRepo: restarted as never })).rejects.toThrow(
+      'effective_config_activation_required',
+    );
+  });
+
   it.each([false, true])('keeps a file approved before MCP, with Assistant present: %s', async (withAssistant) => {
     const approved = cloneDeep(defaults) as Partial<typeof defaults> & typeof defaults;
     delete approved.connectedApps.allowMcp;
+    delete (approved.machineLearning.clip as Partial<typeof defaults.machineLearning.clip>).wildlife;
     // approved before MCP, so before FL-865's share-list setting too
     delete (approved.server as Partial<typeof defaults.server>).userVisibility;
     if (!withAssistant) {

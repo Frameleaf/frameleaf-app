@@ -2,8 +2,6 @@ import { Injectable } from '@nestjs/common';
 import { type Kysely, type Transaction, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import type { DB } from 'src/schema/index.js';
 import { MlWorkload } from 'src/enum.js';
 import { publicationTransaction } from 'src/queue/transaction.js';
@@ -11,8 +9,8 @@ import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { getConfig } from 'src/utils/config.js';
-import { type DesktopClipSpace, parseDesktopClipSpaces } from 'src/utils/desktop-clip-space.js';
-import { parseDesktopModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
+import { type DesktopClipSpace, loadDesktopClipSpaces, parseDesktopClipSpaces } from 'src/utils/desktop-clip-space.js';
+import { loadDesktopModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
 import { compatibleClipSpaces, equivalentDesktopModelKeys } from 'src/utils/desktop-model-equivalents.js';
 import { selectDesktopModelInventory } from 'src/utils/desktop-model-inventory.js';
 import { canonicalJson } from 'src/utils/object.js';
@@ -32,13 +30,8 @@ const identity = (space: DesktopClipSpace) =>
 
 @Injectable()
 export class DesktopClipIndexRepository {
-  private models = parseDesktopModelCatalogue(
-    JSON.parse(readFileSync(join(import.meta.dirname, '../../resources/desktop/model-catalogue.json'), 'utf8')),
-  );
-  private spaces = parseDesktopClipSpaces(
-    JSON.parse(readFileSync(join(import.meta.dirname, '../../resources/desktop/model-spaces.json'), 'utf8')),
-    this.models,
-  );
+  private models = loadDesktopModelCatalogue();
+  private spaces = loadDesktopClipSpaces();
   constructor(@InjectKysely() private db: Kysely<DB>) {}
 
   /**

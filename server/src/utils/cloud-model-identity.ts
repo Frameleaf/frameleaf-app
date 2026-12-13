@@ -3,12 +3,12 @@ import { join } from 'node:path';
 import z from 'zod';
 import { MlWorkload } from 'src/enum.js';
 import { parseBoundClipResult } from 'src/utils/clip-embedding.js';
-import { type DesktopClipSpaces, parseDesktopClipSpaces } from 'src/utils/desktop-clip-space.js';
+import { type DesktopClipSpaces, loadDesktopClipSpaces } from 'src/utils/desktop-clip-space.js';
 import {
   type DesktopModelCatalogue,
   type DesktopModelProfile,
   desktopImageModelKey,
-  parseDesktopModelCatalogue,
+  loadDesktopModelCatalogue,
 } from 'src/utils/desktop-model-catalogue.js';
 import { parseBoundFaceResult } from 'src/utils/face-result.js';
 import {
@@ -165,13 +165,13 @@ export type ReleasedModels = { catalogue: DesktopModelCatalogue; spaces: Desktop
 let released: ReleasedModels | undefined;
 const releasedModels = (): ReleasedModels => {
   if (!released) {
-    const read = (name: string): unknown =>
-      JSON.parse(readFileSync(join(import.meta.dirname, '../../resources/desktop', name), 'utf8'));
-    const catalogue = parseDesktopModelCatalogue(read('model-catalogue.json'));
+    const pins = parseLocalModelPins(
+      JSON.parse(readFileSync(join(import.meta.dirname, '../../resources/desktop', 'model-pins.json'), 'utf8')),
+    );
     released = {
-      catalogue,
-      spaces: parseDesktopClipSpaces(read('model-spaces.json'), catalogue),
-      pins: parseLocalModelPins(read('model-pins.json')),
+      catalogue: loadDesktopModelCatalogue(),
+      spaces: loadDesktopClipSpaces(),
+      pins,
     };
   }
   return released;
