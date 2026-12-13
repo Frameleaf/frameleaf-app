@@ -26523,6 +26523,8 @@ export type MemorySearchDto = {
     "for"?: string;
     /** Memory ID */
     id?: string;
+    /** Also list memories made from shared spaces (`sourceSpace`), which hold other members’ items; left out otherwise */
+    includeSpaces?: boolean;
     /** Only the memories the owner hid (true); hidden memories are left out otherwise */
     isHidden?: boolean;
     /** Filter by saved status */
@@ -39343,9 +39345,10 @@ export function updateMediaWatch({ assetId, mediaWatchUpdateDto }: {
 /**
  * Retrieve memories
  */
-export function searchMemories({ $for, id, isHidden, isSaved, isTrashed, isUpcoming, order, page, size, slim, $type }: {
+export function searchMemories({ $for, id, includeSpaces, isHidden, isSaved, isTrashed, isUpcoming, order, page, size, slim, $type }: {
     $for?: string;
     id?: string;
+    includeSpaces?: boolean;
     isHidden?: boolean;
     isSaved?: boolean;
     isTrashed?: boolean;
@@ -39362,6 +39365,7 @@ export function searchMemories({ $for, id, isHidden, isSaved, isTrashed, isUpcom
     }>(`/memories${QS.query(QS.explode({
         "for": $for,
         id,
+        includeSpaces,
         isHidden,
         isSaved,
         isTrashed,
@@ -39525,9 +39529,10 @@ export function addMemoryShowLess({ memoryShowLessDto }: {
 /**
  * Retrieve memories statistics
  */
-export function memoriesStatistics({ $for, id, isHidden, isSaved, isTrashed, isUpcoming, order, page, size, slim, $type }: {
+export function memoriesStatistics({ $for, id, includeSpaces, isHidden, isSaved, isTrashed, isUpcoming, order, page, size, slim, $type }: {
     $for?: string;
     id?: string;
+    includeSpaces?: boolean;
     isHidden?: boolean;
     isSaved?: boolean;
     isTrashed?: boolean;
@@ -39544,6 +39549,7 @@ export function memoriesStatistics({ $for, id, isHidden, isSaved, isTrashed, isU
     }>(`/memories/statistics${QS.query(QS.explode({
         "for": $for,
         id,
+        includeSpaces,
         isHidden,
         isSaved,
         isTrashed,

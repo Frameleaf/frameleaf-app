@@ -46582,6 +46582,21 @@
             }
           },
           {
+            "name": "includeSpaces",
+            "required": false,
+            "in": "query",
+            "description": "Also list memories made from shared spaces (`sourceSpace`), which hold other members’ items; left out otherwise",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ],
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "isHidden",
             "required": false,
             "in": "query",
@@ -47306,6 +47321,21 @@
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
               "type": "string"
+            }
+          },
+          {
+            "name": "includeSpaces",
+            "required": false,
+            "in": "query",
+            "description": "Also list memories made from shared spaces (`sourceSpace`), which hold other members’ items; left out otherwise",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ],
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -145673,6 +145703,16 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
+          },
+          "includeSpaces": {
+            "description": "Also list memories made from shared spaces (`sourceSpace`), which hold other members’ items; left out otherwise",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
           },
           "isHidden": {
             "description": "Only the memories the owner hid (true); hidden memories are left out otherwise",

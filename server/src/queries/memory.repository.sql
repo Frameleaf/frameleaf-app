@@ -7,6 +7,7 @@ from
   "memory"
 where
   "deletedAt" is null
+  and "memory"."sourceSpaceId" is null
   and "ownerId" = $1
   and exists (
     select
@@ -41,6 +42,7 @@ where
               space_item."albumId" = "memory"."sourceSpaceId"
               and space_item."assetId" = "asset"."id"
           )
+          and not "asset"."is_nsfw" is true
           and not (
             exists (
               select
@@ -314,6 +316,7 @@ where
       inner join asset as hidden_memory_item on hidden_memory_item.id = hidden_memory_asset."assetId"
     where
       hidden_memory_asset."memoriesId" = "memory"."id"
+      and "memory"."sourceSpaceId" is null
       and (
         not not exists (
           select
@@ -356,6 +359,7 @@ where
     or "hideAt" >= $2
   )
   and "deletedAt" is null
+  and "memory"."sourceSpaceId" is null
   and "ownerId" = $3
   and exists (
     select
@@ -390,6 +394,7 @@ where
               space_item."albumId" = "memory"."sourceSpaceId"
               and space_item."assetId" = "asset"."id"
           )
+          and not "asset"."is_nsfw" is true
           and not (
             exists (
               select
@@ -663,6 +668,7 @@ where
       inner join asset as hidden_memory_item on hidden_memory_item.id = hidden_memory_asset."assetId"
     where
       hidden_memory_asset."memoriesId" = "memory"."id"
+      and "memory"."sourceSpaceId" is null
       and (
         not not exists (
           select
@@ -737,6 +743,7 @@ select
                   space_item."albumId" = "memory"."sourceSpaceId"
                   and space_item."assetId" = "asset"."id"
               )
+              and not "asset"."is_nsfw" is true
               and not (
                 exists (
                   select
@@ -980,6 +987,7 @@ from
   "memory"
 where
   "deletedAt" is null
+  and "memory"."sourceSpaceId" is null
   and "ownerId" = $5
   and exists (
     select
@@ -1014,6 +1022,7 @@ where
               space_item."albumId" = "memory"."sourceSpaceId"
               and space_item."assetId" = "asset"."id"
           )
+          and not "asset"."is_nsfw" is true
           and not (
             exists (
               select
@@ -1287,6 +1296,7 @@ where
       inner join asset as hidden_memory_item on hidden_memory_item.id = hidden_memory_asset."assetId"
     where
       hidden_memory_asset."memoriesId" = "memory"."id"
+      and "memory"."sourceSpaceId" is null
       and (
         not not exists (
           select
@@ -1364,6 +1374,7 @@ select
                   space_item."albumId" = "memory"."sourceSpaceId"
                   and space_item."assetId" = "asset"."id"
               )
+              and not "asset"."is_nsfw" is true
               and not (
                 exists (
                   select
@@ -1615,6 +1626,7 @@ where
     or "hideAt" >= $6
   )
   and "deletedAt" is null
+  and "memory"."sourceSpaceId" is null
   and "ownerId" = $7
   and exists (
     select
@@ -1649,6 +1661,7 @@ where
               space_item."albumId" = "memory"."sourceSpaceId"
               and space_item."assetId" = "asset"."id"
           )
+          and not "asset"."is_nsfw" is true
           and not (
             exists (
               select
@@ -1922,6 +1935,7 @@ where
       inner join asset as hidden_memory_item on hidden_memory_item.id = hidden_memory_asset."assetId"
     where
       hidden_memory_asset."memoriesId" = "memory"."id"
+      and "memory"."sourceSpaceId" is null
       and (
         not not exists (
           select
@@ -1999,6 +2013,7 @@ select
                   space_item."albumId" = "memory"."sourceSpaceId"
                   and space_item."assetId" = "asset"."id"
               )
+              and not "asset"."is_nsfw" is true
               and not (
                 exists (
                   select
@@ -2243,6 +2258,7 @@ from
 where
   "showAt" > $5
   and "deletedAt" is null
+  and "memory"."sourceSpaceId" is null
   and "ownerId" = $6
   and exists (
     select
@@ -2277,6 +2293,7 @@ where
               space_item."albumId" = "memory"."sourceSpaceId"
               and space_item."assetId" = "asset"."id"
           )
+          and not "asset"."is_nsfw" is true
           and not (
             exists (
               select
@@ -2550,6 +2567,7 @@ where
       inner join asset as hidden_memory_item on hidden_memory_item.id = hidden_memory_asset."assetId"
     where
       hidden_memory_asset."memoriesId" = "memory"."id"
+      and "memory"."sourceSpaceId" is null
       and (
         not not exists (
           select
@@ -2627,6 +2645,7 @@ select
                   space_item."albumId" = "memory"."sourceSpaceId"
                   and space_item."assetId" = "asset"."id"
               )
+              and not "asset"."is_nsfw" is true
               and not (
                 exists (
                   select
@@ -2874,6 +2893,7 @@ where
     or "showAt" <= $5
   )
   and "deletedAt" is null
+  and "memory"."sourceSpaceId" is null
   and "ownerId" = $6
   and exists (
     select
@@ -2908,6 +2928,7 @@ where
               space_item."albumId" = "memory"."sourceSpaceId"
               and space_item."assetId" = "asset"."id"
           )
+          and not "asset"."is_nsfw" is true
           and not (
             exists (
               select
@@ -3181,6 +3202,7 @@ where
       inner join asset as hidden_memory_item on hidden_memory_item.id = hidden_memory_asset."assetId"
     where
       hidden_memory_asset."memoriesId" = "memory"."id"
+      and "memory"."sourceSpaceId" is null
       and (
         not not exists (
           select
@@ -3265,6 +3287,7 @@ select
                   space_item."albumId" = "memory"."sourceSpaceId"
                   and space_item."assetId" = "asset"."id"
               )
+              and not "asset"."is_nsfw" is true
               and not (
                 exists (
                   select
@@ -3508,6 +3531,7 @@ from
   "memory"
 where
   "deletedAt" is null
+  and "memory"."sourceSpaceId" is null
   and "ownerId" = $5
   and exists (
     select
@@ -3542,6 +3566,7 @@ where
               space_item."albumId" = "memory"."sourceSpaceId"
               and space_item."assetId" = "asset"."id"
           )
+          and not "asset"."is_nsfw" is true
           and not (
             exists (
               select
@@ -3815,6 +3840,7 @@ where
       inner join asset as hidden_memory_item on hidden_memory_item.id = hidden_memory_asset."assetId"
     where
       hidden_memory_asset."memoriesId" = "memory"."id"
+      and "memory"."sourceSpaceId" is null
       and (
         not not exists (
           select
@@ -3906,6 +3932,7 @@ select
                   space_item."albumId" = "memory"."sourceSpaceId"
                   and space_item."assetId" = "asset"."id"
               )
+              and not "asset"."is_nsfw" is true
               and not (
                 exists (
                   select
@@ -4187,6 +4214,7 @@ where
       inner join asset as hidden_memory_item on hidden_memory_item.id = hidden_memory_asset."assetId"
     where
       hidden_memory_asset."memoriesId" = "memory"."id"
+      and "memory"."sourceSpaceId" is null
       and (
         not not exists (
           select
@@ -4281,6 +4309,7 @@ select
                   space_item."albumId" = "memory"."sourceSpaceId"
                   and space_item."assetId" = "asset"."id"
               )
+              and not "asset"."is_nsfw" is true
               and not (
                 exists (
                   select
@@ -4562,6 +4591,7 @@ where
       inner join asset as hidden_memory_item on hidden_memory_item.id = hidden_memory_asset."assetId"
     where
       hidden_memory_asset."memoriesId" = "memory"."id"
+      and "memory"."sourceSpaceId" is null
       and (
         not not exists (
           select

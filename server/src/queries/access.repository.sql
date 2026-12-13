@@ -959,6 +959,7 @@ where
       inner join asset as hidden_memory_item on hidden_memory_item.id = hidden_memory_asset."assetId"
     where
       hidden_memory_asset."memoriesId" = "memory"."id"
+      and "memory"."sourceSpaceId" is null
       and (
         not not exists (
           select
