@@ -6,11 +6,14 @@ import { getAuthenticatedOptions } from 'src/middleware/auth.guard.js';
 
 describe(UpgradeCheckController.name, () => {
   it('is for administrators only', () => {
-    expect(getAuthenticatedOptions(new Reflector(), UpgradeCheckController.prototype.getUpgradeCheck)).toMatchObject({
-      permission: Permission.ServerStatistics,
-      admin: true,
-      public: false,
-      sharedLink: false,
-    });
+    const { getUpgradeCheck, repeatUpgradeCheck } = UpgradeCheckController.prototype;
+    for (const handler of [getUpgradeCheck, repeatUpgradeCheck]) {
+      expect(getAuthenticatedOptions(new Reflector(), handler)).toMatchObject({
+        permission: Permission.ServerStatistics,
+        admin: true,
+        public: false,
+        sharedLink: false,
+      });
+    }
   });
 });

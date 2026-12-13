@@ -109,7 +109,7 @@
     "messages/automations": 14331,
     "messages/boards": 4653,
     "messages/clients": 22643,
-    "messages/core": 203856,
+    "messages/core": 208043,
     "messages/rest": 45509,
     "messages/settings": 276344,
     "messages/studio": 14464
@@ -889,6 +889,17 @@
         "/photography/pay/[slug]": 10406,
         "/photography/sign/[token]": 10412,
         "messages/automations": 4826
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 4187,
+      "date": "2026-12-13",
+      "raised": 1,
+      "reason": "FL-2031: the library move bar can show on any page, so its strings join the core messages",
+      "removed": 0,
+      "routes": {
+        "messages/core": 4187
       }
     },
     {

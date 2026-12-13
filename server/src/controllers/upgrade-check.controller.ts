@@ -1,4 +1,4 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, HttpCode, HttpStatus, Post } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import { UpgradeCheckResponseDto } from 'src/dtos/upgrade-check.dto.js';
@@ -22,5 +22,20 @@ export class UpgradeCheckController {
   })
   getUpgradeCheck(): Promise<UpgradeCheckResponseDto> {
     return this.service.getUpgradeCheck();
+  }
+
+  // FL-2032: "Check again" on the report, once a drive is plugged back in.
+  @Post()
+  @HttpCode(HttpStatus.OK)
+  @Authenticated({ permission: Permission.ServerStatistics, admin: true })
+  @Endpoint({
+    operationId: 'repeatUpgradeCheck',
+    summary: 'Repeat the library check after the last upgrade',
+    description:
+      'Counts the library again and compares it with how it was just before the last upgrade. It changes no photo and no setting.',
+    history: new HistoryBuilder().added('v3').alpha('v3'),
+  })
+  repeatUpgradeCheck(): Promise<UpgradeCheckResponseDto> {
+    return this.service.checkAgain();
   }
 }

@@ -1,5 +1,5 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import type { LibraryMovePauseStatusDto } from 'src/dtos/frameleaf-library-move.dto.js';
+import type { LibraryMoveNoticeDto, LibraryMovePauseStatusDto } from 'src/dtos/frameleaf-library-move.dto.js';
 import type { LibraryMovePauseState } from 'src/types.js';
 import { OnEvent } from 'src/decorators.js';
 import { FrameleafWorker, JobName, QueueName, SystemMetadataKey } from 'src/enum.js';
@@ -13,6 +13,11 @@ export const LIBRARY_MOVE_LEASE_MS = 2 * 60 * 60 * 1000;
  * pause lifts by itself, so a Manager that crashed for good never leaves the server paused.
  */
 export const LIBRARY_MOVE_RESTART_GRACE_MS = 30 * 60 * 1000;
+/**
+ * FL-2031 (owner, 2026-12-12): this long without a word from the Manager, the move counts as left
+ * unfinished and an administrator is offered "Resume now". The pause itself still waits for its lease.
+ */
+export const LIBRARY_MOVE_STALLED_MS = 15 * 60 * 1000;
 
 /**
  * FL-360: the server side of the Frameleaf Manager library move. Before the Manager stops the stack
@@ -46,7 +51,8 @@ export class FrameleafLibraryMoveService extends BaseService {
       const leaseExpiresAt = new Date(
         Math.max(Date.parse(state.leaseExpiresAt), Date.now() + LIBRARY_MOVE_RESTART_GRACE_MS),
       ).toISOString();
-      const next = { ...state, leaseExpiresAt };
+      // Starting counts as contact: the Manager gets the full wait again before the move reads as unfinished.
+      const next = { ...state, leaseExpiresAt, lastContactAt: new Date().toISOString() };
       await this.systemMetadataRepository.set(SystemMetadataKey.FrameleafLibraryMovePause, next);
       await this.pauseQueues(next.queues);
       this.apply(next);
@@ -84,6 +90,7 @@ export class FrameleafLibraryMoveService extends BaseService {
         pausedAt: existing?.pausedAt ?? now.toISOString(),
         leaseExpiresAt: new Date(now.getTime() + LIBRARY_MOVE_LEASE_MS).toISOString(),
         queues,
+        lastContactAt: now.toISOString(),
       };
       await this.systemMetadataRepository.set(SystemMetadataKey.FrameleafLibraryMovePause, state);
       this.apply(state);
@@ -119,6 +126,21 @@ export class FrameleafLibraryMoveService extends BaseService {
     await this.jobRepository.queue({ name: JobName.AssetGenerateThumbnailsQueueAll, data: { force: true } });
     this.logger.log('Thumbnails are back in the library folder: every thumbnail is queued to be made again');
     return { queued: true };
+  }
+
+  /** FL-2031: what everyone signed in may know about the pause. Reads nothing but the pause itself. */
+  async notice(): Promise<LibraryMoveNoticeDto> {
+    const state = await this.read();
+    if (!state) {
+      return { paused: false, stalled: false, lastContactAt: null, leaseExpiresAt: null };
+    }
+    const lastContactAt = state.lastContactAt ?? state.pausedAt;
+    return {
+      paused: true,
+      stalled: Date.now() - Date.parse(lastContactAt) >= LIBRARY_MOVE_STALLED_MS,
+      lastContactAt,
+      leaseExpiresAt: state.leaseExpiresAt,
+    };
   }
 
   /** Report the pause and what is still in flight. A Manager poll (`renew`) also renews the lease. */
