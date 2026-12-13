@@ -20,7 +20,7 @@ export const readVersionPatterns = (wanted: ReadCoverage) =>
 
 /** Whether a read already looked for everything wanted now, by today's rules. */
 export const isReadCurrent = (version: string | null, wanted: ReadCoverage) => {
-  const [rules, covered = ''] = (version ?? '').split(':');
+  const [rules, covered = ''] = (version ?? '').split(':', 2);
   return (
     rules === VIDEO_UNDERSTANDING_VERSION && [...coverageLetters(wanted)].every((letter) => covered.includes(letter))
   );
