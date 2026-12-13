@@ -8,6 +8,7 @@
 
 <script lang="ts">
   import { isFirefox } from '$lib/utils/asset-utils';
+  import { isPendingPlaceholder } from '$lib/utils/pending-placeholder';
   import { cancelImageUrl } from '$lib/utils/sw-messaging';
   import { onDestroy, untrack } from 'svelte';
   import type { HTMLImgAttributes } from 'svelte/elements';
@@ -17,10 +18,12 @@
     onStart?: () => void;
     onLoad?: () => void;
     onError?: (error: Error) => void;
+    /** FL-980: the server is still making this picture. Without it, that counts as an error. */
+    onPending?: () => void;
     ref?: HTMLImageElement;
   };
 
-  let { src, onStart, onLoad, onError, ref = $bindable(), ...rest }: Props = $props();
+  let { src, onStart, onLoad, onError, onPending, ref = $bindable(), ...rest }: Props = $props();
 
   let capturedSource: string | undefined = $state();
   let loaded = $state(false);
@@ -68,6 +71,14 @@
 
   const completeLoad = (image: HTMLImageElement) => {
     if (destroyed || image !== ref || src !== capturedSource || image.getAttribute('src') !== capturedSource) {
+      return;
+    }
+    if (isPendingPlaceholder(image)) {
+      if (onPending) {
+        onPending();
+      } else {
+        onError?.(new Error(`Image is still being made: ${src}`));
+      }
       return;
     }
     loaded = true;

@@ -1,3 +1,4 @@
+import { isPendingPlaceholder } from '$lib/utils/pending-placeholder';
 import { cancelImageUrl } from '$lib/utils/sw-messaging';
 
 export function loadImage(src: string, onLoad: () => void, onError: () => void, onStart?: () => void) {
@@ -25,7 +26,8 @@ export function loadImage(src: string, onLoad: () => void, onError: () => void, 
       callback();
     }
   };
-  const handleLoad = () => complete(onLoad);
+  // FL-980: a picture the server is still making is not there yet
+  const handleLoad = () => complete(isPendingPlaceholder(image) ? onError : onLoad);
   const handleError = () => complete(onError);
   image.addEventListener('load', handleLoad);
   image.addEventListener('error', handleError);
