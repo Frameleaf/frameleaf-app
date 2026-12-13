@@ -109,9 +109,9 @@
     "messages/automations": 9505,
     "messages/boards": 4653,
     "messages/clients": 22643,
-    "messages/core": 199748,
+    "messages/core": 203856,
     "messages/rest": 45509,
-    "messages/settings": 270313,
+    "messages/settings": 276344,
     "messages/studio": 14464
   },
   "raises": [
@@ -844,6 +844,18 @@
       "routes": {
         "/(user)/automations": 19480,
         "messages/automations": 2254
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 10139,
+      "date": "2026-12-13",
+      "raised": 2,
+      "reason": "FL-2021: the Frames settings page and pairing a browser at /frame add their messages",
+      "removed": 0,
+      "routes": {
+        "messages/core": 4108,
+        "messages/settings": 6031
       }
     }
   ]
