@@ -1,8 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import type { UpgradeCheckResponseDto, UpgradeCheckSummary } from 'src/dtos/upgrade-check.dto.js';
 import { serverVersion } from 'src/constants.js';
 import { OnEvent } from 'src/decorators.js';
-import { FrameleafWorker } from 'src/enum.js';
+import { AssetType, FrameleafWorker } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import {
   type LibraryFingerprint,
@@ -21,14 +21,20 @@ import { type StorageRoot, pathState, storageRoots } from 'src/utils/storage-rea
 const errorCode = (error: unknown) => (error as NodeJS.ErrnoException)?.code;
 const isGone = (error: unknown) => errorCode(error) === 'ENOENT' || errorCode(error) === 'ENOTDIR';
 
+/** The latest check; none when the one for this version broke off, so an older "all is well" never stands in for it. */
+const latestCheck = (state: UpgradeFingerprintState | null | undefined) =>
+  state?.pending?.failed && state.latest?.state === 'ok' ? undefined : state?.latest;
+
 /** The short form of the latest check, shared with "What needs your attention". */
 export const upgradeCheckSummary = (state: UpgradeFingerprintState | null | undefined): UpgradeCheckSummary => {
-  const latest = state?.latest;
+  const latest = latestCheck(state);
+  const checking = state?.pending?.toVersion === serverVersion.toString() && !state.pending.failed;
   if (!latest) {
-    return { state: 'none', reason: null, checkedAt: null, fromVersion: null, toVersion: null };
+    return { state: 'none', checking, reason: null, checkedAt: null, fromVersion: null, toVersion: null };
   }
   return {
     state: latest.state,
+    checking,
     reason: latest.state === 'attention' ? 'upgrade-check-failed' : null,
     checkedAt: latest.checkedAt,
     fromVersion: latest.fromVersion,
@@ -55,19 +61,83 @@ export class UpgradeCheckService extends BaseService {
     } catch (error) {
       // the check never stops a start
       this.logger.warn(`Could not check the library after starting: ${error}`);
+      // nor is it said to be running until the next one
+      await this.update((state) =>
+        state.pending ? { ...state, pending: { ...state.pending, failed: true } } : state,
+      ).catch((error: unknown) => this.logger.warn(`Could not note that the library check stopped: ${error}`));
     }
   }
 
   async getUpgradeCheck(): Promise<UpgradeCheckResponseDto> {
     const state = await this.read();
-    const latest = state?.latest;
+    const latest = latestCheck(state);
     return {
       ...upgradeCheckSummary(state),
       findings: latest?.findings ?? [],
       assetsBefore: latest?.assets.before ?? null,
       assetsAfter: latest?.assets.after ?? null,
+      checked: latest
+        ? {
+            photos: latest.after.assets.byType[AssetType.Image] ?? 0,
+            videos: latest.after.assets.byType[AssetType.Video] ?? 0,
+            newestAt: latest.after.assets.newestAt,
+            // a folder that could not be read was not looked at
+            folders: [
+              ...new Set(
+                latest.after.roots
+                  .filter(({ kind, state }) => kind === 'library' && state !== 'unknown')
+                  .map(({ name }) => name),
+              ),
+            ],
+          }
+        : null,
       counts: latest?.tables ?? [],
     };
+  }
+
+  /**
+   * FL-2032: "Check again". Takes the fingerprint again and compares it with the one from before the
+   * upgrade, so a drive that is back, or photos that were put back, stop being reported. The sentinels
+   * are only read.
+   */
+  async checkAgain(): Promise<UpgradeCheckResponseDto> {
+    const stored = await this.read();
+    // a check that broke off for this version left the library from just before it: nothing lost since is missed
+    const brokeOff =
+      stored?.pending?.failed && stored.pending.toVersion === serverVersion.toString() ? stored.pending : undefined;
+    const before = brokeOff?.before ?? stored?.latest?.before;
+    if (!stored || !before) {
+      throw new BadRequestException('There is no check after an upgrade to repeat');
+    }
+    const current = storageRoots(await this.libraryRepository.getAll());
+    // A drive replaced on purpose carries the sentinel a later start took up, and a library removed since
+    // has no folder left to look for. A library added since is known by the sentinel it was given.
+    const paths = new Set(current.map(({ path }) => path));
+    const known = new Map<string, SentinelRecord>(
+      [...before.roots, ...(stored.roots ?? [])].map((root) => [root.path, root]),
+    );
+    const recorded = known
+      .values()
+      .filter(({ path }) => paths.has(path))
+      .toArray();
+    const after = await this.capture(serverVersion.toString(), recorded, current);
+    if (!after) {
+      throw new ServiceUnavailableException('The library could not be counted just now');
+    }
+    await this.update((state) => {
+      // a start that checked a newer upgrade in the meantime has the say
+      if (state.latest?.before.capturedAt !== stored.latest?.before.capturedAt) {
+        return state;
+      }
+      const { pending, ...rest } = state;
+      return {
+        ...rest,
+        // the check that broke off is made now; one that is running, or waits for another version, stays
+        ...(pending && !(brokeOff && pending.failed) && { pending }),
+        latest: { ...compareLibraryFingerprints(before, after), before, after },
+      };
+    });
+    return this.getUpgradeCheck();
   }
 
   /** Runs the check when a fingerprint for this version is waiting, then brings the sentinels up to date. */
@@ -76,16 +146,22 @@ export class UpgradeCheckService extends BaseService {
     const libraries = await this.libraryRepository.getAll();
     const current = storageRoots(libraries);
     const toVersion = serverVersion.toString();
-    let { latest } = state;
-    let checked = false;
+    let checked: UpgradeFingerprintState['latest'];
 
     if (state.pending?.toVersion === toVersion) {
       const { before } = state.pending;
+      if (state.pending.failed) {
+        await this.update((stored) =>
+          // another worker may have finished it since
+          stored.pending?.failed && stored.pending.toVersion === toVersion
+            ? { ...stored, pending: { toVersion, before } }
+            : stored,
+        );
+      }
       const after = await this.capture(toVersion, before.roots, current);
       if (after) {
         const result = compareLibraryFingerprints(before, after);
-        latest = { ...result, before, after };
-        checked = true;
+        checked = { ...result, before, after };
         if (result.state === 'ok') {
           this.logger.log(
             `Library check after upgrading from ${result.fromVersion} to ${result.toVersion}: everything is where it was`,
@@ -108,10 +184,19 @@ export class UpgradeCheckService extends BaseService {
     );
     const roots = await this.ensureSentinels(state.roots ?? [], current, !checked, readOnly);
     // A fingerprint waiting for another version is of no use to this one, and is dropped with the rest.
-    await this.systemMetadataRepository.set(UPGRADE_FINGERPRINT_KEY, {
-      roots,
-      ...(latest && { latest }),
-    } satisfies UpgradeFingerprintState);
+    await this.update(({ latest: stored }) => {
+      // without a check of its own, this start keeps what "Check again" may have found while it was looking
+      const latest = checked ?? stored;
+      return { roots, ...(latest && { latest }) };
+    });
+  }
+
+  /** The API and the microservices worker both write the state: one at a time, each on what the other left. */
+  private async update(change: (state: UpgradeFingerprintState) => UpgradeFingerprintState): Promise<void> {
+    await this.systemMetadataRepository.withConfigTransaction(async (metadata) => {
+      const state = (await metadata.get(UPGRADE_FINGERPRINT_KEY)) as UpgradeFingerprintState | null;
+      await metadata.set(UPGRADE_FINGERPRINT_KEY, change(state ?? {}));
+    });
   }
 
   private async read(): Promise<UpgradeFingerprintState | null> {

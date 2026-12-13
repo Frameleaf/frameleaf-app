@@ -607,6 +607,15 @@ export class TakeoutRepository {
     `.execute(this.db);
     return rows.map((row) => mapFile(row));
   }
+
+  /** FL-1048: everything staged for a chat export, whose media and chat can sit in different folders. */
+  async files(importId: string): Promise<TakeoutFile[]> {
+    const { rows } = await sql<Record<string, unknown>>`
+      select * from takeout_file where "importId" = ${importId}::uuid order by id
+    `.execute(this.db);
+    return rows.map((row) => mapFile(row));
+  }
+
   /**
    * FL-1045: everything staged for an import, whichever source and folder it came from. An export that
    * joins its photos to their details by an id (Flickr) is matched across all of its parts at once.
@@ -997,6 +1006,38 @@ export class TakeoutRepository {
       group by album.title order by album.title
     `.execute(this.db);
     return rows.map((row) => ({ folder: row.folder, count: toNumber(row.count) }));
+  }
+  /**
+   * FL-1048: what the chats of an import held that it leaves out, summed over every chat file the scan
+   * read. The counts were taken when each chat file was read and live on its row.
+   */
+  async chatSkipped(importId: string): Promise<{
+    skippedStickers: number;
+    skippedVoiceNotes: number;
+    skippedAudio: number;
+    skippedDocuments: number;
+    skippedOther: number;
+    notIncluded: number;
+  }> {
+    const count = (field: string) =>
+      sql<string>`coalesce(sum(case when jsonb_typeof(metadata #> ${sql.lit(`{chat,skipped,${field}}`)}) = 'number'
+        then (metadata #>> ${sql.lit(`{chat,skipped,${field}}`)})::numeric else 0 end), 0)`;
+    const { rows } = await sql<Record<string, string>>`
+      select ${count('stickers')} as stickers, ${count('voiceNotes')} as "voiceNotes", ${count('audio')} as audio,
+             ${count('documents')} as documents, ${count('other')} as other,
+             ${count('notIncluded')} as "notIncluded"
+      from takeout_file
+      where "importId" = ${importId}::uuid and kind = 'sidecar' and metadata ? 'chat'
+    `.execute(this.db);
+    const row = rows[0] ?? {};
+    return {
+      skippedStickers: toNumber(row.stickers),
+      skippedVoiceNotes: toNumber(row.voiceNotes),
+      skippedAudio: toNumber(row.audio),
+      skippedDocuments: toNumber(row.documents),
+      skippedOther: toNumber(row.other),
+      notIncluded: toNumber(row.notIncluded),
+    };
   }
   /** FL-1045: what the import could not bring over as the source had it, as counts. */
   async report(importId: string): Promise<{ missingMetadata: number }> {

@@ -184,6 +184,13 @@ type AssetUrlOptions = {
   format?: 'sdr-jpeg' | 'hdr-jpeg' | 'hdr-heic' | 'document-pdf' | 'jpeg' | 'web';
 };
 
+/** FL-2080: an HDR photo whose HDR copy is still being made (or cannot be) shows its ordinary picture meanwhile. */
+export const showsSdrForHdr = (asset: AssetResponseDto, dynamicRange?: AssetUrlOptions['dynamicRange']) =>
+  dynamicRange === 'auto' &&
+  asset.imageEncoding?.dynamicRange === 'hdr' &&
+  asset.imageEncoding.reconstructionAvailable &&
+  asset.imageRenditions?.hdrPreview === false;
+
 export const getAssetUrl = ({
   asset,
   sharedLink,
@@ -200,8 +207,10 @@ export const getAssetUrl = ({
   }
   const id = asset.id;
   // FL-115: the preview and full-size files follow the owner's playback choice, so their cache key does too.
-  const cacheKey = playbackCacheKey(asset);
   const range = asset.type === AssetTypeEnum.Image && !asset.duration ? dynamicRange : undefined;
+  const playbackKey = playbackCacheKey(asset);
+  // The stand-in has an address of its own, so the browser never shows it again in place of the HDR copy.
+  const cacheKey = showsSdrForHdr(asset, range) ? `${playbackKey ?? ''}-sdr` : playbackKey;
   if (sharedLink && (!sharedLink.allowDownload || !sharedLink.showMetadata)) {
     return getAssetMediaUrl({ id, size: AssetMediaSize.Preview, cacheKey, dynamicRange: range });
   }

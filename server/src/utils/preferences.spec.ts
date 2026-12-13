@@ -15,7 +15,7 @@ import {
   relockMinutesOf,
   restrictPreferencesUpdate,
   uploadSkipSince,
-  withoutDownloadsPaused,
+  withoutServerOnlyPreferences,
   withoutStoredLockedRuleIds,
 } from 'src/utils/preferences.js';
 
@@ -208,11 +208,19 @@ describe('preferences (FL-77 admin casting permission)', () => {
 
     it('leaves "Pause all" out of the stored value the sync stream sends (FL-1745)', () => {
       const value = { boards: { showInPhotos: true, downloadsPaused: true }, memories: { enabled: false } };
-      expect(withoutDownloadsPaused(value)).toEqual({ boards: { showInPhotos: true }, memories: { enabled: false } });
-      expect(withoutDownloadsPaused({ boards: { downloadsPaused: false }, cast: {} })).toEqual({ cast: {} });
+      expect(withoutServerOnlyPreferences(value)).toEqual({
+        boards: { showInPhotos: true },
+        memories: { enabled: false },
+      });
+      expect(withoutServerOnlyPreferences({ boards: { downloadsPaused: false }, cast: {} })).toEqual({ cast: {} });
+      // FL-1979: neither are the dismissed automation suggestions
+      expect(withoutServerOnlyPreferences({ automations: { dismissedSuggestions: ['a'] }, ...value })).toEqual({
+        boards: { showInPhotos: true },
+        memories: { enabled: false },
+      });
       // nothing to leave out: the same value, untouched
       const plain = { boards: { showInPhotos: true } };
-      expect(withoutDownloadsPaused(plain)).toBe(plain);
+      expect(withoutServerOnlyPreferences(plain)).toBe(plain);
       expect(value.boards.downloadsPaused).toBe(true);
     });
 

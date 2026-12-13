@@ -98,6 +98,7 @@
     mdiAccountMultipleOutline,
     mdiAccountPlusOutline,
     mdiHomeGroup,
+    mdiImageFrame,
     mdiImageMultipleOutline,
     mdiLinkVariant,
   } from '@mdi/js';
@@ -976,6 +977,13 @@
           title: $t('frameleaf_sharing_also_links'),
           body: $t('frameleaf_sharing_also_links_body'),
           href: Route.sharedLinks(),
+        },
+        // FL-2021: the household's photo frames.
+        {
+          icon: mdiImageFrame,
+          title: $t('frameleaf_frames_title'),
+          body: $t('frameleaf_frames_row_body'),
+          href: commandCenterUrl('sharing', 'frames'),
         },
         // FL-998: an administrator's way to Linked households.
         ...(authManager.user.isAdmin

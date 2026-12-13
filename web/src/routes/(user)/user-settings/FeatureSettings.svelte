@@ -46,9 +46,10 @@
     type RailDestinationId,
   } from '$lib/frameleaf/navigation';
   import { createOwnPreferencesDraft } from '$lib/frameleaf/own-preferences-draft';
+  import { browserTimeZone } from '$lib/frameleaf/time-zones';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
-  import { getMemoryOccasions, type SidebarSection } from '@frameleaf/sdk';
+  import { getMemoryOccasions, listPushDevices, type SidebarSection } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
     mdiAccountGroupOutline,
@@ -135,6 +136,9 @@
     'memories.duration',
     'memories.occasions',
     'memories.occasionRegion',
+    'memories.onThisDayPush',
+    'memories.pushTime',
+    'memories.pushTimeZone',
     'people.enabled',
     'people.sidebarWeb',
     'people.minimumFaces',
@@ -323,9 +327,20 @@
   // FL-880: the switch is held off until someone is added as a mother or father. If the answer cannot be
   // read the setting stays usable: it changes nothing by itself.
   let hasParent = $state(true);
+  // FL-2019: the same for the photo from this day, which goes to phones and tablets that allow notifications.
+  let hasPhone = $state(true);
+  const setDayTime = (time: string) => {
+    if (time) {
+      store.set('memories.pushTime', time);
+      store.set('memories.pushTimeZone', browserTimeZone());
+    }
+  };
   onMount(() => {
     getMemoryOccasions()
       .then((status) => (hasParent = status.hasParent))
+      .catch(() => {});
+    listPushDevices()
+      .then(({ devices }) => (hasPhone = devices.length > 0))
       .catch(() => {});
   });
   const occasionRegion = $derived(
@@ -390,6 +405,36 @@
                           label: $t(occasionRegionLabel(region)),
                         }))}
                         onChange={(value) => store.set('memories.occasionRegion', value)}
+                      />
+                    </Row>
+                  {/if}
+                  <Row
+                    label={$t('frameleaf_prefs_tools_memories_day')}
+                    help={hasPhone
+                      ? $t('frameleaf_prefs_tools_memories_day_help')
+                      : $t('frameleaf_prefs_tools_memories_day_no_devices')}
+                  >
+                    <Switch
+                      label={$t('frameleaf_prefs_tools_memories_day')}
+                      checked={hasPhone && draft['memories.onThisDayPush']}
+                      held={!hasPhone}
+                      onChange={(value) => store.set('memories.onThisDayPush', value)}
+                    />
+                  </Row>
+                  {#if hasPhone && draft['memories.onThisDayPush']}
+                    <Row
+                      label={$t('frameleaf_prefs_tools_memories_day_time')}
+                      help={draft['memories.pushTimeZone']
+                        ? $t('frameleaf_prefs_tools_memories_day_time_help', {
+                            values: { zone: draft['memories.pushTimeZone'] },
+                          })
+                        : $t('frameleaf_prefs_tools_memories_day_time_help_server')}
+                    >
+                      <input
+                        type="time"
+                        aria-label={$t('frameleaf_prefs_tools_memories_day_time_label')}
+                        value={draft['memories.pushTime']}
+                        onchange={(event) => setDayTime(event.currentTarget.value)}
                       />
                     </Row>
                   {/if}

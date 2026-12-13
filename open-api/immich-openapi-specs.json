@@ -289,6 +289,153 @@
         "x-immich-state": "Stable"
       }
     },
+    "/admin/account-requests": {
+      "get": {
+        "description": "Account requests nobody has approved or declined yet, newest first.",
+        "operationId": "getAccountRequests",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AccountRequestResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List account requests",
+        "tags": [
+          "Users (admin)"
+        ],
+        "x-immich-admin-only": true,
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "adminUser.read"
+      }
+    },
+    "/admin/account-requests/{id}/approve": {
+      "post": {
+        "description": "Makes the account (never an administrator) with the chosen kind and storage, emails the person a link to choose their own password, and invites them to the chosen shared spaces. Needs email to be set up and a public address.",
+        "operationId": "approveAccountRequest",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountRequestApproveDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Approve an account request",
+        "tags": [
+          "Users (admin)"
+        ],
+        "x-immich-admin-only": true,
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "adminUser.create"
+      }
+    },
+    "/admin/account-requests/{id}/decline": {
+      "post": {
+        "description": "Removes the request from the list; nothing is sent to the person. They can ask again later.",
+        "operationId": "declineAccountRequest",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Decline an account request",
+        "tags": [
+          "Users (admin)"
+        ],
+        "x-immich-admin-only": true,
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "adminUser.create"
+      }
+    },
     "/admin/activity": {
       "get": {
         "description": "Every account’s activity log merged with what administrators did (`source: admin`), newest first. Filter by `userId`, `action`, `from` and `to`; page with `before` and `take`.",
@@ -12061,6 +12208,51 @@
         ],
         "x-immich-permission": "server.statistics",
         "x-immich-state": "Alpha"
+      },
+      "post": {
+        "description": "Counts the library again and compares it with how it was just before the last upgrade. It changes no photo and no setting.",
+        "operationId": "repeatUpgradeCheck",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpgradeCheckResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Repeat the library check after the last upgrade",
+        "tags": [
+          "Attention (admin)"
+        ],
+        "x-immich-admin-only": true,
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "server.statistics",
+        "x-immich-state": "Alpha"
       }
     },
     "/admin/user-groups": {
@@ -20083,6 +20275,78 @@
         "x-immich-state": "Beta"
       }
     },
+    "/assets/uploads/{id}/companions": {
+      "put": {
+        "description": "Sent before the photo parts, like the XMP sidecar. Kept for the owner only.",
+        "operationId": "attachAssetUploadCompanions",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "adjustmentData": {
+                    "description": "Photos adjustment data (AAE), at most 1 MB",
+                    "format": "binary",
+                    "type": "string"
+                  },
+                  "unadjustedOriginal": {
+                    "description": "The unedited original, when the photo uploaded is the rendered edit",
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Attach iPhone edit companions to a resumable photo upload",
+        "tags": [
+          "Assets"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Beta"
+          }
+        ],
+        "x-immich-permission": "asset.upload",
+        "x-immich-state": "Beta"
+      }
+    },
     "/assets/uploads/{id}/direct": {
       "post": {
         "description": "Version 1 complete data-only offer/answer; native upload ownership, durable offsets and receipts remain authoritative.",
@@ -20834,6 +21098,136 @@
           }
         ],
         "x-immich-permission": "asset.view"
+      }
+    },
+    "/assets/{id}/companions": {
+      "get": {
+        "description": "The Photos adjustment data and unedited original kept with an iPhone photo. Owner only.",
+        "operationId": "getAssetCompanions",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AssetCompanionFileResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List the iPhone edit companions of an asset",
+        "tags": [
+          "Assets"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Beta"
+          }
+        ],
+        "x-immich-permission": "asset.download",
+        "x-immich-state": "Beta"
+      }
+    },
+    "/assets/{id}/companions/{kind}": {
+      "get": {
+        "description": "Owner only.",
+        "operationId": "downloadAssetCompanion",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ios-adjustment",
+                "ios-unadjusted"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Download an iPhone edit companion of an asset",
+        "tags": [
+          "Assets"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Beta"
+          }
+        ],
+        "x-immich-permission": "asset.download",
+        "x-immich-state": "Beta"
       }
     },
     "/assets/{id}/creation/discard": {
@@ -26293,6 +26687,38 @@
         ],
         "x-immich-permission": "asset.read",
         "x-immich-state": "Beta"
+      }
+    },
+    "/auth/account-requests": {
+      "post": {
+        "description": "Ask for an account on this server with a name, email and optional message; no password is taken. The answer is the same whether the request is new, one is already waiting for that address, or the address already has an account. Not found when the server is not taking requests.",
+        "operationId": "createAccountRequest",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountRequestCreateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "summary": "Request an account",
+        "tags": [
+          "Authentication"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
       }
     },
     "/auth/admin-sign-up": {
@@ -37255,9 +37681,156 @@
         "x-immich-permission": "activity.read"
       }
     },
+    "/frames/devices": {
+      "get": {
+        "description": "The household’s paired frames, oldest first: name, what kind of device, who paired it and when, and when it last asked for photos.",
+        "operationId": "getFrameDevices",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FrameDeviceDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List paired frames",
+        "tags": [
+          "Memories"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "asset.read"
+      }
+    },
+    "/frames/devices/{id}": {
+      "delete": {
+        "description": "Signed in with a session (never a key), as an administrator or an adult; any of them can remove any frame. The frame’s next request gets 410 with the code `frame_removed`, and it has to be paired again.",
+        "operationId": "revokeFrameDevice",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Remove a frame",
+        "tags": [
+          "Memories"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      },
+      "patch": {
+        "description": "Signed in with a session (never a key), as an administrator or an adult; any of them can change any frame. A name has at most 40 characters; `sources: null` returns the frame to the household mix.",
+        "operationId": "updateFrameDevice",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FrameDeviceUpdateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrameDeviceDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Rename a frame or change what it shows",
+        "tags": [
+          "Memories"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
     "/frames/feed": {
       "get": {
-        "description": "A page of up to 50 photos picked for a photo frame, best first: Best Photos score, named people, recent photos, memories and anniversaries. Of a ten-minute burst a page keeps the best photo, and photos of one day are spread out. Of a stack only the top photo shows. Videos, screenshots, documents, archived, trashed, sensitive and Locked items never show, nor items your Locked rules hide. The feed starts over when it runs out.",
+        "description": "A page of up to 50 photos picked for a photo frame, best first: Best Photos score, named people, recent photos, memories and anniversaries. Of a ten-minute burst a page keeps the best photo, and photos of one day are spread out. Of a stack only the top photo shows. Videos, screenshots, documents, archived, trashed, sensitive and Locked items never show, nor items your Locked rules hide. The feed starts over when it runs out. Without `sources` it shows the household mix from frame settings, and their “Also left out” switches always apply.",
         "operationId": "getFrameFeed",
         "parameters": [
           {
@@ -37274,7 +37847,7 @@
             "name": "sources",
             "required": false,
             "in": "query",
-            "description": "What to show, comma separated: `highlights` (the default), `memories`, `album:<album id>`, `person:<person id>`. A photo in any of them can show.",
+            "description": "What to show, comma separated: `highlights`, `memories`, `album:<album id>`, `person:<person id>`. A photo in any of them can show. Left out: what the household chose in frame settings.",
             "schema": {
               "maxLength": 4096,
               "type": "string"
@@ -37315,6 +37888,510 @@
           }
         ],
         "x-immich-permission": "asset.read"
+      }
+    },
+    "/frames/pair/claim": {
+      "post": {
+        "description": "Signed in with a session (never a key), as an administrator or an adult: child and guest accounts get 403. Enter the six-character code a frame shows, and optionally a name and what it shows (left out: the household mix). A code works once and for ten minutes. A household pairs up to 10 frames; past that, 409 with the code `frame_limit`.",
+        "operationId": "claimFramePairing",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FramePairClaimDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrameDeviceDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Pair a frame with its code",
+        "tags": [
+          "Memories"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/frames/pair/offer": {
+      "post": {
+        "description": "Signed in with a session (never a key), as an administrator or an adult. A six-character code to type, or scan, on the frame; it works once and for ten minutes. Poll `frames/pair/offer/{offerId}` to learn when the frame entered it. 409 `frame_limit` when the household has 10 frames.",
+        "operationId": "createFramePairOffer",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FramePairOfferResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Make a code for a frame to enter",
+        "tags": [
+          "Memories"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/frames/pair/offer/{id}": {
+      "get": {
+        "description": "Signed in with the session that made the code. `pending` until the frame entered it, then `paired` with the frame; `expired` once it ran out.",
+        "operationId": "getFramePairOffer",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FramePairOfferStatusDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Ask whether a frame entered the code",
+        "tags": [
+          "Memories"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/frames/settings": {
+      "get": {
+        "description": "What every frame of the household shows, what it leaves out and how it looks. Anyone signed in can read them.",
+        "operationId": "getFrameSettings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrameSettingsDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Read the household’s frame settings",
+        "tags": [
+          "Memories"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "asset.read"
+      },
+      "put": {
+        "description": "Signed in with a session (never a key). Administrators and adults only: child and guest accounts get 403. Albums and people must be ones you can open.",
+        "operationId": "updateFrameSettings",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FrameSettingsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrameSettingsDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Change the household’s frame settings",
+        "tags": [
+          "Memories"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/frames/v1/assets/{id}/image": {
+      "get": {
+        "description": "For the frame itself, with its token in `x-frameleaf-frame-token`. The preview (screen size) or thumbnail of a photo this frame may show; any other photo is 404. Never the original file.",
+        "operationId": "getPairedFrameImage",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "size",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "preview",
+              "$ref": "#/components/schemas/FrameImageSize"
+            }
+          },
+          {
+            "name": "x-frameleaf-frame-token",
+            "in": "header",
+            "description": "The frame token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Read a photo of a paired frame’s feed",
+        "tags": [
+          "Memories"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/frames/v1/feed": {
+      "get": {
+        "description": "For the frame itself, with its token in `x-frameleaf-frame-token`. A page of up to 50 photos from the library of whoever paired it, from what this frame shows or else the household mix (Highlights and Memories), picked as the frame feed is; `sources` is ignored. Each item says why it was chosen (`reason`). Fetch each photo from `frames/v1/assets/{id}/image`. 410 with the code `frame_removed` once the frame was removed; 401 for a token that never paired. Through Frameleaf’s relay a frame is served only when the server’s plan includes the relay.",
+        "operationId": "getPairedFrameFeed",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "`nextCursor` of the page before; leave out to start the feed",
+            "schema": {
+              "maxLength": 512,
+              "type": "string"
+            }
+          },
+          {
+            "name": "sources",
+            "required": false,
+            "in": "query",
+            "description": "What to show, comma separated: `highlights`, `memories`, `album:<album id>`, `person:<person id>`. A photo in any of them can show. Left out: what the household chose in frame settings.",
+            "schema": {
+              "maxLength": 4096,
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-frameleaf-frame-token",
+            "in": "header",
+            "description": "The frame token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrameFeedResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Read a paired frame’s feed",
+        "tags": [
+          "Memories"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/frames/v1/look": {
+      "get": {
+        "description": "For the frame itself, with its token in `x-frameleaf-frame-token`: the household’s pace, clock, captions, night hours and motion. Answers 401, 403 and 410 as the feed does.",
+        "operationId": "getPairedFrameLook",
+        "parameters": [
+          {
+            "name": "x-frameleaf-frame-token",
+            "in": "header",
+            "description": "The frame token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrameSettingsLookDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Read how a paired frame should look",
+        "tags": [
+          "Memories"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/frames/v1/pair/poll": {
+      "post": {
+        "description": "Public, for the frame itself: ask every few seconds. Once the owner entered the code the answer carries the frame token, one time only; keep it and send it as `x-frameleaf-frame-token`. 404 when the pairing ran out.",
+        "operationId": "pollFramePairing",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FramePairPollDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FramePairPollResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Ask whether a frame was paired",
+        "tags": [
+          "Memories"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/frames/v1/pair/redeem": {
+      "post": {
+        "description": "Public, for the frame itself: the code Settings shows, typed or scanned, what the frame is (`kind`) and optionally a name. Returns the frame token; send it as `x-frameleaf-frame-token`. 400 when the code is wrong, used or out of time; 409 `frame_limit` when the household has 10 frames.",
+        "operationId": "redeemFramePairCode",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FramePairRedeemDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FramePairRedeemResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Pair a frame with a code from Settings",
+        "tags": [
+          "Memories"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/frames/v1/pair/start": {
+      "post": {
+        "description": "Public, for the frame itself, which may say what it is (`kind`). Returns a six-character code to show on the frame and a poll id to keep. An adult types the code into Settings within ten minutes.",
+        "operationId": "startFramePairing",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FramePairStartDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FramePairStartResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Start pairing a frame",
+        "tags": [
+          "Memories"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
       }
     },
     "/help/articles/{section}/{slug}": {
@@ -46582,6 +47659,21 @@
             }
           },
           {
+            "name": "includeSpaces",
+            "required": false,
+            "in": "query",
+            "description": "Also list memories made from shared spaces (`sourceSpace`), which hold other members’ items; left out otherwise",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ],
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "isHidden",
             "required": false,
             "in": "query",
@@ -47306,6 +48398,21 @@
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
               "type": "string"
+            }
+          },
+          {
+            "name": "includeSpaces",
+            "required": false,
+            "in": "query",
+            "description": "Also list memories made from shared spaces (`sourceSpace`), which hold other members’ items; left out otherwise",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ],
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -66760,6 +67867,50 @@
         "x-immich-state": "Alpha"
       }
     },
+    "/server/library-move": {
+      "get": {
+        "operationId": "getLibraryMoveNotice",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryMoveNoticeDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Whether a library move has paused uploads and changes, and until when",
+        "tags": [
+          "Server"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.2.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-state": "Alpha"
+      }
+    },
     "/server/library-move/manager": {
       "get": {
         "operationId": "getManagerLibraryMovePause",
@@ -70965,7 +72116,7 @@
     },
     "/shared-spaces/{id}/settings": {
       "put": {
-        "description": "The owner’s switch that lets editors name people and change the date, place and description of items in the space. Only the owner may change it. Returns the members, with the switch.",
+        "description": "The owner’s switch that lets editors name people and change the date, place and description of items in the space; only the owner may change it. And the caller’s own switch for whether items from the space may appear in their memories; any member may change it. Returns the members, with the switches.",
         "operationId": "updateSharedSpaceSettings",
         "parameters": [
           {
@@ -87598,9 +88749,18 @@
     },
     "/users/me/upload-skips": {
       "get": {
-        "description": "While \"do not upload what I deleted again\" is on (preferences backup.skipDeleted), the photos and videos you permanently deleted since then, by checksum, latest first. A phone or app that uploads one of them is refused with 409 deleted_by_owner. Items deleted while Locked are listed only for an unlocked session.",
+        "description": "While \"do not upload what I deleted again\" is on (preferences backup.skipDeleted), the photos and videos you permanently deleted since then, by checksum, latest first. A phone or app that uploads one of them is refused with 409 deleted_by_owner. Items deleted while Locked are listed only for an unlocked session. With includeTrashed, what you put in the Trash since then is listed too, so it can be brought back.",
         "operationId": "getUploadSkips",
         "parameters": [
+          {
+            "name": "includeTrashed",
+            "required": false,
+            "in": "query",
+            "description": "Also list what is still in the Trash, each with an assetId: not skipped yet, and can be brought back",
+            "schema": {
+              "type": "boolean"
+            }
+          },
           {
             "name": "limit",
             "required": false,
@@ -89089,6 +90249,94 @@
         "x-immich-permission": "workflow.read"
       }
     },
+    "/workflows/suggestions": {
+      "get": {
+        "description": "Up to three templates with the most photos in your library they would help with, leaving out ones you set up or dismissed. Counted in the background: the first answer can be empty.",
+        "operationId": "getWorkflowSuggestions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WorkflowSuggestionResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Suggested templates",
+        "tags": [
+          "Workflows"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.0.0",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "workflow.read"
+      }
+    },
+    "/workflows/suggestions/dismiss": {
+      "post": {
+        "description": "Stop suggesting this template.",
+        "operationId": "dismissWorkflowSuggestion",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowSuggestionDismissDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Dismiss a suggestion",
+        "tags": [
+          "Workflows"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.0.0",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "workflow.update"
+      }
+    },
     "/workflows/test-run": {
       "post": {
         "description": "Count the photos that would reach each action and block, and take each path, without running anything or changing a photo.",
@@ -90273,6 +91521,99 @@
           "subject",
           "userId",
           "via"
+        ],
+        "type": "object"
+      },
+      "AccountRequestApproveDto": {
+        "properties": {
+          "accountKind": {
+            "description": "standard (the default) or guest (starts with uploads paused). Never an administrator. A child account needs guardians, so it is refused here: make the account, then change it from Users",
+            "enum": [
+              "standard",
+              "child",
+              "guest"
+            ],
+            "type": "string"
+          },
+          "quotaSizeInBytes": {
+            "description": "Storage quota in bytes; null is no limit, left out is the space each new person gets",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "nullable": true,
+            "type": "integer"
+          },
+          "spaceIds": {
+            "description": "Shared spaces you own to invite them to, with edit rights",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "AccountRequestCreateDto": {
+        "properties": {
+          "email": {
+            "description": "Where you're written to if the request is approved",
+            "format": "email",
+            "pattern": "^[\\p{L}\\p{M}\\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?(?:\\.[\\p{L}\\p{N}](?:[\\p{L}\\p{M}\\p{N}-]{0,61}[\\p{L}\\p{M}\\p{N}])?)*$",
+            "type": "string"
+          },
+          "message": {
+            "description": "A short message for the administrators, so they know who is asking",
+            "maxLength": 300,
+            "type": "string"
+          },
+          "name": {
+            "description": "Your name",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "name"
+        ],
+        "type": "object"
+      },
+      "AccountRequestResponseDto": {
+        "properties": {
+          "createdAt": {
+            "description": "When they asked",
+            "format": "date-time",
+            "type": "string"
+          },
+          "email": {
+            "description": "The email address they gave",
+            "type": "string"
+          },
+          "id": {
+            "description": "Request ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "message": {
+            "description": "Their message, or null when they left none",
+            "nullable": true,
+            "type": "string"
+          },
+          "name": {
+            "description": "The name they gave",
+            "type": "string"
+          }
+        },
+        "required": [
+          "createdAt",
+          "email",
+          "id",
+          "message",
+          "name"
         ],
         "type": "object"
       },
@@ -93093,6 +94434,10 @@
       },
       "AdminConfigServerDto": {
         "properties": {
+          "accountRequests": {
+            "description": "Let people ask for an account from the sign-in page. Nobody gets in until an administrator approves them",
+            "type": "boolean"
+          },
           "automationsLocalNetwork": {
             "description": "Let automations send Frameleaf events to devices on this network, such as Home Assistant. Off: they only reach public https addresses",
             "type": "boolean"
@@ -100620,6 +101965,40 @@
         "required": [
           "action",
           "id"
+        ],
+        "type": "object"
+      },
+      "AssetCompanionFileResponseDto": {
+        "properties": {
+          "checksum": {
+            "description": "Base64 SHA-256 of the file",
+            "type": "string"
+          },
+          "createdAt": {
+            "description": "When it was stored",
+            "type": "string"
+          },
+          "fileName": {
+            "description": "Suggested file name",
+            "type": "string"
+          },
+          "kind": {
+            "description": "ios-adjustment (Photos adjustment data, AAE) or ios-unadjusted (unedited original)",
+            "type": "string"
+          },
+          "size": {
+            "description": "Size in bytes",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "checksum",
+          "createdAt",
+          "fileName",
+          "kind",
+          "size"
         ],
         "type": "object"
       },
@@ -118951,6 +120330,9 @@
           "readOnly": {
             "description": "Keep source originals and sidecars read-only. Fixed once created.",
             "type": "boolean"
+          },
+          "thumbnailMode": {
+            "$ref": "#/components/schemas/LibraryThumbnailMode"
           }
         },
         "required": [
@@ -126867,6 +128249,100 @@
         ],
         "type": "object"
       },
+      "FrameClockStyle": {
+        "description": "A small clock on the photo",
+        "enum": [
+          "off",
+          "time",
+          "timeAndDate"
+        ],
+        "type": "string"
+      },
+      "FrameDeviceDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "kind": {
+            "description": "What the frame said it is, empty when it did not say",
+            "type": "string"
+          },
+          "lastSeenAt": {
+            "description": "When the frame last asked for photos",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pairedAt": {
+            "description": "When it was paired",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "pairedBy": {
+            "description": "Who paired it: the frame shows their library",
+            "properties": {
+              "id": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "type": "object"
+          },
+          "sources": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FrameSourcesDto"
+              }
+            ],
+            "description": "What this frame shows; null when it shows the household mix",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "lastSeenAt",
+          "name",
+          "pairedAt",
+          "pairedBy",
+          "sources"
+        ],
+        "type": "object"
+      },
+      "FrameDeviceUpdateDto": {
+        "properties": {
+          "name": {
+            "description": "What the household calls this frame",
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          },
+          "sources": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FrameSourcesDto"
+              }
+            ],
+            "description": "What this frame shows; null for the household mix",
+            "nullable": true
+          }
+        },
+        "type": "object"
+      },
       "FrameFeedQueryDto": {
         "properties": {
           "cursor": {
@@ -126875,7 +128351,7 @@
             "type": "string"
           },
           "sources": {
-            "description": "What to show, comma separated: `highlights` (the default), `memories`, `album:<album id>`, `person:<person id>`. A photo in any of them can show.",
+            "description": "What to show, comma separated: `highlights`, `memories`, `album:<album id>`, `person:<person id>`. A photo in any of them can show. Left out: what the household chose in frame settings.",
             "maxLength": 4096,
             "type": "string"
           }
@@ -126902,6 +128378,23 @@
         ],
         "type": "object"
       },
+      "FrameImageQueryDto": {
+        "properties": {
+          "size": {
+            "$ref": "#/components/schemas/FrameImageSize",
+            "default": "preview"
+          }
+        },
+        "type": "object"
+      },
+      "FrameImageSize": {
+        "description": "`preview` fills a screen; `thumbnail` is small",
+        "enum": [
+          "preview",
+          "thumbnail"
+        ],
+        "type": "string"
+      },
       "FrameItemDto": {
         "properties": {
           "assetId": {
@@ -126921,9 +128414,17 @@
             "minimum": 0,
             "type": "integer"
           },
+          "isFavorite": {
+            "description": "Whether the person the feed is for gave it their own heart",
+            "type": "boolean"
+          },
           "isPortrait": {
             "description": "Taller than wide",
             "type": "boolean"
+          },
+          "reason": {
+            "description": "FL-858: why the photo was chosen, to show with the controls (\"On this day, 3 years ago\")",
+            "type": "string"
           },
           "takenAt": {
             "description": "When it was taken, in the local time of the photo",
@@ -126945,6 +128446,378 @@
           "takenAt",
           "width"
         ],
+        "type": "object"
+      },
+      "FrameNightMode": {
+        "description": "`off`: the screen sleeps with a faint clock; `dim`: much darker",
+        "enum": [
+          "off",
+          "dim"
+        ],
+        "type": "string"
+      },
+      "FramePairClaimDto": {
+        "properties": {
+          "code": {
+            "description": "The code the frame shows",
+            "maxLength": 32,
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "description": "Left out, the frame is called \"Frame\" until it is renamed",
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          },
+          "sources": {
+            "$ref": "#/components/schemas/FrameSourcesDto",
+            "description": "What this frame shows; left out, the household mix"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "FramePairOfferResponseDto": {
+        "properties": {
+          "code": {
+            "description": "Six characters to type, or scan, on the frame",
+            "type": "string"
+          },
+          "expiresAt": {
+            "description": "When the code stops working",
+            "format": "date-time",
+            "type": "string"
+          },
+          "offerId": {
+            "description": "Poll `frames/pair/offer/{offerId}` to learn when the frame entered the code",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "expiresAt",
+          "offerId"
+        ],
+        "type": "object"
+      },
+      "FramePairOfferStatusDto": {
+        "properties": {
+          "device": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FrameDeviceDto"
+              }
+            ],
+            "description": "The paired frame, once `status` is `paired`",
+            "nullable": true
+          },
+          "status": {
+            "description": "`pending` until the frame entered the code, then `paired`; `expired` once it ran out",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device",
+          "status"
+        ],
+        "type": "object"
+      },
+      "FramePairPollDto": {
+        "properties": {
+          "pollId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "pollId"
+        ],
+        "type": "object"
+      },
+      "FramePairPollResponseDto": {
+        "properties": {
+          "paired": {
+            "description": "False while nobody has entered the code yet",
+            "type": "boolean"
+          },
+          "token": {
+            "description": "The frame token, given once: send it as `x-frameleaf-frame-token`. Null while not paired",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "paired",
+          "token"
+        ],
+        "type": "object"
+      },
+      "FramePairRedeemDto": {
+        "properties": {
+          "code": {
+            "description": "The code Settings shows",
+            "maxLength": 32,
+            "minLength": 1,
+            "type": "string"
+          },
+          "kind": {
+            "description": "What the frame is, as Settings lists it: free text such as `tablet`, `androidtv` or `browser`",
+            "maxLength": 40,
+            "type": "string"
+          },
+          "name": {
+            "description": "Left out, the frame is called \"Frame\" until it is renamed",
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "FramePairRedeemResponseDto": {
+        "properties": {
+          "token": {
+            "description": "The frame token: send it as `x-frameleaf-frame-token`",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "type": "object"
+      },
+      "FramePairStartDto": {
+        "properties": {
+          "kind": {
+            "description": "What the frame is, as Settings lists it: free text such as `tablet`, `androidtv` or `browser`",
+            "maxLength": 40,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "FramePairStartResponseDto": {
+        "properties": {
+          "code": {
+            "description": "Six characters the frame shows; an adult types them into Settings",
+            "type": "string"
+          },
+          "expiresAt": {
+            "description": "When the code stops working",
+            "format": "date-time",
+            "type": "string"
+          },
+          "pollId": {
+            "description": "What the frame sends to `pair/poll`; keep it on the frame",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "expiresAt",
+          "pollId"
+        ],
+        "type": "object"
+      },
+      "FrameSettingsDto": {
+        "properties": {
+          "look": {
+            "$ref": "#/components/schemas/FrameSettingsLookDto"
+          },
+          "skips": {
+            "$ref": "#/components/schemas/FrameSettingsSkipsDto"
+          },
+          "sources": {
+            "$ref": "#/components/schemas/FrameSettingsSourcesDto"
+          }
+        },
+        "required": [
+          "look",
+          "skips",
+          "sources"
+        ],
+        "type": "object"
+      },
+      "FrameSettingsLookDto": {
+        "properties": {
+          "captions": {
+            "description": "The place and the year under the photo",
+            "type": "boolean"
+          },
+          "clock": {
+            "$ref": "#/components/schemas/FrameClockStyle"
+          },
+          "depthMotion": {
+            "description": "Gentle depth motion, where the device does not ask for reduced motion",
+            "type": "boolean"
+          },
+          "intervalSeconds": {
+            "description": "Seconds between photos: one of 15, 30, 60, 300, 900, 3600, 86400",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "night": {
+            "$ref": "#/components/schemas/FrameSettingsNightDto",
+            "description": "Night hours, by each frame’s own clock"
+          },
+          "twoUp": {
+            "description": "Two upright photos side by side on a wide screen",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "captions",
+          "clock",
+          "depthMotion",
+          "intervalSeconds",
+          "night",
+          "twoUp"
+        ],
+        "type": "object"
+      },
+      "FrameSettingsNightDto": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "from": {
+            "description": "A time of day, `HH:MM` on a 24-hour clock",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/FrameNightMode"
+          },
+          "until": {
+            "description": "A time of day, `HH:MM` on a 24-hour clock",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "from",
+          "mode",
+          "until"
+        ],
+        "type": "object"
+      },
+      "FrameSettingsSkipsDto": {
+        "properties": {
+          "archived": {
+            "description": "Leave out archived photos",
+            "type": "boolean"
+          },
+          "blurryAndNearCopies": {
+            "description": "Leave out blurry photos and near-copies",
+            "type": "boolean"
+          },
+          "sharedWithYou": {
+            "description": "Leave out photos someone else shared with the viewer",
+            "type": "boolean"
+          },
+          "unnamedPeople": {
+            "description": "Leave out photos of people who have no name",
+            "type": "boolean"
+          },
+          "videos": {
+            "description": "Leave out videos",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "archived",
+          "blurryAndNearCopies",
+          "sharedWithYou",
+          "unnamedPeople",
+          "videos"
+        ],
+        "type": "object"
+      },
+      "FrameSettingsSourcesDto": {
+        "properties": {
+          "albumIds": {
+            "description": "Albums whose every photo can show",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "highlights": {
+            "description": "The best recent photos of the library",
+            "type": "boolean"
+          },
+          "memories": {
+            "description": "On this day in past years, trips and other memories",
+            "type": "boolean"
+          },
+          "personIds": {
+            "description": "People to show more of",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": "array"
+          }
+        },
+        "required": [
+          "albumIds",
+          "highlights",
+          "memories",
+          "personIds"
+        ],
+        "type": "object"
+      },
+      "FrameSourcesDto": {
+        "properties": {
+          "albumIds": {
+            "default": [],
+            "description": "Albums",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "highlights": {
+            "default": true,
+            "description": "The whole library, best first",
+            "type": "boolean"
+          },
+          "memories": {
+            "default": true,
+            "description": "Photos in memories",
+            "type": "boolean"
+          },
+          "personIds": {
+            "default": [],
+            "description": "People",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": "array"
+          }
+        },
         "type": "object"
       },
       "FrameleafAccountLinkResponseDto": {
@@ -137452,7 +139325,7 @@
             "type": "array"
           },
           "categories": {
-            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value",
+            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety, advanced; ignore any other value",
             "items": {
               "type": "string"
             },
@@ -137494,6 +139367,15 @@
           "title": {
             "description": "Template title",
             "type": "string"
+          },
+          "tree": {
+            "description": "For a template that needs Advanced: its actions and blocks, as a workflow tree. Build the automation from this instead of steps; a blank path steps.<index> means the action at that position in steps",
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "maxItems": 100,
+            "type": "array"
           },
           "trigger": {
             "enum": [
@@ -138033,6 +139915,35 @@
         ],
         "type": "object"
       },
+      "LibraryMoveNoticeDto": {
+        "properties": {
+          "lastContactAt": {
+            "description": "When the Manager was last heard from (ISO 8601)",
+            "nullable": true,
+            "type": "string"
+          },
+          "leaseExpiresAt": {
+            "description": "When the pause lifts by itself (ISO 8601)",
+            "nullable": true,
+            "type": "string"
+          },
+          "paused": {
+            "description": "Uploads, changes and background work are paused for a library move",
+            "type": "boolean"
+          },
+          "stalled": {
+            "description": "The Manager has not been heard from for a while, so the move was probably left unfinished",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "lastContactAt",
+          "leaseExpiresAt",
+          "paused",
+          "stalled"
+        ],
+        "type": "object"
+      },
       "LibraryMovePauseDto": {
         "additionalProperties": false,
         "properties": {
@@ -138413,6 +140324,9 @@
             ],
             "description": "The latest scan, or null if the library was never scanned",
             "nullable": true
+          },
+          "thumbnailMode": {
+            "$ref": "#/components/schemas/LibraryThumbnailMode"
           },
           "updatedAt": {
             "description": "Last update date",
@@ -138955,6 +140869,14 @@
           "contains"
         ],
         "type": "object"
+      },
+      "LibraryThumbnailMode": {
+        "description": "When thumbnails and previews are made: while the library is scanned (ahead), or when a photo is first shown (on-demand)",
+        "enum": [
+          "ahead",
+          "on-demand"
+        ],
+        "type": "string"
       },
       "LibraryViewResponse": {
         "description": "Library View menu choices",
@@ -146491,12 +148413,16 @@
             "description": "Whether to make Mother's Day and Father's Day memories",
             "type": "boolean"
           },
+          "onThisDayPush": {
+            "description": "Whether to send one photo from this day in past years, at most once a day; on by default",
+            "type": "boolean"
+          },
           "pushTime": {
-            "description": "When the On this day notification arrives, as HH:mm on your clock",
+            "description": "When the On this day notification arrives, as HH:mm on each device's own clock",
             "type": "string"
           },
           "pushTimeZone": {
-            "description": "Your time zone for pushTime; empty follows the server",
+            "description": "The time zone for pushTime on a device that has not registered its own; empty follows the server",
             "type": "string"
           },
           "sidebarWeb": {
@@ -146513,6 +148439,7 @@
           "enabled",
           "occasionRegion",
           "occasions",
+          "onThisDayPush",
           "pushTime",
           "pushTimeZone",
           "sidebarWeb",
@@ -146551,13 +148478,17 @@
             "description": "Whether to make Mother's Day and Father's Day memories",
             "type": "boolean"
           },
+          "onThisDayPush": {
+            "description": "Whether to send one photo from this day in past years, at most once a day; on by default",
+            "type": "boolean"
+          },
           "pushTime": {
-            "description": "When the On this day notification arrives, as HH:mm on your clock",
+            "description": "When the On this day notification arrives, as HH:mm on each device's own clock",
             "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
             "type": "string"
           },
           "pushTimeZone": {
-            "description": "Your time zone for pushTime, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too",
+            "description": "The time zone for pushTime on a device that has not registered its own, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too",
             "maxLength": 64,
             "type": "string"
           },
@@ -147098,6 +149029,16 @@
               }
             ]
           },
+          "sourceSpace": {
+            "$ref": "#/components/schemas/MemorySourceSpaceDto",
+            "description": "The shared space this memory's items come from; absent for the owner's own memories",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
           "title": {
             "description": "The owner's own title, when they set one",
             "nullable": true,
@@ -147149,6 +149090,16 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
+          },
+          "includeSpaces": {
+            "description": "Also list memories made from shared spaces (`sourceSpace`), which hold other members’ items; left out otherwise",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
           },
           "isHidden": {
             "description": "Only the memories the owner hid (true); hidden memories are left out otherwise",
@@ -147323,6 +149274,25 @@
           "type",
           "visibility",
           "width"
+        ],
+        "type": "object"
+      },
+      "MemorySourceSpaceDto": {
+        "properties": {
+          "id": {
+            "description": "Shared space ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "name": {
+            "description": "The shared space name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
         ],
         "type": "object"
       },
@@ -173934,7 +175904,7 @@
             "type": "array"
           },
           "categories": {
-            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value",
+            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety, advanced; ignore any other value",
             "items": {
               "type": "string"
             },
@@ -173976,6 +175946,15 @@
           "title": {
             "description": "Template title",
             "type": "string"
+          },
+          "tree": {
+            "description": "For a template that needs Advanced: its actions and blocks, as a workflow tree. Build the automation from this instead of steps; a blank path steps.<index> means the action at that position in steps",
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "maxItems": 100,
+            "type": "array"
           },
           "trigger": {
             "description": "Trigger to store on a workflow, for example CloudBackupFailed",
@@ -174124,7 +176103,7 @@
             "type": "array"
           },
           "categories": {
-            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value",
+            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety, advanced; ignore any other value",
             "items": {
               "type": "string"
             },
@@ -174166,6 +176145,15 @@
           "title": {
             "description": "Template title",
             "type": "string"
+          },
+          "tree": {
+            "description": "For a template that needs Advanced: its actions and blocks, as a workflow tree. Build the automation from this instead of steps; a blank path steps.<index> means the action at that position in steps",
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "maxItems": 100,
+            "type": "array"
           },
           "trigger": {
             "$ref": "#/components/schemas/WorkflowTrigger",
@@ -178034,6 +180022,11 @@
             "minLength": 1,
             "type": "string"
           },
+          "timeZone": {
+            "description": "The device's own time zone, such as America/Edmonton, for notifications sent at a time of day; send it again when it changes. Without it the account's time zone is used; one the server does not know is ignored",
+            "maxLength": 64,
+            "type": "string"
+          },
           "unifiedPushAuth": {
             "description": "The Web Push authentication secret (`auth`): 16 bytes, base64url (RFC 8291)",
             "maxLength": 64,
@@ -178231,6 +180224,11 @@
             "description": "A rotated APNs or FCM token",
             "maxLength": 4096,
             "minLength": 1,
+            "type": "string"
+          },
+          "timeZone": {
+            "description": "The device's own time zone, such as America/Edmonton, for notifications sent at a time of day; send it again when it changes. Without it the account's time zone is used; one the server does not know is ignored",
+            "maxLength": 64,
             "type": "string"
           },
           "unifiedPushAuth": {
@@ -186844,6 +188842,10 @@
       },
       "ServerConfigDto": {
         "properties": {
+          "accountRequests": {
+            "description": "Whether people can ask for an account from the sign-in page (an administrator approves each one)",
+            "type": "boolean"
+          },
           "basePath": {
             "description": "The sub-path a reverse proxy serves Frameleaf under (FRAMELEAF_BASE_PATH), such as /frameleaf; empty at the root",
             "type": "string"
@@ -189245,6 +191247,16 @@
               }
             ]
           },
+          "includeInMemories": {
+            "description": "The caller's own switch: items from this space may appear in their memories",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
           "members": {
             "description": "Members and pending invitations, owner first",
             "items": {
@@ -189493,13 +191505,20 @@
       "SharedSpaceSettingsDto": {
         "properties": {
           "editorsCanEditDetails": {
-            "description": "Editors may name people and change the date, place and description of items in the space. Each change is listed and can be undone.",
+            "description": "Editors may name people and change the date, place and description of items in the space. Each change is listed and can be undone. Only the owner may change it.",
             "type": "boolean"
+          },
+          "includeInMemories": {
+            "description": "The caller's own switch: items from this space may appear in their memories. Any member may change it.",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
           }
         },
-        "required": [
-          "editorsCanEditDetails"
-        ],
         "type": "object"
       },
       "SidebarResponse": {
@@ -195039,6 +197058,11 @@
           "source": {
             "$ref": "#/components/schemas/StudioMediaFactsSource"
           },
+          "sourceTimecode": {
+            "description": "The file's own start timecode as the camera wrote it (HH:MM:SS:FF, `;` before the frames for drop-frame); null when it carries none",
+            "nullable": true,
+            "type": "string"
+          },
           "type": {
             "$ref": "#/components/schemas/AssetTypeEnum"
           },
@@ -196978,6 +199002,13 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "sourceTimecodes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Each placed library video's own start timecode (HH:MM:SS:FF, `;` before the frames for drop-frame), by asset id. Videos without one, and sources that did not resolve for the acting account, are left out",
+            "type": "object"
           },
           "unsupportedSources": {
             "description": "Placed videos this server cannot decode, refused as 'unsupported-source' when admitted. The owner's only; empty for a reviewer",
@@ -202976,10 +205007,12 @@
         "type": "object"
       },
       "TakeoutFormat": {
-        "description": "The kind of export the import reads: a Google Photos Takeout, or a Flickr account export",
+        "description": "The kind of export the import reads: a Google Photos Takeout, a Flickr account export, a WhatsApp chat export or a Telegram Desktop export",
         "enum": [
           "google",
-          "flickr"
+          "flickr",
+          "whatsapp",
+          "telegram"
         ],
         "type": "string"
       },
@@ -203156,6 +205189,10 @@
             "description": "The source said the photo was not public; it goes into Locked only when `lockPrivate` is chosen",
             "type": "boolean"
           },
+          "sender": {
+            "description": "Who sent the photo in a chat; written in front of the description only when `senderInDescription` is chosen",
+            "type": "string"
+          },
           "tags": {
             "description": "Tags the source recorded",
             "items": {
@@ -203183,6 +205220,10 @@
       },
       "TakeoutOptionsDto": {
         "properties": {
+          "albumPerChat": {
+            "description": "Chat exports: make an album for each chat, named after it; omitted means true",
+            "type": "boolean"
+          },
           "albums": {
             "default": true,
             "description": "Recreate album memberships, including for photos already in the library",
@@ -203231,6 +205272,10 @@
             "maxItems": 20000,
             "type": "array"
           },
+          "senderInDescription": {
+            "description": "Chat exports: start the description of each photo with who sent it (“Sent by Morgan”); omitted means false",
+            "type": "boolean"
+          },
           "sidecarReview": {
             "default": false,
             "description": "Let the owner choose for items whose metadata sidecars disagree; they wait while everything else imports. Off imports them with the most likely sidecar",
@@ -203246,6 +205291,10 @@
       },
       "TakeoutOptionsResponseDto": {
         "properties": {
+          "albumPerChat": {
+            "description": "Present and false when albums per chat were turned off",
+            "type": "boolean"
+          },
           "albums": {
             "type": "boolean"
           },
@@ -203262,7 +205311,7 @@
             "type": "boolean"
           },
           "format": {
-            "description": "The kind of export the import reads, when it is not a Google Photos Takeout: `flickr`",
+            "description": "The kind of export the import reads, when it is not a Google Photos Takeout: `flickr`, `whatsapp` or `telegram`",
             "type": "string"
           },
           "includeTrashed": {
@@ -203280,6 +205329,10 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "senderInDescription": {
+            "description": "The sender’s name is written to each photo’s description",
+            "type": "boolean"
           },
           "sidecarReview": {
             "type": "boolean"
@@ -203409,6 +205462,42 @@
         "properties": {
           "missingMetadata": {
             "description": "Photos and videos imported without the details the source kept for them",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "notIncluded": {
+            "description": "Chat exports: photos and videos a chat mentions that the export does not contain",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "skippedAudio": {
+            "description": "Chat exports: audio files left out",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "skippedDocuments": {
+            "description": "Chat exports: documents left out",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "skippedOther": {
+            "description": "Chat exports: other attachments left out",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "skippedStickers": {
+            "description": "Chat exports: stickers left out",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "skippedVoiceNotes": {
+            "description": "Chat exports: voice notes left out",
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
             "type": "integer"
@@ -206645,6 +208734,9 @@
           "removeFolderAlbums": {
             "description": "When folderAlbums is turned off: true deletes the folder albums (their photos stay in the library); left out or false keeps them as ordinary albums.",
             "type": "boolean"
+          },
+          "thumbnailMode": {
+            "$ref": "#/components/schemas/LibraryThumbnailMode"
           }
         },
         "type": "object"
@@ -206763,11 +208855,24 @@
             "nullable": true,
             "type": "integer"
           },
+          "checked": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UpgradeCheckedDto"
+              }
+            ],
+            "description": "What the check found here; null before the first one",
+            "nullable": true
+          },
           "checkedAt": {
             "description": "When the check ran",
             "format": "date-time",
             "nullable": true,
             "type": "string"
+          },
+          "checking": {
+            "description": "The check after the upgrade to this version has not finished yet; the rest is the check before it",
+            "type": "boolean"
           },
           "counts": {
             "description": "Row counts of the key tables, before and after",
@@ -206809,7 +208914,9 @@
         "required": [
           "assetsAfter",
           "assetsBefore",
+          "checked",
           "checkedAt",
+          "checking",
           "counts",
           "findings",
           "fromVersion",
@@ -206836,6 +208943,10 @@
             "nullable": true,
             "type": "string"
           },
+          "checking": {
+            "description": "The check after the upgrade to this version has not finished yet; the rest is the check before it",
+            "type": "boolean"
+          },
           "fromVersion": {
             "description": "The version before the upgrade",
             "nullable": true,
@@ -206861,10 +208972,47 @@
         },
         "required": [
           "checkedAt",
+          "checking",
           "fromVersion",
           "reason",
           "state",
           "toVersion"
+        ],
+        "type": "object"
+      },
+      "UpgradeCheckedDto": {
+        "properties": {
+          "folders": {
+            "description": "The external libraries whose folders were looked at",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "newestAt": {
+            "description": "When the newest photo or video was added",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "photos": {
+            "description": "Photos now",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "videos": {
+            "description": "Videos now",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "folders",
+          "newestAt",
+          "photos",
+          "videos"
         ],
         "type": "object"
       },
@@ -206902,13 +209050,23 @@
       },
       "UploadSkipItemDto": {
         "properties": {
+          "assetId": {
+            "description": "Set while the item is still in the Trash (only with includeTrashed): it can be brought back, and has a thumbnail",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
           "checksum": {
             "description": "The deleted file, as the hex digest of its bytes (SHA-256; SHA-1 for items stored before it)",
             "type": "string"
           },
           "deletedAt": {
-            "description": "When it was last permanently deleted",
+            "description": "When it was last permanently deleted, or put in the Trash for an item with an assetId",
             "format": "date-time",
+            "type": "string"
+          },
+          "originalFileName": {
+            "description": "The file name it had when it was deleted, when that was kept. Left out for a permanently deleted item while this session hides people, pets or tags",
             "type": "string"
           },
           "wasLocked": {
@@ -206925,6 +209083,10 @@
       },
       "UploadSkipListDto": {
         "properties": {
+          "includeTrashed": {
+            "description": "Also list what is still in the Trash, each with an assetId: not skipped yet, and can be brought back",
+            "type": "boolean"
+          },
           "limit": {
             "default": 50,
             "description": "Items per page",
@@ -211923,6 +214085,39 @@
           "id",
           "method",
           "storedSecrets"
+        ],
+        "type": "object"
+      },
+      "WorkflowSuggestionDismissDto": {
+        "properties": {
+          "templateKey": {
+            "description": "The template not to suggest again",
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "templateKey"
+        ],
+        "type": "object"
+      },
+      "WorkflowSuggestionResponseDto": {
+        "properties": {
+          "count": {
+            "description": "How many photos in your library it would help with",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "templateKey": {
+            "description": "The suggested template",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "templateKey"
         ],
         "type": "object"
       },

@@ -192,6 +192,26 @@ it('accepts plugin-owned state into the active snapshot without accepting an int
   ).rejects.toThrow();
 });
 
+it('keeps the album the owner chose while a step was finding one by name', async () => {
+  const { ctx } = setup();
+  const repository = ctx.get(WorkflowRepository);
+  const { user } = await ctx.newUser();
+  const config = { albumName: 'Trips', albumIds: ['chosen'] };
+  const definition = toDefinition({ trigger: 'AssetChanged', steps: [{ method: 'plugin#album', config }] });
+  const workflow = await repository.create(
+    { ownerId: user.id, trigger: WorkflowTrigger.AssetChanged, enabled: true },
+    definition,
+    [],
+  );
+  await repository.updateStepConfig(workflow.id, definition.steps[0]!.id, { ...config, albumIds: ['found'] });
+  const stored = await database
+    .selectFrom('workflow_definition')
+    .select('definition')
+    .where('workflowId', '=', workflow.id)
+    .executeTakeFirstOrThrow();
+  expect(workflowActions((stored.definition as typeof definition).steps)[0]?.config).toEqual(config);
+});
+
 it('admits a workflow and asset once across sibling jobs in the same causal chain, while allowing its retry', async () => {
   const { ctx } = setup();
   const repository = ctx.get(WorkflowRepository);

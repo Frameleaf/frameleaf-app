@@ -51,6 +51,7 @@ import { HDR_RENDITION_RENDERER_VERSION } from 'src/utils/image-rendition.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { effectiveVisibility, getLockedOwnerId, isLocked, isNotLocked, notLockedOrOwnedBy } from 'src/utils/locked.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
+import { thumbnailsMadeAhead } from 'src/utils/thumbnail-mode.js';
 
 /**
  * FL-1287: a partner copy with a live source never renders its own thumbnails; it shares the source's, handed
@@ -230,13 +231,24 @@ export class AssetJobRepository {
   /** Select only inputs each normal processor can use, with no other live job for the same step. */
   selectionForUnfinished(
     name: ReconciledJob,
-    options: { queue: QueueName; fullsizeEnabled: boolean; videoPolicy: string; after?: string | null },
+    options: {
+      queue: QueueName;
+      fullsizeEnabled: boolean;
+      videoPolicy: string;
+      previewsRead?: boolean;
+      after?: string | null;
+    },
   ) {
     const selection = {
       [JobName.AssetExtractMetadata]: () =>
         this.selectionForMetadataExtraction(false, true, true).where(originalNotMissing),
       [JobName.AssetGenerateThumbnails]: () =>
-        this.selectionForThumbnailJob({ force: false, fullsizeEnabled: options.fullsizeEnabled, hdrBackfill: true }),
+        this.selectionForThumbnailJob({
+          force: false,
+          fullsizeEnabled: options.fullsizeEnabled,
+          hdrBackfill: true,
+          previewsRead: options.previewsRead,
+        }),
       [JobName.AssetEncodeVideo]: () =>
         this.selectionForVideoConversion(false)
           .innerJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
@@ -563,7 +575,13 @@ export class AssetJobRepository {
     return this.selectionForThumbnailJob(options).stream();
   }
 
-  selectionForThumbnailJob(options: { force: boolean | undefined; fullsizeEnabled: boolean; hdrBackfill?: boolean }) {
+  selectionForThumbnailJob(options: {
+    force: boolean | undefined;
+    fullsizeEnabled: boolean;
+    hdrBackfill?: boolean;
+    /** FL-980: machine learning reads previews, so an on-demand library's photos are caught up like any other */
+    previewsRead?: boolean;
+  }) {
     return this.db
       .selectFrom('asset')
       .select(['asset.id', 'asset.isEdited'])
@@ -579,6 +597,8 @@ export class AssetJobRepository {
           .where(rawSensorNotGivenUp)
           .where(pictureNotGivenUp)
           .where(sql<boolean>`NOT ${waitsForSourceThumbnails}`)
+          // FL-980: an on-demand library's photos get theirs when first viewed
+          .where(thumbnailsMadeAhead(options.previewsRead))
           .where(({ exists, selectFrom }) =>
             exists(selectFrom('asset_exif').select('assetId').whereRef('asset_exif.assetId', '=', 'asset.id')),
           )
@@ -678,6 +698,14 @@ export class AssetJobRepository {
           ).as('files'),
         )
         .select(withEdits)
+        // FL-980: whether its library makes thumbnails when first viewed (`thumbnailsWaitForView`)
+        .select((eb) =>
+          eb
+            .selectFrom('library')
+            .select('library.thumbnailMode')
+            .whereRef('library.id', '=', 'asset.libraryId')
+            .as('libraryThumbnailMode'),
+        )
         .$call(withExifInner)
         .leftJoin('asset_video', 'asset_video.assetId', 'asset.id')
         .select((eb) => withVideoStream(eb).as('videoStream'))

@@ -12,6 +12,23 @@ describe('setting words (FL-368)', () => {
   });
   const $t = () => get(t);
 
+  it('names "Don’t upload photos I deleted in Frameleaf again" in the account history, on Phones (FL-1625)', () => {
+    expect(
+      describeChange($t(), 'preference', { path: 'backup.skipDeleted.enabled', before: false, after: true }),
+    ).toMatchObject({
+      label: 'Don’t upload photos I deleted in Frameleaf again',
+      said: 'Don’t upload photos I deleted in Frameleaf again turned on',
+      page: { area: 'utilities', section: 'phones' },
+    });
+    expect(
+      describeChange($t(), 'preference', {
+        path: 'backup.skipDeleted.since',
+        before: null,
+        after: '2026-12-10T08:00:00.000Z',
+      }).label,
+    ).toBe('Deleted photos skipped from');
+  });
+
   it('says a switch as turned on or off, under the label on its page', () => {
     expect(describeChange($t(), 'preference', { path: 'ratings.enabled', before: false, after: true })).toMatchObject({
       label: 'Star ratings',
@@ -94,6 +111,7 @@ describe('setting words (FL-368)', () => {
     expect(settingPage('server', 'newVersionCheck.enabled')).toEqual({ area: 'server', section: 'version-check' });
     expect(settingPage('server', 'server.publicUsers')).toEqual({ area: 'users', section: 'accounts' });
     expect(settingPage('server', 'server.userVisibility')).toEqual({ area: 'users', section: 'accounts' });
+    expect(settingPage('server', 'server.accountRequests')).toEqual({ area: 'users', section: 'accounts' });
     expect(settingPage('preference', 'emailNotifications.albumInvite')).toEqual({
       area: 'notifications',
       section: 'email-preferences',

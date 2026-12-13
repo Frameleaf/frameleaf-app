@@ -25,6 +25,15 @@ vitest.mock('src/utils/public-fetch.js', async (importOriginal) => {
   return { ...actual, sendWebhook: vitest.fn(actual.sendWebhook), fetchAutomationHop: vitest.fn() };
 });
 
+// FL-2078: analysis only holds a photo back while machine learning as a whole is on
+const analysisCases = [
+  { enabled: false, nsfw: false, description: true, runs: true },
+  { enabled: false, nsfw: true, description: false, runs: true },
+  { enabled: true, nsfw: false, description: true, runs: false },
+  { enabled: true, nsfw: true, description: false, runs: false },
+  { enabled: true, nsfw: false, description: false, runs: true },
+];
+
 describe(WorkflowExecutionService.name, () => {
   let sut: WorkflowExecutionService;
   let mocks: ServiceMocks;
@@ -450,6 +459,28 @@ describe(WorkflowExecutionService.name, () => {
       expect(update).not.toHaveBeenCalled();
     });
 
+    it.each(analysisCases)(
+      'with machine learning $enabled, sensitive check $nsfw and descriptions $description, a photo not analysed yet runs: $runs',
+      async ({ enabled, nsfw, description, runs }) => {
+        setup();
+        (sut as unknown as { getConfig: () => Promise<unknown> }).getConfig = vitest.fn().mockResolvedValue({
+          machineLearning: {
+            enabled,
+            nsfwDetection: { enabled: nsfw },
+            imageDescription: { enabled: description },
+          },
+        });
+        mocks.workflow.isWorkflowEligible.mockImplementation((_id, { requireEnrichment }) =>
+          Promise.resolve(!requireEnrichment),
+        );
+        mocks.plugin.callMethod.mockResolvedValue({});
+
+        await sut.handleAssetTrigger({ workflowId, assetId });
+
+        expect(mocks.plugin.callMethod.mock.calls.length > 0).toBe(runs);
+      },
+    );
+
     it('freezes the prepared source in an automatic retry', async () => {
       setup();
       const source = { filter: { takenAt: { gte: new Date('2026-10-01Z') } } };
@@ -609,6 +640,66 @@ describe(WorkflowExecutionService.name, () => {
         expect(mocks.plugin.callMethod).toHaveBeenCalledWith(
           expect.any(Object),
           expect.objectContaining({ config: { url: 'https://hooks.example.test/Lisbon 2026?with=Emma and Noah' } }),
+          expect.any(Object),
+        );
+      });
+
+      it('keeps the album learned for a plain name, not the one for a name with a value in it', async () => {
+        const [plainId, namedId] = [newUuid(), newUuid()];
+        const [plain, named] = ['Trips', '{{city}}'].map((albumName) => ({ albumName, albumIds: [] }));
+        setup({
+          definitionSteps: [
+            block('setVar', { name: 'trip', value: 'x' }),
+            action(plainId, 'assetAddToAlbums', plain),
+            action(namedId, 'assetAddToAlbums', named),
+          ] as never,
+          steps: [
+            runnableStep(plainId, 'assetAddToAlbums', 0, plain),
+            runnableStep(namedId, 'assetAddToAlbums', 1, named),
+          ],
+          methods: [method('assetAddToAlbums')],
+        });
+        mocks.workflow.getForAssetV1.mockResolvedValue({ id: assetId, ownerId, exifInfo: { city: 'Lisbon' } } as never);
+        mocks.plugin.callMethod.mockImplementation((_method, payload) => {
+          const { config } = payload as { config: Record<string, unknown> };
+          return Promise.resolve({ config: { ...config, albumIds: [newUuid()] } });
+        });
+        mocks.workflow.updateStepConfig.mockResolvedValue();
+
+        await sut.handleAssetTrigger({ workflowId, assetId });
+
+        expect(mocks.plugin.callMethod).toHaveBeenLastCalledWith(
+          expect.any(Object),
+          expect.objectContaining({ config: { albumName: 'Lisbon', albumIds: [] } }),
+          expect.any(Object),
+        );
+        expect(mocks.workflow.updateStepConfig).toHaveBeenCalledExactlyOnceWith(
+          workflowId,
+          plainId,
+          expect.any(Object),
+        );
+      });
+
+      it('does not guess who was named when a retry of a person-named run has several people', async () => {
+        const config = { url: 'https://hooks.example.test/{{person}}' };
+        const workflow = setup({
+          definitionSteps: [
+            block('setVar', { name: 'who', value: 'x' }),
+            action(webhookId, 'webhook', config),
+          ] as never,
+          steps: [runnableStep(webhookId, 'webhook', 0, config)],
+        });
+        workflow.trigger = WorkflowTrigger.PersonNamed;
+        mocks.workflow.getPersonNames.mockResolvedValue(['Emma', 'Noah']);
+        mocks.plugin.callMethod.mockResolvedValue({});
+
+        await expect(sut.handleAssetTrigger({ workflowId, assetId })).resolves.toBe(JobStatus.Skipped);
+        expect(mocks.plugin.callMethod).not.toHaveBeenCalled();
+
+        await sut.handleAssetTrigger({ workflowId, assetId, values: { person: 'Emma' } });
+        expect(mocks.plugin.callMethod).toHaveBeenCalledWith(
+          expect.any(Object),
+          expect.objectContaining({ config: { url: 'https://hooks.example.test/Emma' } }),
           expect.any(Object),
         );
       });
@@ -984,6 +1075,20 @@ describe(WorkflowExecutionService.name, () => {
           expect(ran()).toEqual([afterId]);
         });
 
+        it('a remembered value named "answer" does not stand in for the owner’s no', async () => {
+          const ask = block('ask', {});
+          around(ask);
+
+          await sut.handleAssetTrigger({
+            workflowId,
+            assetId,
+            resume: { waitId: newUuid(), blockId: ask.id },
+            values: { answer: 'yes', 'ask:answer': 'no' },
+          });
+
+          expect(ran()).toEqual([]);
+        });
+
         it('an If / otherwise on the answer takes the yes or the otherwise path', async () => {
           const [yesId, noId] = [newUuid(), newUuid()];
           const ask = block('ask', {});
@@ -1094,10 +1199,13 @@ describe(WorkflowExecutionService.name, () => {
               },
             },
             expect.objectContaining({
-              data: expect.objectContaining({ executionId: unanswered.id, values: { answer: 'yes' } }),
+              data: expect.objectContaining({
+                executionId: unanswered.id,
+                values: { answer: 'yes', 'ask:answer': 'yes' },
+              }),
             }),
             expect.objectContaining({
-              data: expect.objectContaining({ values: { trip: 'Lisbon', answer: 'no' } }),
+              data: expect.objectContaining({ values: { trip: 'Lisbon', answer: 'no', 'ask:answer': 'no' } }),
             }),
           ]);
         });
@@ -2028,9 +2136,17 @@ describe('workflow change causation', () => {
       },
     ] as never);
     mocks.person.getAssetIdsForPeople.mockResolvedValueOnce(ids);
+    mocks.person.getByGroupId.mockResolvedValueOnce({ name: 'Emma' } as never);
     await sut.onPersonNamed({ ownerId, personGroupId: newUuid() });
     expect(mocks.workflow.search).toHaveBeenCalledWith({ trigger: WorkflowTrigger.PersonNamed, enabled: true });
     expect(mocks.job.queueAll.mock.calls[0][0]).toHaveLength(2);
+    // {{person}} is who was named, whoever else is in the photo
+    expect(mocks.job.queueAll.mock.calls[0][0][0]).toMatchObject({ data: { values: { person: 'Emma' } } });
+    // a hidden person's name is not written anywhere
+    mocks.person.getAssetIdsForPeople.mockResolvedValueOnce(ids);
+    mocks.person.getByGroupId.mockResolvedValueOnce({ name: 'Emma', isHidden: true } as never);
+    await sut.onPersonNamed({ ownerId, personGroupId: newUuid() });
+    expect(mocks.job.queueAll.mock.calls[1][0][0]).toMatchObject({ data: { values: { person: '' } } });
   });
   it('does not execute plugins from a changed frozen definition', async () => {
     const { sut, mocks } = newTestService(WorkflowExecutionService);
@@ -2432,6 +2548,28 @@ describe('photo-contents conditions on photos that were just added (FL-1970)', (
     const added = () => sut.onAssetMetadataExtracted({ userId, assetId, source: 'upload' } as never);
     return { sut, mocks, assetId, looksLike, extracted, plain, changed, runsOf, lookedAt, added, held };
   };
+
+  it.each(analysisCases)(
+    'with machine learning $enabled, sensitive check $nsfw and descriptions $description, an added photo not analysed yet is queued: $runs',
+    async ({ enabled, nsfw, description, runs }) => {
+      const { sut, mocks, plain, runsOf, added } = setup();
+      (sut as unknown as { getConfig: () => Promise<unknown> }).getConfig = vitest.fn().mockResolvedValue({
+        machineLearning: {
+          enabled,
+          clip: { enabled: false },
+          nsfwDetection: { enabled: nsfw },
+          imageDescription: { enabled: description },
+        },
+      });
+      mocks.workflow.isWorkflowEligible.mockImplementation((_id, { requireEnrichment }) =>
+        Promise.resolve(!requireEnrichment),
+      );
+
+      await added();
+
+      expect(runsOf(plain.id)).toHaveLength(runs ? 1 : 0);
+    },
+  );
 
   it('runs it when the photo is looked at while it is being held, and leaves no hold behind', async () => {
     const { mocks, looksLike, extracted, runsOf, added, held } = setup();

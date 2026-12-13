@@ -7,6 +7,7 @@ import {
   removeUserFromAlbum,
   searchUsers,
   updateAlbumUser,
+  updateSharedSpaceSettings,
   AlbumKind,
   AlbumUserRole,
   type SharedSpaceMemberResponseDto,
@@ -32,6 +33,7 @@ vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   removeUserFromAlbum: vi.fn(),
   searchUsers: vi.fn(),
   updateAlbumUser: vi.fn(),
+  updateSharedSpaceSettings: vi.fn(),
   getMyUserGroups: vi.fn(),
   shareAlbumWithUserGroup: vi.fn(),
   unshareAlbumWithUserGroup: vi.fn(),
@@ -388,6 +390,48 @@ describe('SharedSpaceMembers', () => {
       expect(screen.getByText('via Family')).toBeInTheDocument();
       expect(screen.queryByRole('combobox', { name: 'Role for Family' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Remove Family' })).toBeNull();
+    });
+  });
+
+  describe('Show in my memories (FL-829)', () => {
+    it('gives every member, owner or not, their own switch under Just for you', () => {
+      signedInId = 'bo';
+      render(SharedSpaceMembers, { space, members, onChanged: vi.fn() });
+
+      expect(screen.getByText('Just for you')).toBeInTheDocument();
+      const toggle = screen.getByRole('switch', { name: 'Show in my memories' });
+      expect(toggle).toHaveAttribute('aria-checked', 'true');
+      expect(
+        screen.getByText(
+          'Photos from Family Space can appear in your Memories, marked “In Family Space”. This changes only your memories.',
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it('says the space stays out of their memories when it is off', () => {
+      render(SharedSpaceMembers, { space, members, includeInMemories: false, onChanged: vi.fn() });
+
+      expect(screen.getByRole('switch', { name: 'Show in my memories' })).toHaveAttribute('aria-checked', 'false');
+      expect(
+        screen.getByText('Family Space stays out of your Memories. Other members choose for themselves.'),
+      ).toBeInTheDocument();
+    });
+
+    it("changes only the member's own switch, then reloads", async () => {
+      signedInId = 'bo';
+      const onChanged = vi.fn();
+      vi.mocked(updateSharedSpaceSettings).mockResolvedValue({ members } as never);
+      render(SharedSpaceMembers, { space, members, onChanged });
+
+      await fireEvent.click(screen.getByRole('switch', { name: 'Show in my memories' }));
+
+      await waitFor(() =>
+        expect(updateSharedSpaceSettings).toHaveBeenCalledWith({
+          id: 'space-1',
+          sharedSpaceSettingsDto: { includeInMemories: false },
+        }),
+      );
+      await waitFor(() => expect(onChanged).toHaveBeenCalled());
     });
   });
 });

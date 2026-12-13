@@ -1,4 +1,5 @@
 import { AccountEventAdminController, AccountEventController } from 'src/controllers/account-event.controller.js';
+import { AccountRequestAdminController, AccountRequestController } from 'src/controllers/account-request.controller.js';
 import { ActivityController } from 'src/controllers/activity.controller.js';
 import { AlbumActionsController } from 'src/controllers/album-actions.controller.js';
 import { AlbumCleanupController } from 'src/controllers/album-cleanup.controller.js';
@@ -13,6 +14,7 @@ import { ApiKeyController } from 'src/controllers/api-key.controller.js';
 import { AppController } from 'src/controllers/app.controller.js';
 import { ArchiveOperationController } from 'src/controllers/archive-operation.controller.js';
 import { AssetAnnotationController } from 'src/controllers/asset-annotation.controller.js';
+import { AssetCompanionController } from 'src/controllers/asset-companion.controller.js';
 import { AssetDevelopController } from 'src/controllers/asset-develop.controller.js';
 import { AssetFilesController } from 'src/controllers/asset-file.controller.js';
 import { AssetLedgerAdminController, AssetLedgerController } from 'src/controllers/asset-ledger.controller.js';
@@ -72,6 +74,7 @@ import { FrameleafAuthController } from 'src/controllers/frameleaf-auth.controll
 import {
   FrameleafLibraryMoveAdminController,
   FrameleafLibraryMoveController,
+  FrameleafLibraryMoveNoticeController,
 } from 'src/controllers/frameleaf-library-move.controller.js';
 import { FrameleafLibrarySetupController } from 'src/controllers/frameleaf-library-setup.controller.js';
 import { FrameleafServerSetupController } from 'src/controllers/frameleaf-server-setup.controller.js';
@@ -251,6 +254,7 @@ export const controllers = [
   DesktopTranscodeController,
   DesktopWorkerController,
   FrameleafLibraryMoveAdminController,
+  FrameleafLibraryMoveNoticeController,
   FrameleafLibraryMoveController,
   FrameleafLibrarySetupController,
   PhotographyWorkspaceController,
@@ -296,6 +300,7 @@ export const controllers = [
   AppController,
   ArchiveOperationController,
   AssetController,
+  AssetCompanionController,
   AssetDevelopController,
   AssetFilesController,
   AssetMediaController,
@@ -350,6 +355,8 @@ export const controllers = [
   LegacyContactController,
   PrintController,
   PrintStoreController,
+  AccountRequestController,
+  AccountRequestAdminController,
   PartnerController,
   PersonController,
   PetController,

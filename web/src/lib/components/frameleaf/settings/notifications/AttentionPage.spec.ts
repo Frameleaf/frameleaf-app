@@ -44,7 +44,14 @@ const answer = (patch: Partial<AttentionResponseDto> = {}): AttentionResponseDto
   fileProblems: { fixed: 0, needsYou: 0, since: null, latest: null },
   processingFailures: { count: 0, setAside: 0 },
   unexplainedOriginals: { count: 0, since: null },
-  upgradeCheck: { state: UpgradeCheckState.None, reason: null, checkedAt: null, fromVersion: null, toVersion: null },
+  upgradeCheck: {
+    state: UpgradeCheckState.None,
+    checking: false,
+    reason: null,
+    checkedAt: null,
+    fromVersion: null,
+    toVersion: null,
+  },
   ...patch,
 });
 /** The answer at the top, once the page has read what needs attention. */

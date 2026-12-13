@@ -662,6 +662,7 @@ describe(ServerService.name, () => {
         loginPageMessageFormat: 'plain',
         serverName: '',
         serverLogo: '',
+        accountRequests: false,
         oauthButtonText: 'Sign in with your provider',
         oauthAccountManagementUrl: '',
         trashDays: 30,

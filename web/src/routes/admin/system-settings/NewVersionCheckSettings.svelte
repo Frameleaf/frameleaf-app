@@ -243,6 +243,12 @@
     </Section>
   {/if}
 
+  <Section title={$t('frameleaf_after_update_last')}>
+    <Row label={$t('frameleaf_after_update_title')} help={$t('frameleaf_after_update_last_body')}>
+      <a class="button" href={commandCenterUrl('server', 'after-update')}>{$t('frameleaf_after_update_last_see')}</a>
+    </Row>
+  </Section>
+
   <Section
     title={$t('frameleaf_server_updates_looking')}
     description={$t('frameleaf_server_updates_looking_description')}

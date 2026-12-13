@@ -2151,6 +2151,9 @@ export const hiddenFromSession = (options: HiddenContentQueryOptions = {}, asset
  * is hidden entirely — its title, date, cover, places and counts — not only its hidden items. Any item
  * counts, trashed or archived ones included, since a generated title or place may describe it. Once
  * the session may see every item (the owner's unlocked session), the memory shows normally.
+ *
+ * FL-829: a memory made from a shared space has other members' items, whose locks its owner can never lift, so
+ * there only the hidden items drop out. Read from `memory`, as every caller does.
  */
 export const memoryHasNoHiddenItem = (
   memoryId: Expression<unknown>,
@@ -2160,7 +2163,41 @@ export const memoryHasNoHiddenItem = (
       from memory_asset as hidden_memory_asset
       inner join asset as hidden_memory_item on hidden_memory_item.id = hidden_memory_asset."assetId"
       where hidden_memory_asset."memoriesId" = ${memoryId}
+        and "memory"."sourceSpaceId" is null
         and ${hiddenFromSession(options, 'hidden_memory_item')}
+    )`;
+/**
+ * FL-829: a memory made from a shared space is read only while its owner is still a member of the space and
+ * has it on for their memories. Leaving the space, or switching it off, hides its memories at once. The
+ * owner's own memories (no space) always pass.
+ */
+export const memoryInCurrentSpace = (alias = 'memory') => sql<boolean>`(
+      ${sql.ref(`${alias}.sourceSpaceId`)} is null
+      or exists (
+        select from album_user as space_member
+        inner join album as space_album on space_album.id = space_member."albumId"
+        where space_member."albumId" = ${sql.ref(`${alias}.sourceSpaceId`)}
+          and space_member."userId" = ${sql.ref(`${alias}.ownerId`)}
+          and space_member."includeInMemories"
+          and space_album."deletedAt" is null
+      )
+    )`;
+/**
+ * FL-829: an item of a memory made from a shared space is shown only while the space still shows it: it is
+ * still in the space, not marked sensitive, and matches none of its owner's Locked rules (Locked items themselves are already left
+ * out by every memory read). Items of the owner's own memories always pass.
+ */
+export const memoryItemStillInSpace = (memoryAlias = 'memory', assetAlias = 'asset') => sql<boolean>`(
+      ${sql.ref(`${memoryAlias}.sourceSpaceId`)} is null
+      or (
+        exists (
+          select from album_asset as space_item
+          where space_item."albumId" = ${sql.ref(`${memoryAlias}.sourceSpaceId`)}
+            and space_item."assetId" = ${sql.ref(`${assetAlias}.id`)}
+        )
+        and not ${nsfwAssetExists(assetAlias)}
+        and not ${hiddenByOwnerRules(assetAlias)}
+      )
     )`;
 export function withHiddenContentOnly<QDB, TB extends keyof QDB, O>(
   qb: SelectQueryBuilder<QDB, TB, O>,

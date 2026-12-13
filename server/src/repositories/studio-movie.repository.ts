@@ -4,6 +4,7 @@ import { InjectKysely } from 'nestjs-kysely';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
+import { AssetEditAction } from 'src/dtos/editing.dto.js';
 import { AssetStatus, AssetType, AssetVisibility } from 'src/enum.js';
 import { superviseMediaProcess } from 'src/queue/process-lifetime.js';
 import { DB } from 'src/schema/index.js';
@@ -167,14 +168,23 @@ export class StudioMovieRepository {
     }));
   }
 
-  /** Through the years (FL-1026): one of the viewer's people, with the date of birth as `YYYY-MM-DD`. */
+  /** Through the years (FL-1026): one of the viewer's people, with the date of birth as `YYYY-MM-DD` and whether it is a guess (FL-1814). */
   async getYearsPerson(
     viewerId: string,
     personGroupId: string,
-  ): Promise<{ name: string; birthDate: string | null } | undefined> {
+  ): Promise<{ name: string; birthDate: string | null; birthIsGuess: boolean } | undefined> {
     return this.db
       .selectFrom('person')
-      .select(['person.name', sql<string | null>`to_char(person."birthDate", 'YYYY-MM-DD')`.as('birthDate')])
+      .leftJoin('person_profile', (join) =>
+        join
+          .onRef('person_profile.ownerId', '=', 'person.ownerId')
+          .onRef('person_profile.personId', '=', 'person.personGroupId'),
+      )
+      .select([
+        'person.name',
+        sql<string | null>`to_char(person."birthDate", 'YYYY-MM-DD')`.as('birthDate'),
+        sql<boolean>`coalesce(person_profile."birthDatePrecision" = 'about', false)`.as('birthIsGuess'),
+      ])
       .where('person.ownerId', '=', viewerId)
       .where('person.personGroupId', '=', personGroupId)
       .executeTakeFirst();
@@ -186,7 +196,8 @@ export class StudioMovieRepository {
    * copies, FL-326); nobody else's library is read. Locked photos and photos the viewer's own Locked rules
    * hide are left out whatever the session, as are the trash, photos whose original file is offline and,
    * through `options` (`getHiddenContentQueryOptions`), what the session does not show. A face shorter
-   * than `STUDIO_YEARS_MIN_FACE` of its photo's shorter side is not a candidate.
+   * than `STUDIO_YEARS_MIN_FACE` of its photo's shorter side is not a candidate, nor is a photo cropped,
+   * turned, mirrored or straightened in the editor: its face was measured on the photo before that.
    *
    * At most `STUDIO_YEARS_MAX_CANDIDATES` come back: the largest well-rated face of each month first, then
    * each month's second, and so on; within a round the best of each year comes first. So the cap thins
@@ -239,7 +250,22 @@ export class StudioMovieRepository {
       .where('asset.type', '=', AssetType.Image)
       .where('asset.visibility', 'in', [AssetVisibility.Timeline, AssetVisibility.Archive])
       .where(isNotLocked('asset'))
-      .where(sql<boolean>`not ${hiddenByOwnerRules('asset')}`);
+      .where(sql<boolean>`not ${hiddenByOwnerRules('asset')}`)
+      .where(({ not, exists, selectFrom }) =>
+        not(
+          exists(
+            selectFrom('asset_edit')
+              .select('asset_edit.id')
+              .whereRef('asset_edit.assetId', '=', 'asset.id')
+              .where('asset_edit.action', 'in', [
+                AssetEditAction.Crop,
+                AssetEditAction.Rotate,
+                AssetEditAction.Mirror,
+                AssetEditAction.Straighten,
+              ]),
+          ),
+        ),
+      );
     const rows = await this.db
       .selectFrom(withHiddenContentFilter(ranked, options).as('candidate'))
       .selectAll()

@@ -147,6 +147,16 @@ describe('FrameQueue', () => {
     expect(queue.items.map(({ assetId }) => assetId)).toEqual(['a', 'c', 'd', 'e']);
   });
 
+  it('starts the feed over when the place to resume from is past its end', async () => {
+    const read = vi.fn((cursor?: string) =>
+      Promise.resolve({ items: cursor ? [] : [{ assetId: 'a' } as FrameItemDto], nextCursor: null }),
+    );
+    const queue = new FrameQueue(read, { cursor: 'old', current: ['z'], seen: [] });
+    await queue.fill(1);
+    expect(read.mock.calls).toEqual([['old'], [undefined]]);
+    expect(queue.items.map(({ assetId }) => assetId)).toEqual(['a']);
+  });
+
   it('drops a page that arrives after a restart', async () => {
     let answer!: (page: FrameFeedResponseDto) => void;
     const queue = new FrameQueue(() => new Promise((resolve) => (answer = resolve)));

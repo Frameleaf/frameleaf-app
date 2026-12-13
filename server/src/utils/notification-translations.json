@@ -477,6 +477,10 @@
       "print-order-failed": {
         "title": "Votre commande n’a pas pu être envoyée",
         "body": "Les fichiers d’impression de la commande {number} n’ont pas pu être créés : rien n’a été envoyé au laboratoire. Ouvrez la commande pour savoir pourquoi."
+      },
+      "account-request-admin": {
+        "title": "{name} a demandé un compte",
+        "body": "{name} a demandé un compte sur ce serveur. Approuvez ou refusez la demande dans Paramètres › Utilisateurs."
       }
     }
   },
@@ -958,6 +962,10 @@
       "print-order-failed": {
         "title": "No se pudo enviar tu pedido",
         "body": "No se pudieron crear los archivos de impresión del pedido {number}, así que no se envió nada al laboratorio. Abre el pedido para ver el motivo."
+      },
+      "account-request-admin": {
+        "title": "{name} ha pedido una cuenta",
+        "body": "{name} ha pedido una cuenta en este servidor. Apruébala o recházala en Ajustes › Usuarios."
       }
     }
   },
@@ -1439,6 +1447,10 @@
       "print-order-failed": {
         "title": "Deine Bestellung konnte nicht gesendet werden",
         "body": "Die Druckdateien für Bestellung {number} konnten nicht erstellt werden, daher wurde nichts an das Fotolabor gesendet. Öffne die Bestellung, um den Grund zu sehen."
+      },
+      "account-request-admin": {
+        "title": "{name} hat ein Konto angefragt",
+        "body": "{name} hat ein Konto auf diesem Server angefragt. Genehmige oder lehne die Anfrage unter Einstellungen › Benutzer ab."
       }
     }
   },
@@ -1920,6 +1932,10 @@
       "print-order-failed": {
         "title": "Non è stato possibile inviare il tuo ordine",
         "body": "Non è stato possibile creare i file di stampa dell’ordine {number}, quindi non è stato inviato nulla al laboratorio. Apri l’ordine per vedere il motivo."
+      },
+      "account-request-admin": {
+        "title": "{name} ha chiesto un account",
+        "body": "{name} ha chiesto un account su questo server. Approva o rifiuta la richiesta in Impostazioni › Utenti."
       }
     }
   },
@@ -2401,6 +2417,10 @@
       "print-order-failed": {
         "title": "Não foi possível enviar a sua encomenda",
         "body": "Não foi possível criar os ficheiros de impressão da encomenda {number}, por isso nada foi enviado ao laboratório. Abra a encomenda para ver o motivo."
+      },
+      "account-request-admin": {
+        "title": "{name} pediu uma conta",
+        "body": "{name} pediu uma conta neste servidor. Aprove ou recuse o pedido em Definições › Utilizadores."
       }
     }
   },
@@ -2882,6 +2902,10 @@
       "print-order-failed": {
         "title": "Je bestelling kon niet worden verzonden",
         "body": "De afdrukbestanden voor bestelling {number} konden niet worden gemaakt, dus er is niets naar het fotolab gestuurd. Open de bestelling om te zien waarom."
+      },
+      "account-request-admin": {
+        "title": "{name} heeft een account aangevraagd",
+        "body": "{name} heeft een account op deze server aangevraagd. Keur het verzoek goed of wijs het af in Instellingen › Gebruikers."
       }
     }
   },
@@ -3363,6 +3387,10 @@
       "print-order-failed": {
         "title": "Nie udało się wysłać zamówienia",
         "body": "Nie udało się przygotować plików do druku zamówienia {number}, więc nic nie zostało wysłane do laboratorium. Otwórz zamówienie, aby zobaczyć przyczynę."
+      },
+      "account-request-admin": {
+        "title": "{name} prosi o konto",
+        "body": "{name} prosi o konto na tym serwerze. Zatwierdź lub odrzuć prośbę w Ustawienia › Użytkownicy."
       }
     }
   },
@@ -3844,6 +3872,10 @@
       "print-order-failed": {
         "title": "Din beställning kunde inte skickas",
         "body": "Utskriftsfilerna för beställning {number} kunde inte skapas, så inget skickades till fotolabbet. Öppna beställningen för att se varför."
+      },
+      "account-request-admin": {
+        "title": "{name} har bett om ett konto",
+        "body": "{name} har bett om ett konto på den här servern. Godkänn eller avböj förfrågan under Inställningar › Användare."
       }
     }
   },
@@ -4325,6 +4357,10 @@
       "print-order-failed": {
         "title": "Din bestilling kunne ikke sendes",
         "body": "Printfilerne til bestilling {number} kunne ikke laves, så intet blev sendt til fotolaboratoriet. Åbn bestillingen for at se hvorfor."
+      },
+      "account-request-admin": {
+        "title": "{name} har bedt om en konto",
+        "body": "{name} har bedt om en konto på denne server. Godkend eller afvis anmodningen under Indstillinger › Brugere."
       }
     }
   },
@@ -4806,6 +4842,10 @@
       "print-order-failed": {
         "title": "Bestillingen din kunne ikke sendes",
         "body": "Utskriftsfilene for bestilling {number} kunne ikke lages, så ingenting ble sendt til fotolaboratoriet. Åpne bestillingen for å se hvorfor."
+      },
+      "account-request-admin": {
+        "title": "{name} har bedt om en konto",
+        "body": "{name} har bedt om en konto på denne serveren. Godkjenn eller avslå forespørselen under Innstillinger › Brukere."
       }
     }
   }

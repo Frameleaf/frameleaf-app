@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, HttpException } from '@nestjs/common';
 import express from 'express';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,6 +16,7 @@ import { AssetVisibility } from 'src/enum.js';
 import { MediaDownloadError } from 'src/repositories/media-downloader.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { AssetUploadResourceService } from 'src/services/asset-upload-resource.service.js';
+import { companionUploadStorage } from 'src/utils/asset-companion.js';
 import { writeAssetUploadPart } from 'src/utils/asset-upload-resource.js';
 
 describe('resumable asset byte commit boundaries', () => {
@@ -126,6 +127,7 @@ describe('resumable asset byte commit boundaries', () => {
       lockExistingCopy: vi.fn(() => Promise.resolve()),
       getUploadAssetIdByChecksum: vi.fn(() => Promise.resolve({ id: 'asset' })),
       canSeeUploadResult: vi.fn(() => Promise.resolve(false)),
+      sealCompanions: vi.fn(() => Promise.resolve()),
     };
     const storage = {
       checkDiskUsage: vi.fn().mockResolvedValue({ available: 1024 }),
@@ -363,6 +365,141 @@ describe('resumable asset byte commit boundaries', () => {
       await h.service['finalize'](auth, h.row().id, async () => {});
       expect(h.uploads.publish).toHaveBeenCalledOnce();
       expect(h.media.lockUploadedDuplicates).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('iPhone edit companions (FL-1036)', () => {
+    const verify = (h: ReturnType<typeof setup>) =>
+      h.mutate({
+        state: 'verified',
+        finalPath: join(folder, 'verified.jpg'),
+        verifiedChecksum: h.row().expectedChecksum,
+        legacyChecksum: Buffer.alloc(20),
+      });
+    const sha256 = (value: string) => createHash('sha256').update(value).digest();
+    const received = async (value: string, originalname?: string) => {
+      const path = join(folder, `${randomUUID()}.partial`);
+      await writeFile(path, value);
+      return { path, size: Buffer.byteLength(value), originalname };
+    };
+
+    it('records the adjustment data and unedited original with the asset it publishes', async () => {
+      const h = setup();
+      await h.service.attachUploadCompanions(auth, h.row().id, {
+        'ios-adjustment': await received('<plist/>', 'IMG_0001.AAE'),
+        'ios-unadjusted': await received('original', 'IMG_0001.HEIC'),
+      });
+      expect((await readdir(folder)).toSorted()).toEqual([
+        'companion-ios-adjustment.aae',
+        'companion-ios-unadjusted.heic',
+      ]);
+      verify(h);
+      await h.service['finalize'](auth, h.row().id, async () => {});
+      expect(h.uploads.publish).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), {
+        companions: [
+          {
+            kind: 'ios-adjustment',
+            path: join(folder, 'companion-ios-adjustment.aae'),
+            checksum: sha256('<plist/>'),
+            size: 8,
+          },
+          {
+            kind: 'ios-unadjusted',
+            path: join(folder, 'companion-ios-unadjusted.heic'),
+            checksum: sha256('original'),
+            size: 8,
+          },
+        ],
+      });
+    });
+
+    it('records them on a photo put back instead of leaving them to the folder sweep', async () => {
+      const h = setup();
+      await h.service.attachUploadCompanions(auth, h.row().id, {
+        'ios-unadjusted': await received('original', 'IMG_0001.HEIC'),
+      });
+      verify(h);
+      h.media.restoreLostOriginal.mockResolvedValue({ id: 'lost-asset', visible: true });
+      await h.service['finalize'](auth, h.row().id, async () => {});
+      expect(h.uploads.publishRestored).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'lost-asset', true, [
+        {
+          kind: 'ios-unadjusted',
+          path: join(folder, 'companion-ios-unadjusted.heic'),
+          checksum: sha256('original'),
+          size: 8,
+        },
+      ]);
+    });
+
+    it('refuses an unedited original that does not fit the quota with its photo', async () => {
+      const h = setup();
+      const full = { ...auth, user: { ...auth.user, quotaSizeInBytes: 10, quotaUsageInBytes: 0 } };
+      await expect(
+        h.service.attachUploadCompanions(full, h.row().id, { 'ios-unadjusted': await received('original') }),
+      ).rejects.toThrow('Quota');
+      expect(await readdir(folder)).toEqual([]);
+    });
+
+    it('gives a folder only to an upload that still takes companions and fits the disk', async () => {
+      const h = setup();
+      await expect(h.service.companionFolder(auth, h.row().id, 2048)).rejects.toMatchObject({ status: 507 });
+      expect(await h.service.companionFolder(auth, h.row().id, 8)).toBe(folder);
+      h.mutate({ state: 'pair-receiving', metadata: { ...h.row().metadata, publication: 'live-photo' } });
+      expect(await h.service.companionFolder(auth, h.row().id, 8)).toBe(folder);
+      h.mutate({ offset: 2 });
+      await expect(h.service.companionFolder(auth, h.row().id, 8)).rejects.toThrow(ConflictException);
+    });
+
+    it('streams companions to scratch files and removes one past its cap', async () => {
+      const send = (fieldname: string, value: Buffer) =>
+        new Promise<Partial<Express.Multer.File>>((resolve, reject) =>
+          companionUploadStorage(folder)._handleFile(
+            undefined,
+            { fieldname, stream: Readable.from([value]) } as Express.Multer.File,
+            (error, info) => (error ? reject(error) : resolve(info!)),
+          ),
+        );
+      await expect(send('adjustmentData', Buffer.alloc(1024 * 1024 + 1))).rejects.toThrow(BadRequestException);
+      expect(await readdir(folder)).toEqual([]);
+      const { path, size } = await send('unadjustedOriginal', Buffer.from('original'));
+      expect(size).toBe(8);
+      expect(await readFile(path!, 'utf8')).toBe('original');
+    });
+
+    it('publishes exactly as before when none are sent', async () => {
+      const h = setup();
+      verify(h);
+      await h.service['finalize'](auth, h.row().id, async () => {});
+      expect(h.uploads.publish).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        expect.anything(),
+        undefined,
+      );
+    });
+
+    it('replaces an earlier unedited original sent with another extension', async () => {
+      const h = setup();
+      const send = async (name: string) =>
+        h.service.attachUploadCompanions(auth, h.row().id, {
+          'ios-unadjusted': await received(name, name),
+        });
+      await send('IMG_0001.JPG');
+      await send('IMG_0001.HEIC');
+      expect(await readdir(folder)).toEqual(['companion-ios-unadjusted.heic']);
+    });
+
+    it('refuses an empty file, an empty request, and companions after the photo parts, leaving no scratch', async () => {
+      const h = setup();
+      await expect(
+        h.service.attachUploadCompanions(auth, h.row().id, { 'ios-adjustment': await received('') }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(h.service.attachUploadCompanions(auth, h.row().id, {})).rejects.toThrow(BadRequestException);
+      h.mutate({ offset: 2 });
+      await expect(
+        h.service.attachUploadCompanions(auth, h.row().id, { 'ios-adjustment': await received('<plist/>') }),
+      ).rejects.toThrow(ConflictException);
+      expect(await readdir(folder)).toEqual([]);
     });
   });
 
@@ -1429,6 +1566,9 @@ describe('Live Photo required postcommit ingestion', () => {
       service as unknown as { finalize: (_auth: AuthDto, id: string) => Promise<AssetUploadResource> },
       'finalize',
     ).mockImplementation((_auth, id) => Promise.resolve(rowFor(id)));
+    vi.spyOn(service as unknown as { folder: (id: string) => string }, 'folder').mockReturnValue(
+      join(tmpdir(), randomUUID()),
+    );
     const dto = { stillResourceId: rows[0].id, videoResourceId: rows[1].id };
     await expect(service.commitLivePhoto(auth, dto)).rejects.toThrow('still ingestion failed');
     expect(rows.map((row) => row.ingested)).toEqual([false, true]);

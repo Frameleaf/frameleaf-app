@@ -50,8 +50,12 @@ describe('authManager.logout', () => {
     ['a session remote access refuses', new FakeHttpError(403, { code: 'frameleaf_sign_in_required' })],
   ])('signs out here after %s', async (_name, error) => {
     sdkMock.logout.mockRejectedValue(error);
+    localStorage.setItem('frameleaf-frame-token', 'secret');
 
     await expect(authManager.logout()).resolves.toBe(true);
+    // FL-858: nobody signed out, so a frame paired in this browser stays paired
+    expect(localStorage.getItem('frameleaf-frame-token')).toBe('secret');
+    localStorage.removeItem('frameleaf-frame-token');
 
     expect(authManager.authenticated).toBe(false);
     expect(sdkMock.logout).toHaveBeenCalledTimes(1);

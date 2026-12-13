@@ -207,6 +207,9 @@ export class LockedFileRepository {
       union all
       select frame.path, 'other', 'video_moment_frame', null, false, null
       from public.video_moment_frame frame where frame."assetId" = ${id}
+      union all
+      select companion.path, 'other', 'asset_companion_file', null, false, null
+      from public.asset_companion_file companion where companion."assetId" = ${id}
     `.execute(this.db);
     if (rows.length === 0) {
       return [];

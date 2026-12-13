@@ -1039,6 +1039,7 @@ class MemorySync extends BaseSync {
   cleanupAuditTable(daysAgo: number) {
     return this.auditCleanup('memory_audit', daysAgo);
   }
+  // FL-829: memories made from a shared space are web-only for now; the native apps have no space label
   @GenerateSql({ params: [dummyQueryOptions], stream: true })
   getUpserts(options: SyncQueryOptions) {
     return this.upsertQuery('memory', options)
@@ -1058,6 +1059,7 @@ class MemorySync extends BaseSync {
       ])
       .select('updateId')
       .where('ownerId', '=', options.userId)
+      .where('sourceSpaceId', 'is', null)
       .stream();
   }
 }
@@ -1080,7 +1082,9 @@ class MemoryToAssetSync extends BaseSync {
       .innerJoin('asset', 'asset.id', 'memory_asset.assetId')
       .select(['memory_asset.memoriesId as memoryId', 'memory_asset.assetId as assetId'])
       .select('memory_asset.updateId')
-      .where('memoriesId', 'in', (eb) => eb.selectFrom('memory').select('id').where('ownerId', '=', options.userId))
+      .where('memoriesId', 'in', (eb) =>
+        eb.selectFrom('memory').select('id').where('ownerId', '=', options.userId).where('sourceSpaceId', 'is', null),
+      )
       .$call((qb) => withHiddenContentFilter(qb, options))
       .stream();
   }

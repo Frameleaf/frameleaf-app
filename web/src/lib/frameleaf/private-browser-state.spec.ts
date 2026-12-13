@@ -39,6 +39,14 @@ describe('clearPrivateBrowserState (FL-80)', () => {
     localStorage.removeItem('frameleaf-viewer-info-folds');
   });
 
+  it('keeps a paired frame’s token through a lock, until someone signs out here (FL-858)', () => {
+    localStorage.setItem('frameleaf-frame-token', 'secret');
+    clearPrivateBrowserState();
+    expect(localStorage.getItem('frameleaf-frame-token')).toBe('secret');
+    clearPrivateBrowserState({ signedOut: true });
+    expect(localStorage.getItem('frameleaf-frame-token')).toBeNull();
+  });
+
   it('treats a new frameleaf key as private by default', () => {
     expect(isPrivateBrowserKey('frameleaf:some-new-feature:v1')).toBe(true);
     expect(isPrivateBrowserKey('frameleaf.rail.closedSections')).toBe(false);

@@ -1,7 +1,7 @@
 import { chunkStream } from './chunker.js';
-import { UnsealError, blobId } from './keys.js';
+import { blobId } from './keys.js';
 import { PackWriter, type Repository, type Snapshot, checkSnapshotId } from './repository.js';
-import { type Entry, type Source, type SourceEntry, encodeTree, fileChunks, readTree, safeName } from './tree.js';
+import { type Entry, type Source, type SourceEntry, encodeTree, safeName } from './tree.js';
 
 /** A file's chunk ids sit in its folder's tree up to this many; beyond it they move into list blobs. */
 const INLINE_CHUNKS = 1024;
@@ -37,12 +37,28 @@ export interface BackupOptions {
    * snapshot can be recognised and is not made twice. Otherwise the name is random.
    */
   snapshotId?: string;
+  /** Packs known to be damaged that storage has no note of. Their pieces are stored again. */
+  knownDamaged?: Iterable<string>;
+  /** What to compare with, when the caller needs the same one (see `Repository.newestSnapshot`). Otherwise the newest that opens. */
+  parent?: { key: string; snapshot: Snapshot } | null;
   /** Stops the run, for a window that closes or a user who presses Stop. What was stored is kept for the next run. */
   signal?: AbortSignal;
   /** Called as the run goes: after every file, and after every chunk of a file being read. */
   onProgress?: (progress: { files: number; bytes: number; storedBytes: number }) => void;
+  /**
+   * Called at once for a pack the run found damaged and could not leave a note of in storage, for the caller to keep
+   * in mind (`knownDamaged`). A run stopped later may have stored its pieces again, and then no later run finds it.
+   */
+  onUnnoted?: (pack: string) => void;
   /** Called for a file that could not be read when the new backup keeps it as the last one held it, all of it still stored. */
   onKept?: (path: string[], size: number) => void;
+  /**
+   * The run found damage in the last backup after it had already reused pieces of it, and goes through the source
+   * again from the first top-level folder. Everything said about files so far no longer counts. Damage in what the last
+   * backup lists of a top-level folder itself is found before that folder is listed, so a last folder without folders
+   * of its own, made from what the run saw of the others, is listed once.
+   */
+  onRestart?: () => void;
 }
 
 /** The source could not give a file's content. */
@@ -78,27 +94,15 @@ export async function backup(
 ): Promise<BackupResult> {
   options.signal?.throwIfAborted();
   checkSnapshotId(options.snapshotId);
-  await repository.loadIndex();
+  await repository.loadIndex(options.knownDamaged);
   const data = new PackWriter(repository, options.packTarget);
   const trees = new PackWriter(repository, options.packTarget);
   const problems: BackupProblem[] = [];
   const stats = { files: 0, folders: 0, bytes: 0, storedBytes: 0 };
   let unchanged = 0;
 
-  // The newest backup that still opens. A damaged one must not stop the new backup that makes up for it.
-  let parentKey: string | null = null;
-  let parent: Snapshot | null = null;
-  for (const { key } of (await repository.listSnapshots()).toReversed()) {
-    try {
-      parent = await repository.readSnapshot(key);
-      parentKey = key;
-      break;
-    } catch (error) {
-      if (!(error instanceof UnsealError)) {
-        throw error;
-      }
-    }
-  }
+  // A damaged newest backup must not stop the new one that makes up for it.
+  const parent = options.parent === undefined ? await repository.newestSnapshot() : options.parent;
 
   const store = async (writer: PackWriter, plain: Buffer) => {
     const id = blobId(repository.keys, plain);
@@ -125,13 +129,49 @@ export async function backup(
     return { ids, bytes };
   };
 
+  /**
+   * A folder or chunk list of the last backup, or null when it can't be read. One that is damaged is noted, so this
+   * backup stores it again: the same folder gives the same list, and would otherwise point at the damaged copy.
+   */
+  const readList = async (id: string): Promise<Buffer | null> => {
+    try {
+      return await repository.readBlob(id);
+    } catch (error) {
+      const damaged = await repository.assertDamage(error).then(
+        () => true,
+        () => false,
+      );
+      const pack = repository.index.get(id)?.pack;
+      if (damaged && pack) {
+        // Without the note a later run still reads the new copy: its index is the newer one (see `loadIndex`).
+        await repository.recordDamagedPacks([pack]).catch(() => {
+          repository.suspectPacks.add(pack);
+          options.onUnnoted?.(pack);
+        });
+      }
+      return null;
+    }
+  };
+
   /** Whether storage still holds all of a file of the last backup, none of it in a pack found damaged. */
-  const held = async (before: Entry) =>
-    before.type === 'file' &&
-    (await fileChunks(repository, before).then(
-      (ids) => ids.every((id) => repository.holds(id)),
-      () => false,
-    ));
+  const held = async (before: Entry) => {
+    if (before.type !== 'file' || !(before.chunks ?? []).every((id) => repository.holds(id))) {
+      return false;
+    }
+    for (const list of before.lists ?? []) {
+      // The list counts too: one that still opens, in a damaged pack, is stored again with the rest of the file.
+      const ids = repository.holds(list) ? await readList(list) : null;
+      if (!ids) {
+        return false;
+      }
+      for (let at = 0; at < ids.length; at += 32) {
+        if (!repository.holds(ids.toString('hex', at, at + 32))) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
 
   const file = async (path: string[], now: SourceEntry, before: Entry | undefined): Promise<Entry | null> => {
     const { size: _, ...rest } = now;
@@ -189,7 +229,8 @@ export async function backup(
     beforeTree: string | undefined,
   ): Promise<{ tree: string; files: number; bytes: number }> => {
     const before = new Map<string, Entry>();
-    const earlierTree = beforeTree ? await readTree(repository, beforeTree).catch(() => null) : null;
+    const listing = beforeTree ? await readList(beforeTree) : null;
+    const earlierTree = listing && (JSON.parse(listing.toString()) as { entries: Entry[] }).entries;
     for (const entry of earlierTree ?? []) {
       before.set(entry.name, entry);
     }
@@ -200,11 +241,35 @@ export async function backup(
     } catch (error) {
       problems.push({ path, message: error instanceof Error ? error.message : String(error) });
       // A folder that can't be listed today keeps what it held in the last backup, instead of looking empty.
-      if (beforeTree && earlierTree) {
-        return totals(beforeTree, earlierTree);
+      if (earlierTree) {
+        return totals(await store(trees, encodeTree(earlierTree)), earlierTree);
       }
     }
-    for (const now of listed) {
+    let suspects = repository.suspectPacks.size;
+    for (let at = 0; ; at++) {
+      if (path.length === 0) {
+        const tree = before.get(listed[at]?.name ?? '')?.tree;
+        if (tree) {
+          await readList(tree);
+        }
+        // Pieces reused before this damage was found may sit in the same pack. What is stored again by now is kept.
+        if (repository.suspectPacks.size > suspects) {
+          suspects = repository.suspectPacks.size;
+          await data.flush();
+          await trees.flush();
+          entries.length = 0;
+          problems.length = 0;
+          Object.assign(stats, { files: 0, folders: 0, bytes: 0 });
+          unchanged = 0;
+          options.onRestart?.();
+          at = -1;
+          continue;
+        }
+      }
+      const now = listed[at];
+      if (!now) {
+        break;
+      }
       options.signal?.throwIfAborted();
       const child = [...path, now.name];
       if (!safeName(now.name)) {
@@ -258,7 +323,7 @@ export async function backup(
 
   let tree: string;
   try {
-    tree = (await folder([], parent?.tree)).tree;
+    tree = (await folder([], parent?.snapshot.tree)).tree;
     // A stop that arrives after the last file still stops: no snapshot is written.
     options.signal?.throwIfAborted();
   } catch (error) {
@@ -279,7 +344,7 @@ export async function backup(
     {
       time: (options.time ?? new Date()).toISOString(),
       tree,
-      parent: parentKey,
+      parent: parent?.key ?? null,
       stats,
     },
     options.sequence,

@@ -129,6 +129,8 @@ const argumentsOf = {
   'print-order-delivered': z.object({ number: name }).strict(),
   'print-order-reprint': z.object({ number: name }).strict(),
   'print-order-failed': z.object({ number: name }).strict(),
+  // FL-876: someone asked for an account from the sign-in page
+  'account-request-admin': z.object({ name }).strict(),
 } as const;
 
 type TemplateKey = keyof typeof argumentsOf;
@@ -500,6 +502,10 @@ export const NOTIFICATION_CATALOGS: NotificationCatalogs = {
       'print-order-failed': {
         title: "Your order couldn't be sent",
         body: "The print files for order {number} couldn't be made, so nothing was sent to the print lab. Open the order to see why.",
+      },
+      'account-request-admin': {
+        title: '{name} asked for an account',
+        body: '{name} asked for an account on this server. Approve or decline it in Settings › Users.',
       },
     },
   },

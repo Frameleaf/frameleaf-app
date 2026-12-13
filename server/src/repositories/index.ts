@@ -1,5 +1,6 @@
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AccountEventRepository } from 'src/repositories/account-event.repository.js';
+import { AccountRequestRepository } from 'src/repositories/account-request.repository.js';
 import { ActivityRepository } from 'src/repositories/activity.repository.js';
 import { AdminAuditRepository } from 'src/repositories/admin-audit.repository.js';
 import { AlbumChangeRunRepository } from 'src/repositories/album-change-run.repository.js';
@@ -213,6 +214,7 @@ export const repositories = [
   AssetSourceRepository,
   LegacyContactRepository,
   PrintRepository,
+  AccountRequestRepository,
   BookmarkRepository,
   FeedRepository,
   FrameRepository,

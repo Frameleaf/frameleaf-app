@@ -299,7 +299,11 @@ test('disconnecting stops backups and keeps what is stored; connecting again bri
   assert.equal(usage.bytesCurrent, 412e9);
   const { snapshots } = second.service.view()!;
   const before = cloud.state.instances.size;
+  const state = stores.at(-1)!;
+  state.set('server-backup', { ...state.get<object>('server-backup')!, damagedAtCheck: [`p/${'1'.repeat(32)}`] });
   await second.service.disconnect();
+  // Damage found again after connecting again is news: the check that had found it no longer counts.
+  assert.deepEqual(state.get<{ damagedAtCheck: string[] }>('server-backup')!.damagedAtCheck, []);
   const view = second.service.view()!;
   assert.deepEqual([view.state, view.cloud?.state, view.snapshots.length], ['off', 'unlinked', 0]);
   // Cloud saw the disconnect; nothing stored was touched.

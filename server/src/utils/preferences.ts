@@ -37,6 +37,10 @@ export type FrameleafUserPreferences = UserPreferences & {
   cast: {
     adminDisabled: boolean;
   };
+  /** FL-1979: the automation suggestions the person dismissed, by template key. Kept here, never returned. */
+  automations: {
+    dismissedSuggestions: string[];
+  };
 };
 
 export type PreferencesEditor = 'user' | 'admin';
@@ -93,16 +97,16 @@ export const withoutStoredLockedRuleIds = <T>(value: T): T => {
 };
 
 /**
- * FL-1745: a stored preferences value without "Pause all" on the Downloads page. It is not a setting and is read
- * from the media imports API, so the sync stream leaves it out, as the preferences responses do.
+ * A stored preferences value without what is not a setting, as the preferences responses leave it out: "Pause all" on
+ * the Downloads page (FL-1745, read from the media imports API) and the dismissed automation suggestions (FL-1979).
  */
-export const withoutDownloadsPaused = <T>(value: T): T => {
-  const boards = (value as DeepPartial<UserPreferences> | null | undefined)?.boards;
-  if (!boards || !('downloadsPaused' in boards)) {
+export const withoutServerOnlyPreferences = <T>(value: T): T => {
+  const stored = value as DeepPartial<FrameleafUserPreferences> | null | undefined;
+  if (!stored || !(stored.automations || (stored.boards && 'downloadsPaused' in stored.boards))) {
     return value;
   }
-  const { downloadsPaused: _downloadsPaused, ...rest } = boards;
-  const { boards: _boards, ...partial } = value as DeepPartial<UserPreferences>;
+  const { automations: _automations, boards, ...partial } = stored;
+  const { downloadsPaused: _downloadsPaused, ...rest } = boards ?? {};
   return (Object.keys(rest).length > 0 ? { ...partial, boards: rest } : partial) as T;
 };
 
@@ -171,6 +175,7 @@ const getDefaultPreferences = (): FrameleafUserPreferences => {
       occasions: true,
       occasionRegion: 'auto',
       weeklyRecapPush: false,
+      onThisDayPush: true,
       pushTime: '09:00',
       pushTimeZone: '',
     },
@@ -316,6 +321,9 @@ const getDefaultPreferences = (): FrameleafUserPreferences => {
     // FL-832: no rules of the person's own; duplicates suggest the keeper in Frameleaf's order
     duplicates: {
       keepRules: [],
+    },
+    automations: {
+      dismissedSuggestions: [],
     },
   };
 };
@@ -465,7 +473,7 @@ export const restrictPreferencesUpdate = (
  * schema change is needed: user_metadata keeps one JSON value per key.
  */
 export const getPreferencesRevision = (preferences: FrameleafUserPreferences): string => {
-  const partial = getPreferencesPartial(preferences);
+  const partial: DeepPartial<FrameleafUserPreferences> = getPreferencesPartial(preferences);
   // FL-1745: "Pause all" on the Downloads page is not a setting; pausing must not make an open Settings page stale
   if (partial.boards) {
     delete partial.boards.downloadsPaused;
@@ -473,6 +481,8 @@ export const getPreferencesRevision = (preferences: FrameleafUserPreferences): s
       delete partial.boards;
     }
   }
+  // FL-1979: nor is a dismissed automation suggestion
+  delete partial.automations;
   return createHash('sha256').update(canonicalJson(partial)).digest('hex').slice(0, 32);
 };
 

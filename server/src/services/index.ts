@@ -1,4 +1,5 @@
 import { AccountEventService } from 'src/services/account-event.service.js';
+import { AccountRequestService } from 'src/services/account-request.service.js';
 import { ActivityService } from 'src/services/activity.service.js';
 import { AlbumActionsService } from 'src/services/album-actions.service.js';
 import { AlbumChangeRunService } from 'src/services/album-change-run.service.js';
@@ -15,6 +16,7 @@ import { ApiKeyService } from 'src/services/api-key.service.js';
 import { ApiService } from 'src/services/api.service.js';
 import { ArchiveOperationService } from 'src/services/archive-operation.service.js';
 import { AssetAnnotationService } from 'src/services/asset-annotation.service.js';
+import { AssetCompanionService } from 'src/services/asset-companion.service.js';
 import { AssetDevelopService } from 'src/services/asset-develop.service.js';
 import { AssetFileService } from 'src/services/asset-file.service.js';
 import { AssetLedgerService } from 'src/services/asset-ledger.service.js';
@@ -377,6 +379,7 @@ export const services = [
   AssistantActionService,
   AlbumSuggestionService,
   ApiService,
+  AssetCompanionService,
   AssetDevelopService,
   AssetFileService,
   AssetMediaService,
@@ -443,6 +446,7 @@ export const services = [
   LegacyContactService,
   PrintService,
   PrintStoreService,
+  AccountRequestService,
   PartnerService,
   PasskeyService,
   PartnerCopyService,

@@ -110,6 +110,15 @@ export class BackupSource implements Source {
     this.streamedEntries.clear();
   }
 
+  /** The engine goes through everything again: what the first time found no longer counts. */
+  restart(): void {
+    this.listed.clear();
+    this.hashed.clear();
+    this.opened.clear();
+    this.missing.clear();
+    this.streamedEntries.clear();
+  }
+
   private add(top: string, files: Iterable<BackupSourceFile>): number {
     let added = 0;
     for (const file of files) {
