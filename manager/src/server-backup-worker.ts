@@ -25,16 +25,26 @@ export type Target =
   | { kind: 'cloud'; endpoint: string; region: string; bucket: string; prefix: string; limitMbps: number | null };
 
 export type Job = { target: Target; rootKey: string } & (
-  | { kind: 'backup'; folders: string[]; /** Those of `folders` that are Manager's own, not the owner's choice, and what each is. */ roles?: Record<string, Role>; exclusions: string[]; retention: RetentionPolicy; prune: boolean; /** The backup's number in Cloud's signed history. */ sequence?: number }
+  | { kind: 'backup'; folders: string[]; /** Those of `folders` that are Manager's own, not the owner's choice, and what each is. */ roles?: Record<string, Role>; exclusions: string[]; retention: RetentionPolicy; prune: boolean; /** The backup's number in Cloud's signed history. */ sequence?: number; /** Stored files a check found damaged and could not note beside them: noted before this backup, which then stores their pieces again. */ damaged?: string[] }
   | { kind: 'restore'; snapshot: string; items: string[][]; into: string | null }
-  | { kind: 'verify' }
+  | { kind: 'verify'; /** Which week's share of the stored files is read back (see `inSlice`). */ slice: number }
 );
 
 export type Progress = { files: number; bytes: number; totalFiles: number; totalBytes: number; storedBytes: number };
 export type Outcome =
-  | { kind: 'backup'; snapshot: string; time: string; files: number; bytes: number; storedBytes: number; problems: number; sizes: Record<string, { files: number; bytes: number }>; removed: number }
+  | { kind: 'backup'; snapshot: string; time: string; files: number; bytes: number; storedBytes: number; problems: number; sizes: Record<string, { files: number; bytes: number }>; removed: number; /** Whether the job's `damaged` files are noted in storage now. */ noted?: boolean }
   | { kind: 'restore'; files: number; bytes: number; movedAside: number }
-  | { kind: 'verify'; snapshots: number; missing: number; damaged: number };
+  | {
+      kind: 'verify';
+      /** Backups that open, pieces they need that are not stored, and backups that don't open. */
+      snapshots: number;
+      missing: number;
+      damaged: number;
+      /** Pieces whose only stored copy sits in a damaged file. */
+      unsafe: number;
+      /** Damaged files that could not be noted in storage: a check in Cloud may only read. */
+      unnoted?: string[];
+    };
 /** What only Manager can do for a run on Cloud storage: it holds the machine's key, the worker never does. */
 export type Ask =
   | { what: 'credentials'; operation: 'upload' | 'restore' | 'prune'; renew: boolean }
@@ -46,6 +56,15 @@ export type Message =
   | { type: 'ask'; id: number; ask: Ask };
 export type Reply = { type: 'answer'; id: number; value?: unknown; error?: string };
 type Asker = (ask: Ask) => Promise<unknown>;
+
+/**
+ * A check looks for every piece of every backup, and reads back this share of the stored files byte for byte:
+ * a different 1/52 each week, so a year of weekly checks reads each file once. The photo library's Cloud Backup
+ * check works the same way. Names are random, so each share is about the same size.
+ */
+const SLICES = 52;
+export const sliceOf = (now: Date) => Math.floor(now.getTime() / (7 * 86_400_000)) % SLICES;
+export const inSlice = (pack: string, slice: number) => Number.parseInt(pack.slice(2, 10), 16) % SLICES === slice;
 
 const segments = (path: string) => path.split(sep).filter(Boolean);
 
@@ -92,6 +111,7 @@ async function run(job: Job, report: (progress: Progress) => void, signal: Abort
   const rootKey = Buffer.from(job.rootKey, 'hex');
   const started = (await store.list('config')).length > 0;
   if (!started && job.kind !== 'backup') throw new Error('Nothing has been backed up yet');
+  signal.throwIfAborted();
   const repository = started ? await Repository.open(store, { rootKey }) : await Repository.init(store, { rootKey });
 
   if (job.kind === 'backup') {
@@ -117,6 +137,14 @@ async function run(job: Job, report: (progress: Progress) => void, signal: Abort
       ...each.map(({ folder, source }) => ({ path: segments(folder), source })),
       { path: RECORD.slice(0, -1), source: oneFile(RECORD.at(-1)!, recorded) },
     ]);
+    let noted = false;
+    if (job.damaged?.length) {
+      await repository.loadIndex();
+      noted = await repository.recordDamagedPacks(job.damaged).then(
+        () => true,
+        () => false,
+      );
+    }
     const done = await backup(repository, source, {
       signal,
       onProgress: (progress) => report({ ...progress, totalFiles: total.files, totalBytes: total.bytes }),
@@ -146,13 +174,26 @@ async function run(job: Job, report: (progress: Progress) => void, signal: Abort
       problems: done.problems.length,
       sizes,
       removed,
+      noted,
     };
   }
 
   await repository.loadIndex();
   if (job.kind === 'verify') {
-    const result = await verify(repository);
-    return { kind: 'verify', snapshots: result.snapshots, missing: result.missing.length, damaged: result.damagedSnapshots.length };
+    const result = await verify(repository, {
+      signal,
+      // One already known to be damaged has nothing new to say.
+      readPack: (pack) => inSlice(pack, job.slice) && !repository.suspectPacks.has(pack),
+      onProgress: ({ done, total }) => report({ files: 0, bytes: done, totalFiles: 0, totalBytes: total, storedBytes: 0 }),
+    });
+    return {
+      kind: 'verify',
+      snapshots: result.snapshots,
+      missing: result.missing.length,
+      damaged: result.damagedSnapshots.length,
+      unsafe: result.unsafe,
+      ...(result.damageRecorded === false ? { unnoted: result.damagedPacks } : {}),
+    };
   }
 
   const snapshot = await repository.readSnapshot(job.snapshot);

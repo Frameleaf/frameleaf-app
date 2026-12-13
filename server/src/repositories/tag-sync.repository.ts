@@ -151,8 +151,8 @@ export class TagSync {
             Array.isArray(key) ? qb.where('memory.id', '=', anyUuid(key)) : qb.where('memory.id', '=', key!),
           )
           .execute();
-        // `occasion` is not part of SyncMemoryV1, nor is the weekly recap's marker (FL-970)
-        return rows.map(({ updateId, occasion: _occasion, ...data }) => {
+        // `occasion` and `sourceSpaceId` are not part of SyncMemoryV1, nor is the weekly recap's marker (FL-970)
+        return rows.map(({ updateId, occasion: _occasion, sourceSpaceId: _sourceSpaceId, ...data }) => {
           const { recap: _recap, ...story } = (data.data ?? {}) as Record<string, unknown>;
           return {
             key: data.id,

@@ -4,6 +4,7 @@
 //   ?sb=off|on|running|warning|unlicensed|restoring   Server Backup's state (default on)
 //   &ws=backup&page=folders|schedule|restore|activity|key|settings   open a Server Backup screen
 //   &fresh=1   a server with no Frameleaf installed yet
+//   &check=never|running|problem|failed|stopped   Server Backup's weekly check (default: passed)
 //   &thumbs=offer|plain|applied|spread   Storage on Unraid: thumbnails in any folder the administrator browses to or makes
 //   &cloud=none|new|code|linked|waiting   the Frameleaf Cloud link (default: connected, storage chosen).
 //     none is a Manager that stores to a folder; waiting has asked to take over another server's backups
@@ -122,6 +123,24 @@ const samples = {
   restoring: { ...on, running: { kind: 'restore', trigger: 'you', startedAt: Date.now() - 60_000, files: 412, bytes: 0.7 * GB, totalBytes: 0, bytesPerSecond: 0, secondsLeft: null } },
   off: { ...on, state: 'off', settings: { ...settings, folders: [] }, key: { saved: false, savedAt: null }, folders: [on.folders[0]].map(({ kind, path }) => ({ kind, path })), last: null, next: null, runs: [], snapshots: [] },
 };
+// FL-2028: &check=never|running|problem|failed|stopped   the weekly check of what is stored (default passed)
+const withCheck = (sample, state) => {
+  const shown = checkRuns(sample, state);
+  const last = shown.runs.find((run) => run.kind === 'verify');
+  return { ...shown, check: last ? { state: last.state, at: last.finishedAt, outcome: last.outcome, error: last.error, complete: null } : null };
+};
+const checkRuns = (sample, state) => {
+  if (sample.state !== 'on' || sample.runs.length === 0) return sample;
+  const outcome = { kind: 'verify', snapshots: 7, missing: 0, damaged: 0, unsafe: 0 };
+  const passed = { ...ran('verify', 'done', 6, 2, 31, outcome, null, 12), id: 200 };
+  if (state === 'never') return sample;
+  if (state === 'running') return { ...sample, runs: [...sample.runs, passed], running: { kind: 'verify', trigger: 'you', startedAt: Date.now() - 240_000, files: 0, bytes: 62, totalBytes: 100, bytesPerSecond: 0, secondsLeft: null } };
+  const now = { ...passed, trigger: 'you', startedAt: ms(0, 8, 2), finishedAt: ms(0, 8, 14) };
+  if (state === 'problem') return { ...sample, runs: [{ ...now, outcome: { ...outcome, snapshots: 5, missing: 3, damaged: 2 } }, ...sample.runs] };
+  if (state === 'failed') return { ...sample, runs: [{ ...now, state: 'failed', outcome: null, error: 'cloud_unreachable' }, ...sample.runs] };
+  if (state === 'stopped') return { ...sample, runs: [{ ...now, state: 'stopped', outcome: null, error: 'stopped' }, ...sample.runs] };
+  return { ...sample, runs: [...sample.runs, passed] };
+};
 const tree = {
   '': [{ name: 'mnt', type: 'folder', bytes: 0, modified: 0 }],
   mnt: [{ name: 'user', type: 'folder', bytes: 0, modified: 0 }],
@@ -148,7 +167,7 @@ const clouds = {
 const api = (path, page, body) => {
   const fresh = page.get('fresh') === '1';
   const cloud = clouds[page.get('cloud') ?? 'ready'];
-  const sample = { ...(samples[page.get('sb') ?? (fresh ? 'off' : 'on')] ?? on), cloud };
+  const sample = withCheck({ ...(samples[page.get('sb') ?? (fresh ? 'off' : 'on')] ?? on), cloud }, page.get('check'));
   if (path === 'status') return { claimed: true };
   if (path === 'dashboard') return page.get('thumbs') ? unraidStorage(page.get('thumbs'), path) : dashboard(fresh);
   if (path === 'server-backup') return sample;
@@ -163,6 +182,7 @@ const api = (path, page, body) => {
   if (path === 'server-backup-keep') return { ...sample, purge: null };
   if (path === 'server-backup-cloud-disconnect') return { ...sample, state: 'off', cloud: clouds.new, snapshots: [] };
   if (path === 'server-backup-turn-on' || path === 'server-backup-run') return { ...on, ...samples.running, snapshots: [], cloud };
+  if (path === 'server-backup-check') return withCheck(sample, 'running');
   if (path === 'server-backup-cloud-link') return { ...sample, cloud: clouds.code };
   if (path === 'server-backup-cloud-check') return { ...sample, linking: 'waiting' };
   if (path === 'server-backup-cloud-locations') return { locations: [{ locationId: 'loc-01', city: 'Ashburn', country: 'United States', countryCode: 'US' }, { locationId: 'loc-02', city: 'Toronto', country: 'Canada', countryCode: 'CA' }] };

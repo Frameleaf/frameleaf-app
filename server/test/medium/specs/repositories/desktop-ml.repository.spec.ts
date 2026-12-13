@@ -146,6 +146,36 @@ const setup = async (withQualification = true, profile?: DesktopModelProfile, me
   return { sut: new DesktopMlRepository(db), second: new DesktopMlRepository(db), devices, grants, request, regrant };
 };
 
+/** Jobs make tasks and wait for results in one process; desktops claim and answer through another (the API). */
+it('wakes a waiter in another process when work is made and when its result arrives', async () => {
+  const { grants, request } = await setup();
+  const {
+    rows: [{ name }],
+  } = await sql<{ name: string }>`select current_database() name`.execute(db);
+  const url = new URL(process.env.IMMICH_TEST_POSTGRES_URL!);
+  url.pathname = `/${name}`;
+  const config = {
+    getEnv: () => ({ database: { config: { connectionType: 'url', url: url.href } } }),
+  } as unknown as ConfigRepository;
+  const api = new DesktopMlRepository(db, config);
+  const jobs = new DesktopMlRepository(db, config);
+  try {
+    await Promise.all([api.listen(), jobs.listen()]);
+    const started = performance.now();
+    const work = api.waitForWork(20_000, undefined, [request.modelKey]);
+    const task = await jobs.create(request);
+    await work;
+    const result = jobs.waitForResult(task.id, 20_000);
+    const claim = (await api.claim(grants[0], [request.modelKey]))!;
+    expect(await api.complete(grants[0], claim.attempt.id, { clip: [1, 2] })).toBe(true);
+    await result;
+    // Far inside either timeout: both waits were woken, neither ran out.
+    expect(performance.now() - started).toBeLessThan(10_000);
+  } finally {
+    await Promise.all([api.onModuleDestroy(), jobs.onModuleDestroy()]);
+  }
+});
+
 it('lets an approved member claim its own work and never another account with the same model', async () => {
   const own = await setup(true, undefined, true);
   const other = await setup();
