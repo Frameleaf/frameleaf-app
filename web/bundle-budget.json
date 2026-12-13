@@ -836,11 +836,11 @@
       }
     },
     {
-      "date": "2026-12-12",
-      "reason": "FL-1979: icons for the new automation templates, which every page loads with the other icons, and the template text in messages/automations",
-      "raised": 35,
-      "bytes": 340968,
       "added": 0,
+      "bytes": 340968,
+      "date": "2026-12-12",
+      "raised": 35,
+      "reason": "FL-1979: icons for the new automation templates, which every page loads with the other icons, and the template text in messages/automations",
       "removed": 0,
       "routes": {
         "/": 9482,
