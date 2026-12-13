@@ -62,7 +62,8 @@ export declare class Repository {
     static open(store: Store, options: {
         rootKey: Buffer;
     }): Promise<Repository>;
-    loadIndex(): Promise<void>;
+    loadIndex(damagedPacks?: Iterable<string>): Promise<void>;
+    assertDamage(error: unknown): Promise<void>;
     holds(id: string): boolean;
     recordDamagedPacks(packs: string[]): Promise<void>;
     readDamagedPacks(): Promise<string[]>;
@@ -80,6 +81,10 @@ export declare class Repository {
         key: string;
         seq: number;
     }[]>;
+    newestSnapshot(): Promise<{
+        key: string;
+        snapshot: Snapshot;
+    } | null>;
     readSnapshot(key: string): Promise<Snapshot>;
     writeSnapshot(body: Pick<Snapshot, 'time' | 'tree' | 'parent' | 'stats'>, sequence?: number, signal?: AbortSignal, id?: string): Promise<{
         key: string;

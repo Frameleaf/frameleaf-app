@@ -30,7 +30,7 @@ export function memoryStore() {
         async get(key, range) {
             const body = objects.get(key);
             if (!body) {
-                throw new Error(`No such object: ${key}`);
+                throw Object.assign(new Error(`No such object: ${key}`), { code: 'ENOENT' });
             }
             return Buffer.from(slice(body, range));
         },
