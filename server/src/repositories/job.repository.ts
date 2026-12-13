@@ -164,6 +164,11 @@ const REPEATABLE_JOBS = new Set<JobName>([
   JobName.AssetVideoFingerprintQueueAll,
   JobName.PetRecognition,
   JobName.VideoMomentCaptions,
+  // FL-1044: a read clears what an earlier read of the video wrote before it writes, and the selection skips read ones
+  JobName.VideoUnderstanding,
+  JobName.VideoUnderstandingQueueAll,
+  // a rematch only fills faces nobody matched yet
+  JobName.VideoUnderstandingRematch,
   JobName.ImageDescription,
   JobName.NsfwDetection,
   JobName.AssetEncodeVideoQueueAll,
@@ -1627,6 +1632,20 @@ export class JobRepository {
       }
       case JobName.PrintOrderSync: {
         return { deduplication: { id: JobName.PrintOrderSync, keepLastIfActive: true } };
+      }
+      case JobName.VideoUnderstandingQueueAll: {
+        // FL-1044: every night and every switch-on asks; one run at a time, and one waiting, is enough
+        return { deduplication: { id: JobName.VideoUnderstandingQueueAll, keepLastIfActive: true } };
+      }
+      case JobName.VideoUnderstanding: {
+        // one read of a video at a time; the selection uses the same key (`insertSelectionPage`)
+        return { deduplication: { id: `${JobName.VideoUnderstanding}:${item.data.id}` } };
+      }
+      case JobName.VideoUnderstandingRematch: {
+        const { id, ownerId, personGroupId } = item.data;
+        return {
+          deduplication: { id: `${JobName.VideoUnderstandingRematch}:${id ?? ownerId}:${personGroupId}` },
+        };
       }
       case JobName.PlaceNameBackfill: {
         // FL-987: every start and every night asks; one run at a time, and one waiting, is enough

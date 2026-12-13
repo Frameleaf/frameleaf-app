@@ -200,10 +200,10 @@ class AssetViewerManager extends BaseEventManager<Events> {
    * V-15: a field of the information panel that should take focus once it renders, such as the tag
    * box for the T key (MediaViewer.jsx:803-807, `data-mv-focus="tags"`). The field clears it.
    */
-  focusRequest = $state<'tags' | null>(null);
+  focusRequest = $state<'tags' | 'chapters' | null>(null);
 
-  /** Opens the information panel and asks one of its fields to take focus. */
-  focusDetailField(field: 'tags') {
+  /** Opens the information panel and asks one of its fields (or a video's chapter list, FL-1051) to take focus. */
+  focusDetailField(field: 'tags' | 'chapters') {
     this.closeActivityPanel();
     this.isShowDetailPanel = true;
     this.focusRequest = field;

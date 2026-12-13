@@ -283,6 +283,7 @@ const updatedConfig = Object.freeze<SystemConfig>({
       device: 'AUTO',
       hideFromLibrary: false,
     },
+    videoUnderstanding: { enabled: false },
   },
   map: {
     enabled: true,

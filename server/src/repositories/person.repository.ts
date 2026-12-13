@@ -5,6 +5,7 @@ import { jsonObjectFrom } from 'kysely/helpers/postgres';
 import { InjectKysely } from 'nestjs-kysely';
 import { validate as isUuid } from 'uuid';
 import type { FaceFolderExclusionTables } from 'src/schema/tables/face-folder-exclusion.table.js';
+import type { VideoUnderstandingTables } from 'src/schema/tables/video-understanding.table.js';
 import type { LifeDatePrecision } from 'src/utils/date.js';
 import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import type { PersonRelationshipEdge } from 'src/utils/person-relationship.js';
@@ -24,6 +25,7 @@ import {
   dummy,
   inSharedAlbum,
   isNotLockedAsset,
+  noteTimelineChange,
   nsfwAssetIdExists,
   removeUndefinedKeys,
   withDefaultVisibility,
@@ -356,6 +358,15 @@ export class PersonRepository {
         qb.where('asset_face.personGroupId', 'is', null).where('asset_face.correctedAt', 'is', null),
       )
       .executeTakeFirst();
+    if (oldPersonGroupId && !faceIds && !onlyUndecided) {
+      // FL-1022: a whole person moving takes their faces in videos along (typed outside DB, so plain SQL)
+      await sql`with noted as (${noteTimelineChange})
+        update video_face set "personGroupId" = ${newPersonGroupId}::uuid
+        from asset
+        where asset.id = video_face."assetId"
+          and video_face."personGroupId" = ${oldPersonGroupId}::uuid
+          ${ownerId ? sql`and asset."ownerId" = ${ownerId}::uuid` : sql``}`.execute(this.db);
+    }
     return Number(result.numUpdatedRows ?? 0);
   }
   /**
@@ -688,12 +699,72 @@ export class PersonRepository {
             ]),
         )
         .execute();
+      // FL-1022: someone only seen in videos is counted by those videos
+      await tx
+        .insertInto('person_summary')
+        .columns(['ownerId', 'viewerKey', 'personGroupId', 'assetCount', 'faceCount', 'lastSeenAt'])
+        .expression(
+          this.facesInVideos(userId, options, tx)
+            .innerJoin('person', (join) =>
+              join
+                .onRef('person.personGroupId', '=', 'video_face.personGroupId')
+                .onRef('person.ownerId', '=', 'asset.ownerId'),
+            )
+            .where(
+              sql<boolean>`not exists (
+                select 1 from person_summary counted
+                where counted."ownerId" = "person"."ownerId" and counted."viewerKey" = ${viewerKey}
+                  and counted."personGroupId" = "person"."personGroupId"
+              )`,
+            )
+            .groupBy(['person.ownerId', 'person.personGroupId'])
+            .select((eb) => [
+              'person.ownerId',
+              sql<string>`${viewerKey}`.as('viewerKey'),
+              'person.personGroupId',
+              eb.fn.count<number>('video_face.assetId').distinct().as('assetCount'),
+              eb.fn.count<number>('video_face.assetId').as('faceCount'),
+              eb.fn.max('asset.fileCreatedAt').as('lastSeenAt'),
+            ]),
+        )
+        .execute();
       await tx
         .insertInto('person_summary_state')
         .values({ ownerId: userId, viewerKey, computedAt, checkedFrom, changeToken })
         .onConflict((oc) => oc.columns(['ownerId', 'viewerKey']).doUpdateSet({ computedAt, checkedFrom, changeToken }))
         .execute();
     });
+  }
+  /** FL-1022: the faces found reading the owner's videos, in the videos this viewer sees (`video_face` is typed outside DB). */
+  private facesInVideos(userId: string, options: HiddenContentQueryOptions, db: Kysely<DB> = this.db) {
+    return (db as unknown as Kysely<Pick<DB, 'asset' | 'person'> & VideoUnderstandingTables>)
+      .selectFrom('video_face')
+      .innerJoin('asset', (join) =>
+        join
+          .onRef('asset.id', '=', 'video_face.assetId')
+          .on(isPeopleVisible(userId, 'asset', options.revealLockedOwnerId))
+          .on('asset.deletedAt', 'is', null),
+      )
+      .where('asset.ownerId', '=', userId)
+      .where(libraryScopePredicate(LibraryScope.Personal))
+      .$call((qb) => withHiddenContentFilter(qb, options));
+  }
+  /**
+   * FL-1022: counts the owner's people again on the next read. Naming a face in a video writes nothing
+   * `peopleChangeToken` looks at.
+   */
+  @GenerateSql({ params: [DummyValue.UUID] })
+  async forgetSummaries(userId: string): Promise<void> {
+    await this.db.deleteFrom('person_summary_state').where('ownerId', '=', userId).execute();
+  }
+  /** FL-1022: the owner's videos this person was found in. */
+  @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID] })
+  async getVideoIdsForPerson(userId: string, personGroupId: string): Promise<string[]> {
+    const { rows } = await sql<{ assetId: string }>`
+      select distinct video_face."assetId" from video_face
+      inner join asset on asset.id = video_face."assetId"
+      where video_face."personGroupId" = ${personGroupId}::uuid and asset."ownerId" = ${userId}::uuid`.execute(this.db);
+    return rows.map(({ assetId }) => assetId);
   }
   /**
    * FL-1789: a digest of this owner's changes written since `from` (see `syncSummaries` for what counts):
@@ -729,7 +800,8 @@ export class PersonRepository {
           union all
           (select 2, recent_asset."updateId" from recent_asset
             where recent_asset."ownerId" = ${userId}
-              and exists (select 1 from asset_face where asset_face."assetId" = recent_asset.id)
+              and (exists (select 1 from asset_face where asset_face."assetId" = recent_asset.id)
+                or exists (select 1 from video_face where video_face."assetId" = recent_asset.id))
             limit ${cap})
           union all
           (select 3, asset_audit.id from asset_audit
@@ -922,15 +994,21 @@ export class PersonRepository {
   }
   @GenerateSql()
   getAllWithoutFaces() {
-    return this.db
-      .selectFrom('person')
-      .selectAll('person')
-      .leftJoin('asset_face', 'asset_face.personGroupId', 'person.personGroupId')
-      .where('asset_face.deletedAt', 'is', null)
-      .where((eb) => eb.or([eb('asset_face.isVisible', 'is', null), eb('asset_face.isVisible', '=', true)]))
-      .having((eb) => eb.fn.count('asset_face.assetId'), '=', 0)
-      .groupBy(['person.ownerId', 'person.personGroupId'])
-      .execute();
+    return (
+      this.db
+        .selectFrom('person')
+        .selectAll('person')
+        .leftJoin('asset_face', 'asset_face.personGroupId', 'person.personGroupId')
+        .where('asset_face.deletedAt', 'is', null)
+        .where((eb) => eb.or([eb('asset_face.isVisible', 'is', null), eb('asset_face.isVisible', '=', true)]))
+        .having((eb) => eb.fn.count('asset_face.assetId'), '=', 0)
+        // FL-1022: a person named from a video only has faces there
+        .where(
+          sql<boolean>`not exists (select 1 from video_face where video_face."personGroupId" = "person"."personGroupId")`,
+        )
+        .groupBy(['person.ownerId', 'person.personGroupId'])
+        .execute()
+    );
   }
   @GenerateSql({ params: [DummyValue.UUID, { viewingUserId: DummyValue.UUID, isVisible: true }] })
   getFaces(assetId: string, options: GetFacesOptions) {
@@ -1209,21 +1287,29 @@ export class PersonRepository {
       .limit(100)
       .$if(!options.withHidden, (qb) => qb.where('person.isHidden', '=', false))
       .where((eb) =>
-        eb.exists((eb) =>
-          eb
-            .selectFrom('asset_face')
-            .innerJoin('asset', (join) =>
-              join
-                .onRef('asset.id', '=', 'asset_face.assetId')
-                .on(isPeopleVisible(userId, 'asset', options.revealLockedOwnerId))
-                .on('asset.deletedAt', 'is', null),
-            )
-            .where(libraryScopePredicate(LibraryScope.Personal))
-            .whereRef('asset_face.personGroupId', '=', 'person.personGroupId')
-            .where('asset_face.deletedAt', 'is', null)
-            .where('asset_face.isVisible', 'is', true)
-            .$call((qb) => withHiddenContentFilter(qb, options)),
-        ),
+        eb.or([
+          eb.exists((eb) =>
+            eb
+              .selectFrom('asset_face')
+              .innerJoin('asset', (join) =>
+                join
+                  .onRef('asset.id', '=', 'asset_face.assetId')
+                  .on(isPeopleVisible(userId, 'asset', options.revealLockedOwnerId))
+                  .on('asset.deletedAt', 'is', null),
+              )
+              .where(libraryScopePredicate(LibraryScope.Personal))
+              .whereRef('asset_face.personGroupId', '=', 'person.personGroupId')
+              .where('asset_face.deletedAt', 'is', null)
+              .where('asset_face.isVisible', 'is', true)
+              .$call((qb) => withHiddenContentFilter(qb, options)),
+          ),
+          // FL-1022: or someone only seen in videos
+          eb.exists(
+            this.facesInVideos(userId, options)
+              .where(sql<boolean>`video_face."personGroupId" = "person"."personGroupId"`)
+              .select('video_face.id'),
+          ),
+        ]),
       )
       .execute();
   }
@@ -1380,7 +1466,7 @@ export class PersonRepository {
         )
         .execute();
       // the rest is shared with someone else, so this user gets a group of their own for each
-      await trx
+      const moved = await trx
         .with('shared', (db) =>
           db
             .selectFrom('person')
@@ -1420,20 +1506,36 @@ export class PersonRepository {
             .where('person.ownerId', '=', userId)
             .returning('person.personGroupId'),
         )
-        .updateTable('asset_face')
-        .from('mapping')
-        .innerJoin('moved_people', 'moved_people.personGroupId', 'mapping.newId')
-        .set((eb) => ({ personGroupId: eb.ref('mapping.newId') }))
-        .whereRef('asset_face.personGroupId', '=', 'mapping.oldId')
-        .where(({ exists, selectFrom }) =>
-          exists(
-            selectFrom('asset')
-              .select('asset.id')
-              .whereRef('asset.id', '=', 'asset_face.assetId')
-              .where('asset.ownerId', '=', userId),
-          ),
+        .with('moved_faces', (db) =>
+          db
+            .updateTable('asset_face')
+            .from('mapping')
+            .innerJoin('moved_people', 'moved_people.personGroupId', 'mapping.newId')
+            .set((eb) => ({ personGroupId: eb.ref('mapping.newId') }))
+            .whereRef('asset_face.personGroupId', '=', 'mapping.oldId')
+            .where(({ exists, selectFrom }) =>
+              exists(
+                selectFrom('asset')
+                  .select('asset.id')
+                  .whereRef('asset.id', '=', 'asset_face.assetId')
+                  .where('asset.ownerId', '=', userId),
+              ),
+            )
+            .returning('asset_face.id'),
         )
+        .selectFrom('mapping')
+        .innerJoin('moved_people', 'moved_people.personGroupId', 'mapping.newId')
+        .select(['mapping.oldId', 'mapping.newId'])
         .execute();
+      if (moved.length > 0) {
+        // FL-1022: the user's faces in videos follow their people to the new groups (video_face is typed outside DB)
+        const ids = (key: 'oldId' | 'newId') => `{${moved.map((row) => row[key]).join(',')}}`;
+        await sql`update video_face set "personGroupId" = moved."newId"
+          from asset, unnest(${ids('oldId')}::uuid[], ${ids('newId')}::uuid[]) as moved("oldId", "newId")
+          where asset.id = video_face."assetId"
+            and asset."ownerId" = ${userId}::uuid
+            and video_face."personGroupId" = moved."oldId"`.execute(trx);
+      }
     });
   }
   @GenerateSql({ params: [DummyValue.UUID, 2] })

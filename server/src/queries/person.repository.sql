@@ -9,6 +9,22 @@ from
 where
   "asset_face"."assetId" = "asset"."id"
   and "asset_face"."personGroupId" = $2
+with
+  noted as (
+    insert into
+      timeline_change (xid)
+    values
+      (pg_current_xact_id()::text::bigint)
+    on conflict do nothing
+  )
+update video_face
+set
+  "personGroupId" = $1::uuid
+from
+  asset
+where
+  asset.id = video_face."assetId"
+  and video_face."personGroupId" = $2::uuid
 
 -- PersonRepository.unassignFaces
 update "asset_face"
@@ -227,13 +243,23 @@ with
         recent_asset
       where
         recent_asset."ownerId" = $7
-        and exists (
-          select
-            1
-          from
-            asset_face
-          where
-            asset_face."assetId" = recent_asset.id
+        and (
+          exists (
+            select
+              1
+            from
+              asset_face
+            where
+              asset_face."assetId" = recent_asset.id
+          )
+          or exists (
+            select
+              1
+            from
+              video_face
+            where
+              video_face."assetId" = recent_asset.id
+          )
         )
       limit
         10000
@@ -485,6 +511,84 @@ group by
   "person"."ownerId",
   "person"."personGroupId"
 insert into
+  "person_summary" (
+    "ownerId",
+    "viewerKey",
+    "personGroupId",
+    "assetCount",
+    "faceCount",
+    "lastSeenAt"
+  )
+select
+  "person"."ownerId",
+  $1 as "viewerKey",
+  "person"."personGroupId",
+  count(distinct "video_face"."assetId") as "assetCount",
+  count("video_face"."assetId") as "faceCount",
+  max("asset"."fileCreatedAt") as "lastSeenAt"
+from
+  "video_face"
+  inner join "asset" on "asset"."id" = "video_face"."assetId"
+  and (
+    (
+      "asset"."visibility" = 'timeline'
+      and not exists (
+        select
+          1
+        from
+          asset_lock
+        where
+          asset_lock."assetId" = "asset"."id"
+      )
+    )
+    or (
+      (
+        "asset"."visibility" = 'archive'
+        and not exists (
+          select
+            1
+          from
+            asset_lock
+          where
+            asset_lock."assetId" = "asset"."id"
+        )
+      )
+      and coalesce(
+        (
+          select
+            (
+              user_metadata.value -> 'people' ->> 'includeArchived'
+            )::boolean
+          from
+            user_metadata
+          where
+            user_metadata."userId" = $2
+            and user_metadata.key = 'preferences'
+        ),
+        false
+      )
+    )
+  )
+  and "asset"."deletedAt" is null
+  inner join "person" on "person"."personGroupId" = "video_face"."personGroupId"
+  and "person"."ownerId" = "asset"."ownerId"
+where
+  "asset"."ownerId" = $3
+  and "asset"."libraryScope" in ($4, $5)
+  and not exists (
+    select
+      1
+    from
+      person_summary counted
+    where
+      counted."ownerId" = "person"."ownerId"
+      and counted."viewerKey" = $6
+      and counted."personGroupId" = "person"."personGroupId"
+  )
+group by
+  "person"."ownerId",
+  "person"."personGroupId"
+insert into
   "person_summary_state" (
     "ownerId",
     "viewerKey",
@@ -500,6 +604,21 @@ set
   "checkedFrom" = $7,
   "changeToken" = $8
 rollback
+
+-- PersonRepository.forgetSummaries
+delete from "person_summary_state"
+where
+  "ownerId" = $1
+
+-- PersonRepository.getVideoIdsForPerson
+select distinct
+  video_face."assetId"
+from
+  video_face
+  inner join asset on asset.id = video_face."assetId"
+where
+  video_face."personGroupId" = $1::uuid
+  and asset."ownerId" = $2::uuid
 
 -- PersonRepository.deleteSummariesComputedBefore
 begin
@@ -641,13 +760,23 @@ with
         recent_asset
       where
         recent_asset."ownerId" = $7
-        and exists (
-          select
-            1
-          from
-            asset_face
-          where
-            asset_face."assetId" = recent_asset.id
+        and (
+          exists (
+            select
+              1
+            from
+              asset_face
+            where
+              asset_face."assetId" = recent_asset.id
+          )
+          or exists (
+            select
+              1
+            from
+              video_face
+            where
+              video_face."assetId" = recent_asset.id
+          )
         )
       limit
         10000
@@ -895,6 +1024,84 @@ where
   and "asset"."libraryScope" in ($4, $5)
   and "asset_face"."deletedAt" is null
   and "asset_face"."isVisible" is true
+group by
+  "person"."ownerId",
+  "person"."personGroupId"
+insert into
+  "person_summary" (
+    "ownerId",
+    "viewerKey",
+    "personGroupId",
+    "assetCount",
+    "faceCount",
+    "lastSeenAt"
+  )
+select
+  "person"."ownerId",
+  $1 as "viewerKey",
+  "person"."personGroupId",
+  count(distinct "video_face"."assetId") as "assetCount",
+  count("video_face"."assetId") as "faceCount",
+  max("asset"."fileCreatedAt") as "lastSeenAt"
+from
+  "video_face"
+  inner join "asset" on "asset"."id" = "video_face"."assetId"
+  and (
+    (
+      "asset"."visibility" = 'timeline'
+      and not exists (
+        select
+          1
+        from
+          asset_lock
+        where
+          asset_lock."assetId" = "asset"."id"
+      )
+    )
+    or (
+      (
+        "asset"."visibility" = 'archive'
+        and not exists (
+          select
+            1
+          from
+            asset_lock
+          where
+            asset_lock."assetId" = "asset"."id"
+        )
+      )
+      and coalesce(
+        (
+          select
+            (
+              user_metadata.value -> 'people' ->> 'includeArchived'
+            )::boolean
+          from
+            user_metadata
+          where
+            user_metadata."userId" = $2
+            and user_metadata.key = 'preferences'
+        ),
+        false
+      )
+    )
+  )
+  and "asset"."deletedAt" is null
+  inner join "person" on "person"."personGroupId" = "video_face"."personGroupId"
+  and "person"."ownerId" = "asset"."ownerId"
+where
+  "asset"."ownerId" = $3
+  and "asset"."libraryScope" in ($4, $5)
+  and not exists (
+    select
+      1
+    from
+      person_summary counted
+    where
+      counted."ownerId" = "person"."ownerId"
+      and counted."viewerKey" = $6
+      and counted."personGroupId" = "person"."personGroupId"
+  )
 group by
   "person"."ownerId",
   "person"."personGroupId"
@@ -1045,13 +1252,23 @@ with
         recent_asset
       where
         recent_asset."ownerId" = $7
-        and exists (
-          select
-            1
-          from
-            asset_face
-          where
-            asset_face."assetId" = recent_asset.id
+        and (
+          exists (
+            select
+              1
+            from
+              asset_face
+            where
+              asset_face."assetId" = recent_asset.id
+          )
+          or exists (
+            select
+              1
+            from
+              video_face
+            where
+              video_face."assetId" = recent_asset.id
+          )
         )
       limit
         10000
@@ -1303,6 +1520,84 @@ group by
   "person"."ownerId",
   "person"."personGroupId"
 insert into
+  "person_summary" (
+    "ownerId",
+    "viewerKey",
+    "personGroupId",
+    "assetCount",
+    "faceCount",
+    "lastSeenAt"
+  )
+select
+  "person"."ownerId",
+  $1 as "viewerKey",
+  "person"."personGroupId",
+  count(distinct "video_face"."assetId") as "assetCount",
+  count("video_face"."assetId") as "faceCount",
+  max("asset"."fileCreatedAt") as "lastSeenAt"
+from
+  "video_face"
+  inner join "asset" on "asset"."id" = "video_face"."assetId"
+  and (
+    (
+      "asset"."visibility" = 'timeline'
+      and not exists (
+        select
+          1
+        from
+          asset_lock
+        where
+          asset_lock."assetId" = "asset"."id"
+      )
+    )
+    or (
+      (
+        "asset"."visibility" = 'archive'
+        and not exists (
+          select
+            1
+          from
+            asset_lock
+          where
+            asset_lock."assetId" = "asset"."id"
+        )
+      )
+      and coalesce(
+        (
+          select
+            (
+              user_metadata.value -> 'people' ->> 'includeArchived'
+            )::boolean
+          from
+            user_metadata
+          where
+            user_metadata."userId" = $2
+            and user_metadata.key = 'preferences'
+        ),
+        false
+      )
+    )
+  )
+  and "asset"."deletedAt" is null
+  inner join "person" on "person"."personGroupId" = "video_face"."personGroupId"
+  and "person"."ownerId" = "asset"."ownerId"
+where
+  "asset"."ownerId" = $3
+  and "asset"."libraryScope" in ($4, $5)
+  and not exists (
+    select
+      1
+    from
+      person_summary counted
+    where
+      counted."ownerId" = "person"."ownerId"
+      and counted."viewerKey" = $6
+      and counted."personGroupId" = "person"."personGroupId"
+  )
+group by
+  "person"."ownerId",
+  "person"."personGroupId"
+insert into
   "person_summary_state" (
     "ownerId",
     "viewerKey",
@@ -1330,6 +1625,14 @@ where
   and (
     "asset_face"."isVisible" is null
     or "asset_face"."isVisible" = $1
+  )
+  and not exists (
+    select
+      1
+    from
+      video_face
+    where
+      video_face."personGroupId" = "person"."personGroupId"
   )
 group by
   "person"."ownerId",
@@ -1584,26 +1887,15 @@ from
 where
   "person"."ownerId" = $1
   and f_unaccent ("person"."name") %> f_unaccent ($2)
-  and exists (
-    select
-    from
-      "asset_face"
-      inner join "asset" on "asset"."id" = "asset_face"."assetId"
-      and (
-        (
-          "asset"."visibility" = 'timeline'
-          and not exists (
-            select
-              1
-            from
-              asset_lock
-            where
-              asset_lock."assetId" = "asset"."id"
-          )
-        )
-        or (
+  and (
+    exists (
+      select
+      from
+        "asset_face"
+        inner join "asset" on "asset"."id" = "asset_face"."assetId"
+        and (
           (
-            "asset"."visibility" = 'archive'
+            "asset"."visibility" = 'timeline'
             and not exists (
               select
                 1
@@ -1613,33 +1905,98 @@ where
                 asset_lock."assetId" = "asset"."id"
             )
           )
-          and coalesce(
+          or (
             (
-              select
-                (
-                  user_metadata.value -> 'people' ->> 'includeArchived'
-                )::boolean
-              from
-                user_metadata
-              where
-                user_metadata."userId" = $3
-                and user_metadata.key = 'preferences'
-            ),
-            false
+              "asset"."visibility" = 'archive'
+              and not exists (
+                select
+                  1
+                from
+                  asset_lock
+                where
+                  asset_lock."assetId" = "asset"."id"
+              )
+            )
+            and coalesce(
+              (
+                select
+                  (
+                    user_metadata.value -> 'people' ->> 'includeArchived'
+                  )::boolean
+                from
+                  user_metadata
+                where
+                  user_metadata."userId" = $3
+                  and user_metadata.key = 'preferences'
+              ),
+              false
+            )
           )
         )
-      )
-      and "asset"."deletedAt" is null
-    where
-      "asset"."libraryScope" in ($4, $5)
-      and "asset_face"."personGroupId" = "person"."personGroupId"
-      and "asset_face"."deletedAt" is null
-      and "asset_face"."isVisible" is true
+        and "asset"."deletedAt" is null
+      where
+        "asset"."libraryScope" in ($4, $5)
+        and "asset_face"."personGroupId" = "person"."personGroupId"
+        and "asset_face"."deletedAt" is null
+        and "asset_face"."isVisible" is true
+    )
+    or exists (
+      select
+        "video_face"."id"
+      from
+        "video_face"
+        inner join "asset" on "asset"."id" = "video_face"."assetId"
+        and (
+          (
+            "asset"."visibility" = 'timeline'
+            and not exists (
+              select
+                1
+              from
+                asset_lock
+              where
+                asset_lock."assetId" = "asset"."id"
+            )
+          )
+          or (
+            (
+              "asset"."visibility" = 'archive'
+              and not exists (
+                select
+                  1
+                from
+                  asset_lock
+                where
+                  asset_lock."assetId" = "asset"."id"
+              )
+            )
+            and coalesce(
+              (
+                select
+                  (
+                    user_metadata.value -> 'people' ->> 'includeArchived'
+                  )::boolean
+                from
+                  user_metadata
+                where
+                  user_metadata."userId" = $6
+                  and user_metadata.key = 'preferences'
+              ),
+              false
+            )
+          )
+        )
+        and "asset"."deletedAt" is null
+      where
+        "asset"."ownerId" = $7
+        and "asset"."libraryScope" in ($8, $9)
+        and video_face."personGroupId" = "person"."personGroupId"
+    )
   )
 order by
-  f_unaccent ("person"."name") <->>> f_unaccent ($6)
+  f_unaccent ("person"."name") <->>> f_unaccent ($10)
 limit
-  $7
+  $11
 
 -- PersonRepository.getDistinctNames
 select distinct
@@ -1931,13 +2288,23 @@ with
         recent_asset
       where
         recent_asset."ownerId" = $7
-        and exists (
-          select
-            1
-          from
-            asset_face
-          where
-            asset_face."assetId" = recent_asset.id
+        and (
+          exists (
+            select
+              1
+            from
+              asset_face
+            where
+              asset_face."assetId" = recent_asset.id
+          )
+          or exists (
+            select
+              1
+            from
+              video_face
+            where
+              video_face."assetId" = recent_asset.id
+          )
         )
       limit
         10000
@@ -2189,6 +2556,84 @@ group by
   "person"."ownerId",
   "person"."personGroupId"
 insert into
+  "person_summary" (
+    "ownerId",
+    "viewerKey",
+    "personGroupId",
+    "assetCount",
+    "faceCount",
+    "lastSeenAt"
+  )
+select
+  "person"."ownerId",
+  $1 as "viewerKey",
+  "person"."personGroupId",
+  count(distinct "video_face"."assetId") as "assetCount",
+  count("video_face"."assetId") as "faceCount",
+  max("asset"."fileCreatedAt") as "lastSeenAt"
+from
+  "video_face"
+  inner join "asset" on "asset"."id" = "video_face"."assetId"
+  and (
+    (
+      "asset"."visibility" = 'timeline'
+      and not exists (
+        select
+          1
+        from
+          asset_lock
+        where
+          asset_lock."assetId" = "asset"."id"
+      )
+    )
+    or (
+      (
+        "asset"."visibility" = 'archive'
+        and not exists (
+          select
+            1
+          from
+            asset_lock
+          where
+            asset_lock."assetId" = "asset"."id"
+        )
+      )
+      and coalesce(
+        (
+          select
+            (
+              user_metadata.value -> 'people' ->> 'includeArchived'
+            )::boolean
+          from
+            user_metadata
+          where
+            user_metadata."userId" = $2
+            and user_metadata.key = 'preferences'
+        ),
+        false
+      )
+    )
+  )
+  and "asset"."deletedAt" is null
+  inner join "person" on "person"."personGroupId" = "video_face"."personGroupId"
+  and "person"."ownerId" = "asset"."ownerId"
+where
+  "asset"."ownerId" = $3
+  and "asset"."libraryScope" in ($4, $5)
+  and not exists (
+    select
+      1
+    from
+      person_summary counted
+    where
+      counted."ownerId" = "person"."ownerId"
+      and counted."viewerKey" = $6
+      and counted."personGroupId" = "person"."personGroupId"
+  )
+group by
+  "person"."ownerId",
+  "person"."personGroupId"
+insert into
   "person_summary_state" (
     "ownerId",
     "viewerKey",
@@ -2288,24 +2733,34 @@ with
       and "person"."ownerId" = $4
     returning
       "person"."personGroupId"
+  ),
+  "moved_faces" as (
+    update "asset_face"
+    set
+      "personGroupId" = "mapping"."newId"
+    from
+      "mapping"
+      inner join "moved_people" on "moved_people"."personGroupId" = "mapping"."newId"
+    where
+      "asset_face"."personGroupId" = "mapping"."oldId"
+      and exists (
+        select
+          "asset"."id"
+        from
+          "asset"
+        where
+          "asset"."id" = "asset_face"."assetId"
+          and "asset"."ownerId" = $5
+      )
+    returning
+      "asset_face"."id"
   )
-update "asset_face"
-set
-  "personGroupId" = "mapping"."newId"
+select
+  "mapping"."oldId",
+  "mapping"."newId"
 from
   "mapping"
   inner join "moved_people" on "moved_people"."personGroupId" = "mapping"."newId"
-where
-  "asset_face"."personGroupId" = "mapping"."oldId"
-  and exists (
-    select
-      "asset"."id"
-    from
-      "asset"
-    where
-      "asset"."id" = "asset_face"."assetId"
-      and "asset"."ownerId" = $5
-  )
 commit
 
 -- PersonRepository.createGroups

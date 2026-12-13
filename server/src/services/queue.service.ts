@@ -67,6 +67,7 @@ import {
   isNsfwDetectionEnabled,
   isOcrEnabled,
   isSmartSearchEnabled,
+  isVideoUnderstandingEnabled,
 } from 'src/utils/misc.js';
 import { overnightCron } from 'src/utils/overnight.js';
 import { ScheduleLock } from 'src/utils/schedule-lock.js';
@@ -98,7 +99,9 @@ export const QUEUE_FEATURES: Partial<Record<QueueName, (machineLearning: Machine
   [QueueName.SmartSearch]: isSmartSearchEnabled,
   [QueueName.PetRecognition]: isSmartSearchEnabled,
   [QueueName.DuplicateDetection]: isDuplicateDetectionEnabled,
-  [QueueName.VideoDuplicateDetection]: isDuplicateDetectionEnabled,
+  // FL-1044: videos are read for their people and chapters on the same queue
+  [QueueName.VideoDuplicateDetection]: (machineLearning) =>
+    isDuplicateDetectionEnabled(machineLearning) || isVideoUnderstandingEnabled(machineLearning),
   [QueueName.Ocr]: isOcrEnabled,
   [QueueName.ImageDescription]: isImageDescriptionEnabled,
   [QueueName.NsfwDetection]: isNsfwDetectionEnabled,
@@ -739,6 +742,11 @@ export class QueueService extends BaseService {
     // FL-953: bursts taken since last night stack themselves, and stacks whose photos were scored since get their best on top
     if (tidy) {
       jobs.push({ name: JobName.AutoStackQueueAll });
+    }
+
+    // FL-1044: videos still to be read, while "Read videos" is on; their queue keeps to quiet hours
+    if (isVideoUnderstandingEnabled(config.machineLearning)) {
+      jobs.push({ name: JobName.VideoUnderstandingQueueAll, data: {} });
     }
 
     // FL-79: the local analytics collector runs every night. It only reads counts and sizes and
