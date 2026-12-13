@@ -19212,6 +19212,8 @@
   "frameleaf_prints_trash_failed": "Das Projekt konnte nicht in den Papierkorb gelegt werden.",
   "frameleaf_prints_try_again": "Erneut versuchen",
   "frameleaf_prints_turn_paper": "Papier drehen",
+  "frameleaf_prints_unconfirmed_text": "Dein Warenkorb bleibt erhalten. Tippe erneut auf Bezahlen, ohne ihn zu ändern: Dieselbe Bestellung wird nie zweimal belastet.",
+  "frameleaf_prints_unconfirmed_title": "Wir konnten deine Zahlung nicht bestätigen",
   "frameleaf_prints_undeliverable_text": "Unser Druckpartner liefert dorthin noch nicht. Prüfe die Adresse oder wähle eine andere.",
   "frameleaf_prints_undeliverable_title": "Wir können nicht an diese Adresse liefern",
   "frameleaf_prints_unlinked_design": "Du kannst jetzt Bücher und Kalender gestalten und sie bestellen, sobald der Server verknüpft ist.",

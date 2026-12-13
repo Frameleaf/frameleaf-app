@@ -19213,6 +19213,8 @@
   "frameleaf_prints_trash_failed": "Nie udało się przenieść projektu do kosza.",
   "frameleaf_prints_try_again": "Spróbuj ponownie",
   "frameleaf_prints_turn_paper": "Obróć papier",
+  "frameleaf_prints_unconfirmed_text": "Koszyk został zachowany. Naciśnij Zapłać ponownie, nie zmieniając go: za to samo zamówienie nigdy nie pobieramy opłaty dwa razy.",
+  "frameleaf_prints_unconfirmed_title": "Nie udało się potwierdzić płatności",
   "frameleaf_prints_undeliverable_text": "Nasz partner drukarski jeszcze tam nie dostarcza. Sprawdź adres lub wybierz inny.",
   "frameleaf_prints_undeliverable_title": "Nie możemy dostarczyć na ten adres",
   "frameleaf_prints_unlinked_design": "Książki i kalendarze możesz projektować już teraz, a zamówić po połączeniu serwera.",

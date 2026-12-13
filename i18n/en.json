@@ -19115,6 +19115,8 @@
   "frameleaf_prints_trash_failed": "The project could not be moved to trash.",
   "frameleaf_prints_try_again": "Try again",
   "frameleaf_prints_turn_paper": "Turn the paper",
+  "frameleaf_prints_unconfirmed_text": "Your basket is kept. Press Pay again without changing it: the same order is never charged twice.",
+  "frameleaf_prints_unconfirmed_title": "We couldn’t confirm your payment",
   "frameleaf_prints_undeliverable_text": "Our print partner doesn’t deliver there yet. Check the address or choose another one.",
   "frameleaf_prints_undeliverable_title": "We can’t deliver to this address",
   "frameleaf_prints_unlinked_design": "You can design books and calendars now and order them once the server is linked.",

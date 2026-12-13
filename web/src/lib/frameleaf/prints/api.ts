@@ -170,7 +170,7 @@ export type GalleryPrintOrder = GalleryPrintOrderResponseDto;
 
 /**
  * Why a print request failed. `code` is the server's (`cloud_unlinked`, `undeliverable`, `unavailable`,
- * `unprintable`, `declined`, `unreachable`, `revision`, `default`) or `request_failed`; the page turns
+ * `unprintable`, `declined`, `unreachable`, `unconfirmed`, `revision`, `default`) or `request_failed`; the page turns
  * it into a translated sentence. `detail` is the server's own explanation, for logs.
  */
 export class PrintError extends Error {
@@ -186,6 +186,16 @@ export class PrintError extends Error {
 
 export const printErrorCode = (error: unknown) => (error instanceof PrintError ? error.code : 'request_failed');
 
+/**
+ * Why paying failed. With no answer, or a server error that names no reason, the payment may have gone
+ * through: that is `unconfirmed`, never "nothing was charged".
+ */
+export function payErrorCode(error: unknown) {
+  const code = printErrorCode(error);
+  const status = error instanceof PrintError ? error.status : undefined;
+  return code === 'request_failed' && (status === undefined || status >= 500) ? 'unconfirmed' : code;
+}
+
 /** The server's error as a `PrintError`; an aborted request is passed on as it is. */
 export function toPrintError(error: unknown): unknown {
   if (!isHttpError(error)) {
@@ -193,8 +203,7 @@ export function toPrintError(error: unknown): unknown {
   }
   const body = error.data as { code?: string; message?: string | string[] } | undefined;
   const message = Array.isArray(body?.message) ? body.message.join(' ') : body?.message;
-  const code =
-    body?.code ?? (error.status === 402 ? 'declined' : error.status === 503 ? 'unreachable' : 'request_failed');
+  const code = body?.code ?? (error.status === 402 ? 'declined' : 'request_failed');
   return new PrintError(code, error.status, message);
 }
 

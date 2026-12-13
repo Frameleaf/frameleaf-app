@@ -1,4 +1,4 @@
-import { printErrorCode, toPrintError } from '$lib/frameleaf/prints/api';
+import { payErrorCode, printErrorCode, toPrintError } from '$lib/frameleaf/prints/api';
 import { PrintBasket, BASKET_KEY } from '$lib/frameleaf/prints/basket.svelte';
 import { CheckoutAttempt, readSavedAddress, writeSavedAddress } from '$lib/frameleaf/prints/checkout';
 import {
@@ -91,7 +91,7 @@ describe('the basket and saved address (FL-1066)', () => {
 });
 
 describe('print errors (FL-1066)', () => {
-  it('keeps the server code, and reads 402 and 503 without one', () => {
+  it('keeps the server code, and reads 402 without one', () => {
     const http = (status: number, data: unknown) => ({ name: 'HttpError', status, data });
     expect(toPrintError(http(409, { code: 'undeliverable', message: 'No' }))).toMatchObject({
       code: 'undeliverable',
@@ -99,8 +99,16 @@ describe('print errors (FL-1066)', () => {
       detail: 'No',
     });
     expect(printErrorCode(toPrintError(http(402, {})))).toBe('declined');
-    expect(printErrorCode(toPrintError(http(503, {})))).toBe('unreachable');
     expect(printErrorCode(toPrintError(new Error('offline')))).toBe('request_failed');
+  });
+
+  it('never says nothing was charged when the payment’s outcome is unknown', () => {
+    const http = (status: number, data: unknown) => ({ name: 'HttpError', status, data });
+    expect(payErrorCode(toPrintError(new Error('offline')))).toBe('unconfirmed');
+    expect(payErrorCode(toPrintError(http(500, {})))).toBe('unconfirmed');
+    expect(payErrorCode(toPrintError(http(503, {})))).toBe('unconfirmed');
+    expect(payErrorCode(toPrintError(http(503, { code: 'unreachable' })))).toBe('unreachable');
+    expect(payErrorCode(toPrintError(http(400, {})))).toBe('request_failed');
   });
 });
 

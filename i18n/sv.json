@@ -19208,6 +19208,8 @@
   "frameleaf_prints_trash_failed": "Projektet kunde inte flyttas till papperskorgen.",
   "frameleaf_prints_try_again": "Försök igen",
   "frameleaf_prints_turn_paper": "Vrid pappret",
+  "frameleaf_prints_unconfirmed_text": "Din varukorg är kvar. Tryck på Betala igen utan att ändra den: samma beställning debiteras aldrig två gånger.",
+  "frameleaf_prints_unconfirmed_title": "Vi kunde inte bekräfta din betalning",
   "frameleaf_prints_undeliverable_text": "Vår tryckpartner levererar inte dit ännu. Kontrollera adressen eller välj en annan.",
   "frameleaf_prints_undeliverable_title": "Vi kan inte leverera till den här adressen",
   "frameleaf_prints_unlinked_design": "Du kan designa böcker och kalendrar nu och beställa dem när servern är länkad.",

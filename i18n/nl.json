@@ -19212,6 +19212,8 @@
   "frameleaf_prints_trash_failed": "Het project kon niet naar de prullenbak worden verplaatst.",
   "frameleaf_prints_try_again": "Opnieuw proberen",
   "frameleaf_prints_turn_paper": "Het papier draaien",
+  "frameleaf_prints_unconfirmed_text": "Je winkelmandje blijft bewaard. Druk opnieuw op Betalen zonder het te wijzigen: dezelfde bestelling wordt nooit twee keer in rekening gebracht.",
+  "frameleaf_prints_unconfirmed_title": "We konden je betaling niet bevestigen",
   "frameleaf_prints_undeliverable_text": "Onze printpartner bezorgt daar nog niet. Controleer het adres of kies een ander adres.",
   "frameleaf_prints_undeliverable_title": "We kunnen niet naar dit adres bezorgen",
   "frameleaf_prints_unlinked_design": "Je kunt nu al boeken en kalenders ontwerpen en ze bestellen zodra de server is gekoppeld.",

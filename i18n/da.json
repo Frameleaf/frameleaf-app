@@ -19206,6 +19206,8 @@
   "frameleaf_prints_trash_failed": "Projektet kunne ikke flyttes til papirkurven.",
   "frameleaf_prints_try_again": "Prøv igen",
   "frameleaf_prints_turn_paper": "Drej papiret",
+  "frameleaf_prints_unconfirmed_text": "Din kurv er gemt. Tryk på Betal igen uden at ændre den: den samme ordre opkræves aldrig to gange.",
+  "frameleaf_prints_unconfirmed_title": "Vi kunne ikke bekræfte din betaling",
   "frameleaf_prints_undeliverable_text": "Vores trykkeripartner leverer ikke dertil endnu. Tjek adressen, eller vælg en anden.",
   "frameleaf_prints_undeliverable_title": "Vi kan ikke levere til denne adresse",
   "frameleaf_prints_unlinked_design": "Du kan designe bøger og kalendere nu og bestille dem, når serveren er forbundet.",

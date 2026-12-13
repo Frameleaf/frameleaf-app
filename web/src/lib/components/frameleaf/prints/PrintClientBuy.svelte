@@ -8,7 +8,7 @@
   import PrintsQty from '$lib/components/frameleaf/prints/PrintsQty.svelte';
   import {
     galleryPrintsApi,
-    printErrorCode,
+    payErrorCode,
     type GalleryPrintOrder,
     type GalleryPrintProducts,
     type PrintCrop,
@@ -241,13 +241,14 @@
         address: to,
         email: email.trim(),
         paymentToken: sandboxPaymentToken(card.number),
-        idempotencyKey: attempt.key([items, to, speed, email.trim(), $state.snapshot(card)]),
+        idempotencyKey: attempt.key([items, to, speed, email.trim()]),
       });
+      attempt.renew();
       lines = [];
       card = blankCard();
       step = 'confirmed';
     } catch (error) {
-      failure = printErrorCode(error);
+      failure = payErrorCode(error);
       if (failure === 'idempotency') {
         // The key belongs to another order: the next Pay is a new attempt.
         attempt.renew();

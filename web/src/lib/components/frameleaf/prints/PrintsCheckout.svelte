@@ -6,7 +6,7 @@
   import PrintsNotice from '$lib/components/frameleaf/prints/PrintsNotice.svelte';
   import PrintsPaymentForm from '$lib/components/frameleaf/prints/PrintsPaymentForm.svelte';
   import {
-    printErrorCode,
+    payErrorCode,
     printsApi,
     type PrintAddress,
     type PrintCatalogue,
@@ -42,7 +42,7 @@
     $props();
 
   type Failure =
-    'declined' | 'unreachable' | 'undeliverable' | 'cloud_unlinked' | 'unavailable' | 'idempotency' | 'request_failed';
+    'declined' | 'unreachable' | 'unconfirmed' | 'undeliverable' | 'cloud_unlinked' | 'unavailable' | 'idempotency' | 'request_failed';
   /** One key per checkout attempt: a retry of the same order never places a second one. */
   const attempt = new CheckoutAttempt();
 
@@ -111,16 +111,17 @@
         speedId,
         address: to,
         paymentToken: sandboxPaymentToken(card.number),
-        idempotencyKey: attempt.key([items, to, speedId, card]),
+        idempotencyKey: attempt.key([items, to, speedId]),
       });
       placed = order;
+      attempt.renew();
       basket.clear();
       card = blankCard();
       go({ view: 'checkout', step: 'done', order: order.id });
     } catch (error) {
-      const code = printErrorCode(error);
+      const code = payErrorCode(error);
       failure = (
-        ['declined', 'unreachable', 'undeliverable', 'cloud_unlinked', 'idempotency'].includes(code)
+        ['declined', 'unreachable', 'unconfirmed', 'undeliverable', 'cloud_unlinked', 'idempotency'].includes(code)
           ? code
           : code === 'unavailable' || code === 'unprintable'
             ? 'unavailable'
@@ -338,6 +339,10 @@
               {#snippet action()}
                 <Button disabled={paying} onclick={() => void pay()}>{$t('frameleaf_prints_try_again')}</Button>
               {/snippet}
+            </PrintsNotice>
+          {:else if failure === 'unconfirmed'}
+            <PrintsNotice tone="danger" title={$t('frameleaf_prints_unconfirmed_title')}>
+              {$t('frameleaf_prints_unconfirmed_text')}
             </PrintsNotice>
           {:else if failure === 'cloud_unlinked'}
             <PrintsNotice tone="danger" icon={mdiCloudOffOutline} title={$t('frameleaf_prints_unlinked_title')}>

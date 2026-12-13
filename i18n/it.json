@@ -19212,6 +19212,8 @@
   "frameleaf_prints_trash_failed": "Non è stato possibile spostare il progetto nel cestino.",
   "frameleaf_prints_try_again": "Riprova",
   "frameleaf_prints_turn_paper": "Ruota la carta",
+  "frameleaf_prints_unconfirmed_text": "Il carrello è conservato. Premi di nuovo Paga senza modificarlo: lo stesso ordine non viene mai addebitato due volte.",
+  "frameleaf_prints_unconfirmed_title": "Non siamo riusciti a confermare il pagamento",
   "frameleaf_prints_undeliverable_text": "Il nostro partner di stampa non consegna ancora lì. Controlla l’indirizzo o scegline un altro.",
   "frameleaf_prints_undeliverable_title": "Non possiamo consegnare a questo indirizzo",
   "frameleaf_prints_unlinked_design": "Puoi progettare libri e calendari subito e ordinarli una volta collegato il server.",

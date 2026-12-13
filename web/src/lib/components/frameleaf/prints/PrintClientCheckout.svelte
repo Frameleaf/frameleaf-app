@@ -38,6 +38,7 @@
   const failures: Record<string, [string, string]> = {
     declined: ['frameleaf_clients_print_declined_title', 'frameleaf_clients_print_declined_text'],
     unreachable: ['frameleaf_clients_print_unreachable_title', 'frameleaf_clients_print_unreachable_text'],
+    unconfirmed: ['frameleaf_prints_unconfirmed_title', 'frameleaf_prints_unconfirmed_text'],
     cloud_unlinked: ['frameleaf_clients_print_unlinked_title', 'frameleaf_clients_print_unlinked_text'],
     undeliverable: ['frameleaf_clients_print_undeliverable_title', 'frameleaf_clients_print_undeliverable_text'],
     unavailable: ['frameleaf_clients_print_unavailable_title', 'frameleaf_clients_print_unavailable_text'],

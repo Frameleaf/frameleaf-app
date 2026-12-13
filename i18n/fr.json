@@ -19210,6 +19210,8 @@
   "frameleaf_prints_trash_failed": "Le projet n’a pas pu être mis à la corbeille.",
   "frameleaf_prints_try_again": "Réessayer",
   "frameleaf_prints_turn_paper": "Pivoter le papier",
+  "frameleaf_prints_unconfirmed_text": "Votre panier est conservé. Appuyez de nouveau sur Payer sans le modifier : une même commande n’est jamais débitée deux fois.",
+  "frameleaf_prints_unconfirmed_title": "Nous n’avons pas pu confirmer votre paiement",
   "frameleaf_prints_undeliverable_text": "Notre partenaire d’impression ne livre pas encore à cet endroit. Vérifiez l’adresse ou choisissez-en une autre.",
   "frameleaf_prints_undeliverable_title": "Nous ne pouvons pas livrer à cette adresse",
   "frameleaf_prints_unlinked_design": "Vous pouvez dès maintenant concevoir des livres et des calendriers et les commander une fois le serveur lié.",

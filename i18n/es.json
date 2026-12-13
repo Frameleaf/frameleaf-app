@@ -19212,6 +19212,8 @@
   "frameleaf_prints_trash_failed": "No se pudo mover el proyecto a la papelera.",
   "frameleaf_prints_try_again": "Inténtalo de nuevo",
   "frameleaf_prints_turn_paper": "Girar el papel",
+  "frameleaf_prints_unconfirmed_text": "Tu cesta se conserva. Pulsa Pagar de nuevo sin cambiarla: el mismo pedido nunca se cobra dos veces.",
+  "frameleaf_prints_unconfirmed_title": "No pudimos confirmar tu pago",
   "frameleaf_prints_undeliverable_text": "Nuestro socio de impresión aún no entrega allí. Revisa la dirección o elige otra.",
   "frameleaf_prints_undeliverable_title": "No podemos entregar en esta dirección",
   "frameleaf_prints_unlinked_design": "Ya puedes diseñar libros y calendarios y pedirlos cuando el servidor esté vinculado.",

@@ -19212,6 +19212,8 @@
   "frameleaf_prints_trash_failed": "Não foi possível mover o projeto para a Reciclagem.",
   "frameleaf_prints_try_again": "Tentar novamente",
   "frameleaf_prints_turn_paper": "Rodar o papel",
+  "frameleaf_prints_unconfirmed_text": "O seu cesto foi mantido. Prima Pagar novamente sem o alterar: a mesma encomenda nunca é cobrada duas vezes.",
+  "frameleaf_prints_unconfirmed_title": "Não foi possível confirmar o seu pagamento",
   "frameleaf_prints_undeliverable_text": "O nosso parceiro de impressão ainda não entrega aí. Verifique a morada ou escolha outra.",
   "frameleaf_prints_undeliverable_title": "Não podemos entregar nesta morada",
   "frameleaf_prints_unlinked_design": "Já pode criar livros e calendários e encomendá-los depois de o servidor estar ligado.",
