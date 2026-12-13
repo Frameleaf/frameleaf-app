@@ -97,6 +97,32 @@ describe('Google Drive: folders picked in Google’s own window (FL-1016)', () =
     expect(sdkMock.startImportPick).toHaveBeenCalledTimes(1);
   });
 
+  it('reads the saved picks when the time runs out unanswered, and again if the answer comes late', async () => {
+    let answerLate: (value: { state: string; connectionId: string; added: number }) => void = () => {};
+    let read: (value: ReturnType<typeof google>) => void = () => {};
+    sdkMock.startImportPick.mockResolvedValue({
+      pickerUrl: 'https://cloud.example.test/pick/abc',
+      pickToken: 'sealed',
+      expiresAt: new Date(Date.now() + 100).toISOString(),
+    });
+    sdkMock.completeImportPick.mockReturnValue(new Promise((resolve) => (answerLate = resolve)) as never);
+    sdkMock.getImportConnection
+      .mockReturnValueOnce(new Promise((resolve) => (read = resolve)) as never)
+      .mockResolvedValue(google(['id-photos', 'id-scans']));
+    render(DriveGooglePicked, props(['id-photos']));
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_drive_google_change }));
+    await waitFor(() => expect(sdkMock.getImportConnection).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole('button', { name: /^Remove / })).toBeDisabled();
+    answerLate({ state: 'picked', connectionId: 'c1', added: 1 });
+    await waitFor(() =>
+      expect(onChanged).toHaveBeenCalledWith(expect.objectContaining({ roots: ['id-photos', 'id-scans'] })),
+    );
+    // The first read ends last and is out of date: it is dropped.
+    read(google(['id-photos']));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
   it('lists the picks by the names Google gives them and removes one', async () => {
     sdkMock.setImportConnectionRoots.mockResolvedValue(google(['id-scans']));
     render(DriveGooglePicked, props(['id-photos', 'id-scans']));

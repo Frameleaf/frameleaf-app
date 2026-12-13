@@ -9628,6 +9628,7 @@
   "frameleaf_drive_checking_title": "Exploration de vos dossiers",
   "frameleaf_drive_closed_body": "Rien n’a été connecté. Appuyez sur le bouton pour réessayer.",
   "frameleaf_drive_closed_title": "La connexion à {name} a été fermée avant la fin",
+  "frameleaf_drive_closed_unsure": "Le délai s’est écoulé avant la réponse. Si vous avez donné l’autorisation, la connexion figure sous Import. Si elle n’y est pas, appuyez sur le bouton pour réessayer.",
   "frameleaf_drive_cloud_description": "Connectez-vous une fois, choisissez les dossiers et voyez ce qui va arriver avant tout import. Rien n’est supprimé à la source.",
   "frameleaf_drive_cloud_title": "Depuis un cloud",
   "frameleaf_drive_connect_nextcloud_title": "Connecter votre Nextcloud",

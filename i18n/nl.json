@@ -9630,6 +9630,7 @@
   "frameleaf_drive_checking_title": "Je mappen doorzoeken",
   "frameleaf_drive_closed_body": "Er is niets gekoppeld. Druk op de knop om het opnieuw te proberen.",
   "frameleaf_drive_closed_title": "Het inloggen bij {name} is gesloten voordat het klaar was",
+  "frameleaf_drive_closed_unsure": "De tijd was om voordat het antwoord kwam. Als je toestemming hebt gegeven, staat de koppeling onder Importeren. Staat die er niet, druk dan op de knop om het opnieuw te proberen.",
   "frameleaf_drive_cloud_description": "Koppel één keer, kies de mappen en bekijk wat er binnenkomt voordat er iets wordt geïmporteerd. Er wordt niets verwijderd bij de bron.",
   "frameleaf_drive_cloud_title": "Vanuit een clouddrive",
   "frameleaf_drive_connect_nextcloud_title": "Koppel je Nextcloud",

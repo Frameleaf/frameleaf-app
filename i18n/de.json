@@ -9630,6 +9630,7 @@
   "frameleaf_drive_checking_title": "Deine Ordner werden durchsucht",
   "frameleaf_drive_closed_body": "Es wurde nichts verbunden. Tippe auf die Schaltfläche, um es noch einmal zu versuchen.",
   "frameleaf_drive_closed_title": "Die Anmeldung bei {name} wurde vor dem Abschluss geschlossen",
+  "frameleaf_drive_closed_unsure": "Die Zeit ist abgelaufen, bevor die Antwort kam. Wenn du zugestimmt hast, steht die Verbindung unter Import. Wenn sie dort fehlt, tippe auf die Schaltfläche, um es noch einmal zu versuchen.",
   "frameleaf_drive_cloud_description": "Einmal verbinden, Ordner auswählen und sehen, was hinzukommt, bevor etwas importiert wird. An der Quelle wird nichts gelöscht.",
   "frameleaf_drive_cloud_title": "Aus einem Cloud-Speicher",
   "frameleaf_drive_connect_nextcloud_title": "Deine Nextcloud verbinden",

@@ -133,6 +133,19 @@ describe('Connect a drive by signing in (FL-1016)', () => {
     render(DriveSignIn, { source: DRIVE_SOURCES.dropbox, onConnected, pollMs: 5 });
     await fireEvent.click(screen.getByRole('button', { name: 'Sign in with Dropbox' }));
     expect(await screen.findByText('Dropbox sign-in was closed before it finished')).toBeInTheDocument();
+    // Not known, so it does not say that nothing was connected.
+    expect(screen.getByText(en.frameleaf_drive_closed_unsure)).toBeInTheDocument();
+  });
+
+  it('carries on when the answer that it connected comes after the time limit', async () => {
+    let answerLate: (value: { state: string; connectionId: string }) => void = () => {};
+    sdkMock.startImportSignIn.mockResolvedValue({ ...started, expiresAt: new Date(Date.now() + 100).toISOString() });
+    sdkMock.completeImportSignIn.mockReturnValue(new Promise((resolve) => (answerLate = resolve)) as never);
+    render(DriveSignIn, { source: DRIVE_SOURCES.dropbox, onConnected, pollMs: 5 });
+    await fireEvent.click(screen.getByRole('button', { name: 'Sign in with Dropbox' }));
+    await screen.findByText(en.frameleaf_drive_closed_unsure);
+    answerLate({ state: 'connected', connectionId: 'c9' });
+    await waitFor(() => expect(onConnected).toHaveBeenCalledWith('c9'));
   });
 
   it('signs in again to a connection whose sign-in ran out', async () => {

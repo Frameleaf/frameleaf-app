@@ -139,8 +139,9 @@ export const webdavDisplayName = (nextcloud: boolean, username: string, address:
   } catch {
     // An address the server accepted always parses; the typed text stands in for one that did not.
   }
-  // Cut inside the brackets: `driveIdentity` reads the name back by them.
-  return `${nextcloud ? NEXTCLOUD : WEBDAV} (${`${username} on ${host}`.slice(0, 180)})`;
+  // Cut inside the brackets, which `driveIdentity` reads the name back by; the username gives way to the host.
+  const who = username.slice(0, Math.max(1, 176 - host.length));
+  return `${nextcloud ? NEXTCLOUD : WEBDAV} (${`${who} on ${host}`.slice(0, 180)})`;
 };
 
 /** Who a connection signs in as, and whether a WebDAV one is a Nextcloud. */

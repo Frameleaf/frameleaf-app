@@ -9630,6 +9630,7 @@
   "frameleaf_drive_checking_title": "Ser gjennom mappene dine",
   "frameleaf_drive_closed_body": "Ingenting ble koblet til. Trykk på knappen for å prøve igjen.",
   "frameleaf_drive_closed_title": "Innloggingen til {name} ble lukket før den ble ferdig",
+  "frameleaf_drive_closed_unsure": "Tiden gikk ut før svaret kom. Hvis du ga tillatelse, står tilkoblingen under Import. Hvis den ikke er der, trykker du på knappen for å prøve igjen.",
   "frameleaf_drive_cloud_description": "Koble til én gang, velg mappene, og se hva som kommer med før noe importeres. Ingenting slettes i kilden.",
   "frameleaf_drive_cloud_title": "Fra en skystasjon",
   "frameleaf_drive_connect_nextcloud_title": "Koble til Nextcloud",

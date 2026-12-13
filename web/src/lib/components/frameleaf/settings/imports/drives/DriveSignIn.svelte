@@ -54,6 +54,8 @@
   let timer: ReturnType<typeof setInterval> | undefined;
   let gone = false;
   let asking = false;
+  /** The sign-in whose time ran out with an answer still out: it may yet say it connected. */
+  let ranOut: typeof waiting;
 
   onMount(async () => {
     try {
@@ -73,6 +75,7 @@
   };
   onDestroy(() => {
     gone = true;
+    ranOut = undefined;
     stop();
   });
 
@@ -86,7 +89,7 @@
   };
 
   const ask = async () => {
-    // An answer for a sign-in that was cancelled, ran out or was started again changes nothing.
+    // An answer for a sign-in that was cancelled or started again changes nothing.
     const mine = waiting;
     if (!mine) {
       return;
@@ -94,7 +97,8 @@
     if (asking) {
       if (Date.now() >= mine.expiresAt) {
         stop();
-        closed = {};
+        ranOut = mine;
+        closed = { text: $t('frameleaf_drive_closed_unsure') };
       }
       return;
     }
@@ -104,11 +108,12 @@
         provider: source.id,
         importSignInCompleteDto: { signInToken: mine.token },
       });
-      if (waiting !== mine) {
+      if (waiting !== mine && ranOut !== mine) {
         return;
       }
       if (answer?.state === 'connected' && answer.connectionId) {
         const id = answer.connectionId;
+        ranOut = undefined;
         stop();
         popup?.close();
         onConnected(id);
@@ -138,7 +143,7 @@
       return;
     }
     starting = true;
-    closed = undefined;
+    closed = ranOut = undefined;
     const opened = openWindow();
     try {
       const started = await startImportSignIn({

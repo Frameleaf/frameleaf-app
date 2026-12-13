@@ -9631,6 +9631,7 @@
   "frameleaf_drive_checking_title": "Przeglądanie Twoich folderów",
   "frameleaf_drive_closed_body": "Nic nie zostało połączone. Naciśnij przycisk, aby spróbować ponownie.",
   "frameleaf_drive_closed_title": "Logowanie do {name} zostało zamknięte przed zakończeniem",
+  "frameleaf_drive_closed_unsure": "Czas minął, zanim nadeszła odpowiedź. Jeśli wyrażono zgodę, połączenie jest widoczne w sekcji Import. Jeśli go tam nie ma, naciśnij przycisk, aby spróbować ponownie.",
   "frameleaf_drive_cloud_description": "Połącz raz, wybierz foldery i zobacz, co zostanie dodane, zanim cokolwiek zostanie zaimportowane. Nic nie jest usuwane ze źródła.",
   "frameleaf_drive_cloud_title": "Z dysku w chmurze",
   "frameleaf_drive_connect_nextcloud_title": "Połącz swój Nextcloud",

@@ -9626,6 +9626,7 @@
   "frameleaf_drive_checking_title": "Tittar igenom dina mappar",
   "frameleaf_drive_closed_body": "Inget kopplades. Tryck på knappen för att försöka igen.",
   "frameleaf_drive_closed_title": "Inloggningen till {name} stängdes innan den var klar",
+  "frameleaf_drive_closed_unsure": "Tiden gick ut innan svaret kom. Om du godkände finns anslutningen under Import. Om den inte finns där trycker du på knappen för att försöka igen.",
   "frameleaf_drive_cloud_description": "Anslut en gång, välj mappar och se vad som kommer in innan något importeras. Inget tas bort vid källan.",
   "frameleaf_drive_cloud_title": "Från en molnenhet",
   "frameleaf_drive_connect_nextcloud_title": "Anslut din Nextcloud",

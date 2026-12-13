@@ -122,7 +122,8 @@
         })
       : $t('frameleaf_drive_connected_once', {
           values: {
-            date: day(runs.find((run) => run.counts.imported > 0)?.createdAt ?? last),
+            // A run is made when its folders are checked; it last changes when its import ends.
+            date: day(runs.find((run) => run.counts.imported > 0)?.updatedAt ?? last),
             count: connection.importedItems,
           },
         });

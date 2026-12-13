@@ -9624,6 +9624,7 @@
   "frameleaf_drive_checking_title": "Kigger dine mapper igennem",
   "frameleaf_drive_closed_body": "Der blev ikke oprettet forbindelse. Tryk på knappen for at prøve igen.",
   "frameleaf_drive_closed_title": "Login til {name} blev lukket, før det blev færdigt",
+  "frameleaf_drive_closed_unsure": "Tiden løb ud, før svaret kom. Hvis du gav tilladelse, står forbindelsen under Import. Hvis den ikke er der, så tryk på knappen for at prøve igen.",
   "frameleaf_drive_cloud_description": "Opret forbindelse én gang, vælg mapperne, og se, hvad der kommer med, før noget importeres. Intet slettes i kilden.",
   "frameleaf_drive_cloud_title": "Fra et clouddrev",
   "frameleaf_drive_connect_nextcloud_title": "Opret forbindelse til din Nextcloud",

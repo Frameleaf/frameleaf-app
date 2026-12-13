@@ -9630,6 +9630,7 @@
   "frameleaf_drive_checking_title": "Sto guardando nelle tue cartelle",
   "frameleaf_drive_closed_body": "Non è stato collegato nulla. Premi il pulsante per riprovare.",
   "frameleaf_drive_closed_title": "L’accesso a {name} è stato chiuso prima di finire",
+  "frameleaf_drive_closed_unsure": "Il tempo è scaduto prima della risposta. Se hai dato il consenso, il collegamento è elencato in Importazione. Se non c’è, premi il pulsante per riprovare.",
   "frameleaf_drive_cloud_description": "Collega una volta, scegli le cartelle e guarda cosa arriverà prima di importare qualsiasi cosa. Alla fonte non viene eliminato nulla.",
   "frameleaf_drive_cloud_title": "Da un cloud",
   "frameleaf_drive_connect_nextcloud_title": "Collega il tuo Nextcloud",

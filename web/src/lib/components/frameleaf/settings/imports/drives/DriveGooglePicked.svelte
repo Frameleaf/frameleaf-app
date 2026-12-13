@@ -102,30 +102,45 @@
     return popup;
   };
 
+  /** Bumped by every read of the picks, so an older answer never replaces a newer one. */
+  let reads = 0;
   const refresh = async () => {
+    const mine = ++reads;
     stale = true;
     unread = false;
     try {
       const fresh = await getImportConnection({ id: connection.id });
       await loadNames();
-      stale = false;
-      if (!gone) {
-        onChanged(fresh);
+      if (mine !== reads || gone) {
+        return;
       }
+      stale = false;
+      onChanged(fresh);
     } catch {
-      unread = true;
+      if (mine === reads) {
+        unread = true;
+      }
+    }
+  };
+
+  /** Stop waiting. An ask still out may have saved picks, so the saved ones are read before any is removed. */
+  const giveUp = () => {
+    const unanswered = asking;
+    stop();
+    if (unanswered) {
+      void refresh();
     }
   };
 
   const ask = async () => {
-    // An answer for a window that was cancelled, ran out or was opened again changes nothing.
+    // An answer for a window that was cancelled, ran out or was opened again only says whether picks were saved.
     const mine = picking;
     if (!mine) {
       return;
     }
     if (asking) {
       if (Date.now() >= mine.expiresAt) {
-        stop();
+        giveUp();
       }
       return;
     }
@@ -135,10 +150,13 @@
         provider: source.id,
         importPickCompleteDto: { pickToken: mine.token },
       });
+      const state = answer?.state ?? 'pending';
       if (picking !== mine) {
+        if (state === 'picked' && !gone) {
+          await refresh();
+        }
         return;
       }
-      const state = answer?.state ?? 'pending';
       if (state === 'picked') {
         stop();
         popup?.close();
@@ -197,7 +215,7 @@
   };
 
   const cancel = () => {
-    stop();
+    giveUp();
     popup?.close();
   };
 

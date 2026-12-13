@@ -9533,6 +9533,7 @@
   "frameleaf_drive_checking_title": "Looking through your folders",
   "frameleaf_drive_closed_body": "Nothing was connected. Press the button to try again.",
   "frameleaf_drive_closed_title": "{name} sign-in was closed before it finished",
+  "frameleaf_drive_closed_unsure": "The time ran out before the answer came. If you allowed it, the connection is listed under Import. If it is not there, press the button to try again.",
   "frameleaf_drive_cloud_description": "Connect once, choose the folders, and see what will come in before anything is imported. Nothing is deleted at the source.",
   "frameleaf_drive_cloud_title": "From a cloud drive",
   "frameleaf_drive_connect_nextcloud_title": "Connect your Nextcloud",

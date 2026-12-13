@@ -9630,6 +9630,7 @@
   "frameleaf_drive_checking_title": "Revisando tus carpetas",
   "frameleaf_drive_closed_body": "No se conectó nada. Pulsa el botón para intentarlo de nuevo.",
   "frameleaf_drive_closed_title": "Se cerró el inicio de sesión de {name} antes de terminar",
+  "frameleaf_drive_closed_unsure": "Se acabó el tiempo antes de recibir la respuesta. Si diste permiso, la conexión aparece en Importar. Si no está ahí, pulsa el botón para intentarlo de nuevo.",
   "frameleaf_drive_cloud_description": "Conecta una vez, elige las carpetas y mira qué va a entrar antes de importar nada. No se borra nada en el origen.",
   "frameleaf_drive_cloud_title": "Desde una nube",
   "frameleaf_drive_connect_nextcloud_title": "Conecta tu Nextcloud",

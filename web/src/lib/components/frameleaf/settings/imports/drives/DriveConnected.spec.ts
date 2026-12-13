@@ -51,11 +51,21 @@ describe('A connected cloud drive (FL-1016)', () => {
         dailyCheck: false,
         importedItems: 6930,
       }),
+      // Checked on the 10th, imported on the 12th.
+      runs: [
+        driveRun({
+          state: TakeoutState.Completed,
+          phase: TakeoutPhase.Completed,
+          counts: { imported: 6930 },
+          createdAt: '2026-11-10T12:00:00.000Z',
+          updatedAt: '2026-11-12T12:00:00.000Z',
+        }),
+      ],
       ...handlers,
     });
     expect(screen.getByRole('heading', { name: 'Nextcloud is connected' })).toBeInTheDocument();
     expect(
-      screen.getByText(/^Imported once, on .*: 6,930 photos and videos\. The daily check is off\.$/),
+      screen.getByText(/^Imported once, on .*12.*: 6,930 photos and videos\. The daily check is off\.$/),
     ).toBeInTheDocument();
     expect(screen.getByText('Nothing more comes in unless you press Check now.')).toBeInTheDocument();
     await fireEvent.click(screen.getByRole('switch', { name: 'Check for new photos daily' }));

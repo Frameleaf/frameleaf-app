@@ -44,6 +44,7 @@ describe('cloud drives (FL-1016)', () => {
     const long = webdavDisplayName(true, 'x'.repeat(190), 'https://cloud.example.test');
     expect(long.length).toBeLessThanOrEqual(200);
     expect(driveIdentity({ displayName: long }).nextcloud).toBe(true);
+    expect(driveIdentity({ displayName: long }).account).toMatch(/x on cloud\.example\.test$/);
     expect(driveIdentity({ displayName: 'Dropbox (taylor@example.test)' }).account).toBe('taylor@example.test');
     expect(driveIdentity({ displayName: 'My drive' })).toEqual({ label: '', account: 'My drive', nextcloud: false });
   });

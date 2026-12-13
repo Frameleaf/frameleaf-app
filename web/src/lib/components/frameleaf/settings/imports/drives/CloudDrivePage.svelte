@@ -86,7 +86,9 @@
   let albums = $state(untrack(() => query.get('albums') !== 'off'));
   let daily = $state(true);
 
-  const sourceId = $derived(connection?.provider ?? query.get('source'));
+  /** The drive the address names, once it has loaded: while it is asked for, the one before it is not shown. */
+  const current = $derived(connection?.id === connectionId ? connection : undefined);
+  const sourceId = $derived(current?.provider ?? query.get('source'));
   const source = $derived(isDriveId(sourceId) ? DRIVE_SOURCES[sourceId] : undefined);
   const hub = commandCenterUrl('backup');
 
@@ -99,7 +101,7 @@
     if (!connectionId) {
       return 'connect';
     }
-    if (!connection) {
+    if (!current) {
       return;
     }
     if (step) {
@@ -115,10 +117,10 @@
     if (source.id !== 'webdav') {
       return source.name;
     }
-    if (!connection) {
+    if (!current) {
       return source.titleKey ? $t(source.titleKey) : source.name;
     }
-    return driveIdentity(connection).nextcloud ? 'Nextcloud' : $t('frameleaf_drive_webdav_server');
+    return driveIdentity(current).nextcloud ? 'Nextcloud' : $t('frameleaf_drive_webdav_server');
   });
   const stepperAt = $derived(
     { connect: 0, folders: 1, checking: 2, review: 2, importing: 3, done: 4, stopped: 4, connected: 4 }[
@@ -131,7 +133,10 @@
 
   const said = (error: unknown) => (failed = getServerErrorMessage(error) ?? $t('frameleaf_drive_failed'));
 
+  /** Bumped by every list asked for, so an older answer never replaces a newer one. */
+  let listed = 0;
   const listUnreadable = async (id: string, of: TakeoutResponseDto) => {
+    const mine = ++listed;
     unlisted = false;
     if (of.counts.failed === 0) {
       unreadable = [];
@@ -144,11 +149,11 @@
         state: TakeoutItemState.Failed,
         limit: LISTED,
       });
-      if (run?.id === of.id) {
+      if (mine === listed && run?.id === of.id) {
         unreadable = answer?.items ?? [];
       }
     } catch {
-      if (run?.id === of.id) {
+      if (mine === listed && run?.id === of.id) {
         unreadable = [];
         unlisted = true;
       }
@@ -178,12 +183,13 @@
       const opened = connection?.id !== drive.id;
       // Asked for before the drive shows, so a late answer never undoes an album choice made meanwhile.
       let list: TakeoutResponseDto[] | undefined;
-      if (wantedStep === 'connected' || (wantedStep === 'folders' && opened) || (!wantedStep && !wantedRun)) {
+      const needed = wantedStep === 'connected' || (!wantedStep && !wantedRun);
+      if (needed || opened) {
         try {
           list = (await getImportConnectionRuns({ id })) ?? [];
         } catch (error) {
-          // Folders can be chosen without knowing the last import.
-          if (wantedStep !== 'folders') {
+          // Everything but the drive's own page can do without knowing the last import.
+          if (needed) {
             throw error;
           }
         }
@@ -191,14 +197,18 @@
           return;
         }
       }
+      const imported = list?.find(({ phase }) => phase === TakeoutPhase.Importing || phase === TakeoutPhase.Completed);
       if (opened) {
-        daily = drive.dailyCheck || drive.importedItems === 0;
+        // On until the person has started an import, which saves their choice even if no file came in.
+        // When the imports could not be read, what is saved stands.
+        daily = drive.dailyCheck || (!!list && drive.importedItems === 0 && !imported);
       }
       connection = drive;
       if (list) {
         runs = list;
+      }
+      if (list && (wantedStep || !wantedRun)) {
         // Checking again starts from the choice made for the last import.
-        const imported = list.find(({ phase }) => phase === TakeoutPhase.Importing || phase === TakeoutPhase.Completed);
         albums = imported?.options.albums ?? albums;
         if (!wantedStep) {
           // Opened from the hub: back to what needs the person, or to the first step still to do.
@@ -338,41 +348,63 @@
     act(async () => {
       const id = connection!.id;
       if (roots) {
-        connection = await setImportConnectionRoots({ id, importConnectionRootsDto: { roots } });
+        const saved = await setImportConnectionRoots({ id, importConnectionRootsDto: { roots } });
+        if (connectionId !== id) {
+          return;
+        }
+        connection = saved;
       }
       const next = await scanImportConnection({ id });
+      if (connectionId !== id) {
+        return;
+      }
       run = next;
       await go({ connection: id, run: next.id, albums });
     });
 
+  /** Whether the drive it was saved for is still the one shown. */
   const saveDaily = async (value: boolean) => {
-    if (connection && connection.dailyCheck !== value) {
-      connection = await updateImportConnection({
-        id: connection.id,
-        importConnectionUpdateDto: { dailyCheck: value },
-      });
+    const id = connection!.id;
+    if (connection!.dailyCheck !== value) {
+      const saved = await updateImportConnection({ id, importConnectionUpdateDto: { dailyCheck: value } });
+      if (connectionId !== id) {
+        return false;
+      }
+      connection = saved;
     }
     daily = value;
+    return true;
+  };
+
+  /** Show what a run came to, unless the person has opened another meanwhile. */
+  const show = (next: TakeoutResponseDto) => {
+    if (runId === next.id) {
+      run = next;
+    }
   };
 
   /** Carry on with the run, or try what failed again, with the choices it was started with. */
   const startImport = () =>
-    act(async () => {
-      run = await startImportConnectionRun({
-        id: connection!.id,
-        runId: run!.id,
-        takeoutOptionsDto: run!.options,
-      });
-    });
+    act(async () =>
+      show(
+        await startImportConnectionRun({
+          id: connection!.id,
+          runId: run!.id,
+          takeoutOptionsDto: run!.options,
+        }),
+      ),
+    );
 
   const control = (action: TakeoutControlAction) =>
-    act(async () => {
-      run = await controlImportConnectionRun({
-        id: connection!.id,
-        runId: run!.id,
-        takeoutControlDto: { action },
-      });
-    });
+    act(async () =>
+      show(
+        await controlImportConnectionRun({
+          id: connection!.id,
+          runId: run!.id,
+          takeoutControlDto: { action },
+        }),
+      ),
+    );
 
   const fix = () => go({ connection: connection!.id, step: 'connect' });
   /** Back from the folders: to the drive's page once it has been checked, to the hub before that. */
@@ -455,17 +487,17 @@
       onBack={chooseFolders}
       onImport={() =>
         act(async () => {
-          await saveDaily(daily);
-          run = await startImportConnectionRun({
-            id: connection!.id,
-            runId: run!.id,
-            takeoutOptionsDto: { albums },
-          });
+          const [id, reviewed] = [connection!.id, run!.id];
+          if (!(await saveDaily(daily)) || runId !== reviewed) {
+            return;
+          }
+          show(await startImportConnectionRun({ id, runId: reviewed, takeoutOptionsDto: { albums } }));
         })}
       onFinish={() =>
         act(async () => {
-          await saveDaily(daily);
-          await go({ connection: connection!.id, step: 'connected' });
+          if (await saveDaily(daily)) {
+            await go({ connection: connection!.id, step: 'connected' });
+          }
         })}
     />
   {:else if view === 'importing' && connection && run}
@@ -477,11 +509,13 @@
       onPause={() => control(TakeoutControlAction.Pause)}
       onResume={() => control(TakeoutControlAction.Resume)}
       onCancel={async () => {
-        run = await controlImportConnectionRun({
-          id: connection!.id,
-          runId: run!.id,
-          takeoutControlDto: { action: TakeoutControlAction.Cancel },
-        });
+        show(
+          await controlImportConnectionRun({
+            id: connection!.id,
+            runId: run!.id,
+            takeoutControlDto: { action: TakeoutControlAction.Cancel },
+          }),
+        );
       }}
       onFix={fix}
       onRetry={() => startImport()}
