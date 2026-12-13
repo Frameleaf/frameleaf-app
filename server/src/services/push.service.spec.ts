@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ZodError } from 'zod';
 import type { PushDeviceWithActivities } from 'src/repositories/push-device.repository.js';
+import { PushDeviceUpdateSchema } from 'src/dtos/push.dto.js';
 import {
   JobName,
   JobStatus,
@@ -15,7 +16,6 @@ import {
   SystemMetadataKey,
   UserMetadataKey,
 } from 'src/enum.js';
-import { PushDeviceUpdateSchema } from 'src/dtos/push.dto.js';
 import { FrameleafCloudPushRepository } from 'src/repositories/frameleaf-cloud-push.repository.js';
 import { FrameleafCloudRepository } from 'src/repositories/frameleaf-cloud.repository.js';
 import { InstanceIdentityRepository } from 'src/repositories/instance-identity.repository.js';
