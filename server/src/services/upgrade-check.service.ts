@@ -102,8 +102,11 @@ export class UpgradeCheckService extends BaseService {
    */
   async checkAgain(): Promise<UpgradeCheckResponseDto> {
     const stored = await this.read();
-    const before = stored?.latest?.before;
-    if (!before) {
+    // a check that broke off for this version left the library from just before it: nothing lost since is missed
+    const brokeOff =
+      stored?.pending?.failed && stored.pending.toVersion === serverVersion.toString() ? stored.pending : undefined;
+    const before = brokeOff?.before ?? stored?.latest?.before;
+    if (!stored || !before) {
       throw new BadRequestException('There is no check after an upgrade to repeat');
     }
     const current = storageRoots(await this.libraryRepository.getAll());
@@ -121,12 +124,19 @@ export class UpgradeCheckService extends BaseService {
     if (!after) {
       throw new ServiceUnavailableException('The library could not be counted just now');
     }
-    await this.update((state) =>
+    await this.update((state) => {
       // a start that checked a newer upgrade in the meantime has the say
-      state.latest?.before.capturedAt === before.capturedAt
-        ? { ...state, latest: { ...compareLibraryFingerprints(before, after), before, after } }
-        : state,
-    );
+      if (state.latest?.before.capturedAt !== stored.latest?.before.capturedAt) {
+        return state;
+      }
+      const { pending, ...rest } = state;
+      return {
+        ...rest,
+        // the check that broke off is made now; one that is running, or waits for another version, stays
+        ...(pending && !(brokeOff && pending.failed) && { pending }),
+        latest: { ...compareLibraryFingerprints(before, after), before, after },
+      };
+    });
     return this.getUpgradeCheck();
   }
 
@@ -141,7 +151,12 @@ export class UpgradeCheckService extends BaseService {
     if (state.pending?.toVersion === toVersion) {
       const { before } = state.pending;
       if (state.pending.failed) {
-        await this.update((stored) => ({ ...stored, pending: { toVersion, before } }));
+        await this.update((stored) =>
+          // another worker may have finished it since
+          stored.pending?.failed && stored.pending.toVersion === toVersion
+            ? { ...stored, pending: { toVersion, before } }
+            : stored,
+        );
       }
       const after = await this.capture(toVersion, before.roots, current);
       if (after) {

@@ -262,7 +262,7 @@
   const heardWhen = $derived(heard ? $t(heard.key, { values: heard.values }) : '');
   const silent = $derived(!!checkin.state && checkin.state !== 'worked');
   // FL-2032: the library after the last update.
-  const afterUpdate = $derived.by(() => {
+  const afterFound = $derived.by(() => {
     const summary = attention?.upgradeCheck;
     if (!summary) {
       return 'none';
@@ -271,14 +271,17 @@
       return 'checking';
     }
     if (summary.state === 'attention') {
-      return dismissed.has(afterUpdateDismissalId(summary.toVersion))
-        ? 'none'
-        : upgrade
-          ? afterUpdateState(upgrade)
-          : 'different';
+      return upgrade ? afterUpdateState(upgrade) : 'different';
     }
     return summary.state === 'ok' && checkedRecently(summary.checkedAt) ? 'ok' : 'none';
   });
+  const afterDifferent = $derived(afterFound === 'drive' || afterFound === 'different');
+  // once dismissed it needs nobody, and only stays in "What was checked"
+  const afterUpdate = $derived(
+    afterDifferent && dismissed.has(afterUpdateDismissalId(attention?.upgradeCheck.toVersion ?? null))
+      ? 'none'
+      : afterFound,
+  );
   // FL-2031: a library move that was left unfinished keeps uploads and changes paused.
   const moveStalled = $derived(libraryMove.state === 'stalled');
   const moveEnds = $derived(
@@ -746,16 +749,16 @@
         icon: mdiServerOutline,
         name: $t('frameleaf_overview_check_server'),
         detail: about ? $t('frameleaf_overview_version', { values: { version: about.version } }) : '',
-        tone: afterUpdate === 'drive' || afterUpdate === 'different' ? 'bad' : versionItem ? 'warn' : 'good',
+        tone: afterDifferent && afterUpdate !== 'none' ? 'bad' : afterDifferent || versionItem ? 'warn' : 'good',
         status: $t('frameleaf_overview_running'),
         note:
-          afterUpdate === 'drive' || afterUpdate === 'different' || (afterUpdate !== 'none' && !versionItem)
-            ? $t(`frameleaf_overview_after_${afterUpdate}` as Translations)
+          afterDifferent || (afterFound !== 'none' && !versionItem)
+            ? $t(`frameleaf_overview_after_${afterFound}` as Translations)
             : versionItem
               ? $t('frameleaf_overview_update_ready', { values: { version: versionItem.version?.available ?? '' } })
               : $t('frameleaf_overview_up_to_date'),
         href:
-          afterUpdate === 'none' || (versionItem && (afterUpdate === 'ok' || afterUpdate === 'checking'))
+          afterFound === 'none' || (versionItem && !afterDifferent)
             ? commandCenterUrl('server', 'version-check')
             : commandCenterUrl('server', 'after-update'),
       },

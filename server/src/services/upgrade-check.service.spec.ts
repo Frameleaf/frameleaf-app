@@ -370,6 +370,14 @@ describe(UpgradeCheckService.name, () => {
       expect(stored?.latest?.toVersion).toBe(CURRENT);
     });
 
+    it('leaves a check that another worker finished meanwhile alone', async () => {
+      const failed = { roots: [record], pending: { toVersion: CURRENT, before: before(), failed: true } };
+      stored = { roots: [record] };
+      mocks.systemMetadata.get.mockResolvedValueOnce(failed as never);
+      await sut.onBootstrap();
+      expect(mocks.systemMetadata.set.mock.calls[0][1]).not.toHaveProperty('pending');
+    });
+
     it('returns the latest check', async () => {
       stored = { roots: [record], pending: { toVersion: CURRENT, before: before() } };
       folders.set(LIBRARY, []);
@@ -422,6 +430,31 @@ describe(UpgradeCheckService.name, () => {
       await expect(sut.checkAgain()).resolves.toMatchObject({ state: 'ok', findings: [], fromVersion: PREVIOUS });
       expect(stored?.latest?.before).toEqual(before());
       expect(mocks.storage.createFile).not.toHaveBeenCalledWith(`${LIBRARY}/.frameleaf-sentinel`, expect.anything());
+    });
+
+    it('shows its answer when the check after a newer update had broken off', async () => {
+      await upgradeWithDriveAway();
+      const newer = { ...before(), version: '0.0.2', capturedAt: '2027-02-05T10:00:00.000Z' };
+      stored = { ...stored, pending: { toVersion: CURRENT, before: newer, failed: true } };
+      mount(SENTINEL);
+
+      await expect(sut.checkAgain()).resolves.toMatchObject({ state: 'ok', checking: false, fromVersion: '0.0.2' });
+      expect(stored?.pending).toBeUndefined();
+      expect(stored?.latest?.before).toEqual(newer);
+    });
+
+    it('reports what went missing in the update whose check broke off, not since the one before it', async () => {
+      await upgradeWithDriveAway();
+      const newer = { ...before(), version: '0.0.2', capturedAt: '2027-02-05T10:00:00.000Z' };
+      newer.assets = { ...newer.assets, total: 10_000 };
+      stored = { ...stored, pending: { toVersion: CURRENT, before: newer, failed: true } };
+      mount(SENTINEL);
+
+      // the 600 photos of the older update are all here
+      await expect(sut.checkAgain()).resolves.toMatchObject({
+        state: 'attention',
+        findings: [expect.objectContaining({ reason: 'photos-fewer', before: 10_000, after: 600 })],
+      });
     });
 
     it('still reports the drive while it is away', async () => {
