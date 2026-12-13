@@ -731,6 +731,7 @@
         tags: !!preferences?.tags.enabled && preferences.tags.sidebarWeb,
         folders: !!preferences?.folders.enabled && preferences.folders.sidebarWeb,
         sharedLinks: !!preferences?.sharedLinks.enabled && preferences.sharedLinks.sidebarWeb,
+        prints: featureFlagsManager.value.prints,
       },
       hiddenDestinations,
       sidebarChoices?.sectionOrder,

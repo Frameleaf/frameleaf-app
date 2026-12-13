@@ -2258,7 +2258,7 @@
   color: var(--fl-text);
 }
 .phw-gallery-tools .phw-status.is-expired {
-  color: var(--fl-danger-text, var(--fl-danger));
+  color: var(--fl-danger);
 }
 .phw-gallery-main {
   min-width: 0;

@@ -174,6 +174,8 @@ describe('/server', () => {
         cloudMl: false,
         cloudBackup: false,
         supporter: false,
+        // FL-754: test servers run on the print sandbox; a released server answers false
+        prints: true,
         // FL-1265: depends on the runner's processors
         jobCapacity: { fromEnvironment: false, value: expect.any(Number) },
         imageCapabilities: {
@@ -210,6 +212,8 @@ describe('/server', () => {
         loginPageMessageFormat: 'plain',
         serverName: '',
         serverLogo: '',
+        // FL-876: asking for an account from the sign-in page is off until an administrator turns it on
+        accountRequests: false,
         oauthButtonText: 'Sign in with your provider',
         oauthAccountManagementUrl: '',
         trashDays: 30,

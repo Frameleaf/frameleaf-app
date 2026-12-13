@@ -404,6 +404,7 @@ const ServerFeaturesSchema = z
     cloudMl: z.boolean().describe('Whether the Frameleaf Cloud plan includes cloud processing (FL-156)'),
     cloudBackup: z.boolean().describe('Whether the Frameleaf Cloud plan includes cloud backup (FL-156)'),
     supporter: z.boolean().describe('Whether this server carries a Frameleaf supporter licence (FL-156)'),
+    prints: z.boolean().describe('Whether prints, photo books and the Clients print store are available (FL-754)'),
     jobCapacity: z
       .object({
         value: z.int().min(1).max(32).describe('Jobs this server runs at once across all tasks, as in effect now'),

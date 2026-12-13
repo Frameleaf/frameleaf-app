@@ -29,6 +29,7 @@
     wide = false,
     size = 'default',
     compactControls = false,
+    theme,
     onClosed,
     children,
     actions,
@@ -53,6 +54,8 @@
     size?: 'default' | 'medium' | 'wide';
     /** Opt in to the prototype's compact desktop controls while retaining touch targets. */
     compactControls?: boolean;
+    /** A surface with its own look (a client gallery) shows the dialog in that theme rather than the app's. */
+    theme?: 'light' | 'dark';
     /** Runs once the exit has finished and the dialog is closed. Not called if the dialog is unmounted first. */
     onClosed?: () => void;
     children: Snippet;
@@ -70,7 +73,7 @@
   // there, but a caller mounted outside the Frameleaf shell (a public link, a route that
   // has not been ported) has no `.frameleaf[data-theme]` ancestor to inherit from, so the
   // token scope is applied here directly rather than assumed from the caller's tree.
-  const appTheme = $derived(themeManager.value === AppTheme.Dark ? 'dark' : 'light');
+  const appTheme = $derived(theme ?? (themeManager.value === AppTheme.Dark ? 'dark' : 'light'));
   const requestClose = () => {
     if (!stay) {
       (onRequestClose ?? (() => (open = false)))();

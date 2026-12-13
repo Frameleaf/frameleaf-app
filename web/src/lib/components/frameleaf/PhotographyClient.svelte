@@ -24,6 +24,7 @@
     mdiHeartOutline,
     mdiImageCheckOutline,
     mdiLockOutline,
+    mdiPrinterOutline,
   } from '@mdi/js';
   import { formatDate } from '$lib/frameleaf/date-format';
   import { formatMoney } from '$lib/frameleaf/number-format';
@@ -41,6 +42,9 @@
     type PublicBrand,
   } from '$lib/frameleaf/photography/workflow-api';
   import { PhotographyError } from '$lib/frameleaf/photography/errors';
+  import type { GalleryPrintProducts } from '$lib/frameleaf/prints/api';
+  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
+  import type { BuyStart } from '$lib/frameleaf/prints/store';
   import Dialog from './Dialog.svelte';
   import InlineError from './InlineError.svelte';
   import PhotographyLinkUnavailable from './PhotographyLinkUnavailable.svelte';
@@ -95,6 +99,10 @@
   let compareOpen = $state(false);
   let compareRequest = 0;
   let opened = $state<GuestPhoto | null>(null);
+  /** The studio's print store for this gallery (FL-1070): shown only when the gallery sells prints. */
+  let printStore = $state<GalleryPrintProducts | null>(null);
+  let printsFor = '';
+  let buyStart = $state<BuyStart | null>(null);
   let openedOutput = $state<NonNullable<GuestPhoto['outputs']>[number] | null>(null);
   let downloadChoices = $state<string[]>([]);
   let confirmSubmit = $state(false);
@@ -126,6 +134,8 @@
   const visible = $derived(filtered.slice(0, limit));
   /** The photographer's Client preview: the client's pages, with nothing saved, sent or bought. */
   const ownerPreview = $derived(!!gallery?.preview);
+  const printable = $derived(new Set(printStore?.available ? printStore.photos.map((photo) => photo.captureId) : []));
+  const sellsPrints = $derived(printable.size > 0);
   const downloads = $derived(gallery?.photos.filter((photo) => photo.canDownload) ?? []);
   const readyOutputs = $derived(
     gallery?.photos.flatMap((photo) =>
@@ -234,6 +244,9 @@
     // The gate that follows still wears the studio's name and colours.
     gateBrand = gallery?.brand ? { ...gallery.brand, logoUrl: null } : gateBrand;
     gallery = null;
+    printStore = null;
+    printsFor = '';
+    buyStart = null;
     selfieOpen = false;
     selfieMatches = null;
     session = '';
@@ -1004,6 +1017,27 @@
       }
     }
   }
+  // Once per gallery session: does this gallery sell prints? A store that is off, a shoot without a
+  // price list or a failed request all leave Buy prints hidden.
+  $effect(() => {
+    // FL-754: there are no prints until a print partner is set up, so nothing is asked for.
+    if (gallery && session && printsFor !== session && featureFlagsManager.value.prints) {
+      printsFor = session;
+      loadPrints(session);
+    }
+  });
+  function loadPrints(access: string) {
+    import('$lib/frameleaf/prints/api')
+      .then(({ galleryPrintsApi }) => galleryPrintsApi.products(galleryId, access))
+      .then((result) => {
+        if (!disposed && session === access) {
+          printStore = result.available ? result : null;
+        }
+      })
+      .catch(() => {
+        // Not offered, or prices asked for again in an open checkout: that keeps what it has.
+      });
+  }
   onMount(() => {
     const hash = new URLSearchParams(location.hash.slice(1));
     invitation = hash.get('invitation') ?? '';
@@ -1183,7 +1217,11 @@
             errorLabel={$t('frameleaf_photography_client_not_saved')}
             retryLabel={$t('frameleaf_error_retry')}
             onRetry={() => void retrySave()}
-          /><button
+          />{#if sellsPrints}<button type="button" onclick={() => (buyStart = { step: 'basket' })}
+              ><Icon icon={mdiPrinterOutline} size="18" aria-hidden={true} />{$t(
+                'frameleaf_clients_print_buy_prints',
+              )}</button
+            >{/if}<button
             type="button"
             class="pc-primary"
             disabled={busy || ownerPreview || choices.length === 0}
@@ -1660,6 +1698,15 @@
                 type="button"
                 disabled={busy}
                 onclick={() => download(opened!)}>{$t('frameleaf_photography_client_download_edited')}</button
+              >{/if}{#if printable.has(opened.id)}<button
+                type="button"
+                onclick={() => {
+                  buyStart = { step: 'product', photoId: opened!.id };
+                  closePhoto();
+                }}
+                ><Icon icon={mdiPrinterOutline} size="18" aria-hidden={true} />{$t(
+                  'frameleaf_clients_print_buy_a_print',
+                )}</button
               >{/if}
           </div>
           {#if opened.outputs?.length}<div class="pc-version-outputs">
@@ -1688,6 +1735,25 @@
             </div>{/if}
         </div>{/if}</Dialog
     >
+    {#if printStore && sellsPrints && session}
+      <!-- FL-1070: loaded only for a gallery that sells prints, so other galleries don't carry it. -->
+      {#await Promise.all( [import('$lib/components/frameleaf/prints/PrintClientBuy.svelte'), import('$lib/frameleaf/prints/store')] ) then [{ default: PrintClientBuy }, { galleryTheme }]}
+        <PrintClientBuy
+          {galleryId}
+          {session}
+          store={printStore}
+          photos={gallery.photos
+            .filter((photo) => printable.has(photo.id))
+            .map((photo) => ({ id: photo.id, number: photo.number, src: thumbnails[photo.id] ?? '' }))}
+          theme={galleryTheme(gallery.presentation.palette, gallery.brand.background)}
+          studioName={gallery.brand.name}
+          preview={ownerPreview}
+          start={buyStart}
+          onClose={() => (buyStart = null)}
+          onPricesChanged={() => loadPrints(session)}
+        />
+      {/await}
+    {/if}
     <Dialog
       bind:open={compareOpen}
       title={$t('frameleaf_photography_client_compare_title')}

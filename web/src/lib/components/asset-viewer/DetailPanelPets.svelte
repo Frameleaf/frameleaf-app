@@ -316,7 +316,7 @@
     gap: 0.25rem;
     align-items: center;
     font-size: 0.75rem;
-    color: var(--fl-warning-text, currentColor);
+    color: var(--fl-warning);
   }
   .remove {
     position: absolute;

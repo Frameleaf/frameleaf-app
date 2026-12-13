@@ -2442,6 +2442,11 @@ export enum JobName {
   /** FL-833: the daily legacy contact check (claim reminders, and releases whose wait has passed). */
   LegacyClaimRelease = 'LegacyClaimRelease',
 
+  /** FL-1065: makes a print order's files and hands it to the lab. */
+  PrintOrderRender = 'PrintOrderRender',
+  /** FL-1065: the nightly print order status check, and the 30-day trash of book and calendar drafts. */
+  PrintOrderSync = 'PrintOrderSync',
+
   LibraryDeleteCheck = 'LibraryDeleteCheck',
   LibraryDelete = 'LibraryDelete',
   LibraryRemoveAsset = 'LibraryRemoveAsset',
@@ -2651,6 +2656,9 @@ export const JobNameSchema = z
     JobName.LockedSweep,
     // FL-833: the daily legacy contact check, observed through the claims it releases
     JobName.LegacyClaimRelease,
+    // FL-1065: observed through the print orders they update
+    JobName.PrintOrderRender,
+    JobName.PrintOrderSync,
     JobName.MediaHealthFixAsset,
     JobName.MediaHealthPutBackUpload,
     JobName.WorkflowEventDispatch,
@@ -3581,6 +3589,7 @@ export enum ApiTag {
   Pets = 'Pets',
   Plugins = 'Plugins',
   Preservation = 'Preservation',
+  Prints = 'Prints',
   Push = 'Push',
   Queues = 'Queues',
   Search = 'Search',
