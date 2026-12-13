@@ -94,6 +94,7 @@ describe('setting words (FL-368)', () => {
     expect(settingPage('server', 'newVersionCheck.enabled')).toEqual({ area: 'server', section: 'version-check' });
     expect(settingPage('server', 'server.publicUsers')).toEqual({ area: 'users', section: 'accounts' });
     expect(settingPage('server', 'server.userVisibility')).toEqual({ area: 'users', section: 'accounts' });
+    expect(settingPage('server', 'server.accountRequests')).toEqual({ area: 'users', section: 'accounts' });
     expect(settingPage('preference', 'emailNotifications.albumInvite')).toEqual({
       area: 'notifications',
       section: 'email-preferences',
