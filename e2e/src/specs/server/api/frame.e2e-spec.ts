@@ -8,6 +8,12 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 const TOKEN = 'x-frameleaf-frame-token';
 
+/** The status a request is answered with. */
+const statusOf = async (pending: PromiseLike<{ status: number }>) => {
+  const { status } = await pending;
+  return status;
+};
+
 /** FL-858: what a paired frame's token opens, and that removing the frame closes it at once. */
 describe('/frames', () => {
   let admin: LoginResponseDto;
@@ -108,13 +114,13 @@ describe('/frames', () => {
   });
 
   it('refuses a token that never paired, and no token', async () => {
-    expect((await request(app).get('/frames/v1/feed')).status).toBe(401);
-    expect((await request(app).get('/frames/v1/feed').set(TOKEN, 'nope')).status).toBe(401);
+    expect(await statusOf(request(app).get('/frames/v1/feed'))).toBe(401);
+    expect(await statusOf(request(app).get('/frames/v1/feed').set(TOKEN, 'nope'))).toBe(401);
   });
 
   it('stops working with the first request after the frame is removed', async () => {
     const { id, token } = await pair('Gone');
-    expect((await request(app).get('/frames/v1/feed').set(TOKEN, token)).status).toBe(200);
+    expect(await statusOf(request(app).get('/frames/v1/feed').set(TOKEN, token))).toBe(200);
 
     const removed = await request(app)
       .delete(`/frames/devices/${id}`)
@@ -131,8 +137,8 @@ describe('/frames', () => {
   it('lets a locked photo go from the feed at once', async () => {
     const { token } = await pair('Study');
     const later = await photo(admin.accessToken, 'metadata/dates/datetimeoriginal-gps.jpg');
-    expect((await request(app).get(`/frames/v1/assets/${later}/image`).set(TOKEN, token)).status).toBe(200);
+    expect(await statusOf(request(app).get(`/frames/v1/assets/${later}/image`).set(TOKEN, token))).toBe(200);
     await lockAssets({ bulkIdsDto: { ids: [later] } }, { headers: asBearerAuth(admin.accessToken) });
-    expect((await request(app).get(`/frames/v1/assets/${later}/image`).set(TOKEN, token)).status).toBe(404);
+    expect(await statusOf(request(app).get(`/frames/v1/assets/${later}/image`).set(TOKEN, token))).toBe(404);
   });
 });

@@ -125,7 +125,7 @@ describe('FramesSettings', () => {
   });
 
   it('removes a frame after the confirmation', async () => {
-    api.remove.mockResolvedValue();
+    api.remove.mockResolvedValue(undefined as never);
     render(FramesSettings);
     await fireEvent.click(await screen.findByRole('button', { name: 'Remove Den TV' }));
     const dialog = await screen.findByRole('dialog', { name: 'Remove Den TV?' });
