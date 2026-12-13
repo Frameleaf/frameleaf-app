@@ -42,8 +42,8 @@
     type PublicBrand,
   } from '$lib/frameleaf/photography/workflow-api';
   import { PhotographyError } from '$lib/frameleaf/photography/errors';
-  import { galleryPrintsApi, type GalleryPrintProducts } from '$lib/frameleaf/prints/api';
-  import { galleryTheme, type BuyStart } from '$lib/frameleaf/prints/store';
+  import type { GalleryPrintProducts } from '$lib/frameleaf/prints/api';
+  import type { BuyStart } from '$lib/frameleaf/prints/store';
   import Dialog from './Dialog.svelte';
   import InlineError from './InlineError.svelte';
   import PhotographyLinkUnavailable from './PhotographyLinkUnavailable.svelte';
@@ -1024,8 +1024,8 @@
       return;
     }
     printsFor = access;
-    galleryPrintsApi
-      .products(galleryId, access)
+    import('$lib/frameleaf/prints/api')
+      .then(({ galleryPrintsApi }) => galleryPrintsApi.products(galleryId, access))
       .then((result) => {
         if (!disposed && session === access) {
           printStore = result.available ? result : null;
@@ -1736,7 +1736,7 @@
     >
     {#if printStore && sellsPrints && session}
       <!-- FL-1070: loaded only for a gallery that sells prints, so other galleries don't carry it. -->
-      {#await import('$lib/components/frameleaf/prints/PrintClientBuy.svelte') then { default: PrintClientBuy }}
+      {#await Promise.all( [import('$lib/components/frameleaf/prints/PrintClientBuy.svelte'), import('$lib/frameleaf/prints/store')] ) then [{ default: PrintClientBuy }, { galleryTheme }]}
         <PrintClientBuy
           {galleryId}
           {session}

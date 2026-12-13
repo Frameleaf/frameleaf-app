@@ -4,7 +4,6 @@ import { PrintStoreController } from 'src/controllers/print-store.controller.js'
 import { PrintController } from 'src/controllers/print.controller.js';
 import { PrintsGuard } from 'src/middleware/prints.guard.js';
 import { FrameleafEnvironment } from 'src/utils/environment-values.js';
-import { describe, expect, it } from 'vitest';
 
 const guard = (environment: FrameleafEnvironment) => new PrintsGuard({ getEnv: () => ({ environment }) } as never);
 
@@ -16,6 +15,8 @@ describe(PrintsGuard.name, () => {
   });
 
   it.each([PrintController, PrintStoreController])('covers every route of %o', (controller) => {
+    // Nest's reflect-metadata extension stores the guards of a controller.
+    // eslint-disable-next-line unicorn/no-nonstandard-builtin-properties
     expect(Reflect.getMetadata(GUARDS_METADATA, controller)).toContain(PrintsGuard);
   });
 });
