@@ -297,6 +297,23 @@ describe(PhotoSourceCatalogService.name, () => {
     expect(row.applied).toEqual({ tags: ['Dogs', 'Parks'], collections: [['Pets'], ['Walks']] });
   });
 
+  it('makes a new album when the only one of that name is shared (FL-2039)', async () => {
+    const row = target();
+    const ctx = setup([row]);
+    // the repository answers nothing for an album that somebody else sees
+    ctx.repository.findCatalogAlbum.mockResolvedValue(undefined);
+
+    await ctx.apply([{ itemId: row.id, collections: [{ path: [], name: 'Family' }] }]);
+
+    expect(ctx.albums.create).toHaveBeenCalledExactlyOnceWith(authStub.user1, {
+      albumName: 'Family',
+      kind: AlbumKind.Album,
+    });
+    expect(ctx.albums.addAssets).toHaveBeenCalledExactlyOnceWith(authStub.user1, 'album:Family', {
+      ids: [row.assetId],
+    });
+  });
+
   describe('collections the catalog names by id (FL-1840)', () => {
     it('keeps a renamed collection going to the album it became', async () => {
       const first = target();
