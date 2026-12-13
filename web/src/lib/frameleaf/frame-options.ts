@@ -1,7 +1,7 @@
-/**
- * FL-848: how frame mode looks. The household Frames settings page (FL-858) will own these; until
- * it exists every frame uses the approved defaults (FL-812 mock, owner decisions 7, 8 and 18).
- */
+import { getFrameSettings } from '@frameleaf/sdk';
+import { commandCenterUrl } from '$lib/frameleaf/command-center-routes';
+
+/** FL-848: how frame mode looks, from the household's Frames settings (FL-2021). */
 export type FrameClock = 'off' | 'time' | 'date';
 
 export type FrameOptions = {
@@ -33,8 +33,25 @@ export const DEFAULT_FRAME_OPTIONS: FrameOptions = {
   depth: true,
 };
 
-/** The household's Frames settings page; frame settings controls stay hidden until there is one. */
-export const FRAME_SETTINGS_URL: string | undefined = undefined;
+/** The household's Frames settings page (FL-2021). */
+export const FRAME_SETTINGS_URL: string | undefined = commandCenterUrl('sharing', 'frames');
 
-/** The options for this frame. A settings endpoint plugs in here. */
-export const loadFrameOptions = (): Promise<FrameOptions> => Promise.resolve({ ...DEFAULT_FRAME_OPTIONS });
+/** How the household set its frames to look; the defaults when the server can't say. */
+export const loadFrameOptions = async (): Promise<FrameOptions> => {
+  try {
+    const { look } = await getFrameSettings();
+    return {
+      intervalSeconds: look.intervalSeconds,
+      clock: look.clock === 'timeAndDate' ? 'date' : look.clock,
+      captions: look.captions,
+      twoUp: look.twoUp,
+      night: look.night.enabled,
+      nightFrom: look.night.from,
+      nightTo: look.night.until,
+      nightStyle: look.night.mode === 'dim' ? 'dim' : 'sleep',
+      depth: look.depthMotion,
+    };
+  } catch {
+    return { ...DEFAULT_FRAME_OPTIONS };
+  }
+};

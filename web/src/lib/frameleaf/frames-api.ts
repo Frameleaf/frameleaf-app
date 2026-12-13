@@ -1,50 +1,20 @@
-/**
- * FL-2021: the frame settings and pairing calls of the Frames settings page.
- *
- * ponytail: the SDK has not been regenerated for `frames/settings`, `frames/devices` and `frames/pair/*` yet
- * (FL-858, FL-2021). These are typed after the server's DTOs and called the way the generated client calls
- * the API (its base URL, headers and fetch). Once `@frameleaf/sdk` has `getFrameSettings`,
- * `updateFrameSettings`, `getFrameDevices`, `claimFramePairing`, `createFramePairOffer`, `getFramePairOffer`,
- * `updateFrameDevice` and `revokeFrameDevice`, swap these for them.
- */
-import { defaults } from '@frameleaf/sdk';
+/** FL-2021: the frame settings and pairing calls of the Frames settings page, with the server's error code at hand. */
+import {
+  claimFramePairing,
+  createFramePairOffer,
+  getFrameDevices,
+  getFramePairOffer,
+  getFrameSettings,
+  isHttpError,
+  revokeFrameDevice,
+  updateFrameDevice,
+  updateFrameSettings,
+  type FrameDeviceDto,
+  type FrameSettingsDto,
+} from '@frameleaf/sdk';
 
-export type FrameSettingsSources = { highlights: boolean; memories: boolean; albumIds: string[]; personIds: string[] };
-export type FrameSettingsSkips = {
-  videos: boolean;
-  blurryAndNearCopies: boolean;
-  archived: boolean;
-  sharedWithYou: boolean;
-  unnamedPeople: boolean;
-};
-export type FrameClock = 'off' | 'time' | 'timeAndDate';
-export type FrameNightMode = 'off' | 'dim';
-export type FrameSettings = {
-  sources: FrameSettingsSources;
-  skips: FrameSettingsSkips;
-  look: {
-    intervalSeconds: number;
-    clock: FrameClock;
-    captions: boolean;
-    twoUp: boolean;
-    night: { enabled: boolean; from: string; until: string; mode: FrameNightMode };
-    depthMotion: boolean;
-  };
-};
-
-export type FrameDevice = {
-  id: string;
-  name: string;
-  /** Free text the frame sent when it paired (`tablet`, `appletv`, `androidtv`, `browser`, `frame`); may be empty. */
-  kind: string;
-  sources: FrameSettingsSources | null;
-  pairedAt: string | null;
-  pairedBy: { id: string; name: string };
-  lastSeenAt: string | null;
-};
-
-export type FramePairOffer = { offerId: string; code: string; expiresAt: string };
-export type FramePairOfferStatus = { status: string; device: FrameDevice | null };
+export type FrameSettings = FrameSettingsDto;
+export type FrameDevice = FrameDeviceDto;
 
 /** The server's answer to a call that did not work: its status and, where it sent one, its `code`. */
 export class FramesApiError extends Error {
@@ -57,38 +27,29 @@ export class FramesApiError extends Error {
   }
 }
 
-const request = async <T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> => {
-  const { baseUrl, fetch: send = fetch, headers } = defaults;
-  const response = await send(`${baseUrl}${path}`, {
-    method: init.method ?? 'GET',
-    headers: {
-      ...(headers as Record<string, string>),
-      ...(init.body !== undefined && { 'Content-Type': 'application/json' }),
-    },
-    ...(init.body !== undefined && { body: JSON.stringify(init.body) }),
-  });
-  const text = await response.text();
-  const data = text ? (JSON.parse(text) as unknown) : undefined;
-  if (!response.ok) {
-    const { code, message } = (data ?? {}) as { code?: string; message?: string };
-    throw new FramesApiError(response.status, code, typeof message === 'string' ? message : undefined);
+const request = async <T>(call: Promise<T>): Promise<T> => {
+  try {
+    return await call;
+  } catch (error) {
+    if (isHttpError(error)) {
+      const { code, message } = (error.data ?? {}) as { code?: string; message?: string };
+      throw new FramesApiError(error.status, code, typeof message === 'string' ? message : undefined);
+    }
+    throw error;
   }
-  return data as T;
 };
 
 export const framesApi = {
-  getSettings: () => request<FrameSettings>('/frames/settings'),
-  updateSettings: (settings: FrameSettings) =>
-    request<FrameSettings>('/frames/settings', { method: 'PUT', body: settings }),
-  getDevices: () => request<FrameDevice[]>('/frames/devices'),
-  /** Empty `sources`: the frame shows the household mix. */
+  getSettings: () => request(getFrameSettings()),
+  updateSettings: (settings: FrameSettings) => request(updateFrameSettings({ frameSettingsDto: settings })),
+  getDevices: () => request(getFrameDevices()),
+  /** Without a name the server calls it Frame; it shows the household mix. */
   claim: (code: string, name?: string) =>
-    request<FrameDevice>('/frames/pair/claim', { method: 'POST', body: { code, ...(name && { name }) } }),
-  createOffer: () => request<FramePairOffer>('/frames/pair/offer', { method: 'POST' }),
-  getOffer: (id: string) => request<FramePairOfferStatus>(`/frames/pair/offer/${encodeURIComponent(id)}`),
-  rename: (id: string, name: string) =>
-    request<FrameDevice>(`/frames/devices/${encodeURIComponent(id)}`, { method: 'PATCH', body: { name } }),
-  remove: (id: string) => request<void>(`/frames/devices/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    request(claimFramePairing({ framePairClaimDto: { code, ...(name && { name }) } })),
+  createOffer: () => request(createFramePairOffer()),
+  getOffer: (id: string) => request(getFramePairOffer({ id })),
+  rename: (id: string, name: string) => request(updateFrameDevice({ id, frameDeviceUpdateDto: { name } })),
+  remove: (id: string) => request(revokeFrameDevice({ id })),
 };
 
 /** Owner decision 19. */
