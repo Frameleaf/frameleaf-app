@@ -1,3 +1,4 @@
+import { IANAZone } from 'luxon';
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
 import { ExtraModel } from 'src/decorators.js';
@@ -44,6 +45,14 @@ const UnifiedPushAuthSchema = z
   .max(64)
   .describe('The Web Push authentication secret (`auth`): 16 bytes, base64url (RFC 8291)');
 
+const PushTimeZoneSchema = z
+  .string()
+  .max(64)
+  .refine((zone) => IANAZone.isValidZone(zone), 'Unknown time zone')
+  .describe(
+    "The device's own time zone, such as America/Edmonton, for notifications sent at a time of day; send it again when it changes. Without it the account's time zone is used",
+  );
+
 const PushPreferencesSchema = z
   .object({
     backupNeedsAttention: z.boolean().optional(),
@@ -88,6 +97,7 @@ export const PushDeviceRegisterSchema = z
         "This device's phone backup identity (the backup device registry's deviceKey), for stale-backup wake-ups",
       ),
     preferences: PushPreferencesSchema.optional(),
+    timeZone: PushTimeZoneSchema.optional(),
     unifiedPushEndpoint: UnifiedPushEndpointSchema.nullish(),
     unifiedPushPublicKey: UnifiedPushPublicKeySchema.nullish(),
     unifiedPushAuth: UnifiedPushAuthSchema.nullish(),
@@ -105,6 +115,7 @@ export const PushDeviceUpdateSchema = z
     publicKey: PushPublicKeySchema.optional(),
     backupDeviceKey: z.uuid().nullish(),
     preferences: PushPreferencesSchema.optional(),
+    timeZone: PushTimeZoneSchema.optional(),
     unifiedPushEndpoint: UnifiedPushEndpointSchema.nullish().describe(
       'A new UnifiedPush endpoint (with its keys), or null to stop using UnifiedPush and go back to the Cloud gateway',
     ),

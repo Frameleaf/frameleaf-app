@@ -88593,6 +88593,94 @@
         "x-immich-permission": "workflow.read"
       }
     },
+    "/workflows/suggestions": {
+      "get": {
+        "description": "Up to three templates with the most photos in your library they would help with, leaving out ones you set up or dismissed. Counted in the background: the first answer can be empty.",
+        "operationId": "getWorkflowSuggestions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WorkflowSuggestionResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Suggested templates",
+        "tags": [
+          "Workflows"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.0.0",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "workflow.read"
+      }
+    },
+    "/workflows/suggestions/dismiss": {
+      "post": {
+        "description": "Stop suggesting this template.",
+        "operationId": "dismissWorkflowSuggestion",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowSuggestionDismissDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Dismiss a suggestion",
+        "tags": [
+          "Workflows"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.0.0",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "workflow.update"
+      }
+    },
     "/workflows/test-run": {
       "post": {
         "description": "Count the photos that would reach each action and block, and take each path, without running anything or changing a photo.",
@@ -137108,7 +137196,7 @@
             "type": "array"
           },
           "categories": {
-            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value",
+            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety, advanced; ignore any other value",
             "items": {
               "type": "string"
             },
@@ -137150,6 +137238,15 @@
           "title": {
             "description": "Template title",
             "type": "string"
+          },
+          "tree": {
+            "description": "For a template that needs Advanced: its actions and blocks, as a workflow tree. Build the automation from this instead of steps; a blank path steps.<index> means the action at that position in steps",
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "maxItems": 100,
+            "type": "array"
           },
           "trigger": {
             "enum": [
@@ -146147,12 +146244,16 @@
             "description": "Whether to make Mother's Day and Father's Day memories",
             "type": "boolean"
           },
+          "onThisDayPush": {
+            "description": "Whether to send one photo from this day in past years, at most once a day; on by default",
+            "type": "boolean"
+          },
           "pushTime": {
-            "description": "When the On this day notification arrives, as HH:mm on your clock",
+            "description": "When the On this day notification arrives, as HH:mm on each device's own clock",
             "type": "string"
           },
           "pushTimeZone": {
-            "description": "Your time zone for pushTime; empty follows the server",
+            "description": "The time zone for pushTime on a device that has not registered its own; empty follows the server",
             "type": "string"
           },
           "sidebarWeb": {
@@ -146169,6 +146270,7 @@
           "enabled",
           "occasionRegion",
           "occasions",
+          "onThisDayPush",
           "pushTime",
           "pushTimeZone",
           "sidebarWeb",
@@ -146207,13 +146309,17 @@
             "description": "Whether to make Mother's Day and Father's Day memories",
             "type": "boolean"
           },
+          "onThisDayPush": {
+            "description": "Whether to send one photo from this day in past years, at most once a day; on by default",
+            "type": "boolean"
+          },
           "pushTime": {
-            "description": "When the On this day notification arrives, as HH:mm on your clock",
+            "description": "When the On this day notification arrives, as HH:mm on each device's own clock",
             "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
             "type": "string"
           },
           "pushTimeZone": {
-            "description": "Your time zone for pushTime, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too",
+            "description": "The time zone for pushTime on a device that has not registered its own, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too",
             "maxLength": 64,
             "type": "string"
           },
@@ -173590,7 +173696,7 @@
             "type": "array"
           },
           "categories": {
-            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value",
+            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety, advanced; ignore any other value",
             "items": {
               "type": "string"
             },
@@ -173632,6 +173738,15 @@
           "title": {
             "description": "Template title",
             "type": "string"
+          },
+          "tree": {
+            "description": "For a template that needs Advanced: its actions and blocks, as a workflow tree. Build the automation from this instead of steps; a blank path steps.<index> means the action at that position in steps",
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "maxItems": 100,
+            "type": "array"
           },
           "trigger": {
             "description": "Trigger to store on a workflow, for example CloudBackupFailed",
@@ -173780,7 +173895,7 @@
             "type": "array"
           },
           "categories": {
-            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value",
+            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety, advanced; ignore any other value",
             "items": {
               "type": "string"
             },
@@ -173822,6 +173937,15 @@
           "title": {
             "description": "Template title",
             "type": "string"
+          },
+          "tree": {
+            "description": "For a template that needs Advanced: its actions and blocks, as a workflow tree. Build the automation from this instead of steps; a blank path steps.<index> means the action at that position in steps",
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "maxItems": 100,
+            "type": "array"
           },
           "trigger": {
             "$ref": "#/components/schemas/WorkflowTrigger",
@@ -175681,6 +175805,11 @@
             "minLength": 1,
             "type": "string"
           },
+          "timeZone": {
+            "description": "The device's own time zone, such as America/Edmonton, for notifications sent at a time of day; send it again when it changes. Without it the account's time zone is used",
+            "maxLength": 64,
+            "type": "string"
+          },
           "unifiedPushAuth": {
             "description": "The Web Push authentication secret (`auth`): 16 bytes, base64url (RFC 8291)",
             "maxLength": 64,
@@ -175878,6 +176007,11 @@
             "description": "A rotated APNs or FCM token",
             "maxLength": 4096,
             "minLength": 1,
+            "type": "string"
+          },
+          "timeZone": {
+            "description": "The device's own time zone, such as America/Edmonton, for notifications sent at a time of day; send it again when it changes. Without it the account's time zone is used",
+            "maxLength": 64,
             "type": "string"
           },
           "unifiedPushAuth": {
@@ -209565,6 +209699,39 @@
           "id",
           "method",
           "storedSecrets"
+        ],
+        "type": "object"
+      },
+      "WorkflowSuggestionDismissDto": {
+        "properties": {
+          "templateKey": {
+            "description": "The template not to suggest again",
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "templateKey"
+        ],
+        "type": "object"
+      },
+      "WorkflowSuggestionResponseDto": {
+        "properties": {
+          "count": {
+            "description": "How many photos in your library it would help with",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "templateKey": {
+            "description": "The suggested template",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "templateKey"
         ],
         "type": "object"
       },

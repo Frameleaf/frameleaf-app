@@ -36,7 +36,15 @@
       ],
       "uiHints": ["SmartAlbum"],
       "icon": "mdiCellphoneScreenshot",
-      "categories": ["tidy"]
+      "categories": ["tidy"],
+      "suggest": {
+        "filter": {
+          "isScreenshot": {
+            "eq": true
+          }
+        },
+        "minimum": 200
+      }
     },
     {
       "name": "missing-timezone-smart-album",
@@ -788,6 +796,14 @@
             "matches": "total receipt invoice"
           }
         }
+      },
+      "suggest": {
+        "filter": {
+          "ocr": {
+            "matches": "total receipt invoice"
+          }
+        },
+        "minimum": 10
       }
     },
     {
@@ -1361,6 +1377,2533 @@
           "path": "source.filter.personIds.any"
         }
       ]
+    },
+    {
+      "name": "blurry",
+      "title": "Flag blurry shots for review",
+      "description": "Tags new photos that look blurry or badly exposed, so you can look at them later",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddTags",
+          "config": {
+            "tags": []
+          }
+        }
+      ],
+      "icon": "mdiBlur",
+      "categories": ["tidy"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "IMAGE"
+          },
+          "technicalScore": {
+            "lt": 0.3
+          }
+        }
+      },
+      "blanks": [
+        {
+          "key": "tag",
+          "kind": "tag",
+          "label": "Tag to add, for example Review",
+          "path": "steps.0.config.tags"
+        }
+      ],
+      "suggest": {
+        "filter": {
+          "type": {
+            "eq": "IMAGE"
+          },
+          "technicalScore": {
+            "lt": 0.3
+          }
+        },
+        "minimum": 25
+      }
+    },
+    {
+      "name": "memes",
+      "title": "Archive saved memes",
+      "description": "Archives new images that look like memes, so the timeline keeps to your own photos",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetArchive",
+          "config": {
+            "inverse": false
+          }
+        }
+      ],
+      "icon": "mdiEmoticonOutline",
+      "categories": ["tidy"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "IMAGE"
+          }
+        },
+        "semantic": {
+          "query": "a meme with a caption",
+          "maxDistance": 0.4
+        }
+      }
+    },
+    {
+      "name": "receipt-cleanup",
+      "title": "Archive tagged receipts",
+      "description": "Every month, archives the photos with a tag you choose, such as Receipt",
+      "trigger": "Schedule",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetArchive",
+          "config": {
+            "inverse": false
+          }
+        }
+      ],
+      "icon": "mdiReceiptTextOutline",
+      "categories": ["tidy", "documents"],
+      "source": {
+        "filter": {
+          "visibility": {
+            "eq": "timeline"
+          }
+        }
+      },
+      "schedule": {
+        "cron": "0 9 1 * *"
+      },
+      "blanks": [
+        {
+          "key": "tag",
+          "kind": "tag",
+          "label": "Which tag",
+          "path": "source.filter.tagIds.any"
+        }
+      ]
+    },
+    {
+      "name": "pets",
+      "title": "Pet photos in one album",
+      "description": "Adds new photos of dogs and cats to an album called Pets",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Pets",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiPawOutline",
+      "categories": ["people"],
+      "source": {
+        "filter": {},
+        "semantic": {
+          "query": "a pet dog or cat",
+          "maxDistance": 0.4
+        }
+      }
+    },
+    {
+      "name": "grandparents",
+      "title": "Send grandparents the kids every week",
+      "description": "Every Sunday, adds the week’s best photos of the people you choose to a shared space you choose",
+      "trigger": "Schedule",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToSpaces",
+          "config": {
+            "spaceIds": []
+          }
+        }
+      ],
+      "icon": "mdiHumanCane",
+      "categories": ["people", "sharing"],
+      "source": {
+        "filter": {
+          "technicalScore": {
+            "gt": 0.6
+          }
+        },
+        "rollingDates": [
+          {
+            "field": "takenAt",
+            "days": 7
+          }
+        ]
+      },
+      "schedule": {
+        "cron": "0 9 * * 0"
+      },
+      "blanks": [
+        {
+          "key": "kids",
+          "kind": "person",
+          "label": "Who are the kids?",
+          "path": "source.filter.personIds.any"
+        },
+        {
+          "key": "space",
+          "kind": "space",
+          "label": "Which shared space",
+          "path": "steps.0.config.spaceIds"
+        }
+      ]
+    },
+    {
+      "name": "couple",
+      "title": "Photos of the two of us",
+      "description": "Adds new photos with both people you choose to an album called Us",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Us",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiHeartMultipleOutline",
+      "categories": ["people"],
+      "source": {
+        "filter": {}
+      },
+      "blanks": [
+        {
+          "key": "people",
+          "kind": "person",
+          "label": "Which two people",
+          "path": "source.filter.personIds.all"
+        }
+      ]
+    },
+    {
+      "name": "group-shots",
+      "title": "Find big group photos",
+      "description": "Adds new photos that look like a big group of people to an album called Gatherings",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Gatherings",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiAccountGroupOutline",
+      "categories": ["people"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "IMAGE"
+          }
+        },
+        "semantic": {
+          "query": "a large group of people posing together",
+          "maxDistance": 0.4
+        }
+      }
+    },
+    {
+      "name": "portraits",
+      "title": "Portrait mode photos together",
+      "description": "Adds new photos taken in portrait mode to an album called Portraits",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Portraits",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiAccountBoxOutline",
+      "categories": ["people"],
+      "source": {
+        "filter": {
+          "mediaKinds": {
+            "any": ["portrait"]
+          }
+        }
+      },
+      "suggest": {
+        "filter": {
+          "mediaKinds": {
+            "any": ["portrait"]
+          }
+        },
+        "minimum": 10
+      }
+    },
+    {
+      "name": "pet-favourites",
+      "title": "Favourite sharp pet portraits",
+      "description": "Marks new sharp, well-exposed photos of dogs and cats as favourites",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetFavorite",
+          "config": {
+            "inverse": false
+          }
+        }
+      ],
+      "icon": "mdiPaw",
+      "categories": ["people"],
+      "source": {
+        "filter": {
+          "technicalScore": {
+            "gt": 0.85
+          }
+        },
+        "semantic": {
+          "query": "a portrait of a pet dog or cat",
+          "maxDistance": 0.4
+        }
+      }
+    },
+    {
+      "name": "person-favourites",
+      "title": "Favourite the best photos of someone",
+      "description": "Marks new sharp, well-exposed photos of a person you choose as favourites",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetFavorite",
+          "config": {
+            "inverse": false
+          }
+        }
+      ],
+      "icon": "mdiAccountStarOutline",
+      "categories": ["people", "memories"],
+      "source": {
+        "filter": {
+          "technicalScore": {
+            "gt": 0.85
+          }
+        }
+      },
+      "blanks": [
+        {
+          "key": "person",
+          "kind": "person",
+          "label": "Who",
+          "path": "source.filter.personIds.any"
+        }
+      ]
+    },
+    {
+      "name": "birthdays",
+      "title": "Birthday party photos",
+      "description": "Adds new photos that look like a birthday party to an album called Birthdays",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Birthdays",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiCakeVariantOutline",
+      "categories": ["people", "memories"],
+      "source": {
+        "filter": {},
+        "semantic": {
+          "query": "a birthday cake with candles at a party",
+          "maxDistance": 0.4
+        }
+      }
+    },
+    {
+      "name": "album-share",
+      "title": "Share an album as it fills up",
+      "description": "Shares each photo added to an album you choose with someone here",
+      "trigger": "AssetAddedToAlbum",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetShare",
+          "config": {
+            "userIds": []
+          }
+        }
+      ],
+      "icon": "mdiPartyPopper",
+      "categories": ["sharing"],
+      "source": {
+        "filter": {}
+      },
+      "blanks": [
+        {
+          "key": "album",
+          "kind": "album",
+          "label": "Which album",
+          "path": "source.filter.albumIds.any"
+        },
+        {
+          "key": "with",
+          "kind": "user",
+          "label": "Who to share with",
+          "path": "steps.0.config.userIds"
+        }
+      ]
+    },
+    {
+      "name": "family-week",
+      "title": "Send the family the week’s favourites",
+      "description": "Every Sunday, adds the photos you favourited this week to a shared space you choose",
+      "trigger": "Schedule",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToSpaces",
+          "config": {
+            "spaceIds": []
+          }
+        }
+      ],
+      "icon": "mdiCalendarHeart",
+      "categories": ["sharing", "memories"],
+      "source": {
+        "filter": {
+          "isFavorite": {
+            "eq": true
+          }
+        },
+        "rollingDates": [
+          {
+            "field": "takenAt",
+            "days": 7
+          }
+        ]
+      },
+      "schedule": {
+        "cron": "0 9 * * 0"
+      },
+      "blanks": [
+        {
+          "key": "space",
+          "kind": "space",
+          "label": "Which shared space",
+          "path": "steps.0.config.spaceIds"
+        }
+      ]
+    },
+    {
+      "name": "friend-trip",
+      "title": "Share trip photos with travel friends",
+      "description": "Adds new photos taken in a country you choose to a shared space you choose",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToSpaces",
+          "config": {
+            "spaceIds": []
+          }
+        }
+      ],
+      "icon": "mdiAirplane",
+      "categories": ["sharing", "travel"],
+      "source": {
+        "filter": {}
+      },
+      "blanks": [
+        {
+          "key": "country",
+          "kind": "text",
+          "label": "Country, for example Portugal",
+          "path": "source.filter.country.eq"
+        },
+        {
+          "key": "space",
+          "kind": "space",
+          "label": "Which shared space",
+          "path": "steps.0.config.spaceIds"
+        }
+      ]
+    },
+    {
+      "name": "ids-lock",
+      "title": "Lock photos of ID cards",
+      "description": "Moves new photos whose text looks like a passport, licence or ID card to Locked",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetLock",
+          "config": {
+            "inverse": false
+          }
+        }
+      ],
+      "icon": "mdiCardAccountDetailsOutline",
+      "categories": ["documents", "safety"],
+      "source": {
+        "filter": {
+          "ocr": {
+            "matches": "passport licence license identity card date of birth"
+          }
+        }
+      }
+    },
+    {
+      "name": "whiteboards",
+      "title": "Whiteboards and slides",
+      "description": "Adds new photos that look like a whiteboard or a slide to an album called Notes",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Notes",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiDraw",
+      "categories": ["documents", "work"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "IMAGE"
+          }
+        },
+        "semantic": {
+          "query": "a whiteboard or a presentation slide",
+          "maxDistance": 0.4
+        }
+      }
+    },
+    {
+      "name": "recipes",
+      "title": "Save recipes I photograph",
+      "description": "Adds new photos whose text mentions cups, spoons or the oven to an album called Recipes",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Recipes",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiChefHat",
+      "categories": ["documents"],
+      "source": {
+        "filter": {
+          "ocr": {
+            "matches": "cups tbsp tsp oven ingredients"
+          }
+        }
+      }
+    },
+    {
+      "name": "warranty",
+      "title": "Warranty and serial numbers",
+      "description": "Adds new photos whose text mentions a serial number or warranty to an album called Warranties, and tags them",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Warranties",
+            "albumIds": []
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetAddTags",
+          "config": {
+            "tags": []
+          }
+        }
+      ],
+      "icon": "mdiShieldCheckOutline",
+      "categories": ["documents"],
+      "source": {
+        "filter": {
+          "ocr": {
+            "matches": "serial number warranty model"
+          }
+        }
+      },
+      "blanks": [
+        {
+          "key": "tag",
+          "kind": "tag",
+          "label": "Tag to add, for example Keep",
+          "path": "steps.1.config.tags"
+        }
+      ]
+    },
+    {
+      "name": "business-cards",
+      "title": "Business cards",
+      "description": "Adds new photos that look like a business card to an album called Contacts",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Contacts",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiCardAccountMailOutline",
+      "categories": ["documents", "work"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "IMAGE"
+          }
+        },
+        "semantic": {
+          "query": "a business card with a phone number and email",
+          "maxDistance": 0.4
+        }
+      }
+    },
+    {
+      "name": "tax",
+      "title": "Keep tax documents safe",
+      "description": "Adds new photos whose text mentions tax forms to an album called Taxes, and moves them to Locked",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Taxes",
+            "albumIds": []
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetLock",
+          "config": {
+            "inverse": false
+          }
+        }
+      ],
+      "icon": "mdiCalculatorVariantOutline",
+      "categories": ["documents", "safety"],
+      "source": {
+        "filter": {
+          "ocr": {
+            "matches": "tax return income statement T4 W-2"
+          }
+        }
+      }
+    },
+    {
+      "name": "menus",
+      "title": "Restaurant menus",
+      "description": "Adds new photos of restaurant menus to an album called Menus",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Menus",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiSilverwareForkKnife",
+      "categories": ["documents", "travel"],
+      "source": {
+        "filter": {
+          "ocr": {
+            "matches": "menu starters mains desserts"
+          }
+        }
+      }
+    },
+    {
+      "name": "landmarks",
+      "title": "Landmarks you visit",
+      "description": "Adds new photos that look like a famous landmark to an album called Landmarks",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Landmarks",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiBank",
+      "categories": ["travel"],
+      "source": {
+        "filter": {},
+        "semantic": {
+          "query": "a famous landmark or monument",
+          "maxDistance": 0.4
+        }
+      }
+    },
+    {
+      "name": "abroad",
+      "title": "Photos taken abroad",
+      "description": "Adds new photos taken outside a country you choose to an album called Abroad",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Abroad",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiEarth",
+      "categories": ["travel"],
+      "source": {
+        "filter": {}
+      },
+      "blanks": [
+        {
+          "key": "home",
+          "kind": "text",
+          "label": "Your home country, for example Canada",
+          "path": "source.filter.country.ne"
+        }
+      ]
+    },
+    {
+      "name": "hikes",
+      "title": "Hiking photos",
+      "description": "Adds new photos of mountains, trails or summits to an album called Hikes",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Hikes",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiHiking",
+      "categories": ["travel"],
+      "source": {
+        "filter": {},
+        "semantic": {
+          "query": "hiking on a mountain trail",
+          "maxDistance": 0.4
+        }
+      }
+    },
+    {
+      "name": "beach",
+      "title": "Beach days",
+      "description": "Adds new photos of beaches, sand and sea to an album called Beach",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Beach",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiBeach",
+      "categories": ["travel"],
+      "source": {
+        "filter": {},
+        "semantic": {
+          "query": "a sandy beach by the ocean",
+          "maxDistance": 0.4
+        }
+      }
+    },
+    {
+      "name": "sunsets",
+      "title": "Sunsets and sunrises",
+      "description": "Adds new photos of sunsets and sunrises to an album called Golden hour",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Golden hour",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiWeatherSunset",
+      "categories": ["travel", "memories"],
+      "source": {
+        "filter": {},
+        "semantic": {
+          "query": "a sunset or sunrise sky",
+          "maxDistance": 0.4
+        }
+      }
+    },
+    {
+      "name": "city-night",
+      "title": "City lights at night",
+      "description": "Adds new photos of a city at night to an album called Night city",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Night city",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiCityVariantOutline",
+      "categories": ["travel"],
+      "source": {
+        "filter": {},
+        "semantic": {
+          "query": "city lights at night",
+          "maxDistance": 0.4
+        }
+      }
+    },
+    {
+      "name": "screen-rec",
+      "title": "Archive screen recordings",
+      "description": "Archives new screen recordings, so the timeline keeps to your own videos",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetArchive",
+          "config": {
+            "inverse": false
+          }
+        }
+      ],
+      "icon": "mdiRecordRec",
+      "categories": ["video", "tidy"],
+      "source": {
+        "filter": {
+          "mediaKinds": {
+            "any": ["screen-recording"]
+          }
+        }
+      },
+      "suggest": {
+        "filter": {
+          "mediaKinds": {
+            "any": ["screen-recording"]
+          }
+        },
+        "minimum": 10
+      }
+    },
+    {
+      "name": "home-movies",
+      "title": "Old home movies together",
+      "description": "Adds videos from before 2005 to an album called Home movies as they come in",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Home movies",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiFilmstrip",
+      "categories": ["video", "memories"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "VIDEO"
+          },
+          "takenAt": {
+            "lt": "2005-01-01T00:00:00.000Z"
+          }
+        }
+      },
+      "suggest": {
+        "filter": {
+          "type": {
+            "eq": "VIDEO"
+          },
+          "takenAt": {
+            "lt": "2005-01-01T00:00:00.000Z"
+          }
+        },
+        "minimum": 10
+      }
+    },
+    {
+      "name": "old-scans",
+      "title": "Old photos and scans together",
+      "description": "Adds photos from before 2000 to an album called Old photos as they come in",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Old photos",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiCalendarRange",
+      "categories": ["memories", "tidy"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "IMAGE"
+          },
+          "takenAt": {
+            "lt": "2000-01-01T00:00:00.000Z"
+          }
+        }
+      },
+      "suggest": {
+        "filter": {
+          "type": {
+            "eq": "IMAGE"
+          },
+          "takenAt": {
+            "lt": "2000-01-01T00:00:00.000Z"
+          }
+        },
+        "minimum": 25
+      }
+    },
+    {
+      "name": "year-album",
+      "title": "A best-of album every year",
+      "description": "Every 1 January, adds last year’s 5-star photos and favourites to an album called Best of the year",
+      "trigger": "Schedule",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Best of the year",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiCalendarStar",
+      "categories": ["memories"],
+      "source": {
+        "filter": {
+          "or": [
+            {
+              "rating": {
+                "eq": 5
+              }
+            },
+            {
+              "isFavorite": {
+                "eq": true
+              }
+            }
+          ]
+        },
+        "rollingDates": [
+          {
+            "field": "takenAt",
+            "days": 365
+          }
+        ]
+      },
+      "schedule": {
+        "cron": "0 9 1 1 *"
+      }
+    },
+    {
+      "name": "weekly-favourites",
+      "title": "A weekly look at your favourites",
+      "description": "Every Sunday, tells you about the photos you favourited this week",
+      "trigger": "Schedule",
+      "steps": [
+        {
+          "method": "immich-plugin-core#notifyMe",
+          "config": {
+            "title": "Your week in favourites",
+            "message": "Have a look at the photos you favourited this week."
+          }
+        }
+      ],
+      "icon": "mdiHistory",
+      "categories": ["memories"],
+      "source": {
+        "filter": {
+          "isFavorite": {
+            "eq": true
+          }
+        },
+        "rollingDates": [
+          {
+            "field": "takenAt",
+            "days": 7
+          }
+        ]
+      },
+      "schedule": {
+        "cron": "0 9 * * 0"
+      }
+    },
+    {
+      "name": "holidays",
+      "title": "December holidays",
+      "description": "Adds new photos taken from 20 to 31 December to an album called Holidays",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetDateFilter",
+          "config": {
+            "startDate": {
+              "day": 20,
+              "month": 12,
+              "year": 2000
+            },
+            "endDate": {
+              "day": 31,
+              "month": 12,
+              "year": 2000
+            },
+            "recurring": true
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Holidays",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiPineTree",
+      "categories": ["memories"]
+    },
+    {
+      "name": "halloween",
+      "title": "Halloween every year",
+      "description": "Adds new photos taken on 31 October to an album called Halloween",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetDateFilter",
+          "config": {
+            "startDate": {
+              "day": 31,
+              "month": 10,
+              "year": 2000
+            },
+            "endDate": {
+              "day": 31,
+              "month": 10,
+              "year": 2000
+            },
+            "recurring": true
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Halloween",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiHalloween",
+      "categories": ["memories"]
+    },
+    {
+      "name": "snow",
+      "title": "Snow days",
+      "description": "Adds new photos of snow to an album called Snow",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Snow",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiSnowflake",
+      "categories": ["memories"],
+      "source": {
+        "filter": {},
+        "semantic": {
+          "query": "snow on the ground in winter",
+          "maxDistance": 0.4
+        }
+      }
+    },
+    {
+      "name": "autumn",
+      "title": "Autumn colours",
+      "description": "Adds new photos of autumn leaves to an album called Autumn",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Autumn",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiLeaf",
+      "categories": ["memories"],
+      "source": {
+        "filter": {},
+        "semantic": {
+          "query": "colourful autumn leaves",
+          "maxDistance": 0.4
+        }
+      }
+    },
+    {
+      "name": "teal-mood",
+      "title": "Mood board by colour",
+      "description": "Adds mostly teal photos you tag with a tag you choose to an album called Teal mood",
+      "trigger": "AssetTagged",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Teal mood",
+            "albumIds": []
+          }
+        }
+      ],
+      "icon": "mdiPalette",
+      "categories": ["memories", "work"],
+      "source": {
+        "filter": {
+          "color": {
+            "hex": "#008080",
+            "tolerance": "normal",
+            "minWeight": 0.3
+          }
+        }
+      },
+      "blanks": [
+        {
+          "key": "tag",
+          "kind": "tag",
+          "label": "Which tag, for example Inspiration",
+          "path": "source.filter.tagIds.any"
+        }
+      ]
+    },
+    {
+      "name": "five-star-favs",
+      "title": "Five stars become favourites",
+      "description": "Marks photos you rate 5 stars as favourites",
+      "trigger": "AssetChanged",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetFavorite",
+          "config": {
+            "inverse": false
+          }
+        }
+      ],
+      "icon": "mdiHeartPulse",
+      "categories": ["memories"],
+      "source": {
+        "filter": {
+          "rating": {
+            "eq": 5
+          }
+        }
+      }
+    },
+    {
+      "name": "client-approved",
+      "title": "Tell me when a client approves",
+      "description": "Notifies and emails you when a client approves a gallery",
+      "trigger": "ClientsGalleryApproved",
+      "steps": [
+        {
+          "method": "immich-plugin-core#notifyMe",
+          "config": {
+            "title": "A client approved a gallery",
+            "message": "Open Clients to see which photos they chose."
+          }
+        },
+        {
+          "method": "immich-plugin-core#emailMe",
+          "config": {
+            "subject": "A client approved a gallery",
+            "message": "A client approved a gallery. Open Clients in Frameleaf to see which photos they chose."
+          }
+        }
+      ],
+      "icon": "mdiCheckCircleOutline",
+      "categories": ["work"]
+    },
+    {
+      "name": "picks-rating",
+      "title": "Picks get five stars",
+      "description": "Sets 5 stars on photos you tag with a tag you choose, such as Pick",
+      "trigger": "AssetTagged",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetSetRating",
+          "config": {
+            "rating": 5
+          }
+        }
+      ],
+      "icon": "mdiStarCheckOutline",
+      "categories": ["work"],
+      "source": {
+        "filter": {}
+      },
+      "blanks": [
+        {
+          "key": "tag",
+          "kind": "tag",
+          "label": "Which tag, for example Pick",
+          "path": "source.filter.tagIds.any"
+        }
+      ]
+    },
+    {
+      "name": "export-backup",
+      "title": "Back up every Studio export",
+      "description": "Starts a Cloud Backup as soon as a Studio export finishes",
+      "trigger": "StudioExportCompleted",
+      "steps": [
+        {
+          "method": "immich-plugin-core#backUpToCloud",
+          "config": {}
+        }
+      ],
+      "icon": "mdiCloudUploadOutline",
+      "categories": ["work", "safety"]
+    },
+    {
+      "name": "export-done",
+      "title": "Tell me when an export is ready",
+      "description": "Notifies you when a Studio export finishes",
+      "trigger": "StudioExportCompleted",
+      "steps": [
+        {
+          "method": "immich-plugin-core#notifyMe",
+          "config": {
+            "title": "Your export is ready",
+            "message": "A Studio export finished. Open Studio to find it."
+          }
+        }
+      ],
+      "icon": "mdiMovieOpenCheckOutline",
+      "categories": ["work"]
+    },
+    {
+      "name": "sensitive",
+      "title": "Lock private screenshots",
+      "description": "Moves new screenshots whose text mentions a password, card or bank account to Locked",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetLock",
+          "config": {
+            "inverse": false
+          }
+        }
+      ],
+      "icon": "mdiLockOutline",
+      "categories": ["safety"],
+      "source": {
+        "filter": {
+          "isScreenshot": {
+            "eq": true
+          },
+          "ocr": {
+            "matches": "password bank account card number balance"
+          }
+        }
+      }
+    },
+    {
+      "name": "backup-done",
+      "title": "Email me when Cloud Backup finishes",
+      "description": "Emails you each time a Cloud Backup run finishes",
+      "trigger": "CloudBackupCompleted",
+      "steps": [
+        {
+          "method": "immich-plugin-core#emailMe",
+          "config": {
+            "subject": "Cloud Backup finished",
+            "message": "Your Cloud Backup run finished. Open Backup in Frameleaf to see what was backed up."
+          }
+        }
+      ],
+      "icon": "mdiCloudCheckVariantOutline",
+      "categories": ["safety"]
+    },
+    {
+      "name": "backup-five-stars",
+      "title": "Back up five-star photos right away",
+      "description": "Starts a Cloud Backup as soon as you rate a photo 5 stars",
+      "trigger": "AssetChanged",
+      "steps": [
+        {
+          "method": "immich-plugin-core#backUpToCloud",
+          "config": {}
+        }
+      ],
+      "icon": "mdiCloudArrowUpOutline",
+      "categories": ["safety"],
+      "source": {
+        "filter": {
+          "rating": {
+            "eq": 5
+          }
+        }
+      }
+    },
+    {
+      "name": "adv-screens-split",
+      "title": "Kids’ photos: keep or archive",
+      "description": "Archives new screenshots of the people you choose, and adds their other photos to an album called Kids and shares them",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetArchive",
+          "config": {
+            "inverse": false
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Kids",
+            "albumIds": []
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetShare",
+          "config": {
+            "userIds": []
+          }
+        }
+      ],
+      "tree": [
+        {
+          "kind": "split",
+          "paths": [
+            {
+              "source": {
+                "filter": {
+                  "isScreenshot": {
+                    "eq": true
+                  }
+                }
+              },
+              "steps": [
+                {
+                  "method": "immich-plugin-core#assetArchive",
+                  "config": {
+                    "inverse": false
+                  }
+                }
+              ]
+            },
+            {
+              "source": null,
+              "steps": [
+                {
+                  "method": "immich-plugin-core#assetAddToAlbums",
+                  "config": {
+                    "albumName": "Kids",
+                    "albumIds": []
+                  }
+                },
+                {
+                  "method": "immich-plugin-core#assetShare",
+                  "config": {
+                    "userIds": []
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "icon": "mdiCallSplit",
+      "categories": ["advanced", "tidy", "people"],
+      "source": {
+        "filter": {}
+      },
+      "blanks": [
+        {
+          "key": "kids",
+          "kind": "person",
+          "label": "Who are the kids?",
+          "path": "source.filter.personIds.any"
+        },
+        {
+          "key": "with",
+          "kind": "user",
+          "label": "Who to share with",
+          "path": "steps.2.config.userIds"
+        }
+      ]
+    },
+    {
+      "name": "adv-route-kinds",
+      "title": "A path for each kind of photo",
+      "description": "Archives new screenshots, and adds videos to an album called Videos and panoramas to an album called Panoramas",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetArchive",
+          "config": {
+            "inverse": false
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Videos",
+            "albumIds": []
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Panoramas",
+            "albumIds": []
+          }
+        }
+      ],
+      "tree": [
+        {
+          "kind": "switch",
+          "paths": [
+            {
+              "source": {
+                "filter": {
+                  "isScreenshot": {
+                    "eq": true
+                  }
+                }
+              },
+              "steps": [
+                {
+                  "method": "immich-plugin-core#assetArchive",
+                  "config": {
+                    "inverse": false
+                  }
+                }
+              ]
+            },
+            {
+              "source": {
+                "filter": {
+                  "type": {
+                    "eq": "VIDEO"
+                  }
+                }
+              },
+              "steps": [
+                {
+                  "method": "immich-plugin-core#assetAddToAlbums",
+                  "config": {
+                    "albumName": "Videos",
+                    "albumIds": []
+                  }
+                }
+              ]
+            },
+            {
+              "source": {
+                "filter": {
+                  "isPanorama": {
+                    "eq": true
+                  }
+                }
+              },
+              "steps": [
+                {
+                  "method": "immich-plugin-core#assetAddToAlbums",
+                  "config": {
+                    "albumName": "Panoramas",
+                    "albumIds": []
+                  }
+                }
+              ]
+            },
+            {
+              "source": null,
+              "steps": []
+            }
+          ]
+        }
+      ],
+      "icon": "mdiSourceBranch",
+      "categories": ["advanced", "tidy"]
+    },
+    {
+      "name": "adv-approve-share",
+      "title": "Ask me before sharing",
+      "description": "Asks you first about each new photo of the people you choose, and shares it with someone here when you say yes",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetShare",
+          "config": {
+            "userIds": []
+          }
+        }
+      ],
+      "tree": [
+        {
+          "kind": "ask",
+          "config": {
+            "by": "notification",
+            "days": 3
+          },
+          "paths": []
+        },
+        {
+          "kind": "split",
+          "config": {
+            "on": "answer"
+          },
+          "paths": [
+            {
+              "source": {
+                "filter": {}
+              },
+              "steps": [
+                {
+                  "method": "immich-plugin-core#assetShare",
+                  "config": {
+                    "userIds": []
+                  }
+                }
+              ]
+            },
+            {
+              "source": null,
+              "steps": []
+            }
+          ]
+        }
+      ],
+      "icon": "mdiAccountQuestionOutline",
+      "categories": ["advanced", "sharing"],
+      "source": {
+        "filter": {}
+      },
+      "blanks": [
+        {
+          "key": "kids",
+          "kind": "person",
+          "label": "Whose photos",
+          "path": "source.filter.personIds.any"
+        },
+        {
+          "key": "with",
+          "kind": "user",
+          "label": "Who to share with",
+          "path": "steps.0.config.userIds"
+        }
+      ]
+    },
+    {
+      "name": "adv-wait-trash",
+      "title": "Rejects go to the Trash after a week",
+      "description": "Asks you first when you tag a photo with a tag you choose, and moves it to the Trash a week after you say yes",
+      "trigger": "AssetTagged",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetTrash",
+          "config": {}
+        }
+      ],
+      "tree": [
+        {
+          "kind": "ask",
+          "config": {
+            "by": "notification",
+            "days": 7
+          },
+          "paths": []
+        },
+        {
+          "kind": "split",
+          "config": {
+            "on": "answer"
+          },
+          "paths": [
+            {
+              "source": {
+                "filter": {}
+              },
+              "steps": [
+                {
+                  "kind": "wait",
+                  "config": {
+                    "minutes": 10080
+                  },
+                  "paths": []
+                },
+                {
+                  "method": "immich-plugin-core#assetTrash",
+                  "config": {}
+                }
+              ]
+            },
+            {
+              "source": null,
+              "steps": []
+            }
+          ]
+        }
+      ],
+      "icon": "mdiTimerSandEmpty",
+      "categories": ["advanced", "tidy"],
+      "source": {
+        "filter": {}
+      },
+      "blanks": [
+        {
+          "key": "tag",
+          "kind": "tag",
+          "label": "Which tag, for example Reject",
+          "path": "source.filter.tagIds.any"
+        }
+      ]
+    },
+    {
+      "name": "adv-trip-vars",
+      "title": "Name trip albums by city and year",
+      "description": "Adds new photos taken away from home to an album named after the city and year, such as Lisbon 2026",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "{{trip}}",
+            "albumIds": []
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetSetDescription",
+          "config": {
+            "description": "{{trip}}",
+            "mode": "append"
+          }
+        }
+      ],
+      "tree": [
+        {
+          "kind": "setVar",
+          "config": {
+            "name": "trip",
+            "value": "{{city}} {{year}}"
+          },
+          "paths": []
+        },
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "{{trip}}",
+            "albumIds": []
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetSetDescription",
+          "config": {
+            "description": "{{trip}}",
+            "mode": "append"
+          }
+        }
+      ],
+      "icon": "mdiCodeBraces",
+      "categories": ["advanced", "travel"],
+      "source": {
+        "filter": {
+          "city": {
+            "ne": null
+          }
+        }
+      },
+      "blanks": [
+        {
+          "key": "home",
+          "kind": "place",
+          "label": "Your home place",
+          "path": "source.filter.namedPlaceIds.none"
+        }
+      ]
+    },
+    {
+      "name": "adv-backup-retry",
+      "title": "Back up favourites, and retry if it fails",
+      "description": "Starts a Cloud Backup when you mark a photo favourite, tries again up to 3 times, and tells you if it still fails",
+      "trigger": "AssetFavorited",
+      "steps": [
+        {
+          "method": "immich-plugin-core#backUpToCloud",
+          "config": {}
+        },
+        {
+          "method": "immich-plugin-core#notifyMe",
+          "config": {
+            "title": "A backup did not finish",
+            "message": "Frameleaf could not back up a favourite after 3 tries."
+          }
+        }
+      ],
+      "tree": [
+        {
+          "method": "immich-plugin-core#backUpToCloud",
+          "config": {}
+        },
+        {
+          "kind": "onError",
+          "config": {
+            "retries": 3
+          },
+          "paths": [
+            {
+              "source": null,
+              "steps": [
+                {
+                  "method": "immich-plugin-core#notifyMe",
+                  "config": {
+                    "title": "A backup did not finish",
+                    "message": "Frameleaf could not back up a favourite after 3 tries."
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "icon": "mdiAlertOutline",
+      "categories": ["advanced", "safety"]
+    },
+    {
+      "name": "adv-raw-switch",
+      "title": "A preset for each camera",
+      "description": "Applies a different editing preset you choose to new photos from Fujifilm, Canon and other cameras",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetApplyPreset",
+          "config": {
+            "presetIds": []
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetApplyPreset",
+          "config": {
+            "presetIds": []
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetApplyPreset",
+          "config": {
+            "presetIds": []
+          }
+        }
+      ],
+      "tree": [
+        {
+          "kind": "switch",
+          "paths": [
+            {
+              "source": {
+                "filter": {
+                  "make": {
+                    "like": "FUJIFILM"
+                  }
+                }
+              },
+              "steps": [
+                {
+                  "method": "immich-plugin-core#assetApplyPreset",
+                  "config": {
+                    "presetIds": []
+                  }
+                }
+              ]
+            },
+            {
+              "source": {
+                "filter": {
+                  "make": {
+                    "like": "Canon"
+                  }
+                }
+              },
+              "steps": [
+                {
+                  "method": "immich-plugin-core#assetApplyPreset",
+                  "config": {
+                    "presetIds": []
+                  }
+                }
+              ]
+            },
+            {
+              "source": null,
+              "steps": [
+                {
+                  "method": "immich-plugin-core#assetApplyPreset",
+                  "config": {
+                    "presetIds": []
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "icon": "mdiCameraMeteringMatrix",
+      "categories": ["advanced", "work"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "IMAGE"
+          }
+        }
+      },
+      "blanks": [
+        {
+          "key": "fujifilm",
+          "kind": "preset",
+          "label": "Preset for Fujifilm",
+          "path": "steps.0.config.presetIds"
+        },
+        {
+          "key": "canon",
+          "kind": "preset",
+          "label": "Preset for Canon",
+          "path": "steps.1.config.presetIds"
+        },
+        {
+          "key": "other",
+          "kind": "preset",
+          "label": "Preset for other cameras",
+          "path": "steps.2.config.presetIds"
+        }
+      ]
+    },
+    {
+      "name": "adv-deliver",
+      "title": "Deliver my five-star picks",
+      "description": "Adds photos you rate 5 stars to an album called Delivery, backs them up, tells you if that fails, and archives them after 30 days",
+      "trigger": "AssetChanged",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Delivery",
+            "albumIds": []
+          }
+        },
+        {
+          "method": "immich-plugin-core#backUpToCloud",
+          "config": {}
+        },
+        {
+          "method": "immich-plugin-core#notifyMe",
+          "config": {
+            "title": "A backup did not finish",
+            "message": "A five-star pick could not be backed up."
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetArchive",
+          "config": {
+            "inverse": false
+          }
+        }
+      ],
+      "tree": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Delivery",
+            "albumIds": []
+          }
+        },
+        {
+          "method": "immich-plugin-core#backUpToCloud",
+          "config": {}
+        },
+        {
+          "kind": "onError",
+          "config": {
+            "retries": 2
+          },
+          "paths": [
+            {
+              "source": null,
+              "steps": [
+                {
+                  "method": "immich-plugin-core#notifyMe",
+                  "config": {
+                    "title": "A backup did not finish",
+                    "message": "A five-star pick could not be backed up."
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "wait",
+          "config": {
+            "minutes": 43200
+          },
+          "paths": []
+        },
+        {
+          "method": "immich-plugin-core#assetArchive",
+          "config": {
+            "inverse": false
+          }
+        }
+      ],
+      "icon": "mdiTruckFastOutline",
+      "categories": ["advanced", "work"],
+      "source": {
+        "filter": {
+          "rating": {
+            "eq": 5
+          }
+        }
+      }
+    },
+    {
+      "name": "adv-limit-import",
+      "title": "Gentle tagging during big imports",
+      "description": "Tags at most 200 new photos an hour with a tag you choose, then stacks bursts, so a big import never floods the server",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddTags",
+          "config": {
+            "tags": []
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetStack",
+          "config": {
+            "match": "time",
+            "seconds": 2
+          }
+        }
+      ],
+      "tree": [
+        {
+          "kind": "limit",
+          "config": {
+            "count": 200,
+            "per": "hour"
+          },
+          "paths": []
+        },
+        {
+          "method": "immich-plugin-core#assetAddTags",
+          "config": {
+            "tags": []
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetStack",
+          "config": {
+            "match": "time",
+            "seconds": 2
+          }
+        }
+      ],
+      "icon": "mdiSpeedometerSlow",
+      "categories": ["advanced", "tidy"],
+      "blanks": [
+        {
+          "key": "tag",
+          "kind": "tag",
+          "label": "Tag to add, for example New",
+          "path": "steps.0.config.tags"
+        }
+      ]
+    },
+    {
+      "name": "adv-score-route",
+      "title": "Sort a shoot by quality",
+      "description": "Sorts new photos from an Imports folder three ways: the best become 4-star favourites, the middle get one tag and the weakest another, and are archived",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetFavorite",
+          "config": {
+            "inverse": false
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetSetRating",
+          "config": {
+            "rating": 4
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetAddTags",
+          "config": {
+            "tags": []
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetAddTags",
+          "config": {
+            "tags": []
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetArchive",
+          "config": {
+            "inverse": false
+          }
+        }
+      ],
+      "tree": [
+        {
+          "kind": "switch",
+          "paths": [
+            {
+              "source": {
+                "filter": {
+                  "technicalScore": {
+                    "gt": 0.85
+                  }
+                }
+              },
+              "steps": [
+                {
+                  "method": "immich-plugin-core#assetFavorite",
+                  "config": {
+                    "inverse": false
+                  }
+                },
+                {
+                  "method": "immich-plugin-core#assetSetRating",
+                  "config": {
+                    "rating": 4
+                  }
+                }
+              ]
+            },
+            {
+              "source": {
+                "filter": {
+                  "technicalScore": {
+                    "gte": 0.3
+                  }
+                }
+              },
+              "steps": [
+                {
+                  "method": "immich-plugin-core#assetAddTags",
+                  "config": {
+                    "tags": []
+                  }
+                }
+              ]
+            },
+            {
+              "source": null,
+              "steps": [
+                {
+                  "method": "immich-plugin-core#assetAddTags",
+                  "config": {
+                    "tags": []
+                  }
+                },
+                {
+                  "method": "immich-plugin-core#assetArchive",
+                  "config": {
+                    "inverse": false
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "icon": "mdiStarCircleOutline",
+      "categories": ["advanced", "tidy", "memories"],
+      "source": {
+        "filter": {
+          "originalPath": {
+            "like": "Import"
+          }
+        }
+      },
+      "blanks": [
+        {
+          "key": "keep",
+          "kind": "tag",
+          "label": "Tag for the middle, for example Keep",
+          "path": "steps.2.config.tags"
+        },
+        {
+          "key": "review",
+          "kind": "tag",
+          "label": "Tag for the weakest, for example Review",
+          "path": "steps.3.config.tags"
+        }
+      ]
+    },
+    {
+      "name": "adv-doc-split",
+      "title": "Documents: lock the sensitive ones",
+      "description": "Archives new photos of documents, moves the ones that look like an ID or bank card to Locked and tells you, and adds the rest to an album called Paperwork",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetArchive",
+          "config": {
+            "inverse": false
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetLock",
+          "config": {
+            "inverse": false
+          }
+        },
+        {
+          "method": "immich-plugin-core#notifyMe",
+          "config": {
+            "title": "A document was locked",
+            "message": "A photo that looks like an ID or bank card was moved to Locked."
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Paperwork",
+            "albumIds": []
+          }
+        }
+      ],
+      "tree": [
+        {
+          "method": "immich-plugin-core#assetArchive",
+          "config": {
+            "inverse": false
+          }
+        },
+        {
+          "kind": "split",
+          "paths": [
+            {
+              "source": {
+                "filter": {
+                  "ocr": {
+                    "matches": "passport licence license identity card bank card"
+                  }
+                }
+              },
+              "steps": [
+                {
+                  "method": "immich-plugin-core#assetLock",
+                  "config": {
+                    "inverse": false
+                  }
+                },
+                {
+                  "method": "immich-plugin-core#notifyMe",
+                  "config": {
+                    "title": "A document was locked",
+                    "message": "A photo that looks like an ID or bank card was moved to Locked."
+                  }
+                }
+              ]
+            },
+            {
+              "source": null,
+              "steps": [
+                {
+                  "method": "immich-plugin-core#assetAddToAlbums",
+                  "config": {
+                    "albumName": "Paperwork",
+                    "albumIds": []
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "icon": "mdiFileDocumentAlertOutline",
+      "categories": ["advanced", "documents", "safety"],
+      "source": {
+        "filter": {
+          "ocr": {
+            "matches": "document form statement letter account"
+          }
+        }
+      }
+    },
+    {
+      "name": "adv-pet-wait",
+      "title": "Daily pet digest to the family",
+      "description": "Adds new photos of dogs and cats to an album called Pets, then at 6 pm adds the sharp ones to a shared space you choose",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Pets",
+            "albumIds": []
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetAddToSpaces",
+          "config": {
+            "spaceIds": []
+          }
+        }
+      ],
+      "tree": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Pets",
+            "albumIds": []
+          }
+        },
+        {
+          "kind": "wait",
+          "config": {
+            "until": "18:00"
+          },
+          "paths": []
+        },
+        {
+          "kind": "split",
+          "paths": [
+            {
+              "source": {
+                "filter": {
+                  "technicalScore": {
+                    "gt": 0.8
+                  }
+                }
+              },
+              "steps": [
+                {
+                  "method": "immich-plugin-core#assetAddToSpaces",
+                  "config": {
+                    "spaceIds": []
+                  }
+                }
+              ]
+            },
+            {
+              "source": null,
+              "steps": []
+            }
+          ]
+        }
+      ],
+      "icon": "mdiDogSide",
+      "categories": ["advanced", "people", "sharing"],
+      "source": {
+        "filter": {},
+        "semantic": {
+          "query": "a pet dog or cat",
+          "maxDistance": 0.4
+        }
+      },
+      "blanks": [
+        {
+          "key": "space",
+          "kind": "space",
+          "label": "Which shared space",
+          "path": "steps.1.config.spaceIds"
+        }
+      ]
+    },
+    {
+      "name": "adv-screenshots-later",
+      "title": "Archive screenshots after 30 days",
+      "description": "Archives each new screenshot 30 days after it is added, so recent ones stay in the timeline",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetArchive",
+          "config": {
+            "inverse": false
+          }
+        }
+      ],
+      "tree": [
+        {
+          "kind": "wait",
+          "config": {
+            "minutes": 43200
+          },
+          "paths": []
+        },
+        {
+          "method": "immich-plugin-core#assetArchive",
+          "config": {
+            "inverse": false
+          }
+        }
+      ],
+      "icon": "mdiCellphoneArrowDown",
+      "categories": ["advanced", "tidy"],
+      "source": {
+        "filter": {
+          "isScreenshot": {
+            "eq": true
+          }
+        }
+      },
+      "suggest": {
+        "filter": {
+          "isScreenshot": {
+            "eq": true
+          }
+        },
+        "minimum": 200
+      }
+    },
+    {
+      "name": "adv-video-route",
+      "title": "File videos by length",
+      "description": "Archives new videos under 3 seconds, and adds the rest to an album called Clips, or to an album called Long videos when they run over 5 minutes",
+      "trigger": "AssetCreate",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetArchive",
+          "config": {
+            "inverse": false
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Clips",
+            "albumIds": []
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "Long videos",
+            "albumIds": []
+          }
+        }
+      ],
+      "tree": [
+        {
+          "kind": "switch",
+          "paths": [
+            {
+              "source": {
+                "filter": {
+                  "durationMs": {
+                    "lt": 3000
+                  }
+                }
+              },
+              "steps": [
+                {
+                  "method": "immich-plugin-core#assetArchive",
+                  "config": {
+                    "inverse": false
+                  }
+                }
+              ]
+            },
+            {
+              "source": {
+                "filter": {
+                  "durationMs": {
+                    "lte": 300000
+                  }
+                }
+              },
+              "steps": [
+                {
+                  "method": "immich-plugin-core#assetAddToAlbums",
+                  "config": {
+                    "albumName": "Clips",
+                    "albumIds": []
+                  }
+                }
+              ]
+            },
+            {
+              "source": null,
+              "steps": [
+                {
+                  "method": "immich-plugin-core#assetAddToAlbums",
+                  "config": {
+                    "albumName": "Long videos",
+                    "albumIds": []
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "icon": "mdiPlayBoxMultipleOutline",
+      "categories": ["advanced", "video"],
+      "source": {
+        "filter": {
+          "type": {
+            "eq": "VIDEO"
+          }
+        }
+      }
+    },
+    {
+      "name": "adv-face-named",
+      "title": "New person: an album, and the best to a space",
+      "description": "Adds photos of each person you name to an album named after them, and the ones rated 4 stars or more to a shared space you choose",
+      "trigger": "PersonNamed",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "{{person}}",
+            "albumIds": []
+          }
+        },
+        {
+          "method": "immich-plugin-core#assetAddToSpaces",
+          "config": {
+            "spaceIds": []
+          }
+        }
+      ],
+      "tree": [
+        {
+          "method": "immich-plugin-core#assetAddToAlbums",
+          "config": {
+            "albumName": "{{person}}",
+            "albumIds": []
+          }
+        },
+        {
+          "kind": "split",
+          "paths": [
+            {
+              "source": {
+                "filter": {
+                  "rating": {
+                    "gte": 4
+                  }
+                }
+              },
+              "steps": [
+                {
+                  "method": "immich-plugin-core#assetAddToSpaces",
+                  "config": {
+                    "spaceIds": []
+                  }
+                }
+              ]
+            },
+            {
+              "source": null,
+              "steps": []
+            }
+          ]
+        }
+      ],
+      "icon": "mdiAccountCheckOutline",
+      "categories": ["advanced", "people"],
+      "blanks": [
+        {
+          "key": "space",
+          "kind": "space",
+          "label": "Which shared space",
+          "path": "steps.1.config.spaceIds"
+        }
+      ]
+    },
+    {
+      "name": "adv-ask-trash",
+      "title": "Clean up with my OK",
+      "description": "Every month, asks you by email about each archived screenshot, and moves it to the Trash when you say yes",
+      "trigger": "Schedule",
+      "steps": [
+        {
+          "method": "immich-plugin-core#assetTrash",
+          "config": {}
+        }
+      ],
+      "tree": [
+        {
+          "kind": "ask",
+          "config": {
+            "by": "email",
+            "days": 7
+          },
+          "paths": []
+        },
+        {
+          "kind": "split",
+          "config": {
+            "on": "answer"
+          },
+          "paths": [
+            {
+              "source": {
+                "filter": {}
+              },
+              "steps": [
+                {
+                  "method": "immich-plugin-core#assetTrash",
+                  "config": {}
+                }
+              ]
+            },
+            {
+              "source": null,
+              "steps": []
+            }
+          ]
+        }
+      ],
+      "icon": "mdiDeleteAlertOutline",
+      "categories": ["advanced", "tidy"],
+      "source": {
+        "filter": {
+          "isScreenshot": {
+            "eq": true
+          },
+          "visibility": {
+            "eq": "archive"
+          }
+        }
+      },
+      "schedule": {
+        "cron": "0 9 1 * *"
+      }
     }
   ],
   "methods": [

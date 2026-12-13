@@ -39,6 +39,7 @@ export const preferencesFactory = Sync.makeFactory<UserPreferencesResponseDto>({
     duration: 5,
     occasionRegion: 'auto',
     occasions: false,
+    onThisDayPush: true,
     pushTime: '09:00',
     pushTimeZone: '',
     sidebarWeb: false,

@@ -313,7 +313,7 @@ describe('templateKeyName', () => {
 describe('templateText and templateBlankLabel', () => {
   const catalogue: Record<string, string> = {
     automation_template_chat_images_title: 'Chat pictures',
-    automation_template_chat_images_description: 'From chat apps',
+    automation_template_chat_images_about: 'From chat apps',
     automation_template_blank_home_tag_place: 'Where home is',
   };
   const $t = (key: string) => catalogue[key] ?? key;
@@ -477,6 +477,43 @@ describe('draftFromTemplate', () => {
       blanks: [{ key: 'x', kind: 'text', label: 'X', path: 'source.filter.model.like' }],
     });
     expect(() => draftFromTemplate(inTheWay, { x: 'a' })).toThrow(TemplateBlankError);
+  });
+
+  it('records the template it was set up from', () => {
+    expect(draftFromTemplate(template(), {}).extra).toEqual({ template: 'immich-plugin-core#chat-images' });
+  });
+
+  it('builds an Advanced template from its tree, writing a step blank into the action at that position', () => {
+    const share = { method: 'core#assetShare', config: { userIds: [] } };
+    const archive = { method: 'core#assetArchive', config: { inverse: false } };
+    const tree = [
+      { kind: 'wait', config: { minutes: 60 }, paths: [] },
+      {
+        kind: 'split',
+        paths: [
+          { source: { filter: { isScreenshot: { eq: true } } }, steps: [archive] },
+          { source: null, steps: [share] },
+        ],
+      },
+    ];
+    const advanced = template({
+      steps: [archive, share],
+      blanks: [{ key: 'with', kind: 'user', label: 'Who', path: 'steps.1.config.userIds' }],
+      ...({ tree } as object),
+    });
+    const draft = draftFromTemplate(advanced, { with: ['u1'] });
+    expect(draft.tree).toMatchObject([
+      { kind: 'wait', config: { minutes: 60 }, paths: [] },
+      {
+        kind: 'split',
+        paths: [
+          { source: { filter: { isScreenshot: { eq: true } } }, steps: [{ method: 'core#assetArchive' }] },
+          { source: null, steps: [{ method: 'core#assetShare', config: { userIds: ['u1'] } }] },
+        ],
+      },
+    ]);
+    expect(draft.steps.map(({ method }) => method)).toEqual(['core#assetArchive', 'core#assetShare']);
+    expect(share.config).toEqual({ userIds: [] });
   });
 
   it('says whether every blank is answered', () => {
