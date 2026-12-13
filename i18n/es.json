@@ -9694,6 +9694,7 @@
   "frameleaf_drive_link_title": "Primero vincula este servidor a una cuenta de Frameleaf",
   "frameleaf_drive_missed_description": "Siguen en {name}, sin cambios.",
   "frameleaf_drive_missed_title": "No se pudieron añadir",
+  "frameleaf_drive_missed_unlisted": "No se pudo cargar la lista de estos archivos",
   "frameleaf_drive_missing_body": "Puede que se haya desconectado. Vuelve a Importar para ver tus nubes.",
   "frameleaf_drive_missing_title": "No se puede abrir esta nube",
   "frameleaf_drive_new_password": "Introduce una contraseña de aplicación nueva",

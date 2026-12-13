@@ -9694,6 +9694,7 @@
   "frameleaf_drive_link_title": "Koppel deze server eerst aan een Frameleaf-account",
   "frameleaf_drive_missed_description": "Ze staan nog steeds in {name}, ongewijzigd.",
   "frameleaf_drive_missed_title": "Kon niet worden toegevoegd",
+  "frameleaf_drive_missed_unlisted": "De lijst met deze bestanden kon niet worden geladen",
   "frameleaf_drive_missing_body": "Misschien is hij ontkoppeld. Ga terug naar Importeren om je drives te zien.",
   "frameleaf_drive_missing_title": "Deze drive kan niet worden geopend",
   "frameleaf_drive_new_password": "Voer een nieuw app-wachtwoord in",

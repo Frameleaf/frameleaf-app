@@ -9694,6 +9694,7 @@
   "frameleaf_drive_link_title": "Verknüpfe diesen Server zuerst mit einem Frameleaf-Konto",
   "frameleaf_drive_missed_description": "Sie sind weiterhin unverändert in {name}.",
   "frameleaf_drive_missed_title": "Konnten nicht hinzugefügt werden",
+  "frameleaf_drive_missed_unlisted": "Die Liste dieser Dateien konnte nicht geladen werden",
   "frameleaf_drive_missing_body": "Vielleicht wurde es getrennt. Geh zurück zu Import, um deine Laufwerke zu sehen.",
   "frameleaf_drive_missing_title": "Dieses Laufwerk lässt sich nicht öffnen",
   "frameleaf_drive_new_password": "Neues App-Passwort eingeben",

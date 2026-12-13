@@ -9690,6 +9690,7 @@
   "frameleaf_drive_link_title": "Länka först den här servern till ett Frameleaf-konto",
   "frameleaf_drive_missed_description": "De finns kvar i {name}, oförändrade.",
   "frameleaf_drive_missed_title": "Kunde inte läggas till",
+  "frameleaf_drive_missed_unlisted": "Listan över de här filerna kunde inte läsas in",
   "frameleaf_drive_missing_body": "Den kan ha kopplats från. Gå tillbaka till Importera för att se dina enheter.",
   "frameleaf_drive_missing_title": "Den här enheten går inte att öppna",
   "frameleaf_drive_new_password": "Ange ett nytt applösenord",

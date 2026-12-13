@@ -9695,6 +9695,7 @@
   "frameleaf_drive_link_title": "Najpierw połącz ten serwer z kontem Frameleaf",
   "frameleaf_drive_missed_description": "Nadal są w {name}, bez zmian.",
   "frameleaf_drive_missed_title": "Nie udało się dodać",
+  "frameleaf_drive_missed_unlisted": "Nie udało się wczytać listy tych plików",
   "frameleaf_drive_missing_body": "Mogło zostać rozłączone. Wróć do Importu, aby zobaczyć swoje dyski.",
   "frameleaf_drive_missing_title": "Nie można otworzyć tego dysku",
   "frameleaf_drive_new_password": "Wpisz nowe hasło aplikacji",

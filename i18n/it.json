@@ -9694,6 +9694,7 @@
   "frameleaf_drive_link_title": "Prima collega questo server a un account Frameleaf",
   "frameleaf_drive_missed_description": "Sono ancora in {name}, invariati.",
   "frameleaf_drive_missed_title": "Non è stato possibile aggiungerli",
+  "frameleaf_drive_missed_unlisted": "Non è stato possibile caricare l’elenco di questi file",
   "frameleaf_drive_missing_body": "Potrebbe essere stata scollegata. Torna a Importa per vedere le tue unità.",
   "frameleaf_drive_missing_title": "Questa unità non si può aprire",
   "frameleaf_drive_new_password": "Inserisci una nuova password dell’app",

@@ -111,7 +111,7 @@
       {/each}
     </ItemList>
     {#if unlisted}
-      <Notice tone="warn" title={$t('frameleaf_drive_failed')}>
+      <Notice tone="warn" title={$t('frameleaf_drive_missed_unlisted')}>
         {#snippet action()}
           <Button onclick={onList}>{$t('refresh')}</Button>
         {/snippet}

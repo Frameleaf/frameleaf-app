@@ -9692,6 +9692,7 @@
   "frameleaf_drive_link_title": "Associez d’abord ce serveur à un compte Frameleaf",
   "frameleaf_drive_missed_description": "Elles sont toujours dans {name}, inchangées.",
   "frameleaf_drive_missed_title": "N’ont pas pu être ajoutées",
+  "frameleaf_drive_missed_unlisted": "Impossible de charger la liste de ces fichiers",
   "frameleaf_drive_missing_body": "Il a peut-être été déconnecté. Revenez à Importer pour voir vos clouds.",
   "frameleaf_drive_missing_title": "Ce cloud ne peut pas être ouvert",
   "frameleaf_drive_new_password": "Saisir un nouveau mot de passe d’application",

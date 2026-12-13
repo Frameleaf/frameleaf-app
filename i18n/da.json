@@ -9688,6 +9688,7 @@
   "frameleaf_drive_link_title": "Knyt først denne server til en Frameleaf-konto",
   "frameleaf_drive_missed_description": "De ligger stadig uændret i {name}.",
   "frameleaf_drive_missed_title": "Kunne ikke tilføjes",
+  "frameleaf_drive_missed_unlisted": "Listen over disse filer kunne ikke indlæses",
   "frameleaf_drive_missing_body": "Forbindelsen kan være afbrudt. Gå tilbage til Import for at se dine drev.",
   "frameleaf_drive_missing_title": "Dette drev kan ikke åbnes",
   "frameleaf_drive_new_password": "Skriv en ny app-adgangskode",

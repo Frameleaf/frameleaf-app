@@ -9694,6 +9694,7 @@
   "frameleaf_drive_link_title": "Koble først denne serveren til en Frameleaf-konto",
   "frameleaf_drive_missed_description": "De ligger fortsatt i {name}, uendret.",
   "frameleaf_drive_missed_title": "Kunne ikke legges til",
+  "frameleaf_drive_missed_unlisted": "Listen over disse filene kunne ikke lastes inn",
   "frameleaf_drive_missing_body": "Tilkoblingen kan være fjernet. Gå tilbake til Import for å se stasjonene dine.",
   "frameleaf_drive_missing_title": "Denne stasjonen kan ikke åpnes",
   "frameleaf_drive_new_password": "Skriv inn et nytt appassord",

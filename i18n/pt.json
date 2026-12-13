@@ -9694,6 +9694,7 @@
   "frameleaf_drive_link_title": "Associa primeiro este servidor a uma conta Frameleaf",
   "frameleaf_drive_missed_description": "Continuam em {name}, sem alterações.",
   "frameleaf_drive_missed_title": "Não puderam ser adicionados",
+  "frameleaf_drive_missed_unlisted": "Não foi possível carregar a lista destes ficheiros",
   "frameleaf_drive_missing_body": "Pode ter sido desligada. Volta a Importar para ver as tuas unidades.",
   "frameleaf_drive_missing_title": "Não é possível abrir esta unidade",
   "frameleaf_drive_new_password": "Introduz uma nova palavra-passe de aplicação",

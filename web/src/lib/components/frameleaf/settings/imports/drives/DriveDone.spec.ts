@@ -75,6 +75,7 @@ describe('A finished cloud-drive import (FL-1016)', () => {
       unlisted: true,
       ...handlers,
     });
+    expect(screen.getByText(en.frameleaf_drive_missed_unlisted)).toBeInTheDocument();
     expect(screen.queryByText('And 2 more.')).not.toBeInTheDocument();
     expect(screen.queryByText(/albums were made/)).not.toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: en.refresh }));
