@@ -345,6 +345,19 @@ describe(UpgradeCheckService.name, () => {
       });
     });
 
+    it('stops saying it is checking when the check broke off, and the next start tries again', async () => {
+      stored = { roots: [record], pending: { toVersion: CURRENT, before: before() } };
+      mocks.database.getLibraryFingerprintCounts.mockRejectedValueOnce(new Error('timeout'));
+      await sut.onBootstrap();
+      stored = saved();
+      expect((await sut.getUpgradeCheck()).checking).toBe(false);
+
+      await sut.onBootstrap();
+      stored = saved();
+      expect(stored?.pending).toBeUndefined();
+      expect(stored?.latest?.toVersion).toBe(CURRENT);
+    });
+
     it('returns the latest check', async () => {
       stored = { roots: [record], pending: { toVersion: CURRENT, before: before() } };
       folders.set(LIBRARY, []);

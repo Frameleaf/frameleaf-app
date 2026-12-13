@@ -14033,7 +14033,7 @@
   "frameleaf_legacy_withdrawn": "Forespørselen er trukket. {owner} har fått beskjed, og ingenting ble delt.",
   "frameleaf_legacy_your_section": "Arvekontakten din",
   "frameleaf_libmove_dialog_risk": "Gjør dette bare hvis du stoppet flyttingen, eller hvis den ikke lenger pågår. Bilder som legges til mens det fortsatt kopieres, kan bli liggende igjen.",
-  "frameleaf_libmove_dialog_stays": "Biblioteket ditt blir der det var før flyttingen. Du kan starte flyttingen på nytt i Frameleaf Manager.",
+  "frameleaf_libmove_dialog_stays": "Sjekk i Frameleaf Manager hvor biblioteket ditt er nå, før du sletter noe eller starter flyttingen på nytt.",
   "frameleaf_libmove_dialog_title": "Slå på opplastinger og endringer igjen?",
   "frameleaf_libmove_keep": "Behold på pause",
   "frameleaf_libmove_member_body": "En flytting av biblioteket ble ikke ferdig. De slås på igjen av seg selv kl. {time}.",

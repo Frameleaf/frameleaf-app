@@ -14031,7 +14031,7 @@
   "frameleaf_legacy_withdrawn": "Demande retirée. {owner} a été prévenu, et rien n’a été partagé.",
   "frameleaf_legacy_your_section": "Votre contact légataire",
   "frameleaf_libmove_dialog_risk": "Ne le faites que si vous avez arrêté le déplacement ou s’il ne tourne plus. Les photos ajoutées pendant la copie pourraient être laissées de côté.",
-  "frameleaf_libmove_dialog_stays": "Votre bibliothèque reste là où elle était avant le déplacement. Vous pouvez le relancer dans Frameleaf Manager.",
+  "frameleaf_libmove_dialog_stays": "Avant de supprimer quoi que ce soit ou de relancer le déplacement, vérifiez dans Frameleaf Manager où se trouve maintenant votre bibliothèque.",
   "frameleaf_libmove_dialog_title": "Reprendre les envois et les modifications ?",
   "frameleaf_libmove_keep": "Laisser en pause",
   "frameleaf_libmove_member_body": "Un déplacement de la bibliothèque ne s’est pas terminé. Ils reprennent tout seuls à {time}.",

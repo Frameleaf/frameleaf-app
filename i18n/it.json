@@ -14033,7 +14033,7 @@
   "frameleaf_legacy_withdrawn": "Richiesta ritirata. {owner} è stato avvisato e non è stato condiviso nulla.",
   "frameleaf_legacy_your_section": "Il tuo contatto erede",
   "frameleaf_libmove_dialog_risk": "Fallo solo se hai interrotto lo spostamento o se non è più in corso. Le foto aggiunte durante la copia potrebbero restare indietro.",
-  "frameleaf_libmove_dialog_stays": "La tua libreria resta dov’era prima dello spostamento. Puoi riavviarlo in Frameleaf Manager.",
+  "frameleaf_libmove_dialog_stays": "Prima di eliminare qualcosa o riavviare lo spostamento, controlla in Frameleaf Manager dove si trova ora la tua libreria.",
   "frameleaf_libmove_dialog_title": "Riattivare i caricamenti e le modifiche?",
   "frameleaf_libmove_keep": "Lascia in pausa",
   "frameleaf_libmove_member_body": "Uno spostamento della libreria non è stato completato. Riprendono da soli alle {time}.",

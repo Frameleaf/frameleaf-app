@@ -14033,7 +14033,7 @@
   "frameleaf_legacy_withdrawn": "Anfrage zurückgezogen. {owner} wurde informiert, und es wurde nichts geteilt.",
   "frameleaf_legacy_your_section": "Dein Nachlasskontakt",
   "frameleaf_libmove_dialog_risk": "Tu das nur, wenn du den Umzug gestoppt hast oder er nicht mehr läuft. Fotos, die während des Kopierens hinzukommen, könnten zurückbleiben.",
-  "frameleaf_libmove_dialog_stays": "Deine Mediathek bleibt, wo sie vor dem Umzug war. Du kannst den Umzug in Frameleaf Manager neu starten.",
+  "frameleaf_libmove_dialog_stays": "Sieh in Frameleaf Manager nach, wo deine Mediathek jetzt ist, bevor du etwas löschst oder den Umzug neu startest.",
   "frameleaf_libmove_dialog_title": "Uploads und Änderungen wieder einschalten?",
   "frameleaf_libmove_keep": "Pausiert lassen",
   "frameleaf_libmove_member_body": "Ein Umzug der Mediathek wurde nicht abgeschlossen. Um {time} geht es von selbst weiter.",

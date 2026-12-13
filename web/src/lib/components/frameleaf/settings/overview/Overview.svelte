@@ -583,7 +583,11 @@
         ),
       });
     }
-    if (silent) {
+    if (checkin.state === 'relink' || checkin.state === 'twice') {
+      // the cloud does hear from this server then; said mid-sentence, so without the title's capital
+      const title = $t(checkinKey(checkin.state, 'title'));
+      phrases.push({ wrong: true, text: title.charAt(0).toLocaleLowerCase() + title.slice(1) });
+    } else if (silent) {
       phrases.push({ wrong: true, text: $t('frameleaf_cloud_silent_failing_title') });
     }
     // The other needs above the cards are said too, so the sentence never says all is well under a need.

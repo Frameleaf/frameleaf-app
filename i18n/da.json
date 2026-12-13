@@ -14027,7 +14027,7 @@
   "frameleaf_legacy_withdrawn": "Anmodningen er trukket tilbage. {owner} har fået besked, og intet blev delt.",
   "frameleaf_legacy_your_section": "Din arvekontakt",
   "frameleaf_libmove_dialog_risk": "Gør kun dette, hvis du har stoppet flytningen, eller hvis den ikke kører længere. Fotos, der tilføjes, mens der stadig kopieres, kan blive efterladt.",
-  "frameleaf_libmove_dialog_stays": "Dit bibliotek bliver, hvor det var før flytningen. Du kan starte flytningen igen i Frameleaf Manager.",
+  "frameleaf_libmove_dialog_stays": "Se i Frameleaf Manager, hvor dit bibliotek er nu, før du sletter noget eller starter flytningen igen.",
   "frameleaf_libmove_dialog_title": "Slå uploads og ændringer til igen?",
   "frameleaf_libmove_keep": "Behold på pause",
   "frameleaf_libmove_member_body": "En flytning af biblioteket blev ikke færdig. De kommer tilbage af sig selv kl. {time}.",

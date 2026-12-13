@@ -13936,7 +13936,7 @@
   "frameleaf_legacy_withdrawn": "Request withdrawn. {owner} has been told, and nothing was shared.",
   "frameleaf_legacy_your_section": "Your legacy contact",
   "frameleaf_libmove_dialog_risk": "Do this only if you stopped the move, or it isn’t running any more. Photos added while a move is still copying could be left behind.",
-  "frameleaf_libmove_dialog_stays": "Your library stays where it was before the move. You can start the move again in Frameleaf Manager.",
+  "frameleaf_libmove_dialog_stays": "Before you delete anything or start the move again, check in Frameleaf Manager where your library is now.",
   "frameleaf_libmove_dialog_title": "Turn uploads and changes back on?",
   "frameleaf_libmove_keep": "Keep them paused",
   "frameleaf_libmove_member_body": "A library move didn’t finish. They come back on by themselves at {time}.",

@@ -14033,7 +14033,7 @@
   "frameleaf_legacy_withdrawn": "Solicitud retirada. Se ha avisado a {owner} y no se ha compartido nada.",
   "frameleaf_legacy_your_section": "Tu contacto de legado",
   "frameleaf_libmove_dialog_risk": "Hazlo solo si detuviste el traslado o ya no está en marcha. Las fotos que se añadan mientras todavía se está copiando podrían quedarse atrás.",
-  "frameleaf_libmove_dialog_stays": "Tu biblioteca se queda donde estaba antes del traslado. Puedes volver a empezarlo en Frameleaf Manager.",
+  "frameleaf_libmove_dialog_stays": "Antes de eliminar nada o volver a empezar el traslado, comprueba en Frameleaf Manager dónde está ahora tu biblioteca.",
   "frameleaf_libmove_dialog_title": "¿Reactivar las subidas y los cambios?",
   "frameleaf_libmove_keep": "Dejar en pausa",
   "frameleaf_libmove_member_body": "Un traslado de la biblioteca no terminó. Se reactivan por sí solos a las {time}.",

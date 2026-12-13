@@ -24,7 +24,7 @@ const isGone = (error: unknown) => errorCode(error) === 'ENOENT' || errorCode(er
 /** The short form of the latest check, shared with "What needs your attention". */
 export const upgradeCheckSummary = (state: UpgradeFingerprintState | null | undefined): UpgradeCheckSummary => {
   const latest = state?.latest;
-  const checking = state?.pending?.toVersion === serverVersion.toString();
+  const checking = state?.pending?.toVersion === serverVersion.toString() && !state.pending.failed;
   if (!latest) {
     return { state: 'none', checking, reason: null, checkedAt: null, fromVersion: null, toVersion: null };
   }
@@ -57,6 +57,10 @@ export class UpgradeCheckService extends BaseService {
     } catch (error) {
       // the check never stops a start
       this.logger.warn(`Could not check the library after starting: ${error}`);
+      // nor is it said to be running until the next one
+      await this.update((state) =>
+        state.pending ? { ...state, pending: { ...state.pending, failed: true } } : state,
+      ).catch((error: unknown) => this.logger.warn(`Could not note that the library check stopped: ${error}`));
     }
   }
 

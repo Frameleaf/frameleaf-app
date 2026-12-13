@@ -14034,7 +14034,7 @@
   "frameleaf_legacy_withdrawn": "Prośba wycofana. {owner} otrzymuje powiadomienie i nic nie zostało udostępnione.",
   "frameleaf_legacy_your_section": "Twój kontakt spadkowy",
   "frameleaf_libmove_dialog_risk": "Zrób to tylko wtedy, gdy przenoszenie zostało zatrzymane lub już nie trwa. Zdjęcia dodane podczas kopiowania mogą zostać pominięte.",
-  "frameleaf_libmove_dialog_stays": "Biblioteka pozostaje tam, gdzie była przed przenoszeniem. Możesz zacząć je ponownie w Frameleaf Manager.",
+  "frameleaf_libmove_dialog_stays": "Zanim coś usuniesz lub zaczniesz przenoszenie ponownie, sprawdź w Frameleaf Manager, gdzie teraz jest biblioteka.",
   "frameleaf_libmove_dialog_title": "Włączyć ponownie przesyłanie i zmiany?",
   "frameleaf_libmove_keep": "Pozostaw wstrzymane",
   "frameleaf_libmove_member_body": "Przenoszenie biblioteki nie zostało ukończone. Wrócą same o {time}.",

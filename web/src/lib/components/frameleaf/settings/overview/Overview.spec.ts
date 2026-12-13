@@ -119,6 +119,8 @@ describe('Overview (FL-363)', () => {
       cloud.status = linked({ relinkRequested: true, heartbeatFailures: 9 });
       render(Overview);
       expect(await screen.findByText('This server needs linking to Frameleaf again')).toBeInTheDocument();
+      // it does check in, so nothing says the cloud can't hear it
+      expect(screen.queryByText(/can’t hear from this server/i)).not.toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Link again' })).toHaveAttribute(
         'href',
         expect.stringContaining('section=cloud-account'),
