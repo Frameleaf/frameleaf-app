@@ -1,10 +1,12 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleDestroy, Optional } from '@nestjs/common';
 import { type Kysely, type QueryExecutorProvider, type Selectable, type Transaction, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import z from 'zod';
 import { SystemMetadataKey } from 'src/enum.js';
+import { createQueueClient } from 'src/queue/connection.js';
+import { ConfigRepository } from 'src/repositories/config.repository.js';
 import {
   type DesktopWorkerGrant,
   type DesktopWorkerTables,
@@ -149,29 +151,75 @@ const seenSince = sql.raw(`clock_timestamp() - interval '${DESKTOP_PRESENCE_SECO
 /** A task made for one key can be run under the same encoder's key of another desktop runtime revision. */
 const sameModel = (taskModelKey: string, held: string) => equivalentDesktopModelKeys(taskModelKey).includes(held);
 
+/** Wakes between the server's processes: `work`, `work:<workload>` or `result:<task id>`. */
+const DESKTOP_ML_CHANNEL = 'frameleaf_desktop_ml';
+
 @Injectable()
-export class DesktopMlRepository {
+export class DesktopMlRepository implements OnModuleDestroy {
   private db: Kysely<DesktopMlDatabase>;
   private readonly events = new EventEmitter();
+  private listener?: ReturnType<typeof createQueueClient>;
+  private listening?: Promise<void>;
 
-  constructor(@InjectKysely() db: Kysely<DB>) {
+  constructor(
+    @InjectKysely() db: Kysely<DB>,
+    @Optional() private config?: ConfigRepository,
+  ) {
     this.db = db.withTables<DesktopMlTables & DesktopWorkerTables & DesktopQualificationTables>();
     this.events.setMaxListeners(0);
   }
 
-  private notifyWork(modelKey?: string): void {
-    this.events.emit('work');
-    if (modelKey) {
-      this.events.emit(`work:${workloadOf(modelKey)}`);
-    } else {
-      for (const workload of ['clip', 'face', 'ocr', 'description', 'other']) {
-        this.events.emit(`work:${workload}`);
-      }
+  /**
+   * Hears the other processes' wakes. Jobs make tasks and wait for results in the jobs process; desktops claim
+   * and answer through the API process. Without this each side only finds out at its next one-second look, and
+   * a desktop that could run sixteen tasks at once is fed one or two.
+   */
+  listen(): Promise<void> {
+    if (this.listening || !this.config) return this.listening ?? Promise.resolve();
+    // Its own one-connection pool, as the queue's listener has. postgres.js reconnects and re-LISTENs by itself.
+    const listener = (this.listener = createQueueClient(this.config.getEnv().database.config, 1));
+    this.listening = listener
+      .listen(DESKTOP_ML_CHANNEL, (event) => this.wake(event))
+      .then(() => {})
+      .catch(async () => {
+        // Could not connect: waits run to their timeout as before, and the next wait tries again.
+        this.listening = undefined;
+        this.listener = undefined;
+        await listener.end({ timeout: 1 }).catch(() => {});
+      });
+    return this.listening;
+  }
+
+  async onModuleDestroy() {
+    await this.listener?.end({ timeout: 1 });
+  }
+
+  private wake(event: string): void {
+    if (event.startsWith('result:')) {
+      this.events.emit(event);
+      return;
     }
+    this.events.emit('work');
+    const workloads = event.startsWith('work:') ? [event.slice(5)] : ['clip', 'face', 'ocr', 'description', 'other'];
+    for (const workload of workloads) this.events.emit(`work:${workload}`);
+  }
+
+  /**
+   * Wakes this process's waiters now and the other processes' through PostgreSQL. Always after the caller's
+   * transaction, never inside it (see `wakeClaimLoops`). A lost wake only costs the waiter its timeout.
+   */
+  // ponytail: one NOTIFY per task made and per result; batch them per tick if NOTIFY ever shows up as a cost.
+  private notify(event: string): void {
+    this.wake(event);
+    void sql`select pg_notify(${DESKTOP_ML_CHANNEL}, ${event})`.execute(this.db).catch(() => {});
+  }
+
+  private notifyWork(modelKey?: string): void {
+    this.notify(modelKey ? `work:${workloadOf(modelKey)}` : 'work');
   }
 
   private notifyResult(taskId: string): void {
-    this.events.emit(`result:${taskId}`);
+    this.notify(`result:${taskId}`);
   }
 
   /** Wait until matching work is enqueued, `timeoutMs` elapses, or `signal` aborts. */
@@ -187,6 +235,7 @@ export class DesktopMlRepository {
   }
 
   private waitForEvents(events: readonly string[], timeoutMs: number, signal?: AbortSignal): Promise<void> {
+    void this.listen();
     if (signal?.aborted) {
       return Promise.reject(signal.reason);
     }
