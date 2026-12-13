@@ -21,9 +21,13 @@ import { type StorageRoot, pathState, storageRoots } from 'src/utils/storage-rea
 const errorCode = (error: unknown) => (error as NodeJS.ErrnoException)?.code;
 const isGone = (error: unknown) => errorCode(error) === 'ENOENT' || errorCode(error) === 'ENOTDIR';
 
+/** The latest check; none when the one for this version broke off, so an older "all is well" never stands in for it. */
+const latestCheck = (state: UpgradeFingerprintState | null | undefined) =>
+  state?.pending?.failed && state.latest?.state === 'ok' ? undefined : state?.latest;
+
 /** The short form of the latest check, shared with "What needs your attention". */
 export const upgradeCheckSummary = (state: UpgradeFingerprintState | null | undefined): UpgradeCheckSummary => {
-  const latest = state?.latest;
+  const latest = latestCheck(state);
   const checking = state?.pending?.toVersion === serverVersion.toString() && !state.pending.failed;
   if (!latest) {
     return { state: 'none', checking, reason: null, checkedAt: null, fromVersion: null, toVersion: null };
@@ -66,7 +70,7 @@ export class UpgradeCheckService extends BaseService {
 
   async getUpgradeCheck(): Promise<UpgradeCheckResponseDto> {
     const state = await this.read();
-    const latest = state?.latest;
+    const latest = latestCheck(state);
     return {
       ...upgradeCheckSummary(state),
       findings: latest?.findings ?? [],
@@ -136,6 +140,9 @@ export class UpgradeCheckService extends BaseService {
 
     if (state.pending?.toVersion === toVersion) {
       const { before } = state.pending;
+      if (state.pending.failed) {
+        await this.update((stored) => ({ ...stored, pending: { toVersion, before } }));
+      }
       const after = await this.capture(toVersion, before.roots, current);
       if (after) {
         const result = compareLibraryFingerprints(before, after);

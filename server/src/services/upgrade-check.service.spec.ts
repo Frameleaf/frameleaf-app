@@ -200,7 +200,10 @@ describe(UpgradeCheckService.name, () => {
       mocks.library.getAll.mockRejectedValue(new Error('connection terminated'));
 
       await expect(sut.onBootstrap()).resolves.toBeUndefined();
-      expect(mocks.systemMetadata.set).not.toHaveBeenCalled();
+      expect(saved()).toEqual({
+        roots: [record],
+        pending: { toVersion: CURRENT, before: expect.anything(), failed: true },
+      });
       expect(mocks.logger.warn).toHaveBeenCalledWith(expect.stringContaining('connection terminated'));
     });
   });
@@ -352,7 +355,16 @@ describe(UpgradeCheckService.name, () => {
       stored = saved();
       expect((await sut.getUpgradeCheck()).checking).toBe(false);
 
+      // an older update that went well doesn't stand in for this one; what an older one found still does
+      const older = { before: before(), after: before(), findings: [], assets: {}, tables: [] };
+      const latest = (state: string) => ({ ...stored, latest: { ...older, state } }) as never;
+      expect(upgradeCheckSummary(latest('ok')).state).toBe('none');
+      expect(upgradeCheckSummary(latest('attention')).state).toBe('attention');
+
+      mocks.systemMetadata.set.mockClear();
       await sut.onBootstrap();
+      const [retrying] = mocks.systemMetadata.set.mock.calls;
+      expect(upgradeCheckSummary(retrying[1] as UpgradeFingerprintState).checking).toBe(true);
       stored = saved();
       expect(stored?.pending).toBeUndefined();
       expect(stored?.latest?.toVersion).toBe(CURRENT);
