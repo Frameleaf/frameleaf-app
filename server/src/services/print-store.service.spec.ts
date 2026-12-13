@@ -82,6 +82,7 @@ describe(PrintStoreService.name, () => {
       photos: [{ captureId: CAPTURE, number: 1, assetId: ASSET, revisionId: null }],
     });
     prints.getStoreSettings.mockResolvedValue({ enabled: true, shoots: {} });
+    prints.getOrderByKey.mockResolvedValue(undefined);
     prints.getPriceLists.mockResolvedValue([list()]);
     prints.getAssetFacts.mockResolvedValue([
       {

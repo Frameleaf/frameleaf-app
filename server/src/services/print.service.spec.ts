@@ -82,6 +82,7 @@ describe(PrintService.name, () => {
     vi.spyOn(sut, 'requireAccess').mockResolvedValue();
     vi.spyOn(sut, 'checkAccess').mockImplementation(({ ids }) => Promise.resolve(new Set(ids)));
     prints.getHiddenFromOthers.mockResolvedValue(new Set());
+    prints.getOrderByKey.mockResolvedValue(undefined);
     prints.getPendingOrders.mockResolvedValue([]);
     prints.getHiddenFromSession.mockResolvedValue(new Set());
     prints.getAssetFacts.mockResolvedValue([facts()]);
