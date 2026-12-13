@@ -87942,6 +87942,94 @@
         "x-immich-permission": "workflow.read"
       }
     },
+    "/workflows/suggestions": {
+      "get": {
+        "description": "Up to three templates with the most photos in your library they would help with, leaving out ones you set up or dismissed. Counted in the background: the first answer can be empty.",
+        "operationId": "getWorkflowSuggestions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WorkflowSuggestionResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Suggested templates",
+        "tags": [
+          "Workflows"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.0.0",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "workflow.read"
+      }
+    },
+    "/workflows/suggestions/dismiss": {
+      "post": {
+        "description": "Stop suggesting this template.",
+        "operationId": "dismissWorkflowSuggestion",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowSuggestionDismissDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Dismiss a suggestion",
+        "tags": [
+          "Workflows"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.0.0",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "workflow.update"
+      }
+    },
     "/workflows/test-run": {
       "post": {
         "description": "Count the photos that would reach each action and block, and take each path, without running anything or changing a photo.",
@@ -135970,7 +136058,7 @@
             "type": "array"
           },
           "categories": {
-            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value",
+            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety, advanced; ignore any other value",
             "items": {
               "type": "string"
             },
@@ -136012,6 +136100,15 @@
           "title": {
             "description": "Template title",
             "type": "string"
+          },
+          "tree": {
+            "description": "For a template that needs Advanced: its actions and blocks, as a workflow tree. Build the automation from this instead of steps; a blank path steps.<index> means the action at that position in steps",
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "maxItems": 100,
+            "type": "array"
           },
           "trigger": {
             "enum": [
@@ -172461,7 +172558,7 @@
             "type": "array"
           },
           "categories": {
-            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value",
+            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety, advanced; ignore any other value",
             "items": {
               "type": "string"
             },
@@ -172503,6 +172600,15 @@
           "title": {
             "description": "Template title",
             "type": "string"
+          },
+          "tree": {
+            "description": "For a template that needs Advanced: its actions and blocks, as a workflow tree. Build the automation from this instead of steps; a blank path steps.<index> means the action at that position in steps",
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "maxItems": 100,
+            "type": "array"
           },
           "trigger": {
             "description": "Trigger to store on a workflow, for example CloudBackupFailed",
@@ -172651,7 +172757,7 @@
             "type": "array"
           },
           "categories": {
-            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value",
+            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety, advanced; ignore any other value",
             "items": {
               "type": "string"
             },
@@ -172693,6 +172799,15 @@
           "title": {
             "description": "Template title",
             "type": "string"
+          },
+          "tree": {
+            "description": "For a template that needs Advanced: its actions and blocks, as a workflow tree. Build the automation from this instead of steps; a blank path steps.<index> means the action at that position in steps",
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "maxItems": 100,
+            "type": "array"
           },
           "trigger": {
             "$ref": "#/components/schemas/WorkflowTrigger",
@@ -208446,6 +208561,39 @@
           "id",
           "method",
           "storedSecrets"
+        ],
+        "type": "object"
+      },
+      "WorkflowSuggestionDismissDto": {
+        "properties": {
+          "templateKey": {
+            "description": "The template not to suggest again",
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "templateKey"
+        ],
+        "type": "object"
+      },
+      "WorkflowSuggestionResponseDto": {
+        "properties": {
+          "count": {
+            "description": "How many photos in your library it would help with",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "templateKey": {
+            "description": "The suggested template",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "templateKey"
         ],
         "type": "object"
       },

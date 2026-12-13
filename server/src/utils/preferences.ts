@@ -37,6 +37,10 @@ export type FrameleafUserPreferences = UserPreferences & {
   cast: {
     adminDisabled: boolean;
   };
+  /** FL-1979: the automation suggestions the person dismissed, by template key. Kept here, never returned. */
+  automations: {
+    dismissedSuggestions: string[];
+  };
 };
 
 export type PreferencesEditor = 'user' | 'admin';
@@ -318,6 +322,9 @@ const getDefaultPreferences = (): FrameleafUserPreferences => {
     duplicates: {
       keepRules: [],
     },
+    automations: {
+      dismissedSuggestions: [],
+    },
   };
 };
 
@@ -466,7 +473,7 @@ export const restrictPreferencesUpdate = (
  * schema change is needed: user_metadata keeps one JSON value per key.
  */
 export const getPreferencesRevision = (preferences: FrameleafUserPreferences): string => {
-  const partial = getPreferencesPartial(preferences);
+  const partial: DeepPartial<FrameleafUserPreferences> = getPreferencesPartial(preferences);
   // FL-1745: "Pause all" on the Downloads page is not a setting; pausing must not make an open Settings page stale
   if (partial.boards) {
     delete partial.boards.downloadsPaused;
@@ -474,6 +481,8 @@ export const getPreferencesRevision = (preferences: FrameleafUserPreferences): s
       delete partial.boards;
     }
   }
+  // FL-1979: nor is a dismissed automation suggestion
+  delete partial.automations;
   return createHash('sha256').update(canonicalJson(partial)).digest('hex').slice(0, 32);
 };
 
