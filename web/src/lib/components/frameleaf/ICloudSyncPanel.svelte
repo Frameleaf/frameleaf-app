@@ -984,10 +984,10 @@
     color: var(--fl-muted);
   }
   .ic-badge.info {
-    color: var(--fl-blue-text);
+    color: var(--fl-blue);
   }
   .ic-badge.success {
-    color: var(--fl-teal-text);
+    color: var(--fl-teal);
   }
   .ic-run {
     margin-bottom: var(--fl-space-6);
