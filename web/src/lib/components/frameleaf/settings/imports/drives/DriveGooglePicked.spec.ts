@@ -54,9 +54,12 @@ describe('Google Drive: folders picked in Google’s own window (FL-1016)', () =
       pickToken: 'sealed',
       expiresAt: '2099-01-01T00:00:00.000Z',
     });
-    sdkMock.completeImportPick
-      .mockResolvedValueOnce({ state: 'pending', connectionId: null, added: 0 })
-      .mockResolvedValue({ state: 'picked', connectionId: 'c1', added: 2 });
+    // The window reads as closed while Google's page is isolated: the wait goes on.
+    popup.closed = true;
+    for (let i = 0; i < 5; i++) {
+      sdkMock.completeImportPick.mockResolvedValueOnce({ state: 'pending', connectionId: null, added: 0 });
+    }
+    sdkMock.completeImportPick.mockResolvedValue({ state: 'picked', connectionId: 'c1', added: 2 });
     sdkMock.getImportConnection.mockResolvedValue(google(['id-photos', 'id-scans']));
     render(DriveGooglePicked, props());
     await fireEvent.click(screen.getByRole('button', { name: 'Choose folders in Google Drive…' }));

@@ -332,22 +332,35 @@ export class ImportConnectorRepository {
       if (rows[0].busy === true) {
         return 'busy';
       }
-      // A scan that stopped keeps its files in a run nothing can import. With no job at work on any run,
-      // they go back to being unclaimed so this scan's `offer` takes them. The stopped scan may already
-      // have stored its cursor, so the position is dropped with them and the source is listed in full.
+      // A run that stopped, was left at its review or was cancelled keeps files that never came in. With no
+      // job at work on any run, they go back to being unclaimed so this scan's `offer` takes them. The scan
+      // that found them stored its cursor, so the position is dropped and the source is listed in full. A
+      // finished run keeps the files it gave up on: changed at the source, they are offered again.
       const released = await sql`
-        update import_connection_item set "importId" = null
-        where "connectionId" = ${connection.id}::uuid and "fileId" is null
+        update import_connection_item set "importId" = null, "fileId" = null, error = null
+        where "connectionId" = ${connection.id}::uuid
           and "importId" in (
-            select id from takeout_import where "connectionId" = ${connection.id}::uuid and phase = 'scanning'
+            select id from takeout_import where "connectionId" = ${connection.id}::uuid and phase <> 'completed'
           )
+          and ("fileId" is null or exists (
+            select 1 from takeout_item item
+            where item.id = import_connection_item."fileId" and item.state in ('ready', 'importing', 'failed')
+          ))
       `.execute(tx);
       if (Number(released.numAffectedRows ?? 0) > 0) {
         await sql`update import_connection set cursor = null where id = ${connection.id}::uuid`.execute(tx);
       }
+      // Nobody reviews a daily check, so it goes by the choices made for the last import.
+      const chosen = dueBefore
+        ? sql`coalesce((
+            select options from takeout_import
+            where "connectionId" = ${connection.id}::uuid and phase in ('importing', 'completed')
+            order by "createdAt" desc, id desc limit 1
+          ), ${json(options)})`
+        : json(options);
       const { rows: runs } = await sql<{ id: string }>`
         insert into takeout_import ("ownerId", name, options, phase, "connectionId")
-        values (${connection.ownerId}::uuid, ${connection.displayName}, ${json(options)}, 'scanning',
+        values (${connection.ownerId}::uuid, ${connection.displayName}, ${chosen}, 'scanning',
                 ${connection.id}::uuid)
         returning id
       `.execute(tx);

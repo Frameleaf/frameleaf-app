@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { AssetMediaStatus } from 'src/dtos/asset-media-response.dto.js';
+import { MediaOperationStatus } from 'src/enum.js';
 import {
   FAKE_PROVIDER,
   type FakeRemoteFile,
@@ -531,5 +532,70 @@ describe('import connections on PostgreSQL (FL-920)', () => {
     await worker.drain();
     expect((await service.run(owner, connection.id, changed.id)).counts).toMatchObject({ items: 1, ready: 1 });
     expect(await libraryOf(owner.user.id)).toHaveLength(1);
+  });
+
+  it('finds photos again that an earlier check found but never brought in (FL-1016)', async () => {
+    const { owner, source, service, worker, remote, connect, libraryOf } = await setup();
+    source.files = [remote({ path: 'Trips/a.jpg' }), remote({ path: 'Trips/b.jpg' })];
+    const connection = await connect();
+    const counts = async (id: string) => (await service.run(owner, connection.id, id)).counts;
+
+    // Back from the review to the folders, and check again.
+    const first = await service.scan(owner, connection.id);
+    await worker.drain();
+    expect(await counts(first.id)).toMatchObject({ ready: 2 });
+    const second = await service.scan(owner, connection.id);
+    await worker.drain();
+    expect(await counts(second.id)).toMatchObject({ ready: 2 });
+
+    // An import cancelled before its job did anything.
+    await service.startImport(owner, connection.id, second.id, { ...TAKEOUT_DEFAULT_OPTIONS });
+    await db
+      .updateTable('media_operation')
+      .set({ status: MediaOperationStatus.Cancelled })
+      .where('ownerId', '=', owner.user.id)
+      .where('status', '=', MediaOperationStatus.Queued)
+      .execute();
+    const third = await service.scan(owner, connection.id);
+    await worker.drain();
+    expect(await counts(third.id)).toMatchObject({ ready: 2 });
+
+    await service.startImport(owner, connection.id, third.id, { ...TAKEOUT_DEFAULT_OPTIONS });
+    await worker.drain();
+    expect(await libraryOf(owner.user.id)).toHaveLength(2);
+    const again = await service.scan(owner, connection.id);
+    await worker.drain();
+    expect(await counts(again.id)).toMatchObject({ items: 0 });
+  });
+
+  it('a folder named after a year is an album, and the daily check keeps the owner’s album choice (FL-1016)', async () => {
+    const { owner, source, service, connectors, worker, remote, connect, albumsOf } = await setup();
+    source.files = [remote({ path: 'Photos/2019/a.jpg' })];
+    const connection = await connect();
+    const first = await service.scan(owner, connection.id);
+    await worker.drain();
+    expect((await service.run(owner, connection.id, first.id)).albums).toMatchObject([
+      { folder: 'Photos/2019', selected: true },
+    ]);
+    await service.startImport(owner, connection.id, first.id, { ...TAKEOUT_DEFAULT_OPTIONS });
+    await worker.drain();
+    expect(await albumsOf(owner.user.id)).toEqual([{ name: '2019', files: ['a.jpg'] }]);
+
+    source.files.push(remote({ path: 'Photos/2020/b.jpg' }));
+    const second = await service.scan(owner, connection.id);
+    await worker.drain();
+    await service.startImport(owner, connection.id, second.id, { ...TAKEOUT_DEFAULT_OPTIONS, albums: false });
+    await worker.drain();
+
+    source.files.push(remote({ path: 'Photos/2021/c.jpg' }));
+    await db
+      .updateTable('import_connection')
+      .set({ lastScanAt: sql<Date>`now() - interval '25 hours'` })
+      .where('id', '=', connection.id)
+      .execute();
+    expect(await connectors.dailyCheck()).toBe(1);
+    await worker.drain();
+    expect((await service.get(owner, connection.id)).importedItems).toBe(3);
+    expect(await albumsOf(owner.user.id)).toEqual([{ name: '2019', files: ['a.jpg'] }]);
   });
 });

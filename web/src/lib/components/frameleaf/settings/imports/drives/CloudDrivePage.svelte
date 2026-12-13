@@ -50,13 +50,14 @@
     startImportConnectionRun,
     TakeoutControlAction,
     TakeoutItemState,
+    TakeoutPhase,
     TakeoutState,
     updateImportConnection,
     type ImportConnectionResponseDto,
     type TakeoutItemResponseDto,
     type TakeoutResponseDto,
   } from '@frameleaf/sdk';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
 
   /** How often a run at work is asked how far it is. */
@@ -64,6 +65,7 @@
 
   /** Files that could not be added, listed on Review and Finished. */
   const LISTED = 20;
+  const IMPORTED: readonly TakeoutPhase[] = [TakeoutPhase.Importing, TakeoutPhase.Completed];
   const STEPS: readonly DriveStep[] = ['connect', 'folders', 'connected'];
 
   const query = $derived(page.url.searchParams);
@@ -176,6 +178,8 @@
           return;
         }
         runs = list;
+        // Checking again starts from the choice made for the last import.
+        albums = list.find(({ phase }) => IMPORTED.includes(phase))?.options.albums ?? albums;
         if (!wantedStep) {
           // Opened from the hub: back to what needs the person, or to the first step still to do.
           const latest = list[0];
@@ -283,7 +287,7 @@
       const list = (await getImportConnectionRuns({ id })) ?? [];
       const latest = list[0];
       if (latest?.state === TakeoutState.Failed && latest.phase === 'importing') {
-        await startImportConnectionRun({ id, runId: latest.id, takeoutOptionsDto: {} });
+        await startImportConnectionRun({ id, runId: latest.id, takeoutOptionsDto: latest.options });
         await go({ connection: id, run: latest.id });
       } else if (latest?.state === TakeoutState.Failed) {
         const next = await scanImportConnection({ id });
@@ -293,7 +297,11 @@
       }
     });
     if (failed) {
+      // Opening the drive's page clears what was said, so it is said again there.
+      const reason = failed;
       await go({ connection: id, step: 'connected' });
+      await tick();
+      failed = reason;
     }
   };
 
@@ -315,11 +323,17 @@
         importConnectionUpdateDto: { dailyCheck: value },
       });
     }
+    daily = value;
   };
 
-  const startImport = (options: { albums?: boolean } = {}) =>
+  /** Carry on with the run, or try what failed again, with the choices it was started with. */
+  const startImport = () =>
     act(async () => {
-      run = await startImportConnectionRun({ id: connection!.id, runId: run!.id, takeoutOptionsDto: options });
+      run = await startImportConnectionRun({
+        id: connection!.id,
+        runId: run!.id,
+        takeoutOptionsDto: run!.options,
+      });
     });
 
   const control = (action: TakeoutControlAction) =>

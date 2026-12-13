@@ -201,6 +201,7 @@ describe('One cloud drive’s page (FL-1016)', () => {
       state: TakeoutState.Failed,
       phase: TakeoutPhase.Importing,
       errorCode: 'import_connection_sign_in_required',
+      options: { albums: false },
     });
     sdkMock.getImportConnectionRuns.mockResolvedValue([stopped]);
     sdkMock.updateImportConnection.mockResolvedValue(driveConnection({ provider: 'webdav' }));
@@ -214,11 +215,39 @@ describe('One cloud drive’s page (FL-1016)', () => {
     await fireEvent.input(screen.getByLabelText('App password'), { target: { value: 'new-app-password' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Test and connect' }));
     await waitFor(() =>
-      expect(sdkMock.startImportConnectionRun).toHaveBeenCalledWith({ id: 'c1', runId: 'r4', takeoutOptionsDto: {} }),
+      expect(sdkMock.startImportConnectionRun).toHaveBeenCalledWith({
+        id: 'c1',
+        runId: 'r4',
+        // The choices the import was started with.
+        takeoutOptionsDto: { albums: false },
+      }),
     );
     await waitFor(() =>
       expect(state.goto).toHaveBeenCalledWith(`${BASE}&source=webdav&connection=c1&run=r4`, { replaceState: false }),
     );
+  });
+
+  it('keeps the daily check and the album choice as they were left when checking again', async () => {
+    const done = driveRun({
+      id: 'r5',
+      state: TakeoutState.Completed,
+      phase: TakeoutPhase.Completed,
+      options: { albums: false },
+    });
+    const found = driveRun({ id: 'r6', counts: { ready: 3 } });
+    sdkMock.getImportConnection.mockResolvedValueOnce(driveConnection({ dailyCheck: true }));
+    sdkMock.getImportConnection.mockResolvedValue(driveConnection({ dailyCheck: false }));
+    sdkMock.getImportConnectionRuns.mockResolvedValue([done]);
+    sdkMock.updateImportConnection.mockResolvedValue(driveConnection({ dailyCheck: false }));
+    sdkMock.scanImportConnection.mockResolvedValue(found);
+    sdkMock.getImportConnectionRun.mockResolvedValue(found);
+    open('&source=dropbox&connection=c1&step=connected');
+    const dailySwitch = await screen.findByRole('switch', { name: en.frameleaf_drive_daily_label });
+    await fireEvent.click(dailySwitch);
+    await waitFor(() => expect(dailySwitch).not.toBeChecked());
+    await fireEvent.click(screen.getByRole('button', { name: 'Check now' }));
+    expect(await screen.findByRole('switch', { name: en.frameleaf_drive_albums_label })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: en.frameleaf_drive_daily_label })).not.toBeChecked();
   });
 
   it('disconnects without touching the photos: only the connection is removed', async () => {

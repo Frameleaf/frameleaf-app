@@ -3,7 +3,8 @@
    * Google Drive's folders (FL-1016; the approved prototype's `GooglePicked`, state 04b). Google's own
    * window does the choosing (owner, 2026-11-22): it opens on Frameleaf Cloud's page
    * (`POST /import-connections/google-drive/pick`), and Frameleaf only ever sees what was picked
-   * there. This page lists the picks, takes one away, and waits while the window is open. Picking
+   * there. This page lists the picks, takes one away, and waits until something is picked, the person
+   * presses Cancel or the window's time runs out; an open window can read as closed, so that is not asked. Picking
    * again adds to the list; nothing already picked is dropped.
    */
   import Button from '$lib/components/frameleaf/Button.svelte';
@@ -51,7 +52,6 @@
     pollMs?: number;
   } = $props();
 
-  const CLOSED_GRACE = 3;
   const who = $derived(source.signIn ?? source.name);
   const account = $derived(driveIdentity(connection).account);
   const roots = $derived(connection.roots);
@@ -65,7 +65,7 @@
 
   let popup: Window | null = null;
   let timer: ReturnType<typeof setInterval> | undefined;
-  let closedFor = 0;
+  let gone = false;
   let asking = false;
 
   const loadNames = async () => {
@@ -84,9 +84,11 @@
     clearInterval(timer);
     timer = undefined;
     picking = undefined;
-    closedFor = 0;
   };
-  onDestroy(() => clearInterval(timer));
+  onDestroy(() => {
+    gone = true;
+    stop();
+  });
 
   const openWindow = (url?: string) => {
     popup = window.open(url ?? '', 'frameleaf-drive-pick', 'popup,width=960,height=720');
@@ -118,8 +120,7 @@
         onChanged(fresh);
         return;
       }
-      closedFor = popup?.closed ? closedFor + 1 : 0;
-      if (state !== 'pending' || closedFor >= CLOSED_GRACE || Date.now() >= picking.expiresAt) {
+      if (state !== 'pending' || Date.now() >= picking.expiresAt) {
         stop();
       }
     } catch (error) {
@@ -143,6 +144,10 @@
         provider: source.id,
         importPickStartDto: { connectionId: connection.id },
       });
+      if (gone) {
+        opened?.close();
+        return;
+      }
       if (opened) {
         opened.opener = null;
         opened.location.replace(started.pickerUrl);
@@ -152,7 +157,6 @@
         token: started.pickToken,
         expiresAt: Date.parse(started.expiresAt) || Date.now() + 10 * 60_000,
       };
-      closedFor = 0;
       timer = setInterval(() => void ask(), pollMs);
     } catch (error) {
       opened?.close();

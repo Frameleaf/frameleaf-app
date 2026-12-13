@@ -251,9 +251,15 @@
       <Item
         icon={mdiFolderOutline}
         quiet
-        name={$t('frameleaf_drive_everything', { values: { name: source.name } })}
-        tone={expired ? 'off' : 'good'}
-        status={expired ? $t('frameleaf_drive_check_waiting') : $t('frameleaf_drive_folder_included')}
+        name={source.picks
+          ? $t('frameleaf_drive_google_none_title')
+          : $t('frameleaf_drive_everything', { values: { name: source.name } })}
+        tone={expired || source.picks ? 'off' : 'good'}
+        status={expired
+          ? $t('frameleaf_drive_check_waiting')
+          : source.picks
+            ? $t('frameleaf_drive_google_none_note')
+            : $t('frameleaf_drive_folder_included')}
       />
     {/each}
   </ItemList>

@@ -100,6 +100,17 @@ describe('A connected cloud drive (FL-1016)', () => {
     expect(screen.getByText('Made a new folder in Google Drive?')).toBeInTheDocument();
   });
 
+  it('does not say all of Google Drive is included when nothing is picked', async () => {
+    sdkMock.getImportConnectionFolders.mockResolvedValue({ folders: [] });
+    render(DriveConnected, {
+      source: DRIVE_SOURCES['google-drive'],
+      connection: driveConnection({ provider: 'google-drive', roots: [] }),
+      ...handlers,
+    });
+    expect(await screen.findByText('No folders picked yet')).toBeInTheDocument();
+    expect(screen.queryByText('Everything in Google Drive')).not.toBeInTheDocument();
+  });
+
   it('links to a check that is waiting for the person', () => {
     render(DriveConnected, {
       source: DRIVE_SOURCES.dropbox,

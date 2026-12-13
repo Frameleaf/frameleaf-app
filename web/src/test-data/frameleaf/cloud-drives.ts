@@ -43,7 +43,10 @@ export const driveCounts = (overrides: Partial<TakeoutCountsDto> = {}): TakeoutC
 });
 
 export const driveRun = (
-  overrides: Partial<Omit<TakeoutResponseDto, 'counts'>> & { counts?: Partial<TakeoutCountsDto> } = {},
+  overrides: Partial<Omit<TakeoutResponseDto, 'counts' | 'options'>> & {
+    counts?: Partial<TakeoutCountsDto>;
+    options?: Partial<TakeoutResponseDto['options']>;
+  } = {},
 ): TakeoutResponseDto =>
   ({
     id: 'r1',

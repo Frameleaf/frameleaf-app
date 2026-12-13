@@ -84,7 +84,7 @@ describe('Connect a drive by signing in (FL-1016)', () => {
     expect(popup.close).toHaveBeenCalled();
   });
 
-  it('says the sign-in was closed when the person refuses or shuts the window, and lets them try again', async () => {
+  it('says the sign-in was closed when the person refuses, and lets them try again', async () => {
     sdkMock.completeImportSignIn.mockResolvedValue({ state: 'denied', connectionId: null });
     render(DriveSignIn, { source: DRIVE_SOURCES.dropbox, onConnected, pollMs: 5 });
     await fireEvent.click(screen.getByRole('button', { name: 'Sign in with Dropbox' }));
@@ -92,6 +92,17 @@ describe('Connect a drive by signing in (FL-1016)', () => {
     expect(screen.getByText('Nothing was connected. Press the button to try again.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sign in with Dropbox' })).toBeEnabled();
     expect(onConnected).not.toHaveBeenCalled();
+  });
+
+  it('keeps waiting when the window reads as closed, as it does while a provider isolates its page', async () => {
+    popup.closed = true;
+    for (let i = 0; i < 6; i++) {
+      sdkMock.completeImportSignIn.mockResolvedValueOnce({ state: 'pending', connectionId: null });
+    }
+    sdkMock.completeImportSignIn.mockResolvedValue({ state: 'connected', connectionId: 'c9' });
+    render(DriveSignIn, { source: DRIVE_SOURCES.dropbox, onConnected, pollMs: 5 });
+    await fireEvent.click(screen.getByRole('button', { name: 'Sign in with Dropbox' }));
+    await waitFor(() => expect(onConnected).toHaveBeenCalledWith('c9'));
   });
 
   it('stops waiting when the person presses Cancel', async () => {

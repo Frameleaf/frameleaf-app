@@ -4,7 +4,8 @@
    * and 05b). The drive is asked for one folder's contents at a time, when it is opened
    * (`GET /import-connections/{id}/folders`), so a large drive never loads whole. Ticking a folder
    * brings everything inside it, so the folders inside show as ticked and cannot be unticked on
-   * their own. A drive with no folders at all is checked whole.
+   * their own. A drive with no folders at all is checked whole. A folder chosen before that the drive has
+   * not shown yet (renamed, removed, or deeper down) is listed first by its path, so it can be unticked.
    */
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Spinner from '$lib/components/frameleaf/Spinner.svelte';
@@ -49,7 +50,8 @@
 
   const listings = new SvelteMap<string, Listing>();
   const open = new SvelteSet<string>();
-  const picked = new SvelteSet<string>(untrack(() => connection.roots));
+  const saved = untrack(() => connection.roots);
+  const picked = new SvelteSet<string>(saved);
 
   const name = $derived(source.name);
   const account = $derived(driveIdentity(connection).account);
@@ -57,6 +59,16 @@
   const topFolders = $derived(top && top !== 'loading' && 'folders' in top ? top.folders : undefined);
   /** Nothing to tick: the address is itself the folder of photos, so all of it is checked. */
   const whole = $derived(topFolders?.length === 0);
+
+  /** Chosen before, and in no listing so far. */
+  const unseen = $derived.by(() => {
+    const shown = new Set(
+      [...listings.values()].flatMap((listing) =>
+        listing !== 'loading' && 'folders' in listing ? listing.folders.map(({ path }) => path) : [],
+      ),
+    );
+    return topFolders ? saved.filter((path) => !shown.has(path)) : [];
+  });
 
   const load = async (path: string) => {
     listings.set(path, 'loading');
@@ -166,6 +178,21 @@
     <p class="whole">{$t('frameleaf_drive_folders_whole')}</p>
   {:else}
     <ul class="folders" aria-label={$t('frameleaf_drive_folders_label', { values: { name } })}>
+      {#each unseen as path (path)}
+        {@const covered = [...picked].some((other) => inside(path, other))}
+        <li class="folder" style:--drive-depth={0}>
+          <label>
+            <input
+              type="checkbox"
+              checked={covered || picked.has(path)}
+              disabled={covered || busy}
+              onchange={() => toggle(path)}
+            />
+            <span class="folder-icon" aria-hidden="true"><Icon icon={mdiFolderOutline} size="20" /></span>
+            <strong>{path}</strong>
+          </label>
+        </li>
+      {/each}
       {@render branch(TOP, 0, false)}
     </ul>
   {/if}

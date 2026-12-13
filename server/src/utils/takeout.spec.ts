@@ -398,6 +398,10 @@ describe('import formats (FL-1045)', () => {
     expect(isTakeoutAlbumSelected('2019', { ...flickr, selectedAlbums: ['2019'] })).toBe(true);
     expect(isTakeoutAlbumSelected('Trips', { ...flickr, albums: false })).toBe(false);
     expect(isTakeoutAlbumSelected('', flickr)).toBe(false);
+    // A connected drive's folders are named by their owner too (FL-1016).
+    expect(isTakeoutAlbumSelected('Photos/2019', { albums: true }, true)).toBe(true);
+    expect(isTakeoutAlbumSelected('Photos/2019', { albums: false }, true)).toBe(false);
+    expect(isTakeoutAlbumSelected('', { albums: true }, true)).toBe(false);
     // Google Photos is unchanged.
     expect(isTakeoutAlbumSelected('Photos from 2019', { albums: true })).toBe(false);
     expect(isTakeoutAlbumSelected('Locked Folder', { albums: true })).toBe(false);

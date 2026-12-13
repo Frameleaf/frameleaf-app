@@ -3,7 +3,8 @@
    * Connect Dropbox, OneDrive or Google Drive by signing in (FL-1016; the approved prototype's
    * `ConnectSignIn` and `Waiting`, states 03a to 04a). The provider's own window opens for the
    * password; this page only ever holds the sealed value that finishes the sign-in, and asks the
-   * server until the person has allowed it, closed the window or let it run out.
+   * server until the person has allowed or refused it, pressed Cancel or let it run out. Whether the
+   * window is closed is not asked: a provider that isolates its page reads as closed while it is open.
    *
    * Sign-in passes through Frameleaf Cloud, so a server that is not linked to a Frameleaf account is
    * told to link it first (`GET /import-connections/{provider}/sign-in`). Given a `connectionId` the
@@ -39,9 +40,6 @@
     pollMs?: number;
   } = $props();
 
-  /** How many answers of "still waiting" a closed window is given before the sign-in is called closed. */
-  const CLOSED_GRACE = 3;
-
   const who = $derived(source.signIn ?? source.name);
   const name = $derived(source.name);
 
@@ -54,7 +52,7 @@
 
   let popup: Window | null = null;
   let timer: ReturnType<typeof setInterval> | undefined;
-  let closedFor = 0;
+  let gone = false;
   let asking = false;
 
   onMount(async () => {
@@ -71,9 +69,11 @@
     clearInterval(timer);
     timer = undefined;
     waiting = undefined;
-    closedFor = 0;
   };
-  onDestroy(() => clearInterval(timer));
+  onDestroy(() => {
+    gone = true;
+    stop();
+  });
 
   const openWindow = (url?: string) => {
     // Opened in the press itself so the browser allows it; the address follows once the server gives it.
@@ -105,8 +105,7 @@
         return;
       }
       const state = answer?.state ?? 'pending';
-      closedFor = popup?.closed ? closedFor + 1 : 0;
-      if (state !== 'pending' || closedFor >= CLOSED_GRACE || Date.now() >= waiting.expiresAt) {
+      if (state !== 'pending' || Date.now() >= waiting.expiresAt) {
         stop();
         closed = {};
       }
@@ -131,6 +130,10 @@
         provider: source.id,
         importSignInStartDto: connectionId ? { connectionId } : {},
       });
+      if (gone) {
+        opened?.close();
+        return;
+      }
       if (opened) {
         opened.opener = null;
         opened.location.replace(started.authorizationUrl);
@@ -140,7 +143,6 @@
         token: started.signInToken,
         expiresAt: Date.parse(started.expiresAt) || Date.now() + 10 * 60_000,
       };
-      closedFor = 0;
       timer = setInterval(() => void ask(), pollMs);
     } catch (error) {
       opened?.close();

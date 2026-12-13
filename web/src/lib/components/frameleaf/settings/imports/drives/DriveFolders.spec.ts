@@ -84,6 +84,16 @@ describe('Choose the folders a drive brings in (FL-1016)', () => {
     expect(onNext).toHaveBeenCalledWith(['Camera Uploads', 'Photos']);
   });
 
+  it('lists a chosen folder the drive no longer has, so it can be unticked', async () => {
+    render(DriveFolders, props(['Photos', 'Old name']));
+    const gone = await screen.findByRole('checkbox', { name: 'Old name' });
+    expect(gone).toBeChecked();
+    await fireEvent.click(gone);
+    expect(gone).not.toBeChecked();
+    await fireEvent.click(screen.getByRole('button', { name: 'Check these folders' }));
+    expect(onNext).toHaveBeenCalledWith(['Photos']);
+  });
+
   it('says Camera Uploads goes to the timeline, and what happens with albums off', async () => {
     render(DriveFolders, props());
     expect(
