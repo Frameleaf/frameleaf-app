@@ -4,11 +4,17 @@ import { InjectKysely } from 'nestjs-kysely';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
+import { AssetEditAction } from 'src/dtos/editing.dto.js';
 import { AssetStatus, AssetType, AssetVisibility } from 'src/enum.js';
 import { superviseMediaProcess } from 'src/queue/process-lifetime.js';
 import { DB } from 'src/schema/index.js';
-import { withHiddenContentFilter } from 'src/utils/database.js';
+import { hiddenByOwnerRules, withHiddenContentFilter } from 'src/utils/database.js';
 import { isNotLocked } from 'src/utils/locked.js';
+import {
+  STUDIO_YEARS_MAX_CANDIDATES,
+  STUDIO_YEARS_MIN_FACE,
+  StudioYearsCandidate,
+} from 'src/utils/studio-movie-years.js';
 import { STUDIO_MOVIE_BEAT_SAMPLE_RATE, StudioMovieAsset } from 'src/utils/studio-movie.js';
 
 /** A movie is made from at most this many photos and videos; the best of a larger set are used. */
@@ -38,6 +44,26 @@ const parseEmbedding = (value: unknown): number[] | null => {
 
 const seconds = (milliseconds: number | null) =>
   typeof milliseconds === 'number' && Number.isFinite(milliseconds) && milliseconds > 0 ? milliseconds / 1000 : null;
+
+const share = (value: number) => Math.max(0, Math.min(1, value));
+/** A stored face box (pixels of the picture it was found on) as shares of that picture, kept inside it. */
+const faceShare = (row: {
+  imageWidth: number;
+  imageHeight: number;
+  boundingBoxX1: number;
+  boundingBoxY1: number;
+  boundingBoxX2: number;
+  boundingBoxY2: number;
+}) => {
+  const x = share(row.boundingBoxX1 / row.imageWidth);
+  const y = share(row.boundingBoxY1 / row.imageHeight);
+  return {
+    x,
+    y,
+    width: share(row.boundingBoxX2 / row.imageWidth) - x,
+    height: share(row.boundingBoxY2 / row.imageHeight) - y,
+  };
+};
 
 const nameOf = (fileName: string) => fileName.replace(/\.[^./]+$/, '') || fileName;
 
@@ -139,6 +165,124 @@ export class StudioMovieRepository {
       bestFrameSeconds: seconds(row.bestFrameTimestampMs ?? null),
       faceCount: Number(row.faceCount ?? 0),
       embedding: parseEmbedding(row.embedding),
+    }));
+  }
+
+  /** Through the years (FL-1026): one of the viewer's people, with the date of birth as `YYYY-MM-DD` and whether it is a guess (FL-1814). */
+  async getYearsPerson(
+    viewerId: string,
+    personGroupId: string,
+  ): Promise<{ name: string; birthDate: string | null; birthIsGuess: boolean } | undefined> {
+    return this.db
+      .selectFrom('person')
+      .leftJoin('person_profile', (join) =>
+        join
+          .onRef('person_profile.ownerId', '=', 'person.ownerId')
+          .onRef('person_profile.personId', '=', 'person.personGroupId'),
+      )
+      .select([
+        'person.name',
+        sql<string | null>`to_char(person."birthDate", 'YYYY-MM-DD')`.as('birthDate'),
+        sql<boolean>`coalesce(person_profile."birthDatePrecision" = 'about', false)`.as('birthIsGuess'),
+      ])
+      .where('person.ownerId', '=', viewerId)
+      .where('person.personGroupId', '=', personGroupId)
+      .executeTakeFirst();
+  }
+
+  /**
+   * Through the years (FL-1026): the photos of one of the viewer's people to pick from, in one read. Only
+   * photos in the viewer's own library, which is where partner sharing puts what a partner shares (their
+   * copies, FL-326); nobody else's library is read. Locked photos and photos the viewer's own Locked rules
+   * hide are left out whatever the session, as are the trash, photos whose original file is offline and,
+   * through `options` (`getHiddenContentQueryOptions`), what the session does not show. A face shorter
+   * than `STUDIO_YEARS_MIN_FACE` of its photo's shorter side is not a candidate, nor is a photo cropped,
+   * turned, mirrored or straightened in the editor: its face was measured on the photo before that.
+   *
+   * At most `STUDIO_YEARS_MAX_CANDIDATES` come back: the largest well-rated face of each month first, then
+   * each month's second, and so on; within a round the best of each year comes first. So the cap thins
+   * every year evenly and never drops a whole year (short of 500 years), the newest included.
+   */
+  async getYearsCandidates(
+    personGroupId: string,
+    viewerId: string,
+    options: HiddenContentQueryOptions = {},
+  ): Promise<StudioYearsCandidate[]> {
+    const faceHeight = sql<number>`(asset_face."boundingBoxY2" - asset_face."boundingBoxY1")::double precision / asset_face."imageHeight"`;
+    const ranked = this.db
+      .selectFrom('asset_face')
+      .innerJoin('asset', 'asset.id', 'asset_face.assetId')
+      .leftJoin('asset_best_photo_score', 'asset_best_photo_score.assetId', 'asset.id')
+      .select([
+        'asset.id',
+        'asset.originalFileName',
+        'asset_face.imageWidth',
+        'asset_face.imageHeight',
+        'asset_face.boundingBoxX1',
+        'asset_face.boundingBoxY1',
+        'asset_face.boundingBoxX2',
+        'asset_face.boundingBoxY2',
+        'asset_face.eyesOpen',
+        'asset_face.eyeSharpness',
+        'asset_best_photo_score.score',
+        sql<string>`to_char(asset."localDateTime" at time zone 'UTC', 'YYYY-MM-DD')`.as('day'),
+        sql<number>`row_number() over (
+          partition by date_trunc('month', asset."localDateTime" at time zone 'UTC')
+          order by ${faceHeight} * coalesce(asset_best_photo_score.score, 0.5) desc, asset.id
+        )`.as('monthRank'),
+        sql<number>`row_number() over (
+          partition by date_trunc('year', asset."localDateTime" at time zone 'UTC')
+          order by ${faceHeight} * coalesce(asset_best_photo_score.score, 0.5) desc, asset.id
+        )`.as('yearRank'),
+      ])
+      .where('asset_face.personGroupId', '=', personGroupId)
+      .where('asset_face.deletedAt', 'is', null)
+      .where('asset_face.isVisible', 'is', true)
+      .where('asset_face.imageWidth', '>', 0)
+      .where('asset_face.imageHeight', '>', 0)
+      .where(
+        sql<boolean>`(asset_face."boundingBoxY2" - asset_face."boundingBoxY1") >= ${STUDIO_YEARS_MIN_FACE}::double precision * least(asset_face."imageWidth", asset_face."imageHeight")`,
+      )
+      .where('asset.ownerId', '=', viewerId)
+      .where('asset.isOffline', '=', false)
+      .where('asset.deletedAt', 'is', null)
+      .where('asset.status', '=', AssetStatus.Active)
+      .where('asset.type', '=', AssetType.Image)
+      .where('asset.visibility', 'in', [AssetVisibility.Timeline, AssetVisibility.Archive])
+      .where(isNotLocked('asset'))
+      .where(sql<boolean>`not ${hiddenByOwnerRules('asset')}`)
+      .where(({ not, exists, selectFrom }) =>
+        not(
+          exists(
+            selectFrom('asset_edit')
+              .select('asset_edit.id')
+              .whereRef('asset_edit.assetId', '=', 'asset.id')
+              .where('asset_edit.action', 'in', [
+                AssetEditAction.Crop,
+                AssetEditAction.Rotate,
+                AssetEditAction.Mirror,
+                AssetEditAction.Straighten,
+              ]),
+          ),
+        ),
+      );
+    const rows = await this.db
+      .selectFrom(withHiddenContentFilter(ranked, options).as('candidate'))
+      .selectAll()
+      .orderBy('candidate.monthRank', 'asc')
+      .orderBy('candidate.yearRank', 'asc')
+      .orderBy('candidate.day', 'asc')
+      .limit(STUDIO_YEARS_MAX_CANDIDATES)
+      .execute();
+    return rows.map((row) => ({
+      assetId: row.id,
+      fileName: row.originalFileName,
+      day: row.day,
+      face: faceShare(row),
+      aspect: row.imageWidth / row.imageHeight,
+      bestScore: row.score === null ? null : Number(row.score),
+      eyesOpen: row.eyesOpen === null ? null : Number(row.eyesOpen),
+      eyeSharpness: row.eyeSharpness === null ? null : Number(row.eyeSharpness),
     }));
   }
 

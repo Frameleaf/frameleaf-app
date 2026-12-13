@@ -42,7 +42,8 @@ export class PluginService extends BaseService {
       .flatMap((plugin) => plugin.templates.map((template) => mapTemplate(plugin, template)))
       .filter(
         (template): template is LegacyPluginTemplateResponseDto =>
-          LegacyWorkflowTriggerSchema.safeParse(template.trigger).success,
+          // FL-1979: an app that does not know blocks would run only the actions: the Trash without the question
+          !template.tree?.length && LegacyWorkflowTriggerSchema.safeParse(template.trigger).success,
       );
   }
 }

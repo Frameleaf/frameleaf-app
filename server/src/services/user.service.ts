@@ -58,11 +58,16 @@ import { BaseService } from 'src/services/base.service.js';
 import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
 import { getCalendarHeatmap } from 'src/services/shared/user-methods.js';
 import { isChildAccount } from 'src/utils/account-kind.js';
+import { companionFileName } from 'src/utils/asset-companion.js';
 import { CONFIG_HISTORY_LIMITS, describeObjectChanges } from 'src/utils/config-history.js';
 import { moveFileWithin } from 'src/utils/file-trash.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
 import { readCloudLink } from 'src/utils/frameleaf-cloud-gateway.js';
-import { emptyHiddenContentFilter, getOthersRulesQueryOptions } from 'src/utils/hidden-content.js';
+import {
+  emptyHiddenContentFilter,
+  getHiddenContentQueryOptions,
+  getOthersRulesQueryOptions,
+} from 'src/utils/hidden-content.js';
 import { turnOnBoardsInPhotos } from 'src/utils/library-scope.js';
 import { isLockedAsset } from 'src/utils/locked-state.js';
 import { getLockedOwnerId, getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
@@ -299,7 +304,8 @@ export class UserService extends BaseService {
 
   /**
    * FL-813: what this account permanently deleted since it asked for deleted items not to be uploaded again.
-   * An item deleted while Locked is listed, and counted, only for an unlocked session.
+   * An item deleted while Locked is listed, and counted, only for an unlocked session. FL-1625: with its file
+   * name, and when asked what is still in the Trash with its id, so it can be brought back.
    */
   async getUploadSkips(auth: AuthDto, dto: UploadSkipListDto): Promise<UploadSkipListResponseDto> {
     const since = uploadSkipSince(getPreferences(await this.userRepository.getMetadata(auth.user.id)));
@@ -310,13 +316,17 @@ export class UserService extends BaseService {
       limit: dto.limit,
       offset: dto.offset,
       includeLocked: !!getLockedOwnerId(auth),
+      ...(dto.includeTrashed && { trashed: getHiddenContentQueryOptions(auth) }),
     });
     return {
       enabled: true,
-      items: items.map(({ checksum, deletedAt, wasLocked }) => ({
+      items: items.map(({ checksum, deletedAt, wasLocked, originalFileName, assetId }) => ({
         checksum: checksum.toString('hex'),
         deletedAt: deletedAt.toISOString(),
         wasLocked,
+        // a deletion doesn't record that a hidden person, pet or tag was in it, so its name stays out of this session
+        ...(originalFileName && (assetId || !auth.hiddenContent) && { originalFileName }),
+        ...(assetId && { assetId }),
       })),
       total,
     };
@@ -713,6 +723,11 @@ export class UserService extends BaseService {
       }
     };
 
+    // FL-1036: iPhone companions live under the shared upload folder, which the sweep below never walks, so they
+    // are read before their rows cascade away and queued once the assets are gone. ponytail: a purge interrupted
+    // between the two leaves them for the upload folder's own sweep, which does not use the file trash.
+    const companions = (await this.assetRepository.getCompanionFilesByOwner(user.id)) ?? [];
+
     const removedAssets =
       (await this.assetRepository.deleteAll(user.id, async (batch, batchPrimaryIds) => {
         await handoverOriginals(batchPrimaryIds);
@@ -721,6 +736,27 @@ export class UserService extends BaseService {
     // Finish any remaining handovers/deletes (covers prior interrupted retries and mocked deleteAll in unit tests).
     await handoverOriginals([...primaryOriginals, ...orphanedOriginals]);
     await queueBatchOriginalDeletes(removedAssets);
+    if (companions.length > 0) {
+      await this.jobRepository.queueAll(
+        companions.map((companion) => ({
+          name: JobName.FileDelete,
+          data: {
+            files: [companion.path],
+            // the unedited original goes to the file trash like the original it was edited from
+            ...(companion.kind === 'ios-unadjusted' && {
+              original: {
+                path: companion.path,
+                checksum: companion.checksum.toString('hex'),
+                sizeInBytes: Number(companion.size),
+                ownerId: user.id,
+                assetId: companion.assetId,
+                originalFileName: companionFileName(companion.assetFileName, companion.kind, companion.path),
+              },
+            }),
+          },
+        })),
+      );
+    }
 
     await this.albumRepository.deleteAll(user.id);
     await this.albumUserRepository.forgetRecipient(user.id);

@@ -1,0 +1,86 @@
+/* FL-848, FL-858: the frame's screen and the messages in place of photos, shared by frame mode and pairing. */
+
+/* A frame is always dark, whatever the app’s theme. Text sizes follow the screen’s height. */
+.fr-frame {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  container-type: size;
+  overflow: hidden;
+  background: black;
+  color: white;
+  cursor: default;
+  user-select: none;
+}
+
+/* Messages in place of photos: loading, empty, signed out */
+.fr-message {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: clamp(8px, 2.4cqh, 16px); /* fl-tokens-allow: follows the screen height */
+  padding: 6cqh 8cqw;
+  text-align: center;
+}
+.fr-message h1 {
+  margin: 0;
+  font-size: clamp(15px, 4.6cqh, 34px);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.fr-message > p {
+  max-width: min(84cqw, 620px);
+  margin: 0;
+  color: var(--fl-viewer-muted);
+  font-size: clamp(11px, 2.7cqh, 19px);
+  line-height: 1.5;
+}
+.fr-message-icon {
+  display: grid;
+  place-items: center;
+  width: clamp(36px, 10cqh, 64px);
+  height: clamp(36px, 10cqh, 64px);
+  border-radius: var(--fl-radius-dialog);
+  background: color-mix(in srgb, white 12%, transparent);
+}
+.fr-message-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--fl-space-3);
+  margin-top: clamp(4px, 2cqh, 16px); /* fl-tokens-allow: follows the screen height */
+}
+.fr-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: clamp(26px, 7cqh, 48px);
+  padding: 0 clamp(12px, 3cqh, 24px); /* fl-tokens-allow: follows the screen height */
+  border: 1px solid color-mix(in srgb, white 28%, transparent);
+  border-radius: var(--fl-radius-pill);
+  background: color-mix(in srgb, white 10%, transparent);
+  color: white;
+  font: inherit;
+  font-size: clamp(10px, 2.5cqh, 16px);
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.fr-button.is-primary {
+  border-color: white;
+  background: white;
+  color: black;
+}
+.fr-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.fr-button:focus-visible {
+  outline: 2px solid var(--fl-viewer-focus);
+  outline-offset: 2px;
+}
+.fr-message .fr-brand {
+  width: clamp(28px, 9cqh, 56px);
+  height: clamp(28px, 9cqh, 56px);
+}

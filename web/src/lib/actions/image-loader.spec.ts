@@ -31,6 +31,16 @@ describe('preload image lifecycle', () => {
     destroy();
   });
 
+  it('does not call a picture the server is still making loaded (FL-980)', () => {
+    const onLoad = vi.fn();
+    const onError = vi.fn();
+    Object.defineProperties(image, { naturalWidth: { value: 3 }, naturalHeight: { value: 7 } });
+    loadImage('/preview.jpg', onLoad, onError);
+    image.dispatchEvent(new Event('load'));
+    expect(onLoad).not.toHaveBeenCalled();
+    expect(onError).toHaveBeenCalledOnce();
+  });
+
   it.each(['load', 'error'] as const)('notifies %s once and releases the image before notification', (event) => {
     const notify = vi.fn(() => {
       expect(image.removeEventListener).toHaveBeenCalledTimes(2);

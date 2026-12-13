@@ -1,7 +1,28 @@
+import { createHash } from 'node:crypto';
 import { WorkflowCreateDto } from 'src/dtos/workflow.dto.js';
 import { toDefinition, workflowIssues } from 'src/utils/workflow-definition.js';
+import {
+  WorkflowScheduleSchema,
+  isWorkflowDefinition,
+  nextWorkflowOccurrence,
+  resolveWorkflowSource,
+  workflowDefinitionHash,
+} from 'src/utils/workflow-source.js';
 
 describe('workflow source definitions', () => {
+  it('is the same definition once a step has learned its album, and another one when the owner edits it', () => {
+    const definition = (albumName: string, albumIds: string[]) => ({ steps: [{ config: { albumIds, albumName } }] });
+    const hash = workflowDefinitionHash(definition('Trips', []));
+    expect(isWorkflowDefinition(definition('Trips', ['a']), hash)).toBe(true);
+    expect(isWorkflowDefinition(definition('Travel', []), hash)).toBe(false);
+    // an album the owner chose has no name with it
+    expect(isWorkflowDefinition(definition('', ['b']), workflowDefinitionHash(definition('', ['a'])))).toBe(false);
+    // a hash stored before learned albums were left out
+    const stored = createHash('sha256')
+      .update(JSON.stringify(definition('Trips', ['a'])))
+      .digest('hex');
+    expect(isWorkflowDefinition(definition('Trips', ['a']), stored)).toBe(true);
+  });
   it('keeps copied structured conditions, thresholds and rolling dates', () => {
     const source = {
       filter: { rating: { gte: 4 } },
@@ -35,8 +56,6 @@ describe('workflow source definitions', () => {
     expect(WorkflowScheduleSchema.safeParse({ cron: '* * * * * *' }).success).toBe(false);
   });
 });
-
-import { WorkflowScheduleSchema, nextWorkflowOccurrence, resolveWorkflowSource } from 'src/utils/workflow-source.js';
 
 describe('source time semantics', () => {
   it('rolls only explicitly relative fields at the frozen snapshot time', () => {

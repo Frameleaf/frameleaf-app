@@ -195,6 +195,7 @@ const moveRefusals: Record<string, string> = {
 const refusals: Record<string, string> = {
   invalid_storage_path: 'That folder path can’t be used. Use a full path such as /mnt/user/photos, with no comma in it.',
   storage_volume_missing: 'That drive or share isn’t on this server right now. Check that it’s connected, then choose the folder again.',
+  server_backup_checking: 'A backup check is running. Wait for it to finish, or stop it first.',
   server_backup_busy: 'A backup or restore is already running. Wait for it to finish, or stop it first.',
   server_backup_off: 'Server Backup is off. Turn it on first.',
   server_backup_no_folders: 'Choose at least one folder to protect.',
@@ -864,4 +865,54 @@ export function libraryCheckSummary(findings: LibraryCheckFinding[]) {
   const text = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0];
   const sentence = `${text[0].toUpperCase()}${text.slice(1)}.`;
   return missing.length ? `${sentence} Check that the drive is connected first: often that’s all it is.` : sentence;
+}
+
+/** FL-2028: whether a Server Backup check found something a restore could trip over. No backup at all is never a pass. */
+export const unsoundBackups = (outcome: any): boolean =>
+  !!outcome && (outcome.missing > 0 || outcome.damaged > 0 || outcome.unsafe > 0 || outcome.lost > 0 || !!outcome.unopened || outcome.snapshots === 0);
+/** The result that stands: the newest check that got to the end, even when a later one was cut short. */
+const standingCheck = (check: any) => (check?.state === 'done' ? check : (check?.complete ?? null));
+/** Whether the checks so far leave something for the owner to look at. */
+export const checkNeedsLook = (check: any): boolean => !!check?.found || unsoundBackups(standingCheck(check)?.outcome);
+/** What a check found wrong, as one sentence. */
+export function checkFindings({ snapshots = 0, missing = 0, damaged = 0, unsafe = 0, lost = 0, unopened }: any): string {
+  if (unopened === 'damaged') return 'The stored data that opens your backups is damaged.';
+  if (unopened || snapshots + damaged === 0) return 'Your backups are no longer in storage.';
+  const count = (many: number, one: string, more: string) => (many === 1 ? `1 ${one}` : `${many.toLocaleString()} ${more}`);
+  const found = [
+    lost ? `${count(lost, 'backup is', 'backups are')} no longer in storage` : '',
+    damaged ? `${damaged} of ${count(snapshots + damaged, 'backup', 'backups')} can’t be opened` : '',
+    missing ? `${count(missing, 'stored piece is', 'stored pieces are')} missing` : '',
+    unsafe ? 'some stored data is damaged' : '',
+  ].filter(Boolean);
+  const sentence = found.length > 1 ? `${found.slice(0, -1).join(', ')} and ${found.at(-1)}` : (found[0] ?? '');
+  return `${sentence.slice(0, 1).toUpperCase()}${sentence.slice(1)}.`;
+}
+/** Storage or Cloud out of reach, or busy: these say nothing about what is stored. */
+const outOfReach = (error: string | null) => ['cloud_unreachable', 'cloud_lease_held'].includes(error ?? '') || !!error?.startsWith('The storage provider could not be reached');
+/** The overview's row for the weekly check. One that was cut short doesn't hide a problem found before it. */
+export function checkRow(check: any, problem: (error: string) => string, when: (time: number) => string): { tone: 'good' | 'warning'; title: string; detail: string } {
+  const weekly = 'Checked every week, after Sunday’s backup.';
+  const unharmed = 'The files on this server aren’t affected.';
+  const again = 'Back up now to make a complete new backup, then check again.';
+  if (!check) return { tone: 'good', title: 'Not checked yet', detail: `Manager looks for anything missing or damaged in your backups. ${weekly}` };
+  // Found after the result that stands, so that one can't vouch for the newest backup any more.
+  if (check.found) return { tone: 'warning', title: 'Some backups may not restore fully', detail: `The last check ended early, after it found damaged stored data. ${unharmed} ${again}` };
+  const outcome = standingCheck(check)?.outcome;
+  if (unsoundBackups(outcome)) {
+    const { snapshots, damaged, missing, newest, unopened } = outcome;
+    if (unopened || snapshots + damaged === 0)
+      return { tone: 'warning', title: 'Your backups can’t be restored', detail: `${checkFindings(outcome)} ${unharmed} ${unopened === 'damaged' ? 'New backups can’t be stored there either.' : 'Back up now to store them again, then check again.'}` };
+    // Backing up again can't mend an older backup, so it isn't asked for: the newest is what matters.
+    if (newest)
+      return { tone: 'warning', title: 'Some older backups may not restore fully', detail: `Your newest backup is complete. ${checkFindings(outcome)}${damaged || missing ? ' Older backups aren’t cleared out meanwhile.' : ''}` };
+    return { tone: 'warning', title: 'Some backups may not restore fully', detail: `${checkFindings(outcome)} ${unharmed} ${again}` };
+  }
+  if (check.state === 'stopped') return { tone: 'good', title: 'The last check was stopped', detail: weekly };
+  if (check.state === 'failed') return { tone: 'warning', title: 'The last check didn’t finish', detail: `${problem(check.error ?? 'Something went wrong.')}${outOfReach(check.error) ? ' Your backups aren’t affected.' : ''}` };
+  return {
+    tone: 'good',
+    title: outcome.snapshots === 1 ? 'Your backup is complete' : `All ${outcome.snapshots} backups are complete`,
+    detail: `Nothing is missing${outcome.packsRead ? ', and a sample was read back' : ''}. Checked ${when(check.at)}. ${weekly}`,
+  };
 }

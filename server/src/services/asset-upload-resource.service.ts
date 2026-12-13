@@ -8,10 +8,10 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { type Transaction, sql } from 'kysely';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, readdir, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import type { IncomingHttpHeaders } from 'node:http';
 import type { Readable } from 'node:stream';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -44,6 +44,12 @@ import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { AssetMediaService } from 'src/services/asset-media.service.js';
 import { identityMatchingEnabled } from 'src/services/icloud-identity.service.js';
 import { requireAccess, requireUploadAccess } from 'src/utils/access.js';
+import {
+  ASSET_COMPANION_KINDS,
+  type AssetCompanionFile,
+  type AssetCompanionKind,
+  type ReceivedCompanion,
+} from 'src/utils/asset-companion.js';
 import {
   ASSET_UPLOAD_LIMITS,
   UploadSourceIdentity,
@@ -231,6 +237,96 @@ export class AssetUploadResourceService {
 
   private sidecarPath(id: string) {
     return join(this.folder(id), 'metadata.xmp');
+  }
+
+  /**
+   * FL-1036: an iPhone photo's Photos adjustment data (AAE) and, when the photo sent is the rendered edit, its
+   * unedited original. Attached like the XMP sidecar, before the photo parts, and recorded when it is published.
+   */
+  async attachUploadCompanions(
+    auth: AuthDto,
+    id: string,
+    files: Partial<Record<AssetCompanionKind, ReceivedCompanion>>,
+  ): Promise<void> {
+    const attached = ASSET_COMPANION_KINDS.flatMap((kind) => (files[kind] ? [{ kind, ...files[kind] }] : []));
+    try {
+      const owner = await this.owner(auth);
+      if (attached.length === 0) throw new BadRequestException('No companion file was sent');
+      if (attached.some((file) => file.size === 0)) throw new BadRequestException('A companion file is empty');
+      await this.withStreamAdmission(auth, id, async (check) => {
+        await this.uploads.locked(id, owner, async (tx, resource) => {
+          await check(tx);
+          this.requireCompanionsAccepted(resource);
+          const { quotaSizeInBytes, quotaUsageInBytes } = auth.user;
+          const size = Number(resource.expectedSize ?? 0) + (files['ios-unadjusted']?.size ?? 0);
+          if (files['ios-unadjusted'] && quotaSizeInBytes !== null && quotaUsageInBytes + size > quotaSizeInBytes) {
+            throw new BadRequestException('Quota has been exceeded!');
+          }
+          const directory = this.folder(id);
+          const existing = await readdir(directory);
+          for (const file of attached) {
+            const name = this.companionName(file.kind, file.originalname);
+            // a second attach replaces the first, whatever extension it had
+            for (const old of existing) {
+              if (old !== name && this.isCompanionName(file.kind, old)) await rm(join(directory, old), { force: true });
+            }
+            await rename(file.path, join(directory, name));
+          }
+        });
+      });
+    } finally {
+      for (const { path } of attached) await rm(path, { force: true });
+    }
+  }
+
+  /** FL-1036: where an upload's companions are received, once it is the caller's and still takes them. */
+  async companionFolder(auth: AuthDto, id: string, length: number): Promise<string> {
+    this.requireCompanionsAccepted(await this.head(auth, id));
+    const { available } = await this.storage.checkDiskUsage(StorageCore.getBaseFolder(StorageFolder.Upload));
+    if (length > available) throw new HttpException('Insufficient upload storage', 507);
+    const folder = this.folder(id);
+    await mkdir(folder, { recursive: true, mode: 0o700 });
+    return folder;
+  }
+
+  private requireCompanionsAccepted({ state, offset, metadata }: AssetUploadResource) {
+    // either half of a Live Photo takes its own
+    const live = metadata.publication === 'live-photo';
+    if (state !== (live ? 'pair-receiving' : 'receiving') || offset !== 0 || (metadata.publication && !live)) {
+      throw new ConflictException('Attach companion files before sending the photo parts');
+    }
+  }
+
+  private companionName(kind: AssetCompanionKind, originalName?: string) {
+    const extension = kind === 'ios-adjustment' ? '.aae' : extname(originalName ?? '').toLowerCase();
+    return `companion-${kind}${/^\.[a-z0-9]{1,10}$/.test(extension) ? extension : ''}`;
+  }
+
+  private isCompanionName(kind: AssetCompanionKind, name: string) {
+    return name === `companion-${kind}` || name.startsWith(`companion-${kind}.`);
+  }
+
+  /** The companion files attached to an upload, with their size and SHA-256. */
+  private async companionFiles(id: string): Promise<AssetCompanionFile[]> {
+    const folder = this.folder(id);
+    const names = await readdir(folder).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    });
+    const files: AssetCompanionFile[] = [];
+    for (const kind of ASSET_COMPANION_KINDS) {
+      const name = names.find((entry) => this.isCompanionName(kind, entry));
+      if (!name) continue;
+      const path = join(folder, name);
+      const hash = createHash('sha256');
+      let size = 0;
+      for await (const chunk of createReadStream(path)) {
+        hash.update(chunk as Buffer);
+        size += (chunk as Buffer).length;
+      }
+      files.push({ kind, path, checksum: hash.digest(), size });
+    }
+    return files;
   }
 
   async head(auth: AuthDto, id: string) {
@@ -943,6 +1039,8 @@ export class AssetUploadResourceService {
       // FL-1852: a photo put back is complete once published, so it is locked first; `ingest` locks what a copy matched
       if (restored && row.metadata.visibility === AssetVisibility.Locked)
         await this.media.lockExistingCopy(auth, row.metadata, restored.id, this.lockedOnce(row));
+      // FL-1036: companions go on whichever asset results (new, duplicate, edit-bound or put back), before the sweep
+      const companions = await this.companionFiles(id);
       row = await this.uploads.locked(id, auth.user.id, async (tx, current) => {
         await check(tx);
         if (current.state === 'published') {
@@ -956,9 +1054,22 @@ export class AssetUploadResourceService {
             throw error;
           });
         return restored
-          ? this.uploads.publishRestored(tx, current, restored.id, restored.visible)
-          : this.uploads.publish(tx, current, prepared, sidecarExists ? { sidecarPath: sidecar } : undefined);
+          ? this.uploads.publishRestored(tx, current, restored.id, restored.visible, companions)
+          : this.uploads.publish(
+              tx,
+              current,
+              prepared,
+              sidecarExists || companions.length > 0
+                ? {
+                    ...(sidecarExists ? { sidecarPath: sidecar } : {}),
+                    ...(companions.length > 0 ? { companions } : {}),
+                  }
+                : undefined,
+            );
       });
+      // FL-1036: a photo already here may be Locked and encrypted, which its new companions are not yet
+      if (companions.length > 0 && row.resultAssetId && (restored || row.resultStatus === AssetMediaStatus.DUPLICATE))
+        await this.media.sealCompanions(row.resultAssetId);
     }
     if (
       row.state === 'published' &&
@@ -1230,8 +1341,14 @@ export class AssetUploadResourceService {
           await this.refuseDeleted(auth, [still, video]);
           await this.refuseUnlockable(auth, [still, video]);
           prepared = {
-            still: await this.media.prepareUploadAsset(auth, this.metadata(still), this.file(still)),
-            video: await this.media.prepareUploadAsset(auth, this.metadata(video), this.file(video)),
+            still: {
+              ...(await this.media.prepareUploadAsset(auth, this.metadata(still), this.file(still))),
+              companions: await this.companionFiles(stillResourceId),
+            },
+            video: {
+              ...(await this.media.prepareUploadAsset(auth, this.metadata(video), this.file(video))),
+              companions: await this.companionFiles(videoResourceId),
+            },
           };
         }
         await check();

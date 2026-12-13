@@ -45,4 +45,9 @@ describe('remote asset update routing', () => {
     handlers.get('on_asset_update')!(asset);
     expect(eventManager.emit).toHaveBeenCalledExactlyOnceWith('AssetRemoteUpdate', asset);
   });
+
+  it('routes finished HDR copies as an event of their own, so no list treats them as a changed photo', () => {
+    handlers.get('AssetHdrReadyV1')!('asset-1');
+    expect(eventManager.emit).toHaveBeenCalledExactlyOnceWith('AssetHdrReady', 'asset-1');
+  });
 });

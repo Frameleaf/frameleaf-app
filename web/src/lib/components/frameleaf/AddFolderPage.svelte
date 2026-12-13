@@ -10,7 +10,8 @@
    * 3. What to skip: the two recommended choices (the server's own defaults), patterns under Advanced.
    * 4. Albums (FL-838): "Make an album for each folder", off by default, with the albums it would make.
    * 5. The first check: starts by itself when the folder is added (`scanLibrary`), unless switched off;
-   *    after that the folder is checked in the overnight schedule.
+   *    after that the folder is checked in the overnight schedule. Under "Advanced: previews" (FL-980),
+   *    "Make previews when first viewed".
    *
    * Create checks every folder again on the server, so the page's checks are a convenience.
    */
@@ -18,6 +19,7 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import FolderChooser from '$lib/components/frameleaf/FolderChooser.svelte';
   import FolderAlbumsSection from '$lib/components/frameleaf/FolderAlbumsSection.svelte';
+  import LibraryPreviewsAdvanced from '$lib/components/frameleaf/LibraryPreviewsAdvanced.svelte';
   import Advanced from '$lib/components/frameleaf/settings/kit/Advanced.svelte';
   import Field from '$lib/components/frameleaf/settings/kit/Field.svelte';
   import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
@@ -40,6 +42,7 @@
     createLibrary,
     getManagerAccess,
     estimateLibraryFolder,
+    LibraryThumbnailMode,
     scanLibrary,
     type FolderAlbumOptionsDto,
     type LibraryFolderEstimateResponseDto,
@@ -74,6 +77,8 @@
   let folderAlbums = $state(false);
   let folderAlbumOptions = $state<FolderAlbumOptionsDto | undefined>();
   let readOnly = $state(true);
+  /** FL-980: previews made when someone first scrolls to a photo, for a very large folder. */
+  let onDemand = $state(false);
   let saving = $state(false);
   let error = $state('');
 
@@ -184,6 +189,7 @@
           exclusionPatterns: patterns,
           folderAlbums,
           folderAlbumOptions: folderAlbums ? folderAlbumOptions : undefined,
+          thumbnailMode: onDemand ? LibraryThumbnailMode.OnDemand : undefined,
         },
       });
       let scanning = false;
@@ -372,6 +378,7 @@
     <Row label={$t('frameleaf_addfolder_nightly')} help={$t('frameleaf_addfolder_nightly_help')}>
       <Button onclick={onOpenChecks}>{$t('frameleaf_addfolder_checks')}</Button>
     </Row>
+    <LibraryPreviewsAdvanced checked={onDemand} onChange={(value) => (onDemand = value)} />
     {#if ready && estimate}
       <div class="example" role="status">
         <p>

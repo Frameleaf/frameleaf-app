@@ -1907,16 +1907,22 @@ export const PREFERENCE_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.
     evidence: 'memories.occasions',
   },
   {
+    pattern: 'memories.onThisDayPush',
+    kind: 'control',
+    file: 'src/routes/(user)/user-settings/FeatureSettings.svelte',
+    evidence: 'memories.onThisDayPush',
+  },
+  {
     pattern: 'memories.pushTime',
-    // FL-873: the server sends at this time; the time picker waits on the approved notifications mock (FL-812)
-    kind: 'api-only',
-    file: 'src/lib/frameleaf/settings-coverage.ts',
+    kind: 'control',
+    file: 'src/routes/(user)/user-settings/FeatureSettings.svelte',
     evidence: 'memories.pushTime',
   },
   {
     pattern: 'memories.pushTimeZone',
-    kind: 'api-only',
-    file: 'src/lib/frameleaf/settings-coverage.ts',
+    // FL-2019: sent with the time, from this browser's clock; a phone sends its own when it registers
+    kind: 'control',
+    file: 'src/routes/(user)/user-settings/FeatureSettings.svelte',
     evidence: 'memories.pushTimeZone',
   },
   {
@@ -2052,10 +2058,10 @@ export const PREFERENCE_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.
   },
   {
     pattern: 'backup.skipDeleted.enabled',
-    // FL-813: "Don't upload photos I deleted in Frameleaf again"; its switch and list wait for the approved mock
-    kind: 'api-only',
-    file: '../server/src/utils/preferences.ts',
-    evidence: 'skipDeleted: {',
+    // FL-813, FL-1625: Phones › Deleted photos, "Don't upload photos I deleted in Frameleaf again"
+    kind: 'control',
+    file: 'src/lib/components/frameleaf/settings/utilities/Phones.svelte',
+    evidence: 'skipDeleted: { enabled }',
   },
   {
     pattern: 'ratings.enabled',

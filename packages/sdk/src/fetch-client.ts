@@ -167,6 +167,8 @@ export type AttentionUnexplainedOriginalsDto = {
 export type UpgradeCheckSummaryDto = {
     /** When the check ran */
     checkedAt: string | null;
+    /** The check after the upgrade to this version has not finished yet; the rest is the check before it */
+    checking: boolean;
     /** The version before the upgrade */
     fromVersion: string | null;
     /** Set when the state is attention */
@@ -4318,6 +4320,16 @@ export type TrashEveryoneResponseDto = {
     /** Whether the trash is on */
     trashEnabled: boolean;
 };
+export type UpgradeCheckedDto = {
+    /** The external libraries whose folders were looked at */
+    folders: string[];
+    /** When the newest photo or video was added */
+    newestAt: string | null;
+    /** Photos now */
+    photos: number;
+    /** Videos now */
+    videos: number;
+};
 export type UpgradeCheckCountDto = {
     /** Rows now */
     after: number | null;
@@ -4346,8 +4358,12 @@ export type UpgradeCheckResponseDto = {
     assetsAfter: number | null;
     /** Photos and videos before the upgrade */
     assetsBefore: number | null;
+    /** What the check found here; null before the first one */
+    checked: (UpgradeCheckedDto) | null;
     /** When the check ran */
     checkedAt: string | null;
+    /** The check after the upgrade to this version has not finished yet; the rest is the check before it */
+    checking: boolean;
     /** Row counts of the key tables, before and after */
     counts: UpgradeCheckCountDto[];
     /** Each difference found, a drive that is not mounted first */
@@ -4706,9 +4722,11 @@ export type MemoriesResponse = {
     occasionRegion: string;
     /** Whether to make Mother's Day and Father's Day memories */
     occasions: boolean;
-    /** When the On this day notification arrives, as HH:mm on your clock */
+    /** Whether to send one photo from this day in past years, at most once a day; on by default */
+    onThisDayPush: boolean;
+    /** When the On this day notification arrives, as HH:mm on each device's own clock */
     pushTime: string;
-    /** Your time zone for pushTime; empty follows the server */
+    /** The time zone for pushTime on a device that has not registered its own; empty follows the server */
     pushTimeZone: string;
     /** Whether memories appear in web sidebar */
     sidebarWeb: boolean;
@@ -5015,9 +5033,11 @@ export type MemoriesUpdate = {
     occasionRegion?: OccasionRegion;
     /** Whether to make Mother's Day and Father's Day memories */
     occasions?: boolean;
-    /** When the On this day notification arrives, as HH:mm on your clock */
+    /** Whether to send one photo from this day in past years, at most once a day; on by default */
+    onThisDayPush?: boolean;
+    /** When the On this day notification arrives, as HH:mm on each device's own clock */
     pushTime?: string;
-    /** Your time zone for pushTime, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too */
+    /** The time zone for pushTime on a device that has not registered its own, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too */
     pushTimeZone?: string;
     /** Whether memories appear in web sidebar */
     sidebarWeb?: boolean;
@@ -7728,6 +7748,18 @@ export type CastMediaUrlResponseDto = {
     kind: CastMediaKind;
     /** The signed URL path (`/api/cast/{token}`), relative to the server origin. Prefix the server address the Cast receiver can reach. Works without a session token or cookies until `expiresAt`; never contains a session token. */
     path: string;
+};
+export type AssetCompanionFileResponseDto = {
+    /** Base64 SHA-256 of the file */
+    checksum: string;
+    /** When it was stored */
+    createdAt: string;
+    /** Suggested file name */
+    fileName: string;
+    /** ios-adjustment (Photos adjustment data, AAE) or ios-unadjusted (unedited original) */
+    kind: string;
+    /** Size in bytes */
+    size: number;
 };
 export type AssetCreationDto = {
     /** The result: a new photo (Restyle) or video (Animate) */
@@ -12011,6 +12043,39 @@ export type FeedUnseenCountResponseDto = {
     /** Feed items newer than the last seen mark, at most 100 */
     count: number;
 };
+export type FrameSourcesDto = {
+    /** Albums */
+    albumIds?: string[];
+    /** The whole library, best first */
+    highlights?: boolean;
+    /** Photos in memories */
+    memories?: boolean;
+    /** People */
+    personIds?: string[];
+};
+export type FrameDeviceDto = {
+    id: string;
+    /** What the frame said it is, empty when it did not say */
+    kind: string;
+    /** When the frame last asked for photos */
+    lastSeenAt: string | null;
+    name: string;
+    /** When it was paired */
+    pairedAt: string | null;
+    /** Who paired it: the frame shows their library */
+    pairedBy: {
+        id: string;
+        name: string;
+    };
+    /** What this frame shows; null when it shows the household mix */
+    sources: (FrameSourcesDto) | null;
+};
+export type FrameDeviceUpdateDto = {
+    /** What the household calls this frame */
+    name?: string;
+    /** What this frame shows; null for the household mix */
+    sources?: (FrameSourcesDto) | null;
+};
 export type FrameItemDto = {
     /** The photo */
     assetId: string;
@@ -12018,8 +12083,12 @@ export type FrameItemDto = {
     caption: string | null;
     /** Height in pixels as displayed, 0 when unknown */
     height: number;
+    /** Whether the person the feed is for gave it their own heart */
+    isFavorite?: boolean;
     /** Taller than wide */
     isPortrait: boolean;
+    /** FL-858: why the photo was chosen, to show with the controls ("On this day, 3 years ago") */
+    reason?: string;
     /** When it was taken, in the local time of the photo */
     takenAt: string;
     /** Width in pixels as displayed, 0 when unknown */
@@ -12029,6 +12098,109 @@ export type FrameFeedResponseDto = {
     items: FrameItemDto[];
     /** Pass as `cursor` for the next page. The feed starts over when it runs out; null only when it is empty */
     nextCursor: string | null;
+};
+export type FramePairClaimDto = {
+    /** The code the frame shows */
+    code: string;
+    /** Left out, the frame is called "Frame" until it is renamed */
+    name?: string;
+    /** What this frame shows; left out, the household mix */
+    sources?: FrameSourcesDto;
+};
+export type FramePairOfferResponseDto = {
+    /** Six characters to type, or scan, on the frame */
+    code: string;
+    /** When the code stops working */
+    expiresAt: string;
+    /** Poll `frames/pair/offer/{offerId}` to learn when the frame entered the code */
+    offerId: string;
+};
+export type FramePairOfferStatusDto = {
+    /** The paired frame, once `status` is `paired` */
+    device: (FrameDeviceDto) | null;
+    /** `pending` until the frame entered the code, then `paired`; `expired` once it ran out */
+    status: string;
+};
+export type FrameSettingsNightDto = {
+    enabled: boolean;
+    /** A time of day, `HH:MM` on a 24-hour clock */
+    "from": string;
+    mode: FrameNightMode;
+    /** A time of day, `HH:MM` on a 24-hour clock */
+    until: string;
+};
+export type FrameSettingsLookDto = {
+    /** The place and the year under the photo */
+    captions: boolean;
+    clock: FrameClockStyle;
+    /** Gentle depth motion, where the device does not ask for reduced motion */
+    depthMotion: boolean;
+    /** Seconds between photos: one of 15, 30, 60, 300, 900, 3600, 86400 */
+    intervalSeconds: number;
+    /** Night hours, by each frame’s own clock */
+    night: FrameSettingsNightDto;
+    /** Two upright photos side by side on a wide screen */
+    twoUp: boolean;
+};
+export type FrameSettingsSkipsDto = {
+    /** Leave out archived photos */
+    archived: boolean;
+    /** Leave out blurry photos and near-copies */
+    blurryAndNearCopies: boolean;
+    /** Leave out photos someone else shared with the viewer */
+    sharedWithYou: boolean;
+    /** Leave out photos of people who have no name */
+    unnamedPeople: boolean;
+    /** Leave out videos */
+    videos: boolean;
+};
+export type FrameSettingsSourcesDto = {
+    /** Albums whose every photo can show */
+    albumIds: string[];
+    /** The best recent photos of the library */
+    highlights: boolean;
+    /** On this day in past years, trips and other memories */
+    memories: boolean;
+    /** People to show more of */
+    personIds: string[];
+};
+export type FrameSettingsDto = {
+    look: FrameSettingsLookDto;
+    skips: FrameSettingsSkipsDto;
+    sources: FrameSettingsSourcesDto;
+};
+export type FramePairPollDto = {
+    pollId: string;
+};
+export type FramePairPollResponseDto = {
+    /** False while nobody has entered the code yet */
+    paired: boolean;
+    /** The frame token, given once: send it as `x-frameleaf-frame-token`. Null while not paired */
+    token: string | null;
+};
+export type FramePairRedeemDto = {
+    /** The code Settings shows */
+    code: string;
+    /** What the frame is, as Settings lists it: free text such as `tablet`, `androidtv` or `browser` */
+    kind?: string;
+    /** Left out, the frame is called "Frame" until it is renamed */
+    name?: string;
+};
+export type FramePairRedeemResponseDto = {
+    /** The frame token: send it as `x-frameleaf-frame-token` */
+    token: string;
+};
+export type FramePairStartDto = {
+    /** What the frame is, as Settings lists it: free text such as `tablet`, `androidtv` or `browser` */
+    kind?: string;
+};
+export type FramePairStartResponseDto = {
+    /** Six characters the frame shows; an adult types them into Settings */
+    code: string;
+    /** When the code stops working */
+    expiresAt: string;
+    /** What the frame sends to `pair/poll`; keep it on the frame */
+    pollId: string;
 };
 export type HelpArticleResponseDto = {
     id: string;
@@ -12724,24 +12896,40 @@ export type TakeoutCountsDto = {
     unresolvedPairs: number;
 };
 export type TakeoutOptionsResponseDto = {
+    /** Present and false when albums per chat were turned off */
+    albumPerChat?: boolean;
     albums: boolean;
     archive: boolean;
     dates: boolean;
     descriptions: boolean;
     favorites: boolean;
-    /** The kind of export the import reads, when it is not a Google Photos Takeout: `flickr` */
+    /** The kind of export the import reads, when it is not a Google Photos Takeout: `flickr`, `whatsapp` or `telegram` */
     format?: string;
     includeTrashed: boolean;
     locations: boolean;
     /** Photos the source marked as not public go into Locked */
     lockPrivate?: boolean;
     selectedAlbums?: string[];
+    /** The sender’s name is written to each photo’s description */
+    senderInDescription?: boolean;
     sidecarReview: boolean;
     updateMatchedMetadata: boolean;
 };
 export type TakeoutReportDto = {
     /** Photos and videos imported without the details the source kept for them */
     missingMetadata: number;
+    /** Chat exports: photos and videos a chat mentions that the export does not contain */
+    notIncluded?: number;
+    /** Chat exports: audio files left out */
+    skippedAudio?: number;
+    /** Chat exports: documents left out */
+    skippedDocuments?: number;
+    /** Chat exports: other attachments left out */
+    skippedOther?: number;
+    /** Chat exports: stickers left out */
+    skippedStickers?: number;
+    /** Chat exports: voice notes left out */
+    skippedVoiceNotes?: number;
 };
 export type TakeoutSourceResponseDto = {
     id: string;
@@ -12785,6 +12973,8 @@ export type TakeoutControlDto = {
     action: TakeoutControlAction;
 };
 export type TakeoutOptionsDto = {
+    /** Chat exports: make an album for each chat, named after it; omitted means true */
+    albumPerChat?: boolean;
     /** Recreate album memberships, including for photos already in the library */
     albums?: boolean;
     /** Bring over archived photos as archived */
@@ -12803,6 +12993,8 @@ export type TakeoutOptionsDto = {
     lockPrivate?: boolean;
     /** Album folders to recreate; omitted means every folder that is not a year folder */
     selectedAlbums?: string[];
+    /** Chat exports: start the description of each photo with who sent it (“Sent by Morgan”); omitted means false */
+    senderInDescription?: boolean;
     /** Let the owner choose for items whose metadata sidecars disagree; they wait while everything else imports. Off imports them with the most likely sidecar */
     sidecarReview?: boolean;
     /** Fill metadata missing from photos already in the library; values already there are never replaced */
@@ -12825,6 +13017,8 @@ export type TakeoutMetadataDto = {
     longitude?: number;
     /** The source said the photo was not public; it goes into Locked only when `lockPrivate` is chosen */
     "private"?: boolean;
+    /** Who sent the photo in a chat; written in front of the description only when `senderInDescription` is chosen */
+    sender?: string;
     /** Tags the source recorded */
     tags?: string[];
     /** When the photo was taken (ISO 8601) */
@@ -13454,6 +13648,7 @@ export type LibraryResponseDto = {
     refreshedAt: string | null;
     /** The latest scan, or null if the library was never scanned */
     scan: (LibraryScanResponseDto) | null;
+    thumbnailMode?: LibraryThumbnailMode;
     /** Last update date */
     updatedAt: string;
 };
@@ -13472,6 +13667,7 @@ export type CreateLibraryDto = {
     ownerId: string;
     /** Keep source originals and sidecars read-only. Fixed once created. */
     readOnly?: boolean;
+    thumbnailMode?: LibraryThumbnailMode;
 };
 export type FolderAlbumSuggestionDto = {
     /** Albums and collections made from its folders so far */
@@ -13518,6 +13714,7 @@ export type UpdateLibraryDto = {
     name?: string;
     /** When folderAlbums is turned off: true deletes the folder albums (their photos stay in the library); left out or false keeps them as ordinary albums. */
     removeFolderAlbums?: boolean;
+    thumbnailMode?: LibraryThumbnailMode;
 };
 export type LibraryRemovalReviewDto = {
     /** Albums that lose items */
@@ -14847,6 +15044,12 @@ export type MemorySlimAssetDto = {
     /** Asset width */
     width: number | null;
 };
+export type MemorySourceSpaceDto = {
+    /** Shared space ID */
+    id: string;
+    /** The shared space name */
+    name: string;
+};
 export type MemoryResponseDto = {
     /** The items; empty when the search asked for `slim` */
     assets: AssetResponseDto[];
@@ -14877,6 +15080,8 @@ export type MemoryResponseDto = {
     showAt?: string;
     /** The items in the same order, when the search asked for `slim` */
     slimAssets?: MemorySlimAssetDto[];
+    /** The shared space this memory's items come from; absent for the owner's own memories */
+    sourceSpace?: MemorySourceSpaceDto;
     /** The owner's own title, when they set one */
     title: string | null;
     "type": MemoryType;
@@ -19441,7 +19646,7 @@ export type PluginTemplateSuggestDto = {
 export type LegacyPluginTemplateResponseDto = {
     /** What the person must choose before the automation can be turned on */
     blanks?: PluginTemplateBlankDto[];
-    /** Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value */
+    /** Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety, advanced; ignore any other value */
     categories?: string[];
     /** Template description */
     description: string;
@@ -19459,6 +19664,10 @@ export type LegacyPluginTemplateResponseDto = {
     suggest?: PluginTemplateSuggestDto;
     /** Template title */
     title: string;
+    /** For a template that needs Advanced: its actions and blocks, as a workflow tree. Build the automation from this instead of steps; a blank path steps.<index> means the action at that position in steps */
+    tree?: {
+        [key: string]: any;
+    }[];
     trigger: Trigger;
     /** Ui hints, for example "smart-album" */
     uiHints: string[];
@@ -19816,6 +20025,8 @@ export type PushDeviceUpdateDto = {
     pushToStartToken?: string | null;
     /** A rotated APNs or FCM token */
     pushToken?: string;
+    /** The device's own time zone, such as America/Edmonton, for notifications sent at a time of day; send it again when it changes. Without it the account's time zone is used; one the server does not know is ignored */
+    timeZone?: string;
     /** The Web Push authentication secret (`auth`): 16 bytes, base64url (RFC 8291) */
     unifiedPushAuth?: string | null;
     /** A new UnifiedPush endpoint (with its keys), or null to stop using UnifiedPush and go back to the Cloud gateway */
@@ -19835,6 +20046,8 @@ export type PushDeviceRegisterDto = {
     pushToStartToken?: string | null;
     /** The APNs device token or FCM registration token. Optional only for an Android device that registers a UnifiedPush endpoint. */
     pushToken?: string;
+    /** The device's own time zone, such as America/Edmonton, for notifications sent at a time of day; send it again when it changes. Without it the account's time zone is used; one the server does not know is ignored */
+    timeZone?: string;
     /** The Web Push authentication secret (`auth`): 16 bytes, base64url (RFC 8291) */
     unifiedPushAuth?: string | null;
     /** Android only: the device's UnifiedPush endpoint (the distributor's push address, such as an ntfy topic URL). When set, pushes go there instead of through the Frameleaf Cloud gateway, and the server need not be linked. Needs unifiedPushPublicKey and unifiedPushAuth. */
@@ -21171,6 +21384,16 @@ export type ServerIdentityChallengeResponseDto = {
     /** The same payload signed by the key the last rotation replaced, only while that key is still kept, so an app that pinned it keeps working until it learns the new key from a trusted path */
     retiringProof?: string;
 };
+export type LibraryMoveNoticeDto = {
+    /** When the Manager was last heard from (ISO 8601) */
+    lastContactAt: string | null;
+    /** When the pause lifts by itself (ISO 8601) */
+    leaseExpiresAt: string | null;
+    /** Uploads, changes and background work are paused for a library move */
+    paused: boolean;
+    /** The Manager has not been heard from for a while, so the move was probably left unfinished */
+    stalled: boolean;
+};
 export type LibraryMovePauseDto = {
     /** Frameleaf Manager move operation that holds the pause */
     operationId: string;
@@ -21878,6 +22101,8 @@ export type SharedSpaceMembersResponseDto = {
     canEditDetails?: boolean;
     /** The owner's switch: editors may name people and change the date, place and description of items in the space */
     editorsCanEditDetails?: boolean;
+    /** The caller's own switch: items from this space may appear in their memories */
+    includeInMemories?: boolean;
     /** Members and pending invitations, owner first */
     members: SharedSpaceMemberResponseDto[];
 };
@@ -21922,8 +22147,10 @@ export type SharedSpacePersonRenameDto = {
     name: string;
 };
 export type SharedSpaceSettingsDto = {
-    /** Editors may name people and change the date, place and description of items in the space. Each change is listed and can be undone. */
-    editorsCanEditDetails: boolean;
+    /** Editors may name people and change the date, place and description of items in the space. Each change is listed and can be undone. Only the owner may change it. */
+    editorsCanEditDetails?: boolean;
+    /** The caller's own switch: items from this space may appear in their memories. Any member may change it. */
+    includeInMemories?: boolean;
 };
 export type MySmartAlbumDto = {
     albumId: string;
@@ -22084,6 +22311,8 @@ export type StudioMediaFactsDto = {
     /** The original file type */
     mimeType: string;
     source: StudioMediaFactsSource;
+    /** The file's own start timecode as the camera wrote it (HH:MM:SS:FF, `;` before the frames for drop-frame); null when it carries none */
+    sourceTimecode?: string | null;
     "type": AssetTypeEnum;
     videoCodec: string | null;
     /** Display width in pixels, after rotation; null when unknown */
@@ -22461,21 +22690,28 @@ export type StudioMovieCreateDto = {
     albumId?: string;
     /** Make the movie from these photos and videos */
     assetIds?: string[];
-    /** 30, 60 or 180 seconds; a song shorter than this sets the length */
-    lengthSeconds: 30 | 60 | 180;
+    /** 30, 60 or 180 seconds; a song shorter than this sets the length. Needed unless `template` is set */
+    lengthSeconds?: 30 | 60 | 180;
     /** Make the movie from this memory */
     memoryId?: string;
     /** For `generated` music */
     mood?: StudioMovieMood;
-    music: StudioMovieMusicKind;
+    /** Needed unless `template` is set */
+    music?: StudioMovieMusicKind;
+    /** Make the movie from photos of this person, one of your people; needs `template` */
+    personId?: string;
     /** Try another version: the earlier job. Its project gets the new cut as a new revision, so the current one stays in its history. */
     previousId?: string;
     /** For `song`: an audio file, or a video whose soundtrack is used */
     songAssetId?: string;
     /** What the movie is made from, as the person sees it (the album or memory name) */
     sourceName?: string;
+    /** With `personId`. The number of photos sets the length, so `lengthSeconds` is not used, and `music` may be left out for a movie without music */
+    template?: StudioMovieTemplate;
     /** The title at the start; defaults to the source name */
     title?: string;
+    /** For `through-the-years`: show the year on each photo. On when left out */
+    yearLabels?: boolean;
 };
 export type StudioMovieQueuedDto = {
     /** The job id; it also shows in Activity (`/media-operations/{id}`) */
@@ -22487,6 +22723,30 @@ export type StudioMovieSongDto = {
     id: string;
     kind: StudioMovieSongKind;
     name: string;
+};
+export type StudioMovieYearsFace = {
+    height: number;
+    width: number;
+    /** Left edge, as a share of the photo’s width */
+    x: number;
+    /** Top edge, as a share of the photo’s height */
+    y: number;
+};
+export type StudioMovieYearsPeriod = {
+    /** The photo picked for the period */
+    assetId: string;
+    face: StudioMovieYearsFace;
+    /** `YYYY` for a year; `YYYY-MM` for a month, while the person is under three */
+    key: string;
+    monthly: boolean;
+};
+export type StudioMovieYearsDto = {
+    /** How long the movie would run */
+    lengthSeconds: number;
+    /** A movie needs at least this many periods */
+    minimumPeriods: number;
+    /** The photo picked for each period, oldest first */
+    periods: StudioMovieYearsPeriod[];
 };
 export type StudioMovieShot = {
     assetId: string;
@@ -22504,9 +22764,10 @@ export type StudioMovieResultDto = {
     downbeat: number;
     lengthSeconds: number;
     mood: (StudioMovieMood) | null;
-    music: StudioMovieMusicKind;
-    /** The music, kept with the project */
-    musicImportId: string;
+    /** Null for a movie without music */
+    music: (StudioMovieMusicKind) | null;
+    /** The music, kept with the project; null for a movie without music */
+    musicImportId: string | null;
     /** The song name, or empty for music made for the movie */
     musicName: string;
     musicSeconds: number;
@@ -22723,6 +22984,10 @@ export type StudioProjectResourcesDto = {
     pqSources: string[];
     /** References that were refused for the acting account */
     refusedCount: number;
+    /** Each placed library video's own start timecode (HH:MM:SS:FF, `;` before the frames for drop-frame), by asset id. Videos without one, and sources that did not resolve for the acting account, are left out */
+    sourceTimecodes?: {
+        [key: string]: string;
+    };
     /** Placed videos this server cannot decode, refused as 'unsupported-source' when admitted. The owner's only; empty for a reviewer */
     unsupportedSources: StudioUnsupportedSourceDto[];
 };
@@ -24917,10 +25182,14 @@ export type UnseenCountResponseDto = {
     count: number;
 };
 export type UploadSkipItemDto = {
+    /** Set while the item is still in the Trash (only with includeTrashed): it can be brought back, and has a thumbnail */
+    assetId?: string;
     /** The deleted file, as the hex digest of its bytes (SHA-256; SHA-1 for items stored before it) */
     checksum: string;
-    /** When it was last permanently deleted */
+    /** When it was last permanently deleted, or put in the Trash for an item with an assetId */
     deletedAt: string;
+    /** The file name it had when it was deleted, when that was kept. Left out for a permanently deleted item while this session hides people, pets or tags */
+    originalFileName?: string;
     /** Whether it was Locked when it was deleted */
     wasLocked: boolean;
 };
@@ -25177,7 +25446,7 @@ export type WorkflowEventTriggerResponseDto = {
 export type PluginOtherTemplateResponseDto = {
     /** What the person must choose before the automation can be turned on */
     blanks?: PluginTemplateBlankDto[];
-    /** Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value */
+    /** Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety, advanced; ignore any other value */
     categories?: string[];
     /** Template description */
     description: string;
@@ -25195,6 +25464,10 @@ export type PluginOtherTemplateResponseDto = {
     suggest?: PluginTemplateSuggestDto;
     /** Template title */
     title: string;
+    /** For a template that needs Advanced: its actions and blocks, as a workflow tree. Build the automation from this instead of steps; a blank path steps.<index> means the action at that position in steps */
+    tree?: {
+        [key: string]: any;
+    }[];
     /** Trigger to store on a workflow, for example CloudBackupFailed */
     trigger: string;
     /** Ui hints, for example "smart-album" */
@@ -25209,7 +25482,7 @@ export type WorkflowPhotoTriggerResponseDto = {
 export type PluginTemplateResponseDto = {
     /** What the person must choose before the automation can be turned on */
     blanks?: PluginTemplateBlankDto[];
-    /** Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value */
+    /** Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety, advanced; ignore any other value */
     categories?: string[];
     /** Template description */
     description: string;
@@ -25227,6 +25500,10 @@ export type PluginTemplateResponseDto = {
     suggest?: PluginTemplateSuggestDto;
     /** Template title */
     title: string;
+    /** For a template that needs Advanced: its actions and blocks, as a workflow tree. Build the automation from this instead of steps; a blank path steps.<index> means the action at that position in steps */
+    tree?: {
+        [key: string]: any;
+    }[];
     /** Workflow trigger */
     trigger: WorkflowTrigger;
     /** Ui hints, for example "smart-album" */
@@ -25290,6 +25567,16 @@ export type WorkflowPreviewResponseDto = {
         result: WorkflowPreviewStepResult;
     }[];
     suggestedMaxDistance?: number;
+};
+export type WorkflowSuggestionResponseDto = {
+    /** How many photos in your library it would help with */
+    count: number;
+    /** The suggested template */
+    templateKey: string;
+};
+export type WorkflowSuggestionDismissDto = {
+    /** The template not to suggest again */
+    templateKey: string;
 };
 export type WorkflowTestRunPathDto = {
     /** Photos that take this path */
@@ -25776,8 +26063,11 @@ export type FoundFilesArchiveDto = {
 export type FrameFeedQueryDto = {
     /** `nextCursor` of the page before; leave out to start the feed */
     cursor?: string;
-    /** What to show, comma separated: `highlights` (the default), `memories`, `album:<album id>`, `person:<person id>`. A photo in any of them can show. */
+    /** What to show, comma separated: `highlights`, `memories`, `album:<album id>`, `person:<person id>`. A photo in any of them can show. Left out: what the household chose in frame settings. */
     sources?: string;
+};
+export type FrameImageQueryDto = {
+    size?: FrameImageSize;
 };
 export type GetAlbumInfoDto = {
     /** Return album metadata for suppressed content only */
@@ -26479,6 +26769,8 @@ export type MemorySearchDto = {
     "for"?: string;
     /** Memory ID */
     id?: string;
+    /** Also list memories made from shared spaces (`sourceSpace`), which hold other members’ items; left out otherwise */
+    includeSpaces?: boolean;
     /** Only the memories the owner hid (true); hidden memories are left out otherwise */
     isHidden?: boolean;
     /** Filter by saved status */
@@ -27794,6 +28086,8 @@ export type TrashItemsDto = {
     "type"?: AssetTypeEnum;
 };
 export type UploadSkipListDto = {
+    /** Also list what is still in the Trash, each with an assetId: not skipped yet, and can be brought back */
+    includeTrashed?: boolean;
     /** Items per page */
     limit?: number;
     /** Items to pass over, latest deletion first */
@@ -30817,6 +31111,18 @@ export function getUpgradeCheck(opts?: Oazapfts.RequestOpts) {
     }));
 }
 /**
+ * Repeat the library check after the last upgrade
+ */
+export function repeatUpgradeCheck(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: UpgradeCheckResponseDto;
+    }>("/admin/upgrade-check", {
+        ...opts,
+        method: "POST"
+    }));
+}
+/**
  * List all groups
  */
 export function getAllUserGroupsAdmin(opts?: Oazapfts.RequestOpts) {
@@ -32739,6 +33045,24 @@ export function appendAssetUploadResource({ uploadComplete, uploadDraftInteropVe
     }));
 }
 /**
+ * Attach iPhone edit companions to a resumable photo upload
+ */
+export function attachAssetUploadCompanions({ id, body }: {
+    id: string;
+    body: {
+        /** Photos adjustment data (AAE), at most 1 MB */
+        adjustmentData?: Blob;
+        /** The unedited original, when the photo uploaded is the rendered edit */
+        unadjustedOriginal?: Blob;
+    };
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/assets/uploads/${encodeURIComponent(id)}/companions`, oazapfts.multipart({
+        ...opts,
+        method: "PUT",
+        body
+    })));
+}
+/**
  * Negotiate a resource-scoped direct upload data channel
  */
 export function negotiateAssetUploadDirect({ id, assetUploadDirectDescriptionDto }: {
@@ -32927,6 +33251,33 @@ export function createCastMediaUrl({ id, castMediaUrlCreateDto }: {
         method: "POST",
         body: castMediaUrlCreateDto
     })));
+}
+/**
+ * List the iPhone edit companions of an asset
+ */
+export function getAssetCompanions({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: AssetCompanionFileResponseDto[];
+    }>(`/assets/${encodeURIComponent(id)}/companions`, {
+        ...opts
+    }));
+}
+/**
+ * Download an iPhone edit companion of an asset
+ */
+export function downloadAssetCompanion({ id, kind }: {
+    id: string;
+    kind: "ios-adjustment" | "ios-unadjusted";
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchBlob<{
+        status: 200;
+        data: Blob;
+    }>(`/assets/${encodeURIComponent(id)}/companions/${encodeURIComponent(kind)}`, {
+        ...opts
+    }));
 }
 /**
  * Discard a Create result
@@ -37019,6 +37370,44 @@ export function getFeedUnseenCount(opts?: Oazapfts.RequestOpts) {
     }));
 }
 /**
+ * List paired frames
+ */
+export function getFrameDevices(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FrameDeviceDto[];
+    }>("/frames/devices", {
+        ...opts
+    }));
+}
+/**
+ * Remove a frame
+ */
+export function revokeFrameDevice({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/frames/devices/${encodeURIComponent(id)}`, {
+        ...opts,
+        method: "DELETE"
+    }));
+}
+/**
+ * Rename a frame or change what it shows
+ */
+export function updateFrameDevice({ id, frameDeviceUpdateDto }: {
+    id: string;
+    frameDeviceUpdateDto: FrameDeviceUpdateDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FrameDeviceDto;
+    }>(`/frames/devices/${encodeURIComponent(id)}`, oazapfts.json({
+        ...opts,
+        method: "PATCH",
+        body: frameDeviceUpdateDto
+    })));
+}
+/**
  * Read the frame feed
  */
 export function getFrameFeed({ cursor, sources }: {
@@ -37034,6 +37423,174 @@ export function getFrameFeed({ cursor, sources }: {
     }))}`, {
         ...opts
     }));
+}
+/**
+ * Pair a frame with its code
+ */
+export function claimFramePairing({ framePairClaimDto }: {
+    framePairClaimDto: FramePairClaimDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FrameDeviceDto;
+    }>("/frames/pair/claim", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: framePairClaimDto
+    })));
+}
+/**
+ * Make a code for a frame to enter
+ */
+export function createFramePairOffer(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FramePairOfferResponseDto;
+    }>("/frames/pair/offer", {
+        ...opts,
+        method: "POST"
+    }));
+}
+/**
+ * Ask whether a frame entered the code
+ */
+export function getFramePairOffer({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FramePairOfferStatusDto;
+    }>(`/frames/pair/offer/${encodeURIComponent(id)}`, {
+        ...opts
+    }));
+}
+/**
+ * Read the household’s frame settings
+ */
+export function getFrameSettings(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FrameSettingsDto;
+    }>("/frames/settings", {
+        ...opts
+    }));
+}
+/**
+ * Change the household’s frame settings
+ */
+export function updateFrameSettings({ frameSettingsDto }: {
+    frameSettingsDto: FrameSettingsDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FrameSettingsDto;
+    }>("/frames/settings", oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: frameSettingsDto
+    })));
+}
+/**
+ * Read a photo of a paired frame’s feed
+ */
+export function getPairedFrameImage({ id, size, xFrameleafFrameToken }: {
+    id: string;
+    size?: FrameImageSize;
+    xFrameleafFrameToken: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchBlob<{
+        status: 200;
+        data: Blob;
+    }>(`/frames/v1/assets/${encodeURIComponent(id)}/image${QS.query(QS.explode({
+        size
+    }))}`, {
+        ...opts,
+        headers: oazapfts.mergeHeaders(opts?.headers, {
+            "x-frameleaf-frame-token": xFrameleafFrameToken
+        })
+    }));
+}
+/**
+ * Read a paired frame’s feed
+ */
+export function getPairedFrameFeed({ cursor, sources, xFrameleafFrameToken }: {
+    cursor?: string;
+    sources?: string;
+    xFrameleafFrameToken: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FrameFeedResponseDto;
+    }>(`/frames/v1/feed${QS.query(QS.explode({
+        cursor,
+        sources
+    }))}`, {
+        ...opts,
+        headers: oazapfts.mergeHeaders(opts?.headers, {
+            "x-frameleaf-frame-token": xFrameleafFrameToken
+        })
+    }));
+}
+/**
+ * Read how a paired frame should look
+ */
+export function getPairedFrameLook({ xFrameleafFrameToken }: {
+    xFrameleafFrameToken: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FrameSettingsLookDto;
+    }>("/frames/v1/look", {
+        ...opts,
+        headers: oazapfts.mergeHeaders(opts?.headers, {
+            "x-frameleaf-frame-token": xFrameleafFrameToken
+        })
+    }));
+}
+/**
+ * Ask whether a frame was paired
+ */
+export function pollFramePairing({ framePairPollDto }: {
+    framePairPollDto: FramePairPollDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FramePairPollResponseDto;
+    }>("/frames/v1/pair/poll", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: framePairPollDto
+    })));
+}
+/**
+ * Pair a frame with a code from Settings
+ */
+export function redeemFramePairCode({ framePairRedeemDto }: {
+    framePairRedeemDto: FramePairRedeemDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FramePairRedeemResponseDto;
+    }>("/frames/v1/pair/redeem", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: framePairRedeemDto
+    })));
+}
+/**
+ * Start pairing a frame
+ */
+export function startFramePairing({ framePairStartDto }: {
+    framePairStartDto: FramePairStartDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FramePairStartResponseDto;
+    }>("/frames/v1/pair/start", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: framePairStartDto
+    })));
 }
 /**
  * Get a help article
@@ -39299,9 +39856,10 @@ export function updateMediaWatch({ assetId, mediaWatchUpdateDto }: {
 /**
  * Retrieve memories
  */
-export function searchMemories({ $for, id, isHidden, isSaved, isTrashed, isUpcoming, order, page, size, slim, $type }: {
+export function searchMemories({ $for, id, includeSpaces, isHidden, isSaved, isTrashed, isUpcoming, order, page, size, slim, $type }: {
     $for?: string;
     id?: string;
+    includeSpaces?: boolean;
     isHidden?: boolean;
     isSaved?: boolean;
     isTrashed?: boolean;
@@ -39318,6 +39876,7 @@ export function searchMemories({ $for, id, isHidden, isSaved, isTrashed, isUpcom
     }>(`/memories${QS.query(QS.explode({
         "for": $for,
         id,
+        includeSpaces,
         isHidden,
         isSaved,
         isTrashed,
@@ -39481,9 +40040,10 @@ export function addMemoryShowLess({ memoryShowLessDto }: {
 /**
  * Retrieve memories statistics
  */
-export function memoriesStatistics({ $for, id, isHidden, isSaved, isTrashed, isUpcoming, order, page, size, slim, $type }: {
+export function memoriesStatistics({ $for, id, includeSpaces, isHidden, isSaved, isTrashed, isUpcoming, order, page, size, slim, $type }: {
     $for?: string;
     id?: string;
+    includeSpaces?: boolean;
     isHidden?: boolean;
     isSaved?: boolean;
     isTrashed?: boolean;
@@ -39500,6 +40060,7 @@ export function memoriesStatistics({ $for, id, isHidden, isSaved, isTrashed, isU
     }>(`/memories/statistics${QS.query(QS.explode({
         "for": $for,
         id,
+        includeSpaces,
         isHidden,
         isSaved,
         isTrashed,
@@ -44076,6 +44637,17 @@ export function serverIdentityChallenge({ serverIdentityChallengeDto }: {
     })));
 }
 /**
+ * Whether a library move has paused uploads and changes, and until when
+ */
+export function getLibraryMoveNotice(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: LibraryMoveNoticeDto;
+    }>("/server/library-move", {
+        ...opts
+    }));
+}
+/**
  * Manager machine-authenticated library move pause status (renews the named operation)
  */
 export function getManagerLibraryMovePause({ operationId, xFrameleafManager }: {
@@ -45644,6 +46216,21 @@ export function getStudioMovieSongs({ query }: {
         data: StudioMovieSongDto[];
     }>(`/studio/movies/songs${QS.query(QS.explode({
         query
+    }))}`, {
+        ...opts
+    }));
+}
+/**
+ * Preview a Through the years movie
+ */
+export function getStudioMovieYears({ personId }: {
+    personId: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: StudioMovieYearsDto;
+    }>(`/studio/movies/through-the-years${QS.query(QS.explode({
+        personId
     }))}`, {
         ...opts
     }));
@@ -49075,7 +49662,8 @@ export function getMyUnseenCount(opts?: Oazapfts.RequestOpts) {
 /**
  * List what I deleted that is not uploaded again
  */
-export function getUploadSkips({ limit, offset }: {
+export function getUploadSkips({ includeTrashed, limit, offset }: {
+    includeTrashed?: boolean;
     limit?: number;
     offset?: number;
 }, opts?: Oazapfts.RequestOpts) {
@@ -49083,6 +49671,7 @@ export function getUploadSkips({ limit, offset }: {
         status: 200;
         data: UploadSkipListResponseDto;
     }>(`/users/me/upload-skips${QS.query(QS.explode({
+        includeTrashed,
         limit,
         offset
     }))}`, {
@@ -49422,6 +50011,29 @@ export function previewWorkflow({ workflowPreviewDto }: {
         ...opts,
         method: "POST",
         body: workflowPreviewDto
+    })));
+}
+/**
+ * Suggested templates
+ */
+export function getWorkflowSuggestions(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: WorkflowSuggestionResponseDto[];
+    }>("/workflows/suggestions", {
+        ...opts
+    }));
+}
+/**
+ * Dismiss a suggestion
+ */
+export function dismissWorkflowSuggestion({ workflowSuggestionDismissDto }: {
+    workflowSuggestionDismissDto: WorkflowSuggestionDismissDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText("/workflows/suggestions/dismiss", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: workflowSuggestionDismissDto
     })));
 }
 /**
@@ -52269,6 +52881,19 @@ export enum SourceType {
     Exif = "exif",
     Manual = "manual"
 }
+export enum FrameClockStyle {
+    Off = "off",
+    Time = "time",
+    TimeAndDate = "timeAndDate"
+}
+export enum FrameNightMode {
+    Off = "off",
+    Dim = "dim"
+}
+export enum FrameImageSize {
+    Preview = "preview",
+    Thumbnail = "thumbnail"
+}
 export enum HelpAskRole {
     User = "user",
     Assistant = "assistant"
@@ -52592,6 +53217,10 @@ export enum LibraryScanStopReason {
     PathsChanged = "paths_changed",
     LibraryRemoved = "library_removed",
     OwnerDeleted = "owner_deleted"
+}
+export enum LibraryThumbnailMode {
+    Ahead = "ahead",
+    OnDemand = "on-demand"
 }
 export enum FolderAlbumExisting {
     Match = "match",
@@ -54337,6 +54966,9 @@ export enum StudioMovieMusicKind {
     Generated = "generated",
     Song = "song"
 }
+export enum StudioMovieTemplate {
+    ThroughTheYears = "through-the-years"
+}
 export enum StudioMovieSongKind {
     Audio = "audio",
     Video = "video"
@@ -54787,7 +55419,9 @@ export enum FrameleafSetupTheme {
 }
 export enum TakeoutFormat {
     Google = "google",
-    Flickr = "flickr"
+    Flickr = "flickr",
+    Whatsapp = "whatsapp",
+    Telegram = "telegram"
 }
 export enum TakeoutPairState {
     Suggested = "suggested",

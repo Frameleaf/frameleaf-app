@@ -25,7 +25,7 @@ const tools = vi.hoisted(() => ({
   save: vi.fn(),
   loadLatest: vi.fn(),
 }));
-const occasions = vi.hoisted(() => ({ getMemoryOccasions: vi.fn() }));
+const occasions = vi.hoisted(() => ({ getMemoryOccasions: vi.fn(), listPushDevices: vi.fn() }));
 vi.mock('$app/navigation', () => ({ invalidateAll: vi.fn(), beforeNavigate: vi.fn(), goto: vi.fn() }));
 vi.mock('$lib/frameleaf/own-preferences-draft', () => ({ createOwnPreferencesDraft: () => tools }));
 vi.mock('$lib/managers/auth-manager.svelte', () => ({ authManager: { preferences: {}, user: {} } }));
@@ -38,6 +38,7 @@ vi.mock('@frameleaf/sdk', async (original) => ({
   getMySmartAlbums: vi.fn().mockResolvedValue({ enabled: false, albums: [] }),
   // FL-880: cast until the SDK is regenerated with this endpoint
   getMemoryOccasions: occasions.getMemoryOccasions,
+  listPushDevices: occasions.listPushDevices,
 }));
 
 const values = (overrides: Record<string, unknown> = {}) => ({
@@ -48,6 +49,9 @@ const values = (overrides: Record<string, unknown> = {}) => ({
   'memories.duration': 5,
   'memories.occasions': true,
   'memories.occasionRegion': 'auto',
+  'memories.onThisDayPush': true,
+  'memories.pushTime': '09:00',
+  'memories.pushTimeZone': '',
   'people.enabled': false,
   'people.sidebarWeb': true,
   'people.minimumFaces': 3,
@@ -84,8 +88,45 @@ describe('FeatureSettings: Tools & sidebar (ACCOUNT-P4)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     occasions.getMemoryOccasions.mockResolvedValue({ hasParent: true });
+    occasions.listPushDevices.mockResolvedValue({ devices: [{ id: 'phone' }] });
     tools.draft = values();
     tools.baseline = values();
+  });
+
+  describe('a photo from this day (FL-2019)', () => {
+    const daily = () => screen.getByRole('switch', { name: 'Send me a photo from this day' });
+
+    it('chooses the time, and sends this browser’s time zone with it', async () => {
+      render(FeatureSettings);
+      await fireEvent.click(screen.getByText('Memories options'));
+      expect(daily()).toBeChecked();
+      const time = screen.getByLabelText('Time of day for the photo');
+      expect(time).toHaveValue('09:00');
+      expect(screen.getByText(/uses the server’s time zone until you change the time here/)).toBeInTheDocument();
+
+      await fireEvent.change(time, { target: { value: '07:30' } });
+      expect(tools.set).toHaveBeenCalledWith('memories.pushTime', '07:30');
+      expect(tools.set).toHaveBeenCalledWith(
+        'memories.pushTimeZone',
+        new Intl.DateTimeFormat().resolvedOptions().timeZone,
+      );
+
+      // a cleared field keeps the time there was
+      tools.set.mockClear();
+      await fireEvent.change(time, { target: { value: '' } });
+      expect(tools.set).not.toHaveBeenCalled();
+      await fireEvent.click(daily());
+      expect(tools.set).toHaveBeenCalledWith('memories.onThisDayPush', false);
+    });
+
+    it('is held off until a phone or tablet can get notifications', async () => {
+      occasions.listPushDevices.mockResolvedValue({ devices: [] });
+      render(FeatureSettings);
+      await fireEvent.click(screen.getByText('Memories options'));
+      expect(await screen.findByText(/^No phone or tablet is set up for notifications yet/)).toBeInTheDocument();
+      expect(daily()).not.toBeChecked();
+      expect(screen.queryByLabelText('Time of day for the photo')).not.toBeInTheDocument();
+    });
   });
 
   describe("Mother's Day and Father's Day (FL-880)", () => {

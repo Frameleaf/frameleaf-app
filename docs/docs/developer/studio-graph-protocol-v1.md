@@ -2350,8 +2350,8 @@ Adds a title. Payload: `text`, `at`, optional `duration`, `style`, `position`, `
 
 A `style` (of `title.add` and of the `clip.update` patch) is one of:
 
-- `Minimal` or `plain`: writes `fontWeight: "medium"` and nothing else.
-- `Bold` or `bold`: writes `fontWeight: "bold"` and nothing else.
+- `Minimal` or `plain`: writes `fontWeight: "medium"` and no other field.
+- `Bold` or `bold`: writes `fontWeight: "bold"` and no other field.
 - a preset `id` of the catalogue's `titleStyles.presets`, or one of the aliases `Serif` (`quote`), `Outline` (`outline-pill`), `Lower third` (`lower-third`) and `Caption bar` (`badge`).
 
 A preset writes every field of its `fields` in the catalogue, and `fontSize`:
@@ -2361,7 +2361,7 @@ step     = clamp( round( canvas height × heightFactor ), min, max )      height
 fontSize = round( step × fontSize.multiplier )                           round: nearest, halves towards positive infinity
 ```
 
-computed in doubles. The canvas height is the project's (`metadata.height`). A preset also **removes** `backgroundColor`, `textShadow` and `stroke` from the title when its `fields` do not have them. So a preset replaces the look of an earlier preset whole, while `Minimal` and `Bold` change the weight and leave the rest (`clip.update/style-replaces-style`, `…/style-bold-keeps-preset-fields`). A later change of the canvas does not resize a title.
+computed in doubles. The canvas height is the project's (`metadata.height`). A preset also **removes** `backgroundColor`, `textShadow` and `stroke` from the title when its `fields` do not have them, and always `fontWeightValue`, `fillType`, `moreStrokes` and `moreShadows` (14.3.4); `Minimal` and `Bold` remove `fontWeightValue` alone. So a preset replaces the look of an earlier preset whole, while `Minimal` and `Bold` change the weight and leave the rest (`clip.update/style-replaces-style`, `…/style-bold-keeps-preset-fields`). A later change of the canvas does not resize a title.
 
 `text` and `label` are not changed by a style. In `clip.update` an empty `style` is refused (`invalid`); `title.add` reads it as absent (`title.add/empty-style-is-ignored`).
 
@@ -2379,31 +2379,39 @@ Every `style` field is optional. A field left out is unchanged. `null` removes t
 
 **Colours.** A colour in these commands is `#rrggbb` or `#rrggbbaa` (hexadecimal digits of either case; the last pair is alpha, `00` clear to `ff` opaque), and is stored exactly as given. Every other CSS form (`#rgb`, `rgb()`, `rgba()`, names, `oklch()`) is refused (`…/colour-with-alpha`, `…/colour-rgba-function`, `…/colour-short-hex`). A stored graph may still hold other forms, because the web editor's colour fields and its caption styles write them: the caption styles write `rgba(r, g, b, a)` for `backgroundColor` and for `textShadow.color`. A native client reads such a value as the colour it names. The forms a native client must read are `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb(r, g, b)` and `rgba(r, g, b, a)` (render spec X12); for any other CSS form it keeps the value and draws the field's default. When it rewrites the field, it writes `#rrggbb` followed by `round(a × 255)` as two hexadecimal digits (`rgba(0, 0, 0, 0.55)` becomes `#0000008c`). The render spec (`studio/spec/layers.md`, `studio/spec/text.md`) says how the alpha is applied.
 
-| `style` field      | Value                                                         | Absent in the graph means  |
-| ------------------ | ------------------------------------------------------------- | -------------------------- |
-| `color`            | colour; _kept_                                                | (always present)           |
-| `fontSize`         | 8..500, in pixels of the canvas                               | 60                         |
-| `fontFamily`       | a family of `fonts.families` in the parameter catalogue       | `Inter` (`fonts.default`)  |
-| `fontWeight`       | `normal`, `medium`, `semibold` or `bold` (400, 500, 600, 700) | `normal`                   |
-| `fontWeightValue`  | integer 100..900: the weight as a number (below)              | the weight of `fontWeight` |
-| `fontStyle`        | `normal` or `italic`                                          | `normal`                   |
-| `underline`        | boolean                                                       | `false`                    |
-| `strikethrough`    | boolean: a line through the text                              | `false`                    |
-| `textCase`         | `none`, `upper` (all caps) or `smallCaps`                     | `none`                     |
-| `lineHeight`       | 0.5..3, a multiple of the font size                           | 1.2                        |
-| `letterSpacing`    | −20..100, in pixels                                           | 0                          |
-| `textPadding`      | 0..160, in pixels                                             | 16                         |
-| `backgroundColor`  | colour                                                        | no background              |
-| `backgroundRadius` | 0..999 (the editor offers 0..200; a pill style writes 999)    | 0                          |
-| `textShadow`       | `{ offsetX, offsetY, blur, color }`, or `null`                | no shadow                  |
-| `stroke`           | `{ width, color }`, or `null`                                 | no outline                 |
-| `textStyleScale`   | 0.5..6; not clearable; see below                              | 1                          |
+| `style` field        | Value                                                         | Absent in the graph means  |
+| -------------------- | ------------------------------------------------------------- | -------------------------- |
+| `color`              | colour; _kept_                                                | (always present)           |
+| `fontSize`           | 8..500, in pixels of the canvas                               | 60                         |
+| `fontFamily`         | a family of `fonts.families` in the parameter catalogue       | `Inter` (`fonts.default`)  |
+| `fontWeight`         | `normal`, `medium`, `semibold` or `bold` (400, 500, 600, 700) | `normal`                   |
+| `fontWeightValue`    | integer 100..900: the weight as a number (below)              | the weight of `fontWeight` |
+| `fontStyle`          | `normal` or `italic`                                          | `normal`                   |
+| `underline`          | boolean                                                       | `false`                    |
+| `strikethrough`      | boolean: a line through the text                              | `false`                    |
+| `textCase`           | `none`, `upper` (all caps) or `smallCaps`                     | `none`                     |
+| `lineHeight`         | 0.5..3, a multiple of the font size                           | 1.2                        |
+| `letterSpacing`      | −20..100, in pixels                                           | 0                          |
+| `textPadding`        | 0..160, in pixels                                             | 16                         |
+| `backgroundColor`    | colour                                                        | no background              |
+| `backgroundRadius`   | 0..999 (the editor offers 0..200; a pill style writes 999)    | 0                          |
+| `textShadow`         | `{ offsetX, offsetY, blur, color }`, or `null`                | no shadow                  |
+| `stroke`             | `{ width, color }`, or `null`                                 | no outline                 |
+| `moreStrokes`        | 1..8 of the same object, or `null`                            | no further outline         |
+| `moreShadows`        | 1..8 of the same object, or `null`                            | no further shadow          |
+| `fillType`           | `solid` or `linear`: a two-colour gradient                    | `solid`                    |
+| `gradientStartColor` | colour                                                        | the title's `color`        |
+| `gradientEndColor`   | colour                                                        | `#8b5cf6`                  |
+| `gradientAngle`      | −180..180, in degrees; 0 runs left to right                   | 0                          |
+| `textStyleScale`     | 0.5..6; not clearable; see below                              | 1                          |
 
 `textShadow` and `stroke` are written whole: every field of the object is required and no other is allowed. `offsetX` and `offsetY` are −100..100, `blur` is 0..160, and `width` is 0..24. `textAlign` and `verticalAlign` are not `style` fields: `clip.update`'s `position` writes them (12.6.2).
 
+**`moreStrokes`** and **`moreShadows`** are the strokes and shadows after the first, each entry with every field of `stroke` or `textShadow` in the same ranges. The list is written whole. Strokes are drawn in order, `stroke` first, so the widest belongs first; shadows lie under each other in order, `textShadow` on top. **`fillType`** `linear` fills the letters drawn in the title's own `color` with a gradient; the colours and angle are kept, and not drawn, while it is `solid` or absent. Render rules: `studio/spec/text.md` X12.
+
 **`fontFamily`.** The value is a family **name** of the engine's font catalogue, exactly as `fonts.families` of `studio/graph-parameters-v1.json` spells it. Any other string is refused, and so is a URL or a file name: a font named by locator never resolves (`studio/resource-inventory.json`, kind `font`). The catalogue also lists each family's weights; the engine does not check that the family has the weight asked for, and neither does this command. Section 14.3.5 says which families a native client draws.
 
-**`textStyleScale`** is the editor's scale control. It applies only to a title that has `textStylePresetId` (a title given a preset style, 14.3.2), and it writes the title's own preset again, whole, at the new scale: every field of the preset's `fields` in the catalogue, with `backgroundColor`, `textShadow` and `stroke` removed when the preset has none, and then, with `s` the scale and `round` as in 14.3.2:
+**`textStyleScale`** is the editor's scale control. It applies only to a title that has `textStylePresetId` (a title given a preset style, 14.3.2), and it writes the title's own preset again, whole, at the new scale: every field of the preset's `fields` in the catalogue, with `backgroundColor`, `textShadow` and `stroke` removed when the preset has none, `fillType`, `moreStrokes` and `moreShadows` removed always, and then, with `s` the scale and `round` as in 14.3.2:
 
 ```text
 fontSize         = round( fontSize of 14.3.2 × s )

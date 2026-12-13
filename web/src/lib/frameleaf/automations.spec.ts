@@ -5,12 +5,14 @@ import {
   type PluginTemplateResponseDto,
 } from '@frameleaf/sdk';
 import {
+  approvalGroups,
   automationParts,
   availableTemplates,
   blanksAnswered,
   changesLibraryPhotos,
   draftFromTemplate,
   filterTemplates,
+  givesUpIn,
   templateBlankLabel,
   templateKeyName,
   templateText,
@@ -311,7 +313,7 @@ describe('templateKeyName', () => {
 describe('templateText and templateBlankLabel', () => {
   const catalogue: Record<string, string> = {
     automation_template_chat_images_title: 'Chat pictures',
-    automation_template_chat_images_description: 'From chat apps',
+    automation_template_chat_images_about: 'From chat apps',
     automation_template_blank_home_tag_place: 'Where home is',
   };
   const $t = (key: string) => catalogue[key] ?? key;
@@ -477,6 +479,43 @@ describe('draftFromTemplate', () => {
     expect(() => draftFromTemplate(inTheWay, { x: 'a' })).toThrow(TemplateBlankError);
   });
 
+  it('records the template it was set up from', () => {
+    expect(draftFromTemplate(template(), {}).extra).toEqual({ template: 'immich-plugin-core#chat-images' });
+  });
+
+  it('builds an Advanced template from its tree, writing a step blank into the action at that position', () => {
+    const share = { method: 'core#assetShare', config: { userIds: [] } };
+    const archive = { method: 'core#assetArchive', config: { inverse: false } };
+    const tree = [
+      { kind: 'wait', config: { minutes: 60 }, paths: [] },
+      {
+        kind: 'split',
+        paths: [
+          { source: { filter: { isScreenshot: { eq: true } } }, steps: [archive] },
+          { source: null, steps: [share] },
+        ],
+      },
+    ];
+    const advanced = template({
+      steps: [archive, share],
+      blanks: [{ key: 'with', kind: 'user', label: 'Who', path: 'steps.1.config.userIds' }],
+      ...({ tree } as object),
+    });
+    const draft = draftFromTemplate(advanced, { with: ['u1'] });
+    expect(draft.tree).toMatchObject([
+      { kind: 'wait', config: { minutes: 60 }, paths: [] },
+      {
+        kind: 'split',
+        paths: [
+          { source: { filter: { isScreenshot: { eq: true } } }, steps: [{ method: 'core#assetArchive' }] },
+          { source: null, steps: [{ method: 'core#assetShare', config: { userIds: ['u1'] } }] },
+        ],
+      },
+    ]);
+    expect(draft.steps.map(({ method }) => method)).toEqual(['core#assetArchive', 'core#assetShare']);
+    expect(share.config).toEqual({ userIds: [] });
+  });
+
   it('says whether every blank is answered', () => {
     expect(blanksAnswered(template(), {})).toBe(true);
     expect(blanksAnswered(withBlanks, { person: ['p1'] })).toBe(false);
@@ -501,5 +540,48 @@ describe('changesLibraryPhotos (FL-1971)', () => {
     const off = draftWith(['core#assetTrash']);
     off.steps[0].enabled = false;
     expect(changesLibraryPhotos(off, withTrash)).toBe(false);
+  });
+});
+
+describe('photos waiting to be answered (FL-2017)', () => {
+  const request = (workflowId: string, n: number, askedAt: string, answerBy: string) => ({
+    id: `${workflowId}-${n}`,
+    workflowId,
+    workflowName: `server ${workflowId}`,
+    assetId: `asset-${n}`,
+    askedAt,
+    answerBy,
+  });
+
+  it('groups by automation in list order, under the listed name, with the earliest deadline', () => {
+    const groups = approvalGroups(
+      [
+        request('gone', 1, '2026-12-01T00:00:00.000Z', '2026-12-08T00:00:00.000Z'),
+        request('b', 1, '2026-12-03T00:00:00.000Z', '2026-12-04T00:00:00.000Z'),
+        request('a', 1, '2026-12-04T00:00:00.000Z', '2026-12-11T00:00:00.000Z'),
+        request('b', 2, '2026-12-02T00:00:00.000Z', '2026-12-09T00:00:00.000Z'),
+      ],
+      [
+        { id: 'a', name: 'Ask before sharing' },
+        { id: 'b', name: null },
+      ],
+    );
+    expect(groups.map(({ id, name, requests, answerBy }) => [id, name, requests.length, answerBy])).toEqual([
+      ['a', 'Ask before sharing', 1, '2026-12-11T00:00:00.000Z'],
+      ['b', '', 2, '2026-12-04T00:00:00.000Z'],
+      ['gone', 'server gone', 1, '2026-12-08T00:00:00.000Z'],
+    ]);
+    expect(approvalGroups([], [{ id: 'a', name: 'A' }])).toEqual([]);
+  });
+
+  it('gives up in hours under a day, and in days after that', () => {
+    const now = Date.parse('2026-12-10T00:00:00.000Z');
+    const at = (hours: number) => new Date(now + hours * 3_600_000).toISOString();
+    expect(givesUpIn(at(0.5), format, now)).toBe('automation_approvals_gives_up_soon');
+    expect(givesUpIn(at(-2), format, now)).toBe('automation_approvals_gives_up_soon');
+    expect(givesUpIn(at(1), format, now)).toBe('automation_approvals_gives_up_hours({"count":1})');
+    expect(givesUpIn(at(23.5), format, now)).toBe('automation_approvals_gives_up_hours({"count":23})');
+    expect(givesUpIn(at(30), format, now)).toBe('automation_approvals_gives_up_days({"count":1})');
+    expect(givesUpIn(at(72), format, now)).toBe('automation_approvals_gives_up_days({"count":3})');
   });
 });

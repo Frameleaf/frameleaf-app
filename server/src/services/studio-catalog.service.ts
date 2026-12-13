@@ -176,6 +176,7 @@ export class StudioCatalogService {
         hasAudio: false,
         audioCodec: null,
         videoCodec: null,
+        sourceTimecode: null,
         ...UNKNOWN_MEDIA_COLOR,
         source: 'stored',
       };
@@ -205,6 +206,7 @@ export class StudioCatalogService {
         hasAudio: null,
         audioCodec: null,
         videoCodec: null,
+        sourceTimecode: storedColor?.sourceTimecode ?? null,
         ...studioMediaColorOf(storedColor),
         source: 'stored',
       };
@@ -228,6 +230,8 @@ export class StudioCatalogService {
       hasAudio: probe.audioStreams.length > 0,
       audioCodec: audio?.codecName ?? null,
       videoCodec: video.codecName,
+      // FL-1930: the probe just read the file; the stored one covers a probe that found none
+      sourceTimecode: probe.format.timecode ?? storedColor?.sourceTimecode ?? null,
       // an original whose metadata has not been extracted yet has no stored row: the probe just made answers
       ...studioMediaColorOf(storedColor ?? video),
       source: 'probe',

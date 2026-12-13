@@ -17,7 +17,7 @@ import { WorkflowTable } from 'src/schema/tables/workflow.table.js';
 import { anyUuid, nsfwAssetIdExists, searchAssetBuilder, withTags } from 'src/utils/database.js';
 import { withDatabaseCleanup } from 'src/utils/execution-database.js';
 import { effectiveVisibility } from 'src/utils/locked.js';
-import { mapWorkflowActions } from 'src/utils/workflow-definition.js';
+import { mapWorkflowActions, workflowActions } from 'src/utils/workflow-definition.js';
 import { type WorkflowSource, workflowDefinitionHash } from 'src/utils/workflow-source.js';
 
 /** The EXIF fields a workflow plugin receives with an asset (AssetV1). */
@@ -115,6 +115,11 @@ export type WorkflowRunWait = WorkflowRunWaitInsert & {
   finishedAt: Date | null;
   createdAt: Date;
 };
+
+/** FL-2008: the path a run took. Frameleaf up to 1.3.12 stored it as a JSON string, read here as the list it holds. */
+const loggedPath = sql<WorkflowRunLog['path']>`CASE jsonb_typeof("workflow_log_detail"."path")
+  WHEN 'string' THEN ("workflow_log_detail"."path" #>> '{}')::jsonb
+  ELSE "workflow_log_detail"."path" END`.as('path');
 
 @Injectable()
 export class WorkflowRepository {
@@ -589,7 +594,7 @@ export class WorkflowRepository {
         'workflow_log_detail.attempt',
         'workflow_log_detail.errorCode',
         'workflow_log_detail.error',
-        'workflow_log_detail.path',
+        loggedPath,
       ])
       .where('workflow_log.workflowId', '=', id)
       .select((eb) => [
@@ -620,7 +625,8 @@ export class WorkflowRepository {
           attempt,
           errorCode: errorCode ?? null,
           error: error ?? null,
-          path: path ? (JSON.stringify(path) as never) : null,
+          // through text: a parameter sent as jsonb is encoded once more, and would be stored as a string
+          path: path ? sql`${JSON.stringify(path)}::text::jsonb` : null,
         })
         .execute();
       return id;
@@ -811,7 +817,7 @@ export class WorkflowRepository {
         'workflow_log.triggerDataId',
         'workflow_log.result',
         'workflow_log_detail.attempt',
-        'workflow_log_detail.path',
+        loggedPath,
       ])
       .where('workflow_log.workflowId', '=', workflowId)
       .where('workflow_log.runId', '=', runId)
@@ -852,14 +858,17 @@ export class WorkflowRepository {
         )
           throw new ConflictException('Workflow changed before plugin state could be saved');
       }
+      // the owner chose an album while the step was finding one by name: theirs stays
+      const definition = row?.definition as WorkflowDefinitionDocument | undefined;
+      const stored = workflowActions(definition?.steps ?? []).find((step) => step.id === stepId)?.config;
+      if (stored?.albumName && Array.isArray(stored.albumIds) && stored.albumIds.length > 0) return;
       await tx
         .updateTable('workflow_step')
         .where('id', '=', stepId)
         .where('workflowId', '=', workflowId)
         .set({ config: config as any })
         .execute();
-      if (!row) return;
-      const definition = row.definition as WorkflowDefinitionDocument;
+      if (!definition) return;
       const updated = {
         ...definition,
         // FL-1975: the step can sit inside a block's path

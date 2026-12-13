@@ -180,6 +180,7 @@ const SHARED_LINK_ROUTES = new Set([
  */
 const ORIGINAL_TRANSFER_ROUTES = new Set([
   'GET albums/:id/desktop-offline/originals/:assetId',
+  'GET assets/:id/companions/:kind',
   'GET assets/:id/original',
   'GET develop-batches/:id/download',
   'POST download/archive',
@@ -340,6 +341,16 @@ const RATE_LIMITED_ROUTES: Record<string, RateLimitRule> = {
     limit: 20,
     windowSeconds: 600,
   },
+  // FL-858: pairing a frame, and what a paired frame reads
+  'POST frames/pair/claim': RATE_LIMITS.framePair,
+  'POST frames/pair/offer': RATE_LIMITS.framePair,
+  'GET frames/pair/offer/:id': RATE_LIMITS.frameRead,
+  'POST frames/v1/pair/start': RATE_LIMITS.framePair,
+  'POST frames/v1/pair/redeem': RATE_LIMITS.framePair,
+  'POST frames/v1/pair/poll': RATE_LIMITS.frameRead,
+  'GET frames/v1/feed': RATE_LIMITS.frameRead,
+  'GET frames/v1/look': RATE_LIMITS.frameRead,
+  'GET frames/v1/assets/:id/image': RATE_LIMITS.frameRead,
 };
 
 const isAdminPermission = (permission: AuthenticatedOptions['permission']) =>

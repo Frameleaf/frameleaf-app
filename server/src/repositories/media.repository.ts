@@ -66,6 +66,7 @@ import { parseFfprobeColorRange } from 'src/utils/media-policy.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { tryParseRational } from 'src/utils/rational-time.js';
 import { RawRenderError, type RawRenderOptions, renderRawWithLibRaw } from 'src/utils/raw-renderer.js';
+import { sourceTimecodeOf } from 'src/utils/source-timecode.js';
 import { stillConverters } from 'src/utils/still-converters.js';
 
 /**
@@ -490,8 +491,14 @@ export class MediaRepository {
     return sharpProcessPool.run('renderFontSpecimen', args, AbortSignal.any(signals));
   }
 
-  async generateThumbnail(input: string | Buffer, options: GenerateThumbnailOptions, output: string): Promise<void> {
-    return sharpProcessPool.run('generateThumbnail', [input, options, output]);
+  async generateThumbnail(
+    input: string | Buffer,
+    options: GenerateThumbnailOptions,
+    output: string,
+    /** Outside a job, a limit of the caller's own (FL-980: a first view's time budget). */
+    signal?: AbortSignal,
+  ): Promise<void> {
+    return sharpProcessPool.run('generateThumbnail', [input, options, output], signal);
   }
 
   async generateImageThumbnails(
@@ -821,6 +828,7 @@ export class MediaRepository {
       format: {
         formatName: results.format.format_name,
         formatLongName: results.format.format_long_name,
+        timecode: sourceTimecodeOf(results as Parameters<typeof sourceTimecodeOf>[0]),
         duration: this.parseFloat(results.format.duration),
         bitrate: this.parseInt(results.format.bit_rate),
       },

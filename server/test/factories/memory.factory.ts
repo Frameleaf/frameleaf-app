@@ -31,6 +31,7 @@ export class MemoryFactory {
       showAt: newDate(),
       hideAt: newDate(),
       occasion: null,
+      sourceSpaceId: null,
       ...dto,
     });
   }
@@ -41,6 +42,10 @@ export class MemoryFactory {
   }
 
   build() {
-    return { ...this.value, assets: this.#assets.map((asset) => asset.build()) };
+    return {
+      ...this.value,
+      sourceSpace: null as { id: string; name: string } | null,
+      assets: this.#assets.map((asset) => asset.build()),
+    };
   }
 }

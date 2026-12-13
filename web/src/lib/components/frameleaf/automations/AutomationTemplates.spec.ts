@@ -98,6 +98,7 @@ beforeEach(() => {
   plugins.pluginManager.templates = [];
   sdkMock.getWorkflowCapabilities.mockResolvedValue({ timezone: 'UTC', sourceFilters: true } as never);
   sdkMock.previewWorkflow.mockReturnValue(new Promise(() => {}) as never);
+  sdkMock.getWorkflowSuggestions.mockResolvedValue([]);
   Element.prototype.scrollIntoView ??= () => {};
 });
 
@@ -112,6 +113,19 @@ describe('AutomationTemplates', () => {
 
     expect(cards()).toHaveLength(40);
     expect(screen.queryByRole('button', { name: /^Show all/ })).not.toBeInTheDocument();
+  });
+
+  it('labels only a template that carries a tree as Advanced (FL-1978)', () => {
+    const branching = { ...template({ key: 'x#split', title: 'Split' }), tree: [{ kind: 'split', paths: [] }] };
+    render(AutomationTemplates, {
+      templates: [template(), template({ key: 'x#empty', title: 'Empty tree' }), branching],
+      onChoose: vi.fn(),
+    });
+
+    const [plain, empty, advanced] = cards();
+    expect(within(plain).queryByText('Advanced')).not.toBeInTheDocument();
+    expect(within(empty).queryByText('Advanced')).not.toBeInTheDocument();
+    expect(within(advanced).getByText('Advanced')).toBeInTheDocument();
   });
 
   it('filters by category tab and by search, and says the selected tab', async () => {
@@ -204,7 +218,7 @@ describe('AutomationTemplates', () => {
     render(AutomationTemplates, { templates: [legacy], onChoose });
 
     const card = screen.getByRole('button', { name: new RegExp(en.automation_template_screenshots_smart_album_title) });
-    expect(card).toHaveTextContent(en.automation_template_screenshots_smart_album_description);
+    expect(card).toHaveTextContent(en.automation_template_screenshots_smart_album_about);
     expect(card).not.toHaveTextContent(/asset/i);
 
     await fireEvent.click(card);

@@ -36,8 +36,11 @@ import {
   getHiddenContentFilter,
   hiddenFromSession,
   memoryHasNoHiddenItem,
+  memoryInCurrentSpace,
+  memoryItemStillInSpace,
   withHiddenContentFilter,
 } from 'src/utils/database.js';
+import { hasGoodDate } from 'src/utils/date-sanity.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { isNotLocked, isOnTimelineWhateverLock, isTimelineVisible, revealedLockScope } from 'src/utils/locked.js';
 /**
@@ -130,12 +133,21 @@ const memorySlimAssetColumns = [
 /** FL-1394: the city each item was taken in, which names an "on this day" memory ("One year ago in Jasper"). */
 const memoryAssetCity = (eb: ExpressionBuilder<DB, 'asset'>) =>
   eb.selectFrom('asset_exif').select('asset_exif.city').whereRef('asset_exif.assetId', '=', 'asset.id').as('city');
+/** FL-829: the shared space a memory was made from, by its current name; null for the owner's own memories. */
+const memorySourceSpace = () =>
+  sql<{ id: string; name: string } | null>`(
+    select json_build_object('id', source_space.id, 'name', source_space."albumName")
+    from album as source_space
+    where source_space.id = "memory"."sourceSpaceId"
+  )`.as('sourceSpace');
 const withMemoryAssetFilters = <O>(
   qb: SelectQueryBuilder<DB, 'asset' | 'memory_asset', O>,
   options: MemoryPrivacyOptions,
 ) =>
   withHiddenContentFilter(qb, options)
     .where(libraryScopePredicate(LibraryScope.Personal))
+    // FL-829: an item of a space's memory only while the space still shows it
+    .where(memoryItemStillInSpace())
     .where((eb) =>
       eb.not(
         eb.exists(
@@ -259,71 +271,76 @@ export class MemoryRepository implements IBulkAsset {
       .execute();
   }
   searchBuilder(ownerId: string, dto: MemorySearchDto, options: MemoryPrivacyOptions = {}) {
-    return this.db
-      .selectFrom('memory')
-      .$if(dto.isSaved !== undefined, (qb) => qb.where('isSaved', '=', dto.isSaved!))
-      .$if(dto.type !== undefined, (qb) => qb.where('type', '=', dto.type!))
-      .$if(dto.for !== undefined, (qb) =>
-        qb
-          .where((where) => where.or([where('showAt', 'is', null), where('showAt', '<=', dto.for!)]))
-          .where((where) => where.or([where('hideAt', 'is', null), where('hideAt', '>=', dto.for!)])),
-      )
-      .$if(dto.isUpcoming !== undefined, (qb) => {
-        const now = DateTime.now().toJSDate();
-        return dto.isUpcoming
-          ? qb.where('showAt', '>', now)
-          : qb.where((where) => where.or([where('showAt', 'is', null), where('showAt', '<=', now)]));
-      })
-      .where('deletedAt', dto.isTrashed ? 'is not' : 'is', null)
-      .where('ownerId', '=', ownerId)
-      .$if(options.onlyIds !== undefined, (qb) =>
-        hasItems(options.onlyIds) ? qb.where('memory.id', 'in', options.onlyIds) : qb.where(sql<boolean>`false`),
-      )
-      .$if(hasItems(options.excludeIds), (qb) => qb.where('memory.id', 'not in', options.excludeIds!))
-      .$if(hasItems(options.excludeTypes), (qb) =>
-        qb.where('memory.type', 'not in', options.excludeTypes! as MemoryType[]),
-      )
-      .$if(hasItems(options.excludeDates), (qb) =>
-        qb.where((eb) =>
-          eb.not(
-            eb.and([
-              // FL-880: a Mother's Day or Father's Day memory belongs to its date too
-              eb.or([
-                eb('memory.type', 'in', [MemoryType.OnThisDay, MemoryType.Birthday]),
-                eb('memory.occasion', 'is not', null),
+    return (
+      this.db
+        .selectFrom('memory')
+        .$if(dto.isSaved !== undefined, (qb) => qb.where('isSaved', '=', dto.isSaved!))
+        .$if(dto.type !== undefined, (qb) => qb.where('type', '=', dto.type!))
+        .$if(dto.for !== undefined, (qb) =>
+          qb
+            .where((where) => where.or([where('showAt', 'is', null), where('showAt', '<=', dto.for!)]))
+            .where((where) => where.or([where('hideAt', 'is', null), where('hideAt', '>=', dto.for!)])),
+        )
+        .$if(dto.isUpcoming !== undefined, (qb) => {
+          const now = DateTime.now().toJSDate();
+          return dto.isUpcoming
+            ? qb.where('showAt', '>', now)
+            : qb.where((where) => where.or([where('showAt', 'is', null), where('showAt', '<=', now)]));
+        })
+        .where('deletedAt', dto.isTrashed ? 'is not' : 'is', null)
+        // FL-829: only for a client that asks, as it must say whose items these are; one named by id is always read
+        .$if(!dto.includeSpaces && dto.id === undefined, (qb) => qb.where('memory.sourceSpaceId', 'is', null))
+        .where('ownerId', '=', ownerId)
+        .$if(options.onlyIds !== undefined, (qb) =>
+          hasItems(options.onlyIds) ? qb.where('memory.id', 'in', options.onlyIds) : qb.where(sql<boolean>`false`),
+        )
+        .$if(hasItems(options.excludeIds), (qb) => qb.where('memory.id', 'not in', options.excludeIds!))
+        .$if(hasItems(options.excludeTypes), (qb) =>
+          qb.where('memory.type', 'not in', options.excludeTypes! as MemoryType[]),
+        )
+        .$if(hasItems(options.excludeDates), (qb) =>
+          qb.where((eb) =>
+            eb.not(
+              eb.and([
+                // FL-880: a Mother's Day or Father's Day memory belongs to its date too
+                eb.or([
+                  eb('memory.type', 'in', [MemoryType.OnThisDay, MemoryType.Birthday]),
+                  eb('memory.occasion', 'is not', null),
+                ]),
+                eb(sql`to_char("memory"."memoryAt" at time zone 'UTC', 'MM-DD')`, 'in', options.excludeDates!),
               ]),
-              eb(sql`to_char("memory"."memoryAt" at time zone 'UTC', 'MM-DD')`, 'in', options.excludeDates!),
+            ),
+          ),
+        )
+        .$if(hasItems(options.excludeSubjectIds), (qb) =>
+          qb.where((eb) =>
+            eb.or([
+              // FL-58 pet stories name their pet as `petId`
+              eb(sql`coalesce("memory"."data"->>'subjectId', "memory"."data"->>'petId')`, 'is', null),
+              eb(
+                sql`coalesce("memory"."data"->>'subjectId', "memory"."data"->>'petId')`,
+                'not in',
+                options.excludeSubjectIds!,
+              ),
             ]),
           ),
-        ),
-      )
-      .$if(hasItems(options.excludeSubjectIds), (qb) =>
-        qb.where((eb) =>
-          eb.or([
-            // FL-58 pet stories name their pet as `petId`
-            eb(sql`coalesce("memory"."data"->>'subjectId', "memory"."data"->>'petId')`, 'is', null),
-            eb(
-              sql`coalesce("memory"."data"->>'subjectId', "memory"."data"->>'petId')`,
-              'not in',
-              options.excludeSubjectIds!,
-            ),
-          ]),
-        ),
-      )
-      .where((eb) =>
-        eb.exists(
-          eb
-            .selectFrom('memory_asset')
-            .innerJoin('asset', 'asset.id', 'memory_asset.assetId')
-            .select('memory_asset.memoriesId')
-            .whereRef('memory_asset.memoriesId', '=', 'memory.id')
-            .where(isTimelineVisible('asset', options.revealLockedOwnerId))
-            .where('asset.deletedAt', 'is', null)
-            .$call((qb) => withMemoryAssetFilters(qb, options)),
-        ),
-      )
-      .where((eb) => withoutPrivateOnlyMemories(eb, options))
-      .where(memoryHasNoHiddenItem(sql.ref('memory.id'), options));
+        )
+        .where((eb) =>
+          eb.exists(
+            eb
+              .selectFrom('memory_asset')
+              .innerJoin('asset', 'asset.id', 'memory_asset.assetId')
+              .select('memory_asset.memoriesId')
+              .whereRef('memory_asset.memoriesId', '=', 'memory.id')
+              .where(isTimelineVisible('asset', options.revealLockedOwnerId))
+              .where('asset.deletedAt', 'is', null)
+              .$call((qb) => withMemoryAssetFilters(qb, options)),
+          ),
+        )
+        .where((eb) => withoutPrivateOnlyMemories(eb, options))
+        .where(memoryHasNoHiddenItem(sql.ref('memory.id'), options))
+        .where(memoryInCurrentSpace())
+    );
   }
   @GenerateSql(
     { params: [DummyValue.UUID, {}, { excludeNsfw: true }] },
@@ -360,6 +377,7 @@ export class MemoryRepository implements IBulkAsset {
         ).as('assets'),
       )
       .selectAll('memory')
+      .select(memorySourceSpace())
       .$call((qb) => {
         if (dto.order === AssetOrderWithRandom.Random) {
           return qb.orderBy(sql`RANDOM()`);
@@ -441,6 +459,8 @@ export class MemoryRepository implements IBulkAsset {
     const memories = this.searchBuilder(ownerId, { type: MemoryType.OnThisDay }, options)
       // an On this day memory shows from the start of its day, which is kept as that day in UTC
       .where('memory.showAt', '=', new Date(`${day}T00:00:00.000Z`))
+      // FL-829: memories from shared spaces are not announced (notifications for them are a later story)
+      .where('memory.sourceSpaceId', 'is', null)
       .select('memory.id');
     return (
       this.db
@@ -489,6 +509,8 @@ export class MemoryRepository implements IBulkAsset {
       .where('type', '=', type)
       .where('memoryAt', '>=', from)
       .where('memoryAt', '<=', to)
+      // FL-829: a memory made from a shared space is not the owner's own one
+      .where('sourceSpaceId', 'is', null)
       .execute();
     return rows.map(({ memoryAt }) => memoryAt);
   }
@@ -536,12 +558,29 @@ export class MemoryRepository implements IBulkAsset {
         .execute()
     );
   }
-  /** FL-1408: whether this owner has a memory of any kind, shown or not. No @GenerateSql, as above. */
+  /**
+   * FL-829: the shared spaces this owner already has a memory of this type from, shown from this instant, so a
+   * second generation pass does not make another. No @GenerateSql, as above.
+   */
+  async getSpaceMemorySources(ownerId: string, type: MemoryType, showAt: Date): Promise<Set<string>> {
+    const rows = await this.db
+      .selectFrom('memory')
+      .select(['sourceSpaceId'])
+      .where('ownerId', '=', ownerId)
+      .where('type', '=', type)
+      .where('showAt', '=', showAt)
+      .where('sourceSpaceId', 'is not', null)
+      .execute();
+    return new Set(rows.map(({ sourceSpaceId }) => sourceSpaceId!));
+  }
+  /** FL-1408: whether this owner has a memory of their own of any kind, shown or not. No @GenerateSql, as above. */
   async hasAny(ownerId: string): Promise<boolean> {
     const row = await this.db
       .selectFrom('memory')
       .select('id')
       .where('ownerId', '=', ownerId)
+      // FL-829: a space's memories say nothing about the owner's own library
+      .where('sourceSpaceId', 'is', null)
       .limit(1)
       .executeTakeFirst();
     return !!row;
@@ -555,6 +594,127 @@ export class MemoryRepository implements IBulkAsset {
       .where('deletedAt', 'is', null)
       .executeTakeFirst();
     return row?.first ?? null;
+  }
+  /**
+   * FL-829: other members' items, from each shared space this user belongs to and has left on for memories,
+   * taken on this calendar day in an earlier year. One query for every space, at most `perSpace` items from each,
+   * newest first. These are candidates only: what the space itself shows (Locked, sensitive, rule-hidden) is
+   * decided afterwards by the space's own visibility query. The user's own items are left out, as their own
+   * "on this day" memory already has them. No @GenerateSql, as above.
+   */
+  async getSpaceOnThisDayCandidates(
+    userId: string,
+    { year, month, day }: { year: number; month: number; day: number },
+    perSpace: number,
+  ): Promise<Array<{ spaceId: string; spaceName: string; id: string; localDateTime: Date }>> {
+    const { rows } = await sql<{ spaceId: string; spaceName: string; id: string; localDateTime: Date }>`
+      SELECT space.id AS "spaceId", space."albumName" AS "spaceName", item.id, item."localDateTime"
+      FROM public.album space
+      INNER JOIN public.album_user member
+        ON member."albumId" = space.id AND member."userId" = ${userId}::uuid AND member."includeInMemories"
+      CROSS JOIN LATERAL (
+        SELECT asset.id, asset."localDateTime"
+        FROM public.album_asset
+        INNER JOIN public.asset ON asset.id = album_asset."assetId"
+        WHERE album_asset."albumId" = space.id
+          AND asset."ownerId" <> ${userId}::uuid
+          AND asset."deletedAt" IS NULL
+          -- a memory never shows archived or sensitive items, so they don't take a place in the limit
+          AND ${isTimelineVisible('asset')}
+          AND asset.is_nsfw IS NOT TRUE
+          AND ${libraryScopePredicate(LibraryScope.Personal)}
+          AND date_part('month', (asset."localDateTime" at time zone 'UTC')::date) = ${month}
+          AND date_part('day', (asset."localDateTime" at time zone 'UTC')::date) = ${day}
+          AND date_part('year', (asset."localDateTime" at time zone 'UTC')::date) < ${year}
+          AND ${hasGoodDate('asset')}
+          AND asset."dateAccuracy" IS NULL
+          AND EXISTS (
+            SELECT FROM public.asset_file
+            WHERE asset_file."assetId" = asset.id AND asset_file.type = ${AssetFileType.Preview}
+          )
+        ORDER BY asset."localDateTime" DESC, asset.id
+        LIMIT ${perSpace}
+      ) item
+      WHERE space.kind = 'space' AND space."deletedAt" IS NULL
+    `.execute(this.db);
+    return rows;
+  }
+  /**
+   * FL-829: a spread of other members' items across one calendar year, from each shared space this user belongs
+   * to and has left on for memories, for that space's year in review. One query for every space; at most `perDay`
+   * items from any one local day and `perMonth` from any one month of each space. Candidates only, as above.
+   */
+  async getSpaceYearInReviewCandidates(
+    userId: string,
+    year: number,
+    perDay = 2,
+    perMonth = 10,
+  ): Promise<Array<{ spaceId: string; spaceName: string; id: string; month: number }>> {
+    const { rows } = await sql<{ spaceId: string; spaceName: string; id: string; month: number }>`
+      WITH candidate AS (
+        SELECT
+          space.id AS "spaceId",
+          space."albumName" AS "spaceName",
+          asset.id,
+          asset."localDateTime",
+          date_part('month', (asset."localDateTime" at time zone 'UTC')::date)::int AS month,
+          row_number() OVER (
+            PARTITION BY space.id, (asset."localDateTime" at time zone 'UTC')::date
+            ORDER BY asset."localDateTime" ASC, asset.id ASC
+          ) AS "dayRank"
+        FROM public.album space
+        INNER JOIN public.album_user member
+          ON member."albumId" = space.id AND member."userId" = ${userId}::uuid AND member."includeInMemories"
+        INNER JOIN public.album_asset ON album_asset."albumId" = space.id
+        INNER JOIN public.asset ON asset.id = album_asset."assetId"
+        WHERE space.kind = 'space'
+          AND space."deletedAt" IS NULL
+          AND asset."ownerId" <> ${userId}::uuid
+          AND asset."deletedAt" IS NULL
+          -- a memory never shows archived or sensitive items, so they don't take a place in the limit
+          AND ${isTimelineVisible('asset')}
+          AND asset.is_nsfw IS NOT TRUE
+          AND ${libraryScopePredicate(LibraryScope.Personal)}
+          AND asset."localDateTime" >= make_timestamptz(${year}::int, 1, 1, 0, 0, 0, 'UTC')
+          AND asset."localDateTime" < make_timestamptz(${year + 1}::int, 1, 1, 0, 0, 0, 'UTC')
+          AND EXISTS (
+            SELECT FROM public.asset_file
+            WHERE asset_file."assetId" = asset.id AND asset_file.type = ${AssetFileType.Preview}
+          )
+      ),
+      ranked AS (
+        SELECT *, row_number() OVER (PARTITION BY "spaceId", month ORDER BY "localDateTime" ASC, id ASC) AS "monthRank"
+        FROM candidate
+        WHERE "dayRank" <= ${perDay}
+      )
+      SELECT "spaceId", "spaceName", id, month FROM ranked
+      WHERE "monthRank" <= ${perMonth}
+      ORDER BY "spaceId", "localDateTime" ASC
+    `.execute(this.db);
+    return rows;
+  }
+  /**
+   * FL-829: memories made from a shared space their owner is no longer in. Reads already hide them the moment
+   * the owner leaves (`memoryInCurrentSpace`); this removes them, saved ones too, since none of their items can
+   * be opened any more. A space switched off for memories keeps its memories, hidden, so switching it back on
+   * brings them back. No @GenerateSql, as above.
+   */
+  async removeLeftSpaceMemories(ids: string[]): Promise<void> {
+    if (ids.length > 0) {
+      await this.db.deleteFrom('memory').where('id', 'in', ids).execute();
+    }
+  }
+  /** FL-829: the memories `removeLeftSpaceMemories` is for, read first so their highlight videos can go too. */
+  async getLeftSpaceMemories(): Promise<{ id: string; ownerId: string }[]> {
+    const { rows } = await sql<{ id: string; ownerId: string }>`
+      SELECT memory.id, memory."ownerId" FROM public.memory
+      WHERE memory."sourceSpaceId" IS NOT NULL
+        AND NOT EXISTS (
+          SELECT FROM public.album_user member
+          WHERE member."albumId" = memory."sourceSpaceId" AND member."userId" = memory."ownerId"
+        )
+    `.execute(this.db);
+    return rows;
   }
   /**
    * Pet stories (FL-58): the photos the owner confirmed each of their named, visible pets in, captured
@@ -792,6 +952,7 @@ export class MemoryRepository implements IBulkAsset {
     return this.db
       .selectFrom('memory')
       .selectAll('memory')
+      .select(memorySourceSpace())
       .select((eb) =>
         jsonArrayFrom(
           eb
@@ -811,7 +972,8 @@ export class MemoryRepository implements IBulkAsset {
       .$if(!system, (qb) =>
         qb
           .where((eb) => withoutPrivateOnlyMemories(eb, options))
-          .where(memoryHasNoHiddenItem(sql.ref('memory.id'), options)),
+          .where(memoryHasNoHiddenItem(sql.ref('memory.id'), options))
+          .where(memoryInCurrentSpace()),
       );
   }
   /**

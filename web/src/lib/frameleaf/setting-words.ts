@@ -11,6 +11,7 @@
  * them so the next stories can see what is left.
  */
 import type { MessageFormatter, Translations } from 'svelte-i18n';
+import { formatDateTime } from '$lib/frameleaf/date-format';
 import { presentedArea, SETTINGS_AREAS, type SettingsAreaId } from '$lib/frameleaf/settings-areas';
 import {
   configPathLabel,
@@ -225,6 +226,9 @@ export const PREFERENCE_WORDS: Readonly<Record<string, Words>> = Object.freeze({
     values: count('frameleaf_prefs_tools_seconds'),
   },
   'memories.occasions': { label: 'frameleaf_prefs_tools_memories_occasions' },
+  'memories.onThisDayPush': { label: 'frameleaf_prefs_tools_memories_day' },
+  'memories.pushTime': { label: 'frameleaf_prefs_tools_memories_day_time_label' },
+  'memories.pushTimeZone': { label: 'frameleaf_info_time_zone' },
   'memories.occasionRegion': {
     label: 'frameleaf_prefs_tools_memories_occasion_region',
     values: {
@@ -270,6 +274,13 @@ export const PREFERENCE_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   'display.hourCycle': { label: 'frameleaf_prefs_look_time_format' },
   // FL-556: Look & playback › Safety.
   'trash.reuploadUntil': { label: 'frameleaf_prefs_look_reupload' },
+  // FL-1625: Phones › Deleted photos. `since` is the time the server keeps for when it was turned on.
+  'backup.skipDeleted.enabled': { label: 'frameleaf_upload_skips_setting' },
+  'backup.skipDeleted.since': {
+    label: 'frameleaf_upload_skips_since_setting',
+    values: (_$t, value) =>
+      typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? formatDateTime(value) : undefined,
+  },
   // FL-1484: Your preferences › Where your photos are processed.
   'cloudProcessing.enabled': { label: 'frameleaf_prefs_processing_title' },
   // FL-832: Library care › Duplicates, which copy to suggest keeping.
@@ -323,6 +334,7 @@ const PREFERENCE_PAGES: Record<string, { area: SettingsAreaId; section: string }
   emailNotifications: { area: 'notifications', section: 'email-preferences' },
   notifications: { area: 'preferences', section: 'app-settings' },
   avatar: { area: 'preferences', section: 'account' },
+  backup: { area: 'utilities', section: 'phones' },
   purchase: { area: 'preferences', section: 'user-purchase-settings' },
   cast: { area: 'preferences', section: 'feature' },
   ...Object.fromEntries(Object.keys(TOOLS).map((path) => [path, { area: 'preferences', section: 'feature' }])),

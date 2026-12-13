@@ -40,10 +40,13 @@ it('passes a template icon, categories, photos, schedule, blanks and suggestion 
       templates: [
         { ...base, name: 'full', ...extras },
         { ...base, name: 'plain' },
+        // FL-1979: an app that knows no blocks would see only its actions, so this endpoint leaves it out
+        { ...base, name: 'advanced', tree: [{ kind: 'ask', config: {}, paths: [] }] },
       ],
     },
   ] as never);
-  const [full, plain] = await sut.searchTemplates();
+  const [full, plain, ...others] = await sut.searchTemplates();
+  expect(others).toEqual([]);
   expect(full).toMatchObject({ key: 'sample#full', ...extras });
   for (const field of Object.keys(extras)) {
     expect(plain).not.toHaveProperty(field);

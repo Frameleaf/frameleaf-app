@@ -57,7 +57,7 @@
   import Thumbhash from '$lib/components/Thumbhash.svelte';
   import { playbackCacheKey } from '$lib/frameleaf/playback-revision.svelte';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
-  import { getAssetUrls } from '$lib/utils';
+  import { getAssetUrls, showsSdrForHdr } from '$lib/utils';
   import { AdaptiveImageLoader, type QualityList } from '$lib/utils/adaptive-image-loader.svelte';
   import { scaleToCover, scaleToFit, type Size } from '$lib/utils/container-utils';
   import { getAltText } from '$lib/utils/thumbnail-util';
@@ -147,11 +147,15 @@
   // Read through a derived value so the loader is rebuilt only when the range itself changes, not
   // whenever another prop of this component does.
   const loaderRange = $derived(dynamicRange);
+  // FL-2080: the HDR copy of a new photo arrives while its ordinary picture is open. It replaces that picture as the
+  // other dynamic range does: in place, keeping the zoom.
+  const loaderVariant = $derived(`${dynamicRange}:${showsSdrForHdr(asset, dynamicRange)}`);
 
-  let lastReady = $state<{ key: string; range: typeof dynamicRange; url: string }>();
+  let lastReady = $state<{ key: string; variant: string; url: string }>();
   const adaptiveImageLoader = $derived.by(() => {
     void loaderKey;
     const range = loaderRange;
+    const variant = loaderVariant;
     const key = loaderKey;
 
     return untrack(
@@ -162,8 +166,8 @@
           onUrlChange: (url) => {
             // Retain the focused image until the replacement baseline/HDR preview is ready.
             const thumbnail = getAssetUrls(asset, sharedLink, range).thumbnail;
-            if (!range || !lastReady || lastReady.key !== key || lastReady.range === range || url !== thumbnail) {
-              lastReady = { key, range, url };
+            if (!range || !lastReady || lastReady.key !== key || lastReady.variant === variant || url !== thumbnail) {
+              lastReady = { key, variant, url };
             }
             onUrlChange?.(url);
           },
@@ -345,7 +349,7 @@
           bind:ref={originalElement}
         />
       {/if}
-      {#if dynamicRange && lastReady?.key === loaderKey && lastReady.range !== dynamicRange && status.quality.preview !== 'success' && status.quality.original !== 'success'}
+      {#if dynamicRange && lastReady?.key === loaderKey && lastReady.variant !== loaderVariant && status.quality.preview !== 'success' && status.quality.original !== 'success'}
         <img src={lastReady.url} alt="" aria-hidden="true" class="pointer-events-none absolute inset-0 size-full" />
       {/if}
     </div>

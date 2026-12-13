@@ -11,6 +11,7 @@ import {
   AssetType,
   AssetVisibility,
   ChecksumAlgorithm,
+  LibraryThumbnailMode,
   MemoryType,
   Permission,
   SharedLinkType,
@@ -56,6 +57,8 @@ export type Library = {
   folderAlbums: boolean;
   /** FL-1837: which folders become albums; null or left out, an album for every folder. */
   folderAlbumOptions?: FolderAlbumOptions | null;
+  /** FL-980: when the library's thumbnails are made; left out, ahead. */
+  thumbnailMode?: LibraryThumbnailMode;
   id: string;
   ownerId: string;
   createdAt: Date;
@@ -124,6 +127,10 @@ export type Memory = {
   isSaved: boolean;
   /** FL-880: the occasion a person recap was made for, when it was */
   occasion?: string | null;
+  /** FL-829: the shared space a memory of other members' items was made from */
+  sourceSpaceId?: string | null;
+  /** FL-829: that space, by its current name, as memory reads select it */
+  sourceSpace?: { id: string; name: string } | null;
   /** each item with the city it was taken in, which names an "on this day" memory (FL-1394) */
   assets: (ShallowDehydrateObject<MapAsset> & { city?: string | null })[];
 };
