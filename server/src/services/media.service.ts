@@ -165,7 +165,7 @@ import { rational, toDisplaySeconds } from 'src/utils/rational-time.js';
 import { RawRenderError, type RawRenderFailure } from 'src/utils/raw-renderer.js';
 import { openRenderArtifact } from 'src/utils/render-artifact.js';
 import { getStudioHdrProxyCommand, planStudioHdrProxy } from 'src/utils/studio-hdr-proxy.js';
-import { thumbnailsWaitForView } from 'src/utils/thumbnail-mode.js';
+import { previewIsRead, thumbnailsWaitForView } from 'src/utils/thumbnail-mode.js';
 import { getOutputDimensions } from 'src/utils/transform.js';
 import {
   STITCHED_PLAYBACK_MAX_HEIGHT,
@@ -333,6 +333,7 @@ export class MediaService extends BaseService {
       force,
       fullsizeEnabled: isFullsizeEnabled,
       hdrBackfill: true,
+      previewsRead: previewIsRead(config.machineLearning),
     });
     await this.jobRepository.queueSelection(
       JobName.AssetGenerateThumbnails,
@@ -556,6 +557,11 @@ export class MediaService extends BaseService {
     // (search, faces) is still queued; while any of it reads the preview, the preview is made now as before.
     if (thumbnailsWaitForView(asset, config.machineLearning, { onDemand })) {
       this.logger.verbose(`Thumbnail generation skipped for asset ${id}: made when first viewed`);
+      return JobStatus.Skipped;
+    }
+    // asked for by a view, and an earlier request's job has made everything since
+    const has = (type: AssetFileType) => asset.files.some((file) => file.type === type);
+    if (onDemand && asset.thumbhash && has(AssetFileType.Thumbnail) && has(AssetFileType.Preview)) {
       return JobStatus.Skipped;
     }
 

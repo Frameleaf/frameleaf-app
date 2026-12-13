@@ -1465,7 +1465,8 @@ export class AssetMediaService extends BaseService {
   /**
    * FL-980: the missing thumbnail or preview of a photo in an on-demand library, made now. A plain still is made
    * through the image worker within `ON_DEMAND_BUDGET_MS`, at most `ON_DEMAND_CONCURRENCY` at once; anything else
-   * (a video, RAW, an edited or Locked photo, or one that took too long) is left to its thumbnail job, queued here.
+   * (a video, RAW, an edited or Locked photo, or one that took too long) is left to its thumbnail job. That job is
+   * queued either way: it makes what a single size lacks (the thumbhash, the other sizes, the HDR copies).
    * Nothing (undefined) for a photo of any other library.
    */
   private async makeThumbnailOnDemand(
@@ -1483,6 +1484,7 @@ export class AssetMediaService extends BaseService {
       !asset.isLocked &&
       mimeTypes.isWebSupportedImage(asset.originalPath);
     const { image } = await this.getConfig({ withCache: true });
+    let made: string | undefined;
     if (plainStill && onDemandRenders < ON_DEMAND_CONCURRENCY) {
       onDemandRenders++;
       const options = type === AssetFileType.Preview ? image.preview : image.thumbnail;
@@ -1514,7 +1516,7 @@ export class AssetMediaService extends BaseService {
           isProgressive,
           isTransparent: false,
         });
-        return path;
+        made = path;
       } catch (error) {
         this.logger.debug(`On-demand ${type} for asset ${id} is left to its job: ${error}`);
         await this.storageRepository.unlink(staged).catch(() => {});
@@ -1524,7 +1526,7 @@ export class AssetMediaService extends BaseService {
     }
 
     await this.jobRepository.queue({ name: JobName.AssetGenerateThumbnails, data: { id, onDemand: true } });
-    return new ThumbnailPendingResponse();
+    return made ?? new ThumbnailPendingResponse();
   }
 
   async viewThumbnail(

@@ -1,6 +1,7 @@
 <script lang="ts">
   import BrokenAsset from '$lib/components/assets/BrokenAsset.svelte';
   import Image from '$lib/components/Image.svelte';
+  import { isPendingPlaceholder } from '$lib/utils/pending-placeholder';
   import { Icon } from '@frameleaf/ui';
   import { mdiEyeOffOutline } from '@mdi/js';
   import { t } from 'svelte-i18n';
@@ -56,7 +57,7 @@
   /** A photo that is getting ready is asked for again this often. */
   const PENDING_RETRY_MS = 30_000;
   /**
-   * FL-980: a library that makes previews when first viewed answers with a 1×1 placeholder while it makes one.
+   * FL-980: a library that makes previews when first viewed answers with a placeholder while it makes one.
    * The tile is a plain square meanwhile and asks again after 1, 2, 4, 8, 16 and then every 30 seconds, eight
    * times at most; scrolling back to it starts again.
    */
@@ -68,7 +69,6 @@
   let attempt = $state(0);
   let waiting = $state(false);
   let waits = $state(0);
-  let image = $state<HTMLImageElement>();
   $effect(() => {
     void url;
     phase = 'loading';
@@ -80,10 +80,6 @@
   const withRetry = (base: string, retry: number) =>
     retry > 0 ? `${base}${base.includes('?') ? '&' : '?'}retry=${retry}` : base;
   const source = $derived(withRetry(url, attempt));
-
-  /** The server's stand-in while it makes a first-view thumbnail: one pixel. A real thumbnail never is. */
-  const isPlaceholder = (element: HTMLImageElement | undefined) =>
-    element?.naturalWidth === 1 && element.naturalHeight === 1;
 
   // FL-980: behind the plain square, ask again off screen; the tile shows the picture once a real one comes back.
   $effect(() => {
@@ -102,7 +98,7 @@
           'load',
           () => {
             attempt = next;
-            if (isPlaceholder(asked)) {
+            if (isPendingPlaceholder(asked)) {
               waits += 1;
             } else {
               waiting = false;
@@ -144,10 +140,6 @@
   });
 
   const setLoaded = () => {
-    if (isPlaceholder(image)) {
-      waiting = true;
-      return;
-    }
     phase = 'loaded';
     onComplete?.(false);
   };
@@ -195,10 +187,10 @@
   ></span>
 {:else}
   <Image
-    bind:ref={image}
     src={source}
     onLoad={setLoaded}
     onError={setErrored}
+    onPending={() => (waiting = true)}
     class={[
       'object-cover',
       pending && phase === 'loading' ? 'fl-thumb-pending' : 'bg-gray-300 dark:bg-gray-700',

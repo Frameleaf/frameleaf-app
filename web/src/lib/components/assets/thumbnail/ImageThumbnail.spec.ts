@@ -209,15 +209,17 @@ describe('ImageThumbnail component', () => {
   });
 });
 
-// FL-980: a library that makes previews when first viewed answers with a 1×1 placeholder while it makes one.
+// FL-980: a library that makes previews when first viewed answers with a 3×7 placeholder while it makes one.
 describe('a thumbnail made when first viewed (FL-980)', () => {
   const url = '/api/assets/a/thumbnail?size=thumbnail';
+  /** The placeholder's width; it is 7 high. */
+  const PLACEHOLDER = 3;
   let probes: HTMLImageElement[];
 
   const sized = (element: HTMLImageElement, size: number) => {
     Object.defineProperties(element, {
       naturalWidth: { value: size, configurable: true },
-      naturalHeight: { value: size, configurable: true },
+      naturalHeight: { value: size === PLACEHOLDER ? 7 : size, configurable: true },
     });
   };
   const answer = async (element: HTMLImageElement, size: number) => {
@@ -242,7 +244,7 @@ describe('a thumbnail made when first viewed (FL-980)', () => {
   it('shows a plain bordered square, not the stretched placeholder, and does not call it loaded', async () => {
     const onComplete = vi.fn();
     const { baseElement } = render(ImageThumbnail, { url, altText: 'Test image', widthStyle: '200px', onComplete });
-    await answer(baseElement.querySelector('img')!, 1);
+    await answer(baseElement.querySelector('img')!, PLACEHOLDER);
 
     expect(baseElement.querySelector('img')).toBeNull();
     const square = baseElement.querySelector<HTMLElement>('[data-thumbnail-waiting]')!;
@@ -255,13 +257,13 @@ describe('a thumbnail made when first viewed (FL-980)', () => {
   it('asks again behind the square, waiting longer each time, and shows the thumbnail once it is made', async () => {
     const onComplete = vi.fn();
     const { baseElement } = render(ImageThumbnail, { url, altText: 'Test image', widthStyle: '200px', onComplete });
-    await answer(baseElement.querySelector('img')!, 1);
+    await answer(baseElement.querySelector('img')!, PLACEHOLDER);
 
     await vi.advanceTimersByTimeAsync(999);
     expect(probes).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(1);
     expect(probes[0]).toHaveAttribute('src', `${url}&retry=1`);
-    await answer(probes[0], 1);
+    await answer(probes[0], PLACEHOLDER);
 
     await vi.advanceTimersByTimeAsync(1999);
     expect(probes).toHaveLength(1);
@@ -279,10 +281,10 @@ describe('a thumbnail made when first viewed (FL-980)', () => {
 
   it('stops asking after eight tries', async () => {
     const { baseElement } = render(ImageThumbnail, { url, altText: 'Test image', widthStyle: '200px' });
-    await answer(baseElement.querySelector('img')!, 1);
+    await answer(baseElement.querySelector('img')!, PLACEHOLDER);
     for (let index = 0; index < 8; index++) {
       await vi.advanceTimersByTimeAsync(30_000);
-      await answer(probes[index], 1);
+      await answer(probes[index], PLACEHOLDER);
     }
 
     await vi.advanceTimersByTimeAsync(5 * 60_000);
@@ -292,7 +294,7 @@ describe('a thumbnail made when first viewed (FL-980)', () => {
 
   it('stops asking when the tile leaves the screen', async () => {
     const { baseElement, unmount } = render(ImageThumbnail, { url, altText: 'Test image', widthStyle: '200px' });
-    await answer(baseElement.querySelector('img')!, 1);
+    await answer(baseElement.querySelector('img')!, PLACEHOLDER);
     unmount();
 
     await vi.advanceTimersByTimeAsync(60_000);

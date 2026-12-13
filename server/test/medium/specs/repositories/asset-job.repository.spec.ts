@@ -632,6 +632,12 @@ describe(AssetJobRepository.name, () => {
       const caughtUp = await consume(sut.streamForThumbnailJob({ force: false, fullsizeEnabled: false }));
       expect(caughtUp.map(({ id }) => id).toSorted()).toEqual([ahead.id, uploaded.id].toSorted());
 
+      // while machine learning reads previews, they are caught up like any other
+      const withPreviewsRead = await sut
+        .selectionForThumbnailJob({ force: false, fullsizeEnabled: false, previewsRead: true })
+        .execute();
+      expect(withPreviewsRead.map(({ id }) => id).toSorted()).toEqual([onDemand.id, ahead.id, uploaded.id].toSorted());
+
       // the scan's own thumbnail job reads the library's choice with the photo, in the same query
       await expect(sut.getForGenerateThumbnailJob(onDemand.id)).resolves.toMatchObject({
         libraryThumbnailMode: LibraryThumbnailMode.OnDemand,

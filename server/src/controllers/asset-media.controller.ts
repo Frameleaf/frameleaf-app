@@ -59,9 +59,9 @@ import { downloadVisitorOf } from 'src/utils/shared-link-activity.js';
 import { MAX_XMP_BYTES } from 'src/utils/xmp-sidecar.js';
 import { FileNotEmptyValidator, UUIDParamDto } from 'src/validation.js';
 
-/** FL-980: one grey pixel, shown where a thumbnail is still being made. */
+/** FL-980: grey, 3×7 pixels so a client can tell it from a picture (the web's `isPendingPlaceholder`). */
 const THUMBNAIL_PLACEHOLDER = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR42mO4CwAA3wDehPEKOwAAAABJRU5ErkJggg==',
+  'iVBORw0KGgoAAAANSUhEUgAAAAMAAAAHCAAAAADo0qh1AAAADklEQVR42mNoaGhgwIEBkxwKgXsS6tAAAAAASUVORK5CYII=',
   'base64',
 );
 
@@ -291,24 +291,28 @@ export class AssetMediaController {
           )
         : await this.service.viewThumbnail(auth, id, dto, via);
 
+    const hasAuthorizationHeader =
+      typeof req.headers.authorization === 'string' && req.headers.authorization.trim().length > 0;
+    // FL-980: being made for its first view; never kept, so the next request asks again. A browser gets a placeholder.
+    // A native app would keep and show that as the photo, so it gets "not found", as for any thumbnail not made yet.
+    const sendPending = ({ retryAfterSeconds }: ThumbnailPendingResponse) => {
+      res.header('Cache-Control', 'no-store').header('Retry-After', String(retryAfterSeconds));
+      if (hasAuthorizationHeader) {
+        throw new NotFoundException('Asset media not found');
+      }
+      res.status(202).type('image/png').send(THUMBNAIL_PLACEHOLDER);
+    };
+
     if (viewThumbnailRes instanceof FileDownloadResponse) {
       await sendFile(res, next, () => Promise.resolve(viewThumbnailRes), this.logger);
     } else if (viewThumbnailRes instanceof ThumbnailPendingResponse) {
-      // FL-980: being made for its first view; a placeholder that is never kept, so the next request asks again
-      res
-        .status(202)
-        .header('Cache-Control', 'no-store')
-        .header('Retry-After', String(viewThumbnailRes.retryAfterSeconds))
-        .type('image/png')
-        .send(THUMBNAIL_PLACEHOLDER);
+      sendPending(viewThumbnailRes);
     } else {
       // viewThumbnailRes is a AssetMediaRedirectResponse
       // which redirects to the original asset or a specific size to make better use of caching.
       // Clients authenticating via Authorization header (such as native apps without cookies) lose
       // the header when HTTP stacks like URLSession follow a 302 redirect, so serve inline for them.
       const { targetSize } = viewThumbnailRes;
-      const hasAuthorizationHeader =
-        typeof req.headers.authorization === 'string' && req.headers.authorization.trim().length > 0;
       if (hasAuthorizationHeader) {
         if (targetSize === 'original') {
           if (auth?.apiKey && !isGranted({ requested: [Permission.AssetDownload], current: auth.apiKey.permissions })) {
@@ -335,6 +339,10 @@ export class AssetMediaController {
               : await this.service.viewThumbnail(auth, id, nextDto, via);
           if (resolved instanceof FileDownloadResponse) {
             await sendFile(res, next, () => Promise.resolve(resolved), this.logger);
+            return;
+          }
+          if (resolved instanceof ThumbnailPendingResponse) {
+            sendPending(resolved);
             return;
           }
         }

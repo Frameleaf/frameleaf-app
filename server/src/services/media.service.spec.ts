@@ -138,6 +138,7 @@ describe(MediaService.name, () => {
           force: false,
           fullsizeEnabled: false,
           hdrBackfill: true,
+          previewsRead: true,
         });
       } finally {
         vi.unstubAllEnvs();
@@ -155,6 +156,7 @@ describe(MediaService.name, () => {
           force,
           fullsizeEnabled: false,
           hdrBackfill: true,
+          previewsRead: true,
         });
         expect(mocks.job.queueSelection).toHaveBeenCalledWith(JobName.AssetGenerateThumbnails, query);
         expect(mocks.job.queueSelection).toHaveBeenCalledWith(JobName.AssetEditThumbnailGeneration, query);
@@ -891,6 +893,18 @@ describe(MediaService.name, () => {
         expect(await sut.handleGenerateThumbnails({ id: made.id })).toEqual(JobStatus.Success);
 
         expect(mocks.media.generateImageThumbnails).toHaveBeenCalledTimes(2);
+      });
+
+      it('makes nothing again for a view whose photo has everything by now', async () => {
+        const asset = AssetFactory.from({ thumbhash: Buffer.from('thumbhash') })
+          .file({ type: AssetFileType.Thumbnail })
+          .file({ type: AssetFileType.Preview })
+          .exif()
+          .build();
+        mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(onDemand(asset));
+
+        expect(await sut.handleGenerateThumbnails({ id: asset.id, onDemand: true })).toEqual(JobStatus.Skipped);
+        expect(mocks.media.generateImageThumbnails).not.toHaveBeenCalled();
       });
 
       it('makes them while smart search or faces read the preview, which neither makes itself', async () => {

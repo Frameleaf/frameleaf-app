@@ -16,13 +16,17 @@ import {
  * on-demand library is left to its first view, so only what exists is checked. A correlated lookup of the
  * library's primary key, so a large library costs no extra query per asset.
  */
-export const thumbnailsMadeAhead = sql<boolean>`not exists (
+const madeAhead = sql<boolean>`not exists (
   select 1 from library
   where library.id = asset."libraryId" and library."thumbnailMode" = ${sql.lit(LibraryThumbnailMode.OnDemand)}
 )`;
 
+/** While machine learning reads previews (`previewsRead`), a photo of an on-demand library lacking one is caught up too. */
+export const thumbnailsMadeAhead = (previewsRead = false) =>
+  previewsRead ? sql<boolean>`(asset.type <> ${sql.lit(AssetType.Other)} or ${madeAhead})` : madeAhead;
+
 /** Smart search, faces, text reading and descriptions read a photo's preview; none of them makes one. */
-const previewIsRead = (machineLearning: SystemConfig['machineLearning']) =>
+export const previewIsRead = (machineLearning: SystemConfig['machineLearning']) =>
   isSmartSearchEnabled(machineLearning) ||
   isFacialRecognitionEnabled(machineLearning) ||
   isOcrEnabled(machineLearning) ||

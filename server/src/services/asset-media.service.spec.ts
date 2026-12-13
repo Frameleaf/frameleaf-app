@@ -2639,7 +2639,11 @@ describe(AssetMediaService.name, () => {
         );
         expect(response).toBeInstanceOf(FileDownloadResponse);
         expect(response).toMatchObject({ path });
-        expect(mocks.job.queue).not.toHaveBeenCalled();
+        // the rest (the thumbhash, the other sizes, the HDR copies) is the job's
+        expect(mocks.job.queue).toHaveBeenCalledExactlyOnceWith({
+          name: JobName.AssetGenerateThumbnails,
+          data: { id: asset.id, onDemand: true },
+        });
       });
 
       it('hands it to the thumbnail job and answers 202 when the render runs out of time', async () => {
