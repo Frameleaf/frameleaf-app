@@ -62,13 +62,25 @@ export function nextWorkflowOccurrence(schedule: WorkflowSchedule, after: Date, 
   return new CronTime(schedule.cron, timezone).getNextDateFrom(after, timezone).toJSDate();
 }
 
-export const workflowDefinitionHash = (definition: unknown): string =>
+const hashDefinition = (definition: unknown, withLearnedAlbums: boolean): string =>
   createHash('sha256')
     .update(
-      JSON.stringify(definition, (_key, value: unknown) =>
-        value && typeof value === 'object' && !Array.isArray(value)
-          ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
-          : value,
-      ),
+      JSON.stringify(definition, (_key, value: unknown) => {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+        const learned = !withLearnedAlbums && 'albumName' in value && !!value.albumName && 'albumIds' in value;
+        return Object.fromEntries(
+          Object.entries(learned ? { ...value, albumIds: [] } : value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+        );
+      }),
     )
     .digest('hex');
+
+/**
+ * What a workflow does, to tell whether it was edited. The album a step found or made by its name is left out:
+ * the engine stores that id as the first photo runs, and the photos queued before it must still run.
+ */
+export const workflowDefinitionHash = (definition: unknown): string => hashDefinition(definition, false);
+
+/** Whether `sha256` is this definition's hash, also one kept from before learned albums were left out of it. */
+export const isWorkflowDefinition = (definition: unknown, sha256: string): boolean =>
+  sha256 === workflowDefinitionHash(definition) || sha256 === hashDefinition(definition, true);

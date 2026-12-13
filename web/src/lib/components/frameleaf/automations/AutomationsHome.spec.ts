@@ -604,17 +604,13 @@ describe('AutomationsHome', () => {
         .mockResolvedValueOnce([request(workflow().id, 1), request(paused.id, 1)])
         .mockResolvedValueOnce([request(paused.id, 1)])
         .mockResolvedValue([]);
-      // the photo answered with No is over; the automation that is off holds its photo after the answer too
-      let receipts = 1;
-      sdkMock.getWorkflowWaiting.mockImplementation(({ id }) =>
-        Promise.resolve({ count: id === paused.id ? 3 : receipts }),
-      );
+      // the server counts an answered photo until its next pass; the automation that is off holds it after that too
+      sdkMock.getWorkflowWaiting.mockImplementation(({ id }) => Promise.resolve({ count: id === paused.id ? 3 : 1 }));
       sdkMock.answerWorkflowApproval.mockResolvedValueOnce(undefined as never).mockRejectedValueOnce({ status: 400 });
       renderWithTooltips(AutomationsHome, {});
 
       await waitFor(() => expect(section()).toBeInTheDocument());
       expect(within(row('Receipts')).getByText('1 waiting')).toBeInTheDocument();
-      receipts = 0;
       await fireEvent.click(within(group('Receipts')).getByRole('button', { name: 'No, photo 1' }));
 
       expect(sdkMock.answerWorkflowApproval).toHaveBeenCalledWith({
