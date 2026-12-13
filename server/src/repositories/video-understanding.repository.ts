@@ -61,6 +61,8 @@ const settledChapter = sql<boolean>`not exists (
       )
   )`;
 
+const NOTHING_WANTED: ReadCoverage = { chapters: false, captions: false, faces: false };
+
 @Injectable()
 export class VideoUnderstandingRepository {
   private db: Kysely<VideoUnderstandingDB>;
@@ -146,7 +148,7 @@ export class VideoUnderstandingRepository {
     assetId: string,
     since: string,
     patch: StatePatch,
-    keep: { chapters: boolean; faces: boolean } = { chapters: false, faces: false },
+    keep?: { chapters: boolean; faces: boolean },
   ): Promise<void> {
     return this.replaceRows(assetId, '<', since, patch, keep);
   }
@@ -161,13 +163,13 @@ export class VideoUnderstandingRepository {
     op: '<' | '>=',
     since: string,
     patch: StatePatch,
-    keep = { chapters: false, faces: false },
+    keep?: { chapters: boolean; faces: boolean },
   ): Promise<void> {
     return this.db.transaction().execute(async (trx) => {
-      if (!keep.chapters) {
+      if (!keep?.chapters) {
         await trx.deleteFrom('video_chapter').where('assetId', '=', asUuid(assetId)).where('id', op, since).execute();
       }
-      if (!keep.faces) {
+      if (!keep?.faces) {
         await trx.deleteFrom('video_face').where('assetId', '=', asUuid(assetId)).where('id', op, since).execute();
         await noteTimelineChange.execute(trx);
       }
@@ -490,7 +492,7 @@ export class VideoUnderstandingRepository {
    * Videos still to be read: never read, interrupted, read by older rules or without a part that is `wanted` now,
    * changed since they were read, or stopped by an unreachable model.
    */
-  selectionForQueueAll(force?: boolean, wanted: ReadCoverage = { chapters: false, captions: false, faces: false }) {
+  selectionForQueueAll(force?: boolean, wanted: ReadCoverage = NOTHING_WANTED) {
     return this.db
       .selectFrom('asset')
       .leftJoin('video_understanding', 'video_understanding.assetId', 'asset.id')
