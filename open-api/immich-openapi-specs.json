@@ -86451,9 +86451,18 @@
     },
     "/users/me/upload-skips": {
       "get": {
-        "description": "While \"do not upload what I deleted again\" is on (preferences backup.skipDeleted), the photos and videos you permanently deleted since then, by checksum, latest first. A phone or app that uploads one of them is refused with 409 deleted_by_owner. Items deleted while Locked are listed only for an unlocked session.",
+        "description": "While \"do not upload what I deleted again\" is on (preferences backup.skipDeleted), the photos and videos you permanently deleted since then, by checksum, latest first. A phone or app that uploads one of them is refused with 409 deleted_by_owner. Items deleted while Locked are listed only for an unlocked session. With includeTrashed, what you put in the Trash since then is listed too, so it can be brought back.",
         "operationId": "getUploadSkips",
         "parameters": [
+          {
+            "name": "includeTrashed",
+            "required": false,
+            "in": "query",
+            "description": "Also list what is still in the Trash, each with an assetId: not skipped yet, and can be brought back",
+            "schema": {
+              "type": "boolean"
+            }
+          },
           {
             "name": "limit",
             "required": false,
@@ -203403,7 +203412,7 @@
       "UploadSkipItemDto": {
         "properties": {
           "assetId": {
-            "description": "Set while the item is still in the Trash, within a day of being deleted: it can be brought back, and has a thumbnail",
+            "description": "Set while the item is still in the Trash (only with includeTrashed): it can be brought back, and has a thumbnail",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
@@ -203418,7 +203427,7 @@
             "type": "string"
           },
           "originalFileName": {
-            "description": "The file name it had when it was deleted, when that was kept (Locked items only for an unlocked session)",
+            "description": "The file name it had when it was deleted, when that was kept. Left out for a permanently deleted item while this session hides people, pets or tags",
             "type": "string"
           },
           "wasLocked": {
@@ -203435,6 +203444,10 @@
       },
       "UploadSkipListDto": {
         "properties": {
+          "includeTrashed": {
+            "description": "Also list what is still in the Trash, each with an assetId: not skipped yet, and can be brought back",
+            "type": "boolean"
+          },
           "limit": {
             "default": 50,
             "description": "Items per page",

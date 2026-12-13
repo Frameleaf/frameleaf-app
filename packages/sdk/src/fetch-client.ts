@@ -24949,13 +24949,13 @@ export type UnseenCountResponseDto = {
     count: number;
 };
 export type UploadSkipItemDto = {
-    /** Set while the item is still in the Trash, within a day of being deleted: it can be brought back, and has a thumbnail */
+    /** Set while the item is still in the Trash (only with includeTrashed): it can be brought back, and has a thumbnail */
     assetId?: string;
     /** The deleted file, as the hex digest of its bytes (SHA-256; SHA-1 for items stored before it) */
     checksum: string;
     /** When it was last permanently deleted, or put in the Trash for an item with an assetId */
     deletedAt: string;
-    /** The file name it had when it was deleted, when that was kept (Locked items only for an unlocked session) */
+    /** The file name it had when it was deleted, when that was kept. Left out for a permanently deleted item while this session hides people, pets or tags */
     originalFileName?: string;
     /** Whether it was Locked when it was deleted */
     wasLocked: boolean;
@@ -27830,6 +27830,8 @@ export type TrashItemsDto = {
     "type"?: AssetTypeEnum;
 };
 export type UploadSkipListDto = {
+    /** Also list what is still in the Trash, each with an assetId: not skipped yet, and can be brought back */
+    includeTrashed?: boolean;
     /** Items per page */
     limit?: number;
     /** Items to pass over, latest deletion first */
@@ -49126,7 +49128,8 @@ export function getMyUnseenCount(opts?: Oazapfts.RequestOpts) {
 /**
  * List what I deleted that is not uploaded again
  */
-export function getUploadSkips({ limit, offset }: {
+export function getUploadSkips({ includeTrashed, limit, offset }: {
+    includeTrashed?: boolean;
     limit?: number;
     offset?: number;
 }, opts?: Oazapfts.RequestOpts) {
@@ -49134,6 +49137,7 @@ export function getUploadSkips({ limit, offset }: {
         status: 200;
         data: UploadSkipListResponseDto;
     }>(`/users/me/upload-skips${QS.query(QS.explode({
+        includeTrashed,
         limit,
         offset
     }))}`, {
