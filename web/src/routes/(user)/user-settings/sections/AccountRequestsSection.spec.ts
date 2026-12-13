@@ -109,6 +109,7 @@ describe('Account requests on Settings › Users (FL-876)', () => {
     await fireEvent.click(await screen.findByRole('button', { name: 'Approve Sam Rivera' }));
     const sheet = within(await screen.findByRole('dialog', { name: 'Approve Sam Rivera' }));
     expect(sheet.getByText('Member account. You can make Sam an administrator later from Users.')).toBeInTheDocument();
+    expect(sheet.getByText(`${sam.email} · “${sam.message}”`)).toBeInTheDocument();
     expect(sheet.getByText('Sam chooses their own password')).toBeInTheDocument();
     // only spaces are offered, not ordinary albums
     expect(await sheet.findByText('Family recipes')).toBeInTheDocument();
