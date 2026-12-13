@@ -316,7 +316,11 @@ describe(LegacyContactService.name, () => {
       expect(result.outcome).toBe('waiting');
       expect(notifiedUsers()).toEqual([OWNER]);
       expect(mailedTo()).toEqual([`${OWNER}@example.com`]);
-      expect(legacy.markNotified).toHaveBeenCalledWith(CLAIM, expect.any(Date));
+      expect(legacy.markNotified).toHaveBeenCalledWith(CLAIM, expect.any(Date), {
+        app: true,
+        email: true,
+        round: true,
+      });
       expect(mocks.event.emit).toHaveBeenCalledWith(
         'AdminNotify',
         expect.objectContaining({ type: NotificationType.SystemMessage, title: 'Legacy contact asked for access' }),
@@ -760,7 +764,11 @@ describe(LegacyContactService.name, () => {
       expect(before - cutoff.getTime()).toBeLessThanOrEqual(LEGACY_CLAIM_REMINDER_DAYS * DAY);
       expect(notifiedUsers()).toEqual([OWNER]);
       expect(mailedTo()).toEqual([`${OWNER}@example.com`]);
-      expect(legacy.markNotified).toHaveBeenCalledWith(CLAIM, expect.any(Date));
+      expect(legacy.markNotified).toHaveBeenCalledWith(CLAIM, expect.any(Date), {
+        app: true,
+        email: true,
+        round: true,
+      });
       expect(legacy.withOwnerLock).toHaveBeenCalledWith(OWNER, expect.any(Function));
     });
 
@@ -789,6 +797,44 @@ describe(LegacyContactService.name, () => {
       await sut.handleLegacyClaimRelease();
 
       expect(legacy.markNotified).not.toHaveBeenCalled();
+    });
+
+    it('retries only the in-app notice when it failed and the email went (FL-1995)', async () => {
+      mocks.systemMetadata.get.mockResolvedValue({ notifications: { smtp: { enabled: true } } });
+      const waiting = claimRow({ releaseAt: new Date(Date.now() + 5 * DAY) as never });
+      legacy.getDueReminders.mockResolvedValue([waiting]);
+      legacy.getClaim.mockResolvedValue(waiting);
+      legacy.getContact.mockResolvedValue(contactRow());
+      mocks.notification.create.mockRejectedValueOnce(new Error('database unavailable'));
+
+      await sut.handleLegacyClaimRelease();
+
+      // the email is recorded, the round stays open: the claim is due again tomorrow
+      expect(mailedTo()).toEqual([`${OWNER}@example.com`]);
+      expect(legacy.markNotified).toHaveBeenCalledWith(CLAIM, expect.any(Date), {
+        app: false,
+        email: true,
+        round: false,
+      });
+
+      // next night: only the in-app notice is sent, and the round ends
+      const [, emailedAt] = legacy.markNotified.mock.calls[0];
+      const retry = claimRow({ ...waiting, emailNotifiedAt: emailedAt as never });
+      legacy.getDueReminders.mockResolvedValue([retry]);
+      legacy.getClaim.mockResolvedValue(retry);
+      legacy.markNotified.mockClear();
+      mocks.job.queue.mockClear();
+      mocks.notification.create.mockClear();
+
+      await sut.handleLegacyClaimRelease();
+
+      expect(notifiedUsers()).toEqual([OWNER]);
+      expect(mailedTo()).toEqual([]);
+      expect(legacy.markNotified).toHaveBeenCalledWith(CLAIM, expect.any(Date), {
+        app: true,
+        email: false,
+        round: true,
+      });
     });
 
     it('owner sign-in during the wait does not refuse: only an explicit refusal stops release', async () => {
