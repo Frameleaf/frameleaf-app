@@ -1762,6 +1762,10 @@ export type FrameleafRemoteAccess = {
 // `SystemMetadataKey` member: `enum.ts` is hashed into the schema catalog, and this adds no schema.
 export const CUSTOM_CLIP_MODELS_KEY = 'custom-clip-models' as SystemMetadataKey;
 
+// FL-2021: the household's frame settings: what frames show, what they leave out and how they look. Not a
+// member of the enum either, for the same reason.
+export const FRAMES_SETTINGS_KEY = 'frames-settings' as SystemMetadataKey;
+
 export interface SystemMetadata extends Record<SystemMetadataKey, Record<string, any>> {
   [SystemMetadataKey.FrameleafDesktopAssistance]: import('src/services/desktop-assistance-policy.service.js').DesktopAssistancePolicyRegistry;
   [SystemMetadataKey.FrameleafDesktopModelFailures]: import('src/repositories/desktop-ml.repository.js').DesktopModelFailures;

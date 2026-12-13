@@ -179,6 +179,20 @@ export const RATE_LIMITS = Object.freeze({
     principal: 'credential',
     principalLimit: 60,
   },
+  /** FL-858: a photo frame asking to pair (`frames/v1/pair/*`) and its owner entering the code. */
+  // ponytail: per address only; a botnet against ~10 live codes (31^6 space) has well under 1% per 10 minutes. Add a
+  // server-wide cap on failed redeems if that ever needs to be lower.
+  framePair: {
+    bucket: 'frame-pair',
+    limit: 60,
+    windowSeconds: 10 * MINUTE,
+  },
+  /** FL-858: a paired frame reading its feed and photos: a page of 50 and its pictures, many times over. */
+  frameRead: {
+    bucket: 'frame-read',
+    limit: 1200,
+    windowSeconds: 10 * MINUTE,
+  },
   /** FL-655: Save to Frameleaf's sign-in, `browser-extension/sign-in/*` (start, authorize, exchange). */
   extensionSignIn: {
     bucket: 'extension-sign-in',

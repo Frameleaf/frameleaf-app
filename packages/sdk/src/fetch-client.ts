@@ -12043,6 +12043,39 @@ export type FeedUnseenCountResponseDto = {
     /** Feed items newer than the last seen mark, at most 100 */
     count: number;
 };
+export type FrameSourcesDto = {
+    /** Albums */
+    albumIds?: string[];
+    /** The whole library, best first */
+    highlights?: boolean;
+    /** Photos in memories */
+    memories?: boolean;
+    /** People */
+    personIds?: string[];
+};
+export type FrameDeviceDto = {
+    id: string;
+    /** What the frame said it is, empty when it did not say */
+    kind: string;
+    /** When the frame last asked for photos */
+    lastSeenAt: string | null;
+    name: string;
+    /** When it was paired */
+    pairedAt: string | null;
+    /** Who paired it: the frame shows their library */
+    pairedBy: {
+        id: string;
+        name: string;
+    };
+    /** What this frame shows; null when it shows the household mix */
+    sources: (FrameSourcesDto) | null;
+};
+export type FrameDeviceUpdateDto = {
+    /** What the household calls this frame */
+    name?: string;
+    /** What this frame shows; null for the household mix */
+    sources?: (FrameSourcesDto) | null;
+};
 export type FrameItemDto = {
     /** The photo */
     assetId: string;
@@ -12054,6 +12087,8 @@ export type FrameItemDto = {
     isFavorite?: boolean;
     /** Taller than wide */
     isPortrait: boolean;
+    /** FL-858: why the photo was chosen, to show with the controls ("On this day, 3 years ago") */
+    reason?: string;
     /** When it was taken, in the local time of the photo */
     takenAt: string;
     /** Width in pixels as displayed, 0 when unknown */
@@ -12063,6 +12098,109 @@ export type FrameFeedResponseDto = {
     items: FrameItemDto[];
     /** Pass as `cursor` for the next page. The feed starts over when it runs out; null only when it is empty */
     nextCursor: string | null;
+};
+export type FramePairClaimDto = {
+    /** The code the frame shows */
+    code: string;
+    /** Left out, the frame is called "Frame" until it is renamed */
+    name?: string;
+    /** What this frame shows; left out, the household mix */
+    sources?: FrameSourcesDto;
+};
+export type FramePairOfferResponseDto = {
+    /** Six characters to type, or scan, on the frame */
+    code: string;
+    /** When the code stops working */
+    expiresAt: string;
+    /** Poll `frames/pair/offer/{offerId}` to learn when the frame entered the code */
+    offerId: string;
+};
+export type FramePairOfferStatusDto = {
+    /** The paired frame, once `status` is `paired` */
+    device: (FrameDeviceDto) | null;
+    /** `pending` until the frame entered the code, then `paired`; `expired` once it ran out */
+    status: string;
+};
+export type FrameSettingsNightDto = {
+    enabled: boolean;
+    /** A time of day, `HH:MM` on a 24-hour clock */
+    "from": string;
+    mode: FrameNightMode;
+    /** A time of day, `HH:MM` on a 24-hour clock */
+    until: string;
+};
+export type FrameSettingsLookDto = {
+    /** The place and the year under the photo */
+    captions: boolean;
+    clock: FrameClockStyle;
+    /** Gentle depth motion, where the device does not ask for reduced motion */
+    depthMotion: boolean;
+    /** Seconds between photos: one of 15, 30, 60, 300, 900, 3600, 86400 */
+    intervalSeconds: number;
+    /** Night hours, by each frame’s own clock */
+    night: FrameSettingsNightDto;
+    /** Two upright photos side by side on a wide screen */
+    twoUp: boolean;
+};
+export type FrameSettingsSkipsDto = {
+    /** Leave out archived photos */
+    archived: boolean;
+    /** Leave out blurry photos and near-copies */
+    blurryAndNearCopies: boolean;
+    /** Leave out photos someone else shared with the viewer */
+    sharedWithYou: boolean;
+    /** Leave out photos of people who have no name */
+    unnamedPeople: boolean;
+    /** Leave out videos */
+    videos: boolean;
+};
+export type FrameSettingsSourcesDto = {
+    /** Albums whose every photo can show */
+    albumIds: string[];
+    /** The best recent photos of the library */
+    highlights: boolean;
+    /** On this day in past years, trips and other memories */
+    memories: boolean;
+    /** People to show more of */
+    personIds: string[];
+};
+export type FrameSettingsDto = {
+    look: FrameSettingsLookDto;
+    skips: FrameSettingsSkipsDto;
+    sources: FrameSettingsSourcesDto;
+};
+export type FramePairPollDto = {
+    pollId: string;
+};
+export type FramePairPollResponseDto = {
+    /** False while nobody has entered the code yet */
+    paired: boolean;
+    /** The frame token, given once: send it as `x-frameleaf-frame-token`. Null while not paired */
+    token: string | null;
+};
+export type FramePairRedeemDto = {
+    /** The code Settings shows */
+    code: string;
+    /** What the frame is, as Settings lists it: free text such as `tablet`, `androidtv` or `browser` */
+    kind?: string;
+    /** Left out, the frame is called "Frame" until it is renamed */
+    name?: string;
+};
+export type FramePairRedeemResponseDto = {
+    /** The frame token: send it as `x-frameleaf-frame-token` */
+    token: string;
+};
+export type FramePairStartDto = {
+    /** What the frame is, as Settings lists it: free text such as `tablet`, `androidtv` or `browser` */
+    kind?: string;
+};
+export type FramePairStartResponseDto = {
+    /** Six characters the frame shows; an adult types them into Settings */
+    code: string;
+    /** When the code stops working */
+    expiresAt: string;
+    /** What the frame sends to `pair/poll`; keep it on the frame */
+    pollId: string;
 };
 export type HelpArticleResponseDto = {
     id: string;
@@ -25925,8 +26063,11 @@ export type FoundFilesArchiveDto = {
 export type FrameFeedQueryDto = {
     /** `nextCursor` of the page before; leave out to start the feed */
     cursor?: string;
-    /** What to show, comma separated: `highlights` (the default), `memories`, `album:<album id>`, `person:<person id>`. A photo in any of them can show. */
+    /** What to show, comma separated: `highlights`, `memories`, `album:<album id>`, `person:<person id>`. A photo in any of them can show. Left out: what the household chose in frame settings. */
     sources?: string;
+};
+export type FrameImageQueryDto = {
+    size?: FrameImageSize;
 };
 export type GetAlbumInfoDto = {
     /** Return album metadata for suppressed content only */
@@ -37229,6 +37370,44 @@ export function getFeedUnseenCount(opts?: Oazapfts.RequestOpts) {
     }));
 }
 /**
+ * List paired frames
+ */
+export function getFrameDevices(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FrameDeviceDto[];
+    }>("/frames/devices", {
+        ...opts
+    }));
+}
+/**
+ * Remove a frame
+ */
+export function revokeFrameDevice({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/frames/devices/${encodeURIComponent(id)}`, {
+        ...opts,
+        method: "DELETE"
+    }));
+}
+/**
+ * Rename a frame or change what it shows
+ */
+export function updateFrameDevice({ id, frameDeviceUpdateDto }: {
+    id: string;
+    frameDeviceUpdateDto: FrameDeviceUpdateDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FrameDeviceDto;
+    }>(`/frames/devices/${encodeURIComponent(id)}`, oazapfts.json({
+        ...opts,
+        method: "PATCH",
+        body: frameDeviceUpdateDto
+    })));
+}
+/**
  * Read the frame feed
  */
 export function getFrameFeed({ cursor, sources }: {
@@ -37244,6 +37423,174 @@ export function getFrameFeed({ cursor, sources }: {
     }))}`, {
         ...opts
     }));
+}
+/**
+ * Pair a frame with its code
+ */
+export function claimFramePairing({ framePairClaimDto }: {
+    framePairClaimDto: FramePairClaimDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FrameDeviceDto;
+    }>("/frames/pair/claim", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: framePairClaimDto
+    })));
+}
+/**
+ * Make a code for a frame to enter
+ */
+export function createFramePairOffer(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FramePairOfferResponseDto;
+    }>("/frames/pair/offer", {
+        ...opts,
+        method: "POST"
+    }));
+}
+/**
+ * Ask whether a frame entered the code
+ */
+export function getFramePairOffer({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FramePairOfferStatusDto;
+    }>(`/frames/pair/offer/${encodeURIComponent(id)}`, {
+        ...opts
+    }));
+}
+/**
+ * Read the household’s frame settings
+ */
+export function getFrameSettings(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FrameSettingsDto;
+    }>("/frames/settings", {
+        ...opts
+    }));
+}
+/**
+ * Change the household’s frame settings
+ */
+export function updateFrameSettings({ frameSettingsDto }: {
+    frameSettingsDto: FrameSettingsDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FrameSettingsDto;
+    }>("/frames/settings", oazapfts.json({
+        ...opts,
+        method: "PUT",
+        body: frameSettingsDto
+    })));
+}
+/**
+ * Read a photo of a paired frame’s feed
+ */
+export function getPairedFrameImage({ id, size, xFrameleafFrameToken }: {
+    id: string;
+    size?: FrameImageSize;
+    xFrameleafFrameToken: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchBlob<{
+        status: 200;
+        data: Blob;
+    }>(`/frames/v1/assets/${encodeURIComponent(id)}/image${QS.query(QS.explode({
+        size
+    }))}`, {
+        ...opts,
+        headers: oazapfts.mergeHeaders(opts?.headers, {
+            "x-frameleaf-frame-token": xFrameleafFrameToken
+        })
+    }));
+}
+/**
+ * Read a paired frame’s feed
+ */
+export function getPairedFrameFeed({ cursor, sources, xFrameleafFrameToken }: {
+    cursor?: string;
+    sources?: string;
+    xFrameleafFrameToken: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FrameFeedResponseDto;
+    }>(`/frames/v1/feed${QS.query(QS.explode({
+        cursor,
+        sources
+    }))}`, {
+        ...opts,
+        headers: oazapfts.mergeHeaders(opts?.headers, {
+            "x-frameleaf-frame-token": xFrameleafFrameToken
+        })
+    }));
+}
+/**
+ * Read how a paired frame should look
+ */
+export function getPairedFrameLook({ xFrameleafFrameToken }: {
+    xFrameleafFrameToken: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FrameSettingsLookDto;
+    }>("/frames/v1/look", {
+        ...opts,
+        headers: oazapfts.mergeHeaders(opts?.headers, {
+            "x-frameleaf-frame-token": xFrameleafFrameToken
+        })
+    }));
+}
+/**
+ * Ask whether a frame was paired
+ */
+export function pollFramePairing({ framePairPollDto }: {
+    framePairPollDto: FramePairPollDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FramePairPollResponseDto;
+    }>("/frames/v1/pair/poll", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: framePairPollDto
+    })));
+}
+/**
+ * Pair a frame with a code from Settings
+ */
+export function redeemFramePairCode({ framePairRedeemDto }: {
+    framePairRedeemDto: FramePairRedeemDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FramePairRedeemResponseDto;
+    }>("/frames/v1/pair/redeem", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: framePairRedeemDto
+    })));
+}
+/**
+ * Start pairing a frame
+ */
+export function startFramePairing({ framePairStartDto }: {
+    framePairStartDto: FramePairStartDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FramePairStartResponseDto;
+    }>("/frames/v1/pair/start", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: framePairStartDto
+    })));
 }
 /**
  * Get a help article
@@ -52533,6 +52880,19 @@ export enum SourceType {
     MachineLearning = "machine-learning",
     Exif = "exif",
     Manual = "manual"
+}
+export enum FrameClockStyle {
+    Off = "off",
+    Time = "time",
+    TimeAndDate = "timeAndDate"
+}
+export enum FrameNightMode {
+    Off = "off",
+    Dim = "dim"
+}
+export enum FrameImageSize {
+    Preview = "preview",
+    Thumbnail = "thumbnail"
 }
 export enum HelpAskRole {
     User = "user",

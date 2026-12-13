@@ -29,6 +29,7 @@ describe('logging interceptor redaction (FL-81)', () => {
       '/api/assets/1/thumbnail?sessionKey=********&size=preview',
     );
     expect(redactLogUrl('/api/widget?SESSIONKEY=abc')).toBe('/api/widget?SESSIONKEY=********');
+    expect(redactLogUrl('/api/x?pollId=abc')).toBe('/api/x?pollId=********');
     expect(redactLogUrl('/api/x?session_key=a&access_token=b&api_key=c&privateKey=d&State=e&Code=f&keep=1')).toBe(
       '/api/x?session_key=********&access_token=********&api_key=********&privateKey=********&State=********&Code=********&keep=1',
     );
@@ -372,6 +373,7 @@ describe('request log line', () => {
     expect(run('GET', '/api/server/ping', 200).log).not.toHaveBeenCalled();
     expect(run('GET', '/api/server/version', 200).log).not.toHaveBeenCalled();
     expect(run('GET', `/api/assets/${USER_ID}/thumbnail?size=thumbnail`, 200).log).not.toHaveBeenCalled();
+    expect(run('GET', `/api/frames/v1/assets/${USER_ID}/image?size=preview`, 200).log).not.toHaveBeenCalled();
     expect(run('GET', '/api/server/ping', 503).warn).toHaveBeenCalledOnce();
     expect(run('GET', `/api/assets/${USER_ID}/thumbnail`, 404).log).toHaveBeenCalledOnce();
   });
