@@ -418,7 +418,7 @@ export class MemoryService extends BaseService {
         }
         // their phones are only read in a minute that is the chosen time on some clock
         const accountZone = memories.pushTimeZone || serverZone;
-        if (![accountZone, ...phoneZones].some((zone) => onThisDayPushDay(memories.pushTime, zone, since, now))) {
+        if ([accountZone, ...phoneZones].every((zone) => !onThisDayPushDay(memories.pushTime, zone, since, now))) {
           continue;
         }
         // FL-2019: each phone by its own clock; one that has not said its zone goes by the account's
