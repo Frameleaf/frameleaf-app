@@ -6,6 +6,7 @@ import {
   type Source,
   type Store,
   Repository,
+  S3Error,
   backup,
   find,
   memoryStore,
@@ -272,6 +273,51 @@ describe('verify', () => {
     expect(report.missing.length).toBeGreaterThan(0);
     expect(report.damagedSnapshots).toEqual([a.key]);
     expect(report.snapshots).toBe(1);
+  });
+});
+
+describe('a check that does not finish, or finds damage', () => {
+  it('reports its steps and stops when told to', async () => {
+    const { store, repository } = await twoBackups();
+    const steps: number[] = [];
+    const packs = (await store.list('p/')).length;
+    await verify(repository, { readPack: () => true, onProgress: ({ done, total }) => (steps.push(done), expect(total).toBe(2 + packs)) });
+    expect(steps).toEqual(Array.from({ length: 2 + packs }, (_, index) => index));
+
+    const stop = new AbortController();
+    await expect(
+      verify(repository, { signal: stop.signal, readPack: () => true, onProgress: ({ done }) => done === 2 && stop.abort() }),
+    ).rejects.toThrow('aborted');
+    expect(await store.list('d/')).toEqual([]);
+  });
+
+  it('does not call a pack damaged when storage could not be reached', async () => {
+    const { store, repository } = await twoBackups();
+    const get = store.get.bind(store);
+    // Whole packs only: the folder lists read before them still answer.
+    store.get = (key, range) => (key.startsWith('p/') && !range ? Promise.reject(new S3Error('unreachable', null, null)) : get(key, range));
+    await expect(verify(repository, { readPack: () => true })).rejects.toThrow('unreachable');
+    expect(await store.list('d/')).toEqual([]);
+  });
+
+  it('counts pieces only a damaged pack holds until a new backup has stored them again', async () => {
+    const { store, repository, b } = await twoBackups();
+    const newer = await repository.readSnapshot(b.key);
+    const hurt = repository.index.get((await find(repository, newer, ['c-keep.bin']))!.chunks![0]!)!.pack;
+    store.objects.get(hurt)![5]! ^= 1;
+    expect((await verify(repository, { readPack: () => true })).unsafe).toBeGreaterThan(0);
+    // Remembered by a later check that reads no pack at all.
+    expect((await verify(repository)).unsafe).toBeGreaterThan(0);
+    await backup(repository, folder({ ...first, ...second }), { packTarget });
+    expect((await verify(repository, { readPack: () => true })).unsafe).toBe(0);
+  });
+
+  it('a newest backup that no longer opens does not stop the next one', async () => {
+    const { store, repository, a, b } = await twoBackups();
+    store.objects.get(b.key)![20]! ^= 1;
+    const c = await backup(repository, folder(second), { packTarget });
+    expect(c.snapshot).toMatchObject({ seq: 3, parent: a.key });
+    expect((await content(repository, c.snapshot, 'd-new.bin')).equals(second['d-new.bin'])).toBe(true);
   });
 });
 

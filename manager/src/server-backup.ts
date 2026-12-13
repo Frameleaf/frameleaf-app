@@ -14,7 +14,7 @@ import { CloudError } from './cloud-link.js';
 import { Refusal } from './contracts.js';
 import { realTargetSync, sameFiles } from './folders.js';
 import { reasonOf, type CloudBackup, type Session } from './server-backup-cloud.js';
-import { RECORD, type Job, type Message, type Outcome, type Progress, type Reply, type Role, type Target } from './server-backup-worker.js';
+import { RECORD, sliceOf, type Job, type Message, type Outcome, type Progress, type Reply, type Role, type Target } from './server-backup-worker.js';
 import type { Store } from './store.js';
 
 const Time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
@@ -77,11 +77,19 @@ interface Saved {
   snapshots: { key: string; time: string }[];
   /** The day (local, YYYY-MM-DD) the schedule last started a run, so it starts one a day. */
   scheduledOn: string | null;
+  /** Sunday's scheduled backup has started and the week's check has not. */
+  checkOwed?: boolean;
+  /** Stored files a check found damaged but could not note in storage. The next backup notes them. */
+  damaged?: string[];
+  /** Runs up to this one checked storage this Manager has since disconnected from. */
+  checksAfter?: number;
 }
 
 const KEY = 'server-backup';
 /** The longest gap between schedule checks that still counts as Manager having been running: covers a daylight-saving jump. */
 const TICK_CATCH_UP = 2 * 3_600_000;
+/** How long a check gets to end when a backup or restore needs its place. It only reads, so ending it hard loses nothing. */
+const CHECK_YIELD = 10_000;
 /** A moment as the owner's wall clock shows it, in their time zone (or the container's when there is none). */
 function wall(date: Date, timeZone?: string) {
   const parts = Object.fromEntries(
@@ -117,6 +125,8 @@ export class ServerBackup {
   private stopping = false;
   /** True while a run is being set up with Cloud, before its worker exists. */
   private starting = false;
+  /** A check being set up, so a backup that comes due meanwhile waits for it and then takes its place. */
+  private opening: Promise<unknown> | null = null;
   /** Why Manager itself ended the run in flight, when it did. */
   private cause: string | null = null;
   private repository: Repository | null = null;
@@ -369,7 +379,7 @@ export class ServerBackup {
     try {
       await this.options.cloud.unlink();
       this.repository = null;
-      this.save({ on: false, snapshots: [], sizes: {} });
+      this.save({ on: false, snapshots: [], sizes: {}, damaged: [], checkOwed: false, checksAfter: this.runs(1)[0]?.id ?? 0 });
     } finally {
       this.starting = false;
     }
@@ -382,11 +392,15 @@ export class ServerBackup {
     work: (target: Target, session: Session | null) => Job,
     prepare?: () => Promise<void>,
   ): Promise<Run> {
-    if (this.child || this.starting) throw new Refusal('server_backup_busy');
+    if (kind !== 'verify') await this.opening?.catch(() => undefined);
+    // A check never holds up a backup or a restore: it ends, and the next one starts over.
+    const yielding = kind !== 'verify' && this.current?.kind === 'verify';
+    if ((this.child && !yielding) || this.starting) throw new Refusal('server_backup_busy');
     this.starting = true;
     let session: Session | null = null;
     let settledRegistered = false;
     try {
+      if (yielding) await this.endCheck();
       if (prepare) await prepare();
       // Cloud's lease is lost: stop at once, without the tidy ending a stop by hand gets.
       const placed = await this.place(kind === 'backup' ? 'backup' : 'restore', rootKey, () => {
@@ -441,11 +455,15 @@ export class ServerBackup {
         } else if (message.type === 'done') {
           if (message.outcome.kind === 'backup') {
             const { snapshot, time, sizes } = message.outcome;
-            this.save({ sizes, snapshots: [...this.saved().snapshots.filter((item) => item.key !== snapshot), { key: snapshot, time }] });
+            this.save({ ...(message.outcome.noted ? { damaged: [] } : {}), sizes, snapshots: [...this.saved().snapshots.filter((item) => item.key !== snapshot), { key: snapshot, time }] });
             // Retention may have removed older backups; the list is read again from storage when next browsed.
             if (message.outcome.removed > 0) void this.refreshSnapshots().catch(() => undefined);
           }
-          settle({ state: 'done', outcome: message.outcome });
+          if (message.outcome.kind === 'verify') {
+            const { unnoted, ...outcome } = message.outcome;
+            if (unnoted) this.save({ damaged: [...new Set([...(this.saved().damaged ?? []), ...unnoted])] });
+            settle({ state: 'done', outcome });
+          } else settle({ state: 'done', outcome: message.outcome });
         } else if (message.type === 'ask') {
           const { id, ask } = message;
           const reply = (answer: Omit<Reply, 'type' | 'id'>) => child.connected && child.send({ type: 'answer', id, ...answer } satisfies Reply);
@@ -499,9 +517,34 @@ export class ServerBackup {
         retention: saved.settings.retention,
         prune: trigger === 'schedule' && wall(now, saved.settings.timeZone).sunday,
         ...(session?.sequence ? { sequence: session.sequence } : {}),
+        ...(saved.damaged?.length ? { damaged: saved.damaged } : {}),
       }),
       () => this.saveManagerState(),
     );
+  }
+
+  /** Looks for anything missing or damaged in what is stored. It removes nothing, and gives way to a backup or a restore. */
+  async check(trigger: Run['trigger'] = 'you', now = new Date()): Promise<Run> {
+    const saved = this.saved();
+    if (!saved.on) throw new Refusal('server_backup_off');
+    if (saved.snapshots.length === 0) throw new Refusal('server_backup_nothing_stored');
+    if (this.child || this.starting || this.opening) throw new Refusal('server_backup_busy');
+    const work = this.rootKey(false).then((rootKey) => this.launch('verify', trigger, rootKey, (target) => ({ kind: 'verify', target, rootKey, slice: sliceOf(now) })));
+    this.opening = work;
+    try {
+      return await work;
+    } finally {
+      this.opening = null;
+    }
+  }
+  private async endCheck() {
+    const child = this.child;
+    if (!child) return;
+    const ended = new Promise<void>((done) => child.once('exit', () => done()));
+    this.stop();
+    const hard = setTimeout(() => child.kill('SIGKILL'), CHECK_YIELD);
+    await ended;
+    clearTimeout(hard);
   }
 
   /**
@@ -590,20 +633,46 @@ export class ServerBackup {
     const reached = (at: string) =>
       here.clock === at ||
       (!!before && (before.day === here.day ? before.clock < at && at <= here.clock : at > before.clock || at <= here.clock));
-    if (this.current?.trigger === 'schedule' && this.current.kind === 'backup' && stop && reached(stop)) return this.stop();
+    if (this.current?.trigger === 'schedule' && this.current.kind !== 'restore' && stop && reached(stop)) return this.stop();
     // FL-1770: Manager was not running at the time (a restart, an update, the server off): the first look after it
     // starts catches up today's backup, while its window is still open.
     const missed = previous === null && here.clock > time && (!stop || stop < time || here.clock < stop);
-    if (this.child || !(reached(time) || missed)) return;
+    if ((this.child && this.current?.kind !== 'verify') || !(reached(time) || missed)) return this.weeklyCheck(saved, here.clock, now);
     // A time passed just before midnight belongs to the day it was passed on.
     const day = before && before.day !== here.day && time > before.clock ? before.day : here.day;
-    if (saved.scheduledOn === day) return;
-    this.save({ scheduledOn: day });
+    if (saved.scheduledOn === day) return this.weeklyCheck(saved, here.clock, now);
+    // ponytail: the week's check and its thinning both hang on Sunday's scheduled backup; a server that is always off
+    // on Sundays gets neither. Count from the last one instead if owners run into that.
+    this.save({ scheduledOn: day, ...(here.sunday ? { checkOwed: true } : {}) });
     // A backup that could not even start is still part of the history, with its reason.
-    await this.backUp('schedule', now).catch((error) => {
-      const value: Omit<Run, 'id'> = { kind: 'backup', trigger: 'schedule', state: 'failed', startedAt: now.getTime(), finishedAt: Date.now(), progress: null, outcome: null, error: reasonOf(error) };
-      this.store.db.prepare('INSERT INTO server_backup_runs (value) VALUES (?)').run(JSON.stringify(value));
-    });
+    await this.backUp('schedule', now).catch((error) => this.notStarted('backup', now, error));
+  }
+  private notStarted(kind: RunKind, now: Date, error: unknown) {
+    const value: Omit<Run, 'id'> = { kind, trigger: 'schedule', state: 'failed', startedAt: now.getTime(), finishedAt: Date.now(), progress: null, outcome: null, error: reasonOf(error) };
+    this.store.db.prepare('INSERT INTO server_backup_runs (value) VALUES (?)').run(JSON.stringify(value));
+  }
+  /**
+   * The week's check, once Sunday's scheduled backup has ended. Outside the owner's hours it waits for the next
+   * night's; it is tried once a week, so one that is stopped is not started over every night.
+   */
+  private async weeklyCheck({ checkOwed, snapshots, settings }: Saved, clock: string, now: Date): Promise<void> {
+    if (!checkOwed || this.child || this.starting || this.opening || snapshots.length === 0) return;
+    const { time, stop } = settings.schedule;
+    if (stop && !(time < stop ? clock >= time && clock < stop : clock >= time || clock < stop)) return;
+    this.save({ checkOwed: false });
+    await this.check('schedule', now).catch((error) => this.notStarted('verify', now, error));
+  }
+  /** The newest check that ended, and the newest that got to the end: a stopped one must not hide what that one found. */
+  private lastChecks() {
+    const after = this.saved().checksAfter ?? 0;
+    const newest = (states: string) => {
+      const row = this.store.db.prepare(`SELECT value FROM server_backup_runs WHERE id > ? AND json_extract(value, '$.kind')='verify' AND json_extract(value, '$.state') IN (${states}) ORDER BY id DESC LIMIT 1`).get(after) as { value: string } | undefined;
+      if (!row) return null;
+      const { state, finishedAt, outcome, error } = JSON.parse(row.value) as Run;
+      return { state, at: finishedAt, outcome: outcome?.kind === 'verify' ? outcome : null, error };
+    };
+    const last = newest("'done','failed','stopped'");
+    return last && { ...last, complete: last.state === 'done' ? null : newest("'done'") };
   }
 
   private async opened(): Promise<Repository> {
@@ -706,10 +775,12 @@ export class ServerBackup {
             bytes: progress?.bytes ?? 0,
             totalBytes: progress?.totalBytes ?? 0,
             bytesPerSecond: Math.round(perSecond),
-            secondsLeft: progress && perSecond > 0 && progress.totalBytes > progress.bytes ? Math.round((progress.totalBytes - progress.bytes) / perSecond) : null,
+            // A check's steps differ too much in length to say when it ends.
+            secondsLeft: running.kind !== 'verify' && progress && perSecond > 0 && progress.totalBytes > progress.bytes ? Math.round((progress.totalBytes - progress.bytes) / perSecond) : null,
           }
         : null,
       last: lastBackup ? { state: lastBackup.state, at: lastBackup.finishedAt ?? lastBackup.startedAt, error: lastBackup.error, completeAt: lastComplete?.finishedAt ?? null } : null,
+      check: this.lastChecks(),
       next: saved.on ? due.getTime() : null,
       runs: runs.map(({ id, kind, trigger, state, startedAt, finishedAt, outcome, error }) => ({ id, kind, trigger, state, startedAt, finishedAt, outcome, error })),
       snapshots: saved.snapshots.toSorted((a, b) => (a.key < b.key ? 1 : -1)),
