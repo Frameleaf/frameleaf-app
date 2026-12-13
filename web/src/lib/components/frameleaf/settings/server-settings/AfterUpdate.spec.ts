@@ -68,6 +68,7 @@ describe('After the update (FL-2032)', () => {
           drive,
           finding('photos-fewer', { before: 600, after: 500 }),
           finding('folder-empty', { path: '/mnt/usb/2023', before: 250, after: 0 }),
+          finding('newest-earlier', { beforeAt: '2026-12-11T10:00:00.000Z' }),
         ],
       }),
     );
@@ -78,6 +79,7 @@ describe('After the update (FL-2032)', () => {
     expect(screen.getByText('100 photos and videos aren’t showing')).toBeInTheDocument();
     expect(screen.getByText('600 before the update, 500 now.')).toBeInTheDocument();
     expect(screen.getByText('“2023” looks empty')).toBeInTheDocument();
+    expect(screen.getByText(/Now there are no photos or videos\.$/)).toBeInTheDocument();
   });
 
   it('works out what to say, for how long, and the id a dismissal is kept under', () => {

@@ -4323,7 +4323,7 @@ export type TrashEveryoneResponseDto = {
 export type UpgradeCheckedDto = {
     /** The external libraries whose folders were looked at */
     folders: string[];
-    /** When the newest photo was added */
+    /** When the newest photo or video was added */
     newestAt: string | null;
     /** Photos now */
     photos: number;

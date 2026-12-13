@@ -72,7 +72,7 @@ const UpgradeCheckedSchema = z
   .object({
     photos: z.int().min(0).describe('Photos now'),
     videos: z.int().min(0).describe('Videos now'),
-    newestAt: dateTime().nullable().describe('When the newest photo was added'),
+    newestAt: dateTime().nullable().describe('When the newest photo or video was added'),
     folders: z.array(z.string()).describe('The external libraries whose folders were looked at'),
   })
   .meta({ id: 'UpgradeCheckedDto' });

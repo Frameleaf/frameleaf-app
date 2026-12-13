@@ -140,6 +140,26 @@ describe('Overview (FL-363)', () => {
       expect(sdk.resumeLibraryMovePause).not.toHaveBeenCalled();
     });
 
+    it('follows a check that is still running when the page opens', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      try {
+        const upgradeCheck = { ...healthy.upgradeCheck, checking: true, toVersion: '1.3.12' };
+        sdk.getAttention.mockResolvedValue({ ...healthy, upgradeCheck });
+        sdk.getUpgradeCheck.mockResolvedValue({
+          ...upgradeCheck,
+          state: 'attention',
+          checking: false,
+          findings: [{ reason: 'drive-missing', name: 'Family archive', path: '/mnt/usb', before: 3648 }],
+        });
+        render(Overview);
+        expect(await screen.findByText('Checking that everything is still here')).toBeInTheDocument();
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(await screen.findByText('“Family archive” can’t be reached since the update')).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('names a drive that is missing since the update, until that is dismissed for this version', async () => {
       const upgradeCheck = {
         state: 'attention',

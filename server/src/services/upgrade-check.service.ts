@@ -73,7 +73,14 @@ export class UpgradeCheckService extends BaseService {
             photos: latest.after.assets.byType[AssetType.Image] ?? 0,
             videos: latest.after.assets.byType[AssetType.Video] ?? 0,
             newestAt: latest.after.assets.newestAt,
-            folders: [...new Set(latest.after.roots.filter(({ kind }) => kind === 'library').map(({ name }) => name))],
+            // a folder that could not be read was not looked at
+            folders: [
+              ...new Set(
+                latest.after.roots
+                  .filter(({ kind, state }) => kind === 'library' && state !== 'unknown')
+                  .map(({ name }) => name),
+              ),
+            ],
           }
         : null,
       counts: latest?.tables ?? [],
@@ -83,7 +90,7 @@ export class UpgradeCheckService extends BaseService {
   /**
    * FL-2032: "Check again". Takes the fingerprint again and compares it with the one from before the
    * upgrade, so a drive that is back, or photos that were put back, stop being reported. The sentinels
-   * are only read. The state is read again before it is saved, so a start's own check is never undone.
+   * are only read.
    */
   async checkAgain(): Promise<UpgradeCheckResponseDto> {
     const stored = await this.read();
@@ -93,22 +100,22 @@ export class UpgradeCheckService extends BaseService {
     }
     const current = storageRoots(await this.libraryRepository.getAll());
     // A drive replaced on purpose carries the sentinel a later start took up, and a library removed since
-    // has no folder left to look for.
+    // has no folder left to look for. A library added since is known by the sentinel it was given.
     const paths = new Set(current.map(({ path }) => path));
-    const adopted = new Map(stored.roots?.map((root) => [root.path, root]));
-    const recorded = before.roots.filter(({ path }) => paths.has(path)).map((root) => adopted.get(root.path) ?? root);
+    const known = new Map<string, SentinelRecord>(
+      [...before.roots, ...(stored.roots ?? [])].map((root) => [root.path, root]),
+    );
+    const recorded = [...known.values()].filter(({ path }) => paths.has(path));
     const after = await this.capture(serverVersion.toString(), recorded, current);
     if (!after) {
       throw new ServiceUnavailableException('The library could not be counted just now');
     }
-    const state = await this.read();
-    const latest = state?.latest;
-    if (latest && latest.before.capturedAt === before.capturedAt) {
-      await this.systemMetadataRepository.set(UPGRADE_FINGERPRINT_KEY, {
-        ...state,
-        latest: { ...compareLibraryFingerprints(before, after), before, after },
-      } satisfies UpgradeFingerprintState);
-    }
+    await this.update((state) =>
+      // a start that checked a newer upgrade in the meantime has the say
+      state.latest?.before.capturedAt === before.capturedAt
+        ? { ...state, latest: { ...compareLibraryFingerprints(before, after), before, after } }
+        : state,
+    );
     return this.getUpgradeCheck();
   }
 
@@ -118,16 +125,14 @@ export class UpgradeCheckService extends BaseService {
     const libraries = await this.libraryRepository.getAll();
     const current = storageRoots(libraries);
     const toVersion = serverVersion.toString();
-    let { latest } = state;
-    let checked = false;
+    let checked: UpgradeFingerprintState['latest'];
 
     if (state.pending?.toVersion === toVersion) {
       const { before } = state.pending;
       const after = await this.capture(toVersion, before.roots, current);
       if (after) {
         const result = compareLibraryFingerprints(before, after);
-        latest = { ...result, before, after };
-        checked = true;
+        checked = { ...result, before, after };
         if (result.state === 'ok') {
           this.logger.log(
             `Library check after upgrading from ${result.fromVersion} to ${result.toVersion}: everything is where it was`,
@@ -150,10 +155,19 @@ export class UpgradeCheckService extends BaseService {
     );
     const roots = await this.ensureSentinels(state.roots ?? [], current, !checked, readOnly);
     // A fingerprint waiting for another version is of no use to this one, and is dropped with the rest.
-    await this.systemMetadataRepository.set(UPGRADE_FINGERPRINT_KEY, {
-      roots,
-      ...(latest && { latest }),
-    } satisfies UpgradeFingerprintState);
+    await this.update(({ latest: stored }) => {
+      // without a check of its own, this start keeps what "Check again" may have found while it was looking
+      const latest = checked ?? stored;
+      return { roots, ...(latest && { latest }) };
+    });
+  }
+
+  /** The API and the microservices worker both write the state: one at a time, each on what the other left. */
+  private async update(change: (state: UpgradeFingerprintState) => UpgradeFingerprintState): Promise<void> {
+    await this.systemMetadataRepository.withConfigTransaction(async (metadata) => {
+      const state = (await metadata.get(UPGRADE_FINGERPRINT_KEY)) as UpgradeFingerprintState | null;
+      await metadata.set(UPGRADE_FINGERPRINT_KEY, change(state ?? {}));
+    });
   }
 
   private async read(): Promise<UpgradeFingerprintState | null> {

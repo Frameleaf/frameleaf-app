@@ -48,16 +48,30 @@
   let failed = $state(false);
   let again = $state(false);
 
+  let reads = 0;
+  let reading = false;
   const load = async () => {
+    if (reading) {
+      return;
+    }
+    reading = true;
+    const read = ++reads;
     try {
-      check = await getUpgradeCheck();
-      failed = false;
+      const answer = await getUpgradeCheck();
+      // "Check again" was asked since: its answer is the newer one
+      if (read === reads) {
+        check = answer;
+        failed = false;
+      }
     } catch {
       failed = !check;
+    } finally {
+      reading = false;
     }
   };
   const repeat = async () => {
     again = true;
+    reads++;
     try {
       check = await repeatUpgradeCheck();
     } catch (error) {
@@ -145,9 +159,11 @@
         return {
           icon: mdiCalendarAlertOutline,
           name: $t('frameleaf_after_update_found_newest'),
-          detail: $t('frameleaf_after_update_found_newest_body', {
-            values: { before: day(finding.beforeAt), after: day(finding.afterAt) },
-          }),
+          detail: finding.afterAt
+            ? $t('frameleaf_after_update_found_newest_body', {
+                values: { before: day(finding.beforeAt), after: day(finding.afterAt) },
+              })
+            : $t('frameleaf_after_update_found_newest_gone', { values: { before: day(finding.beforeAt) } }),
         };
       }
       default: {

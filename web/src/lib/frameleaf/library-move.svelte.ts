@@ -41,6 +41,11 @@ export class LibraryMoveSession {
   /** "Resume now". Throws when the server could not let go; the pause is then still shown. */
   resume = async () => {
     await resumeLibraryMovePause();
+    // the pause is lifted now, whether or not the next read gets through; an older read says nothing new
+    this.#read++;
+    if (this.notice) {
+      this.#apply({ ...this.notice, paused: false, stalled: false });
+    }
     await this.refresh();
   };
 

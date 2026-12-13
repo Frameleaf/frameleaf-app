@@ -33,6 +33,8 @@ export const checkinTrouble = (
 export class CloudCheckin {
   #busy = $state(false);
   #tried = $state<'still' | 'worked' | null>(null);
+  /** The link the last try was made on: what it came to says nothing about another one. */
+  #link = $state<string | null>();
 
   state: CheckinState | null = $derived.by(() => {
     const trouble = checkinTrouble(cloudManager.status);
@@ -45,13 +47,17 @@ export class CloudCheckin {
     if (trouble === 'failing') {
       return this.#tried === 'still' ? 'still' : 'failing';
     }
-    return this.#tried === 'worked' ? 'worked' : null;
+    const status = cloudManager.status;
+    return this.#tried === 'worked' && status?.state === CloudLinkState.Linked && status.linkedAt === this.#link
+      ? 'worked'
+      : null;
   });
 
   checkIn = async () => {
     this.#busy = true;
     try {
       await cloudManager.checkIn();
+      this.#link = cloudManager.status?.linkedAt;
       this.#tried = 'worked';
     } catch {
       this.#tried = 'still';

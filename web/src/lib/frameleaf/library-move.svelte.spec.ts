@@ -53,7 +53,8 @@ describe('the library move notice (FL-2031)', () => {
     sdkMock.resumeLibraryMovePause.mockRejectedValueOnce(new Error('no'));
     await expect(session.resume()).rejects.toThrow();
     expect(session.state).toBe('stalled');
-    sdkMock.getLibraryMoveNotice.mockResolvedValue(none);
+    // the pause is lifted even when the read after it does not get through
+    sdkMock.getLibraryMoveNotice.mockRejectedValue(new Error('offline'));
     await session.resume();
     expect(session.state).toBe('resumed');
   });

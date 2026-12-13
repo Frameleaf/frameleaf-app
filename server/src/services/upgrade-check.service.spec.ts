@@ -421,6 +421,43 @@ describe(UpgradeCheckService.name, () => {
       await expect(sut.checkAgain()).resolves.toMatchObject({ state: 'ok' });
     });
 
+    it('knows a library added since the upgrade by its sentinel, and names no folder it could not read', async () => {
+      await upgradeWithDriveAway();
+      mount(SENTINEL);
+      const added = { kind: 'library' as const, name: 'Scans', path: '/mnt/scans', sentinelId: 'scans-sentinel' };
+      stored!.roots!.push(added);
+      mocks.library.getAll.mockResolvedValue([
+        { name: 'Family archive', importPaths: [LIBRARY] },
+        { name: 'Scans', importPaths: [added.path] },
+      ] as never);
+      // its drive is away: the empty folder Docker leaves is still there
+      folders.set(added.path, []);
+      await expect(sut.checkAgain()).resolves.toMatchObject({
+        state: 'attention',
+        findings: [expect.objectContaining({ reason: 'drive-missing', name: 'Scans' })],
+      });
+
+      mocks.storage.readFile.mockImplementation((path: string) =>
+        path.startsWith(added.path)
+          ? Promise.reject(Object.assign(new Error('EACCES'), { code: 'EACCES' }))
+          : Promise.resolve(Buffer.from(files.get(path)!)),
+      );
+      await expect(sut.checkAgain()).resolves.toMatchObject({
+        state: 'ok',
+        checked: { folders: ['Family archive'] },
+      });
+    });
+
+    it('keeps its answer when a start that read the older one saves after it', async () => {
+      await upgradeWithDriveAway();
+      const older = structuredClone(stored);
+      mount(SENTINEL);
+      await sut.checkAgain();
+      mocks.systemMetadata.get.mockResolvedValueOnce(older as never);
+      await sut.run();
+      expect(stored?.latest?.state).toBe('ok');
+    });
+
     it('changes nothing when there is no check to repeat or the library cannot be counted', async () => {
       await expect(sut.checkAgain()).rejects.toThrow('There is no check after an upgrade to repeat');
       await upgradeWithDriveAway();

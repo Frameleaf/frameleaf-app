@@ -203520,7 +203520,7 @@
             "type": "array"
           },
           "newestAt": {
-            "description": "When the newest photo was added",
+            "description": "When the newest photo or video was added",
             "format": "date-time",
             "nullable": true,
             "type": "string"

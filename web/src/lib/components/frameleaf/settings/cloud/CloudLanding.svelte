@@ -64,7 +64,8 @@
   const heard = $derived(lastHeard(status, { locale: $locale, sentence: true }));
 
   const hero = $derived.by(() => {
-    if (linked && checkin.state) {
+    // a check-in that worked does not put a plan that needs attention right
+    if (linked && checkin.state && (silent || !planNeedsAttention)) {
       return {
         tone: silent ? ('bad' as const) : ('good' as const),
         icon: silent ? mdiCloudAlertOutline : mdiCloudCheckOutline,

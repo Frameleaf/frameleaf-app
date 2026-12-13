@@ -55,6 +55,7 @@
   import { cloudGlance, gpuStudioState, mlEndpointState } from '$lib/frameleaf/overview-readiness';
   import { formatBytes } from '$lib/frameleaf/format-bytes';
   import { phonesBehind } from '$lib/components/frameleaf/settings/overview/overview';
+  import { isTabHidden } from '$lib/frameleaf/quiet-poll';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { cloudManager } from '$lib/managers/cloud-manager.svelte';
@@ -206,10 +207,31 @@
       reportLoading = false;
     }
   };
+  const UPGRADE_POLL_MS = 5000;
+  let following = false;
+  const followUpgradeCheck = async () => {
+    if (following || loading || !attention?.upgradeCheck?.checking || isTabHidden()) {
+      return;
+    }
+    following = true;
+    const read = loadRead;
+    const answer = await getUpgradeCheck().catch(() => null);
+    following = false;
+    if (answer && attention && read === loadRead) {
+      attention.upgradeCheck = answer;
+      upgrade = answer.state === 'attention' && !answer.checking ? answer : null;
+    }
+  };
   onMount(() => {
     void load();
+    // FL-2032: the check after an update runs as the server starts, so this page may open before it is done
+    const timer = setInterval(() => void followUpgradeCheck(), UPGRADE_POLL_MS);
     // Overview only reads status and licence state; skip unused product pricing and outbound backup-coverage calls.
-    return cloudManager.listen({ includeProducts: false, includeBackupCoverage: false });
+    const stop = cloudManager.listen({ includeProducts: false, includeBackupCoverage: false });
+    return () => {
+      clearInterval(timer);
+      stop();
+    };
   });
 
   const words = ({ key, values }: Words) => $t(key, { values });

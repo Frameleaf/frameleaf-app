@@ -473,7 +473,9 @@
     display: flex;
     align-items: center;
     column-gap: 1.125rem;
-    height: calc(100% - var(--fl-setup-bar-height, 0px) - var(--fl-import-bar-height, 0px));
+    height: calc(
+      100% - var(--fl-setup-bar-height, 0px) - var(--fl-import-bar-height, 0px) - var(--fl-move-bar-height, 0px)
+    );
     padding: 0 max(1.5rem, var(--fl-safe-right)) 0 max(1.125rem, var(--fl-safe-left));
   }
   .fl-topbar-start {
