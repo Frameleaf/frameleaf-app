@@ -37,9 +37,11 @@ describe('the library move bar (FL-2031)', () => {
       lastContactAt: null,
       leaseExpiresAt: null,
     });
-    render(LibraryMoveBar);
+    const { container } = render(LibraryMoveBar);
     await vi.waitFor(() => expect(sdkMock.getLibraryMoveNotice).toHaveBeenCalledTimes(2));
-    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    expect(container.querySelector('[aria-live="polite"]')).toBeEmptyDOMElement();
+    // It is on every page, so it must not stand beside a page's own status.
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
   it('offers the way out of an unfinished move to an administrator only', async () => {
@@ -65,7 +67,7 @@ describe('the library move bar (FL-2031)', () => {
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Resume now' }));
     expect(sdkMock.resumeLibraryMovePause).toHaveBeenCalledTimes(1);
     expect(await screen.findByText('Uploads and changes are back on')).toBeInTheDocument();
-    await fireEvent.click(within(screen.getByRole('status')).getByRole('button', { name: 'Close' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByText('Uploads and changes are back on')).not.toBeInTheDocument();
   });
 });

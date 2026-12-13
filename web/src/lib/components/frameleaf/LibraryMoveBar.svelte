@@ -59,8 +59,9 @@
   onDestroy(() => document.documentElement.style.removeProperty('--fl-move-bar-height'));
 </script>
 
-<!-- The region stays in the page so the bar is announced when it appears. -->
-<div role="status">
+<!-- The region stays in the page so the bar is announced when it appears. It has no status role: it is empty on
+     every page, where a page's own status is the one to find. -->
+<div aria-live="polite" aria-atomic="true">
   {#if visible}
     <div class="move-bar" class:is-stalled={libraryMove.state === 'stalled'} bind:offsetHeight={height}>
       <Icon icon={words.icon} size="20" class="move-bar-icon" aria-hidden />
