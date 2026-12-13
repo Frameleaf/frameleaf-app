@@ -1,7 +1,7 @@
 import { WorkflowTrigger } from '@frameleaf/plugin-sdk';
 import { Kysely, sql } from 'kysely';
 import { createHash, randomUUID } from 'node:crypto';
-import type { WorkflowDefinitionDocument } from 'src/utils/workflow-definition.js';
+import type { WorkflowDefinitionDocument } from 'src/schema/tables/workflow-definition.table.js';
 import { AssetMetadataKey, AssetVisibility, JobStatus, WorkflowType } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
