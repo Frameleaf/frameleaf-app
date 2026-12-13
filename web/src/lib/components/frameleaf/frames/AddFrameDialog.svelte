@@ -405,7 +405,7 @@
     font-size: var(--fl-font-callout);
   }
   .error {
-    color: var(--fl-danger-text);
+    color: var(--fl-danger);
   }
   .spinner {
     width: 16px;

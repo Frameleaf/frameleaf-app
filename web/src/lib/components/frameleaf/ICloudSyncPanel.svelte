@@ -978,7 +978,7 @@
     color: var(--fl-warning-text);
   }
   .ic-badge.danger {
-    color: var(--fl-danger-text);
+    color: var(--fl-danger);
   }
   .ic-badge.neutral {
     color: var(--fl-muted);
@@ -1080,7 +1080,7 @@
   .ic-problem {
     margin: var(--fl-space-2) 0;
     font-size: var(--fl-font-micro);
-    color: var(--fl-danger-text);
+    color: var(--fl-danger);
   }
   .ic-result-panel {
     margin: var(--fl-space-5) 0;
