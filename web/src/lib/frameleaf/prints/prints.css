@@ -19,43 +19,43 @@
   --fl-weight-bold: 700;
   --fl-radius-md: 8px;
   --fl-radius-lg: 12px;
-  --fl-white: #fff;
-  --fl-black: #000;
-  --fl-gray-100: #eaeef0;
-  --fl-gray-150: #e1e6e9;
-  --fl-gray-200: #d6dde1;
-  --fl-gray-300: #bcc6cc;
-  --fl-gray-400: #a2adb5;
-  --fl-gray-600: #5c6a74;
-  --fl-gray-700: #3a444b;
-  --fl-gray-800: #21282d;
-  --fl-gray-900: #101416;
-  --fl-green-800: #0f6133;
-  --fl-scrim-15: #00000026;
-  --fl-scrim-25: #00000040;
-  --fl-scrim-40: #00000066;
-  --fl-scrim-60: #00000099;
-  --fl-scrim-70: #000000b3;
-  --fl-scrim-80: #000000cc;
-  --fl-veil-40: #ffffff66;
+  --fl-white: #fff; /* fl-tokens-allow: defines the prints palette from the approved mock */
+  --fl-black: #000; /* fl-tokens-allow: defines the prints palette from the approved mock */
+  --fl-gray-100: #eaeef0; /* fl-tokens-allow: defines the prints palette from the approved mock */
+  --fl-gray-150: #e1e6e9; /* fl-tokens-allow: defines the prints palette from the approved mock */
+  --fl-gray-200: #d6dde1; /* fl-tokens-allow: defines the prints palette from the approved mock */
+  --fl-gray-300: #bcc6cc; /* fl-tokens-allow: defines the prints palette from the approved mock */
+  --fl-gray-400: #a2adb5; /* fl-tokens-allow: defines the prints palette from the approved mock */
+  --fl-gray-600: #5c6a74; /* fl-tokens-allow: defines the prints palette from the approved mock */
+  --fl-gray-700: #3a444b; /* fl-tokens-allow: defines the prints palette from the approved mock */
+  --fl-gray-800: #21282d; /* fl-tokens-allow: defines the prints palette from the approved mock */
+  --fl-gray-900: #101416; /* fl-tokens-allow: defines the prints palette from the approved mock */
+  --fl-green-800: #0f6133; /* fl-tokens-allow: defines the prints palette from the approved mock */
+  --fl-scrim-15: #00000026; /* fl-tokens-allow: defines the prints palette from the approved mock */
+  --fl-scrim-25: #00000040; /* fl-tokens-allow: defines the prints palette from the approved mock */
+  --fl-scrim-40: #00000066; /* fl-tokens-allow: defines the prints palette from the approved mock */
+  --fl-scrim-60: #00000099; /* fl-tokens-allow: defines the prints palette from the approved mock */
+  --fl-scrim-70: #000000b3; /* fl-tokens-allow: defines the prints palette from the approved mock */
+  --fl-scrim-80: #000000cc; /* fl-tokens-allow: defines the prints palette from the approved mock */
+  --fl-veil-40: #ffffff66; /* fl-tokens-allow: defines the prints palette from the approved mock */
   --fl-info: var(--fl-blue);
   --fl-info-soft: color-mix(in srgb, var(--fl-blue) 14%, transparent);
   --fl-warning-soft: color-mix(in srgb, var(--fl-warning) 14%, transparent);
   --fl-danger-soft: color-mix(in srgb, var(--fl-danger) 14%, transparent);
   --fl-focus: color-mix(in srgb, var(--fl-accent) 80%, var(--fl-white));
   --fl-hover: var(--fl-gray-150);
-  --fl-disabled: #a6b1b8;
-  --fl-accent-strong: #11693a;
+  --fl-disabled: #a6b1b8; /* fl-tokens-allow: defines the prints palette from the approved mock */
+  --fl-accent-strong: #11693a; /* fl-tokens-allow: defines the prints palette from the approved mock */
 }
 :where(:root.dark, .frameleaf[data-theme='dark']) :where(.pb-root, [class^='pb-'], [class*=' pb-']) {
-  --fl-hover: #283036;
-  --fl-disabled: #5d6870;
-  --fl-accent-strong: #5fe08f;
+  --fl-hover: #283036; /* fl-tokens-allow: defines the prints palette from the approved mock */
+  --fl-disabled: #5d6870; /* fl-tokens-allow: defines the prints palette from the approved mock */
+  --fl-accent-strong: #5fe08f; /* fl-tokens-allow: defines the prints palette from the approved mock */
 }
 :where(.frameleaf[data-theme='light']) :where(.pb-root, [class^='pb-'], [class*=' pb-']) {
   --fl-hover: var(--fl-gray-150);
-  --fl-disabled: #a6b1b8;
-  --fl-accent-strong: #11693a;
+  --fl-disabled: #a6b1b8; /* fl-tokens-allow: defines the prints palette from the approved mock */
+  --fl-accent-strong: #11693a; /* fl-tokens-allow: defines the prints palette from the approved mock */
 }
 
 /* Prints & books mock (?screen=prints) and the Clients print store. Spacing follows the approved
@@ -166,7 +166,7 @@
   padding: 0 var(--fl-space-1);
   border: 0;
   border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
+  margin-bottom: -1px; /* fl-tokens-allow: hairline that overlaps the border below */
   background: none;
   color: var(--fl-muted);
   font: inherit;
@@ -268,7 +268,7 @@
 }
 .pb-notice > svg {
   flex: none;
-  margin-top: 1px;
+  margin-top: 1px; /* fl-tokens-allow: hairline that lines the icon up with the text */
 }
 .pb-notice > div {
   flex: 1;
@@ -734,7 +734,7 @@
 }
 .pb-print-thumb.is-framed {
   border: 3px solid var(--fl-gray-900);
-  padding: 5px;
+  padding: 5px; /* fl-tokens-allow: the mat inside a framed print */
 }
 .pb-print-thumb.is-canvas {
   box-shadow:
@@ -971,12 +971,12 @@
 .pb-crop-frame i:first-child {
   left: 33.33%;
   right: 33.33%;
-  border-inline: 1px solid var(--fl-veil-40, #ffffff66);
+  border-inline: 1px solid var(--fl-veil-40);
 }
 .pb-crop-frame i:last-child {
   top: 33.33%;
   bottom: 33.33%;
-  border-block: 1px solid var(--fl-veil-40, #ffffff66);
+  border-block: 1px solid var(--fl-veil-40);
 }
 .pb-paper {
   width: 100%;
@@ -1247,7 +1247,7 @@
   flex: none;
   width: 18px;
   height: 18px;
-  margin-top: 1px;
+  margin-top: 1px; /* fl-tokens-allow: hairline that lines the button up with the text */
   border-radius: 50%;
   border: 2px solid var(--fl-border-strong);
 }
@@ -1325,7 +1325,7 @@
   border: 2px solid var(--fl-panel);
 }
 .pb-order-thumbs img + img {
-  margin-left: -20px;
+  margin-left: -20px; /* fl-tokens-allow: stacked photos overlap */
 }
 .pb-order-text {
   flex: 1;
@@ -1682,7 +1682,7 @@ button.pb-slot[aria-pressed='true'] {
 }
 .pb-spread.is-small .pb-spread-caption {
   font-size: 7px;
-  padding: 1px 3px;
+  padding: 1px 3px; /* fl-tokens-allow: a tiny page preview, scaled down */
 }
 .pb-spread.is-small .pb-spread-words {
   font-size: 8px;
@@ -1926,7 +1926,7 @@ button.pb-slot[aria-pressed='true'] {
 }
 .pb-month td small {
   display: block;
-  margin-top: 2px;
+  margin-top: 2px; /* fl-tokens-allow: hairline under the 4px step */
   font-size: var(--fl-font-2xs);
   line-height: 1.2;
   color: var(--fl-green-800);
@@ -2065,7 +2065,7 @@ button.pb-slot[aria-pressed='true'] {
     flex-wrap: wrap;
   }
   .pb-notice .button {
-    margin-left: calc(20px + var(--fl-space-3));
+    margin-left: calc(20px + var(--fl-space-3)); /* fl-tokens-allow: the 20px icon and its gap */
   }
   .pb-facts > div {
     grid-template-columns: 1fr;
@@ -2076,7 +2076,7 @@ button.pb-slot[aria-pressed='true'] {
   }
   .pb-month td {
     height: 44px;
-    padding: 2px;
+    padding: 2px; /* fl-tokens-allow: calendar cells on a small screen */
   }
   .pb-month td small {
     display: none;
@@ -2179,7 +2179,7 @@ button.pb-slot[aria-pressed='true'] {
   display: block;
   width: 20px;
   height: 20px;
-  margin: 3px;
+  margin: 3px; /* fl-tokens-allow: centres the knob in the switch */
   border-radius: 50%;
   background: var(--fl-white);
   transition: transform var(--fl-motion) var(--fl-ease);
@@ -2617,7 +2617,7 @@ button.pb-slot[aria-pressed='true'] {
     flex-basis: calc(100% - 40px);
   }
   .pb-notice .button {
-    margin-left: 34px;
+    margin-left: 34px; /* fl-tokens-allow: the icon and its gap */
   }
   .pb-store-table td[data-label='Your markup'] {
     grid-column: 1 / -1;
