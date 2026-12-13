@@ -77,7 +77,7 @@ describe(`${TakeoutService.name} (Flickr export, FL-1045)`, () => {
         { folder: 'Trips / Summer', count: 1 },
       ]),
       report: vi.fn().mockResolvedValue({ missingMetadata: 1 }),
-      matchSummary: vi.fn().mockResolvedValue({ newAssets: 3, matchedOriginals: 0 }),
+      matchSummary: vi.fn().mockResolvedValue({ newAssets: 3, matchedOriginals: 0, inTrash: 0 }),
       insertOperation: vi.fn((_tx: unknown, values: Record<string, unknown>) =>
         Promise.resolve({ id: '0195e2a0-0000-7000-8000-0000000000bb', ...values }),
       ),

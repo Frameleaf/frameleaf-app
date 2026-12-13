@@ -1,13 +1,5 @@
 import { TakeoutState, type ImportConnectionResponseDto, type TakeoutResponseDto } from '@frameleaf/sdk';
-import {
-  mdiCameraOutline,
-  mdiCloudSyncOutline,
-  mdiDropbox,
-  mdiGoogleDrive,
-  mdiImageMultipleOutline,
-  mdiMessageImageOutline,
-  mdiMicrosoftOnedrive,
-} from '@mdi/js';
+import { mdiCloudSyncOutline, mdiDropbox, mdiGoogleDrive, mdiMicrosoftOnedrive } from '@mdi/js';
 import type { Translations } from 'svelte-i18n';
 import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
 
@@ -79,31 +71,6 @@ export const DRIVE_SOURCES: Record<DriveId, DriveSource> = {
 };
 
 export const isDriveId = (value: string | null | undefined): value is DriveId => DRIVE_IDS.includes(value as DriveId);
-
-/**
- * Sources that are planned and not built (the mock's dashed "Later" tiles). Kept as one list so a
- * later change turns an entry into a live tile by giving it somewhere to go.
- */
-export const LATER_SOURCES: { id: string; icon: string; titleKey: Translations; bodyKey: Translations }[] = [
-  {
-    id: 'flickr',
-    icon: mdiImageMultipleOutline,
-    titleKey: 'frameleaf_drive_later_flickr',
-    bodyKey: 'frameleaf_drive_later_flickr_body',
-  },
-  {
-    id: 'smugmug',
-    icon: mdiCameraOutline,
-    titleKey: 'frameleaf_drive_later_smugmug',
-    bodyKey: 'frameleaf_drive_later_smugmug_body',
-  },
-  {
-    id: 'chats',
-    icon: mdiMessageImageOutline,
-    titleKey: 'frameleaf_drive_later_chats',
-    bodyKey: 'frameleaf_drive_later_chats_body',
-  },
-];
 
 export type DriveStep = 'connect' | 'folders' | 'connected';
 

@@ -926,8 +926,9 @@ export class TakeoutRepository {
   }
   /**
    * Of the items still to import, how many are already in the owner's library (matched by either
-   * digest, trash included) and how many are new. Both count unique photos by checksum, the identity
-   * the importer dedups on, so an album's copy of a photo is not counted twice (FL-658). One index
+   * digest), how many only its trash holds, and how many are new. A photo in the trash is not one the
+   * library keeps: the importer adds nothing for it and asks for it to be restored. All count unique
+   * photos by checksum, the identity the importer dedups on, so an album's copy of a photo is not counted twice (FL-658). One index
    * probe per item, so only asked for when the wizard shows it, never while a job is running.
    */
   async matchSummary(
@@ -936,26 +937,33 @@ export class TakeoutRepository {
   ): Promise<{
     newAssets: number;
     matchedOriginals: number;
+    inTrash: number;
   }> {
     const { rows } = await sql<{
       matched: string;
+      trashed: string;
       fresh: string;
     }>`
       select
-        count(distinct checksum) filter (where found) as matched,
-        count(distinct checksum) filter (where not found) as fresh
+        count(distinct checksum) filter (where kept) as matched,
+        count(distinct checksum) filter (where not kept) as trashed,
+        count(distinct checksum) filter (where kept is null) as fresh
       from (
-        select file.checksum, exists (
-          select 1 from asset
+        select file.checksum, (
+          select bool_or(asset."deletedAt" is null) from asset
           where asset."ownerId" = ${ownerId}::uuid
             and asset.checksum in (file.checksum, file."legacyChecksum")
-        ) as found
+        ) as kept
         from takeout_item item
         inner join takeout_file file on file.id = item.id
         where item."importId" = ${importId}::uuid and item.state in ('ready', 'review', 'importing', 'failed')
       ) as pending
     `.execute(this.db);
-    return { matchedOriginals: toNumber(rows[0]?.matched), newAssets: toNumber(rows[0]?.fresh) };
+    return {
+      matchedOriginals: toNumber(rows[0]?.matched),
+      inTrash: toNumber(rows[0]?.trashed),
+      newAssets: toNumber(rows[0]?.fresh),
+    };
   }
   /**
    * The export's folders with their item counts. For a session that has not unlocked Locked, Locked

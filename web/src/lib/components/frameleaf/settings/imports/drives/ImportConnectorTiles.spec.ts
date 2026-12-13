@@ -61,16 +61,16 @@ describe('Import: cloud drives on the hub (FL-1016)', () => {
     expect(within(drives).queryByText('OneDrive')).not.toBeInTheDocument();
   });
 
-  it('shows what is planned for later, dashed and not clickable', () => {
+  it('offers Flickr and chat exports, whatever drives the server has (FL-1045, FL-1048)', () => {
     render(ImportConnectorTiles);
-    const later = screen.getByRole('list', { name: 'Planned for later' });
-    expect(within(later).getAllByRole('listitem')).toHaveLength(3);
-    for (const name of ['Flickr', 'SmugMug', 'WhatsApp and Telegram']) {
-      expect(within(later).getByText(name)).toBeInTheDocument();
+    const services = screen.getByRole('region', { name: 'From a photo service or chat app' });
+    const tiles = within(services).getAllByRole('link');
+    expect(tiles.map((tile) => tile.querySelector('strong')?.textContent)).toEqual(['Flickr', 'WhatsApp and Telegram']);
+    expect(tiles[0]).toHaveAttribute('href', '/user-settings?area=backup&section=flickr');
+    expect(tiles[1]).toHaveAttribute('href', '/user-settings?area=backup&section=chat-export');
+    for (const tile of tiles) {
+      expect(within(tile).getByText('Beta')).toBeInTheDocument();
     }
-    expect(within(later).getAllByText('Later')).toHaveLength(3);
-    expect(within(later).queryByRole('link')).not.toBeInTheDocument();
-    expect(within(later).queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('lists your own drives with their last check, what they brought in and what needs you', async () => {

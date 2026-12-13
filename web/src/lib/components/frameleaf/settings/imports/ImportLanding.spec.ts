@@ -31,7 +31,7 @@ describe('Import (FL-365, FL-1808)', () => {
     sdk.getImportSignIn.mockResolvedValue({ available: true, reason: null, picks: false, picker: null });
   });
 
-  it('offers cloud drives and what is planned for later, between the ways in and the way out (FL-1016)', async () => {
+  it('offers cloud drives, photo services and chat apps, between the ways in and the way out (FL-1016, FL-1045)', async () => {
     render(ImportLanding);
     await screen.findByRole('region', { name: 'From a cloud drive' });
     expect(
@@ -39,12 +39,15 @@ describe('Import (FL-365, FL-1808)', () => {
         .getAllByRole('region')
         .map((region) => region.querySelector('[id$="-title"]')?.textContent?.trim())
         .filter(Boolean),
-    ).toEqual(['Bring photos in from…', 'From a cloud drive', 'From another photo app', 'Take a copy out']);
+    ).toEqual(['Bring photos in from…', 'From a cloud drive', 'From a photo service or chat app', 'Take a copy out']);
     expect(await screen.findByRole('link', { name: /Dropbox/ })).toHaveAttribute(
       'href',
       '/user-settings?area=backup&section=cloud-drive&source=dropbox&step=connect',
     );
-    expect(screen.getByRole('list', { name: 'Planned for later' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Flickr/ })).toHaveAttribute(
+      'href',
+      '/user-settings?area=backup&section=flickr',
+    );
   });
 
   it('opens on the imports, lists every way in, and points backups to Backup', async () => {
@@ -77,7 +80,22 @@ describe('Import (FL-365, FL-1808)', () => {
 
   it('says when an import is running', async () => {
     sdk.listTakeoutImports.mockResolvedValue([
-      { id: 't1', state: 'importing', processed: 1248, total: 3560, updatedAt: '2026-10-20T00:00:00.000Z' },
+      {
+        id: 'f1',
+        state: 'importing',
+        processed: 1,
+        total: 2,
+        options: { format: 'flickr' },
+        updatedAt: '2026-10-21T00:00:00.000Z',
+      },
+      {
+        id: 't1',
+        options: {},
+        state: 'importing',
+        processed: 1248,
+        total: 3560,
+        updatedAt: '2026-10-20T00:00:00.000Z',
+      },
     ]);
     render(ImportLanding);
     expect(await screen.findByRole('heading', { name: /1,248 of 3,560 photos added/ })).toBeInTheDocument();

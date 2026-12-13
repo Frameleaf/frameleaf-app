@@ -201852,6 +201852,12 @@
             "minimum": -9007199254740991,
             "type": "integer"
           },
+          "inTrash": {
+            "description": "Items still to import whose only copy in the library is in the trash; they are not added until restored",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
           "items": {
             "description": "Photos and videos",
             "maximum": 9007199254740991,
@@ -201915,6 +201921,7 @@
           "hiddenLocked",
           "imported",
           "importing",
+          "inTrash",
           "items",
           "matched",
           "matchedOriginals",

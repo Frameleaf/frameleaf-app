@@ -627,6 +627,10 @@
       </div>
     </dl>
 
+    {#if current.counts.inTrash > 0}
+      <p class="muted">{$t('frameleaf_export_in_trash', { values: { count: current.counts.inTrash } })}</p>
+    {/if}
+
     <div class="choices">
       <SettingToggle
         title={$t('frameleaf_takeout_option_albums')}

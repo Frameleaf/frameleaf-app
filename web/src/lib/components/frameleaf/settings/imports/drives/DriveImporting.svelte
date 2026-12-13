@@ -11,7 +11,7 @@
   import DriveFoot from '$lib/components/frameleaf/settings/imports/drives/DriveFoot.svelte';
   import DriveProgress from '$lib/components/frameleaf/settings/imports/drives/DriveProgress.svelte';
   import Hero from '$lib/components/frameleaf/settings/kit/Hero.svelte';
-  import { driveIdentity, runProblem, runProgress, type DriveSource } from '$lib/frameleaf/cloud-drives';
+  import { driveIdentity, driveName, runProblem, runProgress, type DriveSource } from '$lib/frameleaf/cloud-drives';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { TakeoutState, type ImportConnectionResponseDto, type TakeoutResponseDto } from '@frameleaf/sdk';
@@ -53,7 +53,7 @@
 
   let asking = $state(false);
 
-  const name = $derived(source.name);
+  const name = $derived(driveName(source, connection));
   const progress = $derived(runProgress(run));
   const problem = $derived(runProblem(run, connection));
   const paused = $derived(run.state === TakeoutState.Paused);

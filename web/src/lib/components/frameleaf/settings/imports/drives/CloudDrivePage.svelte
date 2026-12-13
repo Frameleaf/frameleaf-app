@@ -481,6 +481,7 @@
   {:else if view === 'checking' && connection && run}
     <DriveChecking
       {source}
+      {connection}
       {run}
       problem={runProblem(run, connection)}
       {busy}
