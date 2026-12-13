@@ -298,7 +298,7 @@ describe('a cloud backup run on the backup engine (FL-1676)', () => {
     const sealed = store.current.objects.get(second.stored.key)!;
     sealed[20] ^= 1;
     const third = await run();
-    expect(third).toMatchObject({ skipped: 4, missing: 0 });
+    expect(third).toMatchObject({ uploaded: 0, skipped: 5, missing: 0 });
     expect(third.stored.snapshot.parent).toBe(first.stored.key);
     const catalog = await readVaultCatalog(repository, third.stored.snapshot);
     const [original] = catalog.assets[A1].files;
