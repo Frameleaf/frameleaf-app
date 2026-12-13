@@ -43,6 +43,42 @@ describe('focused HDR viewing', () => {
       reset.mockRestore();
     }
   });
+
+  it('swaps in the HDR copy of a new photo when it is ready, keeping the picture and zoom meanwhile', async () => {
+    const imageEncoding = { dynamicRange: 'hdr', gainMap: 'ultra-hdr', reconstructionAvailable: true };
+    const renditions = { sdrPreview: true, sdrFullsize: true, hdrPreview: false, hdrFullsize: false };
+    const fresh = assetFactory.build({
+      type: AssetTypeEnum.Image,
+      duration: null,
+      imageEncoding,
+      imageRenditions: renditions,
+    } as never);
+    const ready = { ...fresh, imageRenditions: { ...renditions, hdrPreview: true, hdrFullsize: true } };
+    const props = { container: { width: 400, height: 400 }, dynamicRange: 'auto' as const };
+    const reset = vi.spyOn(assetViewerManager, 'resetZoomState');
+    try {
+      const view = render(AdaptiveImage, { ...props, asset: fresh });
+      const firstThumbnail = await view.findByTestId('thumbnail');
+      await fireEvent.load(firstThumbnail);
+      const ordinary = await view.findByTestId('preview');
+      await fireEvent.load(ordinary);
+      const ordinaryUrl = ordinary.getAttribute('src');
+      reset.mockClear();
+
+      await view.rerender({ ...props, asset: ready });
+      await waitFor(() =>
+        expect(view.container.querySelector('img[aria-hidden="true"]')?.getAttribute('src')).toBe(ordinaryUrl),
+      );
+      await fireEvent.load(view.getByTestId('thumbnail'));
+      await waitFor(() => expect(view.getByTestId('preview').getAttribute('src')).not.toBe(ordinaryUrl));
+      await fireEvent.load(view.getByTestId('preview'));
+      await waitFor(() => expect(view.container.querySelector('img[aria-hidden="true"]')).toBeNull());
+      expect(reset).not.toHaveBeenCalled();
+      view.unmount();
+    } finally {
+      reset.mockRestore();
+    }
+  });
 });
 
 describe('holding the full-size requests', () => {

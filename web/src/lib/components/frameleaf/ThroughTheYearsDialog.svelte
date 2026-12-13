@@ -17,7 +17,6 @@
     getStudioMovie,
     getStudioMovieYears,
     MediaOperationStatus,
-    PeopleSort,
     StudioMovieMood,
     StudioMovieMusicKind,
     StudioMovieTemplate,
@@ -47,7 +46,7 @@
   } = $props();
 
   const POLL_MS = 1500;
-  /** The people offered: the named people with the most photos. */
+  /** The people offered: the list's own order puts favourites and named people first, then the most photos. */
   const PEOPLE_SHOWN = 24;
 
   let step = $state<'choose' | 'building' | 'failed'>('choose');
@@ -64,12 +63,19 @@
   let jobId: string | null = null;
   let poll: ReturnType<typeof setTimeout> | undefined;
   let previewRequest = 0;
+  /** Raised whenever following stops or starts again, so a read still under way then changes nothing. */
+  let following = 0;
+  let gone = false;
 
   const stopPolling = () => {
+    following++;
     clearTimeout(poll);
     poll = undefined;
   };
-  onDestroy(stopPolling);
+  onDestroy(() => {
+    gone = true;
+    stopPolling();
+  });
 
   const person = $derived(people?.find((item) => item.id === personId) ?? null);
   const periods = $derived(preview?.periods ?? []);
@@ -120,7 +126,7 @@
   const loadPeople = async () => {
     peopleFailed = false;
     try {
-      const page = await getPeoplePicker({ size: PEOPLE_SHOWN, sort: PeopleSort.Count });
+      const page = await getPeoplePicker({ size: PEOPLE_SHOWN });
       people = page.people.filter((item) => item.name.trim());
       const first = people.find((item) => item.id === personId) ?? people[0];
       if (first) {
@@ -171,8 +177,12 @@
 
   const follow = async (id: string) => {
     stopPolling();
+    const current = following;
     try {
       const job = await getStudioMovie({ id });
+      if (current !== following) {
+        return;
+      }
       if (job.status === MediaOperationStatus.Completed && job.result) {
         jobId = null;
         step = 'choose';
@@ -187,7 +197,7 @@
     } catch {
       // A read that did not get through is tried again; the movie keeps going on the server.
     }
-    if (open) {
+    if (current === following) {
       poll = setTimeout(() => void follow(id), POLL_MS);
     }
   };
@@ -210,7 +220,10 @@
       });
       jobId = queued.id;
       step = 'building';
-      void follow(queued.id);
+      // Closed meanwhile: opening it again follows the movie.
+      if (open && !gone) {
+        void follow(queued.id);
+      }
     } catch (error) {
       fail(getServerErrorMessage(error));
     } finally {

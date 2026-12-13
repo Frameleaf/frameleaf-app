@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { IANAZone } from 'luxon';
 import { randomUUID } from 'node:crypto';
 import { ZodError } from 'zod';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -291,7 +292,8 @@ export class PushService {
 
   /** FL-2019: a notification sent at a time of day goes by the device's own clock. */
   private async saveTimeZone(deviceId: string, timeZone?: string) {
-    if (!timeZone) {
+    // a zone this server does not know must not cost the device its registration
+    if (!timeZone || !IANAZone.isValidZone(timeZone)) {
       return;
     }
     const zones = pushDeviceZonesOf(await this.systemMetadataRepository.get(PUSH_DEVICE_ZONES));

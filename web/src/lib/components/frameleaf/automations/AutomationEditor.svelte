@@ -264,6 +264,10 @@
     if (stored && !waitingAnswer) {
       // photos may have stopped in it since the editor opened
       await loadWaiting(stored.id);
+      // left meanwhile: the edit was discarded
+      if (!mounted) {
+        return;
+      }
       if (waiting > 0) {
         saving = false;
         askWaiting = true;

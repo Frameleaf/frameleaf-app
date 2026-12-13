@@ -123,9 +123,14 @@
     }
   };
   let approvalsRead = 0;
+  /** The newest read of each automation's count, so an older one that comes late is dropped. */
+  const countReads = new Map<string, number>();
   /** Read again each time the list shows, so a save that cancelled waiting photos is counted. */
   const loadWaiting = async (list: WorkflowResponseDto[]) => {
     const mine = ++approvalsRead;
+    for (const { id } of list) {
+      countReads.set(id, mine);
+    }
     const [requests, counts] = await Promise.all([
       orNone(() => getWorkflowApprovals(), undefined),
       // ponytail: one request per automation; the ceiling is a person with a few hundred automations
@@ -136,7 +141,9 @@
       approvals = requests;
     }
     for (const [i, item] of list.entries()) {
-      waiting[item.id] = counts[i] ?? waiting[item.id] ?? 0;
+      if (countReads.get(item.id) === mine) {
+        waiting[item.id] = counts[i] ?? waiting[item.id] ?? 0;
+      }
     }
   };
 
@@ -169,13 +176,20 @@
   });
 
   /**
-   * Answered photos leave the list at once. The server hands out a hundred requests at a time, and a photo
-   * of an automation that is off still waits after its answer, so both are read again.
+   * Answered photos leave the list at once, and the requests are read again: the server hands out a hundred at
+   * a time. A photo of an automation that is on carries on within a minute, so it is taken off the count here;
+   * one of an automation that is off still waits after its answer, so that count is read again.
    */
   const onAnswered = (ids: string[]) => {
-    const answered = new Set(approvals.filter(({ id }) => ids.includes(id)).map(({ workflowId }) => workflowId));
+    const answered = approvals.filter(({ id }) => ids.includes(id)).map(({ workflowId }) => workflowId);
     approvals = approvals.filter((item) => !ids.includes(item.id));
-    void loadWaiting(workflows.filter(({ id }) => answered.has(id)));
+    for (const { id, enabled } of workflows) {
+      if (enabled) {
+        const gone = answered.filter((workflowId) => workflowId === id).length;
+        waiting[id] = Math.max(0, (waiting[id] ?? 0) - gone);
+      }
+    }
+    void loadWaiting(workflows.filter(({ id, enabled }) => !enabled && answered.includes(id)));
   };
 
   /** Kit 3 refuses `noScroll`/`keepFocus` (and deprecates `replaceState`); `reset: false` keeps scroll and focus. */
