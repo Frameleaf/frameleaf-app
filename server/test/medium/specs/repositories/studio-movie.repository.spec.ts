@@ -1,10 +1,10 @@
 import type { Kysely } from 'kysely';
+import type { DB } from 'src/schema/index.js';
 import { AssetType, AssetVisibility } from 'src/enum.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
 import { StudioMovieRepository } from 'src/repositories/studio-movie.repository.js';
-import type { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { getActiveForkKyselyDB as getKyselyDB } from 'test/utils.js';

@@ -127,7 +127,9 @@ export const pickStudioYearsPeriods = (
       best.set(period.key, { ...period, photo, score });
     }
   }
-  return [...best.values()]
+  return best
+    .values()
+    .toArray()
     .toSorted((a, b) => a.photo.day.localeCompare(b.photo.day) || a.key.localeCompare(b.key))
     .map(({ key, monthly, photo }) => ({ key, monthly, photo }));
 };

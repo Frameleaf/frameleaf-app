@@ -448,7 +448,7 @@
   .guide {
     position: absolute;
     inset: 22% 26% 30%;
-    border: 1px dashed color-mix(in srgb, #fff, transparent 45%);
+    border: 1px dashed color-mix(in srgb, var(--fl-viewer-text), transparent 45%);
     border-radius: 50%;
     pointer-events: none;
   }
