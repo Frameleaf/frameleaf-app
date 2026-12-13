@@ -431,7 +431,7 @@ describe(MediaService.name, () => {
       );
     });
 
-    it('publishes HDR and SDR renditions together while feeding thumbhash from the authored SDR base', async () => {
+    it('publishes a PQ or HLG photo together with its HDR copies, whose base is its only ordinary picture', async () => {
       try {
         const contentChecksum = Buffer.alloc(32, 2);
         mocks.crypto.hashFile.mockResolvedValue(contentChecksum);
@@ -442,7 +442,7 @@ describe(MediaService.name, () => {
           .exif({
             imageEncoding: {
               dynamicRange: 'hdr',
-              gainMap: 'iso-21496',
+              gainMap: 'none',
               reconstructionAvailable: true,
             },
           })
@@ -465,6 +465,9 @@ describe(MediaService.name, () => {
           isTransparent: false,
         });
         await sut.handleGenerateThumbnails({ id: asset.id });
+        expect(mocks.job.queue).not.toHaveBeenCalledWith(
+          expect.objectContaining({ name: JobName.AssetGenerateThumbnails }),
+        );
         expect(mocks.media.generateHdrRenditions).toHaveBeenCalledOnce();
         expect(mocks.media.generateHdrRenditions).toHaveBeenCalledWith(
           asset.originalPath,
@@ -510,7 +513,9 @@ describe(MediaService.name, () => {
             .build();
           mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(getForGenerateThumbnail(asset));
           mocks.media.generateHdrRenditions.mockRejectedValue(new Error('IMAGE_SOURCE_CHANGED'));
-          await expect(sut.handleGenerateThumbnails({ id: asset.id })).rejects.toThrow('IMAGE_SOURCE_CHANGED');
+          await expect(sut.handleGenerateThumbnails({ id: asset.id, hdrCopies: true })).rejects.toThrow(
+            'IMAGE_SOURCE_CHANGED',
+          );
           expect(mocks.media.generateHdrRenditions).toHaveBeenCalledWith(
             asset.originalPath,
             expect.any(Array),
@@ -527,74 +532,117 @@ describe(MediaService.name, () => {
       },
     );
 
-    it('still makes the ordinary thumbnails when the HDR copies cannot be made, and stops retrying them', async () => {
-      const asset = AssetFactory.from()
-        .exif({ imageEncoding: { dynamicRange: 'hdr', gainMap: 'iso-21496', reconstructionAvailable: true } })
-        .build();
-      mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(getForGenerateThumbnail(asset));
-      mocks.media.generateHdrRenditions.mockRejectedValue(new Error('INVALID_GAIN_MAP'));
-      mocks.media.generateImageThumbnails.mockResolvedValue({
-        info: rawInfo,
-        thumbhash: Buffer.from('hash'),
-        isTransparent: false,
+    const gainMapPhoto = () =>
+      AssetFactory.from({ checksum: Buffer.alloc(20, 1), checksumAlgorithm: ChecksumAlgorithm.sha1File }).exif({
+        imageEncoding: { dynamicRange: 'hdr', gainMap: 'ultra-hdr', reconstructionAvailable: true },
       });
 
-      await sut.handleGenerateThumbnails({ id: asset.id });
-
-      expect(mocks.assetJob.setHdrRenditionGivenUp).toHaveBeenCalledWith(asset.id, asset.checksum);
-      const files = mocks.asset.upsertFiles.mock.calls[0][0].map((file) => file.type);
-      expect(files).toEqual(expect.arrayContaining([AssetFileType.Preview, AssetFileType.Thumbnail]));
-      expect(files).not.toContain(AssetFileType.HdrPreview);
-      expect(files).not.toContain(AssetFileType.HdrFullSize);
-      // made from the original, not from an HDR master that was never written
-      expect(mocks.media.generateImageThumbnails.mock.calls[0][0]).toBe(asset.originalPath);
-    });
-
-    it('keeps an earlier HDR copy only while its file is there, so a missing one cannot block the ordinary thumbnails', async () => {
-      const asset = AssetFactory.from()
-        .exif({ imageEncoding: { dynamicRange: 'hdr', gainMap: 'iso-21496', reconstructionAvailable: true } })
+    it('publishes the ordinary thumbnails of a gain-map photo without waiting for its HDR copies', async () => {
+      const asset = gainMapPhoto()
         .file({ type: AssetFileType.HdrPreview, path: '/data/thumbs/hdr_preview.jpeg' })
-        .file({ type: AssetFileType.HdrFullSize, path: '/data/thumbs/hdr_fullsize.jpeg' })
         .build();
       mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(getForGenerateThumbnail(asset));
-      mocks.media.generateHdrRenditions.mockRejectedValue(new Error('INVALID_HDR_RENDITION'));
       mocks.media.generateImageThumbnails.mockResolvedValue({
         info: rawInfo,
         thumbhash: Buffer.from('hash'),
         isTransparent: false,
       });
-      const kept = asset.files.find((file) => file.type === AssetFileType.HdrPreview)!.path;
-      mocks.storage.checkFileExists.mockImplementation((path) => Promise.resolve(path === kept));
 
-      await sut.handleGenerateThumbnails({ id: asset.id });
+      await expect(sut.handleGenerateThumbnails({ id: asset.id })).resolves.toBe(JobStatus.Success);
 
+      expect(mocks.media.generateHdrRenditions).not.toHaveBeenCalled();
+      expect(mocks.media.generateImageThumbnails.mock.calls[0][0]).toBe(asset.originalPath);
       const files = mocks.asset.upsertFiles.mock.calls[0][0].map((file) => file.type);
       expect(files).toEqual(expect.arrayContaining([AssetFileType.Preview, AssetFileType.Thumbnail]));
-      expect(mocks.storage.checkFileExists).toHaveBeenCalledWith('/data/thumbs/hdr_fullsize.jpeg');
-      // the missing copy is not carried into publication, where reading it would fail the job
-      const read = mocks.crypto.hashFile.mock.calls.map(([path]) => path);
-      expect(read).not.toContain('/data/thumbs/hdr_fullsize.jpeg');
+      // the copy it already has is left to the job that replaces it
+      expect(files).not.toContain(AssetFileType.HdrPreview);
+      expect(mocks.asset.deleteFiles).not.toHaveBeenCalled();
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.AssetGenerateThumbnails,
+        data: { id: asset.id, hdrCopies: true },
+      });
     });
 
-    it('keeps ordinary thumbnails for a photo over the HDR memory budget, and stops retrying its HDR copies', async () => {
-      const asset = AssetFactory.from()
-        .exif({ imageEncoding: { dynamicRange: 'hdr', gainMap: 'iso-21496', reconstructionAvailable: true } })
-        .build();
+    it('takes a set-aside photo along to its HDR copies when the run does', async () => {
+      const asset = gainMapPhoto().build();
       mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(getForGenerateThumbnail(asset));
       mocks.media.generateImageThumbnails.mockResolvedValue({
         info: rawInfo,
         thumbhash: Buffer.from('hash'),
         isTransparent: false,
       });
-      mocks.media.generateHdrRenditions.mockRejectedValue(new SharpResourceLimitError('over budget'));
-      await sut.handleGenerateThumbnails({ id: asset.id });
-      expect(mocks.assetJob.setHdrRenditionGivenUp).toHaveBeenCalledWith(asset.id, asset.checksum);
-      expect(mocks.asset.upsertFiles).toHaveBeenCalled();
+      await sut.handleGenerateThumbnails({ id: asset.id, includeSetAside: true });
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.AssetGenerateThumbnails,
+        data: { id: asset.id, hdrCopies: true, includeSetAside: true },
+      });
     });
 
-    it('lets the full-size HDR copy shrink to fit, and then makes the ordinary thumbnails from the original', async () => {
+    it('makes only the HDR copies in their own job', async () => {
+      const asset = gainMapPhoto().file({ type: AssetFileType.Preview }).build();
+      mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(getForGenerateThumbnail(asset));
+      mocks.media.generateHdrRenditions.mockImplementation((_source, outputs) =>
+        Promise.resolve(
+          outputs.map((output) => ({
+            path: output.path,
+            width: 100,
+            height: 100,
+            gamut: 1 as const,
+            encoding: { dynamicRange: 'hdr' as const, gainMap: 'iso-21496', reconstructionAvailable: true },
+          })),
+        ),
+      );
+
+      await expect(sut.handleGenerateThumbnails({ id: asset.id, hdrCopies: true })).resolves.toBe(JobStatus.Success);
+
+      expect(mocks.media.generateHdrRenditions.mock.calls[0][1][1]).toMatchObject({ fit: true });
+      expect(mocks.media.generateImageThumbnails).not.toHaveBeenCalled();
+      expect(mocks.asset.upsertFiles.mock.calls[0][0].map((file) => file.type)).toEqual([
+        AssetFileType.HdrPreview,
+        AssetFileType.HdrFullSize,
+      ]);
+      expect(mocks.asset.deleteFiles).not.toHaveBeenCalled();
+      expect(mocks.job.queue).not.toHaveBeenCalledWith(
+        expect.objectContaining({ name: JobName.AssetGenerateThumbnails }),
+      );
+    });
+
+    it('has no HDR copies to make for an ordinary photo', async () => {
+      const asset = AssetFactory.from()
+        .exif({ imageEncoding: { dynamicRange: 'sdr', gainMap: 'none', reconstructionAvailable: false } })
+        .build();
+      mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(getForGenerateThumbnail(asset));
+      await expect(sut.handleGenerateThumbnails({ id: asset.id, hdrCopies: true })).resolves.toBe(JobStatus.Skipped);
+      expect(mocks.media.generateHdrRenditions).not.toHaveBeenCalled();
+    });
+
+    it.each([new Error('INVALID_GAIN_MAP'), new SharpResourceLimitError('over budget')])(
+      'stops trying for HDR copies that cannot be made (%s), and forgets an earlier one only when its file is gone',
+      async (error) => {
+        const asset = gainMapPhoto()
+          .file({ type: AssetFileType.Preview })
+          .file({ type: AssetFileType.HdrPreview, path: '/data/thumbs/hdr_preview.jpeg' })
+          .file({ type: AssetFileType.HdrFullSize, path: '/data/thumbs/hdr_fullsize.jpeg' })
+          .build();
+        mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(getForGenerateThumbnail(asset));
+        mocks.media.generateHdrRenditions.mockRejectedValue(error);
+        mocks.storage.checkFileExists.mockImplementation((path) =>
+          Promise.resolve(path !== '/data/thumbs/hdr_fullsize.jpeg'),
+        );
+
+        await sut.handleGenerateThumbnails({ id: asset.id, hdrCopies: true });
+
+        expect(mocks.assetJob.setHdrRenditionGivenUp).toHaveBeenCalledWith(asset.id, asset.checksum);
+        expect(mocks.asset.upsertFiles).not.toHaveBeenCalled();
+        expect(mocks.asset.deleteFiles.mock.calls[0][0]).toEqual([
+          expect.objectContaining({ path: '/data/thumbs/hdr_fullsize.jpeg' }),
+        ]);
+      },
+    );
+
+    it('makes the ordinary thumbnails of a PQ photo from the original when its full-size HDR copy had to shrink', async () => {
       const asset = AssetFactory.from({ checksum: Buffer.alloc(20, 1), checksumAlgorithm: ChecksumAlgorithm.sha1File })
-        .exif({ imageEncoding: { dynamicRange: 'hdr', gainMap: 'iso-21496', reconstructionAvailable: true } })
+        .exif({ imageEncoding: { dynamicRange: 'hdr', gainMap: 'none', reconstructionAvailable: true } })
         .build();
       mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(getForGenerateThumbnail(asset));
       mocks.media.generateImageThumbnails.mockResolvedValue({
@@ -615,7 +663,6 @@ describe(MediaService.name, () => {
         ),
       );
       await sut.handleGenerateThumbnails({ id: asset.id });
-      expect(mocks.media.generateHdrRenditions.mock.calls[0][1][1]).toMatchObject({ fit: true });
       expect(mocks.media.generateImageThumbnails.mock.calls[0][0]).toBe(asset.originalPath);
       expect(mocks.asset.upsertFiles.mock.calls[0][0].map((file) => file.type)).toEqual(
         expect.arrayContaining([AssetFileType.HdrPreview, AssetFileType.HdrFullSize]),
@@ -630,7 +677,7 @@ describe(MediaService.name, () => {
           .build();
         mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(getForGenerateThumbnail(asset));
         mocks.media.generateHdrRenditions.mockRejectedValue(new Error(reason));
-        await expect(sut.handleGenerateThumbnails({ id: asset.id })).rejects.toThrow(reason);
+        await expect(sut.handleGenerateThumbnails({ id: asset.id, hdrCopies: true })).rejects.toThrow(reason);
         expect(mocks.assetJob.setHdrRenditionGivenUp).not.toHaveBeenCalled();
         expect(mocks.asset.upsertFiles).not.toHaveBeenCalled();
       },

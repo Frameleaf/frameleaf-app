@@ -505,6 +505,17 @@
     notifyAssetUpdate?.(updatedAsset);
   };
 
+  /** FL-2080: the open photo's HDR copies are ready. When it cannot be read, its ordinary picture stays. */
+  const onAssetHdrReady = async (id: string) => {
+    if (asset.id !== id) {
+      return;
+    }
+    const updatedAsset = await getAssetInfo({ ...authManager.params, id }).catch(() => undefined);
+    if (updatedAsset) {
+      onAssetUpdate(updatedAsset);
+    }
+  };
+
   /**
    * FL-35: the open item was deleted or moved to the trash elsewhere (another tab, another device, a
    * bulk action): show its neighbour, as a local delete does, or close when there is none. A delete
@@ -1915,7 +1926,13 @@
 </script>
 
 <CommandPaletteDefaultProvider name={$t('assets')} actions={[Tag, TagPeople]} />
-<OnEvents {onAssetUpdate} onAssetRemoteUpdate={onAssetUpdate} {onAssetsUndoArchive} {onAssetsDelete} />
+<OnEvents
+  {onAssetUpdate}
+  onAssetRemoteUpdate={onAssetUpdate}
+  {onAssetHdrReady}
+  {onAssetsUndoArchive}
+  {onAssetsDelete}
+/>
 
 <svelte:window
   onkeydowncapture={(event) => {

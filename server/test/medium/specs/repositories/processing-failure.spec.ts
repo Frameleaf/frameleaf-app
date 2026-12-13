@@ -371,6 +371,49 @@ it('records real decoder failures and an expired worker claim without changing e
   expect(await readFile(videoPath)).toEqual(video);
 }, 20_000);
 
+it('sets a photo aside when only its HDR copies keep failing', async () => {
+  const db = await getKyselyDB();
+  onTestFinished(() => db.destroy());
+  const { ctx } = newMediumService(BaseService, { database: db, real: [], mock: [LoggingRepository] });
+  const { user } = await ctx.newUser();
+  const { asset } = await ctx.newAsset({ ownerId: user.id });
+  const store = new SqlQueueStore(db);
+  const queue = QueueName.ThumbnailGeneration;
+  const worker = randomUUID();
+  await store.initialize([queue], worker);
+  const intent = (data: Record<string, unknown>) => ({
+    queue,
+    name: JobName.AssetGenerateThumbnails,
+    data: { id: asset.id, ...data },
+    safeToRetry: true,
+    sensitive: false,
+    deadlineMs: 30_000,
+  });
+  const failures = () => db.selectFrom('asset_processing_failure').select(['attempts', 'quarantinedAt']).execute();
+  // two nights: the ordinary thumbnails are made each time, then both tries at the HDR copies fail
+  for (const tries of [2, 1]) {
+    expect(await store.enqueue([intent({})])).toBe(1);
+    const [ordinary] = await store.claim(queue, worker, 1);
+    expect(await store.complete(ordinary, [intent({ hdrCopies: true })])).toBe(true);
+    for (let attempt = 1; attempt <= tries; attempt++) {
+      const [copies] = await store.claim(queue, worker, 1);
+      expect(copies.data).toMatchObject({ id: asset.id, hdrCopies: true });
+      expect(await store.fail(copies, 'Sharp child closed (SIGKILL)')).toBe(true);
+      await sql`update job set "availableAt" = now() where id = ${copies.id}::uuid`.execute(db);
+    }
+  }
+  expect(await failures()).toEqual([{ attempts: 3, quarantinedAt: expect.any(Date) }]);
+  expect(await store.enqueue([intent({})])).toBe(0);
+
+  // a run that takes set-aside photos along reaches the HDR copies too, and their success clears the record
+  expect(await store.enqueue([intent({ includeSetAside: true })])).toBe(1);
+  const [ordinary] = await store.claim(queue, worker, 1);
+  expect(await store.complete(ordinary, [intent({ hdrCopies: true, includeSetAside: true })])).toBe(true);
+  const [copies] = await store.claim(queue, worker, 1);
+  expect(await store.complete(copies, [])).toBe(true);
+  expect(await failures()).toEqual([]);
+});
+
 it('Retry puts set-aside work back whatever set it aside, and re-arms it', async () => {
   const db = await getKyselyDB();
   onTestFinished(() => db.destroy());

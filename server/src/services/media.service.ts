@@ -287,6 +287,20 @@ const isEditAction =
   (edit: AssetEditActionItem): edit is Extract<AssetEditActionItem, { action: T }> =>
     edit.action === action;
 
+const isHdrCopy = (file: { type: AssetFileType; isEdited: boolean }) =>
+  !file.isEdited && (file.type === AssetFileType.HdrPreview || file.type === AssetFileType.HdrFullSize);
+type EncodedAsset = { exifInfo: Pick<ThumbnailAsset['exifInfo'], 'imageEncoding'> };
+const isReconstructableHdr = ({ exifInfo: { imageEncoding } }: EncodedAsset) =>
+  imageEncoding?.dynamicRange === 'hdr' && imageEncoding.reconstructionAvailable;
+const hasGainMap = ({ exifInfo: { imageEncoding } }: EncodedAsset) =>
+  !!imageEncoding && imageEncoding.gainMap !== 'none';
+/** FL-2080: whether this photo's HDR copies are made by a job of their own, after its ordinary thumbnails. */
+const hdrCopiesFollow = (asset: EncodedAsset & { type: AssetType; originalFileName: string }) =>
+  asset.type === AssetType.Image &&
+  !asset.originalFileName.toLowerCase().endsWith('.gif') &&
+  isReconstructableHdr(asset) &&
+  hasGainMap(asset);
+
 @Injectable()
 export class MediaService extends BaseService {
   videoInterfaces: VideoInterfaces = { dri: [], mali: false };
@@ -535,6 +549,8 @@ export class MediaService extends BaseService {
   async handleGenerateThumbnails({
     id,
     afterCare,
+    hdrCopies,
+    includeSetAside,
     onDemand,
   }: JobOf<JobName.AssetGenerateThumbnails>): Promise<JobStatus> {
     const asset = await this.assetJobRepository.getForGenerateThumbnailJob(id);
@@ -595,15 +611,18 @@ export class MediaService extends BaseService {
     let status: JobStatus;
     try {
       // FL-721 (spec §8.2): a sealed original is read from a plain copy; the new files are sealed after
-      status = await withPlainCopy(asset.originalPath, (originalPath) =>
-        this.generateThumbnailsFrom(
-          originalPath === asset.originalPath ? asset : { ...asset, originalPath },
-          config,
-          // FL-1285: the stored path, where a DJI sidecar sits; `originalPath` may be a plain copy
-          asset.originalPath,
-          { handOffDamage: !afterCare },
-        ),
-      );
+      status = await withPlainCopy(asset.originalPath, (originalPath) => {
+        const source = originalPath === asset.originalPath ? asset : { ...asset, originalPath };
+        return hdrCopies
+          ? this.generateHdrCopiesFrom(source, config)
+          : this.generateThumbnailsFrom(
+              source,
+              config,
+              // FL-1285: the stored path, where a DJI sidecar sits; `originalPath` may be a plain copy
+              asset.originalPath,
+              { handOffDamage: !afterCare },
+            );
+      });
     } catch (error) {
       if (isDriveFullError(error)) {
         this.noteThumbnailDriveFull(error);
@@ -614,8 +633,34 @@ export class MediaService extends BaseService {
     if (status === JobStatus.Success) {
       await this.jobRepository.collectFollowups(() => this.queueLockedSeal([asset.id]));
       await this.shareFilesWithCopies(asset.id);
+      if (!hdrCopies && hdrCopiesFollow(asset)) {
+        await this.jobRepository.collectFollowups(() =>
+          this.jobRepository.queue({
+            name: JobName.AssetGenerateThumbnails,
+            data: { id: asset.id, hdrCopies: true, ...(includeSetAside && { includeSetAside }) },
+          }),
+        );
+      }
     }
     return status;
+  }
+
+  /** FL-2080: the HDR copies of a gain-map photo whose ordinary thumbnails are already published. */
+  private async generateHdrCopiesFrom(
+    asset: ThumbnailAsset & { type: AssetType },
+    { image }: SystemConfig,
+  ): Promise<JobStatus> {
+    if (!hdrCopiesFollow(asset)) {
+      return JobStatus.Skipped;
+    }
+    const copies = await this.makeHdrCopies(asset, image);
+    if (copies) {
+      await this.syncFiles(
+        asset.files.filter((file) => isHdrCopy(file)),
+        copies.files,
+      );
+    }
+    return JobStatus.Success;
   }
 
   /**
@@ -810,12 +855,17 @@ export class MediaService extends BaseService {
       generated.files.push(...editedGenerated.files);
     }
 
+    // FL-2080: HDR copies this job did not make belong to their own job, which may be replacing them right now
+    const madeHdrCopies = generated.files.some((file) => isHdrCopy(file));
     // FL-980: a first view may have saved a file of its own since this job read them; it is replaced like any other
     const latest =
       asset.libraryThumbnailMode === LibraryThumbnailMode.OnDemand
         ? await this.assetJobRepository.getForGenerateThumbnailJob(asset.id)
         : undefined;
-    await this.syncFiles(latest?.files ?? asset.files, generated.files);
+    await this.syncFiles(
+      (latest?.files ?? asset.files).filter((file) => madeHdrCopies || !isHdrCopy(file)),
+      generated.files,
+    );
     const thumbhash = editedGenerated?.thumbhash || generated.thumbhash;
 
     if (!asset.thumbhash || Buffer.compare(asset.thumbhash, thumbhash) !== 0) {
@@ -888,7 +938,7 @@ export class MediaService extends BaseService {
   ) {
     const isRaw = mimeTypes.isRaw(asset.originalFileName);
     const generateFullsize =
-      !!sdrBase ||
+      isReconstructableHdr(asset) ||
       (mimeTypes.isWebSupportedImage(asset.originalPath) && asset.exifInfo.imageEncoding?.dynamicRange !== 'sdr') ||
       ((image.fullsize.enabled || asset.exifInfo.projectionType === 'EQUIRECTANGULAR') &&
         !mimeTypes.isWebSupportedImage(asset.originalPath)) ||
@@ -997,6 +1047,76 @@ export class MediaService extends BaseService {
     return decoded;
   }
 
+  /**
+   * The preview-size and full-size HDR copies of an HDR original. `undefined` when they cannot be made from it, which
+   * is recorded. `master` is the full-size copy when it kept its size, for the ordinary thumbnails of a PQ or HLG photo.
+   */
+  private async makeHdrCopies(
+    asset: ThumbnailAsset,
+    image: SystemConfig['image'],
+  ): Promise<{ files: UpsertFileOptions[]; master?: string } | undefined> {
+    const files: UpsertFileOptions[] = [AssetFileType.HdrPreview, AssetFileType.HdrFullSize].map((fileType) =>
+      this.getImageFile(asset, {
+        fileType,
+        format: ImageFormat.Jpeg,
+        isEdited: false,
+        isProgressive: false,
+        isTransparent: false,
+      }),
+    );
+    for (const file of files) assertOriginalPreserved({ originalPath: asset.originalPath, outputPath: file.path });
+    this.storageCore.ensureFolders(files[0].path);
+    const contentChecksum =
+      asset.checksumAlgorithm === ChecksumAlgorithm.sha1Path
+        ? await this.cryptoRepository.hashFile(asset.originalPath, 'sha256')
+        : asset.checksum;
+    let outputs: Awaited<ReturnType<typeof this.mediaRepository.generateHdrRenditions>>;
+    try {
+      outputs = await this.mediaRepository.generateHdrRenditions(
+        asset.originalPath,
+        [
+          { path: files[0].path, size: image.preview.size },
+          { path: files[1].path, fit: true },
+        ],
+        undefined,
+        undefined,
+        contentChecksum,
+      );
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      // Only the HDR codec's own verdict on the file (an UPPER_SNAKE code) is final. Changed bytes, a full drive,
+      // a busy or crashed worker and a timeout may pass on another try: the job fails and is tried again.
+      // A photo too large for the HDR memory budget will not fit on another try either.
+      const final = error instanceof SharpResourceLimitError || /^[A-Z][A-Z0-9_]+$/.test(reason);
+      if (!final || reason === 'IMAGE_SOURCE_CHANGED') throw error;
+      // The HDR copies cannot be made from this original. It keeps its ordinary thumbnails, and catching up leaves
+      // the HDR copies out until the original changes.
+      this.logger.warn(`No HDR copies for asset ${asset.id} (${reason}); it keeps its ordinary thumbnails`);
+      await publishJobResult(() => this.assetJobRepository.setHdrRenditionGivenUp(asset.id, asset.checksum));
+      // Earlier HDR copies are kept only while their files are there.
+      const missing: ThumbnailAsset['files'] = [];
+      for (const file of asset.files) {
+        if (isHdrCopy(file) && !(await this.storageRepository.checkFileExists(file.path))) missing.push(file);
+      }
+      if (missing.length > 0) await this.syncFiles(missing, []);
+      return;
+    }
+    for (const [index, file] of files.entries()) {
+      const output = outputs[index];
+      file.renditionIdentity = imageRenditionIdentity({
+        sourceChecksum: contentChecksum,
+        editRevision: 0,
+        rendererVersion: HDR_RENDITION_RENDERER_VERSION,
+        width: output.width,
+        height: output.height,
+        gamut: output.gamut,
+        dynamicRange: 'hdr',
+      });
+    }
+    // A full-size HDR copy that had to shrink to fit the memory budget is not the source of the ordinary ones.
+    return { files, master: (outputs[1] as { fitted?: boolean }).fitted ? undefined : files[1].path };
+  }
+
   private async generateImageThumbnails(
     asset: ThumbnailAsset,
     { image, job }: SystemConfig,
@@ -1041,81 +1161,12 @@ export class MediaService extends BaseService {
         );
       }
     }
-    let hdrFiles: UpsertFileOptions[] = useEdits
-      ? []
-      : asset.files
-          .filter(
-            (file) =>
-              !file.isEdited && (file.type === AssetFileType.HdrPreview || file.type === AssetFileType.HdrFullSize),
-          )
-          .map((file) => ({ ...file, assetId: asset.id }));
-    let hdrMaster: string | undefined;
-    // Reuses this job's admission and lease.
-    if (
-      !useEdits &&
-      asset.exifInfo.imageEncoding?.dynamicRange === 'hdr' &&
-      asset.exifInfo.imageEncoding.reconstructionAvailable
-    ) {
-      const made: UpsertFileOptions[] = [AssetFileType.HdrPreview, AssetFileType.HdrFullSize].map((fileType) =>
-        this.getImageFile(asset, {
-          fileType,
-          format: ImageFormat.Jpeg,
-          isEdited: false,
-          isProgressive: false,
-          isTransparent: false,
-        }),
-      );
-      for (const file of made) assertOriginalPreserved({ originalPath: asset.originalPath, outputPath: file.path });
-      const contentChecksum =
-        asset.checksumAlgorithm === ChecksumAlgorithm.sha1Path
-          ? await this.cryptoRepository.hashFile(asset.originalPath, 'sha256')
-          : asset.checksum;
-      let outputs: Awaited<ReturnType<typeof this.mediaRepository.generateHdrRenditions>> | undefined;
-      try {
-        outputs = await this.mediaRepository.generateHdrRenditions(
-          asset.originalPath,
-          [
-            { path: made[0].path, size: image.preview.size },
-            { path: made[1].path, fit: true },
-          ],
-          undefined,
-          undefined,
-          contentChecksum,
-        );
-      } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
-        // Only the HDR codec's own verdict on the file (an UPPER_SNAKE code) is final. Changed bytes, a full drive,
-        // a busy or crashed worker and a timeout may pass on another try: the job fails and is tried again.
-        // A photo too large for the HDR memory budget will not fit on another try either.
-        const final = error instanceof SharpResourceLimitError || /^[A-Z][A-Z0-9_]+$/.test(reason);
-        if (!final || reason === 'IMAGE_SOURCE_CHANGED') throw error;
-        // The HDR copies cannot be made from this original. It still gets its ordinary thumbnails, from the
-        // original, and catching up leaves the HDR copies out until the original changes.
-        this.logger.warn(`No HDR copies for asset ${asset.id} (${reason}); making its ordinary thumbnails`);
-        await publishJobResult(() => this.assetJobRepository.setHdrRenditionGivenUp(asset.id, asset.checksum));
-        // Earlier HDR copies are kept only while their files are there: a missing one would stop the ordinary
-        // thumbnails from being published.
-        const present = await Promise.all(hdrFiles.map((file) => this.storageRepository.checkFileExists(file.path)));
-        hdrFiles = hdrFiles.filter((_, index) => present[index]);
-      }
-      if (outputs) {
-        for (let index = 0; index < made.length; index++) {
-          const output = outputs[index];
-          made[index].renditionIdentity = imageRenditionIdentity({
-            sourceChecksum: contentChecksum,
-            editRevision: 0,
-            rendererVersion: HDR_RENDITION_RENDERER_VERSION,
-            width: output.width,
-            height: output.height,
-            gamut: output.gamut,
-            dynamicRange: 'hdr',
-          });
-        }
-        hdrFiles = made;
-        // A full-size HDR copy that had to shrink to fit the memory budget is not the source of the ordinary ones.
-        hdrMaster = (outputs[1] as { fitted?: boolean }).fitted ? undefined : made[1].path;
-      }
-    }
+    // FL-2080: the base picture of a gain-map photo is its ordinary one, so its HDR copies wait for a job of their own.
+    // Without a gain map (PQ or HLG) the ordinary picture exists only once the HDR one has been decoded.
+    const hdrCopies =
+      !useEdits && isReconstructableHdr(asset) && !hasGainMap(asset)
+        ? await this.makeHdrCopies(asset, image)
+        : undefined;
 
     const { info, thumbhash, convertFullsize, isTransparent } = await this.extractOriginalImage(
       asset,
@@ -1133,11 +1184,11 @@ export class MediaService extends BaseService {
           },
         },
       },
-      hdrMaster,
+      hdrCopies?.master,
       job.thumbnailGeneration.concurrency,
     );
     const files = convertFullsize ? [previewFile, thumbnailFile, fullsizeFile] : [previewFile, thumbnailFile];
-    files.push(...hdrFiles);
+    files.push(...(hdrCopies?.files ?? []));
     for (const file of files) {
       file.isTransparent = isTransparent;
     }
