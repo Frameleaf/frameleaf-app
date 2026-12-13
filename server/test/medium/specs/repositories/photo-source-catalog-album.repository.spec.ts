@@ -40,7 +40,13 @@ describe(PhotoSourceRepository.prototype.findCatalogAlbum.name, () => {
     const { owner, album, find } = await setup();
     await db
       .insertInto('shared_link')
-      .values({ userId: owner.id, key: randomBytes(50), type: SharedLinkType.Album, albumId: album.id })
+      .values({
+        userId: owner.id,
+        key: randomBytes(50),
+        type: SharedLinkType.Album,
+        albumId: album.id,
+        allowUpload: false,
+      })
       .execute();
     await expect(find()).resolves.toBeUndefined();
   });
