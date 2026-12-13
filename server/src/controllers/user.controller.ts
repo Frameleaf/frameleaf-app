@@ -235,7 +235,7 @@ export class UserController {
   @Endpoint({
     summary: 'List what I deleted that is not uploaded again',
     description:
-      'While "do not upload what I deleted again" is on (preferences backup.skipDeleted), the photos and videos you permanently deleted since then, by checksum, latest first. A phone or app that uploads one of them is refused with 409 deleted_by_owner. Items deleted while Locked are listed only for an unlocked session.',
+      'While "do not upload what I deleted again" is on (preferences backup.skipDeleted), the photos and videos you permanently deleted since then, by checksum, latest first. A phone or app that uploads one of them is refused with 409 deleted_by_owner. Items deleted while Locked are listed only for an unlocked session. With includeTrashed, what you put in the Trash since then is listed too, so it can be brought back.',
     history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
   })
   getUploadSkips(@Auth() auth: AuthDto, @Query() dto: UploadSkipListDto): Promise<UploadSkipListResponseDto> {

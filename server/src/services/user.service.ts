@@ -63,7 +63,11 @@ import { CONFIG_HISTORY_LIMITS, describeObjectChanges } from 'src/utils/config-h
 import { moveFileWithin } from 'src/utils/file-trash.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
 import { readCloudLink } from 'src/utils/frameleaf-cloud-gateway.js';
-import { emptyHiddenContentFilter, getOthersRulesQueryOptions } from 'src/utils/hidden-content.js';
+import {
+  emptyHiddenContentFilter,
+  getHiddenContentQueryOptions,
+  getOthersRulesQueryOptions,
+} from 'src/utils/hidden-content.js';
 import { turnOnBoardsInPhotos } from 'src/utils/library-scope.js';
 import { isLockedAsset } from 'src/utils/locked-state.js';
 import { getLockedOwnerId, getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
@@ -300,7 +304,8 @@ export class UserService extends BaseService {
 
   /**
    * FL-813: what this account permanently deleted since it asked for deleted items not to be uploaded again.
-   * An item deleted while Locked is listed, and counted, only for an unlocked session.
+   * An item deleted while Locked is listed, and counted, only for an unlocked session. FL-1625: with its file
+   * name, and when asked what is still in the Trash with its id, so it can be brought back.
    */
   async getUploadSkips(auth: AuthDto, dto: UploadSkipListDto): Promise<UploadSkipListResponseDto> {
     const since = uploadSkipSince(getPreferences(await this.userRepository.getMetadata(auth.user.id)));
@@ -311,13 +316,17 @@ export class UserService extends BaseService {
       limit: dto.limit,
       offset: dto.offset,
       includeLocked: !!getLockedOwnerId(auth),
+      ...(dto.includeTrashed && { trashed: getHiddenContentQueryOptions(auth) }),
     });
     return {
       enabled: true,
-      items: items.map(({ checksum, deletedAt, wasLocked }) => ({
+      items: items.map(({ checksum, deletedAt, wasLocked, originalFileName, assetId }) => ({
         checksum: checksum.toString('hex'),
         deletedAt: deletedAt.toISOString(),
         wasLocked,
+        // a deletion doesn't record that a hidden person, pet or tag was in it, so its name stays out of this session
+        ...(originalFileName && (assetId || !auth.hiddenContent) && { originalFileName }),
+        ...(assetId && { assetId }),
       })),
       total,
     };

@@ -22,6 +22,7 @@ import {
 import { UserService, describePreferenceChanges } from 'src/services/user.service.js';
 import { UserMetadataItem } from 'src/types.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
+import { emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
 import { getPreferences, getPreferencesRevision } from 'src/utils/preferences.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
 import { AuthFactory } from 'test/factories/auth.factory.js';
@@ -29,6 +30,7 @@ import { UserFactory } from 'test/factories/user.factory.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import { systemConfigStub } from 'test/fixtures/system-config.stub.js';
 import { userStub } from 'test/fixtures/user.stub.js';
+import { newUuid } from 'test/small.factory.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
 const makeDeletedAt = (daysAgo: number) => {
@@ -137,7 +139,7 @@ describe(UserService.name, () => {
     it('lists my deletions since it was turned on, without the Locked ones until the session is unlocked', async () => {
       turnOn();
       mocks.asset.getUploadSkipList.mockResolvedValue({
-        items: [{ checksum, deletedAt, wasLocked: false }],
+        items: [{ checksum, deletedAt, wasLocked: false, originalFileName: null, assetId: null }],
         total: 1,
       });
 
@@ -158,6 +160,53 @@ describe(UserService.name, () => {
         offset: 0,
         includeLocked: true,
       });
+    });
+
+    it('gives each row its file name when it was kept, and the id of one still in the Trash', async () => {
+      turnOn();
+      const trashedId = newUuid();
+      mocks.asset.getUploadSkipList.mockResolvedValue({
+        items: [
+          { checksum, deletedAt, wasLocked: false, originalFileName: 'IMG_4120.HEIC', assetId: trashedId },
+          { checksum, deletedAt, wasLocked: false, originalFileName: 'IMG_4094.HEIC', assetId: null },
+          { checksum, deletedAt, wasLocked: false, originalFileName: null, assetId: null },
+        ],
+        total: 3,
+      });
+
+      const { items } = await sut.getUploadSkips(authStub.admin, { limit: 50, offset: 0 });
+      expect(items.map(({ originalFileName, assetId }) => ({ originalFileName, assetId }))).toEqual([
+        { originalFileName: 'IMG_4120.HEIC', assetId: trashedId },
+        { originalFileName: 'IMG_4094.HEIC', assetId: undefined },
+        { originalFileName: undefined, assetId: undefined },
+      ]);
+      // an old row has neither field at all
+      expect(Object.keys(items[2])).toEqual(['checksum', 'deletedAt', 'wasLocked']);
+    });
+
+    it('lists the Trash only when asked, without what this session hides, and then no name of a deletion', async () => {
+      turnOn();
+      const trashedId = newUuid();
+      mocks.asset.getUploadSkipList.mockResolvedValue({
+        items: [
+          { checksum, deletedAt, wasLocked: false, originalFileName: 'IMG_4120.HEIC', assetId: trashedId },
+          { checksum, deletedAt, wasLocked: false, originalFileName: 'IMG_4094.HEIC', assetId: null },
+        ],
+        total: 2,
+      });
+      const hiddenContent = { ...emptyHiddenContentFilter(authStub.admin.user.id), tagIds: [newUuid()] };
+
+      const { items } = await sut.getUploadSkips(
+        { ...authStub.admin, hiddenContent },
+        { limit: 50, offset: 0, includeTrashed: true },
+      );
+      expect(mocks.asset.getUploadSkipList).toHaveBeenLastCalledWith(authStub.admin.user.id, new Date(since), {
+        limit: 50,
+        offset: 0,
+        includeLocked: false,
+        trashed: { hiddenContent },
+      });
+      expect(items.map(({ originalFileName }) => originalFileName)).toEqual(['IMG_4120.HEIC', undefined]);
     });
 
     it('allows again only what this session can see on my own list', async () => {
