@@ -1035,9 +1035,7 @@
         }
       })
       .catch(() => {
-        if (!disposed && session === access) {
-          printStore = null;
-        }
+        // Not offered, or prices asked for again in an open checkout: that keeps what it has.
       });
   }
   onMount(() => {

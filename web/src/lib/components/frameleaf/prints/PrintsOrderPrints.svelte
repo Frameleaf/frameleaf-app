@@ -1,6 +1,7 @@
 <script lang="ts">
   import Button from '$lib/components/frameleaf/Button.svelte';
   import GridSkeleton from '$lib/components/frameleaf/GridSkeleton.svelte';
+  import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import PrintsCropTools from '$lib/components/frameleaf/prints/PrintsCropTools.svelte';
   import PrintsEmpty from '$lib/components/frameleaf/prints/PrintsEmpty.svelte';
   import PrintsFlowHead from '$lib/components/frameleaf/prints/PrintsFlowHead.svelte';
@@ -335,6 +336,9 @@
     <aside class="pb-side" aria-label={$t('frameleaf_prints_summary')}>
       <div class="pb-card">
         <h2>{$t('frameleaf_prints_summary')}</h2>
+        {#if selectionQuote.failed}
+          <InlineError compact message={$t('frameleaf_prints_quote_failed')} onRetry={() => selectionQuote.retry()} />
+        {/if}
         <dl class="pb-sums">
           <div>
             <dt>
@@ -345,7 +349,7 @@
           </div>
         </dl>
         <p class="pb-muted">{$t('frameleaf_prints_change_each_next')}</p>
-        <Button variant="primary" disabled={printable.length === 0 || !product?.available} onclick={start}
+        <Button variant="primary" disabled={printable.length === 0 || !product?.available || !selectionQuote.current} onclick={start}
           >{$t('frameleaf_prints_next_crop')}</Button
         >
       </div>
@@ -412,6 +416,9 @@
     <aside class="pb-side" aria-label={$t('frameleaf_prints_in_this_order')}>
       <div class="pb-card">
         <h2>{$t('frameleaf_prints_in_this_order')}</h2>
+        {#if linesQuote.failed}
+          <InlineError compact message={$t('frameleaf_prints_quote_failed')} onRetry={() => linesQuote.retry()} />
+        {/if}
         <ul class="pb-mini-lines">
           {#each lines as entry, index (entry.assetId)}
             {@const photo = byId.get(entry.assetId)}

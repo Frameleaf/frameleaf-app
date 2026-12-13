@@ -36,8 +36,9 @@ export class QuoteRequest {
       this.value = undefined;
     }
     clearTimeout(this.#timer);
+    this.#controller?.abort();
     if (body.items.length === 0) {
-      this.#controller?.abort();
+      this.loading = false;
       this.value = undefined;
       return;
     }

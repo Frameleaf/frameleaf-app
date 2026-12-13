@@ -39,9 +39,9 @@ export class ProjectAutosave {
   get status() {
     return this.#status;
   }
-  /** True while a change is waiting to be saved (or could not be saved). */
+  /** True while a change is waiting to be saved, on its way, or could not be saved. */
   get unsaved() {
-    return this.#pending !== null;
+    return this.#pending !== null || this.#running !== null;
   }
 
   #set(status: AutosaveStatus) {
@@ -116,6 +116,12 @@ export class ProjectAutosave {
   /** Try a failed save again now. */
   retry(): Promise<void> {
     return this.flush();
+  }
+
+  /** Leaving without the changes that are waiting: they are never sent. */
+  discard() {
+    clearTimeout(this.#timer);
+    this.#pending = null;
   }
 
   /** The page is closing: send what is waiting, unless it is in conflict. */

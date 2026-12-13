@@ -58,9 +58,11 @@
       failed = true;
     }
   }
+  // A string, so opening a dialog does not load the order again.
+  const orderId = $derived(route.order);
   $effect(() => {
-    if (route.order) {
-      void load(route.order);
+    if (orderId) {
+      void load(orderId);
     }
   });
   const setProblem = (open: boolean) =>

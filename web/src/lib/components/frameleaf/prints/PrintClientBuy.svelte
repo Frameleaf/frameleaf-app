@@ -248,7 +248,7 @@
         email: email.trim(),
         paymentToken: sandboxPaymentToken(card.number),
         expectedTotal: totals.total,
-        idempotencyKey: attempt.key([items, to, speed, email.trim()]),
+        idempotencyKey: attempt.key(),
       });
       attempt.renew();
       lines = [];
@@ -256,12 +256,8 @@
       step = 'confirmed';
     } catch (error) {
       failure = payErrorCode(error);
-      if (failure === 'idempotency') {
-        // The key belongs to another order: the next Pay is a new attempt.
-        attempt.renew();
-      } else if (failure === 'price_changed') {
-        // Nothing was charged: the next Pay is for the new total.
-        attempt.renew();
+      attempt.failed(failure);
+      if (failure === 'price_changed') {
         onPricesChanged?.();
       }
     } finally {

@@ -52,7 +52,7 @@
     | 'idempotency'
     | 'price_changed'
     | 'request_failed';
-  /** One key per checkout attempt, kept over a reload: a retry of the same order never places a second one. */
+  /** One key per checkout attempt, kept over a reload: a retry never places a second order. */
   const attempt = new CheckoutAttempt(localStorage, userKey(ATTEMPT_KEY));
 
   const basket = printBasket();
@@ -126,7 +126,7 @@
         address: to,
         paymentToken: sandboxPaymentToken(card.number),
         expectedTotal: quote.value.totals.total,
-        idempotencyKey: attempt.key([items, to, speedId]),
+        idempotencyKey: attempt.key(),
       });
       placed = order;
       attempt.renew();
@@ -135,6 +135,7 @@
       go({ view: 'checkout', step: 'done', order: order.id });
     } catch (error) {
       const code = payErrorCode(error);
+      attempt.failed(code);
       failure = (
         [
           'declined',
@@ -150,12 +151,7 @@
             ? 'unavailable'
             : 'request_failed'
       ) as Failure;
-      if (failure === 'idempotency') {
-        // The key belongs to another order: the next Pay is a new attempt.
-        attempt.renew();
-      } else if (failure === 'price_changed') {
-        // Nothing was charged: the next Pay is for the new total.
-        attempt.renew();
+      if (failure === 'price_changed') {
         quote.retry();
       } else if (failure === 'undeliverable') {
         useSaved = false;

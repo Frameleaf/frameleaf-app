@@ -25,5 +25,10 @@ export async function orderAlbumPrints(albumId: string) {
   const found = await searchAssets({
     metadataSearchDto: { albumIds: [albumId], type: AssetTypeEnum.Image, size: ORDER_PHOTO_LIMIT + 1 },
   }).catch(() => undefined);
-  await orderPrints(found?.assets.items.map((asset) => asset.id) ?? []);
+  if (!found) {
+    const $t = await getFormatter();
+    toastManager.danger($t('frameleaf_prints_photos_failed'));
+    return;
+  }
+  await orderPrints(found.assets.items.map((asset) => asset.id));
 }

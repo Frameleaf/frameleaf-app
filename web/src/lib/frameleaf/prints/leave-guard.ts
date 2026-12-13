@@ -38,6 +38,7 @@ export function guardUnsavedDraft(autosave: () => ProjectAutosave | undefined) {
       return;
     }
     leaving = true;
+    autosave()?.discard();
     // the app's router only goes to its own pages; another site is a full page load
     if (destination.origin === location.origin) {
       await goto(destination);

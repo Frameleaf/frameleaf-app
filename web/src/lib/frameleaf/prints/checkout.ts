@@ -31,72 +31,65 @@ export function writeSavedAddress(address: PrintAddress, storage: Storage | unde
 export const GALLERY_MAX_LINES = 50;
 export const GALLERY_MAX_COPIES = 20;
 
-/**
- * A short fingerprint (FNV-1a, twice): only says whether an order is the same, and keeps the address out of storage.
- */
-function fingerprint(text: string): string {
-  let [a, b] = [0x81_1c_9d_c5, 0x01_00_01_93];
-  for (let at = 0; at < text.length; at++) {
-    a = Math.imul(a ^ text.codePointAt(at)!, 0x01_00_01_93);
-    b = Math.imul(b ^ text.codePointAt(text.length - 1 - at)!, 0x01_00_01_93);
-  }
-  return `${a >>> 0}-${b >>> 0}-${text.length}`;
-}
-
 /** Where a household checkout keeps its attempt. */
 export const ATTEMPT_KEY = 'frameleaf-prints-attempt';
 
+/** Answers that say for certain this attempt charged nothing, or that its key belongs to an order already made. */
+const SETTLED = new Set([
+  'declined',
+  'unreachable',
+  'undeliverable',
+  'unavailable',
+  'unprintable',
+  'price_changed',
+  'idempotency',
+]);
+
 /**
- * One checkout attempt's idempotency key. A retry or a second click with the same basket, address and
- * delivery sends the same key, so the server returns the order it already placed instead of a second
- * one; any change to those makes a new key. The card is not part of it: another card after an unknown
- * outcome must pay for the same order, not a second one. Given a storage, the attempt outlives a reload,
- * so trying again after a lost answer still can't pay twice. `renew` ends the attempt, once its order is
- * placed or the server refused its key.
+ * One checkout attempt's idempotency key. It stays the same until the attempt's outcome is known, whatever the
+ * buyer changes meanwhile: the server first finds out what became of an unanswered charge, and answers with the
+ * order it paid for instead of charging a second time. Given a storage, the key outlives a reload.
  */
 export class CheckoutAttempt {
-  #key = '';
-  #what: string | undefined;
+  #key: string | undefined;
 
   constructor(
     private readonly storage?: Storage,
     private readonly storageKey = ATTEMPT_KEY,
   ) {
     try {
-      const kept = JSON.parse(storage?.getItem(storageKey) ?? 'null') as { key?: unknown; what?: unknown } | null;
-      if (typeof kept?.key === 'string' && typeof kept.what === 'string') {
-        this.#key = kept.key;
-        this.#what = kept.what;
-      }
+      this.#key = storage?.getItem(storageKey) ?? undefined;
     } catch {
-      // Nothing readable was kept: this is a new attempt.
+      // Storage blocked: this is a new attempt.
     }
   }
 
-  key(what: unknown): string {
-    const next = fingerprint(JSON.stringify(what));
-    if (next !== this.#what) {
-      this.#what = next;
+  key(): string {
+    if (!this.#key) {
       this.#key = newRequestId() ?? '';
-      this.#keep({ key: this.#key, what: next });
+      try {
+        this.storage?.setItem(this.storageKey, this.#key);
+      } catch {
+        // Storage full or blocked: the attempt lasts for this visit only.
+      }
     }
     return this.#key;
   }
 
+  /** The order was placed: the next one is a new attempt. */
   renew() {
-    this.#what = undefined;
-    this.#keep(undefined);
+    this.#key = undefined;
+    try {
+      this.storage?.removeItem(this.storageKey);
+    } catch {
+      // Storage blocked: nothing was kept.
+    }
   }
 
-  #keep(attempt: { key: string; what: string } | undefined) {
-    try {
-      if (attempt) {
-        this.storage?.setItem(this.storageKey, JSON.stringify(attempt));
-      } else {
-        this.storage?.removeItem(this.storageKey);
-      }
-    } catch {
-      // Storage full or blocked: the attempt lasts for this visit only.
+  /** Paying failed with this code: only a certain answer ends the attempt. */
+  failed(code: string) {
+    if (SETTLED.has(code)) {
+      this.renew();
     }
   }
 }

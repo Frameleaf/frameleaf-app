@@ -122,30 +122,27 @@ describe('print errors (FL-1066)', () => {
 });
 
 describe('checkout attempts (FL-1066)', () => {
-  it('keeps one key across retries and makes a new one on any change or after a refusal', () => {
-    const attempt = new CheckoutAttempt();
-    const first = attempt.key([['a'], 'standard']);
-    expect(attempt.key([['a'], 'standard'])).toBe(first);
-    const changed = attempt.key([['a'], 'express']);
-    expect(changed).not.toBe(first);
-    attempt.renew();
-    expect(attempt.key([['a'], 'express'])).not.toBe(changed);
-  });
-
-  it('keeps the key over a reload until the order is placed, without the address itself', () => {
+  it('keeps one key, over a reload too, until the outcome is certain', () => {
     const values = new Map<string, string>();
     const storage = {
       getItem: (key: string) => values.get(key) ?? null,
       setItem: (key: string, value: string) => void values.set(key, value),
       removeItem: (key: string) => void values.delete(key),
     } as unknown as Storage;
-    const order = [['a'], { name: 'Jamie', line1: '1 Road' }];
-    const first = new CheckoutAttempt(storage).key(order);
-    expect([...values.values()].join('')).not.toContain('1 Road');
+    const attempt = new CheckoutAttempt(storage);
+    const first = attempt.key();
+    // it may have been charged: not even a changed order gets another key
+    for (const code of ['unconfirmed', 'request_failed', 'rate_limited']) {
+      attempt.failed(code);
+      expect(attempt.key()).toBe(first);
+    }
     const reloaded = new CheckoutAttempt(storage);
-    expect(reloaded.key(order)).toBe(first);
+    expect(reloaded.key()).toBe(first);
+    reloaded.failed('declined');
+    const second = reloaded.key();
+    expect(second).not.toBe(first);
     reloaded.renew();
-    expect(new CheckoutAttempt(storage).key(order)).not.toBe(first);
+    expect(new CheckoutAttempt(storage).key()).not.toBe(second);
   });
 });
 

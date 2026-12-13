@@ -71,7 +71,12 @@
       catalogueFailed = true;
     }
   }
-  onMount(() => void loadCatalogue());
+  onMount(() => {
+    void loadCatalogue();
+    return () => {
+      starting = null;
+    };
+  });
 
   function addProject(project: PrintProject, quantity: number) {
     basket.add([{ projectId: project.id, productId: project.productId, quantity, name: project.title }]);
@@ -94,6 +99,10 @@
             ? { memoryId: source.id }
             : { assetIds: source.assetIds }),
       });
+      if (!starting) {
+        // Left while it was made: it waits in Your projects.
+        return;
+      }
       starting = null;
       if (route.source) {
         // Opened from an album or memory menu: Back goes there, and never makes the book again.
@@ -131,6 +140,10 @@
         throw new Error('no photos');
       }
       const project = await printsApi.createProject({ kind: 'calendar', assetIds });
+      if (!starting) {
+        // Left while it was made: it waits in Your projects.
+        return;
+      }
       starting = null;
       go({ view: 'calendar', project: project.id, month: '1' });
     } catch {
