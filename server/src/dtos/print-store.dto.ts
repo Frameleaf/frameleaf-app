@@ -1,6 +1,6 @@
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
-import { PrintAddressSchema, PrintCropSchema, PrintTotalsSchema } from 'src/dtos/print.dto.js';
+import { PrintAddressSchema, PrintCropSchema, PrintSpeedSchema, PrintTotalsSchema } from 'src/dtos/print.dto.js';
 import { PRICE_ROUNDINGS } from 'src/utils/print-catalogue.js';
 
 // FL-1069 (epic FL-754): the Clients print store. Studio responses carry lab cost, fee and margin; gallery responses
@@ -15,9 +15,12 @@ export const GALLERY_MAX_COPIES = 20;
 /** Orders one gallery client may start an hour, paid or not. */
 export const GALLERY_ORDERS_PER_HOUR = 5;
 
+const MarkupTypeSchema = z.enum(['percent', 'fixed']).describe('Markup type').meta({ id: 'PrintMarkupType' });
+const RoundingSchema = z.enum(PRICE_ROUNDINGS).describe('Client price rounding').meta({ id: 'PrintPriceRounding' });
+
 const MarkupSchema = z
   .strictObject({
-    type: z.enum(['percent', 'fixed']),
+    type: MarkupTypeSchema,
     value: z
       .number()
       .meta({ format: 'double' })
@@ -32,7 +35,7 @@ const PriceListSaveSchema = z
     name: z.string().trim().min(1).max(100),
     isDefault: z.boolean().default(false).describe('New shoots sell with the default list'),
     defaultMarkup: MarkupSchema,
-    rounding: z.enum(PRICE_ROUNDINGS).default('none').describe('Rounds client prices up: none, to .99, whole or 5'),
+    rounding: RoundingSchema.default('none').describe('Rounds client prices up: none, to .99, whole or 5'),
     off: z.array(z.string().max(60)).max(200).default([]).describe('Items (`product:size`) not sold'),
     markups: z.record(z.string().max(60), MarkupSchema).default({}).describe('Markups for single items'),
   })
@@ -190,7 +193,7 @@ const GalleryPrintOrderCreateSchema = z
       )
       .min(1)
       .max(GALLERY_MAX_LINES),
-    speedId: z.enum(['standard', 'express']),
+    speedId: PrintSpeedSchema,
     address: PrintAddressSchema,
     email: z.email().max(320),
     paymentToken: z.string().max(500).nullable().default(null).describe('As for a household order'),

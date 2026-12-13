@@ -12,9 +12,24 @@ const Cents = z.int().min(0);
 const DateTime = z.string().meta({ format: 'date-time' });
 const Key = z.string().min(1).max(40);
 
+// Every choice has its own name: an unnamed one takes a shared name (`Kind10`) in the generated client and renames
+// the ones already there.
+const FitSchema = z
+  .enum(['fill', 'fit'])
+  .describe('`fill` covers the paper, cropping the photo; `fit` shows the whole photo')
+  .meta({ id: 'PrintFit' });
+export const PrintSpeedSchema = z.enum(['standard', 'express']).describe('Delivery speed').meta({ id: 'PrintSpeed' });
+const CoverSchema = z.enum(['soft', 'hard']).describe('Book cover').meta({ id: 'PrintBookCover' });
+const LayoutSchema = z.enum(SPREAD_LAYOUT_IDS).describe('Spread layout').meta({ id: 'PrintSpreadLayout' });
+const RegionSchema = z
+  .enum(HOLIDAY_REGIONS as [string, ...string[]])
+  .describe('Whose holidays a calendar shows')
+  .meta({ id: 'PrintHolidayRegion' });
+const ProjectKindSchema = z.enum(['book', 'calendar']).describe('Project kind').meta({ id: 'PrintProjectKind' });
+
 export const PrintCropSchema = z
   .strictObject({
-    fit: z.enum(['fill', 'fit']).describe('`fill` covers the paper, cropping the photo; `fit` shows the whole photo'),
+    fit: FitSchema,
     turn: z.union([z.literal(0), z.literal(90)]).describe('90 turns the paper against the photo’s own orientation'),
     x: z
       .number()
@@ -45,11 +60,10 @@ const PrintLineSchema = z
   .meta({ id: 'PrintLineDto' });
 export type PrintLine = z.infer<typeof PrintLineSchema>;
 
-const Speed = z.enum(['standard', 'express']);
 const PrintQuoteSchema = z
   .strictObject({
     items: z.array(PrintLineSchema).min(1).max(200),
-    speedId: Speed.optional().describe('Delivery speed; standard when left out'),
+    speedId: PrintSpeedSchema.optional().describe('Delivery speed; standard when left out'),
     country: z.string().max(100).optional().describe('Delivery country, when known, for what the lab can make'),
   })
   .meta({ id: 'PrintQuoteDto' });
@@ -263,14 +277,14 @@ const PrintOrderListSchema = z
 
 const SpreadSchema = z.strictObject({
   id: z.string().min(1).max(40),
-  layout: z.enum(SPREAD_LAYOUT_IDS),
+  layout: LayoutSchema,
   photoIds: z.array(Id).max(4),
   caption: z.string().max(500),
 });
 export const BookDocumentSchema = z
   .strictObject({
     sizeId: Key,
-    cover: z.enum(['soft', 'hard']),
+    cover: CoverSchema,
     pages: z
       .int()
       .min(BOOK_PAGES.min)
@@ -285,7 +299,7 @@ export const CalendarDocumentSchema = z
   .strictObject({
     year: z.int().min(2000).max(2100),
     start: z.int().min(0).max(11).describe('The first month, 0 for January'),
-    region: z.enum(HOLIDAY_REGIONS as [string, ...string[]]),
+    region: RegionSchema,
     weekStart: z.union([z.literal(0), z.literal(1)]).describe('0 Sunday, 1 Monday'),
     sizeId: Key,
     months: z
@@ -303,17 +317,17 @@ export const CalendarDocumentSchema = z
 
 const PrintProjectCreateSchema = z
   .strictObject({
-    kind: z.enum(['book', 'calendar']),
+    kind: ProjectKindSchema,
     albumId: Id.optional(),
     memoryId: Id.optional(),
     assetIds: z.array(Id).min(1).max(2000).optional().describe('Chosen photos, or a trip’s photos'),
     title: z.string().trim().max(200).optional(),
     sizeId: Key.optional().describe('A book or calendar size; the first when left out'),
-    cover: z.enum(['soft', 'hard']).optional(),
+    cover: CoverSchema.optional(),
     pages: z.int().min(BOOK_PAGES.min).max(BOOK_PAGES.max).optional(),
     year: z.int().min(2000).max(2100).optional().describe('A calendar’s year; next year when left out'),
     startMonth: z.int().min(0).max(11).optional(),
-    region: z.enum(HOLIDAY_REGIONS as [string, ...string[]]).optional(),
+    region: RegionSchema.optional(),
     weekStart: z.union([z.literal(0), z.literal(1)]).optional(),
   })
   .refine(
