@@ -1,5 +1,6 @@
 import { UnsealError, blobId, openBlob } from './keys.js';
 import { type Location, MissingBlobError, PACK_TARGET, PackWriter, type Repository } from './repository.js';
+import { S3Error } from './s3.js';
 import type { StoredObject } from './store.js';
 import type { Entry } from './tree.js';
 
@@ -42,7 +43,9 @@ async function mark(
   /** Trees already walked. Kept apart from `live`: a file's chunk can have the same id as a folder's tree. */
   visited: Set<string>,
   missing?: Set<string>,
+  signal?: AbortSignal,
 ): Promise<void> {
+  signal?.throwIfAborted();
   if (visited.has(tree)) {
     return;
   }
@@ -65,7 +68,7 @@ async function mark(
   }
   for (const entry of (JSON.parse(data.toString()) as { entries: Entry[] }).entries) {
     if (entry.tree) {
-      await mark(repository, entry.tree, live, visited, missing);
+      await mark(repository, entry.tree, live, visited, missing, signal);
     }
     for (const id of entry.chunks ?? []) {
       live.add(id);
@@ -90,6 +93,8 @@ export interface VerifyReport {
   packsRead: number;
   /** Packs whose content no longer matches what was written. */
   damagedPacks: string[];
+  /** Pieces a backup needs whose only stored copy is in a pack found damaged, now or by an earlier check. They may not open. */
+  unsafe: number;
   /** Index objects that can no longer be opened. Nothing is lost: packs describe themselves. The next prune replaces them. */
   damagedIndexes: string[];
   /** With damaged packs: whether they were noted in storage, so the next backup stores their pieces again. */
@@ -101,6 +106,10 @@ export interface VerifyOptions {
   readPack?: (pack: string, index: number) => boolean;
   /** False to change nothing at all. By default damaged packs are noted in storage, so the next backup stores their pieces again. */
   recordDamage?: boolean;
+  /** Stops the check between one stored object and the next. */
+  signal?: AbortSignal;
+  /** Called as the check goes. A step is one backup walked or one pack read, so steps differ a lot in length. */
+  onProgress?: (progress: { done: number; total: number }) => void;
 }
 
 /**
@@ -119,11 +128,22 @@ export async function verify(repository: Repository, options: VerifyOptions = {}
     missing: [],
     packsRead: 0,
     damagedPacks: [],
+    unsafe: 0,
     damagedIndexes: [...repository.damagedIndexes],
   };
-  for (const { key } of await repository.listSnapshots()) {
+  const snapshots = await repository.listSnapshots();
+  const packs = (await repository.store.list('p/'))
+    .map((object) => object.key)
+    .sort()
+    .filter((pack, index) => options.readPack?.(pack, index));
+  const total = snapshots.length + packs.length;
+  let done = 0;
+  const step = () => options.onProgress?.({ done: done++, total });
+  for (const { key } of snapshots) {
+    options.signal?.throwIfAborted();
+    step();
     try {
-      await mark(repository, (await repository.readSnapshot(key)).tree, live, visited, missing);
+      await mark(repository, (await repository.readSnapshot(key)).tree, live, visited, missing, options.signal);
       report.snapshots++;
     } catch (error) {
       if (!(error instanceof UnsealError)) {
@@ -140,11 +160,9 @@ export async function verify(repository: Repository, options: VerifyOptions = {}
   report.blobs = live.size;
   report.missing = [...missing].sort();
 
-  const packs = (await repository.store.list('p/')).map((object) => object.key).sort();
-  for (const [index, pack] of packs.entries()) {
-    if (!options.readPack?.(pack, index)) {
-      continue;
-    }
+  for (const pack of packs) {
+    options.signal?.throwIfAborted();
+    step();
     report.packsRead++;
     try {
       const body = await repository.store.get(pack);
@@ -155,8 +173,18 @@ export async function verify(repository: Repository, options: VerifyOptions = {}
           throw new UnsealError();
         }
       }
-    } catch {
+    } catch (error) {
+      // Storage that can't be reached, or won't answer, says nothing about the pack: the check ends instead.
+      if (error instanceof S3Error && error.status !== 404) {
+        throw error;
+      }
       report.damagedPacks.push(pack);
+    }
+  }
+  const damaged = new Set([...repository.suspectPacks, ...report.damagedPacks]);
+  for (const id of live) {
+    if (damaged.has(repository.index.get(id)?.pack ?? '')) {
+      report.unsafe++;
     }
   }
   if (report.damagedPacks.length > 0 && options.recordDamage !== false) {
