@@ -548,7 +548,10 @@ export class StudioEditorImportService {
           this.comparing.add(run);
           next();
         });
-        run.then(next, fail).finally(() => this.comparing.delete(run));
+        run
+          .then(next)
+          .catch(fail)
+          .finally(() => this.comparing.delete(run));
       });
     }
   }

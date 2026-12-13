@@ -31,6 +31,8 @@ type MatchRequest = {
 };
 
 const POLL_MS = 3000;
+/** Well inside the import's two-minute claim. */
+const RENEW_MS = 30_000;
 /** The movie is kept 24 hours; a render that has not finished well before that is given up. */
 const MAX_RENDER_MS = 12 * 60 * 60 * 1000;
 
@@ -117,15 +119,27 @@ export class StudioEditorImportMatchService {
       versionId = await this.queueRender(auth, project.id, key);
       const rendered = await this.waitForRender(versionId, auth.user.id, request);
       await request.step(1);
-      const frames = await this.media
-        .compareVideoFrames(rendered, request.movie.path, MATCH_FRAME, request.signal)
-        .catch((error: unknown) => {
-          throw new NotCompared('movie-unreadable', String(error));
-        });
-      await request.step(1);
-      return frames;
+      return await this.compareMovies(rendered, request);
     } finally {
       await this.remove(project.id, versionId);
+    }
+  }
+
+  /** Reading two long movies can outlast the import's claim, so it is renewed while they are read. */
+  private async compareMovies(rendered: string, { movie, step, signal }: MatchRequest) {
+    const lost = new AbortController();
+    const renewal = setInterval(() => void step(1).catch((error: unknown) => lost.abort(error)), RENEW_MS);
+    try {
+      return await this.media.compareVideoFrames(
+        rendered,
+        movie.path,
+        MATCH_FRAME,
+        AbortSignal.any([signal, lost.signal]),
+      );
+    } catch (error) {
+      throw new NotCompared(signal.aborted ? 'render-failed' : 'movie-unreadable', String(error));
+    } finally {
+      clearInterval(renewal);
     }
   }
 
@@ -147,7 +161,10 @@ export class StudioEditorImportMatchService {
     } catch (error) {
       const response = error instanceof ConflictException ? error.getResponse() : undefined;
       const code = typeof response === 'object' ? (response as { code?: string }).code : undefined;
-      throw new NotCompared(code === 'studio_export_unsupported' ? 'no-render-worker' : 'not-renderable', String(error));
+      throw new NotCompared(
+        code === 'studio_export_unsupported' ? 'no-render-worker' : 'not-renderable',
+        String(error),
+      );
     }
   }
 

@@ -182,6 +182,7 @@ const setup = (snapshot: Record<string, unknown>, extra: Partial<MediaOperation>
       close: vi.fn().mockResolvedValue(undefined),
     }),
   };
+  const matches = { compare: vi.fn() };
   const logger = { setContext: vi.fn(), warn: vi.fn(), log: vi.fn() };
   const sut = new StudioEditorImportService(
     logger as never,
@@ -196,9 +197,11 @@ const setup = (snapshot: Record<string, unknown>, extra: Partial<MediaOperation>
     storage as never,
     media as never,
     projectImports as never,
+    matches as never,
   );
   return {
     sut,
+    matches,
     operation,
     operations,
     projects,
@@ -227,6 +230,7 @@ describe(StudioEditorImportService.name, () => {
     expect(studioEditorImportStep(MediaOperationStatus.Rendering, 30)).toBe('media');
     expect(studioEditorImportStep(MediaOperationStatus.Rendering, 60)).toBe('building');
     expect(studioEditorImportStep(MediaOperationStatus.Rendering, 90)).toBe('checking');
+    expect(studioEditorImportStep(MediaOperationStatus.Rendering, 92)).toBe('comparing');
     expect(studioEditorImportStep(MediaOperationStatus.Completed, 100)).toBe('done');
   });
 
@@ -590,6 +594,75 @@ describe(StudioEditorImportService.name, () => {
       path: staged,
       size: fcpxml.length,
       fileName: 'Lake day.fcpxml',
+    });
+  });
+
+  describe('with a movie of the original (FL-2043)', () => {
+    const movieUploadId = '0195e2a0-0000-7000-8000-000000000051';
+    const movie = { ...upload, id: movieUploadId, path: '/data/uploads/movie.mov', originalFileName: 'Lake day.mov' };
+    const build = { ...checkSnapshot, stage: 'build', timeline: 0, media: [], movieUploadId };
+    const score = {
+      compared: true,
+      reason: null,
+      movie: 'Lake day.mov',
+      clips: 5,
+      close: 4,
+      low: [{ clip: 'Kayak', atSeconds: 6, score: 71 }],
+    };
+    const withMovie = () => {
+      const mocks = setup(build);
+      mocks.projects.getUpload.mockImplementation((id: string) =>
+        Promise.resolve(id === uploadId ? upload : id === movieUploadId ? movie : undefined),
+      );
+      return mocks;
+    };
+
+    it('compares the saved project with the movie and keeps the score in the report', async () => {
+      const { sut, operations, projects, matches } = withMovie();
+      matches.compare.mockResolvedValue(score);
+      await sut.run({ operation: (await operations.getForWorker()) as MediaOperation, claimToken });
+      expect(operations.fail).not.toHaveBeenCalled();
+      expect(operations.complete.mock.calls[0][2].result).toMatchObject({ projectId, match: score });
+      expect(matches.compare).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          operationId,
+          envelope: projects.createWithRevision.mock.calls[0][0].revision.envelope,
+          movie: { path: movie.path, name: 'Lake day.mov' },
+        }),
+      );
+      const steps = operations.reportProgress.mock.calls.map((call) => call[2].progress);
+      expect(steps.at(-1)).toBe(92);
+    });
+
+    it('still imports when the movie is gone, and compares nothing without one', async () => {
+      const gone = setup(build);
+      await gone.sut.run({ operation: (await gone.operations.getForWorker()) as MediaOperation, claimToken });
+      expect(gone.matches.compare).not.toHaveBeenCalled();
+      expect(gone.operations.complete.mock.calls[0][2].result.match).toMatchObject({
+        compared: false,
+        reason: 'movie-unreadable',
+      });
+
+      const plain = setup({ ...build, movieUploadId: undefined });
+      await plain.sut.run({ operation: (await plain.operations.getForWorker()) as MediaOperation, claimToken });
+      expect(plain.matches.compare).not.toHaveBeenCalled();
+      expect(plain.operations.complete.mock.calls[0][2].result.match).toBeUndefined();
+    });
+
+    it('starts the next import while one waits for its comparison', async () => {
+      const { sut, operation, operations, matches } = withMovie();
+      const jobs = [{ operation, claimToken }];
+      const claimNext = vi.fn().mockImplementation(() => Promise.resolve(jobs.shift()));
+      Object.assign(operations, { claimNext });
+      const comparison = Promise.withResolvers<typeof score>();
+      matches.compare.mockReturnValue(comparison.promise);
+      await sut.drain();
+      expect(claimNext).toHaveBeenCalledTimes(2);
+      expect(operations.complete).not.toHaveBeenCalled();
+      comparison.resolve(score);
+      await sut.onShutdown();
+      expect(operations.complete).toHaveBeenCalledOnce();
     });
   });
 

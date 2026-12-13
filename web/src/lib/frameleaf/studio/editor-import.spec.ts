@@ -2,6 +2,7 @@ import {
   chooseEditorImportFiles,
   defaultEditorImportUses,
   editorImportClock,
+  editorImportMatchReason,
   editorImportMediaChoices,
   editorImportMediaPlan,
   editorImportNoteKey,
@@ -103,4 +104,14 @@ describe('media plan', () => {
 it('shows timeline times as the editor does', () => {
   expect(editorImportClock(6.4)).toBe('0:06');
   expect(editorImportClock(3725)).toBe('1:02:05');
+});
+
+it('explains a low match with the note of that clip, the one at its place first (FL-2043)', () => {
+  const notes = [
+    { code: 'effect-dropped', clip: 'Lake', atSeconds: 1 },
+    { code: 'grade-approximated', clip: 'Lake', atSeconds: 9 },
+  ];
+  expect(editorImportMatchReason({ clip: 'Lake', atSeconds: 9 }, notes)).toBe('grade-approximated');
+  expect(editorImportMatchReason({ clip: 'Lake', atSeconds: 20 }, notes)).toBe('effect-dropped');
+  expect(editorImportMatchReason({ clip: 'Kayak', atSeconds: 9 }, notes)).toBeUndefined();
 });

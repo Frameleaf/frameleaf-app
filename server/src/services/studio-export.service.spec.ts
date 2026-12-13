@@ -359,6 +359,7 @@ describe(StudioExportService.name, () => {
     };
     operations = {
       getByRequestKey: vi.fn().mockResolvedValue(undefined),
+      getForWorker: vi.fn().mockResolvedValue(undefined),
       beginValidation: vi.fn().mockResolvedValue(true),
       complete: vi.fn().mockResolvedValue(true),
       fail: vi.fn().mockResolvedValue('retrying'),
@@ -2411,6 +2412,17 @@ describe(StudioExportService.name, () => {
           systemTemplate: { version: 1, key: 'studio-export-failed-named', args: { label: 'Lake trip' } },
         }),
       );
+    });
+
+    it('says nothing when a render the server asked for itself fails (FL-2043)', async () => {
+      crypto.hashFile.mockResolvedValue(Buffer.from('cd'.repeat(32), 'hex'));
+      operations.fail.mockResolvedValue('failed');
+      operations.getForWorker.mockResolvedValue({ snapshot: { internal: true } });
+
+      await sut.run(job());
+
+      expect(operations.fail).toHaveBeenCalled();
+      expect(events.emit).not.toHaveBeenCalledWith('PushNotify', expect.anything());
     });
 
     it('queues Smooth motion of the published video as its own job, only after publication (FL-162)', async () => {

@@ -191506,6 +191506,9 @@
           "fileName": {
             "type": "string"
           },
+          "match": {
+            "$ref": "#/components/schemas/StudioEditorImportMovieMatch"
+          },
           "media": {
             "$ref": "#/components/schemas/StudioEditorImportMediaTotals"
           },
@@ -191837,6 +191840,89 @@
         ],
         "type": "object"
       },
+      "StudioEditorImportMovieMatch": {
+        "description": "With a movie of the original: how the imported timeline compares with it, picture by picture",
+        "properties": {
+          "clips": {
+            "description": "Clips compared",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "close": {
+            "description": "Clips that match closely",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "compared": {
+            "description": "Whether the imported timeline was compared with the movie",
+            "type": "boolean"
+          },
+          "low": {
+            "description": "The clips that do not match closely, lowest first",
+            "items": {
+              "$ref": "#/components/schemas/StudioEditorImportMovieMatchClip"
+            },
+            "maxItems": 200,
+            "type": "array"
+          },
+          "movie": {
+            "description": "The movie’s file name",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/StudioEditorImportMovieMatchReason"
+          }
+        },
+        "required": [
+          "clips",
+          "close",
+          "compared",
+          "low",
+          "movie",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "StudioEditorImportMovieMatchClip": {
+        "properties": {
+          "atSeconds": {
+            "description": "Where it starts on the timeline",
+            "format": "double",
+            "minimum": 0,
+            "type": "number"
+          },
+          "clip": {
+            "description": "The clip’s name",
+            "type": "string"
+          },
+          "score": {
+            "description": "How closely it matches, in percent",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "atSeconds",
+          "clip",
+          "score"
+        ],
+        "type": "object"
+      },
+      "StudioEditorImportMovieMatchReason": {
+        "description": "Why it was not compared",
+        "enum": [
+          "no-render-worker",
+          "not-renderable",
+          "render-failed",
+          "movie-unreadable",
+          null
+        ],
+        "nullable": true,
+        "type": "string"
+      },
       "StudioEditorImportNote": {
         "properties": {
           "atSeconds": {
@@ -192070,12 +192156,13 @@
         "type": "object"
       },
       "StudioEditorImportStep": {
-        "description": "What the job is doing: reading the file, finding media, building the project, checking it",
+        "description": "What the job is doing: reading the file, finding media, building the project, checking it, comparing it with the movie of the original",
         "enum": [
           "reading",
           "media",
           "building",
           "checking",
+          "comparing",
           "done"
         ],
         "type": "string"

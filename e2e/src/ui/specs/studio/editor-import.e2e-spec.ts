@@ -78,7 +78,7 @@ const check = {
   ],
 };
 
-const mockServer = async (context: BrowserContext) => {
+const mockServer = async (context: BrowserContext, match?: object) => {
   const userId = faker.string.uuid();
   const checkId = '0195e2a0-0000-7000-8000-000000000001';
   const buildId = '0195e2a0-0000-7000-8000-000000000002';
@@ -124,6 +124,7 @@ const mockServer = async (context: BrowserContext) => {
         notes: check.timelines[0].notes,
         notices: [],
         media: { found: 1, matched: 1, added: 0, placeholders: 1, total: 3 },
+        ...(match && { match }),
       },
     }),
   );
@@ -175,5 +176,43 @@ test.describe('Import from another editor', () => {
         albumName: 'Lake day (from Final Cut Pro)',
       },
     ]);
+  });
+
+  test('compares the import with a movie of the original and scores each clip (FL-2043)', async ({ context, page }) => {
+    const { started } = await mockServer(context, {
+      compared: true,
+      reason: null,
+      movie: 'Lake day (export).mp4',
+      clips: 4,
+      close: 2,
+      low: [
+        { clip: 'Kayak.mp4', atSeconds: 6, score: 84 },
+        { clip: 'Opening title', atSeconds: 2, score: 91 },
+      ],
+    });
+    await page.goto('/studio/projects');
+    await page.getByRole('button', { name: 'Import' }).first().click();
+    const pick = page.getByRole('dialog', { name: 'Import a project' });
+    const projectChooser = page.waitForEvent('filechooser');
+    await pick.getByRole('button', { name: 'Choose a project file…' }).click();
+    const project = await projectChooser;
+    await project.setFiles(fixture);
+    await pick.getByRole('button', { name: 'Check this project' }).click();
+    await page.getByRole('dialog', { name: 'Check what comes over' }).getByRole('button', { name: 'Continue' }).click();
+
+    const media = page.getByRole('dialog', { name: 'Find the media' });
+    const movieChooser = page.waitForEvent('filechooser');
+    await media.getByRole('button', { name: 'Choose a movie of the original…' }).click();
+    const movie = await movieChooser;
+    await movie.setFiles({ name: 'Lake day (export).mp4', mimeType: 'video/mp4', buffer: Buffer.from('movie') });
+    await expect(media.getByText('Lake day (export).mp4')).toBeVisible();
+    await media.getByRole('button', { name: 'Import 1 project' }).click();
+
+    const report = page.getByRole('dialog', { name: 'Import finished' });
+    await expect(report.getByRole('heading', { name: 'Match with your movie' })).toBeVisible();
+    await expect(report.getByText('2 of 4 clips match closely')).toBeVisible();
+    await expect(report.getByText('Compared frame by frame with Lake day (export).mp4.')).toBeVisible();
+    await expect(report.getByRole('listitem').filter({ hasText: '84% match' })).toContainText('Kayak.mp4 · 0:06');
+    expect(started).toEqual([expect.objectContaining({ movieUploadId: expect.any(String) })]);
   });
 });

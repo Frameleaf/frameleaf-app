@@ -36,7 +36,11 @@ export const scoreMatch = (
     if (covered.length === 0) {
       continue;
     }
-    const mean = covered.reduce((sum, value) => sum + value, 0) / covered.length;
+    let sum = 0;
+    for (const value of covered) {
+      sum += value;
+    }
+    const mean = sum / covered.length;
     const label = typeof item.label === 'string' && item.label ? item.label : item.text;
     scored.push({
       clip: typeof label === 'string' ? label : '',

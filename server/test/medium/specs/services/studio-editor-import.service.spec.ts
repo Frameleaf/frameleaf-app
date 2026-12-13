@@ -104,6 +104,7 @@ const setup = async () => {
     storage,
     { isVideoLookAlikeEnabled: vi.fn().mockResolvedValue(false), findVideoLookAlikes: vi.fn() } as never,
     { keepEditorOriginal, getEditorOriginal: vi.fn().mockResolvedValue(undefined) } as never,
+    { compare: vi.fn() } as never,
   );
 
   /** Store a project file the way the upload route does: reserve, write, register. */

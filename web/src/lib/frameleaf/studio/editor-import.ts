@@ -263,3 +263,14 @@ export const editorImportClock = (seconds: number) => {
   const rest = String(whole % 60).padStart(2, '0');
   return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
 };
+
+type ScoredClip = { clip: string; atSeconds: number };
+
+/**
+ * FL-2043: what the import changed on a clip that does not match the movie closely, which is the
+ * likely reason: the note of that clip at that place, or else of the same clip elsewhere.
+ */
+export const editorImportMatchReason = (row: ScoredClip, notes: readonly EditorImportNote[]) => {
+  const ofClip = notes.filter((note) => note.clip === row.clip);
+  return (ofClip.find((note) => Math.abs(note.atSeconds - row.atSeconds) < 0.05) ?? ofClip[0])?.code;
+};

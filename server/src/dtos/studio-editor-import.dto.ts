@@ -9,7 +9,9 @@ export const StudioEditorImportSourceSchema = z
 
 export const StudioEditorImportStepSchema = z
   .enum(['reading', 'media', 'building', 'checking', 'comparing', 'done'])
-  .describe('What the job is doing: reading the file, finding media, building the project, checking it, comparing it with the movie of the original')
+  .describe(
+    'What the job is doing: reading the file, finding media, building the project, checking it, comparing it with the movie of the original',
+  )
   .meta({ id: 'StudioEditorImportStep' });
 
 export const StudioEditorImportMatchSchema = z

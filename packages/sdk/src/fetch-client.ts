@@ -22475,6 +22475,27 @@ export type StudioEditorImportUploadDto = {
     id: string;
     sizeBytes: number;
 };
+export type StudioEditorImportMovieMatchClip = {
+    /** Where it starts on the timeline */
+    atSeconds: number;
+    /** The clip’s name */
+    clip: string;
+    /** How closely it matches, in percent */
+    score: number;
+};
+export type StudioEditorImportMovieMatch = {
+    /** Clips compared */
+    clips: number;
+    /** Clips that match closely */
+    close: number;
+    /** Whether the imported timeline was compared with the movie */
+    compared: boolean;
+    /** The clips that do not match closely, lowest first */
+    low: StudioEditorImportMovieMatchClip[];
+    /** The movie’s file name */
+    movie: string;
+    reason: StudioEditorImportMovieMatchReason | null;
+};
 export type StudioEditorImportMediaTotals = {
     /** Added to the library: sent from a folder or carried in the archive */
     added: number;
@@ -22488,6 +22509,7 @@ export type StudioEditorImportMediaTotals = {
 };
 export type StudioEditorImportBuildDto = {
     fileName: string;
+    match?: StudioEditorImportMovieMatch;
     media: StudioEditorImportMediaTotals;
     name: string;
     /** What came over differently or could not come over */
@@ -54882,6 +54904,12 @@ export enum StudioEditorImportSource {
     Edl = "edl",
     Aaf = "aaf"
 }
+export enum StudioEditorImportMovieMatchReason {
+    NoRenderWorker = "no-render-worker",
+    NotRenderable = "not-renderable",
+    RenderFailed = "render-failed",
+    MovieUnreadable = "movie-unreadable"
+}
 export enum StudioEditorImportMediaKind {
     Video = "video",
     Audio = "audio",
@@ -54903,6 +54931,7 @@ export enum StudioEditorImportStep {
     Media = "media",
     Building = "building",
     Checking = "checking",
+    Comparing = "comparing",
     Done = "done"
 }
 export enum StudioExportScope {
