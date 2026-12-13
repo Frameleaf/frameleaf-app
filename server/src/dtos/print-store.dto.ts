@@ -1,6 +1,12 @@
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
-import { PrintAddressSchema, PrintCropSchema, PrintSpeedSchema, PrintTotalsSchema } from 'src/dtos/print.dto.js';
+import {
+  ExpectedTotalSchema,
+  PrintAddressSchema,
+  PrintCropSchema,
+  PrintSpeedSchema,
+  PrintTotalsSchema,
+} from 'src/dtos/print.dto.js';
 import { PRICE_ROUNDINGS } from 'src/utils/print-catalogue.js';
 
 // FL-1069 (epic FL-754): the Clients print store. Studio responses carry lab cost, fee and margin; gallery responses
@@ -197,6 +203,7 @@ const GalleryPrintOrderCreateSchema = z
     address: PrintAddressSchema,
     email: z.email().max(320),
     paymentToken: z.string().max(500).nullable().default(null).describe('As for a household order'),
+    expectedTotal: ExpectedTotalSchema,
     idempotencyKey: z
       .uuidv4()
       .describe(

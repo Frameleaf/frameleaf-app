@@ -1,4 +1,6 @@
 import type { PrintCrop, PrintLine } from '$lib/frameleaf/prints/api';
+import { newRequestId } from '$lib/frameleaf/request-id';
+import { authManager } from '$lib/managers/auth-manager.svelte';
 
 /**
  * The Prints & books basket (FL-1066). Kept in this browser's local storage until checkout, as the
@@ -25,7 +27,10 @@ export type BasketLine = {
 
 export const BASKET_KEY = 'frameleaf-prints-basket';
 
-const lineId = (line: Omit<BasketLine, 'id'>) => (line.projectId ? `project-${line.projectId}` : crypto.randomUUID());
+/** What is kept in this browser belongs to whoever is signed in: the next person here never sees it. */
+export const userKey = (key: string) => (authManager.authenticated ? `${key}:${authManager.user.id}` : key);
+
+const lineId = (line: Omit<BasketLine, 'id'>) => (line.projectId ? `project-${line.projectId}` : (newRequestId() ?? `${Date.now()}-${Math.random()}`));
 
 export const toPrintLine = (line: BasketLine): PrintLine =>
   line.projectId
@@ -39,9 +44,9 @@ export const toPrintLine = (line: BasketLine): PrintLine =>
         crop: line.crop,
       };
 
-function read(storage: Storage | undefined): BasketLine[] {
+function read(storage: Storage | undefined, key: string): BasketLine[] {
   try {
-    const value = JSON.parse(storage?.getItem(BASKET_KEY) ?? '[]') as unknown;
+    const value = JSON.parse(storage?.getItem(key) ?? '[]') as unknown;
     return Array.isArray(value)
       ? (value as BasketLine[]).filter(
           (line) => line && typeof line.id === 'string' && (!!line.assetId || !!line.projectId) && line.quantity > 0,
@@ -55,10 +60,12 @@ function read(storage: Storage | undefined): BasketLine[] {
 export class PrintBasket {
   lines = $state<BasketLine[]>([]);
   readonly #storage: Storage | undefined;
+  readonly key: string;
 
-  constructor(storage: Storage | undefined = localStorage) {
+  constructor(storage: Storage | undefined = localStorage, key = BASKET_KEY) {
     this.#storage = storage;
-    this.lines = read(storage);
+    this.key = key;
+    this.lines = read(storage, key);
   }
 
   get count() {
@@ -67,7 +74,7 @@ export class PrintBasket {
 
   #save() {
     try {
-      this.#storage?.setItem(BASKET_KEY, JSON.stringify(this.lines));
+      this.#storage?.setItem(this.key, JSON.stringify(this.lines));
     } catch {
       // A full or blocked storage keeps the basket for this visit only.
     }
@@ -99,5 +106,11 @@ export class PrintBasket {
 }
 
 let shared: PrintBasket | undefined;
-/** The one basket the Prints & books pages share. */
-export const printBasket = () => (shared ??= new PrintBasket());
+/** The one basket the Prints & books pages share, for the person signed in. */
+export function printBasket(): PrintBasket {
+  const key = userKey(BASKET_KEY);
+  if (shared?.key !== key) {
+    shared = new PrintBasket(localStorage, key);
+  }
+  return shared;
+}

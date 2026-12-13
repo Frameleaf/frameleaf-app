@@ -26,6 +26,7 @@
     spreadPages,
     swapPhoto,
   } from '$lib/frameleaf/prints/editors';
+  import { guardUnsavedDraft } from '$lib/frameleaf/prints/leave-guard';
   import type { PrintPhoto } from '$lib/frameleaf/prints/photos';
   import { loadPhotosById, loadSourcePhotos } from '$lib/frameleaf/prints/pool';
   import { ProjectAutosave, type AutosaveStatus } from '$lib/frameleaf/prints/project-autosave';
@@ -145,6 +146,7 @@
 
   onMount(() => void load());
   onDestroy(() => autosave?.dispose());
+  guardUnsavedDraft(() => autosave);
 
   /** Every edit goes through here: shown at once, saved after a pause. */
   function change(next: BookDocument) {
@@ -159,6 +161,8 @@
     resolving = true;
     try {
       open(await autosave.loadNewer());
+    } catch {
+      say($t('frameleaf_prints_book_load_failed'));
     } finally {
       resolving = false;
     }
@@ -168,6 +172,8 @@
     resolving = true;
     try {
       await autosave?.keepMine();
+    } catch {
+      say($t('frameleaf_prints_book_load_failed'));
     } finally {
       resolving = false;
     }
@@ -190,6 +196,10 @@
 
   async function addToBasket() {
     await autosave?.flush();
+    // The order is made from what is saved: a draft that can't be saved says so on the page instead.
+    if (autosave?.unsaved) {
+      return;
+    }
     if (project && book) {
       onAddToBasket({ ...project, book: $state.snapshot(book) as BookDocument, title: book.title }, 1);
     }

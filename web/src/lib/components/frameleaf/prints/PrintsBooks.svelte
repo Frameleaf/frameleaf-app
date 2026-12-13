@@ -33,6 +33,8 @@
    * books, calendars, the basket and orders. Tabs Create, Your projects, Basket, Orders; the order,
    * book, calendar and checkout flows replace the tabs while they are open.
    */
+  /** The most photos the server picks a calendar from. */
+  const CALENDAR_PHOTOS = 2000;
   const route = $derived(readPrintsRoute(page.url.searchParams));
   const basket = printBasket();
   let catalogue = $state<PrintCatalogue>();
@@ -93,7 +95,12 @@
             : { assetIds: source.assetIds }),
       });
       starting = null;
-      go({ view: 'book', project: project.id, step: 'preview' });
+      if (route.source) {
+        // Opened from an album or memory menu: Back goes there, and never makes the book again.
+        await goto(Route.prints({ view: 'book', project: project.id, step: 'preview' }), { replace: true });
+      } else {
+        go({ view: 'book', project: project.id, step: 'preview' });
+      }
     } catch {
       startFailed = run;
     }
@@ -104,15 +111,22 @@
     starting = $t('frameleaf_prints_calendar_picking');
     startFailed = null;
     try {
-      const year = new Date().getFullYear();
-      const found = await searchAssets({
-        metadataSearchDto: {
-          takenAfter: new Date(year - 1, 0, 1).toISOString(),
-          type: AssetTypeEnum.Image,
-          size: 1000,
-        },
-      });
-      const assetIds = found.assets.items.map((asset) => asset.id).slice(0, 2000);
+      // Asked month by month since January last year, so a busy month never leaves an earlier one empty.
+      const now = new Date();
+      const months = 13 + now.getMonth();
+      const found = await Promise.all(
+        Array.from({ length: months }, (_, month) =>
+          searchAssets({
+            metadataSearchDto: {
+              takenAfter: new Date(now.getFullYear() - 1, month, 1).toISOString(),
+              takenBefore: new Date(now.getFullYear() - 1, month + 1, 1).toISOString(),
+              type: AssetTypeEnum.Image,
+              size: Math.floor(CALENDAR_PHOTOS / months),
+            },
+          }),
+        ),
+      );
+      const assetIds = [...new Set(found.flatMap(({ assets }) => assets.items.map((asset) => asset.id)))];
       if (assetIds.length === 0) {
         throw new Error('no photos');
       }

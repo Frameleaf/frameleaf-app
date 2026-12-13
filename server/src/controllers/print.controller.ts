@@ -34,6 +34,7 @@ import {
 import { ApiTag } from 'src/enum.js';
 import { Auth, Authenticated, FileResponse } from 'src/middleware/auth.guard.js';
 import { PrintsGuard } from 'src/middleware/prints.guard.js';
+import { RATE_LIMITS, RateLimited } from 'src/middleware/rate-limit.guard.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { PrintService } from 'src/services/print.service.js';
 import { sendFile } from 'src/utils/file.js';
@@ -76,11 +77,12 @@ export class PrintController {
   }
 
   @Post('orders')
+  @RateLimited(RATE_LIMITS.printOrder)
   @Authenticated()
   @Endpoint({
     summary: 'Order prints',
     description:
-      'Pays through Frameleaf Cloud checkout, then makes the print-ready files and hands them to the lab. 409 with code `cloud_unlinked`, `undeliverable`, `unavailable` or `unprintable`; 402 `declined` and 503 `unreachable` charge nothing.',
+      'Pays through Frameleaf Cloud checkout, then makes the print-ready files and hands them to the lab. 409 with code `cloud_unlinked`, `undeliverable`, `unavailable`, `unprintable` or `price_changed`; 402 `declined` and 503 `unreachable` charge nothing.',
     history: history(),
   })
   createPrintOrder(@Auth() auth: AuthDto, @Body() dto: PrintOrderCreateDto): Promise<PrintOrderResponseDto> {
@@ -200,6 +202,7 @@ export class PrintController {
   }
 
   @Post('projects/:id/render')
+  @RateLimited(RATE_LIMITS.printPreview)
   @FileResponse()
   @Authenticated()
   @Endpoint({

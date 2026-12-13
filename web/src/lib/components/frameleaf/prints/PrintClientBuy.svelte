@@ -57,6 +57,7 @@
     preview = false,
     start,
     onClose,
+    onPricesChanged,
   }: {
     galleryId: string;
     session: string;
@@ -70,6 +71,8 @@
     /** Opens the dialog at a step; null closes it. */
     start: BuyStart | null;
     onClose: () => void;
+    /** The studio changed its prices since `store` was read: ask for them again. */
+    onPricesChanged?: () => void;
   } = $props();
 
   const storageKey = untrack(() => `photography-prints:${galleryId}`);
@@ -92,8 +95,11 @@
   let paying = $state(false);
   let failure = $state('');
   let placed = $state<GalleryPrintOrder | null>(null);
-  /** One key per checkout attempt: a retry or a second click never places a second order. */
-  const attempt = new CheckoutAttempt();
+  /** One key per checkout attempt, kept over a reload: a retry or a second click never places a second order. */
+  const attempt = new CheckoutAttempt(
+    sessionStorage,
+    untrack(() => `photography-prints-attempt:${galleryId}`),
+  );
   const full = $derived(lines.length >= GALLERY_MAX_LINES);
   /** Each photograph's shape, read from its image; 3:2 until it is known. */
   let shapes = $state<Record<string, { width: number; height: number }>>({});
@@ -241,6 +247,7 @@
         address: to,
         email: email.trim(),
         paymentToken: sandboxPaymentToken(card.number),
+        expectedTotal: totals.total,
         idempotencyKey: attempt.key([items, to, speed, email.trim()]),
       });
       attempt.renew();
@@ -252,14 +259,25 @@
       if (failure === 'idempotency') {
         // The key belongs to another order: the next Pay is a new attempt.
         attempt.renew();
+      } else if (failure === 'price_changed') {
+        // Nothing was charged: the next Pay is for the new total.
+        attempt.renew();
+        onPricesChanged?.();
       }
     } finally {
       paying = false;
     }
   }
+
+  /** Card details are never kept once the dialog closes. */
+  function close() {
+    card = blankCard();
+    onClose();
+  }
 </script>
 
-<Dialog open={!!start} {title} closeLabel={$t('close')} size="wide" {theme} onRequestClose={onClose}>
+<!-- Stays open while paying, so the outcome is always shown. -->
+<Dialog open={!!start} {title} closeLabel={$t('close')} size="wide" {theme} stay={paying} onRequestClose={close}>
   <div class="pb-client">
     {#if step === 'product' && draft && product && size}
       <div class="pb-client-product">
@@ -388,7 +406,7 @@
         })}</Button
       >
     {:else if step === 'basket' || step === 'product'}
-      <Button onclick={onClose}>{$t('frameleaf_clients_print_choose_more')}</Button>
+      <Button onclick={close}>{$t('frameleaf_clients_print_choose_more')}</Button>
       <Button variant="primary" disabled={lines.length === 0} onclick={() => (step = 'checkout')}
         >{$t('frameleaf_clients_print_check_out')}</Button
       >
@@ -398,7 +416,7 @@
         >{$t('frameleaf_clients_print_pay', { values: { amount: money(totals.total) } })}</Button
       >
     {:else}
-      <Button variant="primary" onclick={onClose}>{$t('frameleaf_clients_print_back_to_gallery')}</Button>
+      <Button variant="primary" onclick={close}>{$t('frameleaf_clients_print_back_to_gallery')}</Button>
     {/if}
   {/snippet}
 </Dialog>

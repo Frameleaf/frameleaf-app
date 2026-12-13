@@ -1,6 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import PrintsAddressForm from '$lib/components/frameleaf/prints/PrintsAddressForm.svelte';
   import PrintsFlowHead from '$lib/components/frameleaf/prints/PrintsFlowHead.svelte';
   import PrintsNotice from '$lib/components/frameleaf/prints/PrintsNotice.svelte';
@@ -12,8 +13,8 @@
     type PrintCatalogue,
     type PrintOrder,
   } from '$lib/frameleaf/prints/api';
-  import { printBasket, toPrintLine } from '$lib/frameleaf/prints/basket.svelte';
-  import { CheckoutAttempt, readSavedAddress, writeSavedAddress } from '$lib/frameleaf/prints/checkout';
+  import { printBasket, toPrintLine, userKey } from '$lib/frameleaf/prints/basket.svelte';
+  import { ATTEMPT_KEY, CheckoutAttempt, readSavedAddress, writeSavedAddress } from '$lib/frameleaf/prints/checkout';
   import {
     addressComplete,
     addressLines,
@@ -49,9 +50,10 @@
     | 'cloud_unlinked'
     | 'unavailable'
     | 'idempotency'
+    | 'price_changed'
     | 'request_failed';
-  /** One key per checkout attempt: a retry of the same order never places a second one. */
-  const attempt = new CheckoutAttempt();
+  /** One key per checkout attempt, kept over a reload: a retry of the same order never places a second one. */
+  const attempt = new CheckoutAttempt(localStorage, userKey(ATTEMPT_KEY));
 
   const basket = printBasket();
   const saved = readSavedAddress();
@@ -87,7 +89,7 @@
       void printsApi
         .order(route.order)
         .then((order) => (placed = order))
-        .catch(() => {});
+        .catch(() => go({ view: 'orders' }));
     }
   });
 
@@ -104,8 +106,13 @@
     go({ view: 'checkout', step: 'shipping' });
   }
 
+  /** Pay needs the price of exactly this order, an address to send it to and a card. */
+  const ready = $derived(
+    !paying && basket.lines.length > 0 && quote.current && addressComplete(deliverTo) && cardComplete(card),
+  );
+
   async function pay() {
-    if (paying || !cardComplete(card)) {
+    if (!ready || !quote.value) {
       return;
     }
     paying = true;
@@ -118,6 +125,7 @@
         speedId,
         address: to,
         paymentToken: sandboxPaymentToken(card.number),
+        expectedTotal: quote.value.totals.total,
         idempotencyKey: attempt.key([items, to, speedId]),
       });
       placed = order;
@@ -128,7 +136,15 @@
     } catch (error) {
       const code = payErrorCode(error);
       failure = (
-        ['declined', 'unreachable', 'unconfirmed', 'undeliverable', 'cloud_unlinked', 'idempotency'].includes(code)
+        [
+          'declined',
+          'unreachable',
+          'unconfirmed',
+          'undeliverable',
+          'cloud_unlinked',
+          'idempotency',
+          'price_changed',
+        ].includes(code)
           ? code
           : code === 'unavailable' || code === 'unprintable'
             ? 'unavailable'
@@ -137,6 +153,10 @@
       if (failure === 'idempotency') {
         // The key belongs to another order: the next Pay is a new attempt.
         attempt.renew();
+      } else if (failure === 'price_changed') {
+        // Nothing was charged: the next Pay is for the new total.
+        attempt.renew();
+        quote.retry();
       } else if (failure === 'undeliverable') {
         useSaved = false;
         address = { ...blankAddress(), ...deliverTo };
@@ -159,6 +179,9 @@
   <aside class="pb-side" aria-label={$t('frameleaf_prints_order_summary')}>
     <div class="pb-card">
       <h2>{$t('frameleaf_prints_your_order')}</h2>
+      {#if step !== 'done' && quote.failed}
+        <InlineError compact message={$t('frameleaf_prints_quote_failed')} onRetry={() => quote.retry()} />
+      {/if}
       <ul class="pb-summary-lines">
         {#if placed && step === 'done'}
           {#each placed.items as item, index (index)}
@@ -200,18 +223,18 @@
   <PrintsFlowHead
     back={() => go({ view: 'orders' })}
     backLabel={$t('frameleaf_prints_orders')}
-    title={$t('frameleaf_prints_thank_you')}
+    title={placed ? $t('frameleaf_prints_thank_you') : $t('frameleaf_prints_checkout')}
   />
   <div class="pb-two">
     <div class="pb-main">
+      {#if placed}
       <section class="pb-card pb-done">
         <span class="pb-empty-icon is-success"><Icon icon={mdiCheck} size="28" aria-hidden={true} /></span>
         <div>
-          <h2>{placed ? $t('frameleaf_prints_order_number', { values: { number: placed.number } }) : ''}</h2>
+          <h2>{$t('frameleaf_prints_order_number', { values: { number: placed.number } })}</h2>
           <p>{$t('frameleaf_prints_receipt_sent', { values: { email: authManager.user?.email ?? '' } })}</p>
         </div>
       </section>
-      {#if placed}
         <section class="pb-card">
           <dl class="pb-facts">
             <div>
@@ -344,7 +367,7 @@
             <PrintsNotice tone="danger" icon={mdiCloudOffOutline} title={$t('frameleaf_prints_unreachable_title')}>
               {$t('frameleaf_prints_unreachable_text')}
               {#snippet action()}
-                <Button disabled={paying} onclick={() => void pay()}>{$t('frameleaf_prints_try_again')}</Button>
+                <Button disabled={!ready} onclick={() => void pay()}>{$t('frameleaf_prints_try_again')}</Button>
               {/snippet}
             </PrintsNotice>
           {:else if failure === 'unconfirmed'}
@@ -362,6 +385,10 @@
           {:else if failure === 'idempotency'}
             <PrintsNotice tone="danger" title={$t('frameleaf_prints_idempotency_title')}>
               {$t('frameleaf_prints_idempotency_text')}
+            </PrintsNotice>
+          {:else if failure === 'price_changed'}
+            <PrintsNotice tone="danger" title={$t('frameleaf_prints_price_changed_title')}>
+              {$t('frameleaf_prints_price_changed_text')}
             </PrintsNotice>
           {:else if failure === 'request_failed'}
             <PrintsNotice tone="danger" title={$t('frameleaf_prints_order_failed_title')}>
@@ -393,7 +420,7 @@
             <Button
               variant="primary"
               type="submit"
-              disabled={paying || !quote.value || !cardComplete(card) || basket.lines.length === 0}
+              disabled={!ready}
               >{$t('frameleaf_prints_pay', {
                 values: { amount: quote.value ? money(quote.value.totals.total) : '' },
               })}</Button

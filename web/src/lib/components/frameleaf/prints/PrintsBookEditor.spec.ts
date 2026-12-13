@@ -8,6 +8,7 @@ vi.mock('$lib/frameleaf/prints/api', async (original) => ({
   ...(await original<typeof import('$lib/frameleaf/prints/api')>()),
   printsApi: { project: vi.fn(), saveProject: vi.fn() },
 }));
+vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn(), goto: vi.fn() }));
 // The library helpers are not needed here (and pull in the whole asset layer).
 vi.mock('$lib/utils', () => ({ getAssetMediaUrl: () => '' }));
 vi.mock('$lib/frameleaf/prints/pool', () => ({
@@ -98,6 +99,17 @@ describe('PrintsBookEditor', () => {
       title: 'Summer',
       book: { cover: 'soft' },
     });
+  });
+
+  it('does not put a book in the basket that could not be saved', async () => {
+    vi.mocked(printsApi.saveProject).mockRejectedValue(new PrintError('request_failed'));
+    const given = props();
+    render(PrintsBookEditor, given);
+    await fireEvent.click(await screen.findByRole('radio', { name: /Soft cover/ }));
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_prints_add_to_basket }));
+    await waitFor(() => expect(printsApi.saveProject).toHaveBeenCalled());
+    expect(await screen.findByRole('button', { name: en.frameleaf_prints_try_again })).toBeInTheDocument();
+    expect(given.onAddToBasket).not.toHaveBeenCalled();
   });
 
   it('stops and asks when the book was changed somewhere else', async () => {

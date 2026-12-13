@@ -92,7 +92,10 @@ export interface CloudCheckout {
    * charge went through (a timeout); `unreachable` means it was never asked.
    */
   charge(request: CheckoutRequest): Promise<CheckoutResult>;
-  /** What became of the charge with this reference; `none` when no charge was made. */
+  /**
+   * What became of the charge with this reference. `none` is final: no charge was made and none is on its way, so the
+   * order can safely be paid for another way.
+   */
   lookup(reference: string): Promise<CheckoutResult | { outcome: 'none' }>;
 }
 

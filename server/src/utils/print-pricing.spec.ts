@@ -10,7 +10,6 @@ import {
   printTotals,
   roundPrice,
   saleSplit,
-  storeSummary,
   storeUnit,
   unprintableReason,
   yourPrice,
@@ -68,6 +67,8 @@ describe('price lists', () => {
   it('marks up by percent or by a fixed amount', () => {
     expect(yourPrice(1000, { type: 'percent', value: 50 })).toBe(1500);
     expect(yourPrice(1000, { type: 'fixed', value: 250 })).toBe(1250);
+    // 1000 × 1.1 is 1100.0000000000002 in floating point, which must not round up a whole dollar
+    expect(yourPrice(1000, { type: 'percent', value: 10 }, 'whole')).toBe(1100);
   });
 
   it('splits a sale into lab cost + fee + you keep = client pays', () => {
@@ -108,14 +109,5 @@ describe('price lists', () => {
       fee: Math.round((entry.cost + 20) * 0.1),
       profit: entry.cost + 20 - Math.round((entry.cost + 20) * 0.1),
     });
-  });
-
-  it('sums store orders', () => {
-    expect(
-      storeSummary([
-        { total: 2000, cost: 1000, fee: 100, earnings: 900 },
-        { total: 500, cost: 250, fee: 25, earnings: 225 },
-      ]),
-    ).toEqual({ orders: 2, sales: 2500, cost: 1250, fee: 125, earnings: 1125 });
   });
 });

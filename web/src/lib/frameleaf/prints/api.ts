@@ -125,6 +125,8 @@ type OrderCreate = {
   speedId: string;
   address: PrintAddress;
   paymentToken: string;
+  /** The total the buyer was shown; the server charges nothing when it is another one now (`price_changed`). */
+  expectedTotal: number;
   idempotencyKey: string;
 };
 type QuoteRequest = { items: PrintLine[]; speedId?: string; country?: string };
@@ -170,7 +172,7 @@ export type GalleryPrintOrder = GalleryPrintOrderResponseDto;
 
 /**
  * Why a print request failed. `code` is the server's (`cloud_unlinked`, `undeliverable`, `unavailable`,
- * `unprintable`, `declined`, `unreachable`, `unconfirmed`, `revision`, `default`) or `request_failed`; the page turns
+ * `unprintable`, `price_changed`, `declined`, `unreachable`, `unconfirmed`, `revision`, `default`) or `request_failed`; the page turns
  * it into a translated sentence. `detail` is the server's own explanation, for logs.
  */
 export class PrintError extends Error {

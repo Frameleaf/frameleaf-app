@@ -10,6 +10,7 @@
   import PrintsSaveConflict from '$lib/components/frameleaf/prints/PrintsSaveConflict.svelte';
   import { printsApi, type CalendarDocument, type PrintCatalogue, type PrintProject } from '$lib/frameleaf/prints/api';
   import { swapMonthPhoto } from '$lib/frameleaf/prints/editors';
+  import { guardUnsavedDraft } from '$lib/frameleaf/prints/leave-guard';
   import type { PrintPhoto } from '$lib/frameleaf/prints/photos';
   import { loadPhotosById } from '$lib/frameleaf/prints/pool';
   import { monthNames } from '$lib/frameleaf/prints/prints';
@@ -103,6 +104,7 @@
 
   onMount(() => void load());
   onDestroy(() => autosave?.dispose());
+  guardUnsavedDraft(() => autosave);
 
   function change(next: CalendarDocument) {
     calendar = next;
@@ -116,6 +118,8 @@
     resolving = true;
     try {
       open(await autosave.loadNewer());
+    } catch {
+      say($t('frameleaf_prints_calendar_load_failed'));
     } finally {
       resolving = false;
     }
@@ -125,6 +129,8 @@
     resolving = true;
     try {
       await autosave?.keepMine();
+    } catch {
+      say($t('frameleaf_prints_calendar_load_failed'));
     } finally {
       resolving = false;
     }
@@ -140,6 +146,10 @@
 
   async function addToBasket() {
     await autosave?.flush();
+    // The order is made from what is saved: a draft that can't be saved says so on the page instead.
+    if (autosave?.unsaved) {
+      return;
+    }
     if (project && calendar) {
       onAddToBasket({ ...project, calendar: $state.snapshot(calendar) as CalendarDocument }, copies);
     }

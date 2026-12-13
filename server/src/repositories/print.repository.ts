@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Kysely, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
+import type { StoreSummary } from 'src/utils/print-pricing.js';
 import { AssetFileType, AssetStatus, AssetType, AssetVisibility, UserMetadataKey } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { hiddenByOwnerRules, hiddenFromOthers, hiddenFromSession } from 'src/utils/database.js';
@@ -206,6 +207,15 @@ export class PrintRepository {
     return { order: existing.rows[0], created: false };
   }
 
+  /** The order an idempotency key already made, whoever pays for it. */
+  async getOrderByKey(ownerId: string, idempotencyKey: string): Promise<PrintOrderRow | undefined> {
+    const { rows } = await sql<PrintOrderRow>`
+      SELECT * FROM print_order WHERE "ownerId" = ${ownerId}::uuid AND "idempotencyKey" = ${idempotencyKey}::uuid`.execute(
+      this.db,
+    );
+    return rows[0];
+  }
+
   async getOrder(id: string): Promise<PrintOrderRow | undefined> {
     const { rows } = await sql<PrintOrderRow>`SELECT * FROM print_order WHERE id = ${id}::uuid`.execute(this.db);
     return rows[0];
@@ -227,7 +237,23 @@ export class PrintRepository {
     return rows;
   }
 
-  async updateOrder(id: string, patch: PrintOrderPatch): Promise<PrintOrderRow | undefined> {
+  /** Every store order's sums, whatever the list shows; an order that could not be made earns nothing. */
+  async getStoreSummary(ownerId: string): Promise<StoreSummary> {
+    const { rows } = await sql<StoreSummary>`
+      SELECT count(*)::int AS orders,
+        COALESCE(sum((totals->>'subtotal')::bigint), 0)::float8 AS sales,
+        COALESCE(sum((totals->>'cost')::bigint), 0)::float8 AS cost,
+        COALESCE(sum((totals->>'fee')::bigint), 0)::float8 AS fee,
+        COALESCE(sum((totals->>'earnings')::bigint), 0)::float8 AS earnings
+      FROM print_order
+      WHERE "ownerId" = ${ownerId}::uuid AND "shootId" IS NOT NULL AND payment = 'paid' AND fulfilment <> 'failed'`.execute(
+      this.db,
+    );
+    return rows[0];
+  }
+
+  /** With `from`, only while the order still has that status, so one of two requests at once makes the change. */
+  async updateOrder(id: string, patch: PrintOrderPatch, from?: string): Promise<PrintOrderRow | undefined> {
     const sets = Object.entries(patch)
       .filter(([, value]) => value !== undefined)
       .map(([key, value]) =>
@@ -237,7 +263,8 @@ export class PrintRepository {
       );
     if (sets.length === 0) return this.getOrder(id);
     const { rows } = await sql<PrintOrderRow>`
-      UPDATE print_order SET ${sql.join(sets)}, "updatedAt" = clock_timestamp() WHERE id = ${id}::uuid RETURNING *`.execute(
+      UPDATE print_order SET ${sql.join(sets)}, "updatedAt" = clock_timestamp()
+      WHERE id = ${id}::uuid AND (${from ?? null}::text IS NULL OR status = ${from ?? null}) RETURNING *`.execute(
       this.db,
     );
     return rows[0];
@@ -254,13 +281,23 @@ export class PrintRepository {
     return rows[0] as PrintOrderRow | undefined;
   }
 
-  /** Orders still waiting on their charge since before `before` (a crash between charging and recording it). */
-  async getPendingOrders(before: Date): Promise<PrintOrderRow[]> {
+  /**
+   * Orders waiting on a charge last asked for before `before` (a crash between charging and recording it), or one
+   * owner's own orders only.
+   */
+  async getPendingOrders(before: Date, ownerId?: string): Promise<PrintOrderRow[]> {
     const { rows } = await sql<PrintOrderRow>`
-      SELECT * FROM print_order WHERE payment = 'pending' AND "createdAt" < ${before} ORDER BY "createdAt" LIMIT 1000`.execute(
+      SELECT * FROM print_order WHERE payment = 'pending' AND "updatedAt" < ${before}
+        AND (${ownerId ?? null}::uuid IS NULL OR "ownerId" = ${ownerId ?? null}::uuid)
+      ORDER BY "updatedAt" LIMIT 1000`.execute(this.db);
+    return rows;
+  }
+
+  /** Orders nobody paid for (declined, or never charged) go, with the address they carry. */
+  async purgeUnpaidOrders(before: Date): Promise<void> {
+    await sql`DELETE FROM print_order WHERE payment IN ('declined', 'failed') AND "updatedAt" < ${before}`.execute(
       this.db,
     );
-    return rows;
   }
 
   /** Orders still being made into files, for a restart to pick up. */
@@ -397,20 +434,29 @@ export class PrintRepository {
   }
 
   /** The studio's print store switch and which price list each shoot uses (kept with the studio's workspace). */
-  async getStoreSettings(ownerId: string): Promise<PrintStoreSettings> {
+  getStoreSettings(ownerId: string): Promise<PrintStoreSettings> {
+    return this.readStoreSettings(this.db, ownerId);
+  }
+
+  private async readStoreSettings(db: Kysely<DB>, ownerId: string): Promise<PrintStoreSettings> {
     const { rows } = await sql<{ settings: PrintStoreSettings | null }>`
       SELECT value->'printStore' AS settings FROM user_metadata
-      WHERE "userId" = ${ownerId}::uuid AND key = ${UserMetadataKey.PhotographyWorkspace}`.execute(this.db);
+      WHERE "userId" = ${ownerId}::uuid AND key = ${UserMetadataKey.PhotographyWorkspace}`.execute(db);
     return { enabled: rows[0]?.settings?.enabled ?? false, shoots: rows[0]?.settings?.shoots ?? {} };
   }
 
-  async saveStoreSettings(ownerId: string, settings: PrintStoreSettings) {
-    await sql`
-      INSERT INTO user_metadata ("userId", key, value)
-      VALUES (${ownerId}::uuid, ${UserMetadataKey.PhotographyWorkspace}, ${json({ shoots: [], printStore: settings })})
-      ON CONFLICT ("userId", key) DO UPDATE SET value = user_metadata.value || ${json({ printStore: settings })}`.execute(
-      this.db,
-    );
+  /** Changes the settings as they are now, one change at a time, so two at once both count. */
+  async updateStoreSettings(ownerId: string, change: (settings: PrintStoreSettings) => PrintStoreSettings) {
+    await this.db.transaction().execute(async (tx) => {
+      await sql`SELECT pg_advisory_xact_lock(hashtext(${`print_store_settings:${ownerId}`}))`.execute(tx);
+      const settings = change(await this.readStoreSettings(tx, ownerId));
+      await sql`
+        INSERT INTO user_metadata ("userId", key, value)
+        VALUES (${ownerId}::uuid, ${UserMetadataKey.PhotographyWorkspace}, ${json({ shoots: [], printStore: settings })})
+        ON CONFLICT ("userId", key) DO UPDATE SET value = user_metadata.value || ${json({ printStore: settings })}`.execute(
+        tx,
+      );
+    });
   }
 
   /* ---------- Photos ---------- */
@@ -442,7 +488,7 @@ export class PrintRepository {
     return rows;
   }
 
-  /** The file to print a photo from: the rendered edit when one is named, else its full-size image or original. */
+  /** The file to print a photo from: the rendered edit when one is named, else its full-size image (edited first) or original. */
   async getPrintSource(assetId: string, revisionId: string | null): Promise<PrintSource | undefined> {
     if (revisionId) {
       const { rows } = await sql<{ path: string }>`
@@ -454,7 +500,8 @@ export class PrintRepository {
     }
     const { rows } = await sql<{ path: string }>`
       SELECT COALESCE(
-        (SELECT file.path FROM asset_file file WHERE file."assetId" = asset.id AND file.type = ${AssetFileType.FullSize} LIMIT 1),
+        (SELECT file.path FROM asset_file file WHERE file."assetId" = asset.id AND file.type = ${AssetFileType.FullSize}
+          ORDER BY file."isEdited" DESC LIMIT 1),
         asset."originalPath") AS path
       FROM asset WHERE asset.id = ${assetId}::uuid AND asset.type = ${AssetType.Image}`.execute(this.db);
     return rows[0] ? { path: rows[0].path, revisionId: null } : undefined;
@@ -462,7 +509,8 @@ export class PrintRepository {
 
   /**
    * Photos a book or calendar may pick from an album, a memory or a list of ids: never videos' hidden halves, trashed
-   * items, Locked items, anything matched by its owner's Locked rules, or anything this session may not see.
+   * items, Locked items, anything matched by its owner's Locked rules, or anything this session may not see. A
+   * larger source gives its best 5,000.
    */
   async getLayoutCandidates(
     source: { albumId?: string; memoryId?: string; assetIds?: string[] },
@@ -491,7 +539,7 @@ export class PrintRepository {
         AND NOT ${isLocked('asset')}
         AND NOT ${hiddenByOwnerRules('asset')}
         AND NOT ${hiddenFromSession(options, 'asset')}
-      ORDER BY asset."localDateTime", asset.id
+      ORDER BY score.score DESC NULLS LAST, asset."localDateTime" DESC, asset.id
       LIMIT 5000`.execute(this.db);
     return rows;
   }

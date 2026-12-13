@@ -109,7 +109,9 @@ const BURST_MS = 2000;
  */
 export function distinctPhotos(list: LayoutPhoto[]): LayoutPhoto[] {
   const kept: LayoutPhoto[] = [];
-  const seen = new Map<string, LayoutPhoto>();
+  const seen = new Set<string>();
+  // Times kept, by size and burst-long slot, so a photo is compared only with its neighbours.
+  const times = new Map<string, number[]>();
   for (const photo of [...list].sort(byScore)) {
     const keys = [
       photo.stackId ? `stack:${photo.stackId}` : null,
@@ -117,15 +119,12 @@ export function distinctPhotos(list: LayoutPhoto[]): LayoutPhoto[] {
     ].filter((key): key is string => key !== null);
     if (keys.some((key) => seen.has(key))) continue;
     const time = Date.parse(photo.date);
-    const burst = kept.some(
-      (other) =>
-        other.width === photo.width &&
-        other.height === photo.height &&
-        Number.isFinite(time) &&
-        Math.abs(Date.parse(other.date) - time) < BURST_MS,
-    );
-    if (burst) continue;
-    for (const key of keys) seen.set(key, photo);
+    const slot = Math.floor(time / BURST_MS);
+    const slotKey = (at: number) => `${photo.width}x${photo.height}:${at}`;
+    const near = [slot - 1, slot, slot + 1].flatMap((at) => times.get(slotKey(at)) ?? []);
+    if (near.some((other) => Math.abs(other - time) < BURST_MS)) continue;
+    if (Number.isFinite(time)) times.set(slotKey(slot), [...(times.get(slotKey(slot)) ?? []), time]);
+    for (const key of keys) seen.add(key);
     kept.push(photo);
   }
   return kept.sort(byDate);

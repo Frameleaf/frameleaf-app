@@ -4,7 +4,7 @@
   import PrintsQty from '$lib/components/frameleaf/prints/PrintsQty.svelte';
   import PrintsSaveStatus from '$lib/components/frameleaf/prints/PrintsSaveStatus.svelte';
   import type { BookDocument, PrintCatalogue } from '$lib/frameleaf/prints/api';
-  import { bookSize, pageShape, setPages } from '$lib/frameleaf/prints/editors';
+  import { bookSize, pagesUsed, pageShape } from '$lib/frameleaf/prints/editors';
   import type { AutosaveStatus } from '$lib/frameleaf/prints/project-autosave';
   import { formatMoney } from '$lib/frameleaf/number-format';
   import { locale } from '$lib/stores/preferences.store';
@@ -87,12 +87,12 @@
       <PrintsQty
         label={$t('frameleaf_prints_book_pages')}
         value={book.pages}
-        min={range.min}
+        min={Math.max(range.min, pagesUsed(book))}
         max={range.max}
         step={range.step}
         lessLabel={$t('frameleaf_prints_book_fewer_pages', { values: { count: range.step } })}
         moreLabel={$t('frameleaf_prints_book_more_pages', { values: { count: range.step } })}
-        onChange={(pages) => onChange(setPages(book, pages))}
+        onChange={(pages) => onChange({ ...book, pages })}
       />
     </div>
     <dl class="pb-sums">

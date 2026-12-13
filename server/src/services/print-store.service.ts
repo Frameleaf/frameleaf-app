@@ -21,7 +21,12 @@ import {
 } from 'src/dtos/print-store.dto.js';
 import { SystemMetadataKey } from 'src/enum.js';
 import { PhotographyWorkspaceRepository } from 'src/repositories/photography-workspace.repository.js';
-import { type PriceListRow, type PrintOrderItem, PrintRepository } from 'src/repositories/print.repository.js';
+import {
+  type PriceListRow,
+  type PrintOrderItem,
+  type PrintOrderRow,
+  PrintRepository,
+} from 'src/repositories/print.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { PhotographyWorkflowService } from 'src/services/photography-workflow.service.js';
 import { PrintService, orderNumber } from 'src/services/print.service.js';
@@ -43,7 +48,6 @@ import {
   priceRows,
   printTotals,
   sizeLabel,
-  storeSummary,
   storeUnit,
   unprintableReason,
 } from 'src/utils/print-pricing.js';
@@ -135,8 +139,7 @@ export class PrintStoreService extends BaseService {
 
   async update(auth: AuthDto, dto: PrintStoreUpdateDto): Promise<PrintStoreResponseDto> {
     const ownerId = this.studio(auth);
-    const settings = await this.printRepository.getStoreSettings(ownerId);
-    await this.printRepository.saveStoreSettings(ownerId, { ...settings, enabled: dto.enabled });
+    await this.printRepository.updateStoreSettings(ownerId, (settings) => ({ ...settings, enabled: dto.enabled }));
     return this.get(auth);
   }
 
@@ -186,9 +189,10 @@ export class PrintStoreService extends BaseService {
       throw new ConflictException({ message: 'Make another list the default first', code: 'default' });
     }
     await this.printRepository.deletePriceList(ownerId, id);
-    const settings = await this.printRepository.getStoreSettings(ownerId);
-    const shoots = Object.fromEntries(Object.entries(settings.shoots).filter(([, listId]) => listId !== id));
-    await this.printRepository.saveStoreSettings(ownerId, { ...settings, shoots });
+    await this.printRepository.updateStoreSettings(ownerId, (settings) => ({
+      ...settings,
+      shoots: Object.fromEntries(Object.entries(settings.shoots).filter(([, listId]) => listId !== id)),
+    }));
   }
 
   async setShoot(auth: AuthDto, shootId: string, dto: PrintStoreShootUpdateDto): Promise<PrintStoreResponseDto> {
@@ -199,18 +203,18 @@ export class PrintStoreService extends BaseService {
       const list = await this.printRepository.getPriceList(dto.priceListId);
       if (!list || list.ownerId !== ownerId) throw new BadRequestException('Unknown price list');
     }
-    const settings = await this.printRepository.getStoreSettings(ownerId);
-    await this.printRepository.saveStoreSettings(ownerId, {
+    await this.printRepository.updateStoreSettings(ownerId, (settings) => ({
       ...settings,
       shoots: { ...settings.shoots, [shootId]: dto.priceListId },
-    });
+    }));
     return this.get(auth);
   }
 
   async getOrders(auth: AuthDto): Promise<PrintStoreOrdersResponseDto> {
     const ownerId = this.studio(auth);
-    const [rows, workspace] = await Promise.all([
+    const [rows, summary, workspace] = await Promise.all([
       this.printRepository.getStoreOrders(ownerId),
+      this.printRepository.getStoreSummary(ownerId),
       this.workspace.get(ownerId),
     ]);
     const names = new Map((workspace?.value.shoots ?? []).map((shoot) => [shoot.id, shoot.name]));
@@ -239,7 +243,7 @@ export class PrintStoreService extends BaseService {
       fee: order.totals.fee ?? 0,
       earnings: order.totals.earnings ?? 0,
     }));
-    return { summary: storeSummary(mapped), orders: mapped };
+    return { summary, orders: mapped };
   }
 
   /* ---------- Gallery (client): their price only ---------- */
@@ -308,6 +312,12 @@ export class PrintStoreService extends BaseService {
     dto: GalleryPrintOrderCreateDto,
   ): Promise<GalleryPrintOrderResponseDto> {
     const { gallery, list } = await this.galleryStore(id, token);
+    // Before anything else can refuse it: a retry of a payment that went through answers with its order.
+    const paid = await this.prints.findPaidRepeat(gallery.ownerId, dto.idempotencyKey, {
+      shootId: gallery.shootId,
+      recipientId: gallery.recipient.id,
+    });
+    if (paid) return this.mapGalleryOrder(paid);
     if (!list) throw new ForbiddenException('This gallery does not sell prints');
     if (!(await this.systemMetadataRepository.get(SystemMetadataKey.FrameleafCloudLink))) {
       throw new ConflictException({
@@ -368,6 +378,7 @@ export class PrintStoreService extends BaseService {
       sum((item) => item.unitPrice),
       dto.speedId,
     );
+    this.prints.requireExpectedTotal(totals.total, dto.expectedTotal);
     const cost = sum((item) => item.unitCost ?? 0);
     const fee = sum((item) => item.unitFee ?? 0);
     const order = await this.prints.placeOrder(
@@ -390,6 +401,11 @@ export class PrintStoreService extends BaseService {
       // Each client may start only a few orders an hour (paid or not): a public page can't fill the studio's disk.
       { recipientId: gallery.recipient.id, max: GALLERY_ORDERS_PER_HOUR, since: new Date(Date.now() - 3_600_000) },
     );
+    return this.mapGalleryOrder(order);
+  }
+
+  /** An order as the client sees it: their price only. */
+  private mapGalleryOrder(order: PrintOrderRow): GalleryPrintOrderResponseDto {
     const window = deliveryWindow(order.speedId, order.createdAt);
     return {
       id: order.id,

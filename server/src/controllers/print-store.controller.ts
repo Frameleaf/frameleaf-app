@@ -30,6 +30,7 @@ import {
 import { ApiTag } from 'src/enum.js';
 import { Auth, Authenticated } from 'src/middleware/auth.guard.js';
 import { PrintsGuard } from 'src/middleware/prints.guard.js';
+import { RATE_LIMITS, RateLimited } from 'src/middleware/rate-limit.guard.js';
 import { PrintStoreService } from 'src/services/print-store.service.js';
 import { UUIDParamDto } from 'src/validation.js';
 
@@ -144,12 +145,13 @@ export class PrintStoreController {
   }
 
   @Post('galleries/:id/print-orders')
+  @RateLimited(RATE_LIMITS.galleryPrintOrder)
   @Authenticated({ public: true })
   @GallerySession
   @Endpoint({
     summary: 'Order prints from a gallery',
     description:
-      'Prices come from the studio’s price list. 409 with code `cloud_unlinked`, `undeliverable`, `unavailable` or `unprintable`; 402 `declined` and 503 `unreachable` charge nothing.',
+      'Prices come from the studio’s price list. 409 with code `cloud_unlinked`, `undeliverable`, `unavailable`, `unprintable` or `price_changed`; 402 `declined` and 503 `unreachable` charge nothing.',
     history: history(),
   })
   createGalleryPrintOrder(

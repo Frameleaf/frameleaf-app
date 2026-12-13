@@ -90,11 +90,6 @@ export function addSpread(book: BookDocument, layouts: SpreadLayout[], maxPages:
   };
 }
 
-/** A new page count; spreads past the last page are taken out. */
-export function setPages(book: BookDocument, pages: number): BookDocument {
-  const spreads = pagesUsed(book) > pages ? book.spreads.slice(0, Math.floor(pages / 2)) : book.spreads;
-  return { ...book, pages, spreads };
-}
 
 /** True when a place fills a whole page or more (the server's `isFullPage`). */
 export const isFullPage = (slot: number[]) => slot[2] >= 50 && slot[3] >= 100;

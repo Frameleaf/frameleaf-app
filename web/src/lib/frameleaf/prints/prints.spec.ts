@@ -1,4 +1,4 @@
-import { payErrorCode, printErrorCode, toPrintError } from '$lib/frameleaf/prints/api';
+import { payErrorCode, printErrorCode, printsApi, toPrintError, type PrintQuote } from '$lib/frameleaf/prints/api';
 import { PrintBasket, BASKET_KEY } from '$lib/frameleaf/prints/basket.svelte';
 import { CheckoutAttempt, readSavedAddress, writeSavedAddress } from '$lib/frameleaf/prints/checkout';
 import {
@@ -11,6 +11,7 @@ import {
   SANDBOX_UNREACHABLE_CARD,
   stepPages,
 } from '$lib/frameleaf/prints/prints';
+import { QuoteRequest } from '$lib/frameleaf/prints/quote.svelte';
 import { printsSearch, readPrintsRoute } from '$lib/frameleaf/prints/route';
 
 vi.mock('@frameleaf/sdk', async (original) => ({
@@ -32,6 +33,13 @@ describe('prints helpers (FL-1066)', () => {
     expect(frame.height).toBe(100);
     expect(frame.width).toBeCloseTo((18 / 13 / 1.5) * 100);
     expect(frame.left).toBeCloseTo((100 - frame.width) / 2);
+  });
+
+  it('places the crop in percent of the room beside it, as the server prints it', () => {
+    // the same example as the server's `fillRegion` test
+    const crop = (x: number) => cropFrame({ width: 3000, height: 2000 }, { long: 10, short: 10 }, { turn: 0, x, y: 50 });
+    expect(crop(20).left).toBeCloseTo((200 / 3000) * 100);
+    expect(crop(100).left).toBeCloseTo((1000 / 3000) * 100);
   });
 
   it('moves the crop with the arrow keys within 0 to 100', () => {
@@ -121,5 +129,50 @@ describe('checkout attempts (FL-1066)', () => {
     expect(changed).not.toBe(first);
     attempt.renew();
     expect(attempt.key([['a'], 'express'])).not.toBe(changed);
+  });
+
+  it('keeps the key over a reload until the order is placed, without the address itself', () => {
+    const values = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => void values.set(key, value),
+      removeItem: (key: string) => void values.delete(key),
+    } as unknown as Storage;
+    const order = [['a'], { name: 'Jamie', line1: '1 Road' }];
+    const first = new CheckoutAttempt(storage).key(order);
+    expect([...values.values()].join('')).not.toContain('1 Road');
+    const reloaded = new CheckoutAttempt(storage);
+    expect(reloaded.key(order)).toBe(first);
+    reloaded.renew();
+    expect(new CheckoutAttempt(storage).key(order)).not.toBe(first);
+  });
+});
+
+describe('quotes (FL-1066)', () => {
+  const item = (assetId: string, quantity = 1) => ({ assetId, productId: 'paper', sizeId: 's', quantity });
+  const answer = (total: number) => ({ lines: [], totals: { total } }) as unknown as PrintQuote;
+
+  it('is current only for the question asked last, and never shows prices beside other lines', async () => {
+    const quote = vi.spyOn(printsApi, 'quote');
+    const request = new QuoteRequest(0);
+    quote.mockResolvedValueOnce(answer(1));
+    request.ask({ items: [item('a')] });
+    expect(request.current).toBe(false);
+    await vi.waitFor(() => expect(request.current).toBe(true));
+
+    quote.mockRejectedValueOnce(new Error('offline'));
+    request.ask({ items: [item('a', 2)] });
+    expect(request.current).toBe(false);
+    expect(request.value).toEqual(answer(1));
+    await vi.waitFor(() => expect(request.failed).toBe(true));
+    expect(request.current).toBe(false);
+
+    quote.mockResolvedValueOnce(answer(2));
+    request.retry();
+    await vi.waitFor(() => expect(request.current).toBe(true));
+    expect(request.value).toEqual(answer(2));
+
+    request.ask({ items: [item('b')] });
+    expect(request.value).toBeUndefined();
   });
 });

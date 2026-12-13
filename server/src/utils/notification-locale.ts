@@ -499,7 +499,7 @@ export const NOTIFICATION_CATALOGS: NotificationCatalogs = {
       },
       'print-order-failed': {
         title: "Your order couldn't be sent",
-        body: "The print files for order {number} couldn't be made, so nothing was sent to the print lab. Open the order to try again.",
+        body: "The print files for order {number} couldn't be made, so nothing was sent to the print lab. Open the order to see why.",
       },
     },
   },

@@ -8,6 +8,7 @@
   import PrintsTimeline from '$lib/components/frameleaf/prints/PrintsTimeline.svelte';
   import { printsApi, type PrintCatalogue, type PrintOrder } from '$lib/frameleaf/prints/api';
   import { printBasket } from '$lib/frameleaf/prints/basket.svelte';
+  import { loadPhotosById } from '$lib/frameleaf/prints/pool';
   import { addressLines, formatDay, formatWindow } from '$lib/frameleaf/prints/prints';
   import { receiptHtml } from '$lib/frameleaf/prints/receipt';
   import type { PrintsRoute } from '$lib/frameleaf/prints/route';
@@ -73,6 +74,9 @@
     try {
       const quote = await printsApi.orderAgain(order.id);
       const items = order.items;
+      // The photos' own pixels draw the crops in the basket.
+      const ids = [...new Set(quote.lines.flatMap((line) => line.assetId ?? []))];
+      const photos = new Map((await loadPhotosById(ids, new Map())).map((photo) => [photo.id, photo]));
       printBasket().add(
         quote.lines.map((line, index) => ({
           assetId: line.assetId ?? undefined,
@@ -82,6 +86,8 @@
           optionId: line.optionId ?? undefined,
           quantity: line.quantity,
           crop: items[index]?.crop ?? undefined,
+          width: photos.get(line.assetId ?? '')?.width,
+          height: photos.get(line.assetId ?? '')?.height,
           name: line.title,
         })),
       );

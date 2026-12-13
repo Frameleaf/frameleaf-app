@@ -153,6 +153,7 @@ describe(PrintService.name, () => {
       speedId: 'standard' as const,
       address,
       paymentToken: 'sandbox-paid',
+      expectedTotal: 1005,
       idempotencyKey: KEY,
     };
 
@@ -254,6 +255,37 @@ describe(PrintService.name, () => {
       expect(mocks.job.queue).toHaveBeenCalledOnce();
     });
 
+    it('charges nothing when the order costs something else than the buyer was shown', async () => {
+      await expect(sut.createOrder(auth, { ...dto, expectedTotal: 1004 })).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'price_changed' },
+      });
+      expect(prints.createOrder).not.toHaveBeenCalled();
+    });
+
+    it('answers a retry of an unanswered charge that went through with its order, whatever changed since', async () => {
+      prints.getOrderByKey.mockResolvedValue(orderRow({ payment: 'pending', paymentId: null }));
+      prints.getAssetFacts.mockResolvedValue([facts({ trashed: true })]);
+      const charge = vi.spyOn(sut.cloudCheckout, 'charge');
+      const lookup = vi.spyOn(sut.cloudCheckout, 'lookup');
+
+      lookup.mockResolvedValueOnce({ outcome: 'paid', paymentId: 'sandbox-x' });
+      await expect(sut.createOrder(auth, { ...dto, expectedTotal: 1 })).resolves.toMatchObject({ id: ORDER });
+      expect(prints.setPayment).toHaveBeenCalledWith(ORDER, 'paid', 'sandbox-x');
+
+      // checkout can't say yet: nobody is sent to pay again
+      lookup.mockRejectedValueOnce(new Error('timeout'));
+      await expect(sut.createOrder(auth, dto)).rejects.toMatchObject({ response: { code: 'unconfirmed' } });
+      expect(charge).not.toHaveBeenCalled();
+    });
+
+    it('never answers another buyer’s key with its order', async () => {
+      prints.getOrderByKey.mockResolvedValue(
+        orderRow({ shootId: PHOTO, client: { name: 'C', email: 'c@example.com', recipientId: 'r' } }),
+      );
+      await expect(sut.createOrder(auth, dto)).rejects.toMatchObject({ response: { code: 'idempotency' } });
+    });
+
     it('refuses a product the lab can’t make for the address', async () => {
       await expect(
         sut.createOrder(auth, {
@@ -281,6 +313,20 @@ describe(PrintService.name, () => {
       expect(mocks.notification.create).toHaveBeenCalledWith(
         expect.objectContaining({ title: 'Your order is on its way' }),
       );
+    });
+
+    it('tells the owner once when two requests see the same change', async () => {
+      const submitted = orderRow({
+        fulfilment: 'submitted',
+        cloudOrderId: 'sandbox-abc',
+        submittedAt: new Date('2026-12-10T15:00:00Z'),
+      });
+      prints.updateOrder.mockResolvedValue(undefined);
+      prints.getOrder.mockResolvedValue({ ...submitted, status: 'shipped' });
+      const updated = await sut.syncOrder(submitted, new Date('2026-12-14T15:00:00Z'));
+      expect(updated.status).toBe('shipped');
+      expect(prints.updateOrder).toHaveBeenCalledWith(ORDER, expect.anything(), 'ordered');
+      expect(mocks.notification.create).not.toHaveBeenCalled();
     });
 
     it('leaves orders still being prepared alone', async () => {
@@ -369,6 +415,18 @@ describe(PrintService.name, () => {
       await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Failed);
       expect(prints.updateOrder).toHaveBeenLastCalledWith(ORDER, expect.objectContaining({ fulfilment: 'failed' }));
     });
+  });
+
+  it('tries an order again when something other than the order itself went wrong, for a few days', async () => {
+    prints.getOrder.mockResolvedValue(orderRow({ createdAt: new Date() }));
+    vi.spyOn(sut.lab, 'submit').mockRejectedValue(new Error('The lab did not answer'));
+    mocks.user.get.mockResolvedValue(undefined);
+    await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Failed);
+    expect(prints.updateOrder).not.toHaveBeenCalled();
+
+    prints.getOrder.mockResolvedValue(orderRow({ createdAt: new Date(Date.now() - 4 * 86_400_000) }));
+    await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Failed);
+    expect(prints.updateOrder).toHaveBeenCalledWith(ORDER, expect.objectContaining({ fulfilment: 'failed' }));
   });
 
   it('re-queues orders interrupted while being prepared', async () => {

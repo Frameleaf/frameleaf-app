@@ -27,6 +27,7 @@
     mdiClose,
     mdiImageOffOutline,
   } from '@mdi/js';
+  import { untrack } from 'svelte';
   import { t } from 'svelte-i18n';
 
   /**
@@ -57,6 +58,7 @@
 
   let photos = $state<PrintPhoto[]>();
   let loadFailed = $state(false);
+  let missing = $state(0);
   let productId = $state(firstAvailable?.id ?? '');
   let sizeId = $state(firstAvailable?.sizes[1]?.id ?? firstAvailable?.sizes[0]?.id ?? '');
   let optionId = $state(firstAvailable?.options[0]?.id ?? '');
@@ -72,13 +74,27 @@
 
   $effect(() => {
     const wanted = ids;
+    // Leaving a photo out asks again: only the newest selection's answer counts, and photos already here are kept.
+    let stale = false;
+    const have = untrack(() => byId);
     loadFailed = false;
-    void loadPhotosById(wanted, new Map())
+    void loadPhotosById(wanted, have)
       .then((found) => {
-        const order = new Map(found.map((photo) => [photo.id, photo]));
+        if (stale) {
+          return;
+        }
+        const order = new Map([...have, ...found.map((photo) => [photo.id, photo] as const)]);
         photos = wanted.flatMap((id) => order.get(id) ?? []);
+        missing = wanted.length - photos.length;
       })
-      .catch(() => (loadFailed = true));
+      .catch(() => {
+        if (!stale) {
+          loadFailed = true;
+        }
+      });
+    return () => {
+      stale = true;
+    };
   });
 
   /** The selection at the chosen product, size and finish: which photos can't be printed, which look soft. */
@@ -199,6 +215,12 @@
         <div class="pb-section-head">
           <h2 id="pb-photos">{$t('frameleaf_prints_photos_selected', { values: { count: photos.length } })}</h2>
         </div>
+        {#if missing > 0}
+          <PrintsNotice
+            tone="warning"
+            title={$t('frameleaf_prints_photos_left_out', { values: { count: missing } })}
+          />
+        {/if}
         <ul class="pb-strip">
           {#each photos as photo (photo.id)}
             <li class:is-blocked={blocked.includes(photo)}>

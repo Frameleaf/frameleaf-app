@@ -27,6 +27,8 @@ vi.mock('$lib/frameleaf/prints/api', async (original) => ({
   ...(await original<typeof import('$lib/frameleaf/prints/api')>()),
   galleryPrintsApi: { products: vi.fn(), createOrder: vi.fn() },
 }));
+const flags = vi.hoisted(() => ({ prints: true }));
+vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({ featureFlagsManager: { value: flags } }));
 const view: GuestGallery = {
   revision: 'loaded',
   title: 'The wedding collection',

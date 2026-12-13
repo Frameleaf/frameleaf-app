@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
+import { finished } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
 import sharp from 'sharp';
@@ -26,7 +27,8 @@ const serif = resolve(fontRoot, 'noto-serif.ttf');
 const POINTS_PER_CM = 72 / 2.54;
 /** The largest source a print is made from (about 32k × 32k); anything bigger is refused rather than decoded. */
 const PRINT_MAX_INPUT_PIXELS = 1_000_000_000;
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+/** A photo's picture, readable only while `use` runs (a Locked file is a plain copy for that long). */
+export type PrintPicture = <T>(use: (file: string | Buffer) => Promise<T>) => Promise<T>;
 
 /** Writes `bytes` to `file` through a temporary file, so a half-written file is never seen. */
 export async function writeAtomic(file: string, bytes: Buffer) {
@@ -42,8 +44,8 @@ export async function writeAtomic(file: string, bytes: Buffer) {
 }
 
 /** The photo's pixel size as it is shown (EXIF orientation applied). */
-async function orientedSize(source: string) {
-  const meta = await sharp(source, { failOn: 'none' }).metadata();
+async function orientedSize(source: string | Buffer) {
+  const meta = await sharp(source, { failOn: 'none', limitInputPixels: PRINT_MAX_INPUT_PIXELS }).metadata();
   const width = meta.width ?? 0;
   const height = meta.height ?? 0;
   return (meta.orientation ?? 1) >= 5 ? { width: height, height: width } : { width, height };
@@ -62,7 +64,10 @@ export function printPixels(
   return { width: Math.round((acrossCm / 2.54) * ppi), height: Math.round((downCm / 2.54) * ppi) };
 }
 
-/** The part of the photo a `fill` crop keeps: the largest box of the paper's shape around the crop's centre. */
+/**
+ * The part of the photo a `fill` crop keeps: the largest box of the paper's shape, placed by the crop in percent of
+ * the room left beside it, as the web draws it (`cropFrame`).
+ */
 export function fillRegion(
   photo: { width: number; height: number },
   target: { width: number; height: number },
@@ -71,14 +76,14 @@ export function fillRegion(
   const shape = target.width / target.height;
   const width = photo.width / photo.height > shape ? Math.round(photo.height * shape) : photo.width;
   const height = photo.width / photo.height > shape ? photo.height : Math.round(photo.width / shape);
-  const left = clamp(Math.round((crop.x / 100) * photo.width - width / 2), 0, photo.width - width);
-  const top = clamp(Math.round((crop.y / 100) * photo.height - height / 2), 0, photo.height - height);
+  const left = Math.round(((photo.width - width) * crop.x) / 100);
+  const top = Math.round(((photo.height - height) * crop.y) / 100);
   return { left, top, width, height };
 }
 
 /** One print-ready JPEG (sRGB, quality 95, at the lab's pixels), written to `out`. */
 export async function renderPrintFile(input: {
-  source: string;
+  source: string | Buffer;
   out: string;
   size: { long: number; short: number };
   crop: PrintCrop;
@@ -103,7 +108,7 @@ export async function renderPrintFile(input: {
 }
 
 /** A photo cut to a box's shape at `ppi`, as JPEG bytes for a PDF. */
-async function boxImage(source: string, widthPt: number, heightPt: number, ppi: number) {
+async function boxImage(source: string | Buffer, widthPt: number, heightPt: number, ppi: number) {
   const width = Math.max(1, Math.round((widthPt / 72) * ppi));
   const height = Math.max(1, Math.round((heightPt / 72) * ppi));
   return sharp(source, { failOn: 'none', limitInputPixels: PRINT_MAX_INPUT_PIXELS })
@@ -118,9 +123,9 @@ async function boxImage(source: string, widthPt: number, heightPt: number, ppi: 
 
 /**
  * Draws a PDF with `draw` and streams it to `out` through a uniquely named temporary file, so a half-written file is
- * never seen; when drawing fails, the stream is closed and the temporary file removed.
+ * never seen; when drawing or writing fails, the stream is closed and the temporary file removed.
  */
-async function writePdf(
+export async function writePdf(
   out: string,
   title: string,
   widthPt: number,
@@ -136,17 +141,22 @@ async function writePdf(
     file.on('error', reject);
     doc.on('error', reject);
   });
+  // a full or failing disk rejects this while a page is still being drawn, before anyone waits on it
+  written.catch(() => {});
   doc.pipe(file);
   try {
     doc.registerFont('sans', sans);
     doc.registerFont('serif', serif);
-    await draw(doc);
-    doc.end();
-    await written;
+    const drawn = async () => {
+      await draw(doc);
+      doc.end();
+      await written;
+    };
+    await Promise.race([drawn(), written]);
     await rename(temporary, out);
   } catch (error) {
-    doc.end();
-    await written.catch(() => {});
+    file.destroy();
+    await finished(file).catch(() => {});
     await rm(temporary, { force: true });
     throw error;
   }
@@ -154,13 +164,13 @@ async function writePdf(
 
 /**
  * A photo book as one PDF: the cover, then each spread as one double-width page (both facing pages). `photos` maps a
- * photo id to the file to print; photos missing from it leave their place blank. `ppi` is 300 for the lab and lower
+ * photo id to its picture; photos missing from it leave their place blank. `ppi` is 300 for the lab and lower
  * for a preview.
  */
 export async function renderBookPdf(
   book: BookDocument,
   size: BookSize,
-  photos: Map<string, string>,
+  photos: Map<string, PrintPicture>,
   ppi: number,
   out: string,
 ) {
@@ -169,7 +179,10 @@ export async function renderBookPdf(
   await writePdf(out, book.title || 'Photo book', pageW, pageH, async (doc) => {
     doc.addPage({ size: [pageW, pageH], margin: 0 });
     const cover = book.coverId ? photos.get(book.coverId) : undefined;
-    if (cover) doc.image(await boxImage(cover, pageW, pageH * 0.78, ppi), 0, 0, { width: pageW, height: pageH * 0.78 });
+    if (cover) {
+      const image = await cover((file) => boxImage(file, pageW, pageH * 0.78, ppi));
+      doc.image(image, 0, 0, { width: pageW, height: pageH * 0.78 });
+    }
     doc
       .font('serif')
       .fontSize(Math.max(12, pageH * 0.05))
@@ -189,7 +202,7 @@ export async function renderBookPdf(
           (box[2] / 100) * pageW * 2,
           (box[3] / 100) * pageH,
         ];
-        doc.image(await boxImage(source, w, h, ppi), x, y, { width: w, height: h });
+        doc.image(await source((file) => boxImage(file, w, h, ppi)), x, y, { width: w, height: h });
       }
       if (spread.caption) {
         const inLeft = layout.text === true;
@@ -214,7 +227,7 @@ export async function renderCalendarPdf(
   calendar: CalendarDocument,
   size: CalendarSize,
   title: string,
-  photos: Map<string, string>,
+  photos: Map<string, PrintPicture>,
   ppi: number,
   out: string,
 ) {
@@ -227,7 +240,10 @@ export async function renderCalendarPdf(
 
     doc.addPage({ size: [pageW, pageH], margin: 0 });
     const first = calendar.months[0]?.photoId ? photos.get(calendar.months[0].photoId) : undefined;
-    if (first) doc.image(await boxImage(first, pageW, pageH * 0.75, ppi), 0, 0, { width: pageW, height: pageH * 0.75 });
+    if (first) {
+      const image = await first((file) => boxImage(file, pageW, pageH * 0.75, ppi));
+      doc.image(image, 0, 0, { width: pageW, height: pageH * 0.75 });
+    }
     doc
       .font('serif')
       .fontSize(Math.max(12, pageH * 0.06))
@@ -238,7 +254,10 @@ export async function renderCalendarPdf(
       doc.addPage({ size: [pageW, pageH], margin: 0 });
       const photoH = pageH * 0.55;
       const source = entry.photoId ? photos.get(entry.photoId) : undefined;
-      if (source) doc.image(await boxImage(source, pageW, photoH, ppi), 0, 0, { width: pageW, height: photoH });
+      if (source) {
+        const image = await source((file) => boxImage(file, pageW, photoH, ppi));
+        doc.image(image, 0, 0, { width: pageW, height: photoH });
+      }
       const margin = pageW * 0.06;
       doc
         .font('serif')

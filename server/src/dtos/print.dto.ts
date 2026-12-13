@@ -36,13 +36,13 @@ export const PrintCropSchema = z
       .meta({ format: 'double' })
       .min(0)
       .max(100)
-      .describe('The crop’s centre across, in percent of the photo'),
+      .describe('Where the crop sits across, in percent of the room left beside it: 0 left, 50 centred, 100 right'),
     y: z
       .number()
       .meta({ format: 'double' })
       .min(0)
       .max(100)
-      .describe('The crop’s centre down, in percent of the photo'),
+      .describe('Where the crop sits down, in percent of the room left above and below: 0 top, 50 centred, 100 bottom'),
   })
   .meta({ id: 'PrintCropDto' });
 
@@ -81,6 +81,10 @@ export const PrintAddressSchema = z
   })
   .meta({ id: 'PrintAddressDto' });
 
+export const ExpectedTotalSchema = Cents.describe(
+  'The total the buyer was shown; 409 `price_changed` (nothing charged) when the order costs something else now',
+);
+
 const PrintOrderCreateSchema = z
   .strictObject({
     items: z.array(PrintLineSchema).min(1).max(200),
@@ -94,6 +98,7 @@ const PrintOrderCreateSchema = z
       .describe(
         'The payment Frameleaf Cloud’s card form made; no card details reach this server. Sandbox: a `sandbox-…` token pays except `sandbox-declined` (declined) and `sandbox-unreachable` (cannot reach Frameleaf Cloud); no token is declined',
       ),
+    expectedTotal: ExpectedTotalSchema,
     idempotencyKey: z
       .uuidv4()
       .describe(
@@ -294,6 +299,7 @@ export const BookDocumentSchema = z
     title: z.string().max(200),
     spreads: z.array(SpreadSchema).max(BOOK_PAGES.max / 2),
   })
+  .refine((book) => book.spreads.length * 2 <= book.pages, 'The book has fewer pages than its spreads need')
   .meta({ id: 'PrintBookDocumentDto' });
 export const CalendarDocumentSchema = z
   .strictObject({

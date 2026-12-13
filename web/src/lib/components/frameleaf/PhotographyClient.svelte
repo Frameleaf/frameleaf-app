@@ -43,6 +43,7 @@
   } from '$lib/frameleaf/photography/workflow-api';
   import { PhotographyError } from '$lib/frameleaf/photography/errors';
   import type { GalleryPrintProducts } from '$lib/frameleaf/prints/api';
+  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import type { BuyStart } from '$lib/frameleaf/prints/store';
   import Dialog from './Dialog.svelte';
   import InlineError from './InlineError.svelte';
@@ -1019,11 +1020,13 @@
   // Once per gallery session: does this gallery sell prints? A store that is off, a shoot without a
   // price list or a failed request all leave Buy prints hidden.
   $effect(() => {
-    const access = session;
-    if (!gallery || !access || printsFor === access) {
-      return;
+    // FL-754: there are no prints until a print partner is set up, so nothing is asked for.
+    if (gallery && session && printsFor !== session && featureFlagsManager.value.prints) {
+      printsFor = session;
+      loadPrints(session);
     }
-    printsFor = access;
+  });
+  function loadPrints(access: string) {
     import('$lib/frameleaf/prints/api')
       .then(({ galleryPrintsApi }) => galleryPrintsApi.products(galleryId, access))
       .then((result) => {
@@ -1036,7 +1039,7 @@
           printStore = null;
         }
       });
-  });
+  }
   onMount(() => {
     const hash = new URLSearchParams(location.hash.slice(1));
     invitation = hash.get('invitation') ?? '';
@@ -1749,6 +1752,7 @@
           preview={ownerPreview}
           start={buyStart}
           onClose={() => (buyStart = null)}
+          onPricesChanged={() => loadPrints(session)}
         />
       {/await}
     {/if}

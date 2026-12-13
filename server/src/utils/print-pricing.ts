@@ -49,7 +49,7 @@ export type PrintCrop = {
   fit: 'fill' | 'fit';
   /** 90 turns the paper against the photo's own orientation. */
   turn: 0 | 90;
-  /** The crop's centre, in percent of the photo. */
+  /** Where the crop sits, in percent of the room left beside it: 0 is the start, 50 centred, 100 the end. */
   x: number;
   y: number;
 };
@@ -140,7 +140,7 @@ export function roundPrice(cents: number, rounding: PriceRounding = 'none') {
 }
 /** The client's price: lab cost plus the markup (fixed cents, or percent of the lab cost), rounded up. */
 export function yourPrice(cost: number, markup: Markup, rounding: PriceRounding = 'none') {
-  const raw = markup.type === 'fixed' ? cost + markup.value : cost * (1 + markup.value / 100);
+  const raw = markup.type === 'fixed' ? cost + markup.value : Math.round((cost * (100 + markup.value)) / 100);
   return roundPrice(raw, rounding);
 }
 export type SaleSplit = { cost: number; fee: number; profit: number };
@@ -185,16 +185,8 @@ export function storeUnit(list: PriceListRules, entry: StoreItem, option: PrintO
   const row = priceRow(list, { ...entry, cost: entry.cost + option.add });
   return { cost: row.cost, price: row.price, fee: row.fee, profit: row.profit };
 }
-export type StoreOrderSums = { total: number; cost: number; fee: number; earnings: number };
-export type StoreSummary = { orders: number; sales: number; cost: number; fee: number; earnings: number };
 /** Sales, lab cost, Frameleaf fee and what the studio keeps, across store orders. */
-export const storeSummary = (orders: StoreOrderSums[]): StoreSummary => ({
-  orders: orders.length,
-  sales: orders.reduce((sum, entry) => sum + entry.total, 0),
-  cost: orders.reduce((sum, entry) => sum + entry.cost, 0),
-  fee: orders.reduce((sum, entry) => sum + entry.fee, 0),
-  earnings: orders.reduce((sum, entry) => sum + entry.earnings, 0),
-});
+export type StoreSummary = { orders: number; sales: number; cost: number; fee: number; earnings: number };
 
 /* ---------- Orders ---------- */
 

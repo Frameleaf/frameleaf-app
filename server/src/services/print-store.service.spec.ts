@@ -155,6 +155,7 @@ describe(PrintStoreService.name, () => {
       address,
       email: 'client@example.com',
       paymentToken: 'sandbox-paid',
+      expectedTotal: 1169,
       idempotencyKey: KEY,
     };
 
@@ -268,9 +269,11 @@ describe(PrintStoreService.name, () => {
     });
 
     it('sums store orders into earnings', async () => {
+      const summary = { orders: 2, sales: 2500, cost: 1250, fee: 125, earnings: 1125 };
+      prints.getStoreSummary.mockResolvedValue(summary);
       prints.getStoreOrders.mockResolvedValue([]);
       workspace.get.mockResolvedValue({ value: { shoots: [] }, updateId: 'u' } as never);
-      expect((await sut.getOrders(auth)).summary).toEqual({ orders: 0, sales: 0, cost: 0, fee: 0, earnings: 0 });
+      expect((await sut.getOrders(auth)).summary).toEqual(summary);
     });
   });
 });
