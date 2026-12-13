@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { cloneDeep, get } from 'lodash-es';
 import {
   AdminConfigDto,
@@ -16,6 +17,7 @@ import {
   ClassificationRuleAction,
   Colorspace,
   ConfigCredential,
+  FrameleafWorker,
   DatabaseLock,
   HlsVideoResolution,
   ImageFormat,
@@ -34,9 +36,12 @@ import {
   VideoCodec,
   VideoContainer,
 } from 'src/enum.js';
+import { EventRepository } from 'src/repositories/event.repository.js';
+import { LanDiscoveryService } from 'src/services/lan-discovery.service.js';
+import { MetadataService } from 'src/services/metadata.service.js';
 import { SystemConfigService } from 'src/services/system-config.service.js';
 import { DeepPartial } from 'src/types.js';
-import { getConfigRevision } from 'src/utils/config.js';
+import { clearConfigCache, getConfigRevision } from 'src/utils/config.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import { mlDestinationStub } from 'test/fixtures/ml-destination.stub.js';
 import { mockEnvData } from 'test/repositories/config.repository.mock.js';
@@ -2328,6 +2333,67 @@ describe(SystemConfigService.name, () => {
       await expect(sut.triggerSmartAlbumReevaluate()).rejects.toBeInstanceOf(BadRequestException);
       expect(mocks.job.queue).not.toHaveBeenCalled();
       expect(mocks.job.createRun).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('start-up without the config file the settings came from (FL-2087)', () => {
+  // The real handlers in the order the app runs them: the metadata and LAN discovery services read the
+  // settings while they start, which used to happen before the settings moved back to the database.
+  it.each([
+    [FrameleafWorker.Microservices, MetadataService],
+    [FrameleafWorker.Api, LanDiscoveryService],
+  ])('starts the %s worker on the database settings', async (worker, Reader) => {
+    clearConfigCache();
+    const system = newTestService(SystemConfigService);
+    const { config, database, job, logger, map, systemMetadata } = system.mocks;
+    const reader = newTestService(Reader as typeof MetadataService, {
+      config: config as never,
+      database: database as never,
+      job: job as never,
+      logger: logger as never,
+      map: map as never,
+      systemMetadata: systemMetadata as never,
+    });
+    const stored = new Map<SystemMetadataKey, unknown>([
+      [SystemMetadataKey.SystemConfig, { trash: { days: 10 }, server: { lanDiscovery: false } }],
+      [
+        SystemMetadataKey.EffectiveConfigEpoch,
+        { format: 1, epoch: 1, sourceKind: 'file', digest: 'a'.repeat(64), trashEnabled: true },
+      ],
+    ]);
+    systemMetadata.get.mockImplementation((key) => Promise.resolve(cloneDeep(stored.get(key)) as never));
+    systemMetadata.getEffectiveConfigEpoch.mockImplementation(() =>
+      Promise.resolve(cloneDeep(stored.get(SystemMetadataKey.EffectiveConfigEpoch)) as never),
+    );
+    systemMetadata.set.mockImplementation((key, value) => {
+      stored.set(key, cloneDeep(value));
+      return Promise.resolve();
+    });
+    config.getEnv.mockReturnValue(mockEnvData({}));
+    config.getWorker.mockReturnValue(worker);
+    map.init.mockResolvedValue(false);
+    map.setPlacesRestoring.mockResolvedValue();
+
+    const reflector = new Reflector();
+    const instances = new Map<unknown, unknown>([
+      [Reflector, reflector],
+      [SystemConfigService, system.sut],
+      [Reader, reader.sut],
+    ]);
+    const events = new EventRepository(
+      { get: (token: unknown) => instances.get(token) } as never,
+      config as never,
+      logger as never,
+    );
+    events.setup({ services: [Reader, SystemConfigService] });
+
+    await expect(events.emit('AppBootstrap')).resolves.toBeUndefined();
+
+    expect(stored.get(SystemMetadataKey.EffectiveConfigEpoch)).toMatchObject({ epoch: 2, sourceKind: 'database' });
+    expect(logger.log).toHaveBeenCalledWith(expect.stringContaining('FRAMELEAF_CONFIG_FILE is no longer set'));
+    expect(system.mocks.event.emit).toHaveBeenCalledWith('ConfigInit', {
+      newConfig: expect.objectContaining({ trash: expect.objectContaining({ days: 10 }) }),
     });
   });
 });

@@ -160,6 +160,23 @@ describe(EventRepository.name, () => {
       expect(bootstrap.indexOf('QueueService.onBootstrap')).toBeGreaterThan(0);
     });
 
+    // FL-2087: a handler that read the settings before the epoch moved to their new source crash-looped the server
+    it.each([FrameleafWorker.Api, FrameleafWorker.Microservices])(
+      'settles where the settings come from before any other handler can read them on the %s worker',
+      (worker) => {
+        const bootstrap = setupServices(worker).labels('AppBootstrap');
+
+        expect(bootstrap.slice(0, 2)).toEqual([
+          'DatabaseService.onBootstrap',
+          'SystemConfigService.onBootstrapEffectiveConfig',
+        ]);
+        // the settings are still announced (ConfigInit) after the ordinary handlers
+        expect(bootstrap.indexOf('SystemConfigService.onBootstrap')).toBeGreaterThan(
+          bootstrap.indexOf('QueueService.onBootstrap'),
+        );
+      },
+    );
+
     it('keeps the database bootstrap priority strictly below every other bootstrap priority', () => {
       const others = Object.entries(BootstrapEventPriority)
         .filter(([key, value]) => key !== 'DatabaseService' && typeof value === 'number')

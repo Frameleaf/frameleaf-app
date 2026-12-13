@@ -56,6 +56,16 @@ export class SmartInfoService extends BaseService {
 
   @OnEvent({ name: 'ConfigInit', workers: [FrameleafWorker.Microservices] })
   async onConfigInit({ newConfig }: ArgOf<'ConfigInit'>) {
+    const { machineLearning } = newConfig;
+    if (isSmartSearchEnabled(machineLearning) && !isCustomClipModelName(machineLearning.clip.modelName)) {
+      try {
+        getCLIPModelInfo(machineLearning.clip.modelName);
+      } catch (error) {
+        // FL-2087: a name mistyped in a config file was never checked by a save, and must not stop every start
+        this.logger.error(`Smart search is not available until its model is corrected. ${error}`);
+        return;
+      }
+    }
     await this.init(newConfig);
   }
 

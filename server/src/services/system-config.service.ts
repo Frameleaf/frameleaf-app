@@ -158,9 +158,13 @@ export class SystemConfigService extends BaseService {
   @Inject(PasskeyRepository)
   private passkeyRepository!: PasskeyRepository;
 
+  @OnEvent({ name: 'AppBootstrap', priority: BootstrapEventPriority.EffectiveConfig })
+  async onBootstrapEffectiveConfig() {
+    await initializeEffectiveConfig(this.configRepos);
+  }
+
   @OnEvent({ name: 'AppBootstrap', priority: BootstrapEventPriority.SystemConfig })
   async onBootstrap() {
-    await initializeEffectiveConfig(this.configRepos);
     const config = await this.getConfig({ withCache: false });
     await this.eventRepository.emit('ConfigInit', { newConfig: config });
   }

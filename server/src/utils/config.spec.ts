@@ -9,6 +9,7 @@ import {
   getConfigRevision,
   initializeEffectiveConfig,
   readConfig,
+  recoverEffectiveConfig,
   updateConfig,
   withEffectiveConfigWrite,
 } from 'src/utils/config.js';
@@ -409,6 +410,11 @@ describe('switching between database settings and a config file (FL-1997)', () =
   let metadata: Map<SystemMetadataKey, unknown>;
   let fileContents: string | Error;
   const FILE = '/private/frameleaf/settings.json';
+  const UNUSABLE_FILES: Array<[string, () => string | Error]> = [
+    ['invalid settings', () => JSON.stringify({ trash: { days: 'soon' } })],
+    ['unparseable contents', () => '{ "trash": '],
+    ['a missing file', () => Object.assign(new Error(`ENOENT: no such file, open '${FILE}'`), { code: 'ENOENT' })],
+  ];
 
   /** A fresh process: its own config repository (no captured file snapshot), with or without the file. */
   const boot = (withFile: boolean) => {
@@ -421,7 +427,7 @@ describe('switching between database settings and a config file (FL-1997)', () =
     };
   };
   const epoch = () => metadata.get(SystemMetadataKey.EffectiveConfigEpoch) as { epoch: number; sourceKind: string };
-  const logged = (level: 'log' | 'error') =>
+  const logged = (level: 'log' | 'warn' | 'error') =>
     mocks.logger[level].mock.calls.map(([message]) => String(message)).join('\n');
 
   beforeEach(() => {
@@ -496,39 +502,160 @@ describe('switching between database settings and a config file (FL-1997)', () =
     expect((await readConfig(boot(false))).trash.days).toBe(20);
   });
 
-  it('keeps a file that changed since its activation behind an explicit reload', async () => {
+  it('starts on a valid file that was edited since its activation, as the next file epoch (FL-2087)', async () => {
     await initializeEffectiveConfig(boot(true));
     expect(epoch()).toMatchObject({ epoch: 1, sourceKind: 'file' });
     fileContents = JSON.stringify({ trash: { days: 11 } });
 
-    await expect(initializeEffectiveConfig(boot(true))).rejects.toThrow('effective_config_activation_required');
+    // a reader outside bootstrap still never activates changed contents
+    await expect(readConfig(boot(true))).rejects.toThrow('effective_config_activation_required');
     expect(epoch()).toMatchObject({ epoch: 1, sourceKind: 'file' });
-    // the database copy still holds the activated values, not the unactivated edit
-    expect(metadata.get(SystemMetadataKey.SystemConfig)).toMatchObject({ trash: { days: 10 } });
-  });
 
-  it.each([
-    ['invalid settings', () => JSON.stringify({ trash: { days: 'soon' } })],
-    ['unparseable contents', () => '{ "trash": '],
-    ['a missing file', () => Object.assign(new Error(`ENOENT: no such file, open '${FILE}'`), { code: 'ENOENT' })],
-  ])('starts on the database settings, without crash-looping, when the file has %s', async (_, contents) => {
-    await initializeEffectiveConfig(boot(false));
-    fileContents = contents();
+    const server = boot(true);
+    await expect(initializeEffectiveConfig(server)).resolves.toBeUndefined();
+    expect(epoch()).toMatchObject({ epoch: 2, sourceKind: 'file' });
+    expect((await getConfig(server, { withCache: false })).trash.days).toBe(11);
+    expect(metadata.get(SystemMetadataKey.SystemConfig)).toEqual({ trash: { days: 11 } });
+    expect(logged('log')).toMatch(/config file changed since it was last used.*epoch 1 -> 2/);
+    expect(logged('error')).toBe('');
 
-    for (let restart = 0; restart < 2; restart++) {
-      const server = boot(true);
-      await expect(initializeEffectiveConfig(server)).resolves.toBeUndefined();
-      expect(epoch()).toMatchObject({ epoch: 1, sourceKind: 'database' });
-      expect((await getConfig(server, { withCache: false })).trash.days).toBe(45);
-      await expect(updateConfig(server, cloneDeep(defaults))).rejects.toThrow('effective_config_file_managed');
-    }
-    expect(logged('error')).toMatch(/cannot switch to the config file: .*database stay in effect/);
-    expect(logged('error')).not.toContain(FILE);
-    expect(metadata.get(SystemMetadataKey.SystemConfig)).toEqual({ trash: { days: 45 } });
-
-    // once the file is fixed, the next start switches
-    fileContents = JSON.stringify({ trash: { days: 10 } });
+    // a restart without another edit keeps the epoch
     await initializeEffectiveConfig(boot(true));
     expect(epoch()).toMatchObject({ epoch: 2, sourceKind: 'file' });
   });
+
+  it.each(UNUSABLE_FILES)(
+    "starts on the active file's last settings when an edit leaves it with %s (FL-2087)",
+    async (_, contents) => {
+      const original = fileContents;
+      await initializeEffectiveConfig(boot(true));
+      fileContents = contents();
+
+      for (let restart = 0; restart < 2; restart++) {
+        const server = boot(true);
+        await expect(initializeEffectiveConfig(server)).resolves.toBeUndefined();
+        expect(epoch()).toMatchObject({ epoch: 2, sourceKind: 'database' });
+        const config = await getConfig(server, { withCache: false });
+        expect(config.trash.days).toBe(10);
+        expect(config.server.loginPageMessage).toBe('From the file');
+        await expect(updateConfig(server, cloneDeep(defaults))).rejects.toThrow('effective_config_file_managed');
+      }
+      expect(logged('error')).toMatch(/config file .* cannot be used: it is missing, unreadable or invalid/);
+      expect(logged('error')).not.toContain(FILE);
+      expect(logged('warn')).toBe('');
+
+      // the next start uses the restored file again
+      fileContents = original;
+      const server = boot(true);
+      await initializeEffectiveConfig(server);
+      expect(epoch()).toMatchObject({ epoch: 3, sourceKind: 'file' });
+      expect((await getConfig(server, { withCache: false })).trash.days).toBe(10);
+    },
+  );
+
+  it('says so when the database copy is not what the unusable file last had (FL-2087)', async () => {
+    await initializeEffectiveConfig(boot(true));
+    // last used by a version that did not copy the file into the database
+    metadata.set(SystemMetadataKey.SystemConfig, { trash: { days: 45 } });
+    fileContents = '{ "trash": ';
+
+    const server = boot(true);
+    await initializeEffectiveConfig(server);
+    expect((await readConfig(server)).trash.days).toBe(45);
+    expect(logged('warn')).toMatch(/not exactly the ones the config file last had/);
+  });
+
+  describe('after a buddy backup recovery set the machine learning settings (FL-2087)', () => {
+    const binding = {
+      format: 1 as const,
+      recoveryId: '00000000-0000-4000-8000-000000000001',
+      preparedPlanDigest: 'a'.repeat(64),
+      replacementIdentity: 'b'.repeat(64),
+    };
+    const REPLACEMENT = ['http://replacement:3003'];
+    const file = (days: number, urls = ['http://recovered:3003']) =>
+      JSON.stringify({ trash: { days }, machineLearning: { urls } });
+
+    beforeEach(async () => {
+      fileContents = file(10);
+      const server = boot(true);
+      await initializeEffectiveConfig(server);
+      const raw = await readConfig(server);
+      metadata.set(SystemMetadataKey.FrameleafRecoveryMlAuthority, { ...binding, quarantine: {} });
+      await withEffectiveConfigWrite(server, (bound) =>
+        recoverEffectiveConfig(bound, {
+          binding,
+          config: { ...recoveryMlConfigOf(raw), urls: REPLACEMENT },
+          epoch: 1,
+        }),
+      );
+      expect(epoch()).toMatchObject({ epoch: 2, sourceKind: 'file', recoveryMl: { authority: { urls: REPLACEMENT } } });
+    });
+
+    it('keeps the recovery settings over an edit to anything else', async () => {
+      fileContents = file(11);
+      const server = boot(true);
+      await initializeEffectiveConfig(server);
+
+      expect(epoch()).toMatchObject({ epoch: 3, sourceKind: 'file', recoveryMlBinding: binding });
+      const config = await readConfig(server);
+      expect(config.trash.days).toBe(11);
+      expect(config.machineLearning.urls).toEqual(REPLACEMENT);
+    });
+
+    it.each([
+      ['changes the machine learning settings', () => file(11, ['http://other:3003'])],
+      ['cannot be read', () => '{ "trash": '],
+    ])('starts on the last settings, with the recovery settings, when the edited file %s', async (_, contents) => {
+      fileContents = contents();
+      const server = boot(true);
+      await expect(initializeEffectiveConfig(server)).resolves.toBeUndefined();
+
+      expect(epoch()).toMatchObject({ epoch: 3, sourceKind: 'database', recoveryMlBinding: binding });
+      const config = await readConfig(server);
+      expect(config.trash.days).toBe(10);
+      expect(config.machineLearning.urls).toEqual(REPLACEMENT);
+      expect(logged('error')).toMatch(/cannot be used/);
+
+      // the file it was recovered with is accepted again, still under the recovery settings
+      fileContents = file(10);
+      const restored = boot(true);
+      await initializeEffectiveConfig(restored);
+      expect(epoch()).toMatchObject({ epoch: 4, sourceKind: 'file', recoveryMlBinding: binding });
+      expect((await readConfig(restored)).machineLearning.urls).toEqual(REPLACEMENT);
+    });
+
+    it('refuses to start only when the database copy would drop the recovery settings too', async () => {
+      metadata.set(SystemMetadataKey.SystemConfig, { machineLearning: { urls: ['http://stale:3003'] } });
+      fileContents = '{ "trash": ';
+
+      await expect(initializeEffectiveConfig(boot(true))).rejects.toThrow('effective_config_activation_required');
+      expect(epoch()).toMatchObject({ epoch: 2, sourceKind: 'file', recoveryMl: { authority: { urls: REPLACEMENT } } });
+      expect(logged('error')).toMatch(/Put back the config file the server last used/);
+    });
+  });
+
+  it.each(UNUSABLE_FILES)(
+    'starts on the database settings, without crash-looping, when the file has %s',
+    async (_, contents) => {
+      await initializeEffectiveConfig(boot(false));
+      fileContents = contents();
+
+      for (let restart = 0; restart < 2; restart++) {
+        const server = boot(true);
+        await expect(initializeEffectiveConfig(server)).resolves.toBeUndefined();
+        expect(epoch()).toMatchObject({ epoch: 1, sourceKind: 'database' });
+        expect((await getConfig(server, { withCache: false })).trash.days).toBe(45);
+        await expect(updateConfig(server, cloneDeep(defaults))).rejects.toThrow('effective_config_file_managed');
+      }
+      expect(logged('error')).toMatch(/cannot switch to the config file: .*database stay in effect/);
+      expect(logged('error')).not.toContain(FILE);
+      expect(metadata.get(SystemMetadataKey.SystemConfig)).toEqual({ trash: { days: 45 } });
+
+      // once the file is fixed, the next start switches
+      fileContents = JSON.stringify({ trash: { days: 10 } });
+      await initializeEffectiveConfig(boot(true));
+      expect(epoch()).toMatchObject({ epoch: 2, sourceKind: 'file' });
+    },
+  );
 });

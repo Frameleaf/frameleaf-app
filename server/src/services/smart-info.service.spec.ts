@@ -1,3 +1,4 @@
+import { cloneDeep } from 'lodash-es';
 import type { QueueExecution } from 'src/queue/types.js';
 import { SystemConfig } from 'src/dtos/config.dto.js';
 import { AssetFileType, AssetVisibility, FrameleafWorker, JobName, JobStatus, MlWorkload } from 'src/enum.js';
@@ -153,6 +154,17 @@ describe(SmartInfoService.name, () => {
       await sut.onConfigInit({ newConfig: systemConfigStub.machineLearningDisabled as SystemConfig });
 
       expect(mocks.database.getDimensionSize).not.toHaveBeenCalled();
+      expect(mocks.database.setDimensionSize).not.toHaveBeenCalled();
+      expect(mocks.database.deleteAllSearchEmbeddings).not.toHaveBeenCalled();
+    });
+
+    it('starts without smart search when a config file names a model that does not exist (FL-2087)', async () => {
+      const newConfig = cloneDeep(systemConfigStub.machineLearningEnabled) as SystemConfig;
+      newConfig.machineLearning.clip.modelName = 'ViT-B-99__typo';
+
+      await expect(sut.onConfigInit({ newConfig })).resolves.toBeUndefined();
+
+      expect(mocks.logger.error).toHaveBeenCalledWith(expect.stringContaining('Unknown CLIP model: ViT-B-99__typo'));
       expect(mocks.database.setDimensionSize).not.toHaveBeenCalled();
       expect(mocks.database.deleteAllSearchEmbeddings).not.toHaveBeenCalled();
     });
