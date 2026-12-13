@@ -177,7 +177,7 @@
   textarea {
     width: 100%;
     min-height: 88px;
-    padding: 10px 12px;
+    padding: var(--fl-space-3);
     border-radius: var(--fl-radius-control);
     font: inherit;
     font-size: var(--fl-font-size);

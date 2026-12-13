@@ -103,7 +103,7 @@
     const date = formatDate(
       asked,
       sameYear ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' },
-      $locale,
+      $locale ?? undefined,
     );
     return $t('frameleaf_account_request_asked_on', { values: { date } });
   };
@@ -403,7 +403,6 @@
     display: grid;
     gap: var(--fl-space-2);
   }
-  .part > label,
   .part > .label {
     font-weight: 600;
   }
@@ -454,7 +453,7 @@
   }
   .check-text {
     display: grid;
-    gap: 2px;
+    gap: var(--fl-space-half);
   }
   .check-text small {
     color: var(--fl-muted);
