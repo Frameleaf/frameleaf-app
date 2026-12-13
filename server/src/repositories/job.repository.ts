@@ -1607,9 +1607,12 @@ export class JobRepository {
       }
       case JobName.AssetGenerateThumbnails: {
         // FL-980: a tile waiting for its first-view thumbnail asks again and again; one job per photo is enough
-        return item.data.onDemand
-          ? { deduplication: { id: `${JobName.AssetGenerateThumbnails}:onDemand:${item.data.id}` } }
-          : null;
+        if (item.data.onDemand) {
+          return { deduplication: { id: `${JobName.AssetGenerateThumbnails}:onDemand:${item.data.id}` } };
+        }
+        // FL-2080: the HDR copies are work of their own. Any delay takes them out of the arrivals' place in line, so
+        // the copies of one upload never hold up the ordinary thumbnails of the next.
+        return item.data.hdrCopies ? { jobId: `${item.data.id}/hdr`, delay: 1 } : null;
       }
       case JobName.LegacyClaimRelease: {
         // FL-833: one daily check at a time; asking again while one waits asks for nothing new

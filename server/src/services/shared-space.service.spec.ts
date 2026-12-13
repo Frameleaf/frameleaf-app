@@ -30,6 +30,8 @@ describe(SharedSpaceService.name, () => {
     // The album-user repository mock is strict. These are the plain writes and lookups every
     // comment path makes; a test that cares about one sets or asserts it itself.
     mocks.albumUser.createMentions.mockResolvedValue();
+    mocks.albumUser.getIncludeInMemories.mockResolvedValue(true);
+    mocks.albumUser.setIncludeInMemories.mockResolvedValue();
     mocks.albumUser.deleteMentions.mockResolvedValue();
     mocks.albumUser.getMentions.mockResolvedValue([]);
     mocks.albumUser.createSpaceEvent.mockResolvedValue();
@@ -1632,6 +1634,21 @@ describe(SharedSpaceService.name, () => {
 
       const asEditorView = await sut.getMembers(AuthFactory.create(editor), space.id);
       expect(asEditorView.canEditDetails).toBe(true);
+    });
+
+    it('lets any member change only their own Show in my memories switch (FL-829)', async () => {
+      const { space, editor } = spaceWith();
+      mocks.albumUser.getInvitesForAlbum.mockResolvedValue([]);
+      mocks.albumUser.getIncludeInMemories.mockResolvedValue(false);
+
+      const result = await sut.updateSettings(AuthFactory.create(editor), space.id, { includeInMemories: false });
+
+      expect(mocks.albumUser.setIncludeInMemories).toHaveBeenCalledWith(
+        { albumId: space.id, userId: editor.id },
+        false,
+      );
+      expect(mocks.album.update).not.toHaveBeenCalled();
+      expect(result).toEqual(expect.objectContaining({ includeInMemories: false }));
     });
 
     it('names a linked person for the space only, and logs the old name', async () => {

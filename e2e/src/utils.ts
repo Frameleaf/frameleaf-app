@@ -902,6 +902,7 @@ export const utils = {
               .once('connect_error', failed)
               .on('on_upload_success', (data: AssetResponseDto) => onEvent({ event: 'assetUpload', id: data.id }))
               .on('on_asset_update', (data: AssetResponseDto) => onEvent({ event: 'assetUpdate', id: data.id }))
+              .on('AssetHdrReadyV1', (assetId: string) => onEvent({ event: 'assetHdrReady', id: assetId }))
               .on('on_asset_hidden', (assetId: string) => onEvent({ event: 'assetHidden', id: assetId }))
               .on('on_asset_delete', (assetId: string) => onEvent({ event: 'assetDelete', id: assetId }))
               .on('on_user_delete', (userId: string) => onEvent({ event: 'userDelete', id: userId }));

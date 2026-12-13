@@ -43,6 +43,8 @@ export interface Events {
   on_asset_trash: (assetIds: string[]) => void;
   on_asset_update: (asset: AssetResponseDto) => void;
   on_asset_hidden: (assetId: string) => void;
+  /** FL-2080: the HDR copies of one of this account's photos are ready; only the id arrives. */
+  AssetHdrReadyV1: (assetId: string) => void;
   on_asset_restore: (assetIds: string[]) => void;
   on_asset_stack_update: (assetIds: string[]) => void;
   on_person_thumbnail: (personId: string) => void;
@@ -126,6 +128,7 @@ websocket
   .on('on_asset_delete', (asset) => eventManager.emit('AssetsDelete', [asset]))
   .on('on_asset_trash', (assets) => eventManager.emit('AssetsDelete', assets))
   .on('on_asset_update', (asset) => eventManager.emit('AssetRemoteUpdate', asset))
+  .on('AssetHdrReadyV1', (id) => eventManager.emit('AssetHdrReady', id))
   .on('on_person_thumbnail', (id) => eventManager.emit('PersonThumbnailReady', { id }))
   .on('on_album_update', (id) => eventManager.emit('AlbumRemoteUpdate', { id }))
   .on('on_notification', () => notificationManager.refresh())

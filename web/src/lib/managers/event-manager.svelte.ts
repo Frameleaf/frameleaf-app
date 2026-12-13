@@ -36,6 +36,8 @@ export type Events = {
   AssetUpdate: [AssetResponseDto];
   /** The server pushed an asset update (`on_asset_update`); kept separate from local edits so throttled views are not bypassed. */
   AssetRemoteUpdate: [AssetResponseDto];
+  /** FL-2080: this photo's HDR copies are ready; an open viewer reads it again, and no list changes. */
+  AssetHdrReady: [string];
   AssetsArchive: [string[]];
   AssetsUnarchive: [TimelineAsset[]];
   AssetsUndoArchive: [TimelineAsset[]];

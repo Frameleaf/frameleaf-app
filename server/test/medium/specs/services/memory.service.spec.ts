@@ -9,6 +9,7 @@ import { StorageCore } from 'src/cores/storage.core.js';
 import { BulkIdErrorReason } from 'src/dtos/asset-ids.response.dto.js';
 import { MemoryExportCreateDto } from 'src/dtos/memory.dto.js';
 import {
+  AlbumKind,
   AssetFileType,
   AssetLockReason,
   AssetVisibility,
@@ -26,6 +27,8 @@ import {
   SystemMetadataKey,
 } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
+import { AlbumUserRepository } from 'src/repositories/album-user.repository.js';
+import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
@@ -1523,6 +1526,134 @@ describe(MemoryService.name, () => {
           highlight: { destination: MediaOperationDestination.FrameleafCloud },
         }).success,
       ).toBe(false);
+    });
+  });
+
+  describe('memories from shared spaces (FL-829)', () => {
+    const spaceSetup = () =>
+      newMediumService(MemoryService, {
+        database: defaultDatabase,
+        real: [
+          AccessRepository,
+          AlbumRepository,
+          AlbumUserRepository,
+          AssetRepository,
+          ConfigRepository,
+          DatabaseRepository,
+          MemoryRepository,
+          PartnerRepository,
+          PersonRepository,
+          StorageRepository,
+          SystemMetadataRepository,
+          UserRepository,
+        ],
+        mock: [LoggingRepository],
+      });
+
+    /** A space owned by one user with one item of theirs and one of a member's, both taken two years ago today. */
+    const spaceWithItems = async (ctx: ReturnType<typeof spaceSetup>['ctx']) => {
+      const { user: owner } = await ctx.newUser();
+      const { user: member } = await ctx.newUser();
+      const takenAt = DateTime.utc().startOf('day').minus({ years: 2 }).plus({ hours: 10 }).toISO()!;
+      const { asset: theirs } = await ctx.newAsset({ ownerId: owner.id, localDateTime: takenAt });
+      const { asset: mine } = await ctx.newAsset({ ownerId: member.id, localDateTime: takenAt });
+      for (const { id } of [theirs, mine]) {
+        await ctx.newAssetFile({ assetId: id, type: AssetFileType.Preview, path: `/preview/${id}.jpg` });
+      }
+      const { album: space } = await ctx.newAlbum(
+        { ownerId: owner.id, kind: AlbumKind.Space, albumName: 'Family Space' },
+        [theirs.id, mine.id],
+      );
+      await ctx.newAlbumUser({ albumId: space.id, userId: member.id });
+      return { owner, member, theirs, mine, space, today: DateTime.utc().startOf('day') };
+    };
+
+    it("offers a member the other members' items of the day, never their own, and nothing once switched off", async () => {
+      const { ctx } = spaceSetup();
+      const { member, theirs, space, today } = await spaceWithItems(ctx);
+      const memories = ctx.get(MemoryRepository);
+      const day = { year: today.year, month: today.month, day: today.day };
+
+      await expect(memories.getSpaceOnThisDayCandidates(member.id, day, 60)).resolves.toEqual([
+        expect.objectContaining({ spaceId: space.id, spaceName: 'Family Space', id: theirs.id }),
+      ]);
+
+      await ctx.get(AlbumUserRepository).setIncludeInMemories({ albumId: space.id, userId: member.id }, false);
+      await expect(memories.getSpaceOnThisDayCandidates(member.id, day, 60)).resolves.toEqual([]);
+    });
+
+    it('labels a space memory with its space and hides it once its owner switches the space off or leaves', async () => {
+      const { sut, ctx } = spaceSetup();
+      const { member, theirs, space, today } = await spaceWithItems(ctx);
+      const auth = factory.auth({ user: member });
+      const { result: memory } = await ctx.newMemory({
+        ownerId: member.id,
+        type: MemoryType.OnThisDay,
+        data: { year: today.year - 2 },
+        sourceSpaceId: space.id,
+      });
+      await ctx.newMemoryAsset({ memoryId: memory.id, assetId: theirs.id });
+
+      await expect(sut.search(auth, { includeSpaces: true })).resolves.toEqual([
+        expect.objectContaining({ id: memory.id, sourceSpace: { id: space.id, name: 'Family Space' } }),
+      ]);
+
+      // a client that doesn't ask for them, such as an older app, never gets them unlabelled
+      await expect(sut.search(auth, {})).resolves.toEqual([]);
+
+      const albumUsers = ctx.get(AlbumUserRepository);
+      await albumUsers.setIncludeInMemories({ albumId: space.id, userId: member.id }, false);
+      await expect(sut.search(auth, { includeSpaces: true })).resolves.toEqual([]);
+      await albumUsers.setIncludeInMemories({ albumId: space.id, userId: member.id }, true);
+      await expect(sut.search(auth, { includeSpaces: true })).resolves.toHaveLength(1);
+
+      await albumUsers.delete({ albumId: space.id, userId: member.id });
+      await expect(sut.search(auth, { includeSpaces: true })).resolves.toEqual([]);
+      await expect(sut.get(auth, memory.id)).rejects.toThrow('Not found or no memory.read access');
+
+      // the next generation pass removes it
+      const memories = ctx.get(MemoryRepository);
+      const left = await memories.getLeftSpaceMemories();
+      expect(left).toContainEqual({ id: memory.id, ownerId: member.id });
+      await memories.removeLeftSpaceMemories([memory.id]);
+      await expect(ctx.get(MemoryRepository).get(memory.id)).resolves.toBeUndefined();
+    });
+
+    it('drops only the items another member locks or that are marked sensitive, not the whole memory', async () => {
+      const { sut, ctx } = spaceSetup();
+      const { owner, member, theirs, space, today } = await spaceWithItems(ctx);
+      const auth = factory.auth({ user: member });
+      const { asset: locked } = await ctx.newAsset({ ownerId: owner.id, visibility: AssetVisibility.Locked });
+      const { asset: sensitive } = await ctx.newAsset({ ownerId: owner.id, is_nsfw: true });
+      await ctx.get(AlbumRepository).addAssetIds(space.id, [locked.id, sensitive.id]);
+      const { result: memory } = await ctx.newMemory({
+        ownerId: member.id,
+        type: MemoryType.OnThisDay,
+        data: { year: today.year - 2 },
+        sourceSpaceId: space.id,
+      });
+      for (const { id } of [theirs, locked, sensitive]) {
+        await ctx.newMemoryAsset({ memoryId: memory.id, assetId: id });
+      }
+
+      const [shown] = await sut.search(auth, { includeSpaces: true });
+      expect(shown.assets.map(({ id }) => id)).toEqual([theirs.id]);
+    });
+
+    it("leaves a space item out of a member's memory once it is no longer in the space", async () => {
+      const { sut, ctx } = spaceSetup();
+      const { member, theirs, space, today } = await spaceWithItems(ctx);
+      const auth = factory.auth({ user: member });
+      const { result: memory } = await ctx.newMemory({
+        ownerId: member.id,
+        type: MemoryType.OnThisDay,
+        data: { year: today.year - 2 },
+        sourceSpaceId: space.id,
+      });
+      await ctx.newMemoryAsset({ memoryId: memory.id, assetId: theirs.id });
+
+      await ctx.get(AlbumRepository).removeAssetIds(space.id, [theirs.id]);
+      await expect(sut.search(auth, { includeSpaces: true })).resolves.toEqual([]);
     });
   });
 });

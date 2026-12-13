@@ -51,6 +51,8 @@ export const FRAMELEAF_REQUEST_HEADERS: Readonly<Record<string, 'keep' | 'local'
   'x-frameleaf-transcode-upload': 'keep',
   // FL-1012: another household's signature over the body it sent; that server arrives remotely
   [HOUSEHOLD_BODY_HEADER]: 'keep',
+  // FL-858: a paired frame's token; a frame away from home arrives through the edge worker
+  'x-frameleaf-frame-token': 'keep',
   // what the client says it can answer at sign-in; declaring more only ever asks it for more
   'x-frameleaf-capabilities': 'keep',
   // where a player is in a stream

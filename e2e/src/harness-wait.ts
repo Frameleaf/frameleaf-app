@@ -156,7 +156,7 @@ export const pollRequest = async <T>(
   }
 };
 
-export type EventType = 'assetUpload' | 'assetUpdate' | 'assetDelete' | 'userDelete' | 'assetHidden';
+export type EventType = 'assetUpload' | 'assetUpdate' | 'assetDelete' | 'userDelete' | 'assetHidden' | 'assetHdrReady';
 export type EventWait = { event: EventType; id?: string; total?: number; signal?: AbortSignal };
 
 export class EventJournal {

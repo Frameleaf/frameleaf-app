@@ -2,6 +2,7 @@
   import { goto } from '$app/navigation';
   import Logo from '$lib/components/frameleaf/Logo.svelte';
   import { formatDate, formatTime } from '$lib/frameleaf/date-format';
+  import '$lib/frameleaf/frame-message.css';
   import {
     CONTROLS_TIMEOUT_MS,
     ControlsTimer,
@@ -9,16 +10,23 @@
     FeedError,
     FrameImageCache,
     FrameQueue,
+    LOOK_MS,
+    PAIRED_FRAME_ID,
     PRELOAD_SLIDES,
     RELOAD_MS,
     WAKE_MS,
     backoffDelay,
+    codeOf,
     frameFavorites,
+    framePlace,
     isAborted,
     isRefused,
     isUnauthorized,
     nightPhase,
+    pairedFrame,
+    statusOf,
     timeToday,
+    turnLeft,
   } from '$lib/frameleaf/frame-mode';
   import { DEFAULT_FRAME_OPTIONS, FRAME_SETTINGS_URL, loadFrameOptions } from '$lib/frameleaf/frame-options';
   import { prefersReducedMotion } from '$lib/frameleaf/motion';
@@ -28,7 +36,14 @@
   import { Route } from '$lib/route';
   import { getAssetMediaUrl } from '$lib/utils';
   import { acquireWakeLock, releaseWakeLock } from '$lib/utils/wakelock.svelte';
-  import { AssetMediaSize, getFrameFeed, pingServer, updateAsset, type FrameItemDto } from '@frameleaf/sdk';
+  import {
+    AssetMediaSize,
+    getFrameFeed,
+    getPairedFrameFeed,
+    pingServer,
+    updateAsset,
+    type FrameItemDto,
+  } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
     mdiAccountClockOutline,
@@ -46,17 +61,30 @@
     mdiWeatherNight,
     mdiWifiOff,
   } from '@mdi/js';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { t } from 'svelte-i18n';
 
   /** FL-848: frame mode, the household’s frame photos full screen with no app chrome (FL-812 mock). */
+
+  let {
+    paired,
+  }: {
+    /** FL-858: this browser is a paired frame: its own token and feed, and nobody signed in. */
+    paired?: { token: string; onGone: (removed: boolean) => void };
+  } = $props();
+  // a frame is paired or it isn't for as long as it is mounted
+  const device = untrack(() => paired);
+  // someone signed in may go back to the app; on a frame by itself there is nowhere to go
+  const canLeave = !device || authManager.authenticated;
 
   type Layer = { key: number; items: FrameItemDto[]; srcs: string[] };
 
   let options = $state(DEFAULT_FRAME_OPTIONS);
   let status = $state<'loading' | 'empty' | 'playing' | 'signed-out' | 'error'>('loading');
   let offline = $state(false);
+  // away from home with no plan: the server lets the frame in only on the home network
+  let away = $state(false);
   let layers = $state<Layer[]>([]);
   let paused = $state(false);
   let controls = $state(false);
@@ -65,7 +93,10 @@
   let wokenUntil = $state(0);
   const favorites = new SvelteSet<string>();
 
-  const userId = authManager.user?.id ?? '';
+  const userId = device ? PAIRED_FRAME_ID : (authManager.user?.id ?? '');
+  const place = framePlace.read(userId);
+  // when the turn of the photo on screen began
+  let turnAt = $state(place?.turnAt ?? Date.now());
   // Leaving frame mode drops requests in flight, and nothing is shown or retried after.
   const abort = new AbortController();
   let destroyed = false;
@@ -73,7 +104,9 @@
   const changedHearts = new Set<string>();
   const queue = new FrameQueue(async (cursor) => {
     changedHearts.clear();
-    const page = await getFrameFeed({ cursor }, { signal: abort.signal });
+    const page = await (device
+      ? getPairedFrameFeed({ cursor, xFrameleafFrameToken: device.token }, { signal: abort.signal })
+      : getFrameFeed({ cursor }, { signal: abort.signal }));
     // the feed knows hearts given or taken back elsewhere; the list in local storage is for saved photos offline
     for (const { assetId, isFavorite } of page.items) {
       if (changedHearts.has(assetId)) {
@@ -89,7 +122,7 @@
       frameFavorites.write(userId, favorites);
     }
     return page;
-  });
+  }, place);
   let cache: FrameImageCache | undefined;
   const timer = new ControlsTimer((visible) => (controls = visible), CONTROLS_TIMEOUT_MS);
   let layerKey = 0;
@@ -114,7 +147,8 @@
     Math.max(screen.width, screen.height) * (devicePixelRatio || 1) > 2560
       ? AssetMediaSize.Fullsize
       : AssetMediaSize.Preview;
-  const urlOf = (item: FrameItemDto) => getAssetMediaUrl({ id: item.assetId, size: size() });
+  const urlOf = (item: FrameItemDto) =>
+    device ? pairedFrame.imageUrl(item.assetId) : getAssetMediaUrl({ id: item.assetId, size: size() });
 
   // In the person’s own time format.
   const clockTime = (date: Date) => formatTime(date, { hour: 'numeric', minute: '2-digit' });
@@ -150,7 +184,7 @@
     if (items.length === 0 || !cache) {
       return;
     }
-    // ponytail: a photo the server refused stays skipped until the frame reloads (daily); no saved
+    // ponytail: a photo the server refused stays skipped until the frame reloads (daily) or the feed starts over; no saved
     // copy or held URL stands in for it
     if (items.some((item) => refusedIds.has(item.assetId))) {
       throw Object.assign(new Error('Refused earlier'), { status: 403 });
@@ -169,6 +203,10 @@
     }
     if (turn === displays) {
       show(items, srcs);
+      const shown = queue.place(isWide(), options.twoUp);
+      if (shown && !abort.signal.aborted) {
+        framePlace.write(userId, { ...shown, turnAt });
+      }
     }
   };
 
@@ -208,8 +246,17 @@
     eventManager.emit('AuthLogout');
   };
 
+  // The server no longer knows this frame (401) or an adult removed it (410): it forgets what it saved.
+  const isGone = (error: unknown) => !!device && [401, 410].includes(statusOf(error) ?? 0);
+
   const fail = (error: unknown) => {
     if (destroyed || isAborted(error)) {
+      return;
+    }
+    if (device && isGone(error)) {
+      abort.abort();
+      cache?.forget();
+      device.onGone(statusOf(error) === 410);
       return;
     }
     if (isUnauthorized(error)) {
@@ -219,6 +266,7 @@
     if (isRefused(error)) {
       // A refused feed shows a message and tries again; a refused photo is skipped.
       if (error instanceof FeedError) {
+        away = !!device && error.status === 403 && codeOf(error.reason) !== 'frame_access_ended';
         status = 'error';
         scheduleRetry();
       }
@@ -252,13 +300,19 @@
       return;
     }
     // After a refusal the feed starts over: its cursor may be what was refused.
-    if (status === 'error') {
+    const refused = status === 'error';
+    if (refused) {
       queue.restart();
     }
     // a feed read for the first time (saved photos may be showing) starts at its first photo
     const fresh = !queue.started;
     try {
       await (fresh ? queue.fill(PRELOAD_SLIDES * 2) : queue.probe());
+      if (refused) {
+        // photos refused along with the feed are asked for again, and the first one gets a whole turn
+        refusedIds.clear();
+        turnAt = Date.now();
+      }
       online();
       if (fresh || status === 'loading') {
         await begin();
@@ -282,7 +336,9 @@
           continue;
         }
         void cache?.load(item, urlOf(item)).catch((error) => {
-          if (isRefused(error)) {
+          if (isGone(error)) {
+            fail(error);
+          } else if (isRefused(error)) {
             refusedIds.add(item.assetId);
           }
         });
@@ -352,6 +408,9 @@
   };
 
   const exit = () => {
+    if (!canLeave) {
+      return;
+    }
     if (document.fullscreenElement) {
       void document.exitFullscreen().catch(() => {});
     }
@@ -442,22 +501,43 @@
     wake();
   };
 
-  // Photos change at the chosen pace, unless paused or asleep.
+  // Photos change at the chosen pace, unless paused or asleep; a turn that ran out meanwhile ends at once.
   $effect(() => {
     if (status !== 'playing' || paused || phase === 'asleep') {
       return;
     }
-    const id = setInterval(() => void step(true), options.intervalSeconds * 1000);
-    return () => clearInterval(id);
+    const id = setTimeout(
+      () => {
+        turnAt = Date.now();
+        void step(true);
+      },
+      turnLeft(turnAt, options.intervalSeconds),
+    );
+    return () => clearTimeout(id);
   });
 
   onMount(() => {
-    cache = new FrameImageCache(userId, { signal: abort.signal, onNetwork: online, onOffline: goOffline });
+    cache = new FrameImageCache(userId, {
+      headers: device && { 'x-frameleaf-frame-token': device.token },
+      signal: abort.signal,
+      onNetwork: online,
+      onOffline: goOffline,
+    });
     for (const id of frameFavorites.read(userId)) {
       favorites.add(id);
     }
     void acquireWakeLock('frame');
     const clock = setInterval(() => (now = new Date()), 15_000);
+    // A change in Settings reaches a running frame, and a removed one hears of it however slow its pace.
+    const readOptions = async () => {
+      options = await loadFrameOptions(device?.token, options, (error) => {
+        // refused means no photos either (the frame removed, the access of whoever paired it ended)
+        if (device && isRefused(error)) {
+          fail(new FeedError(error));
+        }
+      });
+    };
+    const look = setInterval(() => void readOptions(), LOOK_MS);
     // A fresh page once a day, once the server answers; else an hour later.
     let reloadTimer: ReturnType<typeof setTimeout>;
     const scheduleReload = (delay: number) => {
@@ -477,7 +557,10 @@
     scheduleReload(RELOAD_MS);
 
     void (async () => {
-      options = await loadFrameOptions();
+      options = await loadFrameOptions(device?.token);
+      if (!place) {
+        turnAt = Date.now();
+      }
       try {
         await queue.fill(PRELOAD_SLIDES * 2);
         await begin();
@@ -494,6 +577,7 @@
       destroyed = true;
       abort.abort();
       clearInterval(clock);
+      clearInterval(look);
       clearTimeout(reloadTimer);
       clearTimeout(retryTimer);
       clearTimeout(toastTimer);
@@ -564,7 +648,7 @@
         <span class="fr-spinner" aria-hidden="true"></span>
         {$t('frameleaf_frame_loading')}
       </p>
-      {#if offline}
+      {#if offline && canLeave}
         <div class="fr-message-actions">
           <button type="button" class="fr-button" onclick={exit}>{$t('frameleaf_frame_exit')}</button>
         </div>
@@ -577,21 +661,25 @@
       <span class="fr-message-icon"><Icon icon={mdiImageOffOutline} size="28" aria-hidden={true} /></span>
       <h1>{$t('frameleaf_frame_empty_title')}</h1>
       <p>{$t('frameleaf_frame_empty_body')}</p>
-      <div class="fr-message-actions">
-        {#if FRAME_SETTINGS_URL}
-          <a class="fr-button is-primary" href={FRAME_SETTINGS_URL}>{$t('frameleaf_frame_empty_action')}</a>
-        {/if}
-        <button type="button" class="fr-button" onclick={exit}>{$t('frameleaf_frame_exit')}</button>
-      </div>
+      {#if canLeave}
+        <div class="fr-message-actions">
+          {#if FRAME_SETTINGS_URL}
+            <a class="fr-button is-primary" href={FRAME_SETTINGS_URL}>{$t('frameleaf_frame_empty_action')}</a>
+          {/if}
+          <button type="button" class="fr-button" onclick={exit}>{$t('frameleaf_frame_exit')}</button>
+        </div>
+      {/if}
     </div>
   {:else if status === 'error'}
     <div class="fr-message" role="status">
       <span class="fr-message-icon"><Icon icon={mdiAlertCircleOutline} size="28" aria-hidden={true} /></span>
-      <h1>{$t('frameleaf_frame_error_title')}</h1>
-      <p>{$t('frameleaf_frame_error_body')}</p>
+      <h1>{away ? $t('frameleaf_frame_away_title') : $t('frameleaf_frame_error_title')}</h1>
+      <p>{away ? $t('frameleaf_frame_away_body') : $t('frameleaf_frame_error_body')}</p>
       <div class="fr-message-actions">
         <button type="button" class="fr-button is-primary" onclick={retryNow}>{$t('frameleaf_frame_retry')}</button>
-        <button type="button" class="fr-button" onclick={exit}>{$t('frameleaf_frame_exit')}</button>
+        {#if canLeave}
+          <button type="button" class="fr-button" onclick={exit}>{$t('frameleaf_frame_exit')}</button>
+        {/if}
       </div>
     </div>
   {:else if status === 'signed-out'}
@@ -651,10 +739,12 @@
       <div class="fr-top">
         <span class="fr-why">{paused ? $t('frameleaf_frame_paused') : ''}</span>
         <div class="fr-top-actions">
-          {#if FRAME_SETTINGS_URL}
-            {@render control(mdiCogOutline, $t('frameleaf_frame_settings'), () => void goto(FRAME_SETTINGS_URL!))}
+          {#if canLeave}
+            {#if FRAME_SETTINGS_URL}
+              {@render control(mdiCogOutline, $t('frameleaf_frame_settings'), () => void goto(FRAME_SETTINGS_URL!))}
+            {/if}
+            {@render control(mdiClose, $t('frameleaf_frame_exit'), exit)}
           {/if}
-          {@render control(mdiClose, $t('frameleaf_frame_exit'), exit)}
         </div>
       </div>
       <div class="fr-controls" role="toolbar" aria-label={$t('frameleaf_frame_controls')}>
@@ -666,11 +756,13 @@
           'is-main',
         )}
         {@render control(mdiSkipNext, $t('frameleaf_frame_next'), () => void step(true))}
-        <span class="fr-controls-rule" aria-hidden="true"></span>
-        {#if current?.items.every((item) => favorites.has(item.assetId))}
-          {@render control(mdiHeart, $t('frameleaf_frame_unfavorite'), () => void toggleFavorite(), 'is-on')}
-        {:else}
-          {@render control(mdiHeartOutline, $t('frameleaf_frame_favorite'), () => void toggleFavorite())}
+        {#if !device}
+          <span class="fr-controls-rule" aria-hidden="true"></span>
+          {#if current?.items.every((item) => favorites.has(item.assetId))}
+            {@render control(mdiHeart, $t('frameleaf_frame_unfavorite'), () => void toggleFavorite(), 'is-on')}
+          {:else}
+            {@render control(mdiHeartOutline, $t('frameleaf_frame_favorite'), () => void toggleFavorite())}
+          {/if}
         {/if}
       </div>
     {/if}
@@ -684,17 +776,7 @@
 </div>
 
 <style>
-  /* A frame is always dark, whatever the app’s theme. Text sizes follow the screen’s height. */
   .fr-frame {
-    position: fixed;
-    inset: 0;
-    z-index: 50;
-    container-type: size;
-    overflow: hidden;
-    background: black;
-    color: white;
-    cursor: default;
-    user-select: none;
     --fr-fade: 1.6s;
   }
   .fr-frame.is-reduced {
@@ -962,73 +1044,6 @@
     bottom: 32cqh;
   }
 
-  /* Messages in place of photos: loading, empty, signed out */
-  .fr-message {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-content: center;
-    justify-items: center;
-    gap: clamp(8px, 2.4cqh, 16px); /* fl-tokens-allow: follows the screen height */
-    padding: 6cqh 8cqw;
-    text-align: center;
-  }
-  .fr-message h1 {
-    margin: 0;
-    font-size: clamp(15px, 4.6cqh, 34px);
-    font-weight: 600;
-    letter-spacing: -0.01em;
-  }
-  .fr-message > p {
-    max-width: min(84cqw, 620px);
-    margin: 0;
-    color: var(--fl-viewer-muted);
-    font-size: clamp(11px, 2.7cqh, 19px);
-    line-height: 1.5;
-  }
-  .fr-message-icon {
-    display: grid;
-    place-items: center;
-    width: clamp(36px, 10cqh, 64px);
-    height: clamp(36px, 10cqh, 64px);
-    border-radius: var(--fl-radius-dialog);
-    background: color-mix(in srgb, white 12%, transparent);
-  }
-  .fr-message-actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: var(--fl-space-3);
-    margin-top: clamp(4px, 2cqh, 16px); /* fl-tokens-allow: follows the screen height */
-  }
-  .fr-button {
-    display: inline-flex;
-    align-items: center;
-    min-height: clamp(26px, 7cqh, 48px);
-    padding: 0 clamp(12px, 3cqh, 24px); /* fl-tokens-allow: follows the screen height */
-    border: 1px solid color-mix(in srgb, white 28%, transparent);
-    border-radius: var(--fl-radius-pill);
-    background: color-mix(in srgb, white 10%, transparent);
-    color: white;
-    font: inherit;
-    font-size: clamp(10px, 2.5cqh, 16px);
-    font-weight: 600;
-    text-decoration: none;
-    cursor: pointer;
-  }
-  .fr-button.is-primary {
-    border-color: white;
-    background: white;
-    color: black;
-  }
-  .fr-button:focus-visible {
-    outline: 2px solid var(--fl-viewer-focus);
-    outline-offset: 2px;
-  }
-  .fr-message :global(.fr-brand) {
-    width: clamp(28px, 9cqh, 56px);
-    height: clamp(28px, 9cqh, 56px);
-  }
   .fr-loading {
     display: flex;
     align-items: center;

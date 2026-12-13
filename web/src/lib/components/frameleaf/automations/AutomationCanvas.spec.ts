@@ -106,6 +106,12 @@ describe('AutomationCanvas', () => {
     expect(screen.queryByRole('complementary', { name: 'Selected block' })).not.toBeInTheDocument();
   });
 
+  it('opens a new automation on Photos while its "Looks like…" words wait for their closeness', () => {
+    const source = { filter: {}, semantic: { query: 'a pet dog or cat', maxDistance: 0.4 } };
+    setup([], { draft: { ...emptyDraft(), source } });
+    expect(screen.getByRole('complementary', { name: 'Selected block' })).toBeInTheDocument();
+  });
+
   it('lists the blocks in three groups and finds one by name', async () => {
     setup([]);
     expect(palette().getByText('Adds after the selected block.')).toBeInTheDocument();

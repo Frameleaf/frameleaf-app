@@ -37,6 +37,17 @@ describe('revokeSessionView', () => {
     expect(sessionStorage.getItem('frameleaf.editor.continuity.locked-id')).toBeNull();
   });
 
+  it('leaves a browser paired as a frame where it is, with its token (FL-858)', () => {
+    localStorage.setItem('frameleaf-frame-token', 'secret');
+    history.replaceState(null, '', '/frame');
+    const replace = vi.spyOn(location, 'replace').mockImplementation(() => {});
+    revokeSessionView('/auth/logout');
+    expect(replace).toHaveBeenCalledWith('/frame');
+    expect(localStorage.getItem('frameleaf-frame-token')).toBe('secret');
+    localStorage.removeItem('frameleaf-frame-token');
+    history.replaceState(null, '', '/');
+  });
+
   it('clears sources and posters in the production custom-player shadow boundary', () => {
     const custom = document.createElement('hls-video');
     custom.setAttribute('src', '/private/stream.m3u8');

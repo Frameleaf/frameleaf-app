@@ -41,6 +41,12 @@ const MemorySearchSchema = z
     size: z.coerce.number().int().min(1).optional().describe('Number of memories to return'),
     page: z.coerce.number().int().min(1).optional().describe('Page number'),
     order: AssetOrderWithRandomSchema.optional(),
+    includeSpaces: stringToBool
+      .optional()
+      .describe(
+        'Also list memories made from shared spaces (`sourceSpace`), which hold other members’ items; left out otherwise',
+      )
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
     slim: stringToBool
       .optional()
       .describe('Leave `assets` empty and list each item in `slimAssets` instead, for lists that only draw covers')
@@ -245,6 +251,14 @@ const MemoryRecapSchema = z
   })
   .meta({ id: 'MemoryRecapDto' });
 
+/** FL-829: the shared space a memory of other members' items was made from. */
+const MemorySourceSpaceSchema = z
+  .object({
+    id: z.uuidv4().describe('Shared space ID'),
+    name: z.string().describe('The shared space name'),
+  })
+  .meta({ id: 'MemorySourceSpaceDto' });
+
 const MemoryOccasionsStatusSchema = z
   .object({
     hasParent: z.boolean().describe('Whether anyone has been added as a mother or father'),
@@ -299,6 +313,9 @@ const MemoryResponseSchema = z
       .array(MemorySlimAssetSchema)
       .optional()
       .describe('The items in the same order, when the search asked for `slim`')
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
+    sourceSpace: MemorySourceSpaceSchema.optional()
+      .describe("The shared space this memory's items come from; absent for the owner's own memories")
       .meta(new HistoryBuilder().added('v3').getExtensions()),
   })
   .meta({ id: 'MemoryResponseDto' });
@@ -538,6 +555,7 @@ export const mapMemory = (
     ...(typeof recap?.week === 'string' && {
       recap: { week: recap.week, generatedBy: typeof recap.generatedBy === 'string' ? recap.generatedBy : 'template' },
     }),
+    ...(entity.sourceSpace && { sourceSpace: { id: entity.sourceSpace.id, name: entity.sourceSpace.name } }),
     ...(slim
       ? {
           assets: [],

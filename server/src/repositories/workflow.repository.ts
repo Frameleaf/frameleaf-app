@@ -17,7 +17,7 @@ import { WorkflowTable } from 'src/schema/tables/workflow.table.js';
 import { anyUuid, nsfwAssetIdExists, searchAssetBuilder, withTags } from 'src/utils/database.js';
 import { withDatabaseCleanup } from 'src/utils/execution-database.js';
 import { effectiveVisibility } from 'src/utils/locked.js';
-import { mapWorkflowActions } from 'src/utils/workflow-definition.js';
+import { mapWorkflowActions, workflowActions } from 'src/utils/workflow-definition.js';
 import { type WorkflowSource, workflowDefinitionHash } from 'src/utils/workflow-source.js';
 
 /** The EXIF fields a workflow plugin receives with an asset (AssetV1). */
@@ -858,14 +858,17 @@ export class WorkflowRepository {
         )
           throw new ConflictException('Workflow changed before plugin state could be saved');
       }
+      // the owner chose an album while the step was finding one by name: theirs stays
+      const definition = row?.definition as WorkflowDefinitionDocument | undefined;
+      const stored = workflowActions(definition?.steps ?? []).find((step) => step.id === stepId)?.config;
+      if (stored?.albumName && Array.isArray(stored.albumIds) && stored.albumIds.length > 0) return;
       await tx
         .updateTable('workflow_step')
         .where('id', '=', stepId)
         .where('workflowId', '=', workflowId)
         .set({ config: config as any })
         .execute();
-      if (!row) return;
-      const definition = row.definition as WorkflowDefinitionDocument;
+      if (!definition) return;
       const updated = {
         ...definition,
         // FL-1975: the step can sit inside a block's path

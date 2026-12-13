@@ -1966,6 +1966,7 @@ where
   "memory"."updateId" < $1
   and "memory"."updateId" > $2
   and "ownerId" = $3
+  and "sourceSpaceId" is null
 order by
   "memory"."updateId" asc
 
@@ -2010,6 +2011,7 @@ where
       "memory"
     where
       "ownerId" = $3
+      and "sourceSpaceId" is null
   )
   and not ("asset"."is_nsfw" is true)
 order by

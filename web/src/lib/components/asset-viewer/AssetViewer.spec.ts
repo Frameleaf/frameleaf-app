@@ -1411,6 +1411,20 @@ describe('AssetViewer', () => {
     },
   );
 
+  it('reads the open photo again once its HDR copies are ready, and no other photo', async () => {
+    const asset = assetFactory.build({ type: AssetTypeEnum.Image, isFavorite: true });
+    const ready = { ...asset, imageRenditions: { hdrPreview: true } } as AssetResponseDto;
+    const onAssetUpdate = vi.fn();
+    renderWithTooltips(AssetViewer, { cursor: { current: asset }, showNavigation: false, onAssetUpdate });
+    vi.mocked(getAssetInfo).mockClear();
+    vi.mocked(getAssetInfo).mockResolvedValue(ready);
+
+    eventManager.emit('AssetHdrReady', 'another-photo');
+    expect(getAssetInfo).not.toHaveBeenCalled();
+    eventManager.emit('AssetHdrReady', asset.id);
+    await waitFor(() => expect(onAssetUpdate).toHaveBeenCalledWith(ready));
+  });
+
   it('updates the top bar favorite action after pressing favorite', async () => {
     const ownerId = 'owner-id';
     const user = userAdminFactory.build({ id: ownerId });

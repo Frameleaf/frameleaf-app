@@ -258,6 +258,18 @@ describe('core plugin manifest', () => {
       }
     });
 
+    it('does nothing to a photo after moving it to Locked, where automations do not reach it', () => {
+      type Node = { method?: string; paths?: Array<{ steps: Node[] }> };
+      const sequences = (nodes: Node[]): Node[][] => [
+        nodes,
+        ...nodes.flatMap((node) => (node.paths ?? []).flatMap((path) => sequences(path.steps))),
+      ];
+      for (const nodes of sequences((template.tree ?? template.steps) as Node[])) {
+        const lock = nodes.findIndex((node) => node.method?.endsWith('#assetLock'));
+        expect([-1, nodes.length - 1]).toContain(lock);
+      }
+    });
+
     it('never runs another automation, which a template cannot name', () => {
       expect(JSON.stringify(template.tree ?? [])).not.toContain('"run"');
     });

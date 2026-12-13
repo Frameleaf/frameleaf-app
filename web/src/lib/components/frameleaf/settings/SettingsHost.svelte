@@ -9,6 +9,7 @@
   const loadAnalytics: Page = () => import('$lib/components/frameleaf/analytics/AnalyticsArea.svelte');
   const loadUtilities: Page = () => import('$lib/components/frameleaf/settings/UtilitiesArea.svelte');
   const loadHouseholds: Page = () => import('$lib/components/frameleaf/households/LinkedHouseholds.svelte');
+  const loadFrames: Page = () => import('$lib/components/frameleaf/frames/FramesSettings.svelte');
   const loadOverview: Page = () => import('$lib/components/frameleaf/settings/overview/Overview.svelte');
   const loadBackupArea: Page = () => import('$lib/components/frameleaf/backup/BackupArea.svelte');
   const loadCloudTour: Page = () => import('$lib/components/frameleaf/cloud/CloudTourHost.svelte');
@@ -451,6 +452,8 @@
   const householdsPage = $derived(
     area === 'sharing' && isAdmin && page.url.searchParams.get('section') === 'households',
   );
+  /** FL-2021: Frames is a page of People & sharing, for everyone (`section=frames`). */
+  const framesPage = $derived(area === 'sharing' && page.url.searchParams.get('section') === 'frames');
   /** ADMIN-P6: the prototype's description under the page heading, where the page has one. */
   const pageDescription = $derived(
     titled && Object.hasOwn(PAGE_DESCRIPTIONS, titled.key) ? PAGE_DESCRIPTIONS[titled.key] : undefined,
@@ -784,7 +787,9 @@
 
   // The page scrolls inside `.cc-main`, which the router does not reset: a new page starts at its top
   // (design review finding 71). Also covers Back and Forward.
-  const pageKey = $derived(`${addressArea}:${selectedKey ?? ''}:${householdsPage ? 'households' : ''}`);
+  const pageKey = $derived(
+    `${addressArea}:${selectedKey ?? ''}:${householdsPage ? 'households' : framesPage ? 'frames' : ''}`,
+  );
   const scrollKey = $derived(
     `${pageKey}:${addressArea === 'utilities' || addressArea === 'backups' ? page.url.searchParams.get('section') : ''}`,
   );
@@ -1059,11 +1064,15 @@
                   <h1>
                     {householdsPage
                       ? $t('frameleaf_households_title')
-                      : (reportName ?? titled?.title ?? areaCopy[area].title)}
+                      : framesPage
+                        ? $t('frameleaf_frames_title')
+                        : (reportName ?? titled?.title ?? areaCopy[area].title)}
                   </h1>
                   <p>
                     {#if householdsPage}
                       {$t('frameleaf_households_description')}
+                    {:else if framesPage}
+                      {$t('frameleaf_frames_lead')}
                     {:else}
                       {titled ? (pageDescription ? $t(pageDescription) : titled.subtitle) : areaCopy[area].description}
                     {/if}
@@ -1087,6 +1096,11 @@
                   <BackLink href={commandCenterUrl('sharing')} label={areaCopy.sharing.title} />
                 </div>
                 <Lazy load={loadHouseholds} />
+              {:else if framesPage}
+                <div class="cc-back-to-area">
+                  <BackLink href={commandCenterUrl('sharing')} label={areaCopy.sharing.title} />
+                </div>
+                <Lazy load={loadFrames} />
               {:else if area === 'overview'}
                 <Lazy load={loadOverview} />
               {:else if area === 'backups' && backupPage}

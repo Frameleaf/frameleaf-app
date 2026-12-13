@@ -9,7 +9,9 @@ import { pruneExpiredOAuthRequests } from '$lib/frameleaf/auth-session-preferenc
  * - the sign-in choices `auth-session-preference.ts` manages (`frameleaf.auth.*`), which a forced
  *   password change keeps for one sign-in and which never name any content; of its OAuth request
  *   records only live ones (under 15 minutes old) stay, and expired ones are removed; and
- * - this device's display preferences, which describe the screen rather than the account.
+ * - this device's display preferences, which describe the screen rather than the account; and
+ * - the token of a browser paired as a frame (FL-858): the frame's own, not the session's, so only an
+ *   actual sign-out (`signedOut`) removes it, never a lock or a session that ended by itself.
  *
  * Keys a future feature adds under the `frameleaf` prefix are private by default.
  */
@@ -26,6 +28,8 @@ export const DEVICE_PREFERENCE_KEYS: ReadonlySet<string> = new Set([
   'frameleaf:session:elevated-until',
 ]);
 
+export const FRAME_TOKEN_KEY = 'frameleaf-frame-token';
+
 const AUTH_PREFIX = 'frameleaf.auth.';
 
 // Invalidate writers synchronously, before storage removal or navigation can fire pagehide and
@@ -37,7 +41,10 @@ export const getPrivateBrowserStateGeneration = () => privateStateGeneration;
 const LEGACY_PRIVATE_PREFIXES = ['fl-best-photos-later:'];
 
 export const isPrivateBrowserKey = (key: string) =>
-  (key.startsWith('frameleaf') && !key.startsWith(AUTH_PREFIX) && !DEVICE_PREFERENCE_KEYS.has(key)) ||
+  (key.startsWith('frameleaf') &&
+    !key.startsWith(AUTH_PREFIX) &&
+    !DEVICE_PREFERENCE_KEYS.has(key) &&
+    key !== FRAME_TOKEN_KEY) ||
   LEGACY_PRIVATE_PREFIXES.some((prefix) => key.startsWith(prefix));
 
 const clearStore = (store: Storage | undefined) => {
@@ -64,7 +71,7 @@ const storageOrUndefined = (read: () => Storage) => {
   }
 };
 
-export const clearPrivateBrowserState = () => {
+export const clearPrivateBrowserState = ({ signedOut = false } = {}) => {
   privateStateGeneration++;
   if (Reflect.get(globalThis, '__FRAMELEAF_LOCAL_COPY__') === true) {
     try {
@@ -79,6 +86,13 @@ export const clearPrivateBrowserState = () => {
       clearStore(store);
     } catch {
       // Blocked storage must never stop a sign-out.
+    }
+  }
+  if (signedOut) {
+    try {
+      localStorage.removeItem(FRAME_TOKEN_KEY);
+    } catch {
+      // Blocked storage keeps nothing.
     }
   }
   // Photos frame mode saved for offline use (FL-848), in the Cache API.

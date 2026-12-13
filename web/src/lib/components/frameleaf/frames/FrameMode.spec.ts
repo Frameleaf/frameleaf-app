@@ -137,6 +137,36 @@ describe('FrameMode', () => {
     expect(shown(container)).toBe('e');
   });
 
+  it('carries on after a reload with the photo it showed, for what was left of its turn', async () => {
+    // a fresh answer each time, as from the server
+    const answer = (...ids: string[]) =>
+      sdkMock.getFrameFeed.mockImplementation(() =>
+        Promise.resolve({ items: ids.map((id) => item(id)), nextCursor: 'next' }),
+      );
+    answer('a', 'b', 'c', 'd');
+    const first = render(FrameMode);
+    await settle();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(shown(first.container)).toBe('b');
+    first.unmount();
+
+    // ranked anew meanwhile; 'a' was shown and 'b' is on screen
+    answer('d', 'a', 'b', 'c');
+    await vi.advanceTimersByTimeAsync(30_000);
+    const { container, unmount } = render(FrameMode);
+    await settle();
+    expect(shown(container)).toBe('b');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(shown(container)).toBe('d');
+    unmount();
+
+    // a turn that ran out while the page was away ends at once
+    await vi.advanceTimersByTimeAsync(120_000);
+    const last = render(FrameMode);
+    await settle();
+    expect(shown(last.container)).toBe('c');
+  });
+
   it('starts the heart from the feed, whatever this frame remembers', async () => {
     frameFavorites.write(user, ['b']);
     feed(item('a', true), item('b', false));
@@ -170,5 +200,89 @@ describe('FrameMode', () => {
     await settle();
     expect(screen.getByRole('button', { name: 'frameleaf_frame_unfavorite' })).toBeInTheDocument();
     expect(frameFavorites.read(user)).toEqual(['a']);
+  });
+
+  describe('as a paired frame (FL-858)', () => {
+    const refused = (status: number) => Object.assign(new Error('refused'), { status });
+
+    it('reads its own feed and photos with its token, with nothing that needs an account', async () => {
+      sdkMock.getPairedFrameFeed.mockResolvedValue({ items: [item('a')], nextCursor: null });
+      const { container } = render(FrameMode, { paired: { token: 'secret', onGone: vi.fn() } });
+      await settle();
+      expect(container.querySelectorAll('img.fr-photo')).toHaveLength(1);
+      expect(sdkMock.getFrameFeed).not.toHaveBeenCalled();
+      expect(sdkMock.getPairedFrameFeed).toHaveBeenCalledWith(
+        expect.objectContaining({ xFrameleafFrameToken: 'secret' }),
+        expect.anything(),
+      );
+      expect(fetch).toHaveBeenCalledWith(
+        expect.stringMatching(/\/frames\/v1\/assets\/a\/image\?size=preview$/),
+        expect.objectContaining({ headers: { 'x-frameleaf-frame-token': 'secret' } }),
+      );
+      await press('x');
+      expect(screen.getByRole('button', { name: 'frameleaf_frame_next' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'frameleaf_frame_favorite' })).not.toBeInTheDocument();
+    });
+
+    it('forgets its saved photos and says it was removed on 410, and only not paired on 401', async () => {
+      for (const [status, removed] of [
+        [410, true],
+        [401, false],
+      ] as const) {
+        sdkMock.getPairedFrameFeed.mockRejectedValue(refused(status));
+        const onGone = vi.fn();
+        localStorage.setItem('frameleaf-frame-saved:paired', '[]');
+        const { unmount } = render(FrameMode, { paired: { token: 'secret', onGone } });
+        await settle();
+        expect(onGone).toHaveBeenCalledExactlyOnceWith(removed);
+        expect(localStorage.getItem('frameleaf-frame-saved:paired')).toBeNull();
+        unmount();
+      }
+    });
+
+    it('asks every five minutes how to look, and stops then when it was removed', async () => {
+      sdkMock.getPairedFrameFeed.mockResolvedValue({ items: [item('a')], nextCursor: null });
+      const onGone = vi.fn();
+      render(FrameMode, { paired: { token: 'secret', onGone } });
+      await settle();
+      sdkMock.getPairedFrameLook.mockRejectedValue(refused(410));
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+      expect(onGone).toHaveBeenCalledWith(true);
+    });
+
+    it('says it can’t show photos, and keeps its token, when the access of whoever paired it ended', async () => {
+      sdkMock.getPairedFrameFeed.mockRejectedValue(
+        Object.assign(refused(403), { data: { code: 'frame_access_ended' } }),
+      );
+      const onGone = vi.fn();
+      render(FrameMode, { paired: { token: 'secret', onGone } });
+      await settle();
+      expect(screen.getByText('frameleaf_frame_error_title')).toBeInTheDocument();
+      expect(onGone).not.toHaveBeenCalled();
+    });
+
+    it('shows the photos refused with the feed once the server lets it in again', async () => {
+      sdkMock.getPairedFrameLook.mockRejectedValue(refused(403));
+      sdkMock.getPairedFrameFeed.mockRejectedValue(refused(403));
+      answers.set('image?size=preview', 403);
+      sdkMock.getPairedFrameFeed.mockResolvedValueOnce({ items: [item('a')], nextCursor: null });
+      const { container } = render(FrameMode, { paired: { token: 'secret', onGone: vi.fn() } });
+      await settle();
+      expect(container.querySelector('img.fr-photo')).toBeNull();
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+      expect(screen.getByText('frameleaf_frame_away_title')).toBeInTheDocument();
+
+      answers.clear();
+      sdkMock.getPairedFrameFeed.mockResolvedValue({ items: [item('a')], nextCursor: null });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(container.querySelectorAll('img.fr-photo')).toHaveLength(1);
+    });
+
+    it('says it is away from home when the server lets it in only there', async () => {
+      sdkMock.getPairedFrameFeed.mockRejectedValue(refused(403));
+      render(FrameMode, { paired: { token: 'secret', onGone: vi.fn() } });
+      await settle();
+      expect(screen.getByText('frameleaf_frame_away_title')).toBeInTheDocument();
+    });
   });
 });
