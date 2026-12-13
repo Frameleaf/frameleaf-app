@@ -9,6 +9,7 @@ import {
   matchInterchangeFile,
   scoreCandidate,
 } from 'src/utils/studio-interchange/media.js';
+import { timeRange } from 'src/utils/studio-interchange/readers/common.js';
 import { readFcpxml } from 'src/utils/studio-interchange/readers/fcpxml.js';
 
 const fixtures = fileURLToPath(new URL('../../../test/fixtures/studio-interchange/', import.meta.url));
@@ -43,6 +44,81 @@ describe('interchangeMediaFiles', () => {
     ]);
     expect(files[0]).toMatchObject({ kind: 'video', durationSeconds: 60, width: 3840, height: 2160 });
     expect(files[3]).toMatchObject({ kind: 'audio' });
+    // FL-1930: the asset's start is the file's own timecode
+    expect(files[0].startSeconds).toBe(3600);
+    expect(files[1].startSeconds).toBeUndefined();
+    // only an EDL's source times are timecode
+    expect(files.some((file) => file.usedRange)).toBe(false);
+  });
+});
+
+describe('source timecode (FL-1930)', () => {
+  const plain = { ...lake, durationSeconds: undefined, width: undefined, height: undefined };
+
+  it('a matching start timecode makes the name a strong match, another one a weak one', () => {
+    const file = { ...plain, startSeconds: 3600 };
+    expect(scoreCandidate(file, candidate({ startSeconds: 3600.04 }))).toBe(0.8);
+    expect(scoreCandidate(file, candidate({ startSeconds: 7200 }))).toBe(0.4);
+    // half a second off (a 30-based label on a 60p file) says nothing either way
+    expect(scoreCandidate(file, candidate({ startSeconds: 3600.5 }))).toBe(0.6);
+    // a library item with no timecode (a re-encoded copy) is judged as before
+    expect(scoreCandidate(file, candidate({ startSeconds: null }))).toBe(0.6);
+    expect(scoreCandidate(plain, candidate({ startSeconds: 3600 }))).toBe(0.6);
+  });
+
+  it('an EDL clip matches the video whose timecode covers the source times it uses', () => {
+    const file = { ...plain, usedRange: { from: 3610, to: 3620 } };
+    expect(scoreCandidate(file, candidate({ startSeconds: 3600, durationSeconds: 60 }))).toBe(0.8);
+    expect(scoreCandidate(file, candidate({ startSeconds: 3600, durationSeconds: 5 }))).toBe(0.4);
+    expect(scoreCandidate(file, candidate({ startSeconds: 0, durationSeconds: 60 }))).toBe(0.4);
+    // a non-drop EDL that names no rate counts a 23.976 label at 24: 45 s apart at 14:00, the same file
+    const late = { ...plain, usedRange: { from: 50_405, to: 50_409 } };
+    expect(scoreCandidate(late, candidate({ startSeconds: 50_450.4, durationSeconds: 600 }))).toBe(0.8);
+  });
+
+  it('a proxy or a converted copy with the same timecode is never used without asking', () => {
+    const file = { ...lake, startSeconds: 3600 };
+    const proxy = candidate({ startSeconds: 3600, width: 1920, height: 1080 });
+    const converted = candidate({ startSeconds: 3600, name: 'Lake morning.mp4' });
+    expect(matchInterchangeFile(file, [candidate({ startSeconds: 3600 })]).status).toBe('found');
+    expect(matchInterchangeFile(file, [proxy]).status).toBe('very-likely');
+    expect(matchInterchangeFile(file, [converted]).status).toBe('very-likely');
+  });
+
+  it('an EDL clip at a speed uses its length times the speed, and one played backwards says nothing', () => {
+    const edl = (clips: { start: number; duration: number; speed?: number }[]) =>
+      interchangeMediaFiles({
+        ...project,
+        source: 'edl',
+        timelines: [
+          {
+            ...project.timelines[0],
+            tracks: [
+              {
+                ...project.timelines[0].tracks[0],
+                children: clips.map(({ start, duration, speed }) => ({
+                  type: 'clip' as const,
+                  name: 'A001.mov',
+                  sourceRange: timeRange(start, duration, 25),
+                  mediaReference: { kind: 'external' as const, key: 'A001.mov', name: 'A001.mov' },
+                  ...(speed !== undefined && { frameleaf: { speed } }),
+                })),
+              },
+            ],
+          },
+        ],
+      })[0].usedRange;
+    // ten seconds of the file over forty on the timeline, then a frozen frame
+    expect(edl([{ start: 3600, duration: 40, speed: 0.25 }])).toEqual({ from: 3600, to: 3610 });
+    expect(edl([{ start: 3609, duration: 5, speed: 0 }])).toEqual({ from: 3609, to: 3609 });
+    expect(edl([{ start: 3609, duration: 5, speed: -1 }])).toBeUndefined();
+    expect(
+      edl([
+        { start: 3609, duration: 5, speed: -1 },
+        { start: 3602, duration: 2 },
+        { start: 3601, duration: 2 },
+      ]),
+    ).toEqual({ from: 3601, to: 3604 });
   });
 });
 

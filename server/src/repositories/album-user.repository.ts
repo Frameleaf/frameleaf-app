@@ -335,6 +335,27 @@ export class AlbumUserRepository {
     `.execute(this.db);
     return rows.map(({ userId }) => userId);
   }
+
+  /** FL-829: turn the space's items in this member's memories on or off; their role and access stay as they are. */
+  async setIncludeInMemories({ userId, albumId }: AlbumPermissionId, includeInMemories: boolean): Promise<void> {
+    await this.db
+      .updateTable('album_user')
+      .set({ includeInMemories })
+      .where('userId', '=', userId)
+      .where('albumId', '=', albumId)
+      .execute();
+  }
+
+  /** FL-829: this member's own switch for the space's items in their memories; undefined when not a member. */
+  async getIncludeInMemories(albumId: string, userId: string): Promise<boolean | undefined> {
+    const row = await this.db
+      .selectFrom('album_user')
+      .select('includeInMemories')
+      .where('albumId', '=', albumId)
+      .where('userId', '=', userId)
+      .executeTakeFirst();
+    return row?.includeInMemories;
+  }
   /**
    * FL-846: hands an album from its owner to another person in one transaction. The old owner stays on as an
    * editor; the new owner's membership is created or raised to owner. The album row is fenced first, and nothing

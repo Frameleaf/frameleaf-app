@@ -16,12 +16,21 @@ export interface VerifyReport {
     missing: string[];
     packsRead: number;
     damagedPacks: string[];
+    unsafe: number;
     damagedIndexes: string[];
+    newestComplete: boolean;
     damageRecorded?: boolean;
 }
 export interface VerifyOptions {
     readPack?: (pack: string, index: number) => boolean;
     recordDamage?: boolean;
+    knownDamaged?: Iterable<string>;
+    onDamage?: (pack: string) => void;
+    signal?: AbortSignal;
+    onProgress?: (progress: {
+        done: number;
+        total: number;
+    }) => void;
 }
 export declare function verify(repository: Repository, options?: VerifyOptions): Promise<VerifyReport>;
 export interface PruneOptions {
@@ -30,6 +39,7 @@ export interface PruneOptions {
         key: string;
         time: string;
     }[]) => Iterable<string>;
+    onRemove?: (snapshot: string) => void;
     dryRun?: boolean;
     now?: Date;
     minAgeDays?: number;

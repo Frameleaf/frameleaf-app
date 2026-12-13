@@ -21,6 +21,7 @@ import {
   type LibraryResponseDto,
   type LibraryScanResponseDto,
   type LibraryStatsResponseDto,
+  type LibraryThumbnailMode,
   type ManagedUploadsStatsResponseDto,
   type UserAdminResponseDto,
   getAllLibraries,
@@ -90,6 +91,8 @@ export type LibraryRow = {
   folderAlbums?: boolean;
   /** FL-1837: which of its folders become albums. */
   folderAlbumOptions?: FolderAlbumOptionsDto;
+  /** FL-980: whether its previews are made when first viewed; left out by servers from before, ahead. */
+  thumbnailMode?: LibraryThumbnailMode;
 };
 
 export const libraryKey = (id: string) => `library:${id}`;
@@ -177,6 +180,7 @@ export const buildLibraryRows = ({
       stats: stats ? toStats(stats) : null,
       folderAlbums: library.folderAlbums,
       folderAlbumOptions: library.folderAlbumOptions,
+      thumbnailMode: library.thumbnailMode,
     };
   });
 

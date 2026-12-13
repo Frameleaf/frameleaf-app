@@ -129,6 +129,9 @@ class AssetCacheManager {
       AssetRemoteUpdate: (asset) => {
         this.invalidateAsset(asset.id);
       },
+      AssetHdrReady: (assetId) => {
+        this.invalidateAsset(assetId);
+      },
     });
   }
 

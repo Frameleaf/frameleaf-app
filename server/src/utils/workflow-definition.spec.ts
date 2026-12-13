@@ -5,10 +5,12 @@ import {
   WorkflowParameterSchema,
   assertWorkflowJson,
   builtInValues,
+  choosePath,
   fillValues,
-  itemsAfterBlock,
   needsAdvanced,
-  planWorkflowRun,
+  planWorkflowItems,
+  resumeWorkflowItems,
+  takenPath,
   toDefinition,
   validateStepConfig,
   waitResumeAt,
@@ -145,43 +147,49 @@ describe('definition version 2 (FL-1975)', () => {
     );
   });
 
-  it('takes the first matching path, and every photo carries on after the block', async () => {
-    const definition = toDefinition({ trigger: WorkflowTrigger.AssetCreate, steps: [], tree });
-    const favourite = await planWorkflowRun(definition.steps, () => Promise.resolve(true));
-    expect(favourite.actions.map(({ id }) => id)).toEqual(['a', 'b']);
-    expect(favourite.path).toEqual([{ blockId: 'split', pathId: 'yes' }]);
-    const other = await planWorkflowRun(definition.steps, () => Promise.resolve(false));
-    expect(other.actions.map(({ id }) => id)).toEqual(['b']);
-    expect(other.path).toEqual([{ blockId: 'split', pathId: 'no' }]);
+  const idsOf = (items: ReturnType<typeof planWorkflowItems>) =>
+    items.map((item) => (item.type === 'block' ? item.block.id : item.step.id));
+
+  it('a photo takes the first matching path; one no path takes goes straight on (FL-1975)', async () => {
+    const [split] = toDefinition({ trigger: WorkflowTrigger.AssetCreate, steps: [], tree }).steps as any[];
+    expect((await choosePath(split, () => Promise.resolve(true)))?.id).toBe('yes');
+    expect((await choosePath(split, () => Promise.resolve(false)))?.id).toBe('no');
+    const closed = { ...split, paths: split.paths.slice(0, 1) };
+    expect(await choosePath(closed, () => Promise.resolve(false))).toBeNull();
   });
 
-  it('a retry takes the paths the photo was on instead of checking again (FL-1977)', async () => {
-    const definition = toDefinition({ trigger: WorkflowTrigger.AssetCreate, steps: [], tree });
-    const matches = vi.fn(() => Promise.resolve(false));
-    const retry = await planWorkflowRun(definition.steps, matches, [{ blockId: 'split', pathId: 'yes' }]);
-    expect(retry.actions.map(({ id }) => id)).toEqual(['a', 'b']);
+  it('an If / otherwise on the answer never asks the photo (FL-1976)', async () => {
+    const [split] = toDefinition({ trigger: WorkflowTrigger.AssetCreate, steps: [], tree }).steps as any[];
+    const answered = { ...split, config: { on: 'answer' } };
+    const matches = vi.fn(() => Promise.resolve(true));
+    expect((await choosePath(answered, matches, 'yes'))?.id).toBe('yes');
+    expect((await choosePath(answered, matches, 'no'))?.id).toBe('no');
     expect(matches).not.toHaveBeenCalled();
   });
 
-  it('a retry decides again at a block that no longer has the path it was on (FL-1977)', async () => {
+  it('a block with paths is one item, decided when the photo gets there (FL-2008)', () => {
     const definition = toDefinition({ trigger: WorkflowTrigger.AssetCreate, steps: [], tree });
-    const retry = await planWorkflowRun(definition.steps, () => Promise.resolve(false), [
-      { blockId: 'split', pathId: 'gone' },
-    ]);
-    expect(retry.path).toEqual([{ blockId: 'split', pathId: 'no' }]);
+    expect(idsOf(planWorkflowItems(definition.steps))).toEqual(['split', 'b']);
   });
 
-  it('If a step fails after a block guards nothing inside that block (FL-1977)', async () => {
+  it('a path taken is kept, unless the block no longer has it (FL-1977)', () => {
+    const [split] = toDefinition({ trigger: WorkflowTrigger.AssetCreate, steps: [], tree }).steps as any[];
+    expect(takenPath(split, new Map([['split', 'yes']]))?.id).toBe('yes');
+    expect(takenPath(split, new Map([['split', null]]))).toBeNull();
+    expect(takenPath(split, new Map([['split', 'gone']]))).toBeUndefined();
+    expect(takenPath(split, new Map())).toBeUndefined();
+  });
+
+  it('If a step fails after a block guards nothing inside that block (FL-1977)', () => {
     const definition = toDefinition({
       trigger: WorkflowTrigger.AssetCreate,
       steps: [],
       tree: [...tree.slice(0, 1), { id: 'e', kind: 'onError', paths: [{ id: 'failed', steps: [] }] }],
     });
-    const plan = await planWorkflowRun(definition.steps, () => Promise.resolve(true));
-    expect(plan.items.some((item) => item.type === 'action' && item.onError)).toBe(false);
+    expect(idsOf(planWorkflowItems(definition.steps))).toEqual(['split']);
   });
 
-  it('If a step fails guards the action before it; Remember and Run are kept in order (FL-1977)', async () => {
+  it('If a step fails guards the action before it; Remember and Run are kept in order (FL-1977)', () => {
     const definition = toDefinition({
       trigger: WorkflowTrigger.AssetCreate,
       steps: [],
@@ -198,13 +206,12 @@ describe('definition version 2 (FL-1975)', () => {
       ],
     });
     expect(workflowIssues(definition, methods)).toEqual([]);
-    const plan = await planWorkflowRun(definition.steps, () => Promise.resolve(true));
-    expect(plan.items.map((item) => (item.type === 'block' ? item.block.id : item.step.id))).toEqual(['v', 'a', 'r']);
-    expect(plan.items[1]).toMatchObject({
+    const items = planWorkflowItems(definition.steps);
+    // the failure path is not part of the normal run
+    expect(idsOf(items)).toEqual(['v', 'a', 'r']);
+    expect(items[1]).toMatchObject({
       onError: { blockId: 'e', pathId: 'failed', retries: 2, items: [{ step: { id: 'f' } }] },
     });
-    // the failure path is not part of the normal run
-    expect(plan.actions.map(({ id }) => id)).toEqual(['a']);
   });
 
   it.each([
@@ -248,7 +255,7 @@ describe('definition version 2 (FL-1975)', () => {
     expect(workflowIssues(definition, methods)[0]?.message).toContain('needs an Ask me first block');
   });
 
-  it('a run that stops carries on after the block, down paths decided as it resumes (FL-1976)', async () => {
+  it('a run that stops carries on from its block, down the paths it took (FL-1976)', () => {
     const step = (id: string) => ({ id, method: 'core#webhook', config: {} });
     const definition = toDefinition({
       trigger: WorkflowTrigger.AssetCreate,
@@ -282,26 +289,39 @@ describe('definition version 2 (FL-1975)', () => {
       ],
     });
     expect(workflowIssues(definition, methods)).toEqual([]);
-    const matches = vi.fn(() => Promise.resolve(true));
     const ids = (items: Array<{ item: any; afterFailure: boolean }> | undefined) =>
       items?.map(({ item, afterFailure }) => `${item.block?.id ?? item.step.id}${afterFailure ? '!' : ''}`);
 
-    const started = await planWorkflowRun(definition.steps, matches);
-    const ask = started.items.find((item) => item.type === 'block' && item.block.id === 'ask');
-    // the photo had taken one path when it reached Ask me first, and keeps it
-    expect(ask).toMatchObject({ decided: 1 });
-    expect(started.path.slice(0, 1)).toEqual([{ blockId: 'first', pathId: 'first-yes' }]);
+    const from = (blockId: string, taken: Array<[string, string | null]>) =>
+      resumeWorkflowItems(
+        definition.steps,
+        new Map(taken),
+        (item) => item.type === 'block' && item.block.id === blockId,
+        blockId,
+      );
 
-    // answered: the first split is not checked again, the answer picks the path of the second
-    matches.mockClear();
-    const resumed = await planWorkflowRun(definition.steps, matches, started.path.slice(0, 1), 'yes');
-    expect(matches).not.toHaveBeenCalled();
-    expect(ids(itemsAfterBlock(resumed.items, 'ask'))).toEqual(['wait', 'b', 'd', 'f']);
-    const declined = await planWorkflowRun(definition.steps, matches, started.path.slice(0, 1), 'no');
-    expect(ids(itemsAfterBlock(declined.items, 'wait'))).toEqual(['c', 'd', 'f']);
+    const ask = from('ask', [['first', 'first-yes']]);
+    expect(ids(ask?.pending)).toEqual(['ask', 'wait', 'answer', 'd', 'f']);
+    expect(ask?.path).toEqual([{ blockId: 'first', pathId: 'first-yes' }]);
+    expect(idsOf(ask!.skipped)).toEqual(['first', 'a']);
+    // the path that led to the next stop has the answer's path too
+    const answer = from('answer', [['first', 'first-no']]);
+    expect(ids(answer?.pending)).toEqual(['answer', 'd', 'f']);
+    expect(answer?.path).toEqual([{ blockId: 'first', pathId: 'first-no' }]);
     // stopped inside a failure path: the rest of it, then what follows the guarded step
-    expect(ids(itemsAfterBlock(resumed.items, 'retry'))).toEqual(['e!', 'f']);
-    expect(itemsAfterBlock(resumed.items, 'gone')).toBeUndefined();
+    const retry = from('retry', [
+      ['first', 'first-no'],
+      ['answer', 'said-yes'],
+    ]);
+    expect(ids(retry?.pending)).toEqual(['retry!', 'e!', 'f']);
+    expect(retry?.path).toEqual([
+      { blockId: 'first', pathId: 'first-no' },
+      { blockId: 'answer', pathId: 'said-yes' },
+      { blockId: 'guard', pathId: 'failed' },
+    ]);
+    expect(from('gone', [])).toBeUndefined();
+    // an If / otherwise put around the stop while the photo waited: its condition was never checked
+    expect(from('ask', [])).toBeUndefined();
   });
 
   it('Wait is over after its minutes, or at its next time of day where the server is (FL-1976)', () => {

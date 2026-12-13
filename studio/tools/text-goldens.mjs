@@ -24,6 +24,7 @@ export const SINE_PRESETS = ['wave-in', 'pulse', 'wave', 'shimmer', 'swing'];
 export const STYLE_FIELDS = [
   'text', 'color', 'fontSize', 'fontFamily', 'fontWeight', 'fontWeightValue', 'fontStyle', 'underline', 'strikethrough', 'textCase', 'lineHeight', 'letterSpacing',
   'textAlign', 'verticalAlign', 'textPadding', 'backgroundColor', 'backgroundRadius', 'textShadow', 'stroke',
+  'moreStrokes', 'moreShadows', 'fillType', 'gradientStartColor', 'gradientEndColor', 'gradientAngle',
   'textSpans', 'spanLayout', 'textStylePresetId', 'textStyleScale', 'textMotion',
 ];
 
@@ -444,11 +445,29 @@ export function referenceLayout(item, boxWidth, boxHeight, measurer) {
   return layout;
 }
 
+/** X12: the strokes that draw, in order, and every shadow, the topmost first. */
+const strokesOf = (item) => [item.stroke, ...(item.moreStrokes ?? [])].filter((stroke) => stroke && stroke.width > 0);
+const shadowsOf = (item) => [item.textShadow, ...(item.moreShadows ?? [])].filter(Boolean);
+
+/** X12: the gradient of the title's own colour, from edge to edge of the block along its angle. Null for a solid fill. */
+function referenceGradient(item, layout, left, top) {
+  const lines = layout.lines.filter((line) => line.text.length > 0);
+  if (item.fillType !== 'linear' || lines.length === 0) return null;
+  const angle = (pick(item.gradientAngle, 0) * Math.PI) / 180;
+  const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
+  const extent = 0.5 / Math.max(Math.abs(dx), Math.abs(dy), 1e-6);
+  const x0 = Math.min(...lines.map((line) => line.start));
+  const width = Math.max(...lines.map((line) => line.start + line.width)) - x0;
+  const at = (side) => [left + x0 + (0.5 + side * dx * extent) * width, top + layout.lines[0].top + (0.5 + side * dy * extent) * layout.totalHeight];
+  const [[x1, y1], [x2, y2]] = [at(-1), at(1)];
+  return { gradient: { x1, y1, x2, y2, stops: [[0, item.gradientStartColor || pick(item.color, '#ffffff')], [1, item.gradientEndColor || '#8b5cf6']] } };
+}
+
 /** X6: the height the text needs in a box of this width. */
 export function referenceRequiredHeight(item, boxWidth, measurer) {
   const padding = Math.max(0, pick(item.textPadding, 16));
-  const stroke = item.stroke && item.stroke.width > 0 ? item.stroke.width : 0;
-  const shadow = item.textShadow ? Math.abs(item.textShadow.offsetY) + item.textShadow.blur : 0;
+  const stroke = Math.max(0, ...strokesOf(item).map(({ width }) => width));
+  const shadow = Math.max(0, ...shadowsOf(item).map(({ offsetY, blur }) => Math.abs(offsetY) + blur));
   return referenceLayout(item, boxWidth, 0, measurer).totalHeight + padding * 2 + stroke * 2 + shadow * 2;
 }
 
@@ -709,10 +728,21 @@ export function referencePaint(item, canvas, transform, measurer, frame = 0) {
     const b = layout.background;
     ops.push({ op: 'background', x: left + b.x, y: top + b.y, width: b.width, height: b.height, radius: b.radius, color: item.backgroundColor, shadow: null });
   }
-  const shadow = item.textShadow ? { color: item.textShadow.color, blur: item.textShadow.blur, offsetX: item.textShadow.offsetX, offsetY: item.textShadow.offsetY } : null;
-  const strokeWidth = item.stroke ? item.stroke.width : 0;
-  const stroked = strokeWidth > 0;
-  const still = { shadow, alpha: 1, blur: 0, motion: null };
+  // X12: the further shadows are cast first, the bottom one first, by a pass over the letters that paints only the shadow.
+  const background = ops.splice(0);
+  const passes = [...(item.moreShadows ?? []).toReversed().map((shadow) => ({ shadow, shadowOnly: true })), { shadow: item.textShadow ?? null }];
+  return [...background, ...passes.flatMap((pass) => referenceLetters(item, layout, transform, measurer, frame, left, top, pass))];
+}
+
+/** One pass of X12 or X19 over the letters, every draw casting `pass.shadow`. */
+function referenceLetters(item, layout, transform, measurer, frame, left, top, pass) {
+  const ops = [];
+  const shadow = pass.shadow ? { color: pass.shadow.color, blur: pass.shadow.blur, offsetX: pass.shadow.offsetX, offsetY: pass.shadow.offsetY } : null;
+  const only = pass.shadowOnly ? { shadowOnly: true } : {};
+  const strokes = strokesOf(item);
+  const gradient = referenceGradient(item, layout, left, top);
+  const fillOf = (color) => (gradient && color === pick(item.color, '#ffffff') ? gradient : color);
+  const still = { shadow, alpha: 1, blur: 0, motion: null, ...only };
 
   const spec = item.textMotion;
   const length = item.durationInFrames;
@@ -724,15 +754,15 @@ export function referencePaint(item, canvas, transform, measurer, frame = 0) {
       const x = left + line.start;
       const y = top + line.baseline;
       const text = { x, y, font: line.font, letterSpacing: line.letterSpacing };
-      if (stroked) ops.push({ op: 'stroke', text: line.text, ...text, color: item.stroke.color, lineWidth: strokeWidth * 2, join: 'round', ...still });
+      for (const stroke of strokes) ops.push({ op: 'stroke', text: line.text, ...text, color: stroke.color, lineWidth: stroke.width * 2, join: 'round', ...still });
       const runs = line.runs?.length ? line.runs : null;
       for (const run of runs ?? [{ text: line.text, color: line.color, underline: line.underline, strikethrough: line.strikethrough, offset: 0, width: line.width }]) {
-        ops.push({ op: 'fill', text: run.text, ...text, x: runs ? x + run.offset : x, color: run.color, ...still });
+        ops.push({ op: 'fill', text: run.text, ...text, x: runs ? x + run.offset : x, color: fillOf(run.color), ...still });
         const rule = run.underline ? underline(runs ? x + run.offset : x, y, run.width, line) : null;
-        if (rule) ops.push({ op: 'underline', ...rule, color: run.color, ...still });
+        if (rule) ops.push({ op: 'underline', ...rule, color: fillOf(run.color), ...still });
         // A strikethrough is recorded as the same kind of rule, at its own height (X11).
         const strike = run.strikethrough ? strikethrough(runs ? x + run.offset : x, y, run.width, line) : null;
-        if (strike) ops.push({ op: 'underline', ...strike, color: run.color, ...still });
+        if (strike) ops.push({ op: 'underline', ...strike, color: fillOf(run.color), ...still });
       }
     }
     return ops;
@@ -754,11 +784,11 @@ export function referencePaint(item, canvas, transform, measurer, frame = 0) {
         if (!state || state.alpha > 0) {
           const drawn = {
             shadow, alpha: state ? state.alpha : 1, blur: state ? state.soften : 0,
-            motion: state ? { dx: state.dx, dy: state.dy, pivotX: pen + advance / 2, pivotY: y - line.fontSize * 0.3, rotation: state.rotation, scale: state.scale } : null,
+            motion: state ? { dx: state.dx, dy: state.dy, pivotX: pen + advance / 2, pivotY: y - line.fontSize * 0.3, rotation: state.rotation, scale: state.scale } : null, ...only,
           };
           const text = { text: char, x: pen, y, font: line.font, letterSpacing: 0 };
-          if (stroked) ops.push({ op: 'stroke', ...text, color: item.stroke.color, lineWidth: strokeWidth * 2, join: 'round', ...drawn });
-          ops.push({ op: 'fill', ...text, color: colours?.[position] ?? line.color, ...drawn });
+          for (const stroke of strokes) ops.push({ op: 'stroke', ...text, color: stroke.color, lineWidth: stroke.width * 2, join: 'round', ...drawn });
+          ops.push({ op: 'fill', ...text, color: fillOf(colours?.[position] ?? line.color), ...drawn });
         }
       }
       pen += advance + line.letterSpacing;
@@ -769,7 +799,7 @@ export function referencePaint(item, canvas, transform, measurer, frame = 0) {
       const rule = ruleOf(left + line.start, y, line.width, line);
       if (rule && (!state || state.alpha > 0)) {
         ops.push({
-          op: 'underline', ...rule, color: line.color, shadow, alpha: state ? state.alpha : 1, blur: 0,
+          op: 'underline', ...rule, ...only, color: fillOf(line.color), shadow, alpha: state ? state.alpha : 1, blur: 0,
           motion: state ? { dx: state.dx, dy: state.dy, pivotX: left + line.start + Math.max(0, line.width - line.letterSpacing) / 2, pivotY: y, rotation: 0, scale: state.scale } : null,
         });
       }
@@ -872,6 +902,10 @@ export const plain = (value) => JSON.parse(JSON.stringify(value));
 // ---------------------------------------------------------------------------------------------
 const SHADOW = { offsetX: 3, offsetY: 5, blur: 8, color: '#102030' };
 const STROKE = { width: 3, color: '#ff8800' };
+// FL-1629: what follows the first stroke and shadow, and a gradient.
+const MORE_STROKES = [{ width: 9, color: '#1b2a38' }, { width: 1.5, color: '#ffffff' }];
+const MORE_SHADOWS = [{ offsetX: -4, offsetY: 6, blur: 0, color: '#ff0000' }, { offsetX: 12, offsetY: 14, blur: 10, color: '#0000ff80' }];
+const GRADIENT = { fillType: 'linear', gradientStartColor: '#ffcc00', gradientEndColor: '#ff0066' };
 
 export function layoutCases() {
   const cases = [];
@@ -1007,6 +1041,8 @@ export function autoHeightCases() {
     { name: 'grows-to-the-text', item: { text, fontSize: 48 }, box: { width: 320, height: 100 } },
     { name: 'stroke-and-shadow-add-room', item: { text, fontSize: 48, stroke: STROKE, textShadow: SHADOW, textPadding: 24, lineHeight: 1.4 }, box: { width: 320, height: 100 } },
     { name: 'negative-shadow-offset-counts-by-size', item: { text: 'Hello', fontSize: 100, textShadow: { offsetX: 0, offsetY: -30, blur: 10, color: '#000000' } }, box: { width: 600, height: 150 } },
+    // FL-1629: the widest stroke and the farthest shadow count, not their sum.
+    { name: 'the-widest-stroke-and-farthest-shadow-count', item: { text, fontSize: 48, stroke: STROKE, moreStrokes: MORE_STROKES, textShadow: SHADOW, moreShadows: MORE_SHADOWS }, box: { width: 320, height: 100 } },
     { name: 'spans', item: { textSpans: [{ text: 'TOP', fontSize: 24 }, { text }, { text: 'Subhead', fontSize: 30 }], fontSize: 48 }, box: { width: 320, height: 100 } },
   ];
 }
@@ -1107,6 +1143,16 @@ export function paintCases(catalogue) {
   add('static/underline-then-strikethrough', { text: 'Hello world', fontSize: 40, underline: true, strikethrough: true, textShadow: SHADOW });
   add('static/all-caps', { text: 'Hello world', fontSize: 40, textCase: 'upper' });
   add('static/small-caps', { text: 'Hello world', fontSize: 40, textCase: 'smallCaps' });
+  // FL-1629: several strokes and shadows, and a gradient fill.
+  add('static/strokes-in-order', { text: 'Hello world', fontSize: 40, stroke: STROKE, moreStrokes: MORE_STROKES });
+  add('static/strokes-without-a-first', { text: 'Hello world', fontSize: 40, moreStrokes: [{ width: 0, color: '#000000' }, ...MORE_STROKES] });
+  add('static/shadows-lie-under-the-first', { text: 'Hello\nworld', fontSize: 40, stroke: STROKE, textShadow: SHADOW, moreShadows: MORE_SHADOWS });
+  add('static/shadows-without-a-first', { text: 'Hello world', fontSize: 40, underline: true, moreShadows: MORE_SHADOWS });
+  add('static/gradient-spans-the-block', { text: 'Hello\nwide world', fontSize: 40, underline: true, ...GRADIENT });
+  add('static/gradient-angle', { text: 'Hello\nwide world', fontSize: 40, textAlign: 'left', ...GRADIENT, gradientAngle: -120 });
+  add('static/gradient-defaults', { text: 'Hello world', fontSize: 40, color: '#22cc88', fillType: 'linear' });
+  add('static/gradient-solid-is-not-drawn', { text: 'Hello world', fontSize: 40, ...GRADIENT, fillType: 'solid' });
+  add('static/gradient-leaves-a-span-its-own-colour', { textSpans: [{ text: 'Was ' }, { text: 'ten', color: '#ffcc00', underline: true }, { text: ' now five' }], spanLayout: 'inline', fontSize: 32, color: '#ffffff', ...GRADIENT });
   add('static/background-square', { text: 'Hello', fontSize: 40, backgroundColor: 'rgba(0, 0, 0, 0.55)' });
   add('static/everything', full);
   add('static/8-digit-colours', { ...full, color: '#f8fafccc', backgroundColor: '#0f172a80', textShadow: { ...SHADOW, color: '#10203099' }, stroke: { width: 3, color: '#ff880080' } });
@@ -1130,6 +1176,7 @@ export function paintCases(catalogue) {
   add('motion/hidden-underline-is-skipped', { text: 'Hello world', fontSize: 40, underline: true, textMotion: { in: slotOf(catalogue, 'typewriter') } }, 0);
   add('motion/strikethrough-follows-the-first-unit-without-rotation', { text: 'Hello world', fontSize: 40, underline: true, strikethrough: true, textMotion: { loop: slotOf(catalogue, 'swing') } }, 10);
   add('static/inline-run-strikethrough', { textSpans: [{ text: 'Was ' }, { text: 'ten', strikethrough: true }, { text: ' now five' }], spanLayout: 'inline', fontSize: 32 });
+  add('motion/strokes-shadows-and-gradient', { text: 'Hello world', fontSize: 40, underline: true, stroke: STROKE, moreStrokes: MORE_STROKES, textShadow: SHADOW, moreShadows: MORE_SHADOWS, ...GRADIENT, textMotion: { in: slotOf(catalogue, 'fade-up') } }, 5);
   add('motion/inline-run-colours-and-no-run-underline', { textSpans: inline, spanLayout: 'inline', fontSize: 32, textMotion: { in: slotOf(catalogue, 'cascade') } }, 5);
   add('motion/unit-override-whole-clip', { ...moving, textMotion: { in: slotOf(catalogue, 'fade-up', { unit: 'whole-clip' }) } }, 5);
   add('motion/unit-override-line', { ...moving, textMotion: { in: slotOf(catalogue, 'typewriter', { unit: 'line' }) } }, 2);
@@ -1198,6 +1245,8 @@ export function imageCases() {
     make('underline-subpixel', 'edge', { ...line, lineHeight: 0.8, letterSpacing: 2 }),
     make('underline-hard-shadow', 'pixel', { ...line, textShadow: { offsetX: 3, offsetY: 4, blur: 0, color: '#ff0000' } }),
     make('underline-blurred-shadow', 'statistical', { ...line, textShadow: { offsetX: 0, offsetY: 1, blur: 4, color: '#ff0000' } }),
+    // FL-1629: only the shadow of a further shadow's pass reaches the frame, never its letters.
+    make('underline-two-hard-shadows', 'pixel', { ...line, textShadow: { offsetX: 3, offsetY: 4, blur: 0, color: '#ff0000' }, moreShadows: [{ offsetX: -8, offsetY: 2, blur: 0, color: '#0000ff80' }] }),
     make('background-has-no-shadow', 'pixel', { backgroundColor: '#3366cc', textShadow: { offsetX: 5, offsetY: 5, blur: 0, color: '#ff0000' } }),
     make('alpha/background-8-digit', 'pixel', { backgroundColor: '#3366cc80' }),
     make('alpha/background-8-digit-equals-caption-rgba', 'edge', { backgroundColor: '#0000008c', backgroundRadius: 4 }),
@@ -1245,7 +1294,7 @@ export function referenceImage(c, measurer = syntheticMeasurer()) {
       const cast = referenceColour(op.shadow.color);
       shapes.push({ ...rect, x: rect.x + op.shadow.offsetX, y: rect.y + op.shadow.offsetY, colour: [cast[0], cast[1], cast[2], cast[3] * colour[3]], soft: op.shadow.blur });
     }
-    shapes.push({ ...rect, colour, soft: 0 });
+    if (!op.shadowOnly) shapes.push({ ...rect, colour, soft: 0 });
   }
   const overlap = (low, high, from, to) => Math.max(0, Math.min(high, to) - Math.max(low, from));
   // Coverage of pixel (i, j) by a shape inside the clip, or null when the rasteriser decides it.

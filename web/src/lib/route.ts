@@ -77,6 +77,8 @@ const routes = {
   login: (params?: { continue?: string; autoLaunch?: 0 | 1 }) => '/auth/login' + asQueryString(params),
   logout: (params?: { continue?: string }) => '/auth/logout' + asQueryString(params),
   register: () => '/auth/register',
+  /** FL-876: "Request an account", linked from the sign-in page while the server takes requests. */
+  requestAccount: () => '/auth/request-account',
   changePassword: (params?: { local?: string; continue?: string }) => '/auth/change-password' + asQueryString(params),
   onboarding: (params?: { step?: string; continue?: string }) => '/auth/onboarding' + asQueryString(params),
   pinPrompt: (params?: { continue?: string }) => '/auth/pin-prompt' + asQueryString({ continue: params?.continue }),

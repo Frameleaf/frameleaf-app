@@ -1205,5 +1205,40 @@ describe('/asset', () => {
       const video = await utils.getAssetInfo(admin.accessToken, asset.livePhotoVideoId as string);
       expect(video.checksum).toStrictEqual(checksum);
     });
+
+    it(
+      'announces an HDR photo before its HDR copies are made, and again once they are',
+      { timeout: 60_000 },
+      async () => {
+        const photo = await readFile(join(testAssetDir, 'formats/motionphoto/pixel-8a.jpg'));
+        const { id } = await utils.createAsset(admin.accessToken, {
+          assetData: {
+            // a JPEG comment after the start marker makes this a new photo, not a duplicate of the one above
+            bytes: Buffer.concat([
+              photo.subarray(0, 2),
+              Buffer.from([0xff, 0xfe, 0x00, 0x09]),
+              Buffer.from('FL-2080'),
+              photo.subarray(2),
+            ]),
+            filename: 'pixel-8a-hdr.jpg',
+          },
+        });
+        const viewer = (dynamicRange: string) =>
+          request(app)
+            .get(`/assets/${id}/thumbnail`)
+            .query({ size: 'preview', dynamicRange })
+            .set('Authorization', `Bearer ${admin.accessToken}`);
+
+        await utils.waitForWebsocketEvent({ event: 'assetUpload', id });
+        const announced = await utils.getAssetInfo(admin.accessToken, id);
+        expect(announced.imageRenditions).toMatchObject({ sdrPreview: true, hdrPreview: false });
+        await viewer('auto').expect(200);
+
+        await utils.waitForWebsocketEvent({ event: 'assetHdrReady', id, timeout: 40_000 });
+        const finished = await utils.getAssetInfo(admin.accessToken, id);
+        expect(finished.imageRenditions).toMatchObject({ hdrPreview: true, hdrFullsize: true });
+        await viewer('hdr').expect(200);
+      },
+    );
   });
 });

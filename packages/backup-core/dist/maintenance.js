@@ -18,7 +18,8 @@ export function retain(snapshots, policy, now) {
     }
     return keep;
 }
-async function mark(repository, tree, live, visited, missing) {
+async function mark(repository, tree, live, visited, damaged, signal) {
+    signal?.throwIfAborted();
     if (visited.has(tree)) {
         return;
     }
@@ -29,11 +30,14 @@ async function mark(repository, tree, live, visited, missing) {
             return await repository.readBlob(id);
         }
         catch (error) {
-            if (missing && (error instanceof MissingBlobError || error instanceof UnsealError)) {
-                missing.add(id);
-                return null;
+            if (!damaged) {
+                throw error;
             }
-            throw error;
+            if (!(error instanceof MissingBlobError)) {
+                await repository.assertDamage(error);
+                damaged(repository.index.get(id).pack);
+            }
+            return null;
         }
     };
     const data = await read(tree);
@@ -42,7 +46,7 @@ async function mark(repository, tree, live, visited, missing) {
     }
     for (const entry of JSON.parse(data.toString()).entries) {
         if (entry.tree) {
-            await mark(repository, entry.tree, live, visited, missing);
+            await mark(repository, entry.tree, live, visited, damaged, signal);
         }
         for (const id of entry.chunks ?? []) {
             live.add(id);
@@ -57,10 +61,16 @@ async function mark(repository, tree, live, visited, missing) {
     }
 }
 export async function verify(repository, options = {}) {
-    await repository.loadIndex();
+    await repository.loadIndex(options.knownDamaged);
     const live = new Set();
     const visited = new Set();
-    const missing = new Set();
+    const damagedPacks = new Set();
+    const hurt = (pack) => {
+        if (!damagedPacks.has(pack)) {
+            damagedPacks.add(pack);
+            options.onDamage?.(pack);
+        }
+    };
     const report = {
         snapshots: 0,
         blobs: 0,
@@ -68,32 +78,43 @@ export async function verify(repository, options = {}) {
         missing: [],
         packsRead: 0,
         damagedPacks: [],
+        unsafe: 0,
         damagedIndexes: [...repository.damagedIndexes],
+        newestComplete: false,
     };
-    for (const { key } of await repository.listSnapshots()) {
+    const snapshots = await repository.listSnapshots();
+    const packs = (await repository.store.list('p/'))
+        .map((object) => object.key)
+        .sort()
+        .filter((pack, index) => options.readPack?.(pack, index));
+    const total = snapshots.length + packs.length;
+    let done = 0;
+    const step = () => options.onProgress?.({ done: done++, total });
+    let newest = 0;
+    for (const { key } of snapshots.toReversed()) {
+        options.signal?.throwIfAborted();
+        step();
+        let tree;
         try {
-            await mark(repository, (await repository.readSnapshot(key)).tree, live, visited, missing);
-            report.snapshots++;
+            tree = (await repository.readSnapshot(key)).tree;
         }
         catch (error) {
-            if (!(error instanceof UnsealError)) {
-                throw error;
-            }
+            await repository.assertDamage(error);
             report.damagedSnapshots.push(key);
-        }
-    }
-    for (const id of live) {
-        if (!repository.index.has(id)) {
-            missing.add(id);
-        }
-    }
-    report.blobs = live.size;
-    report.missing = [...missing].sort();
-    const packs = (await repository.store.list('p/')).map((object) => object.key).sort();
-    for (const [index, pack] of packs.entries()) {
-        if (!options.readPack?.(pack, index)) {
             continue;
         }
+        await mark(repository, tree, live, visited, hurt, options.signal);
+        report.snapshots++;
+        if (key === snapshots.at(-1).key) {
+            newest = live.size;
+        }
+    }
+    report.damagedSnapshots.sort();
+    report.blobs = live.size;
+    report.missing = [...live].filter((id) => !repository.index.has(id)).sort();
+    for (const pack of packs) {
+        options.signal?.throwIfAborted();
+        step();
         report.packsRead++;
         try {
             const body = await repository.store.get(pack);
@@ -105,8 +126,22 @@ export async function verify(repository, options = {}) {
                 }
             }
         }
-        catch {
-            report.damagedPacks.push(pack);
+        catch (error) {
+            await repository.assertDamage(error);
+            hurt(pack);
+        }
+    }
+    report.damagedPacks = [...damagedPacks].sort();
+    const damaged = new Set([...repository.suspectPacks, ...damagedPacks]);
+    report.newestComplete = newest > 0;
+    let at = 0;
+    for (const id of live) {
+        const pack = repository.index.get(id)?.pack;
+        if (pack && damaged.has(pack)) {
+            report.unsafe++;
+        }
+        if (at++ < newest && (!pack || damaged.has(pack))) {
+            report.newestComplete = false;
         }
     }
     if (report.damagedPacks.length > 0 && options.recordDamage !== false) {
@@ -192,6 +227,7 @@ export async function prune(repository, options = {}) {
         };
     }
     for (const key of removedSnapshots) {
+        options.onRemove?.(key);
         await repository.store.delete(key);
     }
     for (const move of moves) {

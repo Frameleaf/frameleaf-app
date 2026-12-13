@@ -2,7 +2,7 @@ import { WorkflowTrigger } from '@frameleaf/plugin-sdk';
 import { BadRequestException } from '@nestjs/common';
 import { readFileSync } from 'node:fs';
 import { PluginManifestDto } from 'src/dtos/plugin-manifest.dto.js';
-import { JobName, WorkflowIssueCode, WorkflowType } from 'src/enum.js';
+import { JobName, UserMetadataKey, WorkflowIssueCode, WorkflowType } from 'src/enum.js';
 import { WorkflowService } from 'src/services/workflow.service.js';
 import { clearConfigCache } from 'src/utils/config.js';
 import { workflowActions } from 'src/utils/workflow-definition.js';
@@ -115,7 +115,8 @@ describe(WorkflowService.name, () => {
       const byName = new Map(templates.map((template) => [template.key.split('#', 2)[1], template]));
       for (const template of manifest.templates) {
         const { name, icon, categories, source, schedule, blanks, suggest } = template;
-        expect(byName.get(name), name).toMatchObject(
+        // compared as sent: a date filter is a Date here and text in the manifest
+        expect(JSON.parse(JSON.stringify(byName.get(name))), name).toMatchObject(
           JSON.parse(JSON.stringify({ icon, categories, source, schedule, blanks, suggest })) as object,
         );
       }
@@ -1168,6 +1169,28 @@ describe('Frameleaf event workflows (FL-819)', () => {
   });
 });
 
+describe('photos not analysed yet in a preview (FL-2078)', () => {
+  it.each([
+    { enabled: false, nsfw: false, description: true, waits: false },
+    { enabled: false, nsfw: true, description: false, waits: false },
+    { enabled: true, nsfw: false, description: true, waits: true },
+    { enabled: true, nsfw: true, description: false, waits: true },
+    { enabled: true, nsfw: false, description: false, waits: false },
+  ])(
+    'with machine learning $enabled, sensitive check $nsfw and descriptions $description, they are left out: $waits',
+    async ({ enabled, nsfw, description, waits }) => {
+      const { sut } = newTestService(WorkflowService);
+      (sut as unknown as { getConfig: () => Promise<unknown> }).getConfig = vi.fn().mockResolvedValue({
+        machineLearning: { enabled, nsfwDetection: { enabled: nsfw }, imageDescription: { enabled: description } },
+      });
+
+      await expect(sut.prepareSource({ filter: {} }, new Date(), newUuid())).resolves.toMatchObject({
+        requireEnrichment: waits,
+      });
+    },
+  );
+});
+
 describe('the closeness suggested for typed words (FL-1970)', () => {
   const setup = () => {
     const { sut, mocks } = newTestService(WorkflowService);
@@ -1426,5 +1449,72 @@ describe('approvals and waiting photos (FL-1976)', () => {
 
     mocks.access.workflow.checkOwnerAccess.mockResolvedValue(new Set());
     await expect(sut.cancelWaiting(auth, newUuid())).rejects.toThrow();
+  });
+});
+
+describe('suggestions (FL-1979)', () => {
+  const template = (name: string, minimum?: number) => ({
+    name,
+    title: name,
+    description: name,
+    trigger: 'AssetCreate',
+    steps: [],
+    ...(minimum !== undefined && { suggest: { filter: { isFavorite: { eq: name !== 'x' } }, minimum } }),
+  });
+
+  it('answers at once, counts in the background, and leaves out set-up, dismissed and small ones', async () => {
+    const { sut, mocks } = newTestService(WorkflowService);
+    const auth = factory.auth();
+    const templates = ['a', 'b', 'c', 'd', 'e', 'small'].map((name) => template(name, name === 'small' ? 500 : 1));
+    mocks.plugin.search.mockResolvedValue([
+      { name: 'immich-plugin-core', templates: [...templates, template('never')] },
+    ] as never);
+    const counts: Record<string, number> = { a: 10, b: 50, c: 30, d: 40, e: 20, small: 100 };
+    let next = 0;
+    const order = Object.keys(counts);
+    mocks.workflow.countSources.mockImplementation(() => Promise.resolve(counts[order[next++]!]!));
+    mocks.workflow.search.mockResolvedValue([
+      { trigger: 'AssetCreate', steps: [], definition: { extra: { template: 'immich-plugin-core#b' } } },
+    ] as never);
+    mocks.user.getMetadata.mockResolvedValue([
+      { key: UserMetadataKey.Preferences, value: { automations: { dismissedSuggestions: ['immich-plugin-core#d'] } } },
+    ] as never);
+
+    await expect(sut.getSuggestions(auth)).resolves.toEqual([]);
+    await vi.waitFor(() => expect(mocks.workflow.countSources).toHaveBeenCalledTimes(6));
+    await vi.waitFor(async () =>
+      expect(await sut.getSuggestions(auth)).toEqual([
+        { templateKey: 'immich-plugin-core#c', count: 30 },
+        { templateKey: 'immich-plugin-core#e', count: 20 },
+        { templateKey: 'immich-plugin-core#a', count: 10 },
+      ]),
+    );
+    // the fresh counts are reused: nothing is counted again
+    expect(mocks.workflow.countSources).toHaveBeenCalledTimes(6);
+  });
+
+  it('remembers a dismissed suggestion in the person preferences, once', async () => {
+    const { sut, mocks } = newTestService(WorkflowService);
+    const auth = factory.auth();
+    mocks.user.getMetadata.mockResolvedValue([]);
+
+    await sut.dismissSuggestion(auth, 'immich-plugin-core#a');
+
+    expect(mocks.database.withUserPreferencesLock).toHaveBeenCalledWith(auth.user.id, expect.any(Function));
+    expect(mocks.user.upsertMetadata).toHaveBeenCalledWith(
+      auth.user.id,
+      {
+        key: UserMetadataKey.Preferences,
+        value: expect.objectContaining({ automations: { dismissedSuggestions: ['immich-plugin-core#a'] } }),
+      },
+      undefined,
+    );
+
+    mocks.user.upsertMetadata.mockClear();
+    mocks.user.getMetadata.mockResolvedValue([
+      { key: UserMetadataKey.Preferences, value: { automations: { dismissedSuggestions: ['immich-plugin-core#a'] } } },
+    ] as never);
+    await sut.dismissSuggestion(auth, 'immich-plugin-core#a');
+    expect(mocks.user.upsertMetadata).not.toHaveBeenCalled();
   });
 });

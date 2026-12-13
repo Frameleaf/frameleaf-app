@@ -46,6 +46,14 @@ import { UserTable } from 'src/schema/tables/user.table.js';
 @Index({ columns: ['kind', 'status'] })
 // The jobs of one Studio project (migration 1795830000000).
 @Index({ name: 'media_operation_projectId_idx', columns: ['projectId'], where: '"projectId" IS NOT NULL' })
+// FL-2041: the Create jobs, for a photo's creations and for locking their results (migration 1796150000000).
+// Queries must write `kind` as a literal, or a generic plan cannot use it.
+@Index({
+  name: 'media_operation_create_idx',
+  columns: ['ownerId', 'createdAt'],
+  where: `"kind" = 'cloud_ml_job' AND "snapshot" ? 'create'`,
+  synchronize: false,
+})
 // FL-59: one enrichment plan per owner and client idempotency key (migration 2100000000380).
 @Index({
   name: 'media_operation_enrichment_plan_requestKey_uq',

@@ -278,6 +278,33 @@
           "properties": { "width": { "type": "number" }, "color": { "type": "string" } },
           "additionalProperties": false
         },
+        "moreStrokes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "required": ["width", "color"],
+            "properties": { "width": { "type": "number" }, "color": { "type": "string" } },
+            "additionalProperties": false
+          }
+        },
+        "moreShadows": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "required": ["offsetX", "offsetY", "blur", "color"],
+            "properties": {
+              "offsetX": { "type": "number" },
+              "offsetY": { "type": "number" },
+              "blur": { "type": "number" },
+              "color": { "type": "string" }
+            },
+            "additionalProperties": false
+          }
+        },
         "textStylePresetId": { "type": "string", "minLength": 1 },
         "textStyleScale": { "type": "number", "exclusiveMinimum": 0 },
         "shapeType": { "enum": ["rectangle", "circle", "triangle", "ellipse", "star", "polygon", "heart", "path"] },

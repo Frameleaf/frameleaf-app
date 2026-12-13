@@ -29,6 +29,11 @@ The treatment of fonts follows the ASCII effect (`effects/gpu-ascii.md`): what t
 | `backgroundRadius` | number | 0 to 200 (a style preset may write 999) | 0 | max(0, value), then limited to half the background box (X10) | Corner radius of the background box. |
 | `textShadow` | object `{ offsetX, offsetY, blur, color }` | offsets −100 to 100, blur 0 to 160 | none | all four fields required when present | Drop shadow of glyphs, stroke and underline (X12). |
 | `stroke` | object `{ width, color }` | width 0 to 24 | none | drawn only when `width` > 0 | Outline of the glyphs (X12). |
+| `moreStrokes` | array of `{ width, color }` | width 0 to 24; 1 to 8 entries | none | an entry of width 0 or less is skipped | The strokes after `stroke`, drawn over it in order (X12). |
+| `moreShadows` | array of `{ offsetX, offsetY, blur, color }` | as `textShadow`; 1 to 8 entries | none | as stored | The shadows under `textShadow`, the first on top (X12). |
+| `fillType` | `solid`, `linear` | the two names | `solid` | any other value `solid` | `linear` fills the letters of the title's own colour with a gradient (X12). |
+| `gradientStartColor`, `gradientEndColor` | colour string | `#rrggbb`, `#rrggbbaa` | the item's `color`; `#8b5cf6` | as stored | The gradient's two colours; not drawn unless `fillType` is `linear`. |
+| `gradientAngle` | number | −180 to 180 | 0 | as stored | Degrees: 0 runs left to right, 90 top to bottom. |
 | `textSpans` | array of spans | | none | entries whose `text` is not a string are dropped; an empty result counts as absent | Styled runs; replaces `text` for drawing (X4, X7, X8). |
 | `spanLayout` | `stack`, `inline` | the two names | `stack` | any value but `inline` is `stack` | Each span on its own lines, or all spans flowed as one stream (X7, X8). |
 | `textStylePresetId` | a preset id of `titleStyles.presets` | | none | as stored | The style preset the look came from. Read only together with an animated `textStyleScale` (X13). |
@@ -82,7 +87,7 @@ Nothing else of the font enters layout. The numbers W, asc and desc are not spec
 
 With P = max(0, `textPadding`): the available width is A_w = max(1, B_w − 2P) and the available height A_h = B_h − 2P.
 
-**Auto height.** Before a title is painted, its box grows to hold its text. The item meant here is the item of that frame: after the animated style of X13 (which also removes a stroke of width 0 or less and a shadow whose three numbers are 0, keyframes or not) and after the scaling of X3. Let H be the block height of X9 for the width B_w, w_s the stroke width (0 without a stroke), and g = |`textShadow.offsetY`| + `textShadow.blur` (0 without a shadow). The required height is
+**Auto height.** Before a title is painted, its box grows to hold its text. The item meant here is the item of that frame: after the animated style of X13 (which also removes a stroke of width 0 or less and a shadow whose three numbers are 0, keyframes or not) and after the scaling of X3. Let H be the block height of X9 for the width B_w, w_s the width of the widest stroke (`stroke` and `moreStrokes`; 0 without one), and g the largest |`offsetY`| + `blur` over the shadows (`textShadow` and `moreShadows`; 0 without one). The required height is
 
     H_req = H + 2P + 2·w_s + 2·g
 
@@ -171,10 +176,13 @@ The font's own underline metrics are not used. An inline run's underline starts 
 1. **Clip.** In an export the drawing is clipped to the box rectangle (0, 0, B_w, B_h): text, stroke and shadow outside it are cut. The web editor's live preview does not clip. **Native rule:** clip in export and in playback.
 2. **Background** (X10): filled with `backgroundColor`, as a rounded rectangle when r > 0. It casts **no** shadow.
 3. From here on the **shadow** is in force when `textShadow` is present: every later draw also paints its own shape again, in `textShadow.color` multiplied by the shape's own alpha, displaced by (`offsetX`, `offsetY`), blurred with a Gaussian of standard deviation σ = `blur` ÷ 2 px, underneath the shape. A blur of 0 gives a hard copy, displaced by exactly the offset. The Gaussian is the definition; how a platform approximates it (the canonical backend uses successive box filters for larger σ) is not pinned, and a blurred shadow is compared by its mean only (X22). Note that an animated shadow whose three numbers are all 0 is removed (X13), and a shadow with a fully transparent colour draws nothing.
-4. For each non-empty line, top to bottom:
-   1. **Stroke**, when `stroke` is present with `width` > 0: the outline of the line's glyphs stroked `stroke.color`, **2 × width** wide, centred on the glyph outline, round joins. Half of it lies outside the glyph, so the visible outline is `width` px; the inner half is covered by the fill.
+4. **Further shadows**, when `moreShadows` is present, from its last entry to its first: the whole of step 5 is painted for its shadow alone. The draws cast that entry's shadow as in step 3 in place of `textShadow`, and only the shadow reaches the box, not the shapes (`static/shadows-lie-under-the-first`; the goldens mark these draws `shadowOnly`). So every further shadow lies under all the letters, under `textShadow`, and under the entries before it.
+5. For each non-empty line, top to bottom:
+   1. **Strokes**: `stroke`, then each entry of `moreStrokes` in order, every one with `width` > 0: the outline of the line's glyphs stroked in its `color`, **2 × width** wide, centred on the glyph outline, round joins. Half of it lies outside the glyph, so the visible outline is `width` px; the inner half is covered by the fill. Every width is measured from the glyph, so a later stroke shows as a ring inside an earlier wider one and hides an earlier narrower one.
    2. **Fill**: in stack flow the whole line in the line's colour, from origin (x_0, y_b) on the alphabetic baseline, left to right, with the line's letter spacing and kerning. In inline flow each run in its colour from (x_0 + o, y_b).
    3. **Underline**, then **strikethrough** (X11): after the line's fill in stack flow; after each run's fill in inline flow.
+
+**Gradient.** With `fillType` `linear`, every fill, underline and strikethrough whose colour is the title's own `color` (compared as stored, after X4) is painted with a linear gradient in its place; a run or span whose colour is another keeps it (`static/gradient-leaves-a-span-its-own-colour`). One gradient serves the whole title. Its box runs from the smallest x_0 of the non-empty lines to the largest x_0 + W of them, and from the top of the first line down by the block height H. With θ = `gradientAngle` in radians, d = (cos θ, sin θ) and k = 0.5 ÷ max(|d_x|, |d_y|), it starts at the box's centre − k·d and ends at its centre + k·d, both in units of the box's width and height (as a shape's gradient does), with `gradientStartColor` at 0 and `gradientEndColor` at 1, interpolated per channel in the encoded colour and clamped beyond the ends. On a glyph-by-glyph frame (X19) the gradient moves, turns and scales with each glyph, as the rest of its drawing does. A title with no line that has text has no gradient.
 
 The stroke is drawn once per line for the whole line, also in inline flow. Because the shadow belongs to each draw, a line with a stroke casts the shadow of the stroke, then of the fill, then of the underline, each over what was drawn before: the fill's shadow lies over the line's own stroke where they overlap. Lines are drawn in order, so a later line's shadow falls on earlier lines. **Implementation-defined**; a native client reproduces the per-draw shadow.
 
@@ -201,6 +209,7 @@ When a native client rewrites a field that holds a functional form, it writes th
 
 - **Shadow.** If any of the three shadow properties is animated, or the item has a shadow, the shadow is (offsetX, offsetY, blur) with an absent number read as 0, in the item's shadow colour or `#000000`. If all three numbers are 0, there is **no** shadow at that frame.
 - **Stroke.** If `strokeWidth` is animated, or the item has a stroke, the stroke has the resolved width and the item's stroke colour or `#111827`. A width ≤ 0 means **no stroke at that frame**, for every later step: X6 then counts no stroke width, and X12 draws none.
+- **The rest.** `moreStrokes`, `moreShadows` and the gradient are not animated; they are drawn as stored.
 
 The two removals happen on every frame, whether or not anything is animated: a stored stroke of width 0 or less, and a stored shadow whose offsets and blur are all 0, are absent when the title is measured (X6) and painted.
 
@@ -218,7 +227,7 @@ It acts only when the item has a `textStylePresetId` **and** `textStyleScale` ha
 | `stroke` | width × σ, same colour; absent if the preset has none |
 | every other field of `fields` | as in the catalogue (family, weight, style, underline, colour, background colour, alignment, line height) |
 
-round is to the nearest integer, halves towards positive infinity. `backgroundColor`, `textShadow` and `stroke` that the preset lacks are removed. If the title has spans, span k is also restyled: it keeps its text and takes the style fields of the preset's template span min(k, last template span), which override the span's own. The template spans are, with z the scaled `fontSize` above:
+round is to the nearest integer, halves towards positive infinity. `backgroundColor`, `textShadow` and `stroke` that the preset lacks are removed, and so are `fillType`, `moreStrokes` and `moreShadows`. If the title has spans, span k is also restyled: it keeps its text and takes the style fields of the preset's template span min(k, last template span), which override the span's own. The template spans are, with z the scaled `fontSize` above:
 
 | Preset | Template spans (fields each one sets) |
 | --- | --- |

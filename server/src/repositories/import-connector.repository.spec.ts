@@ -74,19 +74,19 @@ const operation = () => ({ ownerId }) as never;
 
 describe(ImportConnectorRepository.name, () => {
   describe('startScan', () => {
-    it('gives the undownloaded files of a stopped scan back, and lists the source in full', async () => {
+    it('gives the files that never came in back, and lists the source in full', async () => {
       const { db, statements } = recordingDb(9000);
       const started = await new ImportConnectorRepository(db).startScan(connectionId, {} as never, operation);
 
       expect(started).toEqual({ importId: 'run-2' });
       const release = statements.findIndex((sql) => sql.includes('update import_connection_item'));
       expect(statements[release]).toContain('"fileId" is null');
-      expect(statements[release]).toContain("phase = 'scanning'");
+      expect(statements[release]).toContain("phase <> 'completed'");
       expect(statements[release + 1]).toContain('set cursor = null');
       expect(release).toBeLessThan(statements.findIndex((sql) => sql.includes('insert into takeout_import')));
     });
 
-    it('keeps the stored position when no scan had stopped', async () => {
+    it('keeps the stored position when no run left files behind', async () => {
       const { db, statements } = recordingDb(0);
       await new ImportConnectorRepository(db).startScan(connectionId, {} as never, operation);
       expect(statements.some((sql) => sql.includes('set cursor = null'))).toBe(false);

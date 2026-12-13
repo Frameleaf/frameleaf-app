@@ -262,6 +262,7 @@ export class CloudBackupRunner {
     await mkdir(options.scratch, { recursive: true, mode: 0o700 });
 
     let summary: CloudBackupRunSummary | undefined;
+    let last: Snapshot | undefined;
     // files that could not be read and stay as the last backup holds them, with their size there
     const kept = new Map<string, number>();
     const filesTotal = keys.length + assetFiles.length + profileFiles.length + 2;
@@ -302,6 +303,7 @@ export class CloudBackupRunner {
               lockedOwners,
               options,
               outcome,
+              last,
             );
             return [{ treePath: CATALOG_PATH, path: catalogPath, required: true }];
           },
@@ -312,7 +314,15 @@ export class CloudBackupRunner {
     );
 
     try {
+      // Chosen once, for the engine and for the catalog, which describes unread files as this backup's catalog does.
+      const parent = await repository.newestSnapshot();
+      last = parent?.snapshot;
       const stored = await backup(repository, source, {
+        parent,
+        onRestart: () => {
+          source.restart();
+          kept.clear();
+        },
         sequence: options.sequence,
         snapshotId: options.snapshotId,
         time: new Date(options.createdAt),
@@ -422,6 +432,16 @@ export class CloudBackupRunner {
         tree: treeKey(fileTreePath(file.path)),
         recorded: null,
       })),
+      // FL-1036: the owner's own edit history and unedited original, never REGENERATED.
+      // ponytail: backed up only; restoring them (Cloud and Buddy Backup) is not built yet.
+      ...(asset.companions ?? []).map((companion) => ({
+        assetId: asset.id,
+        ownerId: asset.ownerId,
+        role: `companion-${companion.kind}`,
+        path: companion.path,
+        tree: treeKey(fileTreePath(companion.path)),
+        recorded: null,
+      })),
     ];
     if (own.length > 1) {
       own.sort(compareAssetFiles);
@@ -449,6 +469,8 @@ export class CloudBackupRunner {
     lockedOwners: ReadonlySet<string>,
     options: Parameters<CloudBackupRunner['run']>[0],
     outcome: Omit<CloudBackupRunOutcome, 'stored' | 'summary'>,
+    /** The backup the engine compared with. */
+    last: Snapshot | undefined,
   ): Promise<CloudBackupRunSummary> {
     source.releaseTree();
     const { repository, signal } = options;
@@ -459,7 +481,6 @@ export class CloudBackupRunner {
     const database = { key: databaseKey, sha256: dump.sha256, size: dump.size };
 
     // Read only when something was taken from the previous backup unread. The engine's index is loaded by now.
-    let last: Snapshot | undefined;
     let previous: Map<string, CloudBackupManifestFile> | undefined;
     /** Object keys whose previous catalog record indicates they may be sealed (e.g. restored under an older key). */
     const previousSealed = new Set<string>();
@@ -468,9 +489,7 @@ export class CloudBackupRunner {
     const earlier = async (tree: string) => {
       if (!previous) {
         previous = new Map();
-        const newest = (await repository.listSnapshots()).at(-1);
-        if (newest) {
-          last = await repository.readSnapshot(newest.key);
+        if (last) {
           const catalog = await readVaultCatalog(repository, last);
           for (const file of catalogFiles(catalog)) {
             previous.set(file.objectKey!, file);

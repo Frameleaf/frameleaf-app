@@ -24,7 +24,7 @@ import type { AuthDto, AuthOAuthApp } from 'src/dtos/auth.dto.js';
 import type { OAuthAppScope } from 'src/utils/oauth-apps.js';
 import { assistantSettings } from 'src/dtos/config.dto.js';
 import { SearchFacetField } from 'src/dtos/search.dto.js';
-import { AssetVisibility, Permission } from 'src/enum.js';
+import { AssetVisibility, MemoryType, Permission } from 'src/enum.js';
 import { AlbumService } from 'src/services/album.service.js';
 import { AssetService } from 'src/services/asset.service.js';
 import { AssistantService } from 'src/services/assistant.service.js';
@@ -42,6 +42,7 @@ import {
   GRID_URI,
   type GridMeta,
   MCP_APP_MIME_TYPE,
+  RECAP_URI,
 } from 'src/utils/mcp-app-grid.js';
 import { isSmartSearchEnabled } from 'src/utils/misc.js';
 import { isAssistantResource } from 'src/utils/oauth-apps.js';
@@ -101,8 +102,8 @@ function tool<T extends z.ZodObject, R extends object>(
   execute: (args: z.output<T>) => Promise<R>,
   annotations?: ToolAnnotations,
   title?: string,
-  /** FL-1015: the data for the grid card (`ui://frameleaf/grid`), sent in the result's `_meta` only. */
-  grid?: (args: z.output<T>, data: R) => Promise<GridMeta | undefined>,
+  /** FL-1015: the card a chat app draws for the result, and its data, sent in the result's `_meta` only. */
+  card?: { uri: string; meta: (args: z.output<T>, data: R) => Promise<GridMeta | undefined> },
 ) {
   return {
     description,
@@ -110,7 +111,7 @@ function tool<T extends z.ZodObject, R extends object>(
     scope,
     annotations,
     // MCP Apps: the current key, and the flat one hosts built on the draft still read
-    _meta: grid && { ui: { resourceUri: GRID_URI }, 'ui/resourceUri': GRID_URI },
+    _meta: card && { ui: { resourceUri: card.uri }, 'ui/resourceUri': card.uri },
     inputSchema: { ...z.toJSONSchema(schema), type: 'object' as const },
     async run(args: unknown): Promise<{ data: object; meta?: Record<string, GridMeta> }> {
       const parsed = schema.safeParse(args ?? {});
@@ -118,8 +119,8 @@ function tool<T extends z.ZodObject, R extends object>(
         throw new BadRequestException('Invalid tool arguments');
       }
       const data = await execute(parsed.data);
-      const gridData = grid ? await grid(parsed.data, data) : undefined;
-      return { data, ...(gridData && { meta: { [GRID_META_KEY]: gridData } }) };
+      const meta = await card?.meta(parsed.data, data);
+      return { data, ...(meta && { meta: { [GRID_META_KEY]: meta } }) };
     },
   };
 }
@@ -163,7 +164,7 @@ export class McpService extends BaseService {
       })),
     }));
     if (!isAssistant) {
-      this.serveGrid(server, auth.user.id, app);
+      this.serveCards(server, auth.user.id, app);
     }
     server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
       // Unknown names are client input and can contain content. Only fixed tool names enter the log.
@@ -245,10 +246,10 @@ export class McpService extends BaseService {
   }
 
   /**
-   * FL-1015: the grid card as an MCP Apps resource. Static HTML with no library data, so it needs no
-   * scope; each fetch is still written to the account's activity log (E16).
+   * FL-1015: the search and recap cards as MCP Apps resources. Both are the same static page with no library
+   * data, so they need no scope; each fetch is still written to the account's activity log (E16).
    */
-  private serveGrid(server: Server, userId: string, app: AuthOAuthApp) {
+  private serveCards(server: Server, userId: string, app: AuthOAuthApp) {
     const origin = app.resource ? new URL(app.resource).origin : undefined;
     server.setRequestHandler(ListResourcesRequestSchema, () => ({
       resources: [
@@ -259,22 +260,30 @@ export class McpService extends BaseService {
           description: 'The photos a search found, as a grid.',
           mimeType: MCP_APP_MIME_TYPE,
         },
+        {
+          uri: RECAP_URI,
+          name: 'recap',
+          title: 'Frameleaf weekly recap',
+          description: 'The best photos of a week, as a grid.',
+          mimeType: MCP_APP_MIME_TYPE,
+        },
       ],
     }));
     server.setRequestHandler(ReadResourceRequestSchema, async ({ params }) => {
-      if (params.uri !== GRID_URI) {
+      const uri = [GRID_URI, RECAP_URI].find((known) => known === params.uri);
+      if (!uri) {
         throw new McpError(ErrorCode.InvalidParams, 'Unknown Frameleaf resource');
       }
       await this.recordAccountEvent({
         userId,
         action: 'mcp-ui-fetched',
         subject: app.clientName,
-        detail: JSON.stringify({ clientId: app.clientId, grantId: app.grantId, resource: GRID_URI }),
+        detail: JSON.stringify({ clientId: app.clientId, grantId: app.grantId, resource: uri }),
       });
       return {
         contents: [
           {
-            uri: GRID_URI,
+            uri,
             mimeType: MCP_APP_MIME_TYPE,
             text: GRID_HTML,
             // The thumbnails and the logo load from this server; the card draws its own border.
@@ -291,9 +300,9 @@ export class McpService extends BaseService {
    */
   private async gridMeta(
     auth: AuthDto,
-    query: string,
     results: { id: string; reasons?: string[] }[],
     previewUrl: (assetId: string) => Promise<string>,
+    { openPath, ...shown }: { openPath: string; total: number; week?: string },
   ): Promise<GridMeta | undefined> {
     try {
       const { server } = await this.getConfig({ withCache: true });
@@ -309,11 +318,9 @@ export class McpService extends BaseService {
       const resource = auth.oauthApp?.resource;
       return {
         serverName: server.name.trim(),
-        total: results.length,
+        ...shown,
         items,
-        ...(resource && {
-          openUrl: new URL(`/search?query=${encodeURIComponent(JSON.stringify({ query }))}`, resource).href,
-        }),
+        ...(resource && { openUrl: new URL(openPath, resource).href }),
       };
     } catch (error) {
       this.logger.warn(`Could not build MCP Apps grid card: ${error}`);
@@ -442,7 +449,33 @@ export class McpService extends BaseService {
         },
         undefined,
         undefined,
-        ({ query }, results) => this.gridMeta(auth, query, results, previewUrl),
+        {
+          uri: GRID_URI,
+          meta: ({ query }, results) =>
+            this.gridMeta(auth, results, previewUrl, {
+              openPath: `/search?query=${encodeURIComponent(JSON.stringify({ query }))}`,
+              total: results.length,
+            }),
+        },
+      ),
+      get_recap: tool(
+        withNotice('Read the newest weekly recap: the best photos and videos of that week. Null when there is none.'),
+        'library:read',
+        z.strictObject({}),
+        async () => ({ recap: await this.latestRecap(auth) }),
+        undefined,
+        undefined,
+        {
+          uri: RECAP_URI,
+          meta: async (_, { recap }) =>
+            recap
+              ? this.gridMeta(auth, recap.assets, previewUrl, {
+                  openPath: `/memories/${recap.id}`,
+                  total: recap.newCount,
+                  week: recap.weekOf,
+                })
+              : undefined,
+        },
       ),
       get_asset: tool(
         withNotice('Read photo or video details and a temporary thumbnail URL.'),
@@ -591,6 +624,34 @@ export class McpService extends BaseService {
         },
       ),
     };
+  }
+
+  /** FL-1015: the newest weekly recap (FL-970) this session may see, or null. */
+  private async latestRecap(auth: AuthDto) {
+    // ponytail: a recap is an event story, so it is looked for in the newest MAX_RESULTS of them; a repository filter
+    // on `recap` if a library ever makes more stories than that between two recaps
+    const stories = await this.memories.search(auth, {
+      type: MemoryType.EventStory,
+      size: MAX_RESULTS,
+      page: 1,
+      isTrashed: false,
+    });
+    for (const { id, title, data, recap, assets } of stories) {
+      const visible = assets.filter(visibleAsset);
+      if (recap && visible.length > 0) {
+        const { title: story, assetCount } = data as { title?: string; assetCount?: number };
+        return {
+          id,
+          title: shortText(title ?? story),
+          /** The Monday the week starts on. */
+          weekOf: recap.week,
+          /** The week's new photos and videos, of which `assets` are the best. */
+          newCount: Math.max(assetCount ?? 0, visible.length),
+          assets: visible.map((asset) => assetSummary(asset)),
+        };
+      }
+    }
+    return null;
   }
 
   private async requireVisibleOwnedAssets(auth: AuthDto, permission: Permission, assetIds: string[]) {

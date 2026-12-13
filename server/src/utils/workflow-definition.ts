@@ -119,7 +119,7 @@ export const mapWorkflowActions = <T>(
 
 export type WorkflowRunPath = Array<{ blockId: string; pathId: string | null }>;
 
-/** FL-1977: what one photo does, in order: an action (with what to do if it fails), or a block with settings. */
+/** FL-1977: what one photo does, in order: an action (with what to do if it fails), or a block. */
 export type WorkflowPlanItem =
   | {
       type: 'action';
@@ -127,93 +127,125 @@ export type WorkflowPlanItem =
       /** If a step fails: try again this many times, then run these and carry on. */
       onError?: { blockId: string; pathId: string | null; retries: number; items: WorkflowPlanItem[] };
     }
-  | {
-      type: 'block';
-      block: WorkflowDefinitionBlock;
-      /** How many paths were chosen before the photo reached this block; a run that stops here keeps those. */
-      decided: number;
-    };
+  | { type: 'block'; block: WorkflowDefinitionBlock };
+
+/** An item still to run; `afterFailure` for one on the path of a step that failed. */
+export type WorkflowPendingItem = { item: WorkflowPlanItem; afterFailure: boolean };
+
+/** If / otherwise and Choose a path: the photo takes one of its paths, chosen as it gets there (FL-2008). */
+export const isPathBlock = (block: WorkflowDefinitionBlock) => block.kind === 'split' || block.kind === 'switch';
 
 /**
- * What one photo runs, in order, and the path it took at each block it reached. A path's condition is
- * checked by `matches`; a path without one takes every photo left. A photo no path takes goes straight
- * on to the step after the block. `forced` (a retry) takes the paths an earlier attempt took instead of
- * checking again, so the retry carries on down the path the photo was on. `answer` is what Ask me first
- * was told (FL-1976).
+ * One list of steps as what a photo runs, in order. A block with paths is one item: the run puts the steps
+ * of the path it takes in its place when it gets there.
  */
-export async function planWorkflowRun(
-  nodes: WorkflowDefinitionNode[],
-  matches: (source: WorkflowSource) => Promise<boolean>,
-  forced?: WorkflowRunPath | null,
-  answer?: string,
-): Promise<{ actions: WorkflowDefinitionStep[]; items: WorkflowPlanItem[]; path: WorkflowRunPath }> {
-  const path: WorkflowRunPath = [];
-  const taken = new Map((forced ?? []).map((entry) => [entry.blockId, entry.pathId]));
-  const walk = async (steps: WorkflowDefinitionNode[]): Promise<WorkflowPlanItem[]> => {
-    const items: WorkflowPlanItem[] = [];
-    for (const [index, node] of steps.entries()) {
-      if (!isDefinitionBlock(node)) {
-        items.push({ type: 'action', step: node });
-        continue;
-      }
-      if (node.kind === 'onError') {
-        // guards the action before it; one with no action before it has nothing to guard
-        // the action written just before it: after a split, the last item is an action inside a path
-        const before = steps[index - 1];
-        const guarded = items.at(-1);
-        const failed = node.paths[0];
-        if (guarded?.type === 'action' && guarded.step === before && !guarded.onError) {
-          guarded.onError = {
-            blockId: node.id,
-            pathId: failed?.id ?? null,
-            retries: retriesOf(node),
-            items: failed ? await walk(failed.steps) : [],
-          };
-        }
-        continue;
-      }
-      if (node.kind !== 'split' && node.kind !== 'switch') {
-        items.push({ type: 'block', block: node, decided: path.length });
-        continue;
-      }
-      let chosen: WorkflowDefinitionPath | undefined;
-      const forcedId = taken.get(node.id);
-      // a forced path the block no longer has (it was edited since) is decided again
-      if (taken.has(node.id) && (forcedId === null || node.paths.some((candidate) => candidate.id === forcedId))) {
-        chosen = node.paths.find((candidate) => candidate.id === forcedId);
-      } else {
-        for (const candidate of node.paths) {
-          if (!candidate.source || (isAnswerSplit(node) ? answer === 'yes' : await matches(candidate.source))) {
-            chosen = candidate;
-            break;
-          }
-        }
-      }
-      path.push({ blockId: node.id, pathId: chosen?.id ?? null });
-      if (chosen) items.push(...(await walk(chosen.steps)));
-    }
-    return items;
-  };
-  const items = await walk(nodes);
-  return { actions: items.flatMap((item) => (item.type === 'action' ? [item.step] : [])), items, path };
-}
-
-/**
- * FL-1976: what is left for a run that stopped at block `blockId`: the steps after it, and when it sits
- * in a failure path, the rest of that path and then what follows the step it guards.
- */
-export const itemsAfterBlock = (
-  items: WorkflowPlanItem[],
-  blockId: string,
-): Array<{ item: WorkflowPlanItem; afterFailure: boolean }> | undefined => {
-  for (const [index, item] of items.entries()) {
-    const rest = () => items.slice(index + 1).map((next) => ({ item: next, afterFailure: false }));
-    if (item.type === 'block') {
-      if (item.block.id === blockId) return rest();
+export const planWorkflowItems = (nodes: WorkflowDefinitionNode[]): WorkflowPlanItem[] => {
+  const items: WorkflowPlanItem[] = [];
+  for (const node of nodes) {
+    if (!isDefinitionBlock(node)) {
+      items.push({ type: 'action', step: node });
       continue;
     }
-    const inFailurePath = item.onError && itemsAfterBlock(item.onError.items, blockId);
-    if (inFailurePath) return [...inFailurePath.map((next) => ({ ...next, afterFailure: true })), ...rest()];
+    if (node.kind !== 'onError') {
+      items.push({ type: 'block', block: node });
+      continue;
+    }
+    // guards the action just before it; one with no action there has nothing to guard
+    const guarded = items.at(-1);
+    const failed = node.paths[0];
+    if (guarded?.type === 'action' && !guarded.onError) {
+      guarded.onError = {
+        blockId: node.id,
+        pathId: failed?.id ?? null,
+        retries: retriesOf(node),
+        items: failed ? planWorkflowItems(failed.steps) : [],
+      };
+    }
+  }
+  return items;
+};
+
+/** The paths a run took so far, by block; null for a photo no path took. */
+export type WorkflowTakenPaths = Map<string, string | null>;
+
+/**
+ * The path already taken at a block: null when no path took the photo, undefined when that is still to be
+ * decided, as it is when the block no longer has the path (it was edited since).
+ */
+export const takenPath = (
+  block: WorkflowDefinitionBlock,
+  taken: WorkflowTakenPaths,
+): WorkflowDefinitionPath | null | undefined => {
+  const pathId = taken.get(block.id);
+  return pathId === null ? null : block.paths.find((path) => path.id === pathId);
+};
+
+/**
+ * Chooses the path of a block for the photo as it is now: the first whose condition `matches`; a path
+ * without one takes every photo left, and a photo no path takes (null) goes straight on to the step after
+ * the block. `answer` is what Ask me first was told (FL-1976).
+ */
+export const choosePath = async (
+  block: WorkflowDefinitionBlock,
+  matches: (source: WorkflowSource) => Promise<boolean>,
+  answer?: string,
+): Promise<WorkflowDefinitionPath | null> => {
+  for (const path of block.paths) {
+    if (!path.source || (isAnswerSplit(block) ? answer === 'yes' : await matches(path.source))) return path;
+  }
+  return null;
+};
+
+/**
+ * The failure paths around a block. A split around it is not told: its choice is recorded as the photo passes it,
+ * so one with none was added while the photo waited, and its condition was never checked.
+ */
+const pathTo = (nodes: WorkflowDefinitionNode[], blockId: string): WorkflowRunPath | undefined => {
+  for (const node of nodes) {
+    if (!isDefinitionBlock(node)) continue;
+    if (node.id === blockId) return [];
+    for (const path of node.paths) {
+      const rest = pathTo(path.steps, blockId);
+      if (rest) return node.kind === 'onError' ? [{ blockId: node.id, pathId: path.id }, ...rest] : rest;
+    }
+  }
+};
+
+/**
+ * Where a retry or a resumed run carries on: what it leaves out, what is still to run from the first item
+ * `isStart` accepts, and the path that led there. Blocks on the way go down the path in `taken`; nothing is
+ * found behind a block the photo had not reached. `blockId` names a block the run stopped at: the failure
+ * paths around it count as taken.
+ */
+export const resumeWorkflowItems = (
+  nodes: WorkflowDefinitionNode[],
+  taken: WorkflowTakenPaths,
+  isStart: (item: WorkflowPlanItem) => boolean,
+  blockId?: string,
+): { skipped: WorkflowPlanItem[]; pending: WorkflowPendingItem[]; path: WorkflowRunPath } | undefined => {
+  const way = new Map([
+    ...(blockId === undefined ? [] : (pathTo(nodes, blockId) ?? [])).map(
+      (step) => [step.blockId, step.pathId] as const,
+    ),
+    ...taken,
+  ]);
+  const skipped: WorkflowPlanItem[] = [];
+  const path: WorkflowRunPath = [];
+  const pending = planWorkflowItems(nodes).map((item) => ({ item, afterFailure: false }));
+  for (let next = pending[0]; next; next = pending[0]) {
+    const { item, afterFailure } = next;
+    if (isStart(item)) return { skipped, pending, path };
+    pending.shift();
+    skipped.push(item);
+    if (item.type === 'block') {
+      const chosen = isPathBlock(item.block) ? takenPath(item.block, way) : undefined;
+      if (chosen === undefined) continue;
+      path.push({ blockId: item.block.id, pathId: chosen?.id ?? null });
+      pending.unshift(...planWorkflowItems(chosen?.steps ?? []).map((step) => ({ item: step, afterFailure })));
+    } else if (item.onError && way.has(item.onError.blockId)) {
+      path.push({ blockId: item.onError.blockId, pathId: item.onError.pathId });
+      pending.unshift(...item.onError.items.map((step) => ({ item: step, afterFailure: true })));
+    }
   }
 };
 

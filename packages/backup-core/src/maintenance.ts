@@ -34,15 +34,20 @@ export function retain(snapshots: { key: string; time: string }[], policy: Reten
   return keep;
 }
 
-/** Adds every blob a tree needs to `live`. With `missing`, a blob that isn't stored is noted there instead of thrown. */
+/**
+ * Adds every blob a tree needs to `live`. With `damaged`, a folder or chunk list that can't be read is passed over
+ * instead of thrown, and `damaged` is told which pack holds it. One that isn't stored at all shows as live and not in the index.
+ */
 async function mark(
   repository: Repository,
   tree: string,
   live: Set<string>,
   /** Trees already walked. Kept apart from `live`: a file's chunk can have the same id as a folder's tree. */
   visited: Set<string>,
-  missing?: Set<string>,
+  damaged?: (pack: string) => void,
+  signal?: AbortSignal,
 ): Promise<void> {
+  signal?.throwIfAborted();
   if (visited.has(tree)) {
     return;
   }
@@ -52,11 +57,14 @@ async function mark(
     try {
       return await repository.readBlob(id);
     } catch (error) {
-      if (missing && (error instanceof MissingBlobError || error instanceof UnsealError)) {
-        missing.add(id);
-        return null;
+      if (!damaged) {
+        throw error;
       }
-      throw error;
+      if (!(error instanceof MissingBlobError)) {
+        await repository.assertDamage(error);
+        damaged(repository.index.get(id)!.pack);
+      }
+      return null;
     }
   };
   const data = await read(tree);
@@ -65,7 +73,7 @@ async function mark(
   }
   for (const entry of (JSON.parse(data.toString()) as { entries: Entry[] }).entries) {
     if (entry.tree) {
-      await mark(repository, entry.tree, live, visited, missing);
+      await mark(repository, entry.tree, live, visited, damaged, signal);
     }
     for (const id of entry.chunks ?? []) {
       live.add(id);
@@ -88,10 +96,14 @@ export interface VerifyReport {
   /** Pieces a backup needs that storage does not hold. */
   missing: string[];
   packsRead: number;
-  /** Packs whose content no longer matches what was written. */
+  /** Packs whose content no longer matches what was written: read in full, or holding a folder or chunk list that doesn't open. */
   damagedPacks: string[];
+  /** Pieces a backup needs whose only stored copy is in a pack found damaged, now or by an earlier check. They may not open. */
+  unsafe: number;
   /** Index objects that can no longer be opened. Nothing is lost: packs describe themselves. The next prune replaces them. */
   damagedIndexes: string[];
+  /** The newest stored backup opens, and every piece it needs is stored outside the packs found damaged. */
+  newestComplete: boolean;
   /** With damaged packs: whether they were noted in storage, so the next backup stores their pieces again. */
   damageRecorded?: boolean;
 }
@@ -101,6 +113,14 @@ export interface VerifyOptions {
   readPack?: (pack: string, index: number) => boolean;
   /** False to change nothing at all. By default damaged packs are noted in storage, so the next backup stores their pieces again. */
   recordDamage?: boolean;
+  /** Packs known to be damaged that storage has no note of. */
+  knownDamaged?: Iterable<string>;
+  /** Told of each damaged pack as it is found, so a check that ends early doesn't lose it. */
+  onDamage?: (pack: string) => void;
+  /** Stops the check between one stored object and the next. */
+  signal?: AbortSignal;
+  /** Called as the check goes. A step is one backup walked or one pack read, so steps differ a lot in length. */
+  onProgress?: (progress: { done: number; total: number }) => void;
 }
 
 /**
@@ -108,10 +128,16 @@ export interface VerifyOptions {
  * (see `Repository.recordDamagedPacks`), so the next backup stores those pieces again from the files.
  */
 export async function verify(repository: Repository, options: VerifyOptions = {}): Promise<VerifyReport> {
-  await repository.loadIndex();
+  await repository.loadIndex(options.knownDamaged);
   const live = new Set<string>();
   const visited = new Set<string>();
-  const missing = new Set<string>();
+  const damagedPacks = new Set<string>();
+  const hurt = (pack: string) => {
+    if (!damagedPacks.has(pack)) {
+      damagedPacks.add(pack);
+      options.onDamage?.(pack);
+    }
+  };
   const report: VerifyReport = {
     snapshots: 0,
     blobs: 0,
@@ -119,32 +145,44 @@ export async function verify(repository: Repository, options: VerifyOptions = {}
     missing: [],
     packsRead: 0,
     damagedPacks: [],
+    unsafe: 0,
     damagedIndexes: [...repository.damagedIndexes],
+    newestComplete: false,
   };
-  for (const { key } of await repository.listSnapshots()) {
+  const snapshots = await repository.listSnapshots();
+  const packs = (await repository.store.list('p/'))
+    .map((object) => object.key)
+    .sort()
+    .filter((pack, index) => options.readPack?.(pack, index));
+  const total = snapshots.length + packs.length;
+  let done = 0;
+  const step = () => options.onProgress?.({ done: done++, total });
+  // Newest first: what it needs is then the start of `live`.
+  let newest = 0;
+  for (const { key } of snapshots.toReversed()) {
+    options.signal?.throwIfAborted();
+    step();
+    let tree: string;
     try {
-      await mark(repository, (await repository.readSnapshot(key)).tree, live, visited, missing);
-      report.snapshots++;
+      tree = (await repository.readSnapshot(key)).tree;
     } catch (error) {
-      if (!(error instanceof UnsealError)) {
-        throw error;
-      }
+      await repository.assertDamage(error);
       report.damagedSnapshots.push(key);
-    }
-  }
-  for (const id of live) {
-    if (!repository.index.has(id)) {
-      missing.add(id);
-    }
-  }
-  report.blobs = live.size;
-  report.missing = [...missing].sort();
-
-  const packs = (await repository.store.list('p/')).map((object) => object.key).sort();
-  for (const [index, pack] of packs.entries()) {
-    if (!options.readPack?.(pack, index)) {
       continue;
     }
+    await mark(repository, tree, live, visited, hurt, options.signal);
+    report.snapshots++;
+    if (key === snapshots.at(-1)!.key) {
+      newest = live.size;
+    }
+  }
+  report.damagedSnapshots.sort();
+  report.blobs = live.size;
+  report.missing = [...live].filter((id) => !repository.index.has(id)).sort();
+
+  for (const pack of packs) {
+    options.signal?.throwIfAborted();
+    step();
     report.packsRead++;
     try {
       const body = await repository.store.get(pack);
@@ -155,8 +193,23 @@ export async function verify(repository: Repository, options: VerifyOptions = {}
           throw new UnsealError();
         }
       }
-    } catch {
-      report.damagedPacks.push(pack);
+    } catch (error) {
+      // Storage that can't be reached, or won't answer, says nothing about the pack: the check ends instead.
+      await repository.assertDamage(error);
+      hurt(pack);
+    }
+  }
+  report.damagedPacks = [...damagedPacks].sort();
+  const damaged = new Set([...repository.suspectPacks, ...damagedPacks]);
+  report.newestComplete = newest > 0;
+  let at = 0;
+  for (const id of live) {
+    const pack = repository.index.get(id)?.pack;
+    if (pack && damaged.has(pack)) {
+      report.unsafe++;
+    }
+    if (at++ < newest && (!pack || damaged.has(pack))) {
+      report.newestComplete = false;
     }
   }
   if (report.damagedPacks.length > 0 && options.recordDamage !== false) {
@@ -176,6 +229,8 @@ export interface PruneOptions {
    * `snapshots` is oldest first. Whatever it answers, the newest backup is kept.
    */
   keep?: (snapshots: { key: string; time: string }[]) => Iterable<string>;
+  /** Told of each backup right before it is removed. */
+  onRemove?: (snapshot: string) => void;
   /** Works out what a prune would remove and changes nothing. */
   dryRun?: boolean;
   now?: Date;
@@ -293,6 +348,7 @@ export async function prune(repository: Repository, options: PruneOptions = {}):
     };
   }
   for (const key of removedSnapshots) {
+    options.onRemove?.(key);
     await repository.store.delete(key);
   }
   for (const move of moves) {

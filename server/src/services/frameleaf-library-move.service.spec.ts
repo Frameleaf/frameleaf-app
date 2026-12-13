@@ -4,6 +4,7 @@ import {
   FrameleafLibraryMoveService,
   LIBRARY_MOVE_LEASE_MS,
   LIBRARY_MOVE_RESTART_GRACE_MS,
+  LIBRARY_MOVE_STALLED_MS,
 } from 'src/services/frameleaf-library-move.service.js';
 import { libraryMoveFence } from 'src/utils/frameleaf-library-move-fence.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
@@ -60,6 +61,41 @@ describe(FrameleafLibraryMoveService.name, () => {
     const stored = metadata.get(SystemMetadataKey.FrameleafLibraryMovePause) as any;
     expect(stored.queues).not.toContain(QueueName.SmartSearch);
     expect(stored.leaseExpiresAt).toBe(new Date(Date.now() + LIBRARY_MOVE_LEASE_MS).toISOString());
+  });
+
+  it('tells everyone signed in about the pause, and that it was left unfinished once the Manager goes quiet', async () => {
+    await expect(sut.notice()).resolves.toEqual({
+      paused: false,
+      stalled: false,
+      lastContactAt: null,
+      leaseExpiresAt: null,
+    });
+    await sut.pause('op-1');
+    vi.setSystemTime(Date.now() + LIBRARY_MOVE_STALLED_MS - 1);
+    await expect(sut.notice()).resolves.toMatchObject({ paused: true, stalled: false });
+    vi.setSystemTime(Date.now() + 1);
+    await expect(sut.notice()).resolves.toMatchObject({
+      paused: true,
+      stalled: true,
+      lastContactAt: '2026-10-14T12:00:00.000Z',
+      leaseExpiresAt: '2026-10-14T14:00:00.000Z',
+    });
+
+    // reading the notice never renews; the Manager's own poll does
+    await sut.status('op-1');
+    await expect(sut.notice()).resolves.toMatchObject({ stalled: false });
+  });
+
+  it('gives the Manager the full wait again after a restart', async () => {
+    metadata.set(SystemMetadataKey.FrameleafLibraryMovePause, {
+      operationId: 'op-1',
+      pausedAt: '2026-10-14T08:00:00.000Z',
+      leaseExpiresAt: '2026-10-14T10:00:00.000Z',
+      queues: [],
+    });
+    await expect(sut.notice()).resolves.toMatchObject({ stalled: true, lastContactAt: '2026-10-14T08:00:00.000Z' });
+    await sut.onBootstrap();
+    await expect(sut.notice()).resolves.toMatchObject({ stalled: false, lastContactAt: '2026-10-14T12:00:00.000Z' });
   });
 
   it('is not drained while a job or a write request is still in flight', async () => {

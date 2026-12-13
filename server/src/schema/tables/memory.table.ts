@@ -13,6 +13,7 @@ import type { Generated, Timestamp } from '@frameleaf/sql-tools';
 import { UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
 import { MemoryType } from 'src/enum.js';
 import { memory_delete_audit } from 'src/schema/functions.js';
+import { AlbumTable } from 'src/schema/tables/album.table.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
 
 @Table('memory')
@@ -72,6 +73,13 @@ export class MemoryTable {
   /** FL-880: the occasion a person recap was made for (`OccasionKind`); null for every other memory */
   @Column({ type: 'text', nullable: true })
   occasion!: string | null;
+
+  /**
+   * FL-829: the shared space a memory of other members' items was made from; null for the owner's own. Deleting
+   * the space deletes its memories; leaving it hides them at once and the next generation removes them.
+   */
+  @ForeignKeyColumn(() => AlbumTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', nullable: true })
+  sourceSpaceId!: string | null;
 
   @UpdateIdColumn({ index: true })
   updateId!: Generated<string>;

@@ -822,4 +822,47 @@ describe(TakeoutRepository.name, () => {
       await expect(sut.getAlbumFor(user.id, 'flickr', 'Trips')).resolves.toBe(flickr.id);
     });
   });
+
+  it('reads a chat export’s files across folders and sums what its chats leave out (FL-1048)', async () => {
+    const { ctx, sut } = setup();
+    const { user } = await ctx.newUser();
+    const { row, source } = await seedImport(sut, user.id);
+    const photo = await seedItem(sut, row.id, source.id, { name: 'IMG-20240102-WA0001.jpg', folder: 'Media' });
+    const chats = [
+      { stickers: 2, voiceNotes: 1, audio: 0, documents: 3, other: 0, notIncluded: 4 },
+      { stickers: 1, voiceNotes: 0, audio: 5, documents: 0, other: 6, notIncluded: 0 },
+    ];
+    for (const [index, skipped] of chats.entries()) {
+      const name = `chat-${index}.txt`;
+      const id = takeoutStableId(`${source.id}:${name}`);
+      await sut.recordFile({
+        id,
+        importId: row.id,
+        sourceId: source.id,
+        entryName: name,
+        relativePath: name,
+        folder: '',
+        name,
+        kind: 'sidecar',
+        path: `/staging/${id}`,
+        size: 10,
+        checksum: randomBytes(32),
+        legacyChecksum: randomBytes(20),
+        modifiedAt: new Date(0),
+        metadata: { chat: { skipped } } as never,
+      });
+    }
+
+    const files = await sut.files(row.id);
+    expect(files).toHaveLength(3);
+    expect(files.find(({ id }) => id === photo)).toMatchObject({ folder: 'Media', path: `/staging/${photo}` });
+    await expect(sut.chatSkipped(row.id)).resolves.toEqual({
+      skippedStickers: 3,
+      skippedVoiceNotes: 1,
+      skippedAudio: 5,
+      skippedDocuments: 3,
+      skippedOther: 6,
+      notIncluded: 4,
+    });
+  });
 });

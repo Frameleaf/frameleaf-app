@@ -46,6 +46,12 @@ export type AccountPreferencesDraft = {
   'memories.occasions': boolean;
   /** FL-880: whose dates they use; `auto` follows the account's language and country. */
   'memories.occasionRegion': string;
+  /** FL-2019: one photo from this day in past years, on the person's phones. */
+  'memories.onThisDayPush': boolean;
+  /** HH:mm, on each phone's own clock. */
+  'memories.pushTime': string;
+  /** The time zone for a phone that has not told the server its own: this browser's, sent with the time. */
+  'memories.pushTimeZone': string;
   'people.enabled': boolean;
   'people.sidebarWeb': boolean;
   /** `null` while the field is empty. */
@@ -217,6 +223,9 @@ export const createDefaultDraft = (): AccountPreferencesDraft => ({
   'memories.duration': 5,
   'memories.occasions': true,
   'memories.occasionRegion': 'auto',
+  'memories.onThisDayPush': true,
+  'memories.pushTime': '09:00',
+  'memories.pushTimeZone': '',
   'people.enabled': true,
   'people.sidebarWeb': true,
   'people.minimumFaces': 3,
@@ -288,6 +297,9 @@ export const draftFromPreferences = (preferences: UserPreferencesResponseDto): A
   'memories.duration': preferences.memories.duration,
   'memories.occasions': preferences.memories.occasions ?? true,
   'memories.occasionRegion': preferences.memories.occasionRegion ?? 'auto',
+  'memories.onThisDayPush': preferences.memories.onThisDayPush ?? true,
+  'memories.pushTime': preferences.memories.pushTime ?? '09:00',
+  'memories.pushTimeZone': preferences.memories.pushTimeZone ?? '',
   'people.enabled': preferences.people.enabled,
   'people.sidebarWeb': preferences.people.sidebarWeb,
   'people.minimumFaces': preferences.people.minimumFaces ?? 3,
