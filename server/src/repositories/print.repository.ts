@@ -488,8 +488,11 @@ export class PrintRepository {
     return rows;
   }
 
-  /** The file to print a photo from: the rendered edit when one is named, else its full-size image (edited first) or original. */
-  async getPrintSource(assetId: string, revisionId: string | null): Promise<PrintSource | undefined> {
+  /**
+   * The file to print a photo from: the rendered edit when one is named, else its full-size image (edited first) or
+   * original. `unedited` is for a client gallery, whose picture without a rendered edit is the photo as it was taken.
+   */
+  async getPrintSource(assetId: string, revisionId: string | null, unedited = false): Promise<PrintSource | undefined> {
     if (revisionId) {
       const { rows } = await sql<{ path: string }>`
         SELECT "masterPath" AS path FROM public.asset_develop_revision
@@ -501,6 +504,7 @@ export class PrintRepository {
     const { rows } = await sql<{ path: string }>`
       SELECT COALESCE(
         (SELECT file.path FROM asset_file file WHERE file."assetId" = asset.id AND file.type = ${AssetFileType.FullSize}
+            AND NOT (${unedited}::boolean AND file."isEdited")
           ORDER BY file."isEdited" DESC LIMIT 1),
         asset."originalPath") AS path
       FROM asset WHERE asset.id = ${assetId}::uuid AND asset.type = ${AssetType.Image}`.execute(this.db);

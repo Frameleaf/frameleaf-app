@@ -856,7 +856,7 @@ export class PrintService extends BaseService {
               path.join(folder, `${index + 1}.pdf`),
               { ppi: this.lab.filePpi(), complete: true, viewerId: null },
             )
-          : await this.renderPhotoFile(item, path.join(folder, `${index + 1}.jpg`));
+          : await this.renderPhotoFile(order, item, path.join(folder, `${index + 1}.jpg`));
         items[index] = { ...item, file };
         await this.printRepository.updateOrder(order.id, { items });
       }
@@ -880,14 +880,20 @@ export class PrintService extends BaseService {
       });
       return JobStatus.Success;
     } catch (error) {
-      if (error instanceof LockedKeyUnavailableError) {
+      const locked = error instanceof LockedKeyUnavailableError;
+      const late = Date.now() - new Date(order.createdAt).getTime() >= RENDER_GIVE_UP_MS;
+      if (locked && !late) {
         deferForLockedKey(error);
         return JobStatus.Failed;
       }
       this.logger.error(`Print order ${order.id} could not be prepared: ${error}`);
       const refused = error instanceof PrintRefusedError;
-      if (!refused && Date.now() - new Date(order.createdAt).getTime() < RENDER_GIVE_UP_MS) return JobStatus.Failed;
-      const failure = refused ? error.message : 'The print files could not be made. Nothing was sent to the print lab.';
+      if (!refused && !late) return JobStatus.Failed;
+      const failure = refused
+        ? error.message
+        : locked
+          ? 'A photo in this order is Locked and was not unlocked in time. Nothing was sent to the print lab.'
+          : 'The print files could not be made. Nothing was sent to the print lab.';
       await this.printRepository.updateOrder(order.id, { items, fulfilment: 'failed', failure });
       await this.removeOrderFiles(order);
       await this.notify(order, 'print-order-failed');
@@ -946,23 +952,35 @@ export class PrintService extends BaseService {
     );
   }
 
-  private async renderPhotoFile(item: PrintOrderItem, out: string) {
+  private async renderPhotoFile(order: Pick<PrintOrderRow, 'shootId'>, item: PrintOrderItem, out: string) {
     const product = productById(item.productId);
     const size = product && sizeById(product, item.sizeId ?? undefined);
     if (!size) throw new Error(`Unknown size ${item.productId}:${item.sizeId}`);
-    const source = await this.printRepository.getPrintSource(item.assetId!, item.revisionId);
+    const source = await this.printRepository.getPrintSource(item.assetId!, item.revisionId, !!order.shootId);
     if (!source) throw new PrintRefusedError('A photo in this order has no file to print from.');
     const print = { out, size, crop: item.crop ?? DEFAULT_CROP, ppi: this.lab.filePpi() };
     await this.picture(source.path, null)((file) => renderPrintFile({ ...print, source: file }));
     return out;
   }
 
-  /** A stored file as something sharp can open: a Locked one decrypted for that long, a RAW one as its picture. */
+  /**
+   * A stored file as something sharp can open: a Locked one decrypted for that long, a RAW one as its picture. An order
+   * (no viewer) is never printed from the small picture a camera keeps inside a RAW file nothing here can develop.
+   */
   private picture(source: string, viewerId: string | null): PrintPicture {
     return (use) =>
       withPlainCopy(
         source,
-        async (file) => use(mimeTypes.isRaw(file) ? (await this.mediaRepository.renderRaw(file)).buffer : file),
+        async (file) => {
+          if (!mimeTypes.isRaw(file)) return use(file);
+          const { rung, buffer } = await this.mediaRepository.renderRaw(file);
+          if (rung === 'preview' && !viewerId) {
+            throw new PrintRefusedError(
+              'A RAW photo in this order could not be developed for printing. Nothing was sent to the print lab.',
+            );
+          }
+          return use(buffer);
+        },
         { viewerId },
       );
   }

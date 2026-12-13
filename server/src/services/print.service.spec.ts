@@ -414,6 +414,15 @@ describe(PrintService.name, () => {
       mocks.notification.create.mockResolvedValue({ id: 'n' } as never);
       await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Failed);
       expect(prints.updateOrder).toHaveBeenLastCalledWith(ORDER, expect.objectContaining({ fulfilment: 'failed' }));
+
+      // nor is it printed from the small picture a camera keeps inside a RAW file
+      prints.getPrintSource.mockResolvedValue({ path: '/library/does-not-exist.dng', revisionId: null });
+      mocks.media.renderRaw.mockResolvedValue({ rung: 'preview', buffer: Buffer.alloc(0) });
+      await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Failed);
+      expect(prints.updateOrder).toHaveBeenLastCalledWith(
+        ORDER,
+        expect.objectContaining({ fulfilment: 'failed', failure: expect.stringContaining('RAW') }),
+      );
     });
   });
 
