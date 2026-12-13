@@ -56,15 +56,15 @@ export class CheckoutAttempt {
   constructor(
     private readonly storage?: Storage,
     private readonly storageKey = ATTEMPT_KEY,
-  ) {
-    try {
-      this.#key = storage?.getItem(storageKey) ?? undefined;
-    } catch {
-      // Storage blocked: this is a new attempt.
-    }
-  }
+  ) {}
 
   key(): string {
+    try {
+      // read each time: another tab may have started paying since
+      this.#key = this.storage?.getItem(this.storageKey) ?? this.#key;
+    } catch {
+      // Storage blocked: the attempt is this page's own.
+    }
     if (!this.#key) {
       this.#key = newRequestId() ?? '';
       try {

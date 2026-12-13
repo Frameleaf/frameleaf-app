@@ -241,6 +241,12 @@ describe(PrintService.name, () => {
         status: 409,
         response: { code: 'idempotency' },
       });
+
+      // still being charged by another request: the buyer keeps the key and asks again
+      prints.createOrder.mockImplementation((order) =>
+        Promise.resolve({ order: orderRow({ ...order, speedId: 'x', payment: 'pending' }), created: false }),
+      );
+      await expect(sut.createOrder(auth, dto)).rejects.toMatchObject({ response: { code: 'unconfirmed' } });
       expect(charge).not.toHaveBeenCalled();
     });
 

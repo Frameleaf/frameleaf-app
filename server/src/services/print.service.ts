@@ -604,6 +604,8 @@ export class PrintService extends BaseService {
     if (!created) {
       // The charge is for what was recorded, so a repeat may only ask for exactly that.
       if (!sameOrder(order, input)) {
+        // Another request may be charging it right now, so the buyer must not be sent off with a new key.
+        if (order.payment === 'pending') throw this.unconfirmed();
         throw new ConflictException({ message: 'This idempotency key belongs to another order', code: 'idempotency' });
       }
       // Pending again while it is tried again, so a crash mid-charge is settled like a first attempt's.
