@@ -257,6 +257,8 @@ export interface VideoPacketInfo {
 export interface VideoFormat {
   formatName?: string;
   formatLongName?: string;
+  /** FL-1930: the file's own start timecode (`HH:MM:SS:FF`, `;` before drop-frame frames); null when none. */
+  timecode?: string | null;
   duration: number;
   bitrate: number;
 }

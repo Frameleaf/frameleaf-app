@@ -268,6 +268,23 @@ describe('library media across editor remounts', () => {
     }
   })
 
+  it('records a source timecode the server names only after the video is placed', async () => {
+    const onChange = vi.fn()
+    const media = createLibraryMediaSeeder({ workspace, projectId: () => 'fl-late-timecode', onChange })
+    try {
+      await media.seed([libraryAsset])
+      expect(await getMedia(LIBRARY)).not.toHaveProperty('sourceTimecode')
+      onChange.mockClear()
+      await media.seed([{ ...libraryAsset, sourceTimecode: '14:22:31;07' }])
+      expect((await getMedia(LIBRARY))?.sourceTimecode).toBe('14:22:31;07')
+      expect(onChange).toHaveBeenCalledTimes(1)
+      await media.seed([{ ...libraryAsset, sourceTimecode: '14:22:31;07' }])
+      expect(onChange).toHaveBeenCalledTimes(1)
+    } finally {
+      media.dispose()
+    }
+  })
+
   it('frees the assets a failed seed never started, so a later seed adds them', async () => {
     let fail = true
     const media = createLibraryMediaSeeder({
@@ -311,6 +328,24 @@ describe('library media across editor remounts', () => {
       await waiting
       // The failed asset keeps its reservation; the one the failing seed never started is added.
       expect(await getProjectMediaIds('fl-overlap-retry')).toEqual([IMPORTED])
+    } finally {
+      media.dispose()
+    }
+  })
+
+  it('records the source timecode again on an item restored after a removal', async () => {
+    const media = createLibraryMediaSeeder({ workspace, projectId: () => 'fl-lib-timecode', onChange: () => {} })
+    const withTimecode = { ...libraryAsset, sourceTimecode: '14:22:31;07' }
+    try {
+      await media.seed([withTimecode])
+      await removeMediaFromProject('fl-lib-timecode', LIBRARY)
+      await deleteMedia(LIBRARY)
+      media.forget(LIBRARY)
+      // The Library view offers it without a timecode; the next host update names it again.
+      await media.restore([libraryAsset])
+      expect(await getMedia(LIBRARY)).not.toHaveProperty('sourceTimecode')
+      await media.seed([withTimecode])
+      expect((await getMedia(LIBRARY))?.sourceTimecode).toBe('14:22:31;07')
     } finally {
       media.dispose()
     }

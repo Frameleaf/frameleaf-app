@@ -247,7 +247,8 @@ select
   "pixelFormat",
   "colorTransfer",
   "dvProfile",
-  "dvBlSignalCompatibilityId"
+  "dvBlSignalCompatibilityId",
+  "sourceTimecode"
 from
   "asset_video"
 where
@@ -259,7 +260,8 @@ select
   "colorPrimaries",
   "colorMatrix",
   "pixelFormat",
-  "dvProfile"
+  "dvProfile",
+  "sourceTimecode"
 from
   "asset_video"
 where

@@ -673,6 +673,7 @@ export class AssetRepository {
               formatName: ref('excluded.formatName'),
               formatLongName: ref('excluded.formatLongName'),
               pixelFormat: ref('excluded.pixelFormat'),
+              sourceTimecode: ref('excluded.sourceTimecode'),
             })),
           ),
       );
@@ -1407,7 +1408,15 @@ export class AssetRepository {
   getVideoStreamsForDecode(ids: string[]) {
     return this.db
       .selectFrom('asset_video')
-      .select(['assetId', 'codecName', 'pixelFormat', 'colorTransfer', 'dvProfile', 'dvBlSignalCompatibilityId'])
+      .select([
+        'assetId',
+        'codecName',
+        'pixelFormat',
+        'colorTransfer',
+        'dvProfile',
+        'dvBlSignalCompatibilityId',
+        'sourceTimecode',
+      ])
       .where('assetId', '=', anyUuid(ids))
       .execute();
   }
@@ -1419,7 +1428,7 @@ export class AssetRepository {
   getVideoColor(id: string) {
     return this.db
       .selectFrom('asset_video')
-      .select(['colorTransfer', 'colorPrimaries', 'colorMatrix', 'pixelFormat', 'dvProfile'])
+      .select(['colorTransfer', 'colorPrimaries', 'colorMatrix', 'pixelFormat', 'dvProfile', 'sourceTimecode'])
       .where('assetId', '=', id)
       .executeTakeFirst();
   }
