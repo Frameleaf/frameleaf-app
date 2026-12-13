@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import test, { after, before } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { DEFAULT_SETTINGS, ServerBackup, type Run } from '../src/server-backup.js';
-import { skips } from '../src/server-backup-worker.js';
+import { inSlice, skips, sliceOf } from '../src/server-backup-worker.js';
 import { Store } from '../src/store.js';
 
 let root: string;
@@ -281,4 +281,184 @@ test('a run cut short by a restart is recorded as stopped, and turning off keeps
   service.turnOff();
   assert.equal(service.view()!.state, 'off');
   assert.equal(service.view()!.snapshots.length, 4);
+});
+
+// FL-2028: the check of what is stored.
+/** A server of its own with one backup made, so what a test breaks stays with it. */
+async function checkable(name: string, extra: Partial<typeof DEFAULT_SETTINGS> = {}) {
+  const documents = at('server', name);
+  await mkdir(documents, { recursive: true });
+  await writeFile(join(documents, 'letter.txt'), `the ${name} letter `.repeat(5000));
+  const state = new Store(at(`${name}-state`));
+  const open = () =>
+    new ServerBackup(state, {
+      target: { kind: 'folder', path: at(`${name}-repository`) },
+      inside: (path) => path.startsWith(documents),
+      always: [],
+    });
+  const made = { backups: open(), documents, state, open, repository: at(`${name}-repository`) };
+  await made.backups.turnOn({ ...DEFAULT_SETTINGS, folders: [documents], ...extra });
+  await assert.rejects(made.backups.check(), refused('server_backup_nothing_stored'));
+  await made.backups.backUp();
+  await ended(made.backups);
+  return made;
+}
+async function ended(backups: ServerBackup): Promise<Run> {
+  for (let tries = 0; tries < 1500; tries++) {
+    if (!backups.view()!.running) return backups.runs(1)[0]!;
+    await sleep(20);
+  }
+  throw new Error('The run did not finish');
+}
+const packs = async (repository: string) => (await readdir(join(repository, 'p'))).map((pack) => join(repository, 'p', pack));
+// 15 November 2026 is a Sunday.
+const sunday = (hour: number, minute = 0) => new Date(2026, 10, 15, hour, minute, 0);
+const monday = (hour: number, minute = 0) => new Date(2026, 10, 16, hour, minute, 0);
+
+test('a year of weekly checks reads every stored file once', () => {
+  const weeks = Array.from({ length: 52 }, (_, week) => sliceOf(new Date(sunday(3).getTime() + week * 7 * 86_400_000)));
+  for (const pack of ['p/00000000ffff', 'p/ffffffff0000', 'p/0123456789ab'])
+    assert.equal(weeks.filter((slice) => inSlice(pack, slice)).length, 1);
+});
+
+test('a check by hand is kept as its own result, removes nothing, and passes on sound backups', async () => {
+  const { backups, repository } = await checkable('sound');
+  assert.equal(backups.view()!.check, null);
+  const before = (await readdir(repository, { recursive: true })).sort();
+  await backups.check();
+  assert.equal(backups.view()!.running?.kind, 'verify');
+  await assert.rejects(backups.check(), refused('server_backup_busy'));
+  const run = await ended(backups);
+  assert.deepEqual([run.state, run.outcome], ['done', { kind: 'verify', snapshots: 1, missing: 0, damaged: 0, unsafe: 0 }]);
+  assert.deepEqual((await readdir(repository, { recursive: true })).sort(), before);
+  // Many backups later it is off the recent list, and still known.
+  for (let index = 0; index < 25; index++) {
+    const { id: _, ...value } = { ...run, kind: 'backup' as const, outcome: null };
+    (backups as any).store.db.prepare('INSERT INTO server_backup_runs (value) VALUES (?)').run(JSON.stringify(value));
+  }
+  const view = backups.view()!;
+  assert.ok(!view.runs.some((item) => item.kind === 'verify'));
+  assert.deepEqual([view.check?.state, view.check?.outcome?.snapshots, view.check?.complete], ['done', 1, null]);
+});
+
+test('missing pieces are found, and the next backup stores them again', async () => {
+  const { backups, repository } = await checkable('lost');
+  for (const pack of await packs(repository)) await rm(pack);
+  await backups.check();
+  const found = (await ended(backups)).outcome;
+  assert.ok(found?.kind === 'verify' && found.missing > 0);
+  // A check that is cut short afterwards doesn't hide that.
+  const { id: _, ...value } = { ...backups.runs(1)[0]!, state: 'stopped', outcome: null };
+  (backups as any).store.db.prepare('INSERT INTO server_backup_runs (value) VALUES (?)').run(JSON.stringify(value));
+  const { check } = backups.view()!;
+  assert.deepEqual([check?.state, check?.complete?.outcome], ['stopped', found]);
+
+  await backups.backUp();
+  assert.equal((await ended(backups)).state, 'done');
+  await backups.check();
+  assert.deepEqual((await ended(backups)).outcome, { kind: 'verify', snapshots: 2, missing: 0, damaged: 0, unsafe: 0 });
+});
+
+test('damage a check could only read about is handed to the next backup, which stores those pieces again', async () => {
+  const { backups, repository, state } = await checkable('worn');
+  const [pack] = await packs(repository);
+  const body = await readFile(pack!);
+  body[5]! ^= 1;
+  await writeFile(pack!, body);
+  // The week whose share this file is in, and, as in Cloud, storage the check can only read: no note can be left there.
+  const name = `p/${pack!.split(sep).at(-1)}`;
+  const week = Array.from({ length: 52 }, (_, index) => new Date(sunday(3).getTime() + index * 7 * 86_400_000)).find((date) => inSlice(name, sliceOf(date)))!;
+  await chmod(repository, 0o500);
+  await backups.check('you', week);
+  const found = (await ended(backups)).outcome;
+  await chmod(repository, 0o700);
+  assert.ok(found?.kind === 'verify' && found.unsafe > 0);
+  assert.ok(!('unnoted' in found));
+  assert.deepEqual(state.get<{ damaged: string[] }>('server-backup')!.damaged, [name]);
+  await backups.backUp();
+  const run = await ended(backups);
+  assert.ok(run.outcome?.kind === 'backup' && run.outcome.storedBytes > 0);
+  assert.deepEqual(state.get<{ damaged: string[] }>('server-backup')!.damaged, []);
+  assert.equal((await readdir(join(repository, 'd'))).length, 1);
+  await backups.check('you', week);
+  assert.deepEqual((await ended(backups)).outcome, { kind: 'verify', snapshots: 2, missing: 0, damaged: 0, unsafe: 0 });
+});
+
+test('the week’s check follows Sunday’s backup, once, also across a restart', async () => {
+  const { backups, open } = await checkable('weekly');
+  await backups.tick(sunday(1, 59));
+  await backups.tick(sunday(2));
+  assert.equal(backups.view()!.running?.kind, 'backup');
+  // It never overlaps the backup it follows.
+  await backups.tick(sunday(2, 1));
+  assert.equal(backups.view()!.running?.kind, 'backup');
+  await ended(backups);
+  const restarted = open();
+  await restarted.tick(sunday(2, 30));
+  assert.deepEqual([restarted.view()!.running?.kind, restarted.view()!.running?.trigger], ['verify', 'schedule']);
+  assert.equal((await ended(restarted)).state, 'done');
+  await restarted.tick(sunday(2, 31));
+  assert.equal(restarted.view()!.running, null);
+  // Monday's backup brings no check.
+  await restarted.tick(monday(2));
+  assert.equal((await ended(restarted)).kind, 'backup');
+  await restarted.tick(monday(2, 5));
+  assert.equal(restarted.view()!.running, null);
+});
+
+test('a check keeps to the owner’s hours: one that would start after them waits for the next night', async () => {
+  const { backups } = await checkable('hours', { schedule: { time: '02:00', stop: '05:00' } });
+  await backups.tick(sunday(1, 59));
+  await backups.tick(sunday(2));
+  await ended(backups);
+  await backups.tick(sunday(5));
+  await backups.tick(sunday(12));
+  assert.equal(backups.view()!.running, null);
+  await backups.tick(monday(1, 59));
+  await backups.tick(monday(2));
+  assert.equal((await ended(backups)).kind, 'backup');
+  await backups.tick(monday(2, 30));
+  assert.equal(backups.view()!.running?.kind, 'verify');
+  // And one still going when they end is stopped.
+  await backups.tick(monday(4, 59));
+  await backups.tick(monday(5));
+  const run = await ended(backups);
+  assert.equal(run.kind, 'verify');
+  assert.ok(['stopped', 'done'].includes(run.state));
+});
+
+test('a check gives way to a backup that is due, and can be stopped', async () => {
+  const { backups, repository } = await checkable('yields');
+  const kinds = () => backups.runs(2).map((run) => [run.kind, run.state]);
+  const stored = (await packs(repository)).length;
+  // Due while the check is still being set up: the backup waits for that, then takes its place.
+  const opening = backups.check();
+  await backups.tick(monday(1, 59));
+  await backups.tick(monday(2));
+  await opening;
+  assert.equal(backups.view()!.running?.kind, 'backup');
+  assert.equal((await ended(backups)).state, 'done');
+  assert.deepEqual(kinds(), [['backup', 'done'], ['verify', 'stopped']]);
+
+  // By hand too.
+  await backups.check();
+  await backups.backUp();
+  await ended(backups);
+  assert.deepEqual(kinds(), [['backup', 'done'], ['verify', 'stopped']]);
+  assert.ok((await packs(repository)).length >= stored);
+
+  await backups.check();
+  backups.stop();
+  const run = await ended(backups);
+  assert.deepEqual([run.kind, run.state], ['verify', 'stopped']);
+  assert.equal(backups.view()!.check?.state, 'stopped');
+});
+
+test('a week’s check that can’t start says so in the history', async () => {
+  const { backups, state } = await checkable('unstarted');
+  state.set('server-backup', { ...state.get<object>('server-backup')!, checkOwed: true });
+  await rm(at('unstarted-state', 'server-backup.key'));
+  await backups.tick(monday(1));
+  const run = backups.runs(1)[0]!;
+  assert.deepEqual([run.kind, run.trigger, run.state, run.error], ['verify', 'schedule', 'failed', 'server_backup_key_missing']);
 });

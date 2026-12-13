@@ -823,6 +823,13 @@ class Api {
     });
     return serverBackup.view();
   }
+  @Post('server-backup-check') async serverBackupCheck(@Body() input: unknown) {
+    z.object({}).strict().parse(input);
+    await serverBackup.check().catch((error) => {
+      throw error instanceof Refusal ? error : new Refusal(reasonOf(error), 502);
+    });
+    return serverBackup.view();
+  }
   @Post('server-backup-stop') serverBackupStop() {
     serverBackup.stop();
     return serverBackup.view();
