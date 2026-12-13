@@ -130,7 +130,7 @@
     }
     .is-stalled > :global(button) {
       min-height: 44px;
-      margin-inline-start: 32px;
+      margin-inline-start: var(--fl-space-8);
     }
   }
 </style>
