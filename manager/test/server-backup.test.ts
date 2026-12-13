@@ -478,6 +478,27 @@ test('a backup marked for clearing out that a check still finds is missed again 
   assert.ok(found?.kind === 'verify' && found.lost === 1);
 });
 
+test('a backup whose clearing out failed is missed when it goes before any check saw it', async () => {
+  const { backups, repository, state } = await checkable('refused');
+  const first = state.get<{ snapshots: { key: string }[] }>('server-backup')!.snapshots[0]!.key;
+  await backups.backUp();
+  const made = (await ended(backups)).outcome;
+  assert.ok(made?.kind === 'backup');
+  // The worker's own words for a run whose removal of the first backup was refused.
+  await backups.backUp();
+  const { child } = backups as unknown as { child: import('node:child_process').ChildProcess };
+  child.emit('message', { type: 'removing', snapshot: first });
+  assert.deepEqual(state.get<{ removing: string[] }>('server-backup')!.removing, [first]);
+  child.emit('message', { type: 'done', outcome: { ...made, notThinned: true }, notes: { stored: [first, made.snapshot] } });
+  const over = new Promise((done) => child.once('exit', done));
+  child.kill('SIGKILL');
+  await over;
+  await rm(join(repository, first));
+  await backups.check();
+  const found = (await ended(backups)).outcome;
+  assert.ok(found?.kind === 'verify' && found.lost === 1);
+});
+
 test('keeping the backups after all makes empty storage a loss again, once Cloud has agreed', async () => {
   const state = new Store(at('kept-state'));
   let agrees = false;

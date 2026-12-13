@@ -63,7 +63,7 @@ export interface Notes {
   fresh?: boolean;
   /** The `lost` backups. */
   lost?: string[];
-  /** Every backup a check found in storage. */
+  /** Every backup found in storage: by a check, or after clearing out older ones failed. */
   stored?: string[];
 }
 /** What only Manager can do for a run on Cloud storage: it holds the machine's key, the worker never does. */
@@ -215,6 +215,8 @@ async function run(job: Job, report: (progress: Progress) => void, signal: Abort
         removed = notes.removed.length;
       } catch (error) {
         notThinned = true;
+        // One whose removal failed is still a backup. Without this listing it stays marked until a check finds it.
+        notes.stored = await repository.listSnapshots().then((all) => all.map(({ key }) => key), () => undefined);
         console.error(`manager: thinning old server backups failed; the next scheduled run tries again: ${(error as Error).message}`);
       }
     }

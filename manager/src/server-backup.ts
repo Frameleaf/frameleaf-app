@@ -478,7 +478,7 @@ export class ServerBackup {
         } else if (message.type === 'done') {
           if (message.outcome.kind === 'backup') {
             const { snapshot, time, sizes } = message.outcome;
-            const { noted = [], removed = [], fresh } = message.notes;
+            const { noted = [], removed = [], stored = [], fresh } = message.notes;
             const { snapshots, damaged = [], lost = [], removing = [], purged } = this.saved();
             const gone = new Set([...removed, ...lost, snapshot]);
             const known = fresh && purged ? [] : snapshots.filter(({ key }) => !gone.has(key));
@@ -488,7 +488,7 @@ export class ServerBackup {
               damaged: damaged.filter((pack) => !noted.includes(pack)),
               lost: [],
               tracked: this.saved().tracked || known.length === 0,
-              removing: removing.filter((key) => known.some((item) => item.key === key)),
+              removing: removing.filter((key) => !stored.includes(key) && known.some((item) => item.key === key)),
               purged: false,
             });
           } else if (message.outcome.kind === 'verify') {
