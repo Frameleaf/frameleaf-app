@@ -10,7 +10,6 @@ import {
 } from '@nestjs/common';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
-import type { FrameleafVia } from 'src/middleware/frameleaf-via.middleware.js';
 import {
   FRAME_FEED_PAGE_SIZE,
   FRAME_PAIR_MINUTES,
@@ -45,6 +44,7 @@ import { AccountKind } from 'src/utils/account-kind.js';
 import { getDimensions } from 'src/utils/asset.util.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
 import { RELAY_NEEDS_PLAN, remoteEntitlement } from 'src/utils/frameleaf-remote-access.js';
+import type { FrameleafVia } from 'src/utils/frameleaf-sign-in.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { getPreferences } from 'src/utils/preferences.js';
 
