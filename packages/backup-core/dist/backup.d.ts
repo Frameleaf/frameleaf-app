@@ -11,7 +11,6 @@ export interface BackupResult {
     versionId: string | null;
     problems: BackupProblem[];
     unchanged: number;
-    unnoted: string[];
 }
 export interface BackupOptions {
     time?: Date;
@@ -29,6 +28,7 @@ export interface BackupOptions {
         bytes: number;
         storedBytes: number;
     }) => void;
+    onUnnoted?: (pack: string) => void;
     onKept?: (path: string[], size: number) => void;
     onRestart?: () => void;
 }

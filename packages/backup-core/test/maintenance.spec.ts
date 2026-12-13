@@ -487,9 +487,18 @@ describe('damaged packs', () => {
       list: async (prefix) =>
         (await store.list(prefix)).map((object) => ({ ...object, modified: times.get(object.key) ?? object.modified })).toReversed(),
     };
+    // Told at once, so a run that is stopped right after has said it too.
+    const stop = new AbortController();
+    const unnoted: string[] = [];
+    const onUnnoted = (pack: string) => {
+      unnoted.push(pack);
+      stop.abort();
+    };
+    const stopped = backup(await Repository.open(noNotes, { rootKey }), folder(second), { packTarget, signal: stop.signal, onUnnoted });
+    await expect(stopped).rejects.toThrow();
+    expect(unnoted).toEqual([hurt.pack]);
     const c = await backup(await Repository.open(noNotes, { rootKey }), folder(second), { packTarget });
     expect(await store.list('d/')).toEqual([]);
-    expect(c.unnoted).toEqual([hurt.pack]);
     await restores(noNotes, c.key, second);
   });
 

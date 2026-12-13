@@ -23,8 +23,6 @@ export interface BackupResult {
   problems: BackupProblem[];
   /** Files taken from the previous backup without being read again. */
   unchanged: number;
-  /** Packs this run found damaged and could not leave a note of in storage, for the caller to keep in mind (`knownDamaged`). */
-  unnoted: string[];
 }
 
 export interface BackupOptions {
@@ -47,6 +45,11 @@ export interface BackupOptions {
   signal?: AbortSignal;
   /** Called as the run goes: after every file, and after every chunk of a file being read. */
   onProgress?: (progress: { files: number; bytes: number; storedBytes: number }) => void;
+  /**
+   * Called at once for a pack the run found damaged and could not leave a note of in storage, for the caller to keep
+   * in mind (`knownDamaged`). A run stopped later may have stored its pieces again, and then no later run finds it.
+   */
+  onUnnoted?: (pack: string) => void;
   /** Called for a file that could not be read when the new backup keeps it as the last one held it, all of it still stored. */
   onKept?: (path: string[], size: number) => void;
   /**
@@ -96,7 +99,6 @@ export async function backup(
   const trees = new PackWriter(repository, options.packTarget);
   const problems: BackupProblem[] = [];
   const stats = { files: 0, folders: 0, bytes: 0, storedBytes: 0 };
-  const unnoted: string[] = [];
   let unchanged = 0;
 
   // A damaged newest backup must not stop the new one that makes up for it.
@@ -143,8 +145,8 @@ export async function backup(
       if (damaged && pack) {
         // Without the note a later run still reads the new copy: its index is the newer one (see `loadIndex`).
         await repository.recordDamagedPacks([pack]).catch(() => {
-          unnoted.push(pack);
           repository.suspectPacks.add(pack);
+          options.onUnnoted?.(pack);
         });
       }
       return null;
@@ -349,5 +351,5 @@ export async function backup(
     options.signal,
     options.snapshotId,
   );
-  return { ...written, problems, unchanged, unnoted };
+  return { ...written, problems, unchanged };
 }
