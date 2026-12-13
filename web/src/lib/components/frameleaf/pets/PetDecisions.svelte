@@ -209,7 +209,7 @@
     align-items: center;
     font-size: var(--fl-font-small);
     font-weight: 400;
-    color: var(--fl-warning-text);
+    color: var(--fl-warning);
   }
   ul {
     display: flex;

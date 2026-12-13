@@ -212,6 +212,8 @@ describe('/server', () => {
         loginPageMessageFormat: 'plain',
         serverName: '',
         serverLogo: '',
+        // FL-876: asking for an account from the sign-in page is off until an administrator turns it on
+        accountRequests: false,
         oauthButtonText: 'Sign in with your provider',
         oauthAccountManagementUrl: '',
         trashDays: 30,
