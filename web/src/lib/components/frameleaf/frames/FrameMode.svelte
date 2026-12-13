@@ -277,7 +277,10 @@
   const preload = () => {
     const wide = isWide();
     for (const slide of queue.upcoming(PRELOAD_SLIDES, wide, options.twoUp)) {
-      for (const item of slide.filter((item) => !refusedIds.has(item.assetId))) {
+      for (const item of slide) {
+        if (refusedIds.has(item.assetId)) {
+          continue;
+        }
         void cache?.load(item, urlOf(item)).catch((error) => {
           if (isRefused(error)) {
             refusedIds.add(item.assetId);
