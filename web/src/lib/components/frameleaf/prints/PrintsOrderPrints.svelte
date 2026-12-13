@@ -297,7 +297,7 @@
           />
           {#if low.length > 0 && size}
             {@const good = product.sizes.find(
-              (entry) => entry.id === quoteLine(selectionQuote.value, photos.indexOf(low[0]))?.largestGoodSizeId,
+              (entry) => entry.id === quoteLine(selectionQuote.value, photos?.indexOf(low[0]) ?? -1)?.largestGoodSizeId,
             )}
             <PrintsNotice
               tone="warning"

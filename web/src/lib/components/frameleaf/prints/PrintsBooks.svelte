@@ -53,7 +53,8 @@
       (next.step ?? '') === (route.step ?? '') &&
       (next.order ?? '') === (route.order ?? '') &&
       (next.project ?? '') === (route.project ?? '');
-    void goto(Route.prints(next), { replaceState: quiet, noScroll: quiet, keepFocus: quiet });
+    // Kit 3 refuses `noScroll`/`keepFocus`; `reset: false` keeps scroll and focus.
+    void goto(Route.prints(next), { replace: quiet, reset: !quiet });
     if (!quiet) {
       scroller?.scrollTo?.(0, 0);
     }

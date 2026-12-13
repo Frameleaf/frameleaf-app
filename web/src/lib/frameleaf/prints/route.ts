@@ -27,7 +27,7 @@ export type PrintsRoute = { view: PrintsView } & Partial<
   Record<Exclude<(typeof PRINTS_ROUTE_KEYS)[number], 'view'>, string>
 >;
 
-export function readPrintsRoute(params: URLSearchParams): PrintsRoute {
+export function readPrintsRoute(params: Pick<URLSearchParams, 'get'>): PrintsRoute {
   const view = params.get('view') as PrintsView | null;
   const route: PrintsRoute = { view: view && PRINTS_VIEWS.includes(view) ? view : 'home' };
   for (const key of PRINTS_ROUTE_KEYS) {

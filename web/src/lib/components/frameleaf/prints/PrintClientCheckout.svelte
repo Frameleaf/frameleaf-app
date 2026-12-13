@@ -5,7 +5,7 @@
   import type { GalleryPrintProducts, PrintAddress } from '$lib/frameleaf/prints/api';
   import { formatWindow, type CardDetails } from '$lib/frameleaf/prints/prints';
   import { locale } from '$lib/stores/preferences.store';
-  import { t } from 'svelte-i18n';
+  import { t, type Translations } from 'svelte-i18n';
 
   /**
    * A guest checkout (mock `ClientBuyPrints`, checkout step): an email and address, the delivery speed
@@ -35,7 +35,7 @@
     money: (cents: number) => string;
   } = $props();
 
-  const failures: Record<string, [string, string]> = {
+  const failures: Record<string, [Translations, Translations]> = {
     declined: ['frameleaf_clients_print_declined_title', 'frameleaf_clients_print_declined_text'],
     unreachable: ['frameleaf_clients_print_unreachable_title', 'frameleaf_clients_print_unreachable_text'],
     unconfirmed: ['frameleaf_prints_unconfirmed_title', 'frameleaf_prints_unconfirmed_text'],

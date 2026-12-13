@@ -8,7 +8,7 @@
   import { locale } from '$lib/stores/preferences.store';
   import { mdiPackageVariantClosed } from '@mdi/js';
   import { onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t, type Translations } from 'svelte-i18n';
 
   /**
    * Store orders and earnings (mock `StoreOrders`): what clients paid, the lab cost, Frameleaf's fee and
@@ -22,7 +22,7 @@
 
   const money = (cents: number, code = currency) => formatMoney(cents, code, $locale);
   const feeText = $derived(`${Math.round(feeRate * 1000) / 10}%`);
-  const statusKeys: Record<OrderStatus, string> = {
+  const statusKeys: Record<OrderStatus, Translations> = {
     ordered: 'frameleaf_clients_print_status_ordered',
     printing: 'frameleaf_clients_print_status_printing',
     shipped: 'frameleaf_clients_print_status_shipped',
