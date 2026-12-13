@@ -37,18 +37,33 @@ select
       and asset_face."isVisible" is true
       and person.name <> ''
       and person."isHidden" is false
-  ) as "hasNamedFace"
+  ) as "hasNamedFace",
+  (
+    (
+      "asset"."ownerId" = $2::uuid
+      AND "asset"."isFavorite"
+    )
+    OR EXISTS (
+      SELECT
+        1
+      FROM
+        public.asset_favorite af
+      WHERE
+        af."assetId" = "asset"."id"
+        AND af."userId" = $3::uuid
+    )
+  ) as "isFavorite"
 from
   "asset"
   left join "asset_exif" on "asset_exif"."assetId" = "asset"."id"
   left join "asset_best_photo_score" on "asset_best_photo_score"."assetId" = "asset"."id"
 where
-  (asset."ownerId" = $2::uuid)
+  (asset."ownerId" = $4::uuid)
   and "asset"."type" = 'IMAGE'
   and "asset"."deletedAt" is null
   and "asset"."status" = 'active'
   and "asset"."visibility" = 'timeline'
-  and "asset"."libraryScope" in ($3, $4)
+  and "asset"."libraryScope" in ($5, $6)
   and not exists (
     select
       1
@@ -58,7 +73,7 @@ where
       asset_lock."assetId" = "asset"."id"
   )
   and not (
-    "asset"."ownerId" != $5::uuid
+    "asset"."ownerId" != $7::uuid
     and (
       exists (
         select
@@ -233,7 +248,7 @@ where
     (
       "asset"."type" = 'IMAGE'
       and (
-        "asset"."originalFileName" ~* $6
+        "asset"."originalFileName" ~* $8
         -- FL-1284: the iOS "Screenshot" user comment, read by the metadata scan
         or coalesce(
           "asset_exif"."mediaKinds" && '{screenshot}'::character varying[],
@@ -248,7 +263,7 @@ where
     ),
     false
   )
-  and asset."originalFileName" !~* $7
+  and asset."originalFileName" !~* $9
   and not exists (
     select
       1
@@ -271,11 +286,11 @@ where
     )
   )
   and "asset_best_photo_score"."score" is not null
-  and "asset_best_photo_score"."ownerId" = $8::uuid
-  and "asset_best_photo_score"."score" <= $9
-  and (asset_best_photo_score.score, asset.id) < ($10::float8, $11::uuid)
+  and "asset_best_photo_score"."ownerId" = $10::uuid
+  and "asset_best_photo_score"."score" <= $11
+  and (asset_best_photo_score.score, asset.id) < ($12::float8, $13::uuid)
 order by
   "asset_best_photo_score"."score" desc,
   "asset"."id" desc
 limit
-  $12
+  $14
