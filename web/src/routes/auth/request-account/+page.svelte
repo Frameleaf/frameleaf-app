@@ -16,7 +16,10 @@
 
   /** The longest message (the server refuses more). */
   const MESSAGE_LIMIT = 300;
-  const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  /** The longest name (the server refuses more). */
+  const NAME_LIMIT = 100;
+  /** A plain host name is fine, as on the server: `me@nas`. */
+  const EMAIL = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)*$/;
 
   type State = 'form' | 'sending' | 'sent' | 'error' | 'off';
   let phase = $state<State>(serverConfigManager.value.accountRequests ? 'form' : 'off');
@@ -24,6 +27,8 @@
   let email = $state('');
   let message = $state('');
   let errors = $state<{ name?: string; email?: string; message?: string }>({});
+  /** This address has sent its five requests for the hour. */
+  let tooMany = $state(false);
   const sending = $derived(phase === 'sending');
 
   const check = () => {
@@ -56,8 +61,10 @@
       });
       phase = 'sent';
     } catch (error) {
-      // turned off since the page opened; anything else (a dropped connection, too many tries) can be sent again
-      phase = isHttpError(error) && error.status === 404 ? 'off' : 'error';
+      // turned off since the page opened; anything else can be sent again, later when there were too many
+      const status = isHttpError(error) ? error.status : undefined;
+      tooMany = status === 429;
+      phase = status === 404 ? 'off' : 'error';
     }
   };
 </script>
@@ -106,7 +113,9 @@
     </div>
     <form class="auth-card auth-form" {onsubmit} novalidate>
       {#if phase === 'error'}<p class="auth-error" role="alert">
-          <Icon icon={mdiAlertCircleOutline} size="16" /><span>{$t('frameleaf_account_request_failed')}</span>
+          <Icon icon={mdiAlertCircleOutline} size="16" /><span
+            >{tooMany ? $t('frameleaf_account_request_too_many') : $t('frameleaf_account_request_failed')}</span
+          >
         </p>{/if}
       <div class="auth-field">
         <label for="request-name">{$t('frameleaf_account_request_name')}</label>
@@ -115,6 +124,7 @@
           id="request-name"
           name="name"
           autocomplete="name"
+          maxlength={NAME_LIMIT}
           autofocus
           bind:value={name}
           oninput={() => (errors.name = undefined)}

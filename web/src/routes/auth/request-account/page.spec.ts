@@ -88,6 +88,22 @@ describe('Request an account (FL-876)', () => {
     expect(screen.getByRole('button', { name: en.frameleaf_account_request_send })).toBeEnabled();
   });
 
+  it('says to wait when too many requests came from here', async () => {
+    vi.mocked(createAccountRequest).mockRejectedValue({ status: 429 });
+    vi.mocked(isHttpError).mockReturnValueOnce(true);
+    render(Page);
+    await fill({ name: 'Sam Rivera', email: 'sam@nas' });
+    await send();
+
+    expect(await screen.findByText(en.frameleaf_account_request_too_many)).toBeInTheDocument();
+    expect(createAccountRequest).toHaveBeenCalled();
+  });
+
+  it('takes a name no longer than the server does', () => {
+    render(Page);
+    expect(screen.getByLabelText(en.frameleaf_account_request_name)).toHaveAttribute('maxlength', '100');
+  });
+
   it('says requests are turned off when the server is not taking them', () => {
     config.accountRequests = false;
     render(Page);

@@ -110,7 +110,11 @@ describe('Account requests on Settings › Users (FL-876)', () => {
     await waitFor(() =>
       expect(sdkMock.approveAccountRequest).toHaveBeenCalledWith({
         id: SAM,
-        accountRequestApproveDto: { accountKind: AccountKind.Standard, spaceIds: [RECIPES] },
+        accountRequestApproveDto: {
+          accountKind: AccountKind.Standard,
+          quotaSizeInBytes: 200_000_000_000,
+          spaceIds: [RECIPES],
+        },
       }),
     );
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Approve Sam Rivera' })).not.toBeInTheDocument());
@@ -135,7 +139,7 @@ describe('Account requests on Settings › Users (FL-876)', () => {
     await waitFor(() =>
       expect(sdkMock.approveAccountRequest).toHaveBeenCalledWith({
         id: SAM,
-        accountRequestApproveDto: { accountKind: AccountKind.Guest },
+        accountRequestApproveDto: { accountKind: AccountKind.Guest, quotaSizeInBytes: 0 },
       }),
     );
   });

@@ -1,4 +1,11 @@
-import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  InternalServerErrorException,
+  NotFoundException,
+} from '@nestjs/common';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import {
   AccountRequestApproveDto,
@@ -17,6 +24,7 @@ import { renderSystemNotification } from 'src/utils/notification-locale.js';
 const NOT_WAITING = 'This request was already approved or declined';
 /** FL-814: a child account needs adult guardians, which an approval does not choose. */
 const NO_CHILD = 'A child account needs guardians. Approve a member account, then change it from Users';
+const LINK_FAILED = 'The account was made, but its password link could not be emailed. Send a new link from Users';
 const ADMINS_ONLY = 'Only an administrator can answer account requests';
 
 /** The admin guard already refuses everyone else; this keeps the service safe wherever it is called from. */
@@ -84,8 +92,38 @@ export class AccountRequestService extends BaseService {
       throw new BadRequestException(NO_CHILD);
     }
     // the request stays locked while the account is made, so approving twice never makes two
-    const user = await this.accountRequestRepository.approve(id, auth.user.id, (request) =>
-      this.userAdminService.create(auth, {
+    const approved = await this.accountRequestRepository.approve(id, auth.user.id, (request) =>
+      this.makeAccount(auth, request, dto),
+    );
+    if (!approved) {
+      throw new BadRequestException(NOT_WAITING);
+    }
+    const { userId, finished } = approved;
+
+    for (const spaceId of new Set(dto.spaceIds)) {
+      try {
+        await this.albumService.addUsers(auth, spaceId, {
+          albumUsers: [{ userId, role: AlbumUserRole.Editor }],
+        });
+      } catch (error) {
+        // the account is made; a space that could not be offered can be shared from the space itself
+        this.logger.warn(`Could not invite a newly approved account to space ${spaceId}: ${error}`);
+      }
+    }
+    if (!finished) {
+      throw new InternalServerErrorException(LINK_FAILED);
+    }
+  }
+
+  /**
+   * The account is saved on its own, before its password link is made and emailed. When a later step fails the
+   * account is already there, so the request counts as approved (`finished` is false) rather than waiting for an
+   * approval that could only be refused because the address is taken.
+   */
+  private async makeAccount(auth: AuthDto, request: AccountRequest, dto: AccountRequestApproveDto) {
+    const existing = await this.userRepository.getByEmail(request.email, { withDeleted: true });
+    try {
+      const user = await this.userAdminService.create(auth, {
         name: request.name,
         email: request.email,
         password: '',
@@ -94,21 +132,15 @@ export class AccountRequestService extends BaseService {
         ...(dto.quotaSizeInBytes === undefined ? {} : { quotaSizeInBytes: dto.quotaSizeInBytes }),
         // approving never makes an administrator; that is chosen later, from Users
         isAdmin: false,
-      }),
-    );
-    if (!user) {
-      throw new BadRequestException(NOT_WAITING);
-    }
-
-    for (const spaceId of new Set(dto.spaceIds)) {
-      try {
-        await this.albumService.addUsers(auth, spaceId, {
-          albumUsers: [{ userId: user.id, role: AlbumUserRole.Editor }],
-        });
-      } catch (error) {
-        // the account is made; a space that could not be offered can be shared from the space itself
-        this.logger.warn(`Could not invite a newly approved account to space ${spaceId}: ${error}`);
+      });
+      return { userId: user.id, finished: true };
+    } catch (error) {
+      const made = existing ? undefined : await this.userRepository.getByEmail(request.email);
+      if (!made) {
+        throw error;
       }
+      this.logger.error(`Made an account for request ${request.id}, but could not finish setting it up: ${error}`);
+      return { userId: made.id, finished: false };
     }
   }
 

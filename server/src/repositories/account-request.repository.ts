@@ -64,9 +64,10 @@ export class AccountRequestRepository {
   }
 
   /**
-   * Approves a waiting request: in one transaction, the request is locked, `work` makes the account, and the
-   * request is marked approved. A second approval of the same request waits for the lock and then finds it
-   * decided, so it gets undefined and nothing is made twice. When `work` throws, the request keeps waiting.
+   * Approves a waiting request: the request stays locked while `work` makes the account, and is then marked
+   * approved. A second approval of the same request waits for the lock and then finds it decided, so it gets
+   * undefined and nothing is made twice. When `work` throws, the request keeps waiting. `work` saves on its own
+   * connection, so it must not throw once the account is saved.
    */
   approve<T>(id: string, decidedById: string, work: (request: AccountRequest) => Promise<T>): Promise<T | undefined> {
     return this.db.transaction().execute(async (trx) => {

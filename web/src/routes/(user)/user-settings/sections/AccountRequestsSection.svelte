@@ -18,7 +18,7 @@
   import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
   import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
   import SpacePicker from '$lib/components/frameleaf/settings/people/SpacePicker.svelte';
-  import { spaceWords } from '$lib/components/frameleaf/settings/people/space';
+  import { bytesOfGb, spaceWords } from '$lib/components/frameleaf/settings/people/space';
   import { groupNames } from '$lib/components/frameleaf/user-groups/user-groups';
   import { formatDate, formatTime } from '$lib/frameleaf/date-format';
   import { handleError } from '$lib/utils/handle-error';
@@ -54,9 +54,6 @@
     onApproved?: () => void;
     onToggle: (on: boolean) => void;
   } = $props();
-
-  /** Decimal GB, as "Space for new people" is kept. */
-  const GB = 1_000_000_000;
 
   let requests = $state<AccountRequestResponseDto[]>([]);
   let phase = $state<'loading' | 'ready' | 'error'>('loading');
@@ -131,6 +128,14 @@
       .catch(() => (spaces = []));
   };
 
+  /** FL-814: a guest starts with no space until an administrator picks some, as when adding a person. */
+  const setAccountKind = (kind: AccountKind) => {
+    accountKind = kind;
+    if (!storageTouched) {
+      storage = kind === AccountKind.Guest ? 0 : newSpace;
+    }
+  };
+
   const spaceMembers = (space: AlbumResponseDto) => {
     const names = [...new Set(space.albumUsers.map(({ user }) => user.name))];
     return groupNames($t, names, $locale);
@@ -147,7 +152,7 @@
         id: request.id,
         accountRequestApproveDto: {
           accountKind,
-          ...(storageTouched ? { quotaSizeInBytes: storage === null ? null : storage * GB } : {}),
+          quotaSizeInBytes: bytesOfGb(storage),
           ...(joining.length > 0 ? { spaceIds: joining } : {}),
         },
       });
@@ -164,6 +169,12 @@
       );
     } catch (error) {
       handleError(error, $t('frameleaf_account_request_approve_failed'));
+      // the account may have been made all the same, with only its email failing: then the request is answered
+      await loadRequests();
+      if (phase === 'ready' && !requests.some(({ id }) => id === request.id)) {
+        approveOpen = false;
+        onApproved?.();
+      }
     } finally {
       approvingBusy = false;
     }
@@ -283,17 +294,19 @@
               { value: AccountKind.Standard, label: $t('frameleaf_account_request_kind_member') },
               { value: AccountKind.Guest, label: $t('frameleaf_account_request_kind_guest') },
             ]}
-            onChange={(value) => (accountKind = value as AccountKind)}
+            onChange={(value) => setAccountKind(value as AccountKind)}
           />
         </div>
       </div>
       <div class="part">
         <span class="label">{$t('frameleaf_account_request_storage')}</span>
-        <small
-          >{newSpace === null
-            ? $t('frameleaf_account_request_storage_none')
-            : $t('frameleaf_account_request_storage_help', { values: { space: spaceWords(newSpace) } })}</small
-        >
+        {#if accountKind !== AccountKind.Guest}
+          <small
+            >{newSpace === null
+              ? $t('frameleaf_account_request_storage_none')
+              : $t('frameleaf_account_request_storage_help', { values: { space: spaceWords(newSpace) } })}</small
+          >
+        {/if}
         <div class="control">
           <SpacePicker
             label={$t('frameleaf_account_request_storage')}

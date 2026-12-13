@@ -126,6 +126,7 @@ describe(AccountRequestService.name, () => {
       albumService: { addUsers } as unknown as AlbumService,
     });
     mocks.event.emit.mockResolvedValue();
+    mocks.user.getByEmail.mockResolvedValue(void 0);
     setRequests(true);
   });
 
@@ -299,6 +300,24 @@ describe(AccountRequestService.name, () => {
       createUser.mockRejectedValueOnce(new BadRequestException('Email is not set up on this server'));
       await expect(sut.approve(admin, waitingId(), {})).rejects.toBeInstanceOf(BadRequestException);
       expect(repository.rows.get(waitingId())?.decidedAt).toBeNull();
+    });
+
+    it('counts as approved when the account was made but its password link failed', async () => {
+      createUser.mockRejectedValueOnce(new Error('mail template'));
+      mocks.user.getByEmail.mockResolvedValueOnce(void 0).mockResolvedValueOnce({ id: NEW_USER } as never);
+      await expect(sut.approve(admin, waitingId(), { spaceIds: [SPACE] })).rejects.toThrow(
+        'The account was made, but its password link could not be emailed',
+      );
+      expect(repository.rows.get(waitingId())?.outcome).toBe(AccountRequestOutcome.Approved);
+      expect(addUsers).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the request waiting when someone else already has an account with the address', async () => {
+      mocks.user.getByEmail.mockResolvedValue({ id: MEMBER } as never);
+      createUser.mockRejectedValueOnce(new BadRequestException('Email is not available'));
+      await expect(sut.approve(admin, waitingId(), { spaceIds: [SPACE] })).rejects.toThrow('Email is not available');
+      expect(repository.rows.get(waitingId())?.decidedAt).toBeNull();
+      expect(addUsers).not.toHaveBeenCalled();
     });
 
     it('invites the new account to the chosen shared spaces', async () => {
