@@ -72,12 +72,17 @@ describe(PrintService.name, () => {
   let sut: PrintService;
   let mocks: ServiceMocks;
   let prints: AutoMocked<PrintRepository>;
+  let workflow: { printableCapturesFor: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
     ({ sut, mocks } = newTestService(PrintService));
     prints = automock(PrintRepository, { args: [{} as never] });
-    Object.assign(sut, { printRepository: prints });
+    workflow = { printableCapturesFor: vi.fn().mockResolvedValue([]) };
+    Object.assign(sut, { printRepository: prints, workflow });
     vi.spyOn(sut, 'requireAccess').mockResolvedValue();
+    vi.spyOn(sut, 'checkAccess').mockImplementation(({ ids }) => Promise.resolve(new Set(ids)));
+    prints.getHiddenFromOthers.mockResolvedValue(new Set());
+    prints.getPendingOrders.mockResolvedValue([]);
     prints.getHiddenFromSession.mockResolvedValue(new Set());
     prints.getAssetFacts.mockResolvedValue([facts()]);
     let stored = orderRow();
@@ -86,6 +91,9 @@ describe(PrintService.name, () => {
       return Promise.resolve({ order: stored, created: true });
     });
     prints.updateOrder.mockImplementation((_id, patch) => Promise.resolve({ ...stored, ...patch }));
+    prints.setPayment.mockImplementation((_id, payment, paymentId) =>
+      Promise.resolve({ ...stored, payment, paymentId: paymentId ?? null }),
+    );
     mocks.systemMetadata.get.mockResolvedValue({ cloudUserId: 'x' } as never);
   });
 
@@ -157,11 +165,8 @@ describe(PrintService.name, () => {
     it('pays, records the order and queues its files', async () => {
       const order = await sut.createOrder(auth, dto);
       expect(order).toMatchObject({ status: 'ordered', fulfilment: 'preparing', totals: { total: 1005 } });
-      expect(prints.createOrder).toHaveBeenCalledWith(expect.objectContaining({ idempotencyKey: KEY }));
-      expect(prints.updateOrder).toHaveBeenCalledWith(ORDER, {
-        payment: 'paid',
-        paymentId: expect.stringMatching(/^sandbox-/),
-      });
+      expect(prints.createOrder.mock.calls[0][0]).toMatchObject({ idempotencyKey: KEY });
+      expect(prints.setPayment).toHaveBeenCalledWith(ORDER, 'paid', expect.stringMatching(/^sandbox-/));
       expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.PrintOrderRender, data: { id: ORDER } });
     });
 
@@ -177,12 +182,31 @@ describe(PrintService.name, () => {
         status: 402,
       });
       await expect(sut.createOrder(auth, { ...dto, paymentToken: null })).rejects.toMatchObject({ status: 402 });
-      expect(prints.updateOrder).toHaveBeenCalledWith(ORDER, { payment: 'declined' });
+      expect(prints.setPayment).toHaveBeenCalledWith(ORDER, 'declined');
       await expect(sut.createOrder(auth, { ...dto, paymentToken: 'sandbox-unreachable' })).rejects.toBeInstanceOf(
         HttpException,
       );
-      expect(prints.updateOrder).toHaveBeenLastCalledWith(ORDER, { payment: 'failed' });
+      expect(prints.setPayment).toHaveBeenLastCalledWith(ORDER, 'failed');
       expect(mocks.job.queue).not.toHaveBeenCalled();
+    });
+
+    it('queues the files once when concurrent repeats both pay', async () => {
+      prints.setPayment.mockResolvedValueOnce(undefined); // another request recorded the charge first
+      prints.getOrder.mockResolvedValue(orderRow());
+      const order = await sut.createOrder(auth, dto);
+      expect(order.id).toBe(ORDER);
+      expect(mocks.job.queue).not.toHaveBeenCalled();
+    });
+
+    it('settles an order left pending by a crash mid-charge', async () => {
+      prints.getPendingOrders.mockResolvedValue([orderRow({ payment: 'pending', paymentId: null })]);
+      vi.spyOn(sut.cloudCheckout, 'lookup').mockResolvedValueOnce({ outcome: 'paid', paymentId: 'sandbox-x' });
+      await sut.settlePendingOrders();
+      expect(prints.setPayment).toHaveBeenCalledWith(ORDER, 'paid', 'sandbox-x');
+      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.PrintOrderRender, data: { id: ORDER } });
+      vi.spyOn(sut.cloudCheckout, 'lookup').mockResolvedValueOnce({ outcome: 'none' });
+      await sut.settlePendingOrders();
+      expect(prints.setPayment).toHaveBeenLastCalledWith(ORDER, 'failed');
     });
 
     it('returns the same order for a repeated idempotency key, without charging again', async () => {
@@ -264,10 +288,44 @@ describe(PrintService.name, () => {
           ORDER,
           expect.objectContaining({
             fulfilment: 'failed',
-            failure: expect.stringMatching(/locked or moved to the trash/),
+            failure: expect.stringMatching(/locked, hidden, unshared or moved to the trash/),
           }),
         );
       }
+      expect(prints.getPrintSource).not.toHaveBeenCalled();
+    });
+
+    it('fails an order whose photo was unshared, hidden by its owner’s rules, or unpublished from the gallery', async () => {
+      const items = [
+        { ...line, revisionId: null, projectId: null, crop: null, title: 'Print', detail: '', unitPrice: 129 },
+      ];
+      prints.updateOrder.mockResolvedValue(undefined);
+      mocks.user.get.mockResolvedValue({ id: ME, metadata: [] } as never);
+      mocks.notification.create.mockResolvedValue({ id: 'n' } as never);
+      const failed = () =>
+        expect(prints.updateOrder).toHaveBeenLastCalledWith(ORDER, expect.objectContaining({ fulfilment: 'failed' }));
+
+      prints.getOrder.mockResolvedValue(orderRow({ items }));
+      vi.mocked(sut.checkAccess).mockResolvedValueOnce(new Set());
+      await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Failed);
+      failed();
+
+      prints.getHiddenFromOthers.mockResolvedValueOnce(new Set([PHOTO]));
+      await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Failed);
+      failed();
+
+      const CAPTURE = '5b1c0d2e-0000-4000-8000-0000000000d1';
+      prints.getOrder.mockResolvedValue(
+        orderRow({
+          shootId: '5b1c0d2e-0000-4000-8000-0000000000e1',
+          client: { name: 'C', email: 'c@example.com', recipientId: 'r' },
+          items: [{ ...items[0], captureId: CAPTURE }],
+        }),
+      );
+      workflow.printableCapturesFor.mockResolvedValueOnce([]);
+      await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Failed);
+      failed();
+      expect(workflow.printableCapturesFor).toHaveBeenCalledWith('5b1c0d2e-0000-4000-8000-0000000000e1', 'r');
       expect(prints.getPrintSource).not.toHaveBeenCalled();
     });
 

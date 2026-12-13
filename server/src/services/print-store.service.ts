@@ -2,8 +2,6 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
-  HttpException,
-  HttpStatus,
   Inject,
   Injectable,
   NotFoundException,
@@ -317,20 +315,6 @@ export class PrintStoreService extends BaseService {
         code: 'cloud_unlinked',
       });
     }
-    // Each client may start only a few orders an hour (paid or not): a public page can't fill the studio's disk.
-    const recent = await this.printRepository.countRecentStoreOrders(
-      gallery.ownerId,
-      gallery.shootId,
-      gallery.recipient.id,
-      dto.idempotencyKey,
-      new Date(Date.now() - 3_600_000),
-    );
-    if (recent >= GALLERY_ORDERS_PER_HOUR) {
-      throw new HttpException(
-        { message: 'Too many orders from this gallery just now. Try again later.', code: 'rate_limited' },
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
-    }
     const photos = new Map(gallery.photos.map((photo) => [photo.captureId, photo]));
     const facts = new Map(
       (await this.printRepository.getAssetFacts([...new Set(gallery.photos.map((photo) => photo.assetId))])).map(
@@ -403,6 +387,8 @@ export class PrintStoreService extends BaseService {
         },
       },
       dto.paymentToken,
+      // Each client may start only a few orders an hour (paid or not): a public page can't fill the studio's disk.
+      { recipientId: gallery.recipient.id, max: GALLERY_ORDERS_PER_HOUR, since: new Date(Date.now() - 3_600_000) },
     );
     const window = deliveryWindow(order.speedId, order.createdAt);
     return {
