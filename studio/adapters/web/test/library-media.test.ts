@@ -268,6 +268,23 @@ describe('library media across editor remounts', () => {
     }
   })
 
+  it('records a source timecode the server names only after the video is placed', async () => {
+    const onChange = vi.fn()
+    const media = createLibraryMediaSeeder({ workspace, projectId: () => 'fl-late-timecode', onChange })
+    try {
+      await media.seed([libraryAsset])
+      expect(await getMedia(LIBRARY)).not.toHaveProperty('sourceTimecode')
+      onChange.mockClear()
+      await media.seed([{ ...libraryAsset, sourceTimecode: '14:22:31;07' }])
+      expect((await getMedia(LIBRARY))?.sourceTimecode).toBe('14:22:31;07')
+      expect(onChange).toHaveBeenCalledTimes(1)
+      await media.seed([{ ...libraryAsset, sourceTimecode: '14:22:31;07' }])
+      expect(onChange).toHaveBeenCalledTimes(1)
+    } finally {
+      media.dispose()
+    }
+  })
+
   it('frees the assets a failed seed never started, so a later seed adds them', async () => {
     let fail = true
     const media = createLibraryMediaSeeder({

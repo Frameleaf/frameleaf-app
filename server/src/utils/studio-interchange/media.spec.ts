@@ -9,6 +9,7 @@ import {
   matchInterchangeFile,
   scoreCandidate,
 } from 'src/utils/studio-interchange/media.js';
+import { timeRange } from 'src/utils/studio-interchange/readers/common.js';
 import { readFcpxml } from 'src/utils/studio-interchange/readers/fcpxml.js';
 
 const fixtures = fileURLToPath(new URL('../../../test/fixtures/studio-interchange/', import.meta.url));
@@ -73,6 +74,51 @@ describe('source timecode (FL-1930)', () => {
     // a non-drop EDL that names no rate counts a 23.976 label at 24: 45 s apart at 14:00, the same file
     const late = { ...plain, usedRange: { from: 50_405, to: 50_409 } };
     expect(scoreCandidate(late, candidate({ startSeconds: 50_450.4, durationSeconds: 600 }))).toBe(0.8);
+  });
+
+  it('a proxy or a converted copy with the same timecode is never used without asking', () => {
+    const file = { ...lake, startSeconds: 3600 };
+    const proxy = candidate({ startSeconds: 3600, width: 1920, height: 1080 });
+    const converted = candidate({ startSeconds: 3600, name: 'Lake morning.mp4' });
+    expect(matchInterchangeFile(file, [candidate({ startSeconds: 3600 })]).status).toBe('found');
+    expect(matchInterchangeFile(file, [proxy]).status).toBe('very-likely');
+    expect(matchInterchangeFile(file, [converted]).status).toBe('very-likely');
+  });
+
+  it('an EDL clip at a speed uses its length times the speed, and one played backwards says nothing', () => {
+    const edl = (clips: { start: number; duration: number; speed?: number }[]) =>
+      interchangeMediaFiles({
+        ...project,
+        source: 'edl',
+        timelines: [
+          {
+            ...project.timelines[0],
+            tracks: [
+              {
+                ...project.timelines[0].tracks[0],
+                children: clips.map(({ start, duration, speed }) => ({
+                  type: 'clip' as const,
+                  name: 'A001.mov',
+                  sourceRange: timeRange(start, duration, 25),
+                  mediaReference: { kind: 'external' as const, key: 'A001.mov', name: 'A001.mov' },
+                  ...(speed !== undefined && { frameleaf: { speed } }),
+                })),
+              },
+            ],
+          },
+        ],
+      })[0].usedRange;
+    // ten seconds of the file over forty on the timeline, then a frozen frame
+    expect(edl([{ start: 3600, duration: 40, speed: 0.25 }])).toEqual({ from: 3600, to: 3610 });
+    expect(edl([{ start: 3609, duration: 5, speed: 0 }])).toEqual({ from: 3609, to: 3609 });
+    expect(edl([{ start: 3609, duration: 5, speed: -1 }])).toBeUndefined();
+    expect(
+      edl([
+        { start: 3609, duration: 5, speed: -1 },
+        { start: 3602, duration: 2 },
+        { start: 3601, duration: 2 },
+      ]),
+    ).toEqual({ from: 3601, to: 3604 });
   });
 });
 

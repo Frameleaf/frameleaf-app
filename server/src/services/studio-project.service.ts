@@ -1129,6 +1129,7 @@ export class StudioProjectService {
     revision: StudioProjectRevision,
   ): Promise<{ withheld: boolean; resources: StudioProjectResourcesDto }> {
     const resolution = await this.resolve(auth, project, revision, StudioDestination.Local);
+    const withheld = access === 'reviewer' && !resolution.manifest.complete;
     const resources: StudioProjectResourcesDto = {
       complete: resolution.manifest.complete,
       refusedCount: resolution.manifest.refusedCount,
@@ -1145,9 +1146,11 @@ export class StudioProjectService {
       hiddenSources: access === 'owner' ? await this.hiddenSources(auth, resolution.refused) : [],
       // FL-97: only authorized entries, so nothing is said about a source the account cannot read.
       ...(await this.hdrResources(project, resolution.manifest.entries)),
+      // FL-1930: naming a withheld project's videos would say which are placed in it
+      ...(withheld && { sourceTimecodes: {} }),
       checkedAt: resolution.manifest.issuedAt,
     };
-    return { withheld: access === 'reviewer' && !resolution.manifest.complete, resources };
+    return { withheld, resources };
   }
 
   /**
