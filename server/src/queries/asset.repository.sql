@@ -611,74 +611,166 @@ where
 
 -- AssetRepository.getUploadSkipList
 select
-  "deletion"."checksum",
-  max("deletion"."deletedAt") as "deletedAt",
-  bool_or(deletion."wasLocked") as "wasLocked"
+  *
 from
-  "asset_backup_deletion" as "deletion"
-where
-  "deletion"."ownerId" = $1::uuid
-  and "deletion"."deletedAt" >= $2
-  and "deletion"."checksum" is not null
-  and "deletion"."checksumAlgorithm" in ($3, $4)
-  and "deletion"."wasLocked" = $5
-  and not exists (
+  (
     select
-      1 as "exists"
+      deletion.checksum as "checksum",
+      max(deletion."deletedAt") as "deletedAt",
+      bool_or(deletion."wasLocked") as "wasLocked",
+      (
+        array_agg(
+          deletion."originalFileName"
+          order by
+            deletion."deletedAt" desc
+        )
+      ) [1] as "originalFileName",
+      null::uuid as "assetId"
     from
-      "asset_upload_skip_exception" as "allowed"
+      "asset_backup_deletion" as "deletion"
     where
-      "allowed"."ownerId" = "deletion"."ownerId"
-      and "allowed"."checksum" = "deletion"."checksum"
-      and "allowed"."createdAt" >= "deletion"."deletedAt"
-  )
-  and not exists (
+      "deletion"."ownerId" = $1::uuid
+      and "deletion"."deletedAt" >= $2
+      and "deletion"."checksum" is not null
+      and "deletion"."checksumAlgorithm" in ($3, $4)
+      and "deletion"."wasLocked" = $5
+      and not exists (
+        select
+          1 as "exists"
+        from
+          "asset_upload_skip_exception" as "allowed"
+        where
+          "allowed"."ownerId" = "deletion"."ownerId"
+          and "allowed"."checksum" = "deletion"."checksum"
+          and "allowed"."createdAt" >= "deletion"."deletedAt"
+      )
+      and not exists (
+        select
+          1 as "exists"
+        from
+          "asset"
+        where
+          "asset"."ownerId" = "deletion"."ownerId"
+          and "asset"."checksum" = "deletion"."checksum"
+      )
+    group by
+      "deletion"."checksum"
+    union all
     select
-      1 as "exists"
+      asset.checksum as "checksum",
+      asset."deletedAt" as "deletedAt",
+      exists (
+        select
+          1
+        from
+          asset_lock
+        where
+          asset_lock."assetId" = "asset"."id"
+      ) as "wasLocked",
+      asset."originalFileName" as "originalFileName",
+      asset.id as "assetId"
     from
       "asset"
     where
-      "asset"."ownerId" = "deletion"."ownerId"
-      and "asset"."checksum" = "deletion"."checksum"
-  )
-group by
-  "deletion"."checksum"
+      "asset"."ownerId" = $6::uuid
+      and "asset"."status" = $7
+      and "asset"."deletedAt" >= $8
+      and "asset"."libraryId" is null
+      and "asset"."isExternal" = $9
+      and "asset"."visibility" != $10
+      and not exists (
+        select
+          1
+        from
+          asset_lock
+        where
+          asset_lock."assetId" = "asset"."id"
+      )
+  ) as "skip"
 order by
-  "deletedAt" desc,
-  "deletion"."checksum"
+  "skip"."deletedAt" desc,
+  "skip"."checksum"
 limit
-  $6
+  $11
 offset
-  $7
+  $12
 select
-  count(distinct deletion.checksum) as "total"
+  count(*) as "total"
 from
-  "asset_backup_deletion" as "deletion"
-where
-  "deletion"."ownerId" = $1::uuid
-  and "deletion"."deletedAt" >= $2
-  and "deletion"."checksum" is not null
-  and "deletion"."checksumAlgorithm" in ($3, $4)
-  and "deletion"."wasLocked" = $5
-  and not exists (
+  (
     select
-      1 as "exists"
+      deletion.checksum as "checksum",
+      max(deletion."deletedAt") as "deletedAt",
+      bool_or(deletion."wasLocked") as "wasLocked",
+      (
+        array_agg(
+          deletion."originalFileName"
+          order by
+            deletion."deletedAt" desc
+        )
+      ) [1] as "originalFileName",
+      null::uuid as "assetId"
     from
-      "asset_upload_skip_exception" as "allowed"
+      "asset_backup_deletion" as "deletion"
     where
-      "allowed"."ownerId" = "deletion"."ownerId"
-      and "allowed"."checksum" = "deletion"."checksum"
-      and "allowed"."createdAt" >= "deletion"."deletedAt"
-  )
-  and not exists (
+      "deletion"."ownerId" = $1::uuid
+      and "deletion"."deletedAt" >= $2
+      and "deletion"."checksum" is not null
+      and "deletion"."checksumAlgorithm" in ($3, $4)
+      and "deletion"."wasLocked" = $5
+      and not exists (
+        select
+          1 as "exists"
+        from
+          "asset_upload_skip_exception" as "allowed"
+        where
+          "allowed"."ownerId" = "deletion"."ownerId"
+          and "allowed"."checksum" = "deletion"."checksum"
+          and "allowed"."createdAt" >= "deletion"."deletedAt"
+      )
+      and not exists (
+        select
+          1 as "exists"
+        from
+          "asset"
+        where
+          "asset"."ownerId" = "deletion"."ownerId"
+          and "asset"."checksum" = "deletion"."checksum"
+      )
+    group by
+      "deletion"."checksum"
+    union all
     select
-      1 as "exists"
+      asset.checksum as "checksum",
+      asset."deletedAt" as "deletedAt",
+      exists (
+        select
+          1
+        from
+          asset_lock
+        where
+          asset_lock."assetId" = "asset"."id"
+      ) as "wasLocked",
+      asset."originalFileName" as "originalFileName",
+      asset.id as "assetId"
     from
       "asset"
     where
-      "asset"."ownerId" = "deletion"."ownerId"
-      and "asset"."checksum" = "deletion"."checksum"
-  )
+      "asset"."ownerId" = $6::uuid
+      and "asset"."status" = $7
+      and "asset"."deletedAt" >= $8
+      and "asset"."libraryId" is null
+      and "asset"."isExternal" = $9
+      and "asset"."visibility" != $10
+      and not exists (
+        select
+          1
+        from
+          asset_lock
+        where
+          asset_lock."assetId" = "asset"."id"
+      )
+  ) as "skip"
 
 -- AssetRepository.allowUploadSkips
 insert into

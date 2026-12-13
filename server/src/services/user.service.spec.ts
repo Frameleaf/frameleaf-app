@@ -29,6 +29,7 @@ import { UserFactory } from 'test/factories/user.factory.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import { systemConfigStub } from 'test/fixtures/system-config.stub.js';
 import { userStub } from 'test/fixtures/user.stub.js';
+import { newUuid } from 'test/small.factory.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
 const makeDeletedAt = (daysAgo: number) => {
@@ -137,7 +138,7 @@ describe(UserService.name, () => {
     it('lists my deletions since it was turned on, without the Locked ones until the session is unlocked', async () => {
       turnOn();
       mocks.asset.getUploadSkipList.mockResolvedValue({
-        items: [{ checksum, deletedAt, wasLocked: false }],
+        items: [{ checksum, deletedAt, wasLocked: false, originalFileName: null, assetId: null }],
         total: 1,
       });
 
@@ -158,6 +159,28 @@ describe(UserService.name, () => {
         offset: 0,
         includeLocked: true,
       });
+    });
+
+    it('gives each row its file name when it was kept, and the id of one still in the Trash', async () => {
+      turnOn();
+      const trashedId = newUuid();
+      mocks.asset.getUploadSkipList.mockResolvedValue({
+        items: [
+          { checksum, deletedAt, wasLocked: false, originalFileName: 'IMG_4120.HEIC', assetId: trashedId },
+          { checksum, deletedAt, wasLocked: false, originalFileName: 'IMG_4094.HEIC', assetId: null },
+          { checksum, deletedAt, wasLocked: false, originalFileName: null, assetId: null },
+        ],
+        total: 3,
+      });
+
+      const { items } = await sut.getUploadSkips(authStub.admin, { limit: 50, offset: 0 });
+      expect(items.map(({ originalFileName, assetId }) => ({ originalFileName, assetId }))).toEqual([
+        { originalFileName: 'IMG_4120.HEIC', assetId: trashedId },
+        { originalFileName: 'IMG_4094.HEIC', assetId: undefined },
+        { originalFileName: undefined, assetId: undefined },
+      ]);
+      // an old row has neither field at all
+      expect(Object.keys(items[2])).toEqual(['checksum', 'deletedAt', 'wasLocked']);
     });
 
     it('allows again only what this session can see on my own list', async () => {

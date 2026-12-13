@@ -7,6 +7,9 @@
    *
    * The server sends a check's counts only to an unlocked session that sees every item (FL-771), so
    * a locked session is offered the PIN instead of being told "Not checked yet".
+   *
+   * FL-1625: the "Deleted photos" switch (`backup.skipDeleted.enabled`, FL-813) is saved as it changes,
+   * and leads to the list of what it keeps from being uploaded again (`UploadSkips`).
    */
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
@@ -18,7 +21,9 @@
   import ItemList from '$lib/components/frameleaf/settings/kit/ItemList.svelte';
   import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
   import Pill from '$lib/components/frameleaf/settings/kit/Pill.svelte';
+  import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
+  import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
   import {
     checkedWords,
     reasonBody,
@@ -42,7 +47,15 @@
   import { utilitiesUrl } from '$lib/frameleaf/utilities';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { locale } from '$lib/stores/preferences.store';
-  import { listAllBackupDevices, listBackupDevices, searchUsersAdmin, type BackupDeviceDto } from '@frameleaf/sdk';
+  import { handleError } from '$lib/utils/handle-error';
+  import {
+    getUploadSkips,
+    listAllBackupDevices,
+    listBackupDevices,
+    searchUsersAdmin,
+    updateMyPreferences,
+    type BackupDeviceDto,
+  } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
     mdiAlertCircleOutline,
@@ -98,6 +111,45 @@
     }
   };
   onMount(() => void load());
+
+  /** FL-1625: "Don't upload photos I deleted in Frameleaf again", and how many items it skips. */
+  let skipDeleted = $state(!!(authManager.authenticated && authManager.preferences.backup?.skipDeleted?.enabled));
+  let skippedCount = $state<number | null>(null);
+  let savingSkip = $state(false);
+  const countSkipped = async () => {
+    skippedCount = null;
+    try {
+      const list = await getUploadSkips({ limit: 1, offset: 0 });
+      skippedCount = list.enabled ? list.total : null;
+    } catch {
+      skippedCount = null;
+    }
+  };
+  onMount(() => {
+    if (skipDeleted) {
+      void countSkipped();
+    }
+  });
+  const setSkipDeleted = async (enabled: boolean) => {
+    const before = skipDeleted;
+    skipDeleted = enabled;
+    savingSkip = true;
+    try {
+      const preferences = await updateMyPreferences({
+        userPreferencesUpdateDto: { backup: { skipDeleted: { enabled } } },
+      });
+      authManager.setPreferences(preferences);
+      skipDeleted = preferences.backup.skipDeleted.enabled;
+      if (skipDeleted) {
+        void countSkipped();
+      }
+    } catch (error) {
+      skipDeleted = before;
+      handleError(error, $t('frameleaf_upload_skips_save_failed'));
+    } finally {
+      savingSkip = false;
+    }
+  };
 
   const ago = (iso: string) => DateTime.fromISO(iso, { locale: $locale }).toRelative() ?? '';
   const number = (value: number) => formatCount(value, $locale);
@@ -291,6 +343,30 @@
       </ItemList>
     </Section>
 
+    <Section
+      title={$t('frameleaf_upload_skips_section_title')}
+      description={$t('frameleaf_upload_skips_section_description')}
+    >
+      <Row label={$t('frameleaf_upload_skips_setting')} help={$t('frameleaf_upload_skips_setting_help')}>
+        <Switch
+          label={$t('frameleaf_upload_skips_setting')}
+          checked={skipDeleted}
+          held={savingSkip}
+          onChange={(value) => void setSkipDeleted(value)}
+        />
+      </Row>
+      {#if skipDeleted}
+        <div class="skip-actions">
+          <Button onclick={() => goto(utilitiesUrl('upload-skips'))}>
+            {skippedCount === null
+              ? $t('frameleaf_upload_skips_see_all')
+              : $t('frameleaf_upload_skips_see', { values: { count: skippedCount } })}
+            <Icon icon={mdiChevronRight} size="18" aria-hidden />
+          </Button>
+        </div>
+      {/if}
+    </Section>
+
     {#if everyone && everyone.length > 0}
       <Section title={$t('frameleaf_phones_everyone_title')} description={$t('frameleaf_phones_everyone_description')}>
         <div class="table" role="table" aria-label={$t('frameleaf_phones_everyone_title')}>
@@ -422,6 +498,10 @@
     margin: 0;
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
+  }
+  .skip-actions {
+    display: flex;
+    padding-top: var(--fl-space-4);
   }
   .receipt-actions {
     display: flex;
