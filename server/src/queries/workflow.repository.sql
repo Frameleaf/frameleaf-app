@@ -149,7 +149,10 @@ select
   "workflow_log_detail"."attempt",
   "workflow_log_detail"."errorCode",
   "workflow_log_detail"."error",
-  "workflow_log_detail"."path",
+  CASE jsonb_typeof("workflow_log_detail"."path")
+    WHEN 'string' THEN ("workflow_log_detail"."path" #>> '{}')::jsonb
+    ELSE "workflow_log_detail"."path"
+  END as "path",
   (
     select
       to_json(obj)
@@ -182,7 +185,10 @@ select
   "workflow_log"."triggerDataId",
   "workflow_log"."result",
   "workflow_log_detail"."attempt",
-  "workflow_log_detail"."path"
+  CASE jsonb_typeof("workflow_log_detail"."path")
+    WHEN 'string' THEN ("workflow_log_detail"."path" #>> '{}')::jsonb
+    ELSE "workflow_log_detail"."path"
+  END as "path"
 from
   "workflow_log"
   left join "workflow_log_detail" on "workflow_log_detail"."logId" = "workflow_log"."id"
