@@ -83,6 +83,7 @@
    * FL-1870: a popup hanging from a trigger near the window's edge is moved back inside it (8px
    * margin), so a phone's top-bar menu is never cut off. `translate` leaves the Pop transform alone.
    * Its items arrive after it mounts, so it is placed again whenever its size changes.
+   * FL-1066: one too tall for the room below its trigger scrolls, so its last items are never out of reach.
    */
   const fit = (menu: HTMLElement, anchored: boolean) => {
     if (!anchored) {
@@ -104,6 +105,11 @@
       const left = fromLeft ? anchor.left : anchor.right - width;
       const shift = Math.max(8, Math.min(left, page - width - 8)) - left;
       menu.style.translate = shift === 0 ? '' : `${shift}px 0`;
+      // At least 200px, for a trigger at the bottom of a page that scrolls.
+      const room = Math.max(200, innerHeight - anchor.top - menu.offsetTop - 8);
+      const tooTall = menu.scrollHeight > room;
+      menu.style.maxHeight = tooTall ? `${room}px` : '';
+      menu.style.overflowY = tooTall ? 'auto' : '';
     };
     update();
     if (typeof ResizeObserver === 'undefined') {
@@ -400,6 +406,8 @@
   [role='menu'].floating {
     position: fixed;
     inset: auto;
+    max-height: calc(100vh - 1rem);
+    overflow-y: auto;
     z-index: var(--fl-z-menu);
     font: var(--fl-type-body);
     transform-origin: top left;
