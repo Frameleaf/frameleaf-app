@@ -45,6 +45,10 @@
   // Initialize server rendering too; the effect below follows later route data.
   const initialData = untrack(() => data);
   let sharedLink = $state(initialData.sharedLink);
+  /** A sub-album open on an album link (`?album=`) names the tab. */
+  const subAlbumName = $derived(
+    sharedLink?.subAlbums?.find((sub) => sub.id === page.url.searchParams.get('album'))?.albumName,
+  );
   let passwordRequired = $state(initialData.passwordRequired ?? false);
   const key = $derived(data.key);
   const slug = $derived(data.slug);
@@ -170,7 +174,7 @@
 </script>
 
 <svelte:head>
-  <title>{title}</title>
+  <title>{subAlbumName ? `${subAlbumName} - Frameleaf` : title}</title>
   <meta name="description" content={description} />
 </svelte:head>
 {#if passwordRequired}

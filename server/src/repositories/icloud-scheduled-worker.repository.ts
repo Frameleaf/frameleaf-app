@@ -7,7 +7,11 @@ import type { ValidationInputEnvelope } from 'src/utils/icloud-private-copy.js';
 import { ICLOUD_MAX_CONCURRENCY } from 'src/dtos/icloud-sync.dto.js';
 import { ICloudAuditRow } from 'src/repositories/icloud-audit.repository.js';
 import { lockICloudItemClaims } from 'src/repositories/icloud-item-claim-lock.js';
-import { ScheduledAuditAuthority, guardScheduledAudit } from 'src/repositories/icloud-scheduled-authority.js';
+import {
+  ScheduledAuditAuthority,
+  guardScheduledAudit,
+  scheduledStagingTransaction,
+} from 'src/repositories/icloud-scheduled-authority.js';
 import { ScheduledPublicationFiles, publishScheduledAudit } from 'src/repositories/icloud-scheduled-publication.js';
 import {
   ICloudScheduledStagingRepository,
@@ -148,10 +152,10 @@ export class ICloudScheduledWorkerRepository {
       }
       if (envelope && envelope.payload.current.payload.state !== 'disposed') return;
     }
-    return this.db.transaction().execute(async (db) => {
+    return scheduledStagingTransaction(this.db, async (db) => {
       await lockICloudItemClaims(db, ownerId, [hint.sourceAssetId]);
       await sql`SELECT pg_advisory_xact_lock(hashtextextended('icloud-staging-reservations',0))`.execute(db);
-      const guarded = await guardScheduledAudit(db, authority, ownerId);
+      const guarded = await guardScheduledAudit(db, authority, ownerId, { holdsStagingLock: true });
       if (!guarded || !guarded.request.itemClaimId || guarded.source.sourceAssetId !== hint.sourceAssetId) {
         return;
       }

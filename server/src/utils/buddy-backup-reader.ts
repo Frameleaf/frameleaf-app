@@ -2,6 +2,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { open, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import type { BuddyManifest } from '../services/buddy-backup-capture.service.ts';
 import { BUDDY_ID, type BuddyKeyring, decryptBuddyBlock } from './buddy-backup-crypto.ts';
 import { readBuddyMetadata } from './buddy-backup-metadata.ts';
 import {
@@ -11,7 +12,7 @@ import {
   createBuddyDirectory,
   flushBuddyDirectory,
 } from './buddy-backup-vault.ts';
-import type { BuddyManifest } from '../services/buddy-backup-capture.service.ts';
+import { readBackupPersonProfiles } from './person-profile-backup.ts';
 
 /** Both peer recovery and offline recovery use this authenticated reader; it has no Cloud dependency. */
 export class BuddyBackupReader {
@@ -84,6 +85,9 @@ export class BuddyBackupReader {
       throw new Error('Buddy snapshot manifest binding failed');
     if (manifest.metadata !== undefined) {
       manifest.metadata = readBuddyMetadata(manifest.metadata);
+    }
+    if (manifest.personProfiles !== undefined) {
+      manifest.personProfiles = readBackupPersonProfiles(manifest.personProfiles);
     }
     if (manifest.bootConfiguration !== undefined) {
       const { readBuddyBootConfiguration } = await import('./buddy-boot-configuration.ts');

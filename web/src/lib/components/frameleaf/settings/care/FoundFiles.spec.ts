@@ -223,6 +223,32 @@ describe('FoundFiles (FL-1533)', () => {
     expect(await screen.findByText(/listed as missing again/)).toBeInTheDocument();
   });
 
+  it('FL-2054: names the check that found a file, and where an undone file is now', async () => {
+    const detail: FoundFileDetailResponseDto = {
+      ...addedFile,
+      previousPath: null,
+      steps: [
+        { step: 'found', at: '2026-12-10T08:40:00.000Z', facts: { by: 'check-now' } },
+        { step: 'added', at: '2026-12-10T08:40:02.000Z' },
+      ],
+    };
+    const moved = '/data/library/u1/2026/2026-12-10/img-7731+1.jpg';
+    sdkMock.getFoundFile.mockResolvedValue(detail);
+    sdkMock.undoFoundFile.mockResolvedValue({ ...detail, id: 'left-1', path: moved, outcome: FoundFileOutcome.Left });
+    await show();
+    await tab(/Added · 2/);
+    await fireEvent.click(screen.getByRole('button', { name: 'What happened to img-7731.jpg' }));
+    const dialog = await screen.findByRole('dialog', { name: 'img-7731.jpg' });
+    expect(await within(dialog).findByText(/you started with Check now/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/nightly/)).toBeNull();
+
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Take out of library' }));
+    expect(
+      await screen.findByText(/already filed it in \/data\/library\/u1\/2026\/2026-12-10, so the file stays there/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/where it was found/)).toBeNull();
+  });
+
   it('FL-1579: offers to sort a file again in the line that says it was undone', async () => {
     const detail: FoundFileDetailResponseDto = {
       ...backFile,

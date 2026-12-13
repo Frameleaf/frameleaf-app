@@ -1549,7 +1549,7 @@ describe(LibraryService.name, () => {
 
       await expect(sut.handleDeleteLibrary({ id: library.id })).resolves.toBe(JobStatus.Success);
 
-      expect(mocks.library.delete).toHaveBeenCalled();
+      expect(mocks.library.deleteIfRemovedAndEmpty).toHaveBeenCalledWith(library.id);
     });
 
     it('should delete all assets in a library', async () => {
@@ -1559,6 +1559,16 @@ describe(LibraryService.name, () => {
       mocks.library.streamAssetIds.mockReturnValue(makeStream([AssetFactory.create()]));
 
       await expect(sut.handleDeleteLibrary({ id: library.id })).resolves.toBe(JobStatus.Success);
+    });
+
+    it('leaves a library with items to be finished by its last removal (FL-2057)', async () => {
+      const library = factory.library();
+      mocks.library.streamAssetIds.mockReturnValue(makeStream([AssetFactory.create()]));
+      mocks.library.deleteIfRemovedAndEmpty.mockResolvedValue(false);
+
+      await expect(sut.handleDeleteLibrary({ id: library.id })).resolves.toBe(JobStatus.Success);
+
+      expect(mocks.library.delete).not.toHaveBeenCalled();
     });
 
     it('cancels the waiting work for its items before queueing their removal', async () => {

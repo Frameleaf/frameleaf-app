@@ -31,6 +31,8 @@ describe('font files (FL-1359)', () => {
     ['a.ttf', '4d5a9000', false], // a program renamed to .ttf
     ['a.woff2', '774f4646', false],
     ['a.jpg', '00010000', false],
+    ['a.toString', '00010000', false],
+    ['a.constructor', '00010000', false],
     ['a.ttf', '', false],
   ])('checks the first bytes of %s (%s)', (name, hex, expected) => {
     expect(hasFontSignature(Buffer.from(hex, 'hex'), name)).toBe(expected);

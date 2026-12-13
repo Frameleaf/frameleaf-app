@@ -9,6 +9,7 @@ import { processingSetAsideOverride } from 'src/queue/processing-failure.js';
 import { CustomClipModelRefusedError } from 'src/repositories/machine-learning.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { ClassificationService } from 'src/services/classification.service.js';
+import { WildlifeService } from 'src/services/wildlife.service.js';
 import { ZeroShotTaggingService } from 'src/services/zero-shot-tagging.service.js';
 import { CUSTOM_CLIP_MODELS_KEY, type JobOf } from 'src/types.js';
 import { type ClipEmbedding } from 'src/utils/clip-embedding.js';
@@ -46,6 +47,12 @@ export class SmartInfoService extends BaseService {
     return this.zeroShotTaggingServiceInstance;
   }
   private zeroShotTaggingServiceInstance?: ZeroShotTaggingService;
+
+  private get wildlifeService(): WildlifeService {
+    this.wildlifeServiceInstance ??= BaseService.create(WildlifeService, this);
+    return this.wildlifeServiceInstance;
+  }
+  private wildlifeServiceInstance?: WildlifeService;
 
   @OnEvent({ name: 'ConfigInit', workers: [FrameleafWorker.Microservices] })
   async onConfigInit({ newConfig }: ArgOf<'ConfigInit'>) {
@@ -142,6 +149,8 @@ export class SmartInfoService extends BaseService {
       // A desktop vector index still admitted for another model (a change saved while this server was down).
       const staleIndex = await this.machineLearningRepository.clipIndexStale(modelName);
       if (!modelChange && !isDimSizeChange && !staleIndex) {
+        // after a model change there is nothing to key: every vector went
+        await this.keyLegacyEmbeddings(modelName);
         return;
       }
 
@@ -159,6 +168,27 @@ export class SmartInfoService extends BaseService {
       // TODO: A job to reindex all assets should be scheduled, though user
       // confirmation should probably be requested before doing that.
     });
+  }
+
+  /**
+   * FL-2056: search vectors this server's own AI stored before it recorded their producer key are all of the saved
+   * model (a model change empties the index), so they take the key it stores them under now. Without one, Need a
+   * date, landmark inference and album suggestions never read them. A model the release does not pin keeps none.
+   * ponytail: runs inside the dimension lock at startup, in shares, so a large library delays the worker's start
+   * once; move it to a job if that is ever too long.
+   */
+  private async keyLegacyEmbeddings(modelName: string) {
+    const modelKey = await this.machineLearningRepository.localClipStorageKey(modelName);
+    if (!modelKey) {
+      return;
+    }
+    let keyed = 0;
+    for (let share; (share = await this.searchRepository.keyLegacyEmbeddings(modelKey, 10_000)) > 0;) {
+      keyed += share;
+    }
+    if (keyed > 0) {
+      this.logger.log(`Recorded the search model of ${keyed} photos' smart search vectors`);
+    }
   }
 
   @OnJob({ name: JobName.SmartSearchQueueAll, queue: QueueName.SmartSearch })
@@ -340,6 +370,7 @@ export class SmartInfoService extends BaseService {
       }
     });
     await this.zeroShotTaggingService.tagAsset(asset.id, asset.ownerId, persisted.embedding, read);
+    await this.wildlifeService.nameAsset(asset.id, persisted.embedding, read);
     await this.classificationService.evaluateAsset(asset.id, asset.ownerId);
     const { reverseGeocoding } = await this.getConfig({ withCache: true });
     if (reverseGeocoding.enabled) {

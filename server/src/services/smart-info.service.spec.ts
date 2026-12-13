@@ -126,6 +126,29 @@ describe(SmartInfoService.name, () => {
   });
 
   describe('onConfigInit', () => {
+    it("keys the vectors this server's own AI stored without a producer key, in shares (FL-2056)", async () => {
+      mocks.database.getDimensionSize.mockResolvedValue(512);
+      mocks.machineLearning.localClipStorageKey.mockResolvedValue(`clip:${'a'.repeat(64)}`);
+      mocks.search.keyLegacyEmbeddings.mockResolvedValueOnce(10_000).mockResolvedValueOnce(3).mockResolvedValue(0);
+
+      await sut.onConfigInit({ newConfig: systemConfigStub.machineLearningEnabled as SystemConfig });
+
+      expect(mocks.machineLearning.localClipStorageKey).toHaveBeenCalledWith(
+        systemConfigStub.machineLearningEnabled.machineLearning!.clip!.modelName,
+      );
+      expect(mocks.search.keyLegacyEmbeddings).toHaveBeenCalledTimes(3);
+      expect(mocks.search.keyLegacyEmbeddings).toHaveBeenCalledWith(`clip:${'a'.repeat(64)}`, 10_000);
+    });
+
+    it('leaves the vectors of a model the release does not pin unkeyed (FL-2056)', async () => {
+      mocks.database.getDimensionSize.mockResolvedValue(512);
+      mocks.machineLearning.localClipStorageKey.mockResolvedValue(undefined);
+
+      await sut.onConfigInit({ newConfig: systemConfigStub.machineLearningEnabled as SystemConfig });
+
+      expect(mocks.search.keyLegacyEmbeddings).not.toHaveBeenCalled();
+    });
+
     it('should return if machine learning is disabled', async () => {
       await sut.onConfigInit({ newConfig: systemConfigStub.machineLearningDisabled as SystemConfig });
 

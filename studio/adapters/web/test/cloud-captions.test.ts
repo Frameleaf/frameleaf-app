@@ -264,6 +264,20 @@ describe('FL-1429 Cloud captions for several selected clips', () => {
     expect(rows[1].seconds).toBe(10)
   })
 
+  it('counts a clip and its linked sound once, and only clips that would be captioned', () => {
+    const sound = (id: string, from: number) =>
+      ({ ...clip(`${id}-sound`, from), type: 'audio', linkedGroupId: id }) as unknown as TimelineItem
+    const title = { id: 't', type: 'text', trackId: 'v1', from: 900, durationInFrames: 60, label: 'Title' } as unknown as TimelineItem
+    seed([{ ...clip('a', 0), linkedGroupId: 'a' }, sound('a', 0), { ...clip('b', 300), linkedGroupId: 'b' }, sound('b', 300), title])
+    const { batchCount } = createCloudCaptions(
+      { start: vi.fn(), read: vi.fn(), pending: () => Promise.resolve([]), forget, ready: () => Promise.resolve(true) },
+      1,
+    )
+    expect(batchCount(['a', 'a-sound'])).toBe(1)
+    expect(batchCount(['a', 'a-sound', 't'])).toBe(1)
+    expect(batchCount(['a', 'a-sound', 'b', 'b-sound'])).toBe(2)
+  })
+
   it('asks for each clip in turn with the batch, and follows every one that was confirmed', async () => {
     seed([clip('a', 0), clip('b', 300), clip('c', 600)])
     const asked: string[] = []

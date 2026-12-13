@@ -9,7 +9,7 @@ import { AssetSourceRepository } from 'src/repositories/asset-source.repository.
 import { DB } from 'src/schema/index.js';
 import { CaptureReceiptTable } from 'src/schema/tables/capture-receipt.table.js';
 import { captureActor, captureRequestHash } from 'src/utils/capture.js';
-import { hiddenFromOthers, tagIsSuppressed } from 'src/utils/database.js';
+import { hiddenFromOthers, lockAssetRowsForExif, tagIsSuppressed } from 'src/utils/database.js';
 import { holdBoardsPreference, showBoardsItemsInPhotos } from 'src/utils/library-scope.js';
 import { isLocked, isNotLocked } from 'src/utils/locked.js';
 import { getPreferences } from 'src/utils/preferences.js';
@@ -204,6 +204,7 @@ export class CaptureRepository {
       if (published.status === 'created' && timeZone) {
         // FL-698: metadata extraction reads a file with no EXIF date in this zone (the extension's file date is
         // the capture time), so Captured shows the time where it was saved rather than UTC.
+        await lockAssetRowsForExif(tx, [asset.id]);
         await tx
           .updateTable('asset_exif')
           .set({ timeZone })

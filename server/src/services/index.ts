@@ -50,6 +50,7 @@ import { CliService } from 'src/services/cli.service.js';
 import { ClientsPaymentsService } from 'src/services/clients-payments.service.js';
 import { CloudBackupDetailsService } from 'src/services/cloud-backup-details.service.js';
 import { CloudBackupService } from 'src/services/cloud-backup.service.js';
+import { CloudCreateService } from 'src/services/cloud-create.service.js';
 import { CloudLibraryBatchService } from 'src/services/cloud-library-batch.service.js';
 import { CloudMlBatchService } from 'src/services/cloud-ml-batch.service.js';
 import { CloudMlJobService } from 'src/services/cloud-ml-job.service.js';
@@ -85,6 +86,7 @@ import { FaceFolderExclusionService } from 'src/services/face-folder-exclusion.s
 import { FeedService } from 'src/services/feed.service.js';
 import { FolderAlbumService } from 'src/services/folder-album.service.js';
 import { FoundFilesService } from 'src/services/found-files.service.js';
+import { FrameService } from 'src/services/frame.service.js';
 import { FrameleafAuthService } from 'src/services/frameleaf-auth.service.js';
 import { FrameleafCloudTourService } from 'src/services/frameleaf-cloud-tour.service.js';
 import { FrameleafCloudService } from 'src/services/frameleaf-cloud.service.js';
@@ -233,6 +235,7 @@ import { StudioResourceService } from 'src/services/studio-resource.service.js';
 import { StudioReverseConformCommandService } from 'src/services/studio-reverse-conform-command.service.js';
 import { StudioReverseConformService } from 'src/services/studio-reverse-conform.service.js';
 import { StudioRevocationService } from 'src/services/studio-revocation.service.js';
+import { StudioSendBackService } from 'src/services/studio-send-back.service.js';
 import { StudioSourceResolutionService } from 'src/services/studio-source-resolution.service.js';
 import { StudioStabiliseService } from 'src/services/studio-stabilise.service.js';
 import { StudioTranscriptionService } from 'src/services/studio-transcription.service.js';
@@ -245,6 +248,7 @@ import { TagService } from 'src/services/tag.service.js';
 import { TakeoutWorkerService } from 'src/services/takeout-worker.service.js';
 import { TakeoutService } from 'src/services/takeout.service.js';
 import { TidyUpService } from 'src/services/tidy-up.service.js';
+import { TidyService } from 'src/services/tidy.service.js';
 import { TimelineService } from 'src/services/timeline.service.js';
 import { TranscodingService } from 'src/services/transcoding.service.js';
 import { TrashService } from 'src/services/trash.service.js';
@@ -257,6 +261,7 @@ import { UtilitiesService } from 'src/services/utilities.service.js';
 import { VersionService } from 'src/services/version.service.js';
 import { VideoMomentIndexService } from 'src/services/video-moment-index.service.js';
 import { ViewService } from 'src/services/view.service.js';
+import { WildlifeService } from 'src/services/wildlife.service.js';
 import { WorkerInventoryService } from 'src/services/worker-inventory.service.js';
 import { WorkflowExecutionService } from 'src/services/workflow-execution.service.js';
 import { WorkflowService } from 'src/services/workflow.service.js';
@@ -290,6 +295,7 @@ export const services = [
   AssetSourceService,
   BookmarkService,
   FeedService,
+  FrameService,
   DevelopBatchService,
   DevelopStyleService,
   DevelopImportService,
@@ -343,6 +349,7 @@ export const services = [
   HouseholdShareService,
   CloudMlBatchService,
   CloudLibraryBatchService,
+  CloudCreateService,
   CloudMlJobService,
   FrameleafAuthService,
   FrameleafServerSetupService,
@@ -495,6 +502,7 @@ export const services = [
   StudioCaptionTranslationService,
   StudioMovieService,
   StudioEditorImportService,
+  StudioSendBackService,
   StudioStabiliseService,
   StudioTranscriptionService,
   StudioVoiceCleanupService,
@@ -506,6 +514,7 @@ export const services = [
   SystemConfigService,
   SystemMetadataService,
   TagService,
+  WildlifeService,
   EagleImportService,
   EagleImportWorkerService,
   TakeoutService,
@@ -514,6 +523,7 @@ export const services = [
   ImportConnectorWorkerService,
   ImportSignInService,
   TidyUpService,
+  TidyService,
   TimelineService,
   TranscodingService,
   TrashService,

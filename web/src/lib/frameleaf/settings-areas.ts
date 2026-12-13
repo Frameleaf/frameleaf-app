@@ -270,15 +270,20 @@ export const SETTINGS_GROUP_ORDER: readonly SettingsGroupId[] = Object.freeze([
 
 /**
  * FL-1806 (approved 2026-11-26): areas that are places, not preferences. They keep their Command
- * Center addresses but open beside the library rail, which has an entry for each (Library care,
- * Trash), and the Settings list leaves them out. Utilities is Library care's tools.
+ * Center addresses but open beside the library rail, which has an entry for each (now Trash only),
+ * and the Settings list leaves them out.
  *
  * FL-1886 (owner, 2026-12-01): Import is seldom used, so it is back in Settings and off the rail.
  * Its tools kept under Utilities (iCloud Photos, the phone apps) go with it.
+ *
+ * FL-2069 (approved 2026-12-12): so is Library care, with its tools (the rest of Utilities).
  */
-export const PLACE_AREAS: readonly SettingsAreaId[] = Object.freeze(['care', 'utilities', 'trash']);
-export const isPlaceArea = (area: string | null | undefined, section?: string | null): boolean =>
-  PLACE_AREAS.includes(area as SettingsAreaId) && !(area === 'utilities' && isImportTool(section));
+export const PLACE_AREAS: readonly SettingsAreaId[] = Object.freeze(['trash']);
+export const isPlaceArea = (area: string | null | undefined): boolean => PLACE_AREAS.includes(area as SettingsAreaId);
+
+/** The area the Settings list marks for an area it has no row for: Utilities' tools are Import's or Library care's. */
+export const navAreaOf = (area: SettingsAreaId, section?: string | null): SettingsAreaId =>
+  area === 'utilities' ? (isImportTool(section) ? 'backup' : 'care') : area;
 
 /** Where the Command Center opens without an area: the first area the account can use. */
 export const defaultSettingsArea = (isAdmin: boolean): SettingsAreaId => (isAdmin ? 'overview' : 'preferences');

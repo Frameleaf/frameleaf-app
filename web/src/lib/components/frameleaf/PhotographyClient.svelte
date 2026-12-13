@@ -45,6 +45,7 @@
   import { galleryPrintsApi, type GalleryPrintProducts } from '$lib/frameleaf/prints/api';
   import { galleryTheme, type BuyStart } from '$lib/frameleaf/prints/store';
   import Dialog from './Dialog.svelte';
+  import InlineError from './InlineError.svelte';
   import PhotographyLinkUnavailable from './PhotographyLinkUnavailable.svelte';
   import PhotographySelfieSearch from './PhotographySelfieSearch.svelte';
   import PhotographyStatus, { photographyErrorKey, photographyLabelKey } from './PhotographyStatus.svelte';
@@ -88,7 +89,11 @@
   let coverPreview = $state('');
   let coverImageId = '';
   let preview = $state('');
+  /** Why the opened photograph's preview did not load (FL-1906); empty while it loads or shows. */
+  let previewError = $state('');
   let comparison = $state<Record<string, string>>({});
+  /** The same for each side of a comparison, by photograph. */
+  let comparisonErrors = $state<Record<string, string>>({});
   let compareIds = $state<string[]>([]);
   let compareOpen = $state(false);
   let compareRequest = 0;
@@ -200,6 +205,7 @@
       URL.revokeObjectURL(preview);
     }
     preview = '';
+    previewError = '';
     opened = null;
     openedOutput = null;
     marking = false;
@@ -226,6 +232,7 @@
     logo = '';
     thumbnails = {};
     comparison = {};
+    comparisonErrors = {};
     compareOpen = false;
   };
   function endAccess(message = $t('frameleaf_photography_client_access_expired')) {
@@ -263,6 +270,17 @@
     } else {
       error = message;
     }
+  }
+  /**
+   * A preview that did not load (FL-1906). Ended access closes the gallery as before; anything else
+   * is that one photograph's failure, said in its place with Try again.
+   */
+  function previewFailure(cause: unknown) {
+    if ([401, 403, 410].includes((cause as { status?: number })?.status ?? 0)) {
+      failure(cause);
+      return '';
+    }
+    return $t(photographyErrorKey(cause));
   }
   function remember() {
     sessionStorage.setItem(storageKey(), JSON.stringify({ session, expiresAt }));
@@ -694,7 +712,7 @@
       preview = URL.createObjectURL(blob);
     } catch (error_) {
       if (!disposed && current === mediaGeneration && request === previewRequest) {
-        failure(error_);
+        previewError = previewFailure(error_);
       }
     }
   }
@@ -726,7 +744,7 @@
       }
     } catch (error_) {
       if (!disposed && current === mediaGeneration && request === previewRequest) {
-        failure(error_);
+        previewError = previewFailure(error_);
       }
     }
   }
@@ -800,25 +818,31 @@
       URL.revokeObjectURL(url);
     }
     comparison = {};
+    comparisonErrors = {};
     compareOpen = true;
-    const current = mediaGeneration;
-    const request = ++compareRequest;
+    ++compareRequest;
     // Both previews load together; a reply for an earlier comparison is dropped, never shown or leaked.
-    await Promise.all(
-      compareIds.map(async (id) => {
-        try {
-          const blob = await galleryMedia(galleryId, id, 'preview', session);
-          if (disposed || current !== mediaGeneration || request !== compareRequest || !compareOpen) {
-            return;
-          }
-          comparison[id] = URL.createObjectURL(blob);
-        } catch (error_) {
-          if (!disposed && current === mediaGeneration && request === compareRequest && compareOpen) {
-            failure(error_);
-          }
+    await Promise.all(compareIds.map((id) => loadComparison(id)));
+  }
+  /** One side of the comparison; Try again on a side that failed loads that side alone. */
+  async function loadComparison(id: string) {
+    const current = mediaGeneration;
+    const request = compareRequest;
+    delete comparisonErrors[id];
+    try {
+      const blob = await galleryMedia(galleryId, id, 'preview', session);
+      if (disposed || current !== mediaGeneration || request !== compareRequest || !compareOpen) {
+        return;
+      }
+      comparison[id] = URL.createObjectURL(blob);
+    } catch (error_) {
+      if (!disposed && current === mediaGeneration && request === compareRequest && compareOpen) {
+        const message = previewFailure(error_);
+        if (message) {
+          comparisonErrors[id] = message;
         }
-      }),
-    );
+      }
+    }
   }
   function downloadBlob(blob: Blob, name: string) {
     const url = URL.createObjectURL(blob);
@@ -1581,7 +1605,11 @@
                   class="pc-annotation"
                   style={`left:${annotationDraft.x * 100}%;top:${annotationDraft.y * 100}%;width:${annotationDraft.width * 100}%;height:${annotationDraft.height * 100}%`}
                 ></span>{/if}</button
-            >{:else}<p role="status">{$t('frameleaf_photography_client_loading_photo')}</p>{/if}<label
+            >{:else if previewError}<InlineError
+              compact
+              message={previewError}
+              onRetry={() => (openedOutput ? openOutput(opened!, openedOutput) : openPhoto(opened!))}
+            />{:else}<p role="status">{$t('frameleaf_photography_client_loading_photo')}</p>{/if}<label
             >{$t('frameleaf_photography_client_note_label')}<textarea
               maxlength="2000"
               rows="3"
@@ -1738,6 +1766,10 @@
                 alt={$t('frameleaf_photography_photo_number', {
                   values: { number: gallery.photos.find((photo) => photo.id === id)?.number ?? '' },
                 })}
+              />{:else if comparisonErrors[id]}<InlineError
+                compact
+                message={comparisonErrors[id]}
+                onRetry={() => loadComparison(id)}
               />{:else}<p role="status">{$t('loading')}</p>{/if}<button
               type="button"
               aria-pressed={choices.includes(id)}

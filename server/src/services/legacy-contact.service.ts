@@ -2,7 +2,8 @@ import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundEx
 import { render, toPlainText } from '@react-email/render';
 import { createElement } from 'react';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
-import { OnJob } from 'src/decorators.js';
+import type { ArgOf } from 'src/repositories/event.repository.js';
+import { OnEvent, OnJob } from 'src/decorators.js';
 import {
   LegacyClaimResponseDto,
   LegacyContactForMeResponseDto,
@@ -15,6 +16,7 @@ import LegacyContactEmail from 'src/emails/legacy-contact.email.js';
 import {
   AccountEventAction,
   AssetVisibility,
+  FrameleafWorker,
   JobName,
   JobStatus,
   NotificationLevel,
@@ -31,7 +33,7 @@ import {
 import { BaseService } from 'src/services/base.service.js';
 import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
 import { startPartnerBackfill } from 'src/services/partner-copy.service.js';
-import { CHILD_PARTNER_MESSAGE, isChildAccount } from 'src/utils/account-kind.js';
+import { AccountKind, CHILD_PARTNER_MESSAGE, isChildAccount } from 'src/utils/account-kind.js';
 import { asDateTimeString } from 'src/utils/date.js';
 import { type SystemNotificationTemplate, renderSystemNotification } from 'src/utils/notification-locale.js';
 import { localeOf } from 'src/utils/preferences.js';
@@ -47,6 +49,9 @@ type LegacyNoticeKey =
   | 'legacy-claim-reminder'
   | 'legacy-claim-refused'
   | 'legacy-claim-cancelled'
+  | 'legacy-claim-withdrawn'
+  | 'legacy-contact-declined'
+  | 'legacy-contact-removed'
   | 'legacy-claim-released'
   | 'legacy-claim-admin';
 
@@ -115,6 +120,28 @@ export class LegacyContactService extends BaseService {
   @Inject(LockedEncryptionService)
   private lockedEncryption!: LockedEncryptionService;
 
+  /**
+   * FL-1994: the job worker recorded a release. Nothing in the message is trusted beyond naming the claim: it is
+   * read again here, and one that is not a recorded, unrevoked release between these two people opens nothing.
+   * `onLegacyClaimReleased` then checks the sealed key and the partnership once more under the owner's lock, and
+   * publishes the opened key to the job workers the way every unlock does.
+   */
+  @OnEvent({ name: 'LegacyClaimReleased', server: true, workers: [FrameleafWorker.Api] })
+  async onLegacyClaimReleased({ claimId, ownerId, contactId }: ArgOf<'LegacyClaimReleased'>): Promise<void> {
+    const claim = await this.legacyContactRepository.getClaim(claimId);
+    if (
+      !claim ||
+      claim.outcome !== LegacyClaimOutcome.Released ||
+      claim.revokedAt ||
+      !sameId(claim.ownerId, ownerId) ||
+      !sameId(claim.contactId, contactId)
+    ) {
+      this.logger.warn(`Ignored a legacy release notice for claim ${claimId}: it is not an active release`);
+      return;
+    }
+    await this.lockedEncryption.onLegacyClaimReleased(claim.contactId);
+  }
+
   async get(auth: AuthDto): Promise<LegacyContactResponseDto> {
     const contact = await this.legacyContactRepository.getContact(auth.user.id);
     if (!contact) {
@@ -158,6 +185,10 @@ export class LegacyContactService extends BaseService {
     if (!user) {
       throw new BadRequestException('Invalid user');
     }
+    // FL-851: a legacy contact ends up holding the whole library, so it is a full account
+    if (user.accountKind === AccountKind.Child || user.accountKind === AccountKind.Guest) {
+      throw new BadRequestException('Children and guests cannot be legacy contacts');
+    }
 
     // under the owner's lock, so a claim made meanwhile is either cancelled here or sees the new wait
     const change = await this.legacyContactRepository.withOwnerLock(ownerId, async (locked) => {
@@ -200,6 +231,14 @@ export class LegacyContactService extends BaseService {
     await this.notifyCancelled(cancelled, ownerId, auth.user.name);
     if (!removed) {
       throw new BadRequestException('You have no legacy contact');
+    }
+    // the page says "They've been told"; a contact whose waiting request was cancelled has already heard
+    if (cancelled.length === 0) {
+      await this.notifyUser(removed.contactId, {
+        key: 'legacy-contact-removed',
+        ownerId,
+        args: { ownerName: auth.user.name },
+      });
     }
   }
 
@@ -284,6 +323,55 @@ export class LegacyContactService extends BaseService {
       systemTemplate: { version: 1, key: 'legacy-claim-admin', args: adminArgs },
     });
     return mapClaim(claim)!;
+  }
+
+  /**
+   * FL-851: the contact takes back a waiting request; the owner is told and nothing is shared. Only a waiting
+   * claim can be withdrawn: a released library is the owner's to take back (by removing the partnership).
+   */
+  async withdraw(auth: AuthDto, ownerId: string): Promise<void> {
+    const contactId = auth.user.id;
+    const withdrawn = await this.legacyContactRepository.withOwnerLock(ownerId, async (locked) => {
+      const contact = await locked.getContact(ownerId);
+      if (!contact || !sameId(contact.contactId, contactId)) {
+        throw new ForbiddenException('You are not their legacy contact');
+      }
+      // the owner has one contact, so their waiting claims are this contact's
+      return locked.cancelWaitingClaims(ownerId);
+    });
+    if (withdrawn.length === 0) {
+      throw new BadRequestException('This request is no longer waiting');
+    }
+    await this.notifyUser(ownerId, {
+      key: 'legacy-claim-withdrawn',
+      claimId: withdrawn[0].id,
+      ownerId,
+      args: { contactName: auth.user.name },
+    });
+  }
+
+  /**
+   * FL-851: the contact declines the invitation, or steps down later. As when the owner removes them: a waiting
+   * claim is cancelled, a release that was never recorded ends, and a finished handover stays the owner's to end.
+   */
+  async decline(auth: AuthDto, ownerId: string): Promise<void> {
+    const contactId = auth.user.id;
+    const revoked = await this.legacyContactRepository.withOwnerLock(ownerId, async (locked) => {
+      const contact = await locked.getContact(ownerId);
+      if (!contact || !sameId(contact.contactId, contactId)) {
+        throw new ForbiddenException('You are not their legacy contact');
+      }
+      await locked.cancelWaitingClaims(ownerId);
+      const revoked = await locked.revokeUnfinishedReleases(ownerId);
+      await locked.removeContact(ownerId);
+      return revoked;
+    });
+    await this.lockedEncryption.onLegacyReleasesRevoked(ownerId, revoked);
+    await this.notifyUser(ownerId, {
+      key: 'legacy-contact-declined',
+      ownerId,
+      args: { contactName: auth.user.name },
+    });
   }
 
   /** The owner refuses a waiting claim; the contact is told. */
@@ -424,6 +512,13 @@ export class LegacyContactService extends BaseService {
     if (!completed) {
       return false;
     }
+    // FL-1994: this runs in the job worker, whose open keys never travel back. The API process is told, with
+    // identifiers only, to open the handover itself, so a contact who is unlocked now needs no second unlock
+    this.websocketRepository.serverSend('LegacyClaimReleased', {
+      claimId: claim.id,
+      ownerId: claim.ownerId,
+      contactId: claim.contactId,
+    });
 
     const contact = await this.legacyContactRepository.getContact(claim.ownerId);
     // the claim's own contact, who may no longer be the current one when an interrupted release finishes

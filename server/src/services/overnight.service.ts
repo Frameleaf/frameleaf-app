@@ -8,6 +8,7 @@ import {
   DatabaseLock,
   FrameleafEnvironment,
   FrameleafWorker,
+  IntegrityReport,
   JobName,
   JobStatus,
   OvernightStepTiming,
@@ -49,6 +50,15 @@ import {
   overnightStopAt,
 } from 'src/utils/overnight.js';
 import { serverTimeZone } from 'src/utils/server-time-zone.js';
+
+/**
+ * FL-2054: a weekly scan whose last full run is a week old or more was missed (a run that ends after the week's
+ * start time is always less than a week old by the next one). One never run waits for the week's day: a new
+ * server is not read end to end on its first night.
+ */
+const WEEKLY_SCAN_OVERDUE_MS = 7 * 86_400_000;
+export const isWeeklyScanOverdue = (lastRunAt: string | undefined, now = Date.now()) =>
+  !!lastRunAt && now - Date.parse(lastRunAt) >= WEEKLY_SCAN_OVERDUE_MS;
 
 /** How often a run in progress looks whether the step it waits for has finished. */
 const WATCH_INTERVAL_MS = 30_000;
@@ -376,10 +386,14 @@ export class OvernightService {
         const leftover = counts.active + counts.waiting + counts.delayed > 0;
         // FL-1686: looking for every stored file (and every file in storage that no photo tracks) touches each file
         // on disk; it runs on the week's day. The health scan looks for each night's share of originals meanwhile.
-        if (!leftover && weekly && audit && untrackedFiles.enabled) {
+        // FL-2054: a week's scan the server missed (it was off that night, or the run stopped first) is made up the
+        // next night, instead of waiting for the week's day to come round with the server on.
+        const runs = (await this.systemMetadataRepository.get(SystemMetadataKey.IntegrityCheckRuns)) ?? {};
+        const due = (type: IntegrityReport) => weekly || isWeeklyScanOverdue(runs[type]?.lastRunAt);
+        if (!leftover && audit && untrackedFiles.enabled && due(IntegrityReport.UntrackedFile)) {
           await this.jobRepository.queue({ name: JobName.IntegrityUntrackedFilesQueueAll, data: {} });
         }
-        if (!leftover && weekly && audit && missingFiles.enabled) {
+        if (!leftover && audit && missingFiles.enabled && due(IntegrityReport.MissingFile)) {
           await this.jobRepository.queue({ name: JobName.IntegrityMissingFilesQueueAll, data: {} });
         }
         // The damage check reads only originals not verified recently (VERIFIED_RECHECK_DAYS), so it stays nightly.

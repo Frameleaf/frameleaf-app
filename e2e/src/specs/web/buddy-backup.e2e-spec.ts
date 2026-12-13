@@ -63,13 +63,14 @@ const recordScreen = async (page: Page, info: TestInfo, name: string, selector: 
 test.describe('Buddy Backup production Command Center (FL-310)', () => {
   let admin: LoginResponseDto;
 
-  test.beforeAll(() => {
+  test.beforeAll(async () => {
     utils.initSdk();
+    // These read-only setup checks create no media, keys or pairings; one reset serves all screens.
+    await utils.resetDatabase();
+    admin = await utils.adminSetup();
   });
 
   test.beforeEach(async ({ context, page }) => {
-    await utils.resetDatabase();
-    admin = await utils.adminSetup();
     await utils.setAuthCookies(context, admin.accessToken);
     // Assert the real starting state; do not manufacture or silently skip an incompatible server.
     const response = await page.request.get('/api/admin/buddy-backup');

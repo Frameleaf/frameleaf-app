@@ -16,6 +16,7 @@ import {
   isLicenceEligible,
   selectionHash,
 } from 'src/utils/cloud-backup-selection.js';
+import { displayPathSql } from 'src/utils/library-path.js';
 import { isLocked } from 'src/utils/locked.js';
 
 export type CloudBackupDecisionRun = {
@@ -49,9 +50,13 @@ const WALK_STATUSES = [AssetStatus.Active, AssetStatus.Trashed];
 /**
  * FL-362: whether the asset `a` matches the choice `s` (any of its parts). `inventoryAt` anchors "the last
  * N months". Collections are albums that hold albums; a tag also chooses the tags inside it. Partner scope
- * (FL-774) matches the same way.
+ * (FL-774) matches the same way. A folder is matched on the path the folder list shows (`displayPathSql`, as
+ * `ViewRepository.getUniqueOriginalPaths` lists it), so a folder offered there always matches its items (FL-784).
  */
-export const matchesChoice = (inventoryAt: RawBuilder<Date> | Date) => sql<boolean>`(
+export const matchesChoice = (
+  inventoryAt: RawBuilder<Date> | Date,
+  { includeOriginalPath = true }: { includeOriginalPath?: boolean } = {},
+) => sql<boolean>`(
   (s.favorites AND a."isFavorite")
   OR EXISTS (
     SELECT 1 FROM public.album_asset aa
@@ -74,8 +79,17 @@ export const matchesChoice = (inventoryAt: RawBuilder<Date> | Date) => sql<boole
     WHERE ta."assetId" = a.id AND tc.id_ancestor = ANY(s."tagIds"))
   OR EXISTS (
     SELECT 1 FROM unnest(s.folders) AS folder(path)
-    WHERE folder.path <> '' AND a."originalPath" LIKE
-      replace(replace(replace(folder.path, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '/%')
+    WHERE folder.path <> '' AND ${
+      includeOriginalPath
+        ? sql`(
+      ${displayPathSql('a')} LIKE
+        replace(replace(replace(folder.path, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '/%'
+      OR a."originalPath" LIKE
+        replace(replace(replace(folder.path, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '/%'
+    )`
+        : sql`${displayPathSql('a')} LIKE
+      replace(replace(replace(folder.path, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '/%'`
+    })
   OR EXISTS (
     SELECT 1 FROM jsonb_array_elements(s."dateRanges") AS chosen(range)
     WHERE CASE chosen.range ->> 'kind'

@@ -1,4 +1,4 @@
-import { Kysely } from 'kysely';
+import { Kysely, sql } from 'kysely';
 import {
   AlbumUserRole,
   AssetFileType,
@@ -282,6 +282,19 @@ describe('library scope persistence and personal defaults', () => {
       .execute();
     expect(await picksTheirs()).toBe(false);
     expect(sorted(await pick({ force: true }))).toEqual(sorted([...mine]));
+    // FL-2056: a photo whose preview is being made again waits for it; the rest of the library does not, and
+    // work waiting on an offline drive holds up nothing
+    await sql`insert into job_queue(name) values ('thumbnailGeneration') on conflict do nothing`.execute(db);
+    const {
+      rows: [{ id: thumbnailJob }],
+    } = await sql<{ id: string }>`insert into job(id, queue, name, data, "safeToRetry", "deadlineMs", state)
+      values (gen_random_uuid(), 'thumbnailGeneration', 'AssetGenerateThumbnails',
+        ${JSON.stringify({ id: ready })}::text::jsonb, true, 1000, 'pending') returning id`.execute(db);
+    expect(sorted(await pick({ ready: { search: true, faces: true } }))).toEqual([video]);
+    expect(sorted(await pick({ force: true }))).toEqual(sorted([...mine]));
+    await sql`update job set "dependencyReason" = 'source-unavailable' where id = ${thumbnailJob}::uuid`.execute(db);
+    expect(sorted(await pick({ ready: { search: true, faces: true } }))).toEqual(sorted([ready, video]));
+    await sql`delete from job where id = ${thumbnailJob}::uuid`.execute(db);
     // a photo whose search never arrives is scored without it after a week
     await db
       .updateTable('asset')

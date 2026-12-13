@@ -134,30 +134,11 @@ export class DerivativePrivacyRepository {
       ORDER BY album.id
       FOR SHARE OF album, album_asset, album_user
     `.execute(tx);
-    const reachable = new Set(albums.rows.map((row) => row.assetId));
-    const remaining = ids.filter((id) => !reachable.has(id));
-    if (remaining.length === 0) {
-      return reachable;
-    }
-    const { rows: items } = await sql<{
-      assetId: string;
-      sharedAssetId: string;
-      ownerId: string;
-    }>`
-      SELECT source.id AS "assetId", asset.id AS "sharedAssetId", asset."ownerId"
-      FROM public.asset_user_share share
-      JOIN asset ON asset.id = share."assetId" AND asset."ownerId" = share."ownerId"
-        AND asset."deletedAt" IS NULL
-      JOIN "user" owner ON owner.id = asset."ownerId" AND owner."deletedAt" IS NULL
-      JOIN asset source ON source."ownerId" = asset."ownerId"
-        AND (source.id = asset.id OR source.id = asset."livePhotoVideoId")
-      WHERE share."sharedWithId" = ${userId}::uuid
-        AND source.id = ANY(${remaining}::uuid[])
-        AND asset.visibility != ${sql.lit(AssetVisibility.Hidden)}
-        AND ${isNotLocked('asset')}
-      ORDER BY asset.id, share.id
-      FOR SHARE OF share, asset, owner
-    `.execute(tx);
+    const inAlbums = new Set(albums.rows.map((row) => row.assetId));
+    const reachable = new Set<string>();
+    const remaining = ids.filter((id) => !inAlbums.has(id));
+    const { rows: items } = remaining.length === 0 ? { rows: [] } : await this.sharedItems(tx, userId, remaining);
+    const owners = new Map(candidates.map((source) => [source.assetId, source.ownerId]));
     // Match preference writers' per-account lock, including when no preferences row exists yet.
     for (const ownerId of [...new Set(items.map((item) => item.ownerId))].toSorted()) {
       await sql`SELECT pg_advisory_xact_lock_shared(-2, hashtext(${ownerId})::int)`.execute(tx);
@@ -176,19 +157,50 @@ export class DerivativePrivacyRepository {
         throw error;
       }
     }
-    const hidden = await getOwnerHiddenShareIds(
-      tx,
-      items.flatMap(({ assetId, sharedAssetId, ownerId }) => [
+    // An album shares nothing its owner's Locked rules hide, just as an item share does (FL-446). Its grant stays
+    // independent of the item-share locks above: the rules are read as they stand, not held still.
+    // ponytail: a rule changed while this publishes is seen by the next publication; hold it still if that matters
+    const hidden = await getOwnerHiddenShareIds(tx, [
+      ...[...inAlbums].map((id) => ({ id, ownerId: owners.get(id)! })),
+      ...items.flatMap(({ assetId, sharedAssetId, ownerId }) => [
         { id: assetId, ownerId },
         { id: sharedAssetId, ownerId },
       ]),
-    );
+    ]);
+    for (const id of inAlbums) {
+      if (!hidden.has(id)) {
+        reachable.add(id);
+      }
+    }
     for (const item of items) {
       if (!hidden.has(item.assetId) && !hidden.has(item.sharedAssetId)) {
         reachable.add(item.assetId);
       }
     }
     return reachable;
+  }
+
+  /** Items shared directly with `userId` that grant these sources, share-locked. */
+  private async sharedItems(tx: Kysely<DB>, userId: string, remaining: string[]) {
+    return sql<{
+      assetId: string;
+      sharedAssetId: string;
+      ownerId: string;
+    }>`
+      SELECT source.id AS "assetId", asset.id AS "sharedAssetId", asset."ownerId"
+      FROM public.asset_user_share share
+      JOIN asset ON asset.id = share."assetId" AND asset."ownerId" = share."ownerId"
+        AND asset."deletedAt" IS NULL
+      JOIN "user" owner ON owner.id = asset."ownerId" AND owner."deletedAt" IS NULL
+      JOIN asset source ON source."ownerId" = asset."ownerId"
+        AND (source.id = asset.id OR source.id = asset."livePhotoVideoId")
+      WHERE share."sharedWithId" = ${userId}::uuid
+        AND source.id = ANY(${remaining}::uuid[])
+        AND asset.visibility != ${sql.lit(AssetVisibility.Hidden)}
+        AND ${isNotLocked('asset')}
+      ORDER BY asset.id, share.id
+      FOR SHARE OF share, asset, owner
+    `.execute(tx);
   }
   /**
    * Install inherited privacy on a result created in this transaction. A lock is an `asset_lock`

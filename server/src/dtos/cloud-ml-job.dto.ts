@@ -8,6 +8,13 @@ import {
 } from 'src/dtos/asset-restoration.dto.js';
 import { MlWorkloadSchema } from 'src/enum.js';
 import {
+  CLOUD_CREATE_HINT_MAX,
+  CLOUD_CREATE_KINDS,
+  CLOUD_CREATE_MAX_PHOTOS,
+  CLOUD_CREATE_MOVEMENTS,
+  CLOUD_CREATE_STYLES,
+} from 'src/utils/cloud-create.js';
+import {
   CLOUD_ML_JOB_ACTIVITY_STAGES,
   CLOUD_ML_JOB_PURPOSES,
   CLOUD_ML_JOB_STAGES,
@@ -38,6 +45,50 @@ export const CloudMlJobActivityStageSchema = z
   .enum(CLOUD_ML_JOB_ACTIVITY_STAGES)
   .describe('Where the job is, as Activity shows it; starting is a worker cold start')
   .meta({ id: 'CloudMlJobActivityStage' });
+
+export const CloudCreateKindSchema = z
+  .enum(CLOUD_CREATE_KINDS)
+  .describe('animate: a 5 or 10 second clip from a photo; restyle: the photo in a new look')
+  .meta({ id: 'CloudCreateKind' });
+
+export const CloudCreateMovementSchema = z.enum(CLOUD_CREATE_MOVEMENTS).meta({ id: 'CloudCreateMovement' });
+
+export const CloudCreateStyleSchema = z.enum(CLOUD_CREATE_STYLES).meta({ id: 'CloudCreateStyle' });
+
+/**
+ * FL-1080: Animate and Restyle ("Create"), at a fixed price per delivered result. Set on an estimate, it is the
+ * work asked for; on a confirmation it is only checked against the estimate.
+ */
+export const CloudCreateRequestSchema = z
+  .object({
+    kind: CloudCreateKindSchema,
+    movement: CloudCreateMovementSchema.optional().describe('Animate: how the photo moves'),
+    lengthSeconds: z
+      .union([z.literal(5).meta({ format: 'double' }), z.literal(10).meta({ format: 'double' })])
+      .optional()
+      .describe('Animate: the clip length, 5 or 10 seconds'),
+    hint: z
+      .string()
+      .trim()
+      .max(CLOUD_CREATE_HINT_MAX)
+      .optional()
+      .describe('Animate: optional words that guide the movement only, at most 80 characters'),
+    style: CloudCreateStyleSchema.optional().describe('Restyle: the new look'),
+    strength: z
+      .number()
+      .min(0.1)
+      .max(1)
+      .meta({ format: 'double' })
+      .optional()
+      .describe('Restyle: from closer to the photo (0.1) to more of the style (1); 0.7 when omitted'),
+    assetIds: z
+      .array(z.uuidv4())
+      .min(1)
+      .max(CLOUD_CREATE_MAX_PHOTOS)
+      .optional()
+      .describe('Restyle several photos: every photo, at most 20, assetId among them'),
+  })
+  .meta({ id: 'CloudCreateRequestDto' });
 
 const CloudMlJobEstimateRequestSchema = z
   .object({
@@ -80,6 +131,9 @@ const CloudMlJobEstimateRequestSchema = z
       .describe(
         'FL-955: colourise only. The owner chose Suggest colours anyway for a hand-tinted print. A photo already in colour is still refused. A full render inherits it from its preview.',
       ),
+    create: CloudCreateRequestSchema.optional().describe(
+      'FL-1080: Animate or Restyle this photo on Frameleaf Cloud at a fixed price per result. With it, purpose and stage are not read (send restoration and full)',
+    ),
   })
   .refine((dto) => !dto.allowHandTinted || dto.operation === AssetRestorationOperation.Colourise, {
     message: 'allowHandTinted is only for colourise',
@@ -160,6 +214,15 @@ const CloudMlJobUpscaleSchema = z
   })
   .meta({ id: 'CloudMlJobUpscaleDto' });
 
+const CloudMlJobPerResultSchema = z
+  .object({
+    unitUsd: usd('The fixed price of one result, USD'),
+    items: z.int().describe('How many results are asked for'),
+    totalUsd: usd('The price if every result is made, USD; only results made are taken'),
+    sample: z.boolean().describe('The prices are samples until they are set; show "Sample price"'),
+  })
+  .meta({ id: 'CloudMlJobPerResultDto' });
+
 const CloudMlJobEstimateResponseSchema = z
   .object({
     estimateId: z.string().describe('What confirming the job names; the server keeps everything else'),
@@ -196,6 +259,9 @@ const CloudMlJobEstimateResponseSchema = z
       .describe(
         'A full-stage quote made without a reviewed preview (FL-348): what the whole file would cost with these settings. It cannot be confirmed; preview first, then estimate the reviewed preview in full',
       ),
+    perResult: CloudMlJobPerResultSchema.optional().describe(
+      'FL-1080, Animate and Restyle only: a fixed price per delivered result. Nothing is held; the AI Wallet is charged when results are ready, only for those made',
+    ),
   })
   .meta({ id: 'CloudMlJobEstimateResponseDto' });
 
@@ -206,6 +272,9 @@ const CloudMlJobCreateSchema = z
     acknowledgeDataLeaves: z
       .literal(true)
       .describe('The owner confirmed that the preview or file leaves this server for Frameleaf Cloud'),
+    create: CloudCreateRequestSchema.optional().describe(
+      'FL-1080: the Animate or Restyle settings shown; refused when they are not what was estimated',
+    ),
   })
   .meta({ id: 'CloudMlJobCreateDto' });
 
@@ -266,6 +335,11 @@ const CloudMlJobResponseSchema = z
     operationId: z.uuidv7().describe('The job in Activity; cancel it there'),
     restorationId: z.uuidv7().describe('The restoration or Smooth motion version it renders'),
     stage: CloudMlJobStageSchema,
+    create: z
+      .object({ kind: CloudCreateKindSchema, items: z.int().describe('How many results are being made') })
+      .meta({ id: 'CloudMlJobCreateResponseDto' })
+      .optional()
+      .describe('FL-1080: set on an Animate or Restyle job; follow it with getCloudCreation'),
   })
   .meta({ id: 'CloudMlJobResponseDto' });
 
@@ -302,3 +376,5 @@ export class CloudMlJobEstimateResponseDto extends createZodDto(CloudMlJobEstima
 export class CloudMlJobCreateDto extends createZodDto(CloudMlJobCreateSchema) {}
 export class CloudMlJobResponseDto extends createZodDto(CloudMlJobResponseSchema) {}
 export class CloudMlJobActivityDto extends createZodDto(CloudMlJobActivitySchema) {}
+
+export type CloudCreateRequest = z.infer<typeof CloudCreateRequestSchema>;

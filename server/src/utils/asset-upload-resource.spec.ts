@@ -27,7 +27,12 @@ describe('durable upload bytes', () => {
       'asset-metadata': Buffer.from(JSON.stringify({ ...metadata, ...extra })).toString('base64url'),
     });
     expect(parseAssetUploadHeaders(headers({})).metadata.publication).toBe('capture');
+    // FL-2055: the uploader's zone, for a file with no date of its own
+    expect(parseAssetUploadHeaders(headers({ timeZone: 'America/Edmonton' })).metadata.timeZone).toBe(
+      'America/Edmonton',
+    );
     for (const extra of [
+      { timeZone: 'Mars/Olympus' },
       { libraryScope: 'personal' },
       { libraryScope: 'both' },
       { isFavorite: true },

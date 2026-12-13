@@ -71,6 +71,10 @@
 
   let { section, keys = $bindable([]), sessions = $bindable([]) }: Props = $props();
 
+  /** FL-1906: the device list says it is loading, or that it could not be read, instead of "none". */
+  let sessionsLoading = $state(false);
+  let sessionsFailed = $state(false);
+
   // The key and device lists load when their section opens, not with every Command Center page.
   $effect(() => {
     if (section === 'api-keys') {
@@ -84,10 +88,15 @@
 
   /** After a password change signed out the other devices. */
   const refreshSessions = async () => {
+    sessionsLoading = true;
     try {
       sessions = await getSessions();
+      sessionsFailed = false;
     } catch {
-      // The device list keeps what it showed; it refreshes on its next action.
+      // The device list keeps what it showed; with nothing to show it says so, with Try again.
+      sessionsFailed = true;
+    } finally {
+      sessionsLoading = false;
     }
   };
 
@@ -122,7 +131,7 @@
 {:else if section === 'authorized-devices'}
   <Loader load={loadDevices}>
     {#snippet children({ default: DevicesSection })}
-      <DevicesSection bind:sessions />
+      <DevicesSection bind:sessions loading={sessionsLoading} failed={sessionsFailed} onRetry={refreshSessions} />
     {/snippet}
   </Loader>
 {:else if section === 'cloud-backup-choice' && page}

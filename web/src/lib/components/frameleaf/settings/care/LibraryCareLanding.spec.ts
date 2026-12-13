@@ -3,6 +3,7 @@ import {
   getAlbumCleanupStatus,
   getAnalyticsReport,
   getAssetStatistics,
+  getDateDoctorFindings,
   getIdenticalFilesStatus,
   getQueue,
   getIntegrityCheckRuns,
@@ -38,6 +39,7 @@ vi.mock('@frameleaf/sdk', async (original) => ({
   createJob: vi.fn(),
   getProcessingFailures: vi.fn(),
   getAssetStatistics: vi.fn(),
+  getDateDoctorFindings: vi.fn(),
   getIntegrityCheckRuns: vi.fn(),
   getIntegrityOverview: vi.fn(),
   getServerStatistics: vi.fn(),
@@ -138,6 +140,7 @@ describe('Library care landing (FL-366)', () => {
     vi.mocked(getAssetStatistics).mockResolvedValue({ images: 40, videos: 2, total: 42 });
     vi.mocked(getIdenticalFilesStatus).mockResolvedValue(importCheck({ trigger: 'manual', status: 'completed' }));
     vi.mocked(getQueue).mockResolvedValue({ isPaused: false } as never);
+    vi.mocked(getDateDoctorFindings).mockResolvedValue({ groups: [] } as never);
     vi.mocked(getAnalyticsReport).mockResolvedValue({ summary: { savedBytes: 3_200_000_000 } } as never);
     vi.mocked(getUtilitiesSummary).mockResolvedValue({ unusedFiles: null, unusedBytes: null } as never);
     vi.mocked(getLocationScanStatus).mockResolvedValue({ enabled: false, available: false, scan: null });
@@ -313,6 +316,19 @@ describe('Library care landing (FL-366)', () => {
     expect(screen.queryByText(en.frameleaf_carehome_row_checks)).not.toBeInTheDocument();
     expect(screen.getByText(en.frameleaf_carehome_row_fix)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: en.frameleaf_carehome_check_now })).not.toBeInTheDocument();
+  });
+
+  // FL-2053: the row said "Nothing to fix" while the Date & Time Doctor had findings for the member
+  it("counts the reader's wrongly dated photos on Things to fix", async () => {
+    user.isAdmin = false;
+    vi.mocked(getSummary).mockResolvedValue(summary({}, new Date().toISOString()));
+    const findings = Array.from({ length: 9 }, (_, index) => ({ assetId: `photo-${index}` }));
+    vi.mocked(getDateDoctorFindings).mockResolvedValue({ groups: [{ findings }] } as never);
+
+    render(LibraryCareLanding);
+
+    const row = (await screen.findByText('9 waiting')).closest('li')!;
+    expect(within(row).getByText(en.frameleaf_carehome_row_fix)).toBeInTheDocument();
   });
 
   it("sends a member's missing and damaged files and Review it to Damaged and missing files (FL-1338), Things to fix to its page", async () => {

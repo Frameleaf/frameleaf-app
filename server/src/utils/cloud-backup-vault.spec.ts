@@ -1,4 +1,5 @@
 import { type Repository, backup, memoryStore, prune } from '@frameleaf/backup-core';
+import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
@@ -298,6 +299,132 @@ describe('cloud backup in the backup engine (FL-1676)', () => {
   });
 });
 
+const hasJxlTools = (() => {
+  try {
+    execFileSync('cjxl', ['--version'], { stdio: 'ignore' });
+    execFileSync('djxl', ['--version'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+describe.skipIf(!hasJxlTools)('a JPEG stored as lossless JPEG XL (FL-1033)', () => {
+  let root: string;
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'frameleaf-vault-jxl-'));
+  });
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it('is stored smaller, restored byte for byte, and not read again while it has not changed', async () => {
+    const jpeg = join(root, 'library', 'IMG_0001.jpg');
+    const plain = join(root, 'library', 'IMG_0002.jpg');
+    const body = await readFile(join(import.meta.dirname, '../../test/fixtures/formats/jpeg/baseline.jpg'));
+    await mkdir(join(jpeg, '..'), { recursive: true });
+    await writeFile(jpeg, body);
+    // named like a JPEG and not one: stored as it is
+    await writeFile(plain, randomBytes(5000));
+    const sourceOf = () =>
+      new BackupSource(
+        [
+          {
+            name: 'files',
+            files: [jpeg, plain].map((path) => ({ treePath: fileTreePath(path), path, recompress: true })),
+          },
+        ],
+        (error) => {
+          throw error;
+        },
+      );
+    const store = memoryStore();
+    const repository = await openVault(store, keyring(), { create: true });
+    const key = treeKey(fileTreePath(jpeg));
+    const plainKey = treeKey(fileTreePath(plain));
+
+    const source = sourceOf();
+    const made = await backup(repository, source, {});
+    expect(made.problems).toEqual([]);
+    const read = source.hashed.get(key)!;
+    // the catalog is given the file's own hash and size, and what storage holds beside them
+    expect(read).toMatchObject({ sha256: sha256(body), size: body.length, sealed: false });
+    expect(read.stored!.size).toBeLessThan(body.length);
+    expect(source.listed.get(key)!.size).toBe(body.length);
+    expect(source.hashed.get(plainKey)).toMatchObject({ size: 5000 });
+    expect(source.hashed.get(plainKey)!.stored).toBeUndefined();
+
+    const snapshot = await repository.readSnapshot(made.key);
+    const transform = {
+      transform: 'jxl-jpeg-recon' as const,
+      storedSha256: read.stored!.sha256,
+      storedSize: read.stored!.size,
+    };
+    const target = join(root, 'restored.jpg');
+    expect(await restoreVaultFile(repository, snapshot, key, target, undefined, transform)).toEqual({
+      size: body.length,
+      sha256: sha256(body),
+    });
+    expect((await readFile(target)).equals(body)).toBe(true);
+    await expect(stat(`${target}.stored`)).rejects.toThrow(/ENOENT/);
+    // what storage holds is the JPEG XL
+    const raw = await restoreVaultFile(repository, snapshot, key, join(root, 'raw'));
+    expect(raw).toEqual({ size: read.stored!.size, sha256: read.stored!.sha256 });
+
+    // a catalog that names other stored bytes: damage, and nothing written
+    const wrong = join(root, 'wrong.jpg');
+    const error = await restoreVaultFile(repository, snapshot, key, wrong, undefined, {
+      ...transform,
+      storedSha256: 'c'.repeat(64),
+    }).catch((error: unknown) => error);
+    expect(error).toBeInstanceOf(VaultFileError);
+    expect((error as VaultFileError).reason).toBe('damaged');
+    await expect(stat(wrong)).rejects.toThrow(/ENOENT/);
+    await expect(stat(`${wrong}.stored`)).rejects.toThrow(/ENOENT/);
+
+    // bytes djxl refuses are damage; a server without djxl is not
+    const notJxl = await restoreVaultFile(repository, snapshot, plainKey, join(root, 'not-jxl'), undefined, {
+      transform: 'jxl-jpeg-recon',
+      storedSha256: source.hashed.get(plainKey)!.sha256,
+      storedSize: 5000,
+    }).catch((error: unknown) => error);
+    expect((notJxl as VaultFileError).reason).toBe('damaged');
+    vi.stubEnv('PATH', '');
+    try {
+      const noTool = await restoreVaultFile(
+        repository,
+        snapshot,
+        key,
+        join(root, 'no-tool'),
+        undefined,
+        transform,
+      ).catch((error: unknown) => error);
+      expect(noTool).not.toBeInstanceOf(VaultFileError);
+      expect((noTool as NodeJS.ErrnoException).code).toBe('ENOENT');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    await expect(stat(join(root, 'no-tool'))).rejects.toThrow(/ENOENT/);
+
+    // the next run: nothing changed, so neither file is read or made into JPEG XL again
+    const next = sourceOf();
+    const again = await backup(repository, next, {});
+    expect(again.unchanged).toBe(2);
+    expect(next.opened.size).toBe(0);
+    const later = await repository.readSnapshot(again.key);
+    const second = join(root, 'second.jpg');
+    await restoreVaultFile(repository, later, key, second, undefined, transform);
+    expect((await readFile(second)).equals(body)).toBe(true);
+
+    // a file that changed is read again
+    await writeFile(jpeg, Buffer.concat([body, Buffer.from('trailer')]));
+    const changed = sourceOf();
+    await backup(repository, changed, {});
+    expect(changed.opened.has(key)).toBe(true);
+    expect(changed.hashed.get(key)).toMatchObject({ size: body.length + 7 });
+  }, 60_000);
+});
+
 describe('the catalog of a cloud backup (FL-1676)', () => {
   const file = (objectKey: string) => ({
     role: 'original',
@@ -339,6 +466,23 @@ describe('the catalog of a cloud backup (FL-1676)', () => {
     }
     expect(() => readCatalog(catalog({ lockedKeys: { 'not-a-user': file('locked-keys/x.json') } }))).toThrow();
     expect(() => readCatalog(catalog({ database: { key: 'database/x.sql', sha256: 'short', size: 1 } }))).toThrow();
+  });
+
+  it('reads a file stored as JPEG XL and refuses a transform it does not know (FL-1033)', () => {
+    const stored = { transform: 'jxl-jpeg-recon', storedSha256: 'b'.repeat(64), storedSize: 1 };
+    const assets = (extra: object) => ({ [ASSET]: { owner: USER, files: [{ ...file('files/x'), ...extra }] } });
+    expect(readCatalog(catalog({ assets: assets(stored) })).assets[ASSET].files).toEqual([
+      { ...file('files/x'), ...stored },
+    ]);
+    // its bytes must never be restored as they are
+    for (const bad of [
+      { ...stored, transform: 'zstd' },
+      { transform: 'jxl-jpeg-recon' },
+      { ...stored, storedSha256: 'short' },
+      { ...stored, storedSize: -1 },
+    ]) {
+      expect(() => readCatalog(catalog({ assets: assets(bad) }))).toThrow(/names a file it does not describe/);
+    }
   });
 
   it('gives every name a place the engine accepts, and reads it back exactly', () => {

@@ -143,7 +143,12 @@ describe(AssetJobRepository.name, () => {
       await ctx.newJobStatus({ assetId: asset.id, metadataExtractedAt: new Date(), facesRecognizedAt: null });
     }
     for (const asset of [thumbnail, ml, video, playable]) {
-      await ctx.newExif({ assetId: asset.id, exifImageWidth: 100 });
+      await ctx.newExif({
+        assetId: asset.id,
+        exifImageWidth: 100,
+        // already inspected: a photo never inspected is picked up for its encoding
+        imageEncoding: { dynamicRange: 'sdr', gainMap: 'none', reconstructionAvailable: false },
+      });
     }
     await ctx.get(AssetRepository).upsertJobStatus({
       assetId: playable.id,
@@ -371,6 +376,24 @@ describe(AssetJobRepository.name, () => {
     expect(
       await sut.selectionForMetadataExtraction(false, true).where('asset.id', 'in', ids.slice(2)).execute(),
     ).toEqual([]);
+
+    // an Apple gain-map photo an older decoder could not read is inspected once more, then left alone
+    await ctx.database
+      .updateTable('asset_exif')
+      .set({
+        imageEncoding: {
+          dynamicRange: 'hdr',
+          gainMap: 'apple-legacy',
+          reconstructionAvailable: false,
+          fallbackReason: 'apple-gain-map-interpretation-unqualified',
+        },
+      })
+      .where('assetId', '=', ids[4])
+      .execute();
+    const stale = () => sut.selectionForMetadataExtraction(false, true).where('asset.id', '=', ids[4]).execute();
+    expect(await stale()).toEqual([{ id: ids[4] }]);
+    await sut.setHdrInspectionGivenUp(ids[4], assets[4].checksum);
+    expect(await stale()).toEqual([]);
   });
 
   it('backfills missing original HDR renditions without selecting edited, hidden, SDR or complete sources', async () => {
@@ -409,6 +432,21 @@ describe(AssetJobRepository.name, () => {
         .where('asset.id', 'in', ids)
         .execute(),
     ).toEqual([{ id: assets[0].id, isEdited: false }]);
+
+    // HDR copies that could not be made are left out, until the original changes
+    await sut.setHdrRenditionGivenUp(assets[0].id, assets[0].checksum);
+    const backfill = () =>
+      sut
+        .selectionForThumbnailJob({ force: false, fullsizeEnabled: false, hdrBackfill: true })
+        .where('asset.id', 'in', ids)
+        .execute();
+    expect(await backfill()).toEqual([]);
+    await ctx.database
+      .updateTable('asset')
+      .set({ checksum: Buffer.alloc(20, 7) })
+      .where('id', '=', assets[0].id)
+      .execute();
+    expect(await backfill()).toEqual([{ id: assets[0].id, isEdited: false }]);
   });
 
   it('backfills full-size images for upper-case file extensions too', async () => {

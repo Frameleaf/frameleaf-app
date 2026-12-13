@@ -192,6 +192,8 @@ const ORIGINAL_TRANSFER_ROUTES = new Set([
   'GET studio/exports/:id/download',
   // the owner-private subtitle sibling shares the export's relay refusal
   'GET studio/exports/:id/subtitle',
+  // FL-1566: a Studio project with its originals, for another editor
+  'POST studio/projects/:id/send-back/archive',
   'GET memories/exports/:id/download',
   // the flagged file itself, usually an original
   'GET admin/integrity/report/:id/file',

@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { copyFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CanonicalAssetWriter } from 'src/library-import/asset-writer.js';
 import { destinationPlanFingerprint, parseDestinationImportPlan } from 'src/library-import/destination-plan.js';
 import planFixture from 'src/library-import/fixtures/manager-plan-v2.json' with { type: 'json' };
@@ -69,44 +69,62 @@ describe('Photoview common manifest mapping', () => {
     if (!adapter) throw new Error('Photoview manifest adapter missing');
     return adapter(source, value);
   };
+  let templateDir: string;
+  let templatePath: string;
+  beforeAll(async () => {
+    templateDir = await mkdtemp(join(tmpdir(), 'frameleaf-photoview-template-'));
+    templatePath = join(templateDir, 'source.sqlite');
+    const seed = new DatabaseSync(templatePath);
+    try {
+      seed.exec('PRAGMA foreign_keys=OFF; BEGIN');
+      for (const type of ['table', 'index', 'trigger', 'view'])
+        for (const object of fixture.objects)
+          if (object.type === type && object.sql && !object.name.startsWith('sqlite_')) seed.exec(object.sql);
+      for (const [table, captured] of Object.entries(content.rows)) {
+        for (const value of captured) {
+          const row: Record<string, SQLInputValue> = { ...value };
+          switch (table) {
+            case 'users': {
+              row.password = 'excluded-user-password';
+              break;
+            }
+            case 'media_urls': {
+              row.media_name = 'excluded-preview-cache-name';
+              break;
+            }
+            case 'share_tokens': {
+              row.value = 'excluded-bearer-token';
+              row.password = row.has_password === 1 ? 'excluded-share-password' : null;
+              delete row.has_password;
+              break;
+            }
+            default: {
+              break;
+            }
+          }
+          const names = Object.keys(row);
+          seed
+            .prepare(
+              // eslint-disable-next-line unicorn/no-unsafe-sqlite-interpolation -- Fixture identifiers only; values are bound.
+              `INSERT INTO "${table}" (${names.map((n) => `"${n}"`).join(',')}) VALUES (${names.map(() => '?').join(',')})`,
+            )
+            .run(...Object.values(row));
+        }
+      }
+      seed.exec('COMMIT');
+    } finally {
+      seed.close();
+    }
+  });
+  afterAll(async () => {
+    await rm(templateDir, { recursive: true, force: true });
+  });
   beforeEach(async () => {
     directory = await mkdtemp(join(tmpdir(), 'frameleaf-photoview-manifest-'));
     path = join(directory, 'source.sqlite');
+    await copyFile(templatePath, path);
     database = new DatabaseSync(path);
     database.exec('PRAGMA foreign_keys=OFF');
-    for (const type of ['table', 'index', 'trigger', 'view'])
-      for (const object of fixture.objects)
-        if (object.type === type && object.sql && !object.name.startsWith('sqlite_')) database.exec(object.sql);
-    for (const [table, captured] of Object.entries(content.rows)) {
-      for (const value of captured) {
-        const row: Record<string, SQLInputValue> = { ...value };
-        switch (table) {
-          case 'users': {
-            row.password = 'excluded-user-password';
-            break;
-          }
-          case 'media_urls': {
-            row.media_name = 'excluded-preview-cache-name';
-            break;
-          }
-          case 'share_tokens': {
-            row.value = 'excluded-bearer-token';
-            row.password = row.has_password === 1 ? 'excluded-share-password' : null;
-            delete row.has_password;
-            break;
-          }
-          default: {
-            break;
-          }
-        }
-        const names = Object.keys(row);
-        database
-          .prepare(
-            `INSERT INTO "${table}" (${names.map((n) => `"${n}"`).join(',')}) VALUES (${names.map(() => '?').join(',')})`,
-          )
-          .run(...Object.values(row));
-      }
-    }
   });
   afterEach(async () => {
     for (const source of opened.splice(0)) source.close();

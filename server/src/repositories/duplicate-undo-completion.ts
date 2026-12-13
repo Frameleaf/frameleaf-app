@@ -22,7 +22,7 @@ import {
 } from 'src/repositories/partner-origin.repository.js';
 import { SmartAlbumRepository } from 'src/repositories/smart-album.repository.js';
 import { albumCoverReplacement, getBestPhotoScoreTable } from 'src/utils/cover-references.js';
-import { updateLockedColumns } from 'src/utils/database.js';
+import { lockAssetRowsForExif, updateLockedColumns } from 'src/utils/database.js';
 
 type State = { before?: Record<string, DuplicateKeeperState>; after?: Record<string, DuplicateKeeperState> };
 export type DuplicateUndoEffects = {
@@ -81,6 +81,8 @@ export async function restoreDuplicateUndoMetadata(
     const keepers = decision.keepAssetIds.filter((id) => before[id] && after[id]);
     const effects: DuplicateUndoEffects = { edits: [], visibility: [], untagged: [], albums: [] };
     if (keepers.length === 0) return effects;
+    // FL-2046: the keepers' asset rows before their exif rows, as metadata extraction takes them
+    await lockAssetRowsForExif(tx, keepers);
     await tx
       .selectFrom('asset_exif')
       .select('assetId')

@@ -252,6 +252,12 @@ const StudioProjectLeaseRequestSchema = z
       .boolean()
       .optional()
       .describe('Take a live lease away from another of your editor instances; never implicit'),
+    expectedExpiresAt: z.iso
+      .datetime()
+      .optional()
+      .describe(
+        'With takeover: take the lease only while it is still the one that runs until this time, so a lease renewed or taken by another instance meanwhile is kept',
+      ),
   })
   .meta({ id: 'StudioProjectLeaseRequestDto' });
 

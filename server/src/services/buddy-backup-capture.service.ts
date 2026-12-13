@@ -64,6 +64,7 @@ import {
 } from 'src/utils/locked-backup.js';
 import { TERMINAL_MEDIA_OPERATION_STATUSES } from 'src/utils/media-operation.js';
 import { getEditedMasterLineagePath } from 'src/utils/media-policy.js';
+import { type BackupPersonProfiles, withoutBackupProfile } from 'src/utils/person-profile-backup.js';
 
 const LOCKED_MAGIC_BYTES = Buffer.from(LOCKED_MAGIC, 'ascii');
 
@@ -77,6 +78,12 @@ export type BuddyManifest = {
   frameleafVersion: string;
   library: CloudBackupManifest;
   metadata?: BuddyMetadata;
+  /**
+   * FL-1643: what each owner kept about their people (date of passing, private notes), by owner then person.
+   * Beside the people and not inside their records, so a server from before it skips it and still reads the
+   * snapshot. Absent when no one kept anything, and on older snapshots.
+   */
+  personProfiles?: BackupPersonProfiles;
   contents: Record<string, BuddyContent>;
   assetLinks: Record<string, { livePhotoVideoId: string | null; libraryId: string | null; isExternal: boolean }>;
   assetFiles: Record<
@@ -701,8 +708,17 @@ export class BuddyBackupCaptureService {
                 afterId = assets.at(-1)!.id;
               }
               manifest.library.albums = Object.fromEntries(await index.getAlbumRecords([...albums]));
-              manifest.library.people = Object.fromEntries(await index.getPersonRecords(people.values().toArray()));
-              manifest.metadata = await new BuddyBackupMetadataRepository(trx).capture(people.values().toArray());
+              const pairs = people.values().toArray();
+              const captured = new BuddyBackupMetadataRepository(trx);
+              // FL-1643: person records keep the shape every server reads; profiles go beside them.
+              manifest.library.people = Object.fromEntries(
+                [...(await index.getPersonRecords(pairs))].map(([id, person]) => [id, withoutBackupProfile(person)]),
+              );
+              manifest.metadata = await captured.capture(pairs);
+              const personProfiles = await captured.captureProfiles(pairs);
+              if (Object.keys(personProfiles).length > 0) {
+                manifest.personProfiles = personProfiles;
+              }
               profiles = await index.listProfileImages();
             });
         } finally {

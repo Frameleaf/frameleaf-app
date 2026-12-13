@@ -384,6 +384,11 @@ describe('Buddy owner-specific people and metadata-only albums (FL-310)', () => 
       isHidden: true,
       isFavorite: false,
     });
+    // FL-1643: only the first owner kept notes; they are filed under that owner, beside the person records
+    await database
+      .insertInto('person_profile')
+      .values({ ownerId: first.id, personId: person.personGroupId, notes: 'First owner notes' })
+      .execute();
     const captured = await metadata.capture([
       { ownerId: first.id, personId: person.personGroupId },
       { ownerId: second.id, personId: person.personGroupId },
@@ -395,6 +400,24 @@ describe('Buddy owner-specific people and metadata-only albums (FL-310)', () => 
       isHidden: false,
       isFavorite: true,
     });
+    await expect(
+      metadata.captureProfiles([
+        { ownerId: first.id, personId: person.personGroupId },
+        { ownerId: second.id, personId: person.personGroupId },
+      ]),
+    ).resolves.toEqual({
+      [first.id]: {
+        [person.personGroupId]: {
+          deathDate: null,
+          notes: 'First owner notes',
+          birthDatePrecision: null,
+          deathDatePrecision: null,
+        },
+      },
+    });
+    await expect(metadata.captureProfiles([{ ownerId: second.id, personId: person.personGroupId }])).resolves.toEqual(
+      {},
+    );
     expect(captured.peopleByOwner[second.id][person.personGroupId]).toEqual({
       ownerId: second.id,
       name: 'Second name',
@@ -784,6 +807,63 @@ describe('Buddy owner-specific people and metadata-only albums (FL-310)', () => 
         .where('albumId', 'in', [collection.id, child.id, space.id])
         .execute(),
     ).toEqual([]);
+  });
+
+  // FL-2073: ids descend with depth, so restoring in id order would reach a child before its parent
+  it.each([
+    ['album > album > album', [AlbumKind.Album, AlbumKind.Album, AlbumKind.Album]],
+    ['collection > collection', [AlbumKind.Collection, AlbumKind.Collection]],
+    ['album > collection > album', [AlbumKind.Album, AlbumKind.Collection, AlbumKind.Album]],
+  ])('captures and restores %s', async (_, kinds) => {
+    const { ctx, metadata } = setup();
+    const { user: owner } = await ctx.newUser();
+    const ids = kinds
+      .map(() => randomUUID())
+      .sort()
+      .toReversed();
+    for (const [depth, kind] of kinds.entries()) {
+      await ctx.newAlbum({ id: ids[depth], ownerId: owner.id, kind, parentId: ids[depth - 1] ?? null });
+    }
+    const albums = new AlbumRepository(database);
+    const captured = await metadata.capture([]);
+    const selected = selectBuddyAlbumIds(captured, { scope: 'album', albumId: ids[0] }, {}, owner.id, false);
+    expect(new Set(selected)).toEqual(new Set(ids));
+    const authority = await claim(ctx, owner.id);
+    const restore = async (mode: 'keep' | 'replace') => {
+      const plan = await metadata.plan(captured, selected, mode);
+      await metadata.withRestore(
+        authority.owner,
+        authority.lease,
+        false,
+        () => Promise.resolve(),
+        (db) => new BuddyBackupMetadataRepository(db).publish(plan, owner.id, false),
+      );
+    };
+    const expectTree = async () => {
+      for (const [depth, id] of ids.entries()) {
+        expect(await albums.getById(id, { withAssets: false })).toMatchObject({
+          kind: kinds[depth],
+          parentId: ids[depth - 1] ?? null,
+        });
+        expect((await albums.getAncestorIds(id)).sort()).toEqual(ids.slice(0, depth).sort());
+      }
+    };
+
+    for (const id of ids) {
+      await albums.delete(id);
+    }
+    await restore('keep');
+    await expectTree();
+
+    // the same albums the other way up: each parent has to leave its child before the child goes under it
+    for (const id of ids.slice(1)) {
+      await albums.reparent(id, null);
+    }
+    for (const [depth, id] of ids.slice(0, -1).entries()) {
+      await albums.reparent(id, ids[depth + 1]);
+    }
+    await restore('replace');
+    await expectTree();
   });
 
   it('binds every owned album dependency of selected members before restoring structure', async () => {

@@ -38,6 +38,7 @@ import { CloudBackupIndexRepository } from 'src/repositories/cloud-backup-index.
 import { CloudBackupKeyRepository } from 'src/repositories/cloud-backup-key.repository.js';
 import { CloudBackupSelectionRepository } from 'src/repositories/cloud-backup-selection.repository.js';
 import { CloudBackupStoreRepository } from 'src/repositories/cloud-backup-store.repository.js';
+import { CloudCreateRepository } from 'src/repositories/cloud-create.repository.js';
 import { ClusterGroupRepository } from 'src/repositories/cluster-group.repository.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { ConnectEventRepository } from 'src/repositories/connect-event.repository.js';
@@ -66,6 +67,7 @@ import { EmailRepository } from 'src/repositories/email.repository.js';
 import { EventRepository } from 'src/repositories/event.repository.js';
 import { FeedRepository } from 'src/repositories/feed.repository.js';
 import { FoundFileRepository } from 'src/repositories/found-file.repository.js';
+import { FrameRepository } from 'src/repositories/frame.repository.js';
 import { FrameleafAccountRepository } from 'src/repositories/frameleaf-account.repository.js';
 import { FrameleafCloudBackupRepository } from 'src/repositories/frameleaf-cloud-backup.repository.js';
 import { FrameleafCloudMlRepository } from 'src/repositories/frameleaf-cloud-ml.repository.js';
@@ -176,6 +178,7 @@ import { SystemMetadataRepository } from 'src/repositories/system-metadata.repos
 import { TagRepository } from 'src/repositories/tag.repository.js';
 import { TakeoutStagingRepository } from 'src/repositories/takeout-staging.repository.js';
 import { TakeoutRepository } from 'src/repositories/takeout.repository.js';
+import { TidyRepository } from 'src/repositories/tidy.repository.js';
 import { TrashRepository } from 'src/repositories/trash.repository.js';
 import { UnifiedPushRepository } from 'src/repositories/unified-push.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
@@ -212,6 +215,7 @@ export const repositories = [
   PrintRepository,
   BookmarkRepository,
   FeedRepository,
+  FrameRepository,
   DevelopBatchRepository,
   DevelopStyleRepository,
   DesktopClipIndexRepository,
@@ -286,6 +290,7 @@ export const repositories = [
   RenderWorkerRepository,
   FrameleafCloudRepository,
   FrameleafCloudBackupRepository,
+  CloudCreateRepository,
   FrameleafCloudMlRepository,
   FrameleafConsentRepository,
   FrameleafUserLicenseRepository,
@@ -359,6 +364,7 @@ export const repositories = [
   SyncCheckpointRepository,
   SystemMetadataRepository,
   TagRepository,
+  TidyRepository,
   TakeoutRepository,
   TakeoutStagingRepository,
   ImportConnectorRepository,

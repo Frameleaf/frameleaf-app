@@ -3,7 +3,7 @@ import { get, isEqual, isNil, set } from 'lodash-es';
 import { createHash } from 'node:crypto';
 import { SAVED_SEARCH_MAX_COUNT, type UserPreferencesUpdateDto } from 'src/dtos/user-preferences.dto.js';
 import { AssetOrder, UserMetadataKey } from 'src/enum.js';
-import { DeepPartial, SavedSearch, UserMetadataItem, UserPreferences } from 'src/types.js';
+import { DeepPartial, SIDEBAR_SECTIONS, SavedSearch, UserMetadataItem, UserPreferences } from 'src/types.js';
 import { DecimalSize } from 'src/utils/bytes.js';
 import { emptySuppressionPreferences } from 'src/utils/hidden-content.js';
 import { getKeysDeep } from 'src/utils/misc.js';
@@ -93,6 +93,20 @@ export const withoutStoredLockedRuleIds = <T>(value: T): T => {
 };
 
 /**
+ * FL-1745: a stored preferences value without "Pause all" on the Downloads page. It is not a setting and is read
+ * from the media imports API, so the sync stream leaves it out, as the preferences responses do.
+ */
+export const withoutDownloadsPaused = <T>(value: T): T => {
+  const boards = (value as DeepPartial<UserPreferences> | null | undefined)?.boards;
+  if (!boards || !('downloadsPaused' in boards)) {
+    return value;
+  }
+  const { downloadsPaused: _downloadsPaused, ...rest } = boards;
+  const { boards: _boards, ...partial } = value as DeepPartial<UserPreferences>;
+  return (Object.keys(rest).length > 0 ? { ...partial, boards: rest } : partial) as T;
+};
+
+/**
  * FL-49: saved searches that name none of the account's Locked people, pets or tags. A saved search
  * is the owner's own search body, so it can carry those ids; a reader whose session is not unlocked
  * must not learn them from it (FL-67), so such a search is left out rather than rewritten.
@@ -147,6 +161,8 @@ const getDefaultPreferences = (): FrameleafUserPreferences => {
     // FL-1986: Boards keeps its albums out of Photos until the owner asks for them there
     boards: {
       showInPhotos: false,
+      // FL-1745: in the defaults so a preferences save keeps it; `MediaImportRepository.pauseDownloads` writes it
+      downloadsPaused: false,
     },
     memories: {
       enabled: true,
@@ -154,6 +170,9 @@ const getDefaultPreferences = (): FrameleafUserPreferences => {
       sidebarWeb: true,
       occasions: true,
       occasionRegion: 'auto',
+      weeklyRecapPush: false,
+      pushTime: '09:00',
+      pushTimeZone: '',
     },
     people: {
       enabled: true,
@@ -256,6 +275,8 @@ const getDefaultPreferences = (): FrameleafUserPreferences => {
       browseNames: false,
       workTime: true,
       workNames: false,
+      quickFilters: true,
+      quickFilterButtons: ['favorites', 'topRated', 'videos', 'ask'],
     },
     pets: {
       sidebarWeb: true,
@@ -264,7 +285,7 @@ const getDefaultPreferences = (): FrameleafUserPreferences => {
       enabled: true,
       sidebarWeb: true,
     },
-    // FL-1886: the usual sidebar shows everything
+    // FL-1886: the usual sidebar. FL-2069: Library care and Automations are in Settings unless turned on here
     sidebar: {
       favorites: true,
       archive: true,
@@ -272,7 +293,7 @@ const getDefaultPreferences = (): FrameleafUserPreferences => {
       explore: true,
       places: true,
       documents: true,
-      libraryCare: true,
+      libraryCare: false,
       trash: true,
       support: true,
       allAlbums: true,
@@ -280,6 +301,13 @@ const getDefaultPreferences = (): FrameleafUserPreferences => {
       sharedSpaces: true,
       recentAlbums: true,
       recentAlbumsCount: 5,
+      tidy: true,
+      create: true,
+      automations: false,
+      feed: true,
+      albumsCount: 10,
+      spacesCount: 5,
+      sectionOrder: [...SIDEBAR_SECTIONS],
     },
     lockedPin: {
       relockMinutes: LOCKED_RELOCK_MINUTES_DEFAULT,
@@ -298,6 +326,14 @@ export const getPreferences = (metadata: UserMetadataItem[]): FrameleafUserPrefe
   const partial = item?.value || {};
   for (const property of getKeysDeep(partial)) {
     set(preferences, property, get(partial, property));
+  }
+  // FL-2069: turning All albums off used to take the album list with it; keep it away until the person picks a number
+  if (!preferences.sidebar.allAlbums && get(partial, 'sidebar.albumsCount') === undefined) {
+    preferences.sidebar.albumsCount = 0;
+  }
+  // FL-2069: Library care used to be on unless turned off; a sidebar saved before the change keeps it
+  if (get(partial, 'sidebar') !== undefined && get(partial, 'sidebar.libraryCare') === undefined) {
+    preferences.sidebar.libraryCare = true;
   }
 
   return preferences;
@@ -342,6 +378,14 @@ export const getPreferencesPartial = (newPreferences: UserPreferences) => {
     }
 
     set(partial, property, newValue);
+  }
+  // FL-2069: without All albums, a missing count reads as none (`getPreferences`), so the usual count is kept too
+  if (partial.sidebar?.allAlbums === false) {
+    partial.sidebar.albumsCount = newPreferences.sidebar.albumsCount;
+  }
+  // FL-2069: a saved sidebar without Library care reads as on (`getPreferences`), so the choice is always kept
+  if (partial.sidebar) {
+    partial.sidebar.libraryCare = newPreferences.sidebar.libraryCare;
   }
 
   return partial;
@@ -420,11 +464,17 @@ export const restrictPreferencesUpdate = (
  * administrators), so an editor can tell that the account changed since it loaded it. No
  * schema change is needed: user_metadata keeps one JSON value per key.
  */
-export const getPreferencesRevision = (preferences: FrameleafUserPreferences): string =>
-  createHash('sha256')
-    .update(canonicalJson(getPreferencesPartial(preferences)))
-    .digest('hex')
-    .slice(0, 32);
+export const getPreferencesRevision = (preferences: FrameleafUserPreferences): string => {
+  const partial = getPreferencesPartial(preferences);
+  // FL-1745: "Pause all" on the Downloads page is not a setting; pausing must not make an open Settings page stale
+  if (partial.boards) {
+    delete partial.boards.downloadsPaused;
+    if (Object.keys(partial.boards).length === 0) {
+      delete partial.boards;
+    }
+  }
+  return createHash('sha256').update(canonicalJson(partial)).digest('hex').slice(0, 32);
+};
 
 /** FL-77: reject an update made against preferences that have since changed (409). */
 export const assertPreferencesRevision = (current: FrameleafUserPreferences, expectedRevision?: string) => {

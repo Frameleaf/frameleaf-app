@@ -31,6 +31,7 @@ import {
   AssetType,
   AssetVisibility,
   CacheControl,
+  ChecksumAlgorithm,
   JobName,
   LibraryScope,
   Permission,
@@ -494,6 +495,16 @@ describe(AssetMediaService.name, () => {
         BadRequestException,
       );
       expect(sut.canUploadFile(uploadFile.filename(UploadFieldName.ASSET_DATA, pathFilename, body))).toEqual(true);
+    });
+
+    it("judges a sidecar by its own name, not the photo's (FL-2057)", () => {
+      const body = { filename: 'glarus.nef' };
+      expect(sut.canUploadFile(uploadFile.filename(UploadFieldName.SIDECAR_DATA, 'glarus.nef.xmp', body))).toEqual(
+        true,
+      );
+      expect(() =>
+        sut.canUploadFile(uploadFile.filename(UploadFieldName.SIDECAR_DATA, 'glarus.html', { filename: 'a.xmp' })),
+      ).toThrowError(BadRequestException);
     });
 
     it.each(['.ttf', '.otf', '.ttc', '.otc', '.woff', '.woff2', '.dfont', '.pfb', '.pfa'])(
@@ -1234,6 +1245,23 @@ describe(AssetMediaService.name, () => {
           expect(mocks.asset.unlock).not.toHaveBeenCalled();
         },
       );
+
+      it("keeps the uploader's zone, so a file with no date of its own is dated in it (FL-2055)", async () => {
+        await sut.uploadAsset(
+          authStub.user1,
+          { ...createDto, timeZone: 'America/Edmonton' },
+          file,
+          undefined,
+          publish(false),
+        );
+        expect(mocks.asset.upsertExif).toHaveBeenCalledExactlyOnceWith(
+          {
+            exif: { assetId: 'planned-asset', fileSizeInByte: file.size, timeZone: 'America/Edmonton' },
+            lockedPropertiesBehavior: 'override',
+          },
+          transaction,
+        );
+      });
 
       it.each([
         ['a phone', { id: 'token-id', deviceOS: 'iOS', deviceType: 'iPhone15,2' }, 'phone', 'iPhone15,2'],
@@ -2235,6 +2263,24 @@ describe(AssetMediaService.name, () => {
       expect(mocks.asset.getForOriginal).toHaveBeenCalledWith(editedAsset.id, true);
     });
 
+    it('counts a file saved through a shared link, and not one read to show it (FL-915)', async () => {
+      const fullsizeEdited = AssetFileFactory.create({ type: AssetFileType.FullSize, isEdited: true });
+      const editedAsset = AssetFactory.from().edit({ action: AssetEditAction.Crop }).file(fullsizeEdited).build();
+      const auth = AuthFactory.from().sharedLink().build();
+      mocks.access.asset.checkSharedLinkAccess.mockResolvedValue(new Set([editedAsset.id]));
+      mocks.asset.getForOriginal.mockResolvedValue({ ...editedAsset, editedPath: fullsizeEdited.path });
+      mocks.sharedLink.recordDownload.mockResolvedValue();
+
+      // no visitor: the shared page showing the photo
+      await sut.downloadOriginal(auth, editedAsset.id, {});
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(mocks.sharedLink.recordDownload).not.toHaveBeenCalled();
+
+      await sut.downloadOriginal(auth, editedAsset.id, {}, undefined, {});
+      await vi.waitFor(() => expect(mocks.sharedLink.recordDownload).toHaveBeenCalledWith(auth.sharedLink!.id));
+      expect(mocks.sharedLink.recordDownload).toHaveBeenCalledTimes(1);
+    });
+
     it('should not return the unedited version if requested using a shared link', async () => {
       const fullsizeEdited = AssetFileFactory.create({ type: AssetFileType.FullSize, isEdited: true });
       const editedAsset = AssetFactory.from().edit({ action: AssetEditAction.Crop }).file(fullsizeEdited).build();
@@ -2353,7 +2399,6 @@ describe(AssetMediaService.name, () => {
     it.each(['sdr-jpeg', 'hdr-jpeg', 'hdr-heic'] as const)(
       'exports %s as a private still and retains motion',
       async (format) => {
-        vitest.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
         mocks.media.getHdrCodecCapabilities.mockResolvedValue({
           libheif: 'qualified-build',
           libultrahdr: 'qualified-build',
@@ -2394,6 +2439,27 @@ describe(AssetMediaService.name, () => {
       const output = mocks.media.exportPhotoStill.mock.calls[0][1];
       await expect(stat(dirname(output))).rejects.toMatchObject({ code: 'ENOENT' });
     });
+    it('gives the worker a content checksum for an external-library photo, whose own checksum covers its path', async () => {
+      const asset = source();
+      mocks.asset.getById.mockResolvedValue({ ...getForAsset(asset), checksumAlgorithm: ChecksumAlgorithm.sha1Path });
+      const content = Buffer.alloc(32, 7);
+      mocks.crypto.hashFile.mockResolvedValue(content);
+      // a file over the worker's input limit is refused before it is read
+      mocks.storage.stat.mockResolvedValue({ size: 512 * 1024 ** 2 } as never);
+      await expect(sut.downloadOriginal(AuthFactory.create(), asset.id, { format: 'hdr-jpeg' })).rejects.toBeDefined();
+      expect(mocks.crypto.hashFile).not.toHaveBeenCalled();
+      mocks.storage.stat.mockResolvedValue({ size: 1024 } as never);
+      // the hash follows the request, so it stops when the client goes away
+      const request = new AbortController();
+      const result = await sut.downloadOriginal(AuthFactory.create(), asset.id, { format: 'hdr-jpeg' }, request.signal);
+      try {
+        expect(mocks.crypto.hashFile).toHaveBeenCalledWith(asset.originalPath, 'sha256', request.signal);
+        expect(mocks.media.exportPhotoStill.mock.calls[0][3]).toEqual(content);
+      } finally {
+        await result.release?.();
+      }
+    });
+
     it('joins cancellation and removes private files without returning an export', async () => {
       const asset = source();
       const abort = new AbortController();
@@ -2444,7 +2510,7 @@ describe(AssetMediaService.name, () => {
       );
       expect(mocks.media.exportPhotoStill).not.toHaveBeenCalled();
     });
-    it('refuses motion, substituted edits, and explicit HDR while processing is disabled', async () => {
+    it('refuses motion and substituted edits', async () => {
       const asset = source();
       mocks.asset.getById.mockResolvedValueOnce(getForAsset({ ...asset, type: AssetType.Video }));
       await expect(sut.downloadOriginal(AuthFactory.create(), asset.id, { format: 'sdr-jpeg' })).rejects.toBeInstanceOf(
@@ -2454,10 +2520,6 @@ describe(AssetMediaService.name, () => {
       await expect(
         sut.downloadOriginal(AuthFactory.create(), asset.id, { format: 'sdr-jpeg', edited: true }),
       ).rejects.toBeInstanceOf(BadRequestException);
-      vitest.stubEnv('FRAMELEAF_HDR_IMAGES', '');
-      await expect(sut.downloadOriginal(AuthFactory.create(), asset.id, { format: 'hdr-jpeg' })).rejects.toBeInstanceOf(
-        NotFoundException,
-      );
       expect(mocks.media.exportPhotoStill).not.toHaveBeenCalled();
     });
   });
@@ -2595,7 +2657,6 @@ describe(AssetMediaService.name, () => {
     });
 
     it('serves an authorized HDR derivative without redirecting to the original', async () => {
-      vitest.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
       try {
         const asset = AssetFactory.create();
         mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
@@ -2621,7 +2682,6 @@ describe(AssetMediaService.name, () => {
     });
 
     it('serves the last accepted HDR edit through regeneration and keeps default delivery SDR', async () => {
-      vitest.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
       try {
         const asset = AssetFactory.from({ ownerId: authStub.admin.user.id })
           .file({ type: AssetFileType.Preview })
@@ -2654,21 +2714,6 @@ describe(AssetMediaService.name, () => {
             sut.viewThumbnail(authStub.admin, asset.id, { size: AssetMediaSize.PREVIEW, edited: true, dynamicRange }),
           ).resolves.toMatchObject({ path, cacheControl: CacheControl.PrivateWithoutCache });
         }
-        vitest.stubEnv('FRAMELEAF_HDR_IMAGES', '');
-        await expect(
-          sut.viewThumbnail(authStub.admin, asset.id, {
-            size: AssetMediaSize.PREVIEW,
-            edited: true,
-            dynamicRange: 'hdr',
-          }),
-        ).rejects.toBeInstanceOf(NotFoundException);
-        await expect(
-          sut.viewThumbnail(authStub.admin, asset.id, {
-            size: AssetMediaSize.PREVIEW,
-            edited: true,
-            dynamicRange: 'auto',
-          }),
-        ).resolves.toMatchObject({ path: '/old-sdr-preview.jpg' });
       } finally {
         vitest.unstubAllEnvs();
       }
@@ -2751,7 +2796,7 @@ describe(AssetMediaService.name, () => {
       }
     });
 
-    it('redirects a never-inspected web image to the original while HDR processing is off', async () => {
+    it('never redirects a not-yet-inspected web image to the original', async () => {
       const asset = AssetFactory.from({ originalPath: '/data/original.jpg' }).build();
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
       mocks.asset.getForThumbnail.mockResolvedValue({
@@ -2760,19 +2805,10 @@ describe(AssetMediaService.name, () => {
         path: null,
         imageEncoding: null,
       });
+      // the encoding backfill decides first; an uninspected image may be HDR, so it is never served as the upstream original
       await expect(sut.viewThumbnail(authStub.admin, asset.id, { size: AssetMediaSize.FULLSIZE })).resolves.toEqual({
-        targetSize: 'original',
+        targetSize: AssetMediaSize.PREVIEW,
       });
-
-      vitest.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
-      try {
-        // with HDR on, the encoding backfill decides first
-        await expect(sut.viewThumbnail(authStub.admin, asset.id, { size: AssetMediaSize.FULLSIZE })).resolves.toEqual({
-          targetSize: AssetMediaSize.PREVIEW,
-        });
-      } finally {
-        vitest.unstubAllEnvs();
-      }
     });
 
     it('serves the owner current develop pixels but keeps the face source on ordinary edited pixels', async () => {

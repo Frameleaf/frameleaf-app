@@ -3,6 +3,39 @@
 import { SharpResourceLimitError } from './sharp-protocol.js';
 import type { LinearHdrImage, PairedHdrImage } from 'src/queue/image-hdr.js';
 
+/**
+ * The longest side an HDR output is made at. Its surfaces must fit the worker's budget next to what is already held.
+ * A 12-megapixel gain-map photo misses the default budget by about a megabyte, so a library copy with no asked size
+ * (`fit`) is made a little smaller rather than not at all, down to a quarter of the original and no further.
+ */
+export function hdrRenditionTarget(options: {
+  width: number;
+  height: number;
+  size?: number;
+  fit?: boolean;
+  retained: number;
+  perPixel: number;
+  maxBytes: number;
+}): number {
+  const { width, height, size, fit, retained, perPixel, maxBytes } = options;
+  const longest = Math.max(width, height);
+  const exceeds = (target: number) => {
+    const scale = Math.min(1, target / longest);
+    return (
+      retained + Math.max(1, Math.round(width * scale)) * Math.max(1, Math.round(height * scale)) * perPixel > maxBytes
+    );
+  };
+  let target = size ?? longest;
+  if (exceeds(target) && fit && size === undefined) {
+    target = Math.floor(longest * Math.sqrt((maxBytes - retained) / (width * height * perPixel)) - 1);
+    if (!(target >= longest / 4)) target = NaN;
+  }
+  if (!(target >= 1) || exceeds(target)) {
+    throw new SharpResourceLimitError('HDR rendition exceeds the combined surface budget');
+  }
+  return target;
+}
+
 /** Area filtering in linear light; the authored SDR and reconstructed HDR share the same footprint. */
 export function resizeHdrImage(image: LinearHdrImage | PairedHdrImage, size: number, maxBytes: number) {
   const { width, height, data } = image;

@@ -15,6 +15,7 @@ import {
   templateKeyName,
   templateText,
   TemplateBlankError,
+  automationShareUserIds,
   automationSummary,
   automationTriggerLabel,
   moveAction,
@@ -194,6 +195,46 @@ describe('automationSummary leaves out steps that are off', () => {
     expect(summary).not.toContain('automation_summary_matches');
     expect(summary).not.toContain('archive it');
     expect(summary).toContain('mark it as a favourite');
+  });
+});
+
+describe('automationSummary of a share (FL-2071)', () => {
+  const withShare = [...methods, method('assetShare', 'Share with')];
+  const share = (...userIds: string[]) => {
+    const draft = draftWith(['core#assetShare']);
+    draft.steps[0].config = { userIds };
+    return draft;
+  };
+  const names = { a: 'Sam', b: 'Alex', c: 'Kim', d: 'Lee' };
+
+  it('names the people it shares with', () => {
+    expect(automationSummary(share('a'), withShare, format, 'en', names)).toContain('"names":"Sam"');
+    expect(automationSummary(share('a', 'b'), withShare, format, 'en', names)).toContain('"names":"Sam and Alex"');
+  });
+
+  it('counts them when there are many, or a name is missing', () => {
+    for (const [draft, count] of [
+      [share('a', 'b', 'c', 'd'), 4],
+      [share('a', 'gone'), 2],
+      [share(), 0],
+    ] as const) {
+      const summary = automationSummary(draft, withShare, format, 'en', names);
+      expect(summary).toContain('automation_summary_share_with_people');
+      expect(summary).toContain(`"count":${count}`);
+    }
+  });
+
+  it('reads a share that has no settings yet', () => {
+    const draft = share();
+    draft.steps[0].config = null;
+    expect(automationSummary(draft, withShare, format, 'en')).toContain('"count":0');
+  });
+
+  it('asks only for the people of shares that are on', () => {
+    const draft = share('a', 'b');
+    expect(automationShareUserIds(draft, withShare)).toEqual(['a', 'b']);
+    draft.steps[0].enabled = false;
+    expect(automationShareUserIds(draft, withShare)).toEqual([]);
   });
 });
 

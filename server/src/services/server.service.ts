@@ -373,8 +373,9 @@ export class ServerService extends BaseService {
 
   private async imageCapabilities(): Promise<ImageCapabilitiesDto> {
     const result: ImageCapabilitiesDto = {
-      experimentalEnabled: process.env.FRAMELEAF_HDR_IMAGES === 'experimental',
-      // Remains false until the pinned codec build, consented camera corpus and real HDR displays pass.
+      // Deprecated twin of `qualified`, for app builds that still require the field.
+      experimentalEnabled: false,
+      // True once the HDR codec is installed: real iPhone samples and a physical HDR display passed (owner, 2026-12-12).
       qualified: false,
       renderer: null,
       codecs: {},
@@ -386,6 +387,8 @@ export class ServerService extends BaseService {
     try {
       const codec = await this.mediaRepository.getHdrCodecCapabilities();
       if (!codec) return result;
+      result.qualified = true;
+      result.experimentalEnabled = true;
       result.renderer = codec.renderer ?? 'frameleaf-develop-hdr/1';
       result.codecs = { libheif: codec.libheif, libultrahdr: codec.libultrahdr };
       result.decode = [

@@ -65,6 +65,7 @@ const setup = (assistant: Partial<typeof defaults.localFeatures.assistant> = {})
   const albums = { getAll: vi.fn().mockResolvedValue([trip]) };
   const tags = { getAll: vi.fn().mockResolvedValue([]) };
   const machineLearning = { planAssistantSearch: vi.fn() };
+  const mlDestinations = { getById: vi.fn() };
   const logger = { setContext: vi.fn(), debug: vi.fn(), log: vi.fn(), warn: vi.fn(), error: vi.fn() };
   vi.mocked(selectMlDestination).mockResolvedValue({ destinationId: 'local' } as never);
   const sut = new AssistantService(
@@ -76,9 +77,9 @@ const setup = (assistant: Partial<typeof defaults.localFeatures.assistant> = {})
     albums as never,
     tags as never,
     machineLearning as never,
-    {} as never,
+    mlDestinations as never,
   );
-  return { sut, search, speech, people, albums, machineLearning, logger };
+  return { sut, search, speech, people, albums, machineLearning, mlDestinations, logger };
 };
 
 const plannerAnswer = (args: Record<string, unknown>, confidence = 0.9) => ({
@@ -104,6 +105,35 @@ describe(AssistantService.name, () => {
     await expect(response).rejects.toThrow('Frameleaf Assistant is turned off');
   });
 
+  it('searches what a request is about and hands the request back, changing nothing (FL-986)', async () => {
+    const { sut, search } = setup();
+    const response = await sut.ask(auth, { query: 'Make an album of beach photos of Mara Quill called Beach days' });
+
+    expect(search.planAskSearch).toHaveBeenCalledWith(auth, 'beach photos of Mara Quill', expect.any(Number));
+    expect(response.query).toBe('Make an album of beach photos of Mara Quill called Beach days');
+    expect(response.results.assets.items).toHaveLength(1);
+    expect(response.request).toEqual({
+      tool: 'create_album',
+      arguments: { name: 'Beach days' },
+      about: 'beach photos of Mara Quill',
+    });
+  });
+
+  it('searches nothing when a request is about the items on screen (FL-986)', async () => {
+    const { sut, search, people } = setup();
+    const response = await sut.ask(auth, { query: 'favourite these' });
+
+    expect(response.request).toEqual({ tool: 'favourite', arguments: {}, about: null });
+    expect(response.results.assets.items).toEqual([]);
+    expect(search.planAskSearch).not.toHaveBeenCalled();
+    expect(people.getAll).not.toHaveBeenCalled();
+  });
+
+  it('leaves a search without a request', async () => {
+    const { sut } = setup();
+    await expect(sut.ask(auth, { query: 'beach photos of Mara Quill' })).resolves.not.toHaveProperty('request');
+  });
+
   it('answers with the rules by default and never asks the planner', async () => {
     const { sut, search, machineLearning } = setup();
     const response = await sut.ask(auth, { query: 'beach photos of Mara Quill' });
@@ -123,6 +153,32 @@ describe(AssistantService.name, () => {
     );
     expect(response.reasons[0].items.map(({ kind }) => kind)).toEqual(['person', 'visual']);
     expect(response.reasons[0].items[1].text).toContain('closest match 1');
+  });
+
+  it('names the home computer that planned the search, and nothing when this server did', async () => {
+    const { sut, machineLearning, mlDestinations } = setup({ planner: true });
+    machineLearning.planAssistantSearch.mockResolvedValue(plannerAnswer({ city: 'Lisbon' }));
+
+    expect((await sut.ask(auth, { query: 'photos from Lisbon' })).answeredOn).toBeUndefined();
+
+    vi.mocked(selectMlDestination).mockResolvedValue({ destinationId: 'mac', kind: 'lan' } as never);
+    mlDestinations.getById.mockResolvedValue({ name: 'Mac Studio' });
+    const response = await sut.ask(auth, { query: 'photos from Lisbon' });
+
+    expect(response).toMatchObject({ answeredBy: 'planner', answeredOn: 'Mac Studio' });
+    expect(mlDestinations.getById).toHaveBeenCalledWith('mac');
+  });
+
+  it('keeps the planner answer when the computer name cannot be read', async () => {
+    const { sut, machineLearning, mlDestinations } = setup({ planner: true });
+    machineLearning.planAssistantSearch.mockResolvedValue(plannerAnswer({ city: 'Lisbon' }));
+    vi.mocked(selectMlDestination).mockResolvedValue({ destinationId: 'mac', kind: 'lan' } as never);
+    mlDestinations.getById.mockRejectedValue(new Error('database gone'));
+
+    const response = await sut.ask(auth, { query: 'photos from Lisbon' });
+
+    expect(response.answeredBy).toBe('planner');
+    expect(response.answeredOn).toBeUndefined();
   });
 
   it('uses a valid planner answer and states only what the stored data holds', async () => {

@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import type { Asset } from 'src/database.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { SearchFilter } from 'src/dtos/search.dto.js';
+import type { BackupPersonProfile } from 'src/utils/person-profile-backup.js';
 import {
   AlbumKind,
   AlbumUserRole,
@@ -1150,11 +1151,17 @@ export class PreservationRepository {
       isHidden: boolean;
       isFavorite: boolean;
       color: string | null;
+      deathDate: Date | string | null;
+      notes: string | null;
+      birthDatePrecision: string | null;
+      deathDatePrecision: string | null;
     }>`
-      select distinct person."personGroupId", person.name, person."birthDate", person."isHidden", person."isFavorite", person.color
+      select distinct person."personGroupId", person.name, person."birthDate", person."isHidden", person."isFavorite", person.color,
+        profile."deathDate", profile.notes, profile."birthDatePrecision", profile."deathDatePrecision"
       from preservation_item item
       inner join asset_face face on face."assetId" = item."assetId" and face."deletedAt" is null and face."isVisible"
       inner join person on person."personGroupId" = face."personGroupId" and person."ownerId" = ${ownerId}::uuid
+      left join person_profile profile on profile."ownerId" = person."ownerId" and profile."personId" = person."personGroupId"
       where item."packageId" = ${packageId}::uuid and item.state = 'copied' and person.name <> ''
     `.execute(this.db);
     return rows;
@@ -1888,6 +1895,10 @@ export class PreservationRepository {
   /**
    * A person for the owner with a given id, in the owner's cluster group, like `PersonService.create`
    * makes one. Creating the same id twice is harmless: the second does nothing.
+   *
+   * FL-1643: a person made here takes the package's date of passing and notes with them, in the same step so a
+   * restoration that stops and starts again cannot leave them behind. A person the library already has keeps
+   * what it holds.
    */
   async createPerson(
     ownerId: string,
@@ -1898,6 +1909,7 @@ export class PreservationRepository {
       isHidden: boolean;
       isFavorite: boolean;
       color: string | null;
+      profile?: BackupPersonProfile;
     },
   ): Promise<void> {
     await this.db.transaction().execute(async (tx) => {
@@ -1906,7 +1918,7 @@ export class PreservationRepository {
         select ${personGroupId}::uuid, "user"."clusterGroupId" from "user" where "user".id = ${ownerId}::uuid
         on conflict do nothing
       `.execute(tx);
-      await tx
+      const made = await tx
         .insertInto('person')
         .values({
           ownerId,
@@ -1918,7 +1930,22 @@ export class PreservationRepository {
           color: person.color,
         })
         .onConflict((oc) => oc.doNothing())
+        .returning('personGroupId')
         .execute();
+      if (made.length > 0 && person.profile) {
+        await tx
+          .insertInto('person_profile')
+          .values({
+            ownerId,
+            personId: personGroupId,
+            deathDate: person.profile.deathDate,
+            notes: person.profile.notes,
+            birthDatePrecision: person.profile.birthDatePrecision,
+            deathDatePrecision: person.profile.deathDatePrecision,
+          })
+          .onConflict((oc) => oc.doNothing())
+          .execute();
+      }
     });
   }
   getFaces(assetId: string) {
