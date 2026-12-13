@@ -12,6 +12,7 @@ import type { PhotoSourceResourceTable } from 'src/schema/tables/photo-source.ta
 import type { FolderUploadSourceIdentity } from 'src/utils/asset-upload-resource.js';
 import { AlbumKind, AlbumUserRole, AssetStatus, AssetVisibility } from 'src/enum.js';
 import { lockChecksum, lockFilePath } from 'src/repositories/physical-file.repository.js';
+import { isSharedAlbum } from 'src/utils/cover-references.js';
 import { isMotionOfLockedStill, isNotLockedAsset } from 'src/utils/database.js';
 
 export type SourceAuthority = { ownerId: string; sessionId: string };
@@ -203,8 +204,8 @@ export class PhotoSourceRepository {
   }
   /**
    * FL-1030: the owner's own album (or, for a collection set, collection) with this name directly under `parentId`,
-   * to reuse for a catalog collection. Never a shared space, a Locked album (adding to one would lock the photo) or
-   * one in the trash.
+   * to reuse for a catalog collection. Never a Locked album (adding to one would lock the photo), one in the trash or
+   * one anybody else sees (FL-2039): its members, the space it is in or its link would suddenly show the catalog's photos.
    */
   findCatalogAlbum(ownerId: string, albumName: string, parentId: string | null, leaf: boolean) {
     return (
@@ -220,6 +221,7 @@ export class PhotoSourceRepository {
         .where('album.albumName', '=', albumName)
         .where('album.deletedAt', 'is', null)
         .where('album.isLocked', '=', false)
+        .where((eb) => eb.not(isSharedAlbum(eb)))
         .where('album.kind', 'in', leaf ? [AlbumKind.Album] : [AlbumKind.Collection, AlbumKind.Album])
         .where((eb) => (parentId ? eb('album.parentId', '=', parentId) : eb('album.parentId', 'is', null)))
         // a collection set prefers a collection over a same-name album
