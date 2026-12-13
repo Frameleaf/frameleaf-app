@@ -472,7 +472,7 @@ export const restrictPreferencesUpdate = (
  * schema change is needed: user_metadata keeps one JSON value per key.
  */
 export const getPreferencesRevision = (preferences: FrameleafUserPreferences): string => {
-  const partial = getPreferencesPartial(preferences);
+  const partial: DeepPartial<FrameleafUserPreferences> = getPreferencesPartial(preferences);
   // FL-1745: "Pause all" on the Downloads page is not a setting; pausing must not make an open Settings page stale
   if (partial.boards) {
     delete partial.boards.downloadsPaused;

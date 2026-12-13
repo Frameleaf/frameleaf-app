@@ -648,10 +648,6 @@ export class WorkflowService extends BaseService {
   }
 
   /**
-   * FL-1976: the photos the owner's automations asked about. A photo the privacy gate would keep from an
-   * automation (Locked, hidden, sensitive, deleted) is left out, as its run ends when it resumes.
-   */
-  /**
    * FL-1979: the templates with the most photos they would help with, from counts made in the background.
    * A template already set up (its key in a workflow's `extra.template`) or dismissed is left out.
    */
@@ -717,6 +713,10 @@ export class WorkflowService extends BaseService {
     });
   }
 
+  /**
+   * FL-1976: the photos the owner's automations asked about. A photo the privacy gate would keep from an
+   * automation (Locked, hidden, sensitive, deleted) is left out, as its run ends when it resumes.
+   */
   async getApprovals(auth: AuthDto): Promise<WorkflowApprovalResponseDto[]> {
     const approvals: WorkflowApprovalResponseDto[] = [];
     // ponytail: one privacy check a row, for at most 100 rows; join it into the query if the list grows

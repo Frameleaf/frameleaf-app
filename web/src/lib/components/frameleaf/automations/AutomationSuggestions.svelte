@@ -11,9 +11,9 @@
   import {
     dismissWorkflowSuggestion,
     getWorkflowSuggestions,
+    type PluginTemplateResponseDto,
     type WorkflowSuggestionResponseDto,
-  } from '$lib/frameleaf/workflow-suggestions';
-  import type { PluginTemplateResponseDto } from '@frameleaf/sdk';
+  } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiStarFourPointsOutline } from '@mdi/js';
   import { onMount } from 'svelte';

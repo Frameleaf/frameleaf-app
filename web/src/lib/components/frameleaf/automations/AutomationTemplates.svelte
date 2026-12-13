@@ -246,14 +246,8 @@
   /** Cards shown before "Show all", as in the prototype. */
   const PAGE = 24;
 
-  /**
-   * FL-1978: a template with blocks only Advanced can show carries them as a `tree`.
-   * ponytail: read untyped until the SDK is regenerated with the templates that carry one.
-   */
-  const isAdvanced = (template: PluginTemplateResponseDto) => {
-    const tree = (template as { tree?: unknown }).tree;
-    return Array.isArray(tree) && tree.length > 0;
-  };
+  /** FL-1978: a template with blocks only Advanced can show carries them as a `tree`. */
+  const isAdvanced = (template: PluginTemplateResponseDto) => !!template.tree?.length;
 
   const id = $props.id();
   let category = $state<TemplateCategory>('all');

@@ -450,9 +450,7 @@ export function draftFromTemplate(
   answers: Record<string, unknown>,
   text: { title: string; description: string } = template,
 ): WorkflowDraft {
-  // FL-1979: `tree` is newer than the generated client
-  const { tree: rawTree } = template as PluginTemplateResponseDto & { tree?: Record<string, unknown>[] };
-  const tree = rawTree && rawTree.length > 0 ? parseResponseTree(cloneJson(rawTree)) : undefined;
+  const tree = template.tree?.length ? parseResponseTree(cloneJson(template.tree)) : undefined;
   const draft: WorkflowDraft = {
     ...emptyDraft(template.trigger),
     name: text.title,

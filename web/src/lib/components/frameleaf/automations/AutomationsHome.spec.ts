@@ -14,17 +14,12 @@ import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { emptyDiscoveryQuery } from '$lib/components/discovery/query';
 import { confirmFrameleaf } from '$lib/frameleaf/confirm';
 import { workflowFromSearch } from '$lib/frameleaf/workflow-source';
-import { getWorkflowSuggestions } from '$lib/frameleaf/workflow-suggestions';
 import { renderWithTooltips } from '$tests/helpers';
 import en from '../../../../../../i18n/en.json';
 import AutomationsHome from './AutomationsHome.svelte';
 
 vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn(), goto: vi.fn() }));
 vi.mock('$lib/frameleaf/confirm', () => ({ confirmFrameleaf: vi.fn() }));
-vi.mock('$lib/frameleaf/workflow-suggestions', () => ({
-  getWorkflowSuggestions: vi.fn(),
-  dismissWorkflowSuggestion: vi.fn(),
-}));
 vi.mock('$lib/frameleaf/workflow-source', async (original) => {
   const actual = await original<typeof import('$lib/frameleaf/workflow-source')>();
   return { ...actual, workflowFromSearch: vi.fn(actual.workflowFromSearch) };
@@ -92,7 +87,7 @@ beforeEach(() => {
   plugins.pluginManager.templates = [];
   sdkMock.getWorkflowCapabilities.mockResolvedValue({ timezone: 'UTC', sourceFilters: true } as never);
   sdkMock.previewWorkflow.mockReturnValue(new Promise(() => {}) as never);
-  vi.mocked(getWorkflowSuggestions).mockResolvedValue([]);
+  sdkMock.getWorkflowSuggestions.mockResolvedValue([]);
   Element.prototype.scrollIntoView ??= () => {};
 });
 
@@ -216,7 +211,7 @@ describe('AutomationsHome', () => {
 
   it('opens a suggested template as the gallery does (FL-1979)', async () => {
     sdkMock.searchWorkflows.mockResolvedValue([]);
-    vi.mocked(getWorkflowSuggestions).mockResolvedValue([{ templateKey: 'core#archive-screenshots', count: 1240 }]);
+    sdkMock.getWorkflowSuggestions.mockResolvedValue([{ templateKey: 'core#archive-screenshots', count: 1240 }]);
     plugins.pluginManager.templates = [
       {
         key: 'core#archive-screenshots',
