@@ -102,8 +102,11 @@ export class UpgradeCheckService extends BaseService {
    */
   async checkAgain(): Promise<UpgradeCheckResponseDto> {
     const stored = await this.read();
-    const before = stored?.latest?.before;
-    if (!before) {
+    // a check that broke off for this version left the library from just before it: nothing lost since is missed
+    const brokeOff =
+      stored?.pending?.failed && stored.pending.toVersion === serverVersion.toString() ? stored.pending : undefined;
+    const before = brokeOff?.before ?? stored?.latest?.before;
+    if (!stored || !before) {
       throw new BadRequestException('There is no check after an upgrade to repeat');
     }
     const current = storageRoots(await this.libraryRepository.getAll());
@@ -123,14 +126,14 @@ export class UpgradeCheckService extends BaseService {
     }
     await this.update((state) => {
       // a start that checked a newer upgrade in the meantime has the say
-      if (state.latest?.before.capturedAt !== before.capturedAt) {
+      if (state.latest?.before.capturedAt !== stored.latest?.before.capturedAt) {
         return state;
       }
       const { pending, ...rest } = state;
       return {
         ...rest,
-        // this looked at the library as it is now, so it stands in for a check that broke off
-        ...(pending && !pending.failed && { pending }),
+        // the check that broke off is made now; one that is running, or waits for another version, stays
+        ...(pending && !(brokeOff && pending.failed) && { pending }),
         latest: { ...compareLibraryFingerprints(before, after), before, after },
       };
     });
