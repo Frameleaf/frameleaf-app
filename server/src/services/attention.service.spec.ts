@@ -116,7 +116,14 @@ describe(AttentionService.name, () => {
       fileProblems: { fixed: 0, needsYou: 0, since: null, latest: null },
       processingFailures: { count: 0, setAside: 0 },
       unexplainedOriginals: { count: 0, since: null },
-      upgradeCheck: { state: 'none', checking: false, reason: null, checkedAt: null, fromVersion: null, toVersion: null },
+      upgradeCheck: {
+        state: 'none',
+        checking: false,
+        reason: null,
+        checkedAt: null,
+        fromVersion: null,
+        toVersion: null,
+      },
     });
   });
 

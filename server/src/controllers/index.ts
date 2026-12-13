@@ -71,8 +71,8 @@ import { FrameController } from 'src/controllers/frame.controller.js';
 import { FrameleafAuthController } from 'src/controllers/frameleaf-auth.controller.js';
 import {
   FrameleafLibraryMoveAdminController,
-  FrameleafLibraryMoveNoticeController,
   FrameleafLibraryMoveController,
+  FrameleafLibraryMoveNoticeController,
 } from 'src/controllers/frameleaf-library-move.controller.js';
 import { FrameleafLibrarySetupController } from 'src/controllers/frameleaf-library-setup.controller.js';
 import { FrameleafServerSetupController } from 'src/controllers/frameleaf-server-setup.controller.js';
