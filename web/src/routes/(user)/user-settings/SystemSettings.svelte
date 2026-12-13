@@ -24,6 +24,7 @@
   const loadFolderLayout = () => import('$lib/components/frameleaf/settings/storage/FolderLayout.svelte');
   const loadThemeSettings = () => import('../../admin/system-settings/ThemeSettings.svelte');
   const loadDeletedItems = () => import('$lib/components/frameleaf/settings/storage/DeletedItems.svelte');
+  const loadAfterUpdate = () => import('$lib/components/frameleaf/settings/server-settings/AfterUpdate.svelte');
   const loadNewVersionCheckSettings = () => import('../../admin/system-settings/NewVersionCheckSettings.svelte');
   const loadFFmpegSettings = () => import('../../admin/system-settings/FFmpegSettings.svelte');
   const loadEditedMasters = () => import('$lib/components/frameleaf/settings/editing/EditedMasters.svelte');
@@ -336,6 +337,15 @@
       title: $t('frameleaf_cc_section_versions'),
       subtitle: $t('frameleaf_cc_section_versions_description'),
       key: 'version-check',
+      icon: mdiUpdate,
+    },
+    {
+      // FL-2032: the library check after the last update, opened from the Overview and from Updates.
+      admin: true,
+      load: loadAfterUpdate,
+      title: $t('frameleaf_after_update_title'),
+      subtitle: $t('frameleaf_after_update_description'),
+      key: 'after-update',
       icon: mdiUpdate,
     },
     {

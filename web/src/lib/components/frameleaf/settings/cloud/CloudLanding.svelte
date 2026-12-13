@@ -18,6 +18,7 @@
   import type { KitTone } from '$lib/components/frameleaf/settings/kit/Pill.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import { cloudNeeds, type NeedState } from '$lib/components/frameleaf/settings/cloud/cloud-landing';
+  import { CloudCheckin, checkinKey, lastHeard } from '$lib/frameleaf/cloud-checkin.svelte';
   import { cloudGlance } from '$lib/frameleaf/overview-readiness';
   import { backupLicenceCoverage } from '$lib/frameleaf/backup-licence-coverage';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
@@ -57,7 +58,23 @@
   const date = (iso: string | null | undefined) =>
     iso ? formatDate(new Date(iso), { dateStyle: 'long' }, $locale) : '';
 
+  // FL-2030: check-ins that fail come first, since nothing else here works without them.
+  const checkin = new CloudCheckin();
+  const silent = $derived(!!checkin.state && checkin.state !== 'worked');
+  const heard = $derived(lastHeard(status, { locale: $locale, sentence: true }));
+
   const hero = $derived.by(() => {
+    // a check-in that worked does not put a plan that needs attention right
+    if (linked && checkin.state && (silent || !planNeedsAttention)) {
+      return {
+        tone: silent ? ('bad' as const) : ('good' as const),
+        icon: silent ? mdiCloudAlertOutline : mdiCloudCheckOutline,
+        title: $t(checkinKey(checkin.state, 'title')),
+        body: $t(checkinKey(checkin.state, 'body'), {
+          values: { when: heard ? $t(heard.key, { values: heard.values }) : '' },
+        }),
+      };
+    }
     if (off) {
       return {
         tone: 'quiet' as const,
@@ -179,11 +196,11 @@
       icon: mdiEarth,
       name: $t('frameleaf_cloud_landing_remote'),
       detail: $t('frameleaf_cloud_landing_remote_detail'),
-      tone: status?.remoteAccessEnabled && hasPlan ? 'good' : 'off',
+      tone: status?.remoteAccessEnabled && hasPlan ? (silent ? 'warn' : 'good') : 'off',
       status: !hasPlan
         ? $t('frameleaf_cloud_landing_needs_plan')
         : status?.remoteAccessEnabled
-          ? $t('frameleaf_cloud_landing_on')
+          ? $t(silent ? 'frameleaf_cloud_silent_remote' : 'frameleaf_cloud_landing_on')
           : $t('frameleaf_cloud_landing_off_state'),
       note: hasPlan ? undefined : $t('frameleaf_cloud_landing_home_works'),
       href: commandCenterUrl('cloud', 'cloud-remote'),
@@ -265,6 +282,16 @@
       {#if off || !linked}
         <Button variant={off ? 'default' : 'primary'} onclick={() => goto(commandCenterUrl('cloud', 'cloud-account'))}
           >{off ? $t('frameleaf_cloud_landing_how_on') : $t('frameleaf_cloud_landing_link_server')}</Button
+        >
+      {:else if checkin.state === 'relink' || checkin.state === 'twice'}
+        <Button variant="primary" onclick={() => goto(commandCenterUrl('cloud', 'cloud-account'))}
+          >{$t(
+            checkin.state === 'relink' ? 'frameleaf_cloud_silent_relink_action' : 'frameleaf_cloud_silent_twice_action',
+          )}</Button
+        >
+      {:else if silent}
+        <Button variant="primary" disabled={checkin.state === 'checking'} onclick={() => void checkin.checkIn()}
+          >{$t(checkin.state === 'checking' ? 'frameleaf_cloud_silent_busy' : 'frameleaf_cloud_check_in')}</Button
         >
       {:else if planNeedsAttention}
         <Button variant="primary" onclick={() => goto(commandCenterUrl('cloud', 'cloud-plan'))}

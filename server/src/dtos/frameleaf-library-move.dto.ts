@@ -18,6 +18,19 @@ export class LibraryMoveThumbnailsDto extends createZodDto(
     .meta({ id: 'LibraryMoveThumbnailsDto' }),
 ) {}
 
+export class LibraryMoveNoticeDto extends createZodDto(
+  z
+    .object({
+      paused: z.boolean().describe('Uploads, changes and background work are paused for a library move'),
+      stalled: z
+        .boolean()
+        .describe('The Manager has not been heard from for a while, so the move was probably left unfinished'),
+      lastContactAt: z.string().nullable().describe('When the Manager was last heard from (ISO 8601)'),
+      leaseExpiresAt: z.string().nullable().describe('When the pause lifts by itself (ISO 8601)'),
+    })
+    .meta({ id: 'LibraryMoveNoticeDto' }),
+) {}
+
 export class LibraryMovePauseStatusDto extends createZodDto(
   z
     .object({

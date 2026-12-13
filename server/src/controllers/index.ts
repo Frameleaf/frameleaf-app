@@ -73,6 +73,7 @@ import { FrameleafAuthController } from 'src/controllers/frameleaf-auth.controll
 import {
   FrameleafLibraryMoveAdminController,
   FrameleafLibraryMoveController,
+  FrameleafLibraryMoveNoticeController,
 } from 'src/controllers/frameleaf-library-move.controller.js';
 import { FrameleafLibrarySetupController } from 'src/controllers/frameleaf-library-setup.controller.js';
 import { FrameleafServerSetupController } from 'src/controllers/frameleaf-server-setup.controller.js';
@@ -250,6 +251,7 @@ export const controllers = [
   DesktopTranscodeController,
   DesktopWorkerController,
   FrameleafLibraryMoveAdminController,
+  FrameleafLibraryMoveNoticeController,
   FrameleafLibraryMoveController,
   FrameleafLibrarySetupController,
   PhotographyWorkspaceController,
