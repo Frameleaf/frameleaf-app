@@ -196,14 +196,17 @@ export const choosePath = async (
   return null;
 };
 
-/** The way through the tree to a block: the path it is on at each block around it. */
+/**
+ * The failure paths around a block. A split around it is not told: its choice is recorded as the photo passes it,
+ * so one with none was added while the photo waited, and its condition was never checked.
+ */
 const pathTo = (nodes: WorkflowDefinitionNode[], blockId: string): WorkflowRunPath | undefined => {
   for (const node of nodes) {
     if (!isDefinitionBlock(node)) continue;
     if (node.id === blockId) return [];
     for (const path of node.paths) {
       const rest = pathTo(path.steps, blockId);
-      if (rest) return [{ blockId: node.id, pathId: path.id }, ...rest];
+      if (rest) return node.kind === 'onError' ? [{ blockId: node.id, pathId: path.id }, ...rest] : rest;
     }
   }
 };
@@ -211,8 +214,8 @@ const pathTo = (nodes: WorkflowDefinitionNode[], blockId: string): WorkflowRunPa
 /**
  * Where a retry or a resumed run carries on: what it leaves out, what is still to run from the first item
  * `isStart` accepts, and the path that led there. Blocks on the way go down the path in `taken`; nothing is
- * found behind a block the photo had not reached. `blockId` names a block the run stopped at: the blocks
- * around it count as taken, so it is found inside a failure path too.
+ * found behind a block the photo had not reached. `blockId` names a block the run stopped at: the failure
+ * paths around it count as taken.
  */
 export const resumeWorkflowItems = (
   nodes: WorkflowDefinitionNode[],

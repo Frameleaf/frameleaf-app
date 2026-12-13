@@ -97,16 +97,16 @@ export const withoutStoredLockedRuleIds = <T>(value: T): T => {
 };
 
 /**
- * FL-1745: a stored preferences value without "Pause all" on the Downloads page. It is not a setting and is read
- * from the media imports API, so the sync stream leaves it out, as the preferences responses do.
+ * A stored preferences value without what is not a setting, as the preferences responses leave it out: "Pause all" on
+ * the Downloads page (FL-1745, read from the media imports API) and the dismissed automation suggestions (FL-1979).
  */
-export const withoutDownloadsPaused = <T>(value: T): T => {
-  const boards = (value as DeepPartial<UserPreferences> | null | undefined)?.boards;
-  if (!boards || !('downloadsPaused' in boards)) {
+export const withoutServerOnlyPreferences = <T>(value: T): T => {
+  const stored = value as DeepPartial<FrameleafUserPreferences> | null | undefined;
+  if (!stored || !(stored.automations || (stored.boards && 'downloadsPaused' in stored.boards))) {
     return value;
   }
-  const { downloadsPaused: _downloadsPaused, ...rest } = boards;
-  const { boards: _boards, ...partial } = value as DeepPartial<UserPreferences>;
+  const { automations: _automations, boards, ...partial } = stored;
+  const { downloadsPaused: _downloadsPaused, ...rest } = boards ?? {};
   return (Object.keys(rest).length > 0 ? { ...partial, boards: rest } : partial) as T;
 };
 

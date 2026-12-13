@@ -63,8 +63,8 @@ const workflow = (overrides: Partial<WorkflowResponseDto> = {}): WorkflowRespons
 
 const setup = (draft: WorkflowDraft, stored?: WorkflowResponseDto) => {
   const onSaved = vi.fn();
-  renderWithTooltips(AutomationEditor, { workflow: stored, draft, onSaved, onBack: vi.fn() });
-  return { onSaved };
+  const { unmount } = renderWithTooltips(AutomationEditor, { workflow: stored, draft, onSaved, onBack: vi.fn() });
+  return { onSaved, unmount };
 };
 
 beforeEach(() => {
@@ -1068,9 +1068,9 @@ describe('AutomationEditor', () => {
       const stored = workflow(overrides);
       sdkMock.getWorkflowWaiting.mockResolvedValue({ count });
       sdkMock.updateWorkflow.mockResolvedValue(stored);
-      const { onSaved } = setup(draftFromWorkflow(stored), stored);
+      const { onSaved, unmount } = setup(draftFromWorkflow(stored), stored);
       await waitFor(() => expect(sdkMock.getWorkflowWaiting).toHaveBeenCalledWith({ id }));
-      return { onSaved };
+      return { onSaved, unmount };
     };
 
     it('asks before saving, and closing the question saves nothing', async () => {
@@ -1128,6 +1128,17 @@ describe('AutomationEditor', () => {
       sdkMock.getWorkflowWaiting.mockResolvedValue({ count: 12 });
       await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       await waitFor(() => expect(dialog()).toHaveTextContent(en.automation_waiting_save_body));
+      expect(sdkMock.updateWorkflow).not.toHaveBeenCalled();
+    });
+
+    it('saves nothing once the editor was left while it counted the photos', async () => {
+      const { unmount } = await waitingIn({}, 0);
+      let counted: (value: { count: number }) => void = () => {};
+      sdkMock.getWorkflowWaiting.mockReturnValue(new Promise((resolve) => (counted = resolve)));
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      unmount();
+      counted({ count: 0 });
+      await new Promise((resolve) => setTimeout(resolve));
       expect(sdkMock.updateWorkflow).not.toHaveBeenCalled();
     });
 
