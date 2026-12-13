@@ -31,6 +31,7 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import FaceCrop from '$lib/components/frameleaf/people/FaceCrop.svelte';
+  import { formatDate } from '$lib/frameleaf/date-format';
   import { getAssetMediaUrl, getPeopleThumbnailUrl } from '$lib/utils';
   import { getServerErrorMessage } from '$lib/utils/handle-error';
 
@@ -85,8 +86,10 @@
 
   const periodLabel = (period: { key: string; monthly: boolean }) =>
     period.monthly
-      ? new Intl.DateTimeFormat($locale ?? undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(
-          new Date(`${period.key}-01T00:00:00.000Z`),
+      ? formatDate(
+          `${period.key}-01T00:00:00.000Z`,
+          { month: 'short', year: 'numeric', timeZone: 'UTC' },
+          $locale ?? undefined,
         )
       : period.key;
 
