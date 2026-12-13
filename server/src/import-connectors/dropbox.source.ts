@@ -4,9 +4,11 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import { BrokerAccessToken, type ProviderSignInBroker } from 'src/import-connectors/broker-sign-in.js';
 import {
+  LOOSE_ROOT,
   type RemoteCursor,
   type RemoteFolder,
   type RemoteItem,
+  type RemoteListing,
   type RemoteScanBatch,
   type RemoteSource,
   RemoteSourceAuthError,
@@ -189,9 +191,10 @@ export class DropboxSource implements RemoteSource {
     this.now = options.now ?? Date.now;
   }
 
-  async listFolders(folder: string): Promise<RemoteFolder[]> {
+  async listFolders(folder: string): Promise<RemoteListing> {
     const signal = AbortSignal.timeout(5 * 60_000);
     const folders: RemoteFolder[] = [];
+    let loose = 0;
     let page = await this.list(apiPath(folder), false, signal);
     if (!page) {
       throw new RemoteSourceError('That folder is no longer in Dropbox');
@@ -200,10 +203,13 @@ export class DropboxSource implements RemoteSource {
       for (const entry of page.entries) {
         if (entry['.tag'] === 'folder' && typeof entry.path_display === 'string' && typeof entry.name === 'string') {
           folders.push({ path: relative(entry.path_display), name: entry.name });
+        } else if (toItem(entry)) {
+          loose++;
         }
       }
       if (!page.has_more) {
-        return folders.toSorted((a, b) => a.name.localeCompare(b.name));
+        const sorted = folders.toSorted((a, b) => a.name.localeCompare(b.name));
+        return relative(folder) ? { folders: sorted } : { folders: sorted, loose };
       }
       page = (await this.more(page.cursor, signal)) ?? { entries: [], cursor: page.cursor, has_more: false };
     }
@@ -217,8 +223,10 @@ export class DropboxSource implements RemoteSource {
     for (const root of dropboxRoots(roots)) {
       const key = root.toLowerCase();
       const from = saved[key];
+      // The photos at the top are its listing without the folders inside; Dropbox's cursor remembers that too.
+      const list = () => (root === LOOSE_ROOT ? this.list('', false, signal) : this.list(apiPath(root), true, signal));
       // A cursor Dropbox has invalidated means listing the folder again; the framework skips what it has seen.
-      let page = (from ? await this.more(from, signal) : null) ?? (await this.list(apiPath(root), true, signal));
+      let page = (from ? await this.more(from, signal) : null) ?? (await list());
       while (page) {
         reached[key] = page.cursor;
         const items = page.entries.flatMap((entry) => toItem(entry) ?? []);
@@ -226,7 +234,7 @@ export class DropboxSource implements RemoteSource {
         if (!page.has_more) {
           break;
         }
-        page = (await this.more(page.cursor, signal)) ?? (await this.list(apiPath(root), true, signal));
+        page = (await this.more(page.cursor, signal)) ?? (await list());
       }
     }
     // The last cursor names every folder that was reached, however the final one ended.

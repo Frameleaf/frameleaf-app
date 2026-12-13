@@ -17,6 +17,7 @@
     cloudDriveUrl,
     DRIVE_IDS,
     DRIVE_SOURCES,
+    driveChoice,
     driveIdentity,
     isDriveId,
     LATER_SOURCES,
@@ -109,14 +110,15 @@
         status = $t('frameleaf_drive_row_once');
         note = $t('frameleaf_drive_row_once_note', { values: { date: day(last) } });
       }
+      const folders = source.picks ? connection.roots.length : driveChoice(connection.roots).folders.length;
       return {
         connection,
         source,
         name: source.id === 'webdav' ? identity.label || source.name : source.name,
         detail:
-          connection.roots.length > 0
+          folders > 0
             ? $t('frameleaf_drive_row_detail', {
-                values: { account: identity.account, count: connection.roots.length },
+                values: { account: identity.account, count: folders },
               })
             : identity.account,
         tone,

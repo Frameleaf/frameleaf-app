@@ -11,6 +11,7 @@ import {
   type RemoteFolder,
   type RemoteItem,
   type RemoteItemDetails,
+  type RemoteListing,
   type RemoteScanBatch,
   type RemoteSource,
   RemoteSourceAuthError,
@@ -341,7 +342,7 @@ export class SmugMugSource implements RemoteSource {
     return this.pages(`/api/v2/node/${nodeId}!children?start=1&count=${PAGE_SIZE}`, ['Node'], signal);
   }
 
-  async listFolders(path: string): Promise<RemoteFolder[]> {
+  async listFolders(path: string): Promise<RemoteListing> {
     const signal = AbortSignal.timeout(5 * 60_000);
     const ids = idsOf(path);
     const nodeId = ids.at(-1) ?? (await this.account(signal)).nodeId;
@@ -354,7 +355,7 @@ export class SmugMugSource implements RemoteSource {
         }
       }
     }
-    return folders.toSorted((a, b) => a.name.localeCompare(b.name));
+    return { folders: folders.toSorted((a, b) => a.name.localeCompare(b.name)) };
   }
 
   /** A chosen folder or gallery, with the names of the folders above it for its album path. */

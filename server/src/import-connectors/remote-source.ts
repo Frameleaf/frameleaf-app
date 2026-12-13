@@ -16,6 +16,23 @@ export type RemoteFolder = {
   name: string;
 };
 
+/**
+ * The root that means the photos directly at the top of a source and no folder (FL-1016). An empty root is
+ * everything; this one never is. No source can have a folder of this name, and a server that does not know it
+ * refuses it, so it can never bring in more than was chosen.
+ */
+export const LOOSE_ROOT = '.';
+
+/** What is directly inside a folder at the source. */
+export type RemoteListing = {
+  folders: RemoteFolder[];
+  /**
+   * Photos and videos lying beside the folders at the top, which `LOOSE_ROOT` brings in. Given only when the top was
+   * asked for, and only by a source that can read them by themselves.
+   */
+  loose?: number;
+};
+
 /** One file at the source. */
 export type RemoteItem = {
   /** The source's own stable id for the file (a path for WebDAV, a file id for Dropbox). */
@@ -69,7 +86,7 @@ export type RemoteScanBatch = {
 
 export interface RemoteSource {
   /** The folders directly inside `path`; an empty path is the top. */
-  listFolders(path: string): Promise<RemoteFolder[]>;
+  listFolders(path: string): Promise<RemoteListing>;
   /**
    * The files under `roots`. With the `cursor` an earlier scan ended on, a source that can list only
    * what is new or changed since then; one that cannot lists everything again, and the framework

@@ -120,7 +120,9 @@ describe('One cloud drive’s page (FL-1016)', () => {
     await fireEvent.click(await screen.findByRole('checkbox', { name: 'Photos' }));
     await fireEvent.click(screen.getByRole('button', { name: 'Check these folders' }));
     await waitFor(() =>
-      expect(state.goto).toHaveBeenCalledWith(`${BASE}&source=dropbox&connection=c1&run=r2`, { replaceState: false }),
+      expect(state.goto).toHaveBeenCalledWith(`${BASE}&source=dropbox&connection=c1&run=r2&albums=on`, {
+        replaceState: false,
+      }),
     );
     expect(sdkMock.setImportConnectionRoots).toHaveBeenCalledWith({
       id: 'c1',
@@ -320,6 +322,125 @@ describe('One cloud drive’s page (FL-1016)', () => {
     saveLate(driveConnection({ dailyCheck: false }));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.getByRole('heading', { name: 'OneDrive is connected' })).toBeInTheDocument();
+  });
+
+  describe('when the answer comes after the person has moved on', () => {
+    const other = driveConnection({ id: 'c2', provider: 'onedrive', displayName: 'OneDrive (taylor@example.test)' });
+    const moveOn = async () => {
+      state.url.href = `http://localhost${BASE}&source=onedrive&connection=c2&step=connected`;
+      expect(await screen.findByRole('heading', { name: 'OneDrive is connected' })).toBeInTheDocument();
+      state.goto.mockClear();
+    };
+    const settled = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(screen.getByRole('heading', { name: 'OneDrive is connected' })).toBeInTheDocument();
+      expect(state.goto).not.toHaveBeenCalled();
+    };
+    const late = <T>() => {
+      let answer: (value: T) => void = () => {};
+      const promise = new Promise<T>((resolve) => (answer = resolve));
+      return { promise: promise as never, answer: (value: T) => answer(value) };
+    };
+    beforeEach(() => {
+      sdkMock.getImportConnection.mockImplementation(({ id }) =>
+        Promise.resolve(id === 'c2' ? other : driveConnection()),
+      );
+    });
+
+    it('does not check the drive that was left when its folders are saved late', async () => {
+      const { promise, answer } = late<ReturnType<typeof driveConnection>>();
+      sdkMock.setImportConnectionRoots.mockReturnValue(promise);
+      open('&source=dropbox&connection=c1&step=folders');
+      await fireEvent.click(await screen.findByRole('button', { name: 'Check these folders' }));
+      await moveOn();
+      answer(driveConnection());
+      await settled();
+      expect(sdkMock.scanImportConnection).not.toHaveBeenCalled();
+    });
+
+    it('does not go to a check that starts late', async () => {
+      const { promise, answer } = late<ReturnType<typeof driveRun>>();
+      sdkMock.scanImportConnection.mockReturnValue(promise);
+      open('&source=dropbox&connection=c1&step=connected');
+      await fireEvent.click(await screen.findByRole('button', { name: 'Check now' }));
+      await moveOn();
+      answer(driveRun({ id: 'r2' }));
+      await settled();
+    });
+
+    it('does not start an import when the daily check is saved late', async () => {
+      const { promise, answer } = late<ReturnType<typeof driveConnection>>();
+      sdkMock.updateImportConnection.mockReturnValue(promise);
+      sdkMock.getImportConnectionRun.mockResolvedValue(driveRun({ id: 'r2', counts: { ready: 3, files: 3 } }));
+      open('&source=dropbox&connection=c1&run=r2');
+      await fireEvent.click(await screen.findByRole('switch', { name: en.frameleaf_drive_daily_label }));
+      await fireEvent.click(screen.getByRole('button', { name: 'Import 3 photos and videos' }));
+      await moveOn();
+      answer(driveConnection({ dailyCheck: false }));
+      await settled();
+      expect(sdkMock.startImportConnectionRun).not.toHaveBeenCalled();
+    });
+
+    it('keeps the run that is open when another one answers', async () => {
+      const importing = { state: TakeoutState.Importing, phase: TakeoutPhase.Importing };
+      const { promise, answer } = late<ReturnType<typeof driveRun>>();
+      sdkMock.controlImportConnectionRun.mockReturnValue(promise);
+      sdkMock.getImportConnectionRun.mockImplementation(({ runId }) =>
+        Promise.resolve(
+          runId === 'r3'
+            ? driveRun({ id: 'r3', counts: { ready: 3, files: 3 } })
+            : driveRun({ id: 'r2', ...importing }),
+        ),
+      );
+      open('&source=dropbox&connection=c1&run=r2');
+      await fireEvent.click(await screen.findByRole('button', { name: 'Pause' }));
+      state.url.href = `http://localhost${BASE}&source=dropbox&connection=c1&run=r3`;
+      expect(await screen.findByRole('button', { name: 'Import 3 photos and videos' })).toBeInTheDocument();
+      answer(driveRun({ id: 'r2', state: TakeoutState.Paused, phase: TakeoutPhase.Importing }));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(screen.getByRole('button', { name: 'Import 3 photos and videos' })).toBeInTheDocument();
+    });
+  });
+
+  it('brings back the album choice of the check the person goes back to', async () => {
+    sdkMock.getImportConnectionRun.mockImplementation(({ runId }) =>
+      Promise.resolve(driveRun({ id: runId, counts: { ready: 3, files: 3 } })),
+    );
+    const review = `&source=dropbox&connection=c1&run=r1&albums=off`;
+    open(review);
+    const albums = () => screen.findByRole('switch', { name: en.frameleaf_drive_albums_label });
+    expect(await albums()).not.toBeChecked();
+    state.url.href = `http://localhost${BASE}&source=dropbox&connection=c1&step=folders`;
+    expect(await screen.findByRole('region', { name: 'Choose folders in Dropbox' })).toBeInTheDocument();
+    await fireEvent.click(await albums());
+    expect(await albums()).toBeChecked();
+    state.url.href = `http://localhost${BASE}${review}`;
+    expect(await screen.findByRole('region', { name: 'What will come in' })).toBeInTheDocument();
+    expect(await albums()).not.toBeChecked();
+    // Changed here, it stays changed, also after another look at the folders.
+    await fireEvent.click(await albums());
+    state.url.href = `http://localhost${BASE}&source=dropbox&connection=c1&step=folders`;
+    expect(await screen.findByRole('region', { name: 'Choose folders in Dropbox' })).toBeInTheDocument();
+    state.url.href = `http://localhost${BASE}${review}`;
+    expect(await screen.findByRole('region', { name: 'What will come in' })).toBeInTheDocument();
+    expect(await albums()).toBeChecked();
+  });
+
+  it('stops waiting for one drive’s sign-in when another drive’s page opens', async () => {
+    vi.spyOn(globalThis, 'open').mockReturnValue(null);
+    sdkMock.startImportSignIn.mockResolvedValue({
+      authorizationUrl: 'https://cloud.example.test/sign-in',
+      signInToken: 'sealed',
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    } as never);
+    open('&source=dropbox&step=connect');
+    const start = screen.getByRole('button', { name: 'Sign in with Dropbox' });
+    await waitFor(() => expect(start).toBeEnabled());
+    await fireEvent.click(start);
+    expect(await screen.findByText('Waiting for Dropbox')).toBeInTheDocument();
+    state.url.href = `http://localhost${BASE}&source=onedrive&step=connect`;
+    expect(await screen.findByRole('button', { name: /^Sign in with/ })).toBeInTheDocument();
+    expect(screen.queryByText(/^Waiting for/)).not.toBeInTheDocument();
   });
 
   it('shows the files that could not be added once they load, whatever an older request says', async () => {

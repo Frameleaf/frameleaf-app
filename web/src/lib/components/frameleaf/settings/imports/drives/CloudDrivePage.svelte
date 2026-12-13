@@ -162,10 +162,20 @@
 
   /** Bumped by every load, so an answer for an address the person has left is dropped. */
   let asked = 0;
+  /** The run the address named last. */
+  let named: string | undefined;
+  /** What was chosen on each review since: the address keeps only what the check was started with. */
+  const albumChoices = new Map<string, boolean>();
   const load = async (id: string | undefined, wantedRun: string | undefined, wantedStep: DriveStep | undefined) => {
     const mine = ++asked;
     failed = undefined;
     missing = false;
+    const naming = wantedStep ? undefined : wantedRun;
+    if (naming && naming !== named && (albumChoices.has(naming) || query.has('albums'))) {
+      // Each check keeps its own album choice, so going back to one brings it back.
+      albums = albumChoices.get(naming) ?? query.get('albums') !== 'off';
+    }
+    named = naming;
     if (!id) {
       connection = run = undefined;
       runs = [];
@@ -441,7 +451,10 @@
     </Notice>
   {:else if view === 'connect'}
     {#if source.signIn}
-      <DriveSignIn {source} connectionId={connection?.id} onConnected={(id) => signedIn(id, !!connection)} />
+      <!-- Another drive's sign-in starts afresh: the one left behind must not go on waiting here. -->
+      {#key `${source.id} ${connection?.id}`}
+        <DriveSignIn {source} connectionId={connection?.id} onConnected={(id) => signedIn(id, !!connection)} />
+      {/key}
     {:else}
       <DriveConnectForm {connection} onConnected={(saved) => signedIn(saved.id, !!connection)} />
     {/if}
@@ -481,7 +494,13 @@
       {connection}
       {run}
       {unreadable}
-      bind:albums
+      bind:albums={
+        () => albums,
+        (value) => {
+          albums = value;
+          albumChoices.set(run!.id, value);
+        }
+      }
       bind:daily
       {busy}
       onBack={chooseFolders}

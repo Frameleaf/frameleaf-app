@@ -161,11 +161,18 @@ export class ImportConnectorRepository {
 
   /**
    * Change what the owner may change. New credentials make the connection usable again; new roots
-   * forget the cursor, because it stood for the old ones.
+   * forget the cursor, because it stood for the old ones. With `previousRoots`, the roots the change was
+   * made from, a root in neither list was added meanwhile (a pick that finished late) and is kept.
    */
   async update(
     id: string,
-    changes: { displayName?: string; dailyCheck?: boolean; sealedCredentials?: Buffer; roots?: string[] },
+    changes: {
+      displayName?: string;
+      dailyCheck?: boolean;
+      sealedCredentials?: Buffer;
+      roots?: string[];
+      previousRoots?: string[];
+    },
   ): Promise<void> {
     await this.db
       .updateTable('import_connection')
@@ -176,7 +183,16 @@ export class ImportConnectorRepository {
           sealedCredentials: changes.sealedCredentials,
           status: IMPORT_CONNECTION_ACTIVE,
         }),
-        ...(changes.roots && { roots: sql<string[]>`${json(changes.roots)}`, cursor: null }),
+        ...(changes.roots && {
+          roots: changes.previousRoots
+            ? sql<string[]>`${json(changes.roots)} || coalesce((
+                select jsonb_agg(known.root order by known.position)
+                from jsonb_array_elements_text(import_connection.roots) with ordinality as known(root, position)
+                where not ${json([...changes.roots, ...changes.previousRoots])} ? known.root
+              ), '[]'::jsonb)`
+            : sql<string[]>`${json(changes.roots)}`,
+          cursor: null,
+        }),
         updatedAt: sql<Date>`now()`,
       })
       .where('id', '=', id)

@@ -95,6 +95,8 @@ describe('Dropbox source', () => {
     expect(dropboxRoots(['Trips', 'trips/Spain', '/Family/'])).toEqual(['Trips', 'Family']);
     expect(dropboxRoots([])).toEqual(['']);
     expect(dropboxRoots(['Trips', ''])).toEqual(['']);
+    expect(dropboxRoots(['Trips', '.'])).toEqual(['Trips', '.']);
+    expect(dropboxRoots(['.', ''])).toEqual(['']);
   });
 
   it('pages through a recursive listing and keeps only photos and videos it can download', async () => {
@@ -147,6 +149,38 @@ describe('Dropbox source', () => {
     expect(items).toHaveLength(1);
     expect(calls[1].body).toMatchObject({ path: '/New', recursive: true });
     expect(cursor.roots).toEqual({ new: 'fresh' });
+  });
+
+  it('reads only the photos at the top when they are what was chosen, and again after a reset', async () => {
+    const { source, calls } = setup(
+      () => json({ entries: [file('top.jpg')], cursor: 't1', has_more: false }),
+      () => json({ error_summary: 'reset/..', error: { '.tag': 'reset' } }, 409),
+      () => json({ entries: [file('top.jpg')], cursor: 't2', has_more: false }),
+    );
+    const { items, cursor } = await collect(source, ['.']);
+    expect(items.map((item) => [item.path, item.albumHint])).toEqual([['top.jpg', null]]);
+    expect(calls[0].body).toMatchObject({ path: '', recursive: false });
+    expect(cursor.roots).toEqual({ '.': 't1' });
+
+    const again = await collect(source, ['.'], cursor);
+    expect(calls[1].body).toEqual({ cursor: 't1' });
+    expect(calls[2].body).toMatchObject({ path: '', recursive: false });
+    expect(again.cursor.roots).toEqual({ '.': 't2' });
+  });
+
+  it('counts the photos beside the folders at the top, and only there', async () => {
+    const entries = [
+      { '.tag': 'folder', id: 'id:t', name: 'Trips', path_display: '/Trips' },
+      file('a.jpg'),
+      file('notes.txt'),
+    ];
+    const { source } = setup(
+      () => json({ entries, cursor: 'c1', has_more: true }),
+      () => json({ entries: [file('b.mp4')], cursor: 'c2', has_more: false }),
+      () => json({ entries: [file('Trips/c.jpg')], cursor: 'c3', has_more: false }),
+    );
+    await expect(source.listFolders('')).resolves.toEqual({ folders: [{ path: 'Trips', name: 'Trips' }], loose: 2 });
+    await expect(source.listFolders('Trips')).resolves.toEqual({ folders: [] });
   });
 
   it('treats a chosen folder that is gone as empty and still reads the others', async () => {
