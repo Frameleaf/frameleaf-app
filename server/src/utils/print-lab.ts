@@ -12,8 +12,23 @@
  *   once the delivery speed's latest day has passed; a reported problem becomes a reprint after an hour.
  */
 import { createHash } from 'node:crypto';
+import { FrameleafEnvironment } from 'src/utils/environment-values.js';
 import { PRINT_COUNTRIES, PRINT_DAYS, PRINT_LAB_PPI } from 'src/utils/print-catalogue.js';
 import { addPrintWorkingDays, speedById } from 'src/utils/print-pricing.js';
+
+/**
+ * Whether a print partner is set up. Set it to true in the change that replaces both sandboxes below with the chosen
+ * partner's lab (FL-841) and the Frameleaf Cloud checkout (FL-1064), never before.
+ */
+const PRINT_PARTNER_READY: boolean = false;
+
+/**
+ * Prints, books and the Clients print store exist on a released server only once a print partner is set up: until then
+ * every route answers 404 (`PrintsGuard`) and the web app shows none of it (the `prints` server feature). Development
+ * and test servers (`FRAMELEAF_ENV`) run on the sandboxes.
+ */
+export const arePrintsAvailable = (environment: FrameleafEnvironment) =>
+  PRINT_PARTNER_READY || environment !== FrameleafEnvironment.Production;
 
 export type PrintAddress = {
   name: string;
@@ -72,7 +87,10 @@ export type CheckoutResult =
   { outcome: 'paid'; paymentId: string } | { outcome: 'declined' } | { outcome: 'unreachable' };
 export interface CloudCheckout {
   readonly name: string;
-  /** The same charge as `charge` made with this reference (one reference is one charge). */
+  /**
+   * One reference is one charge: asking again returns the charge already made. Throws when it can't tell whether the
+   * charge went through (a timeout); `unreachable` means it was never asked.
+   */
   charge(request: CheckoutRequest): Promise<CheckoutResult>;
   /** What became of the charge with this reference; `none` when no charge was made. */
   lookup(reference: string): Promise<CheckoutResult | { outcome: 'none' }>;

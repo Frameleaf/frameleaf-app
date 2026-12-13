@@ -117,6 +117,7 @@
   import { orderPrints } from '$lib/frameleaf/prints/entry';
   import { assetMultiSelectManager } from '$lib/managers/asset-multi-select-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
   import type { TimelineAsset, TimelineManagerOptions } from '$lib/managers/timeline-manager/types';
   import { mediaQueryManager } from '$lib/stores/media-query-manager.svelte';
@@ -1471,13 +1472,17 @@
       onClick: makeMovie,
     },
     // FL-1066 (approved mock FL-857): Order prints with the selected photos; Locked items never leave.
-    {
-      id: 'order-prints',
-      label: $t('frameleaf_prints_order_prints'),
-      icon: mdiPrinterOutline,
-      disabled: studioIds.length === 0,
-      onClick: () => void orderPrints(studioIds),
-    },
+    ...(featureFlagsManager.value.prints
+      ? [
+          {
+            id: 'order-prints',
+            label: $t('frameleaf_prints_order_prints'),
+            icon: mdiPrinterOutline,
+            disabled: studioIds.length === 0,
+            onClick: () => void orderPrints(studioIds),
+          },
+        ]
+      : []),
     {
       id: 'studio',
       label: $t('frameleaf_selection_open_in_studio'),

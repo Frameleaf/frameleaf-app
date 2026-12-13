@@ -11,6 +11,7 @@ import {
   Put,
   Query,
   Res,
+  UseGuards,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { NextFunction, Response } from 'express';
@@ -32,6 +33,7 @@ import {
 } from 'src/dtos/print.dto.js';
 import { ApiTag } from 'src/enum.js';
 import { Auth, Authenticated, FileResponse } from 'src/middleware/auth.guard.js';
+import { PrintsGuard } from 'src/middleware/prints.guard.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { PrintService } from 'src/services/print.service.js';
 import { sendFile } from 'src/utils/file.js';
@@ -42,6 +44,7 @@ const history = () => new HistoryBuilder().added('v3');
 /** FL-1065, FL-1067: prints, wall art, photo books and calendars. Products, prices and the lab are SAMPLE (FL-841). */
 @ApiTags(ApiTag.Prints)
 @Controller('prints')
+@UseGuards(PrintsGuard)
 export class PrintController {
   constructor(
     private service: PrintService,

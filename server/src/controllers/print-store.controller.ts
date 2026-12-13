@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Headers, HttpCode, HttpStatus, Param, Post, Put, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, HttpCode, HttpStatus, Param, Post, Put, Res, UseGuards } from '@nestjs/common';
 import { ApiHeader, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -16,6 +16,7 @@ import {
 } from 'src/dtos/print-store.dto.js';
 import { ApiTag } from 'src/enum.js';
 import { Auth, Authenticated } from 'src/middleware/auth.guard.js';
+import { PrintsGuard } from 'src/middleware/prints.guard.js';
 import { PrintStoreService } from 'src/services/print-store.service.js';
 import { UUIDParamDto } from 'src/validation.js';
 
@@ -29,6 +30,7 @@ const GallerySession = ApiHeader({
 /** FL-1069: the Clients print store. Studio routes show costs and margins; gallery routes show the client's price. */
 @ApiTags(ApiTag.Prints)
 @Controller('photography')
+@UseGuards(PrintsGuard)
 export class PrintStoreController {
   constructor(private service: PrintStoreService) {}
 

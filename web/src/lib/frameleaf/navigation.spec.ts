@@ -34,6 +34,7 @@ const allCapabilities = (): RailCapabilities => ({
   tags: true,
   folders: true,
   sharedLinks: true,
+  prints: true,
 });
 
 const flatten = (capabilities: RailCapabilities) =>
@@ -219,7 +220,6 @@ describe('Frameleaf rail destinations', () => {
       'places',
       'tidy',
       'create',
-      'prints',
       'documents',
       'allAlbums',
       'libraryCare',

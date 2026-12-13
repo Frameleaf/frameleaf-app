@@ -296,6 +296,8 @@ export interface RailCapabilities {
   tags: boolean;
   folders: boolean;
   sharedLinks: boolean;
+  /** The server has prints and books (FL-754): only once a print partner is set up. */
+  prints: boolean;
 }
 
 export const defaultRailCapabilities = (): RailCapabilities => ({
@@ -309,6 +311,7 @@ export const defaultRailCapabilities = (): RailCapabilities => ({
   tags: false,
   folders: false,
   sharedLinks: false,
+  prints: false,
 });
 
 const destination = (
@@ -439,7 +442,7 @@ export const buildRailSections = (
         // FL-1082: Create (Animate and Restyle), after Memories.
         destination('create', 'frameleaf_create_title', mdiCreationOutline, Route.create()),
         // FL-1066: Prints & books, after Memories (approved mock FL-857, owner decision 9).
-        destination('prints', 'frameleaf_prints_title', mdiPrinterOutline, Route.prints()),
+        ...keep(capabilities.prints, destination('prints', 'frameleaf_prints_title', mdiPrinterOutline, Route.prints())),
         destination('documents', 'frameleaf_documents_title', mdiTextBoxSearchOutline, Route.documents()),
         ...keep(capabilities.tags, destination('tags', 'tags', mdiTagMultipleOutline, Route.tags())),
         ...keep(capabilities.folders, destination('folders', 'folders', mdiFolderMultipleOutline, Route.folders())),

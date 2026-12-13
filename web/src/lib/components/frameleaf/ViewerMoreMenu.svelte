@@ -475,7 +475,7 @@
   {@render entry(id)}
 {/each}
 <!-- FL-1066 (approved mock FL-857): a print of this photo; never for a video, a trashed, Locked or shared-link item. -->
-{#if userId && !sharedLink && isImageAsset(asset) && !asset.isTrashed && !isLocked}
+{#if featureFlagsManager.value.prints && userId && !sharedLink && isImageAsset(asset) && !asset.isTrashed && !isLocked}
   <MenuOption
     icon={mdiPrinterOutline}
     text={$t('frameleaf_prints_order_prints')}

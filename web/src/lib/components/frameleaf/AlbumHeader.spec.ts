@@ -17,7 +17,7 @@ vi.mock('$lib/managers/auth-manager.svelte', () => ({
   authManager: { user: { id: 'me', isAdmin: false, name: 'Me', email: 'me@example.com' }, params: {}, captureSession },
 }));
 vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
-  featureFlagsManager: { value: { map: false } },
+  featureFlagsManager: { value: { map: false, prints: true } },
 }));
 
 const me = userAdminFactory.build({ id: 'me', name: 'Me' });
@@ -211,6 +211,14 @@ describe('AlbumHeader', () => {
     more = await openMore();
     await fireEvent.click(more.getByRole('menuitem', { name: 'Make a book' }));
     expect(goto).toHaveBeenCalledWith('/prints?view=book&source=album%3Aalbum-1');
+  });
+
+  it('offers no Print group on a server without prints (FL-754)', async () => {
+    featureFlagsManager.value.prints = false;
+    renderHeader(albumAs(AlbumUserRole.Owner));
+    const more = await openMore();
+    expect(more.queryByRole('group', { name: 'Print' })).toBeNull();
+    featureFlagsManager.value.prints = true;
   });
 
   it('offers no Print group in a shared space or a Locked album', async () => {

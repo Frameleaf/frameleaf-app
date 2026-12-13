@@ -246,7 +246,7 @@ export class PrintRepository {
    * Sets an unpaid order's payment; undefined when it is already paid (another request won), so only one request
    * goes on to make the order.
    */
-  async setPayment(id: string, payment: 'paid' | 'declined' | 'failed', paymentId: string | null = null) {
+  async setPayment(id: string, payment: 'pending' | 'paid' | 'declined' | 'failed', paymentId: string | null = null) {
     const { rows } = await sql<PrintOrderRow>`
       UPDATE print_order SET payment = ${payment}, "paymentId" = ${paymentId}, "updatedAt" = clock_timestamp()
       WHERE id = ${id}::uuid AND payment <> 'paid' RETURNING *`.execute(this.db);

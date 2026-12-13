@@ -36,6 +36,7 @@ const everything = (): CommandIndexContext =>
       tags: true,
       folders: true,
       sharedLinks: true,
+      prints: true,
     },
   });
 

@@ -53,6 +53,7 @@
   } from '$lib/frameleaf/memory-stories';
   import { FLIP_DURATION_MS, prefersReducedMotion } from '$lib/frameleaf/motion';
   import { toastUndo } from '$lib/frameleaf/toast';
+  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { type LoadedMemory, memoryManager } from '$lib/managers/memory-manager.svelte';
   import { userPreferencesManager, type MemoriesPreferences } from '$lib/managers/user-preferences-manager.svelte';
   import { Route } from '$lib/route';
@@ -371,14 +372,16 @@
           <Icon icon={mdiMovieOpenPlayOutline} size="16" aria-hidden="true" />
           {$t('frameleaf_movie_make')}
         </MenuItem>
-        <!-- FL-1068 (approved mock FL-857): a photo book from this memory. -->
-        <MenuItem
-          disabled={memory.slimAssets.length === 0}
-          onSelect={() => void goto(Route.prints({ view: 'book', source: `memory:${memory.id}` }))}
-        >
-          <Icon icon={mdiBookOpenPageVariantOutline} size="16" aria-hidden="true" />
-          {$t('frameleaf_prints_make_book')}
-        </MenuItem>
+        {#if featureFlagsManager.value.prints}
+          <!-- FL-1068 (approved mock FL-857): a photo book from this memory. -->
+          <MenuItem
+            disabled={memory.slimAssets.length === 0}
+            onSelect={() => void goto(Route.prints({ view: 'book', source: `memory:${memory.id}` }))}
+          >
+            <Icon icon={mdiBookOpenPageVariantOutline} size="16" aria-hidden="true" />
+            {$t('frameleaf_prints_make_book')}
+          </MenuItem>
+        {/if}
         <MenuItem onSelect={() => void toggleFavorite(memory)}>
           <Icon icon={memory.isSaved ? mdiHeart : mdiHeartOutline} size="16" aria-hidden="true" />
           {memory.isSaved ? $t('frameleaf_memories_remove_from_favorites') : $t('favorite')}

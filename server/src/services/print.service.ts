@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { access, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { JobOf } from 'src/types.js';
 import { StorageCore } from 'src/cores/storage.core.js';
@@ -152,6 +153,12 @@ const exists = (file: string) =>
 /** The order number people see: short, and stable for the order. */
 export const orderNumber = (id: string) => id.replaceAll('-', '').slice(0, 8).toUpperCase();
 const iso = (value: Date | string) => asDateTimeString(value) as string;
+/** Whether a repeated request asks for what was recorded, as JSON stores it (jsonb drops undefined, reorders keys). */
+const sameOrder = (order: PrintOrderRow, input: NewPrintOrder) => {
+  const what = ({ items, totals, currency, speedId, address }: PrintOrderRow | NewPrintOrder) =>
+    JSON.parse(JSON.stringify({ items, totals, currency, speedId, address })) as unknown;
+  return isDeepStrictEqual(what(order), what(input));
+};
 
 export const printNoticeText = (key: PrintNoticeKey, args: Record<string, string>, locale: string) => {
   const template = { version: 1, key, args } as SystemNotificationTemplate;
@@ -526,6 +533,14 @@ export class PrintService extends BaseService {
       throw new ConflictException({ message: 'This idempotency key belongs to another order', code: 'idempotency' });
     }
     if (order.payment === 'paid') return order;
+    if (!created) {
+      // The charge is for what was recorded, so a repeat may only ask for exactly that.
+      if (!sameOrder(order, input)) {
+        throw new ConflictException({ message: 'This idempotency key belongs to another order', code: 'idempotency' });
+      }
+      // Pending again while it is tried again, so a crash mid-charge is settled like a first attempt's.
+      if (order.payment !== 'pending') await this.printRepository.setPayment(order.id, 'pending');
+    }
     let result: CheckoutResult;
     try {
       result = await this.cloudCheckout.charge({
@@ -534,8 +549,13 @@ export class PrintService extends BaseService {
         currency: order.currency,
         paymentToken,
       });
-    } catch {
-      result = { outcome: 'unreachable' };
+    } catch (error) {
+      // It may have been charged: the order stays pending, and `settlePendingOrders` asks checkout what became of it.
+      this.logger.error(`Print order ${order.id}: no answer to its charge: ${error}`);
+      throw new ServiceUnavailableException({
+        message: 'We couldn’t confirm your payment. Try again: you won’t be charged twice for the same order.',
+        code: 'unconfirmed',
+      });
     }
     if (result.outcome === 'declined') {
       await this.printRepository.setPayment(order.id, 'declined');

@@ -173,6 +173,8 @@ describe('/server', () => {
         cloudMl: false,
         cloudBackup: false,
         supporter: false,
+        // FL-754: test servers run on the print sandbox; a released server answers false
+        prints: true,
         // FL-1265: depends on the runner's processors
         jobCapacity: { fromEnvironment: false, value: expect.any(Number) },
         imageCapabilities: {

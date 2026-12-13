@@ -218,13 +218,32 @@ describe(PrintService.name, () => {
       expect(mocks.job.queue).not.toHaveBeenCalled();
     });
 
+    it('leaves a charge nobody answered pending, so it is settled later and never called unpaid', async () => {
+      vi.spyOn(sut.cloudCheckout, 'charge').mockRejectedValueOnce(new Error('timeout'));
+      await expect(sut.createOrder(auth, dto)).rejects.toMatchObject({ status: 503, response: { code: 'unconfirmed' } });
+      expect(prints.setPayment).not.toHaveBeenCalled();
+      expect(mocks.job.queue).not.toHaveBeenCalled();
+    });
+
+    it('never charges a repeated key whose order differs from the one recorded', async () => {
+      prints.createOrder.mockImplementation((order) =>
+        Promise.resolve({
+          order: orderRow({ ...order, totals: { ...order.totals, total: 1 }, payment: 'declined', paymentId: null }),
+          created: false,
+        }),
+      );
+      const charge = vi.spyOn(sut.cloudCheckout, 'charge');
+      await expect(sut.createOrder(auth, dto)).rejects.toMatchObject({ status: 409, response: { code: 'idempotency' } });
+      expect(charge).not.toHaveBeenCalled();
+    });
+
     it('retries the same charge for a repeat of an unpaid attempt', async () => {
-      prints.createOrder.mockResolvedValue({
-        order: orderRow({ payment: 'declined', paymentId: null }),
-        created: false,
-      });
+      prints.createOrder.mockImplementation((order) =>
+        Promise.resolve({ order: orderRow({ ...order, payment: 'declined', paymentId: null }), created: false }),
+      );
       const charge = vi.spyOn(sut.cloudCheckout, 'charge');
       await sut.createOrder(auth, dto);
+      expect(prints.setPayment).toHaveBeenNthCalledWith(1, ORDER, 'pending');
       expect(charge).toHaveBeenCalledWith(expect.objectContaining({ reference: ORDER }));
       expect(mocks.job.queue).toHaveBeenCalledOnce();
     });

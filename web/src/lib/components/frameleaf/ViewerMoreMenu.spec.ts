@@ -17,6 +17,7 @@ import ViewerMoreMenu from './ViewerMoreMenu.svelte';
 const features = vi.hoisted(() => ({
   value: {
     smartSearch: false,
+    prints: true,
     imageCapabilities: { export: ['sdr-jpeg', 'hdr-jpeg', 'hdr-heic'] },
   },
 }));
@@ -130,6 +131,17 @@ it.each([{ type: AssetTypeEnum.Video }, { isTrashed: true }, { visibility: Asset
     expect(screen.queryByRole('menuitem', { name: 'frameleaf_prints_order_prints' })).not.toBeInTheDocument();
   },
 );
+
+it('offers no prints on a server without them (FL-754)', () => {
+  features.value.prints = false;
+  render(ViewerMoreMenu, {
+    asset: assetFactory.build({ ownerId: 'owner', type: AssetTypeEnum.Image }),
+    preAction: vi.fn(),
+    onAction: vi.fn(),
+  });
+  expect(screen.queryByRole('menuitem', { name: 'frameleaf_prints_order_prints' })).not.toBeInTheDocument();
+  features.value.prints = true;
+});
 
 it('offers no prints through a shared link', () => {
   setSharedLink(sharedLinkFactory.build());

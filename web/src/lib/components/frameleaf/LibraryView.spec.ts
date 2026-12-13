@@ -23,7 +23,7 @@ import { userAdminFactory } from '@test-data/factories/user-factory';
 import LibraryView from './LibraryView.svelte';
 
 vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
-  featureFlagsManager: { init: vi.fn(), value: { smartSearch: true, trash: true, map: true } },
+  featureFlagsManager: { init: vi.fn(), value: { smartSearch: true, trash: true, map: true, prints: true } },
 }));
 vi.mock('$lib/utils/router-started', () => ({ hasRouterStarted: () => true }));
 

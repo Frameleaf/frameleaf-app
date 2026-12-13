@@ -133,6 +133,7 @@
   import { loadWorkflowSummaries, type WorkflowSummary } from '$lib/frameleaf/photography/workflow-api';
   import { DURATION, ICON_SIZE } from '$lib/frameleaf/tokens';
   import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { Route } from '$lib/route';
   import { getAssetMediaUrl } from '$lib/utils';
   import { locale } from '$lib/stores/preferences.store';
@@ -1144,7 +1145,7 @@
         {/each}
       {/if}
       <p class="phw-rail-heading">{$t('frameleaf_photography_studio_heading')}</p>
-      {#each [['contracts', $t('frameleaf_clients_contract_title'), mdiFileDocumentOutline], ['invoices', $t('frameleaf_clients_invoice_title'), mdiReceiptTextOutline], ['campaigns', $t('campaign_title'), mdiEmailOutline], ['booking-types', $t('frameleaf_clients_bookings'), mdiCalendarOutline], ['payment-links', $t('frameleaf_clients_payment_links'), mdiLinkVariant], ['payments', $t('frameleaf_clients_payments'), mdiCreditCardOutline], ['print-store', $t('frameleaf_clients_print_store_title'), mdiPrinterOutline], ['website', $t('frameleaf_photography_website'), mdiWeb], ['watermarks', $t('frameleaf_photography_watermarks'), mdiBrushOutline], ['branding', $t('frameleaf_photography_branding'), mdiPaletteOutline], ['publishing', $t('frameleaf_photography_publishing'), mdiCloudUploadOutline], ['settings', $t('settings'), mdiTune]] as const as [id, label, icon] (id)}
+      {#each [['contracts', $t('frameleaf_clients_contract_title'), mdiFileDocumentOutline], ['invoices', $t('frameleaf_clients_invoice_title'), mdiReceiptTextOutline], ['campaigns', $t('campaign_title'), mdiEmailOutline], ['booking-types', $t('frameleaf_clients_bookings'), mdiCalendarOutline], ['payment-links', $t('frameleaf_clients_payment_links'), mdiLinkVariant], ['payments', $t('frameleaf_clients_payments'), mdiCreditCardOutline], ...(featureFlagsManager.value.prints ? ([['print-store', $t('frameleaf_clients_print_store_title'), mdiPrinterOutline]] as const) : []), ['website', $t('frameleaf_photography_website'), mdiWeb], ['watermarks', $t('frameleaf_photography_watermarks'), mdiBrushOutline], ['branding', $t('frameleaf_photography_branding'), mdiPaletteOutline], ['publishing', $t('frameleaf_photography_publishing'), mdiCloudUploadOutline], ['settings', $t('settings'), mdiTune]] as const as [id, label, icon] (id)}
         <button
           type="button"
           aria-current={section === id ? 'page' : undefined}
@@ -1243,7 +1244,7 @@
         <PhotographyCampaigns shoots={workspace.shoots} />
       {:else if section === 'payments'}
         <PhotographyPayments studioName={studio?.name ?? ''} />
-      {:else if section === 'print-store'}
+      {:else if section === 'print-store' && featureFlagsManager.value.prints}
         <!-- FL-1070: loaded when opened, like Bookings (bundle budget). -->
         {#await import('$lib/components/frameleaf/prints/PrintStore.svelte') then { default: PrintStore }}
           <PrintStore />
