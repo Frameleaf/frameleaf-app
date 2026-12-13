@@ -4722,9 +4722,11 @@ export type MemoriesResponse = {
     occasionRegion: string;
     /** Whether to make Mother's Day and Father's Day memories */
     occasions: boolean;
-    /** When the On this day notification arrives, as HH:mm on your clock */
+    /** Whether to send one photo from this day in past years, at most once a day; on by default */
+    onThisDayPush: boolean;
+    /** When the On this day notification arrives, as HH:mm on each device's own clock */
     pushTime: string;
-    /** Your time zone for pushTime; empty follows the server */
+    /** The time zone for pushTime on a device that has not registered its own; empty follows the server */
     pushTimeZone: string;
     /** Whether memories appear in web sidebar */
     sidebarWeb: boolean;
@@ -5031,9 +5033,11 @@ export type MemoriesUpdate = {
     occasionRegion?: OccasionRegion;
     /** Whether to make Mother's Day and Father's Day memories */
     occasions?: boolean;
-    /** When the On this day notification arrives, as HH:mm on your clock */
+    /** Whether to send one photo from this day in past years, at most once a day; on by default */
+    onThisDayPush?: boolean;
+    /** When the On this day notification arrives, as HH:mm on each device's own clock */
     pushTime?: string;
-    /** Your time zone for pushTime, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too */
+    /** The time zone for pushTime on a device that has not registered its own, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too */
     pushTimeZone?: string;
     /** Whether memories appear in web sidebar */
     sidebarWeb?: boolean;
@@ -19459,7 +19463,7 @@ export type PluginTemplateSuggestDto = {
 export type LegacyPluginTemplateResponseDto = {
     /** What the person must choose before the automation can be turned on */
     blanks?: PluginTemplateBlankDto[];
-    /** Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value */
+    /** Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety, advanced; ignore any other value */
     categories?: string[];
     /** Template description */
     description: string;
@@ -19477,6 +19481,10 @@ export type LegacyPluginTemplateResponseDto = {
     suggest?: PluginTemplateSuggestDto;
     /** Template title */
     title: string;
+    /** For a template that needs Advanced: its actions and blocks, as a workflow tree. Build the automation from this instead of steps; a blank path steps.<index> means the action at that position in steps */
+    tree?: {
+        [key: string]: any;
+    }[];
     trigger: Trigger;
     /** Ui hints, for example "smart-album" */
     uiHints: string[];
@@ -19834,6 +19842,8 @@ export type PushDeviceUpdateDto = {
     pushToStartToken?: string | null;
     /** A rotated APNs or FCM token */
     pushToken?: string;
+    /** The device's own time zone, such as America/Edmonton, for notifications sent at a time of day; send it again when it changes. Without it the account's time zone is used */
+    timeZone?: string;
     /** The Web Push authentication secret (`auth`): 16 bytes, base64url (RFC 8291) */
     unifiedPushAuth?: string | null;
     /** A new UnifiedPush endpoint (with its keys), or null to stop using UnifiedPush and go back to the Cloud gateway */
@@ -19853,6 +19863,8 @@ export type PushDeviceRegisterDto = {
     pushToStartToken?: string | null;
     /** The APNs device token or FCM registration token. Optional only for an Android device that registers a UnifiedPush endpoint. */
     pushToken?: string;
+    /** The device's own time zone, such as America/Edmonton, for notifications sent at a time of day; send it again when it changes. Without it the account's time zone is used */
+    timeZone?: string;
     /** The Web Push authentication secret (`auth`): 16 bytes, base64url (RFC 8291) */
     unifiedPushAuth?: string | null;
     /** Android only: the device's UnifiedPush endpoint (the distributor's push address, such as an ntfy topic URL). When set, pushes go there instead of through the Frameleaf Cloud gateway, and the server need not be linked. Needs unifiedPushPublicKey and unifiedPushAuth. */
@@ -25237,7 +25249,7 @@ export type WorkflowEventTriggerResponseDto = {
 export type PluginOtherTemplateResponseDto = {
     /** What the person must choose before the automation can be turned on */
     blanks?: PluginTemplateBlankDto[];
-    /** Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value */
+    /** Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety, advanced; ignore any other value */
     categories?: string[];
     /** Template description */
     description: string;
@@ -25255,6 +25267,10 @@ export type PluginOtherTemplateResponseDto = {
     suggest?: PluginTemplateSuggestDto;
     /** Template title */
     title: string;
+    /** For a template that needs Advanced: its actions and blocks, as a workflow tree. Build the automation from this instead of steps; a blank path steps.<index> means the action at that position in steps */
+    tree?: {
+        [key: string]: any;
+    }[];
     /** Trigger to store on a workflow, for example CloudBackupFailed */
     trigger: string;
     /** Ui hints, for example "smart-album" */
@@ -25269,7 +25285,7 @@ export type WorkflowPhotoTriggerResponseDto = {
 export type PluginTemplateResponseDto = {
     /** What the person must choose before the automation can be turned on */
     blanks?: PluginTemplateBlankDto[];
-    /** Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value */
+    /** Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety, advanced; ignore any other value */
     categories?: string[];
     /** Template description */
     description: string;
@@ -25287,6 +25303,10 @@ export type PluginTemplateResponseDto = {
     suggest?: PluginTemplateSuggestDto;
     /** Template title */
     title: string;
+    /** For a template that needs Advanced: its actions and blocks, as a workflow tree. Build the automation from this instead of steps; a blank path steps.<index> means the action at that position in steps */
+    tree?: {
+        [key: string]: any;
+    }[];
     /** Workflow trigger */
     trigger: WorkflowTrigger;
     /** Ui hints, for example "smart-album" */
@@ -25350,6 +25370,16 @@ export type WorkflowPreviewResponseDto = {
         result: WorkflowPreviewStepResult;
     }[];
     suggestedMaxDistance?: number;
+};
+export type WorkflowSuggestionResponseDto = {
+    /** How many photos in your library it would help with */
+    count: number;
+    /** The suggested template */
+    templateKey: string;
+};
+export type WorkflowSuggestionDismissDto = {
+    /** The template not to suggest again */
+    templateKey: string;
 };
 export type WorkflowTestRunPathDto = {
     /** Photos that take this path */
@@ -49520,6 +49550,29 @@ export function previewWorkflow({ workflowPreviewDto }: {
         ...opts,
         method: "POST",
         body: workflowPreviewDto
+    })));
+}
+/**
+ * Suggested templates
+ */
+export function getWorkflowSuggestions(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: WorkflowSuggestionResponseDto[];
+    }>("/workflows/suggestions", {
+        ...opts
+    }));
+}
+/**
+ * Dismiss a suggestion
+ */
+export function dismissWorkflowSuggestion({ workflowSuggestionDismissDto }: {
+    workflowSuggestionDismissDto: WorkflowSuggestionDismissDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText("/workflows/suggestions/dismiss", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: workflowSuggestionDismissDto
     })));
 }
 /**

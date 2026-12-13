@@ -98,6 +98,7 @@ beforeEach(() => {
   plugins.pluginManager.templates = [];
   sdkMock.getWorkflowCapabilities.mockResolvedValue({ timezone: 'UTC', sourceFilters: true } as never);
   sdkMock.previewWorkflow.mockReturnValue(new Promise(() => {}) as never);
+  sdkMock.getWorkflowSuggestions.mockResolvedValue([]);
   Element.prototype.scrollIntoView ??= () => {};
 });
 
@@ -217,7 +218,7 @@ describe('AutomationTemplates', () => {
     render(AutomationTemplates, { templates: [legacy], onChoose });
 
     const card = screen.getByRole('button', { name: new RegExp(en.automation_template_screenshots_smart_album_title) });
-    expect(card).toHaveTextContent(en.automation_template_screenshots_smart_album_description);
+    expect(card).toHaveTextContent(en.automation_template_screenshots_smart_album_about);
     expect(card).not.toHaveTextContent(/asset/i);
 
     await fireEvent.click(card);

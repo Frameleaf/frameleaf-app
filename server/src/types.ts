@@ -1940,9 +1940,11 @@ export type UserPreferences = {
     occasionRegion: string;
     /** FL-970: a push when the weekly recap is ready; off unless the person turns it on */
     weeklyRecapPush: boolean;
+    /** FL-2019: whether the On this day notification is sent at all */
+    onThisDayPush: boolean;
     /** FL-873: when the On this day notification arrives, HH:mm on the owner's clock */
     pushTime: string;
-    /** FL-873: the owner's IANA time zone for `pushTime`; empty follows the server's */
+    /** FL-873: the IANA time zone for `pushTime` on a device that has not said its own (FL-2019); empty follows the server's */
     pushTimeZone: string;
   };
   people: {
