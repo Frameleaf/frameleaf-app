@@ -568,7 +568,8 @@ function parseTime(text: string): string | undefined {
 export function parseWait(text: string, words: UnitWords = ENGLISH_WORDS): WaitConfig | undefined {
   const typed = text.trim().toLowerCase().replaceAll(/\s+/g, ' ');
   // the longest that fits: "bis um 18:00" starts with "bis" too
-  const [until] = words.until.filter((word) => typed.startsWith(`${word} `)).toSorted((a, b) => b.length - a.length);
+  const fits = words.until.filter((word) => typed.startsWith(`${word} `));
+  const until = fits.find((word) => fits.every((other) => other.length <= word.length));
   if (until || /[:]|[ap]\.?\s?m\.?$/.test(typed)) {
     const time = parseTime(until ? typed.slice(until.length) : typed);
     return time ? { until: time } : undefined;
