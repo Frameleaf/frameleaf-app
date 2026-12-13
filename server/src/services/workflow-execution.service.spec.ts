@@ -664,6 +664,7 @@ describe(WorkflowExecutionService.name, () => {
           const { config } = payload as { config: Record<string, unknown> };
           return Promise.resolve({ config: { ...config, albumIds: [newUuid()] } });
         });
+        mocks.workflow.updateStepConfig.mockResolvedValue();
 
         await sut.handleAssetTrigger({ workflowId, assetId });
 
