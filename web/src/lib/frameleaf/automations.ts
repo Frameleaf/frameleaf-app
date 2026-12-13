@@ -301,7 +301,8 @@ const translated = ($t: Translate, key: string) => {
 
 /**
  * A template's title and description in the person's language: `automation_template_<name>_title`
- * and `_description`, else the manifest's own words (a third-party template has no keys).
+ * and `_about`, else the manifest's own words (a third-party template has no keys). Not `_description`: shared code
+ * builds keys with that ending, which would put every template's text in the messages each page loads.
  */
 export function templateText(
   template: Pick<PluginTemplateResponseDto, 'key' | 'title' | 'description'>,
@@ -311,7 +312,7 @@ export function templateText(
   const name = templateKeyName(template.key);
   return {
     title: translated($t, `automation_template_${name}_title`) ?? template.title,
-    description: translated($t, `automation_template_${name}_description`) ?? template.description,
+    description: translated($t, `automation_template_${name}_about`) ?? template.description,
   };
 }
 

@@ -313,7 +313,7 @@ describe('templateKeyName', () => {
 describe('templateText and templateBlankLabel', () => {
   const catalogue: Record<string, string> = {
     automation_template_chat_images_title: 'Chat pictures',
-    automation_template_chat_images_description: 'From chat apps',
+    automation_template_chat_images_about: 'From chat apps',
     automation_template_blank_home_tag_place: 'Where home is',
   };
   const $t = (key: string) => catalogue[key] ?? key;
