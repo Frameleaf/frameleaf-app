@@ -4574,6 +4574,22 @@ export class AssetRepository {
       )
       .execute();
   }
+  /** FL-980: saves a file the asset lacks, and never replaces one made meanwhile. Returns the path that is kept. */
+  async addMissingFile(file: UpsertAssetFile): Promise<string> {
+    await this.db
+      .insertInto('asset_file')
+      .values(file)
+      .onConflict((oc) => oc.columns(['assetId', 'type', 'isEdited']).doNothing())
+      .execute();
+    const { path } = await this.db
+      .selectFrom('asset_file')
+      .select('path')
+      .where('assetId', '=', file.assetId)
+      .where('type', '=', file.type)
+      .where('isEdited', '=', file.isEdited ?? false)
+      .executeTakeFirstOrThrow();
+    return path;
+  }
   async upsertFiles(files: UpsertAssetFile[]): Promise<void> {
     if (files.length === 0) {
       return;

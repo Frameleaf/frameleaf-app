@@ -2619,6 +2619,7 @@ describe(AssetMediaService.name, () => {
           originalPath,
           isLocked: false,
         });
+        mocks.asset.addMissingFile.mockImplementation(({ path }) => Promise.resolve(path));
         return asset;
       };
 
@@ -2634,7 +2635,7 @@ describe(AssetMediaService.name, () => {
           expect.any(AbortSignal),
         );
         expect(mocks.storage.rename).toHaveBeenCalledWith(expect.stringMatching(/\.part$/), path);
-        expect(mocks.asset.upsertFile).toHaveBeenCalledWith(
+        expect(mocks.asset.addMissingFile).toHaveBeenCalledWith(
           expect.objectContaining({ assetId: asset.id, type: AssetFileType.Thumbnail, path, isEdited: false }),
         );
         expect(response).toBeInstanceOf(FileDownloadResponse);
@@ -2646,6 +2647,18 @@ describe(AssetMediaService.name, () => {
         });
       });
 
+      it('keeps and serves the file its thumbnail job saved meanwhile', async () => {
+        const asset = missing();
+        mocks.asset.addMissingFile.mockResolvedValue('/thumbs/from-the-job.webp');
+
+        const response = await sut.viewThumbnail(authStub.admin, asset.id, { size: AssetMediaSize.THUMBNAIL });
+
+        expect(response).toMatchObject({ path: '/thumbs/from-the-job.webp' });
+        expect(mocks.storage.unlinkIfExists).toHaveBeenCalledWith(
+          expect.stringContaining(`${asset.id}_thumbnail.webp`),
+        );
+      });
+
       it('hands it to the thumbnail job and answers 202 when the render runs out of time', async () => {
         const asset = missing();
         mocks.media.generateThumbnail.mockRejectedValueOnce(new Error('The operation was aborted due to timeout'));
@@ -2653,7 +2666,7 @@ describe(AssetMediaService.name, () => {
         const response = await sut.viewThumbnail(authStub.admin, asset.id, { size: AssetMediaSize.PREVIEW });
 
         expect(response).toBeInstanceOf(ThumbnailPendingResponse);
-        expect(mocks.asset.upsertFile).not.toHaveBeenCalled();
+        expect(mocks.asset.addMissingFile).not.toHaveBeenCalled();
         expect(mocks.storage.unlink).toHaveBeenCalledWith(expect.stringMatching(/\.part$/));
         expect(mocks.job.queue).toHaveBeenCalledWith({
           name: JobName.AssetGenerateThumbnails,

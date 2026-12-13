@@ -1508,7 +1508,7 @@ export class AssetMediaService extends BaseService {
           AbortSignal.timeout(ON_DEMAND_BUDGET_MS),
         );
         await this.storageRepository.rename(staged, path);
-        await this.assetRepository.upsertFile({
+        made = await this.assetRepository.addMissingFile({
           assetId: id,
           type,
           path,
@@ -1516,7 +1516,10 @@ export class AssetMediaService extends BaseService {
           isProgressive,
           isTransparent: false,
         });
-        made = path;
+        if (made !== path) {
+          // the thumbnail job saved its own meanwhile
+          await this.storageRepository.unlinkIfExists(path);
+        }
       } catch (error) {
         this.logger.debug(`On-demand ${type} for asset ${id} is left to its job: ${error}`);
         await this.storageRepository.unlink(staged).catch(() => {});

@@ -100,6 +100,7 @@ export const newAssetRepositoryMock = (): Mocked<RepositoryInterface<AssetReposi
     findLockGroupIds: vitest.fn().mockResolvedValue([]),
     unlock: vitest.fn().mockResolvedValue([]),
     upsertFile: vitest.fn(),
+    addMissingFile: vitest.fn(),
     upsertFiles: vitest.fn(),
     deleteFile: vitest.fn(),
     deleteFiles: vitest.fn(),

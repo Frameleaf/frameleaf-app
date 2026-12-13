@@ -46,6 +46,7 @@ import {
   ImageFormat,
   JobName,
   JobStatus,
+  LibraryThumbnailMode,
   MediaOperationDestination,
   MediaOperationKind,
   MediaOperationStatus,
@@ -809,7 +810,12 @@ export class MediaService extends BaseService {
       generated.files.push(...editedGenerated.files);
     }
 
-    await this.syncFiles(asset.files, generated.files);
+    // FL-980: a first view may have saved a file of its own since this job read them; it is replaced like any other
+    const latest =
+      asset.libraryThumbnailMode === LibraryThumbnailMode.OnDemand
+        ? await this.assetJobRepository.getForGenerateThumbnailJob(asset.id)
+        : undefined;
+    await this.syncFiles(latest?.files ?? asset.files, generated.files);
     const thumbhash = editedGenerated?.thumbhash || generated.thumbhash;
 
     if (!asset.thumbhash || Buffer.compare(asset.thumbhash, thumbhash) !== 0) {
