@@ -1,7 +1,7 @@
 import { WorkflowType, type PluginMethodResponseDto } from '@frameleaf/sdk';
 import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
-import { testRunWorkflow } from '$lib/frameleaf/workflow-test-run';
+import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import {
   draftNodes,
   emptyDraft,
@@ -16,7 +16,6 @@ import { renderWithTooltips } from '$tests/helpers';
 import en from '../../../../../../i18n/en.json';
 import AutomationCanvas from './AutomationCanvas.svelte';
 
-vi.mock('$lib/frameleaf/workflow-test-run', () => ({ testRunWorkflow: vi.fn() }));
 vi.mock('$lib/utils/handle-error', () => ({ handleError: vi.fn() }));
 
 const method = (name: string, title: string, uiHints: string[] = []): PluginMethodResponseDto => ({
@@ -300,13 +299,13 @@ describe('AutomationCanvas', () => {
     const tree = () => [block('if', 'split', {}, [path('yes', [action('a')]), path('no')])];
 
     it('shows how many photos reach each block and take each path, and that nothing was changed', async () => {
-      vi.mocked(testRunWorkflow).mockResolvedValue(answer);
+      sdkMock.testRunWorkflow.mockResolvedValue(answer);
       setup(tree(), { workflowId: 'stored' });
       await fire.click(screen.getByRole('button', { name: 'Test run' }));
       expect(await screen.findByText('1,204 matching photos · nothing was changed')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Hide test run' })).toHaveAttribute('aria-pressed', 'true');
 
-      const sent = vi.mocked(testRunWorkflow).mock.calls[0][0].workflowPreviewDto as unknown as Record<string, unknown>;
+      const sent = sdkMock.testRunWorkflow.mock.calls[0][0].workflowPreviewDto as unknown as Record<string, unknown>;
       expect(sent.workflowId).toBe('stored');
       expect(sent.tree).toMatchObject([{ id: 'if', paths: [{ id: 'yes', steps: [{ id: 'a' }] }, { id: 'no' }] }]);
 
@@ -329,17 +328,17 @@ describe('AutomationCanvas', () => {
     it('runs again, after a pause, when the automation changes while it shows', async () => {
       vi.useFakeTimers();
       try {
-        vi.mocked(testRunWorkflow).mockResolvedValue(answer);
+        sdkMock.testRunWorkflow.mockResolvedValue(answer);
         setup(tree());
         await fire.click(screen.getByRole('button', { name: 'Test run' }));
         await vi.advanceTimersByTimeAsync(0);
-        expect(testRunWorkflow).toHaveBeenCalledTimes(1);
+        expect(sdkMock.testRunWorkflow).toHaveBeenCalledTimes(1);
 
         await fire.click(palette().getByRole('button', { name: 'Favourite' }));
         await vi.advanceTimersByTimeAsync(399);
-        expect(testRunWorkflow).toHaveBeenCalledTimes(1);
+        expect(sdkMock.testRunWorkflow).toHaveBeenCalledTimes(1);
         await vi.advanceTimersByTimeAsync(1);
-        expect(testRunWorkflow).toHaveBeenCalledTimes(2);
+        expect(sdkMock.testRunWorkflow).toHaveBeenCalledTimes(2);
 
         // moving a block changes nothing a test run counts
         const dragged = node(/^Action: Archive/);
@@ -347,7 +346,7 @@ describe('AutomationCanvas', () => {
         await fire.pointerMove(dragged, { clientX: 50, clientY: 50 });
         await fire.pointerUp(dragged, { clientX: 50, clientY: 50 });
         await vi.advanceTimersByTimeAsync(1000);
-        expect(testRunWorkflow).toHaveBeenCalledTimes(2);
+        expect(sdkMock.testRunWorkflow).toHaveBeenCalledTimes(2);
       } finally {
         vi.useRealTimers();
       }
@@ -355,7 +354,7 @@ describe('AutomationCanvas', () => {
 
     it('says so and stops showing the test run when it cannot be done', async () => {
       const failure = new Error('no');
-      vi.mocked(testRunWorkflow).mockRejectedValue(failure);
+      sdkMock.testRunWorkflow.mockRejectedValue(failure);
       setup(tree());
       await fire.click(screen.getByRole('button', { name: 'Test run' }));
       await waitFor(() => expect(handleError).toHaveBeenCalledWith(failure, 'The test run could not be done.'));

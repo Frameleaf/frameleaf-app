@@ -40,7 +40,6 @@
   import { buildActionIndexMap, MAX_TREE_UI_DEPTH } from '$lib/frameleaf/automation-tree';
   import { automationConditionCount, automationTriggerLabel } from '$lib/frameleaf/automations';
   import '$lib/frameleaf/automations.css';
-  import { testRunWorkflow } from '$lib/frameleaf/workflow-test-run';
   import {
     countTreeNodes,
     draftNodes,
@@ -56,7 +55,7 @@
     type WorkflowProblem,
   } from '$lib/frameleaf/workflows';
   import { handleError } from '$lib/utils/handle-error';
-  import type { PluginMethodResponseDto } from '@frameleaf/sdk';
+  import { testRunWorkflow, type PluginMethodResponseDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
     mdiClose,
