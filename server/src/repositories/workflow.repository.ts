@@ -67,6 +67,9 @@ export type WorkflowBatch = Omit<WorkflowBatchResponseDto, 'createdAt' | 'update
   snapshotAt: Date;
 };
 
+/** A source ready to query: resolved, with the embedding of its "looks like" condition when it has one. */
+type SourceMatch = { source: WorkflowSource; embedding?: string | null };
+
 /** A runnable step, stored under its definition step id at its definition position. */
 export type WorkflowStepUpsert = Omit<Insertable<WorkflowStepTable>, 'workflowId'> & { id: string; order: number };
 
@@ -91,6 +94,27 @@ export const saveCancelsRuns = (
   (!!replacement &&
     (stored.definition === null ||
       workflowDefinitionHash(stored.definition) !== workflowDefinitionHash(replacement.definition)));
+
+/** FL-1976: a run handed back to the queue this long ago that never finished is handed back again. */
+export const WORKFLOW_WAIT_STALE_MINUTES = 15;
+export type WorkflowRunWaitInsert = {
+  id: string;
+  workflowId: string;
+  ownerId: string;
+  assetId: string;
+  runId: string;
+  stepId: string;
+  reason: 'wait' | 'ask' | 'limit';
+  resumeAt: Date | null;
+  /** `job` is the job the run carries on as; `timeoutAnswer` what Ask me first takes no answer for */
+  state: { job: Record<string, unknown>; timeoutAnswer?: 'yes' | 'no' };
+};
+export type WorkflowRunWait = WorkflowRunWaitInsert & {
+  answer: string | null;
+  resumedAt: Date | null;
+  finishedAt: Date | null;
+  createdAt: Date;
+};
 
 @Injectable()
 export class WorkflowRepository {
@@ -194,6 +218,57 @@ export class WorkflowRepository {
     return (await this.db.selectFrom('asset_face').select('assetId').where('id', '=', id).executeTakeFirst())?.assetId;
   }
 
+  /**
+   * FL-1977: how many photos match `base` and every source of `also` and none of `not`, for a test run's
+   * count on each path. ponytail: one count of the library per path; fold a block's paths into one
+   * grouped query if a test run of a wide Choose a path is ever slow.
+   */
+  async countSources(
+    ownerId: string,
+    base: SourceMatch & { requireEnrichment?: boolean },
+    also: SourceMatch[],
+    not: SourceMatch[],
+  ): Promise<number> {
+    let query = this.sourceQuery(ownerId, base.source, base.embedding, this.db, base.requireEnrichment);
+    for (const { source, embedding } of also) {
+      // as SQL: the builder's own `in` cannot take a query this wide (the DB type is at TypeScript's limit)
+      query = query.where(
+        sql<boolean>`asset.id IN (${this.sourceQuery(ownerId, source, embedding).select('asset.id')})`,
+      );
+    }
+    for (const { source, embedding } of not) {
+      query = query.where(
+        // not NOT IN: that is only fast while the other path's photos fit in memory
+        sql<boolean>`NOT EXISTS (SELECT 1 FROM (${this.sourceQuery(ownerId, source, embedding).select('asset.id')}) AS other WHERE other.id = asset.id)`,
+      );
+    }
+    const { count } = await query.select(sql<number>`count(*)::integer`.as('count')).executeTakeFirstOrThrow();
+    return count;
+  }
+
+  /** FL-1977: the names of the named, shown people in a photo, in name order, for `{{people}}`. */
+  @GenerateSql({ params: [DummyValue.UUID] })
+  async getPersonNames(assetId: string): Promise<string[]> {
+    const rows = await this.db
+      .selectFrom('asset_face')
+      .innerJoin('asset', 'asset.id', 'asset_face.assetId')
+      .innerJoin('person', (join) =>
+        join
+          .onRef('person.personGroupId', '=', 'asset_face.personGroupId')
+          .onRef('person.ownerId', '=', 'asset.ownerId'),
+      )
+      .select('person.name')
+      .distinct()
+      .where('asset_face.assetId', '=', assetId)
+      .where('asset_face.deletedAt', 'is', null)
+      .where('asset_face.isVisible', 'is', true)
+      .where('person.isHidden', '=', false)
+      .where('person.name', '!=', '')
+      .orderBy('person.name')
+      .execute();
+    return rows.map(({ name }) => name);
+  }
+
   async matchesSource(
     ownerId: string,
     assetId: string,
@@ -276,9 +351,12 @@ export class WorkflowRepository {
     return rows;
   }
   async cancelBatches(workflowId: string, batchId?: string) {
-    await sql`UPDATE workflow_batch SET status='cancelled',"updatedAt"=now(),"finishedAt"=now() WHERE "workflowId"=${workflowId}::uuid AND status IN ('pending','running') ${batchId ? sql`AND id=${batchId}::uuid` : sql``}`.execute(
-      this.db,
-    );
+    // FL-1976: photos of a stopped run that are waiting (Wait, Ask me first, At most) stop with it
+    await sql`WITH cancelled AS (
+        UPDATE workflow_batch SET status='cancelled',"updatedAt"=now(),"finishedAt"=now() WHERE "workflowId"=${workflowId}::uuid AND status IN ('pending','running') ${batchId ? sql`AND id=${batchId}::uuid` : sql``} RETURNING id
+      )
+      UPDATE workflow_run_wait SET "finishedAt"=now() WHERE "finishedAt" IS NULL AND "workflowId"=${workflowId}::uuid
+        AND "runId" IN (SELECT i.id FROM workflow_batch_item i JOIN cancelled c ON c.id=i."batchId")`.execute(this.db);
   }
   async pendingBatches() {
     return (
@@ -549,6 +627,145 @@ export class WorkflowRepository {
     });
   }
 
+  // -------------------------------------------------------------------------------------------------
+  // FL-1976: runs stopped at a Wait, Ask me first or At most block. `workflow_run_wait` is kept out of
+  // `DB` (it sits at TypeScript's union limit), so these are plain SQL.
+
+  /** Stops a run at a block. Returns false when this job already stopped there (a replay). */
+  async pauseRun(row: WorkflowRunWaitInsert): Promise<boolean> {
+    const { rows } =
+      await sql`INSERT INTO workflow_run_wait (id,"workflowId","ownerId","assetId","runId","stepId",reason,"resumeAt",state)
+      VALUES (${row.id}::uuid,${row.workflowId}::uuid,${row.ownerId}::uuid,${row.assetId}::uuid,${row.runId}::uuid,${row.stepId},${row.reason},${row.resumeAt},${JSON.stringify(row.state)}::text::jsonb)
+      ON CONFLICT (id) DO NOTHING RETURNING id`.execute(this.db);
+    return rows.length > 0;
+  }
+
+  /**
+   * At most: the photo goes on when fewer than `count` did in the last `windowMs`; otherwise it waits its
+   * turn (`wait`) or, in a run on the library, is left for the next pass (`full`). A photo that went
+   * straight on has `resumeAt` set, one that waited never does: a replay reads which it was.
+   * ponytail: two photos at once can both take the last turn; lock the block's rows if the cap must be exact
+   */
+  async takeLimitTurn(
+    row: WorkflowRunWaitInsert,
+    count: number,
+    windowMs: number,
+    { wait }: { wait: boolean },
+  ): Promise<'passed' | 'waiting' | 'full'> {
+    await sql`INSERT INTO workflow_run_wait (id,"workflowId","ownerId","assetId","runId","stepId",reason,"resumeAt","resumedAt","finishedAt",state)
+      SELECT ${row.id}::uuid,${row.workflowId}::uuid,${row.ownerId}::uuid,${row.assetId}::uuid,${row.runId}::uuid,${row.stepId}::text,'limit',
+        CASE WHEN passed.n < ${count}::int THEN now() END,CASE WHEN passed.n < ${count}::int THEN now() END,CASE WHEN passed.n < ${count}::int THEN now() END,
+        ${JSON.stringify(row.state)}::text::jsonb
+      FROM (SELECT count(*) AS n FROM workflow_run_wait WHERE "workflowId"=${row.workflowId}::uuid AND "stepId"=${row.stepId} AND reason='limit'
+        AND "resumedAt" > now() - ${windowMs}::double precision * interval '1 millisecond') passed
+      WHERE passed.n < ${count}::int OR ${wait}::boolean
+      ON CONFLICT (id) DO NOTHING`.execute(this.db);
+    const { rows } = await sql<{
+      passed: boolean;
+    }>`SELECT "resumeAt" IS NOT NULL AS passed FROM workflow_run_wait WHERE id=${row.id}::uuid`.execute(this.db);
+    if (!rows[0]) return 'full';
+    return rows[0].passed ? 'passed' : 'waiting';
+  }
+
+  /** The At most blocks of enabled workflows with photos waiting their turn. */
+  async getWaitingLimits() {
+    const { rows } = await sql<{
+      workflowId: string;
+      stepId: string;
+    }>`SELECT DISTINCT w."workflowId",w."stepId" FROM workflow_run_wait w JOIN workflow f ON f.id=w."workflowId" AND f.enabled
+      WHERE w.reason='limit' AND w."resumedAt" IS NULL`.execute(this.db);
+    return rows;
+  }
+
+  /** At most: lets the photos that waited longest go on, as many as the last `windowMs` has room for. */
+  async releaseLimitTurns(workflowId: string, stepId: string, count: number, windowMs: number) {
+    const { rows } = await sql<WorkflowRunWait>`UPDATE workflow_run_wait SET "resumedAt"=now() WHERE id IN (
+        SELECT id FROM workflow_run_wait WHERE "workflowId"=${workflowId}::uuid AND "stepId"=${stepId} AND reason='limit' AND "resumedAt" IS NULL
+        ORDER BY "createdAt" LIMIT GREATEST(0, ${count}::int - (SELECT count(*) FROM workflow_run_wait WHERE "workflowId"=${workflowId}::uuid
+          AND "stepId"=${stepId} AND reason='limit' AND "resumedAt" > now() - ${windowMs}::double precision * interval '1 millisecond'))
+      ) RETURNING *`.execute(this.db);
+    return rows;
+  }
+
+  /**
+   * Takes the runs of enabled workflows that can carry on: a wait that is over, a request that was
+   * answered or gave up, and a run handed to the queue 15 minutes ago that never finished (its job was
+   * lost; the job's id is the row's, so one still queued is not doubled, and replay protection keeps a
+   * step from running twice). A workflow that is off holds its photos until it is turned back on.
+   */
+  async claimDueWaits(limit = 500) {
+    const { rows } = await sql<WorkflowRunWait>`UPDATE workflow_run_wait SET "resumedAt"=now() WHERE id IN (
+        SELECT w.id FROM workflow_run_wait w JOIN workflow f ON f.id=w."workflowId" AND f.enabled
+        WHERE w."finishedAt" IS NULL AND (
+          (w."resumedAt" IS NULL AND (w."resumeAt" <= now() OR w.answer IS NOT NULL))
+          OR w."resumedAt" < now() - ${WORKFLOW_WAIT_STALE_MINUTES}::int * interval '1 minute')
+        ORDER BY w."createdAt" LIMIT ${limit}::int
+      ) RETURNING *`.execute(this.db);
+    return rows;
+  }
+
+  /** Puts a run handed back to the queue on hold again: its workflow was turned off meanwhile. */
+  async holdWait(id: string) {
+    await sql`UPDATE workflow_run_wait SET "resumedAt"=NULL WHERE id=${id}::uuid AND "finishedAt" IS NULL`.execute(
+      this.db,
+    );
+  }
+
+  async finishWait(id: string) {
+    await sql`UPDATE workflow_run_wait SET "finishedAt"=now() WHERE id=${id}::uuid`.execute(this.db);
+  }
+
+  /** The owner's requests from Ask me first that nobody has answered, oldest first. */
+  async getApprovals(ownerId: string, limit = 100) {
+    const { rows } = await sql<{
+      id: string;
+      workflowId: string;
+      workflowName: string | null;
+      assetId: string;
+      createdAt: Date;
+      resumeAt: Date;
+    }>`SELECT w.id,w."workflowId",f.name AS "workflowName",w."assetId",w."createdAt",w."resumeAt" FROM workflow_run_wait w
+      JOIN workflow f ON f.id=w."workflowId"
+      WHERE w."ownerId"=${ownerId}::uuid AND w.reason='ask' AND w."resumedAt" IS NULL AND w.answer IS NULL
+      ORDER BY w."createdAt" LIMIT ${limit}::int`.execute(this.db);
+    return rows;
+  }
+
+  /** Answers a request once; false when it is not the owner's, was answered, or gave up. */
+  async answerApproval(ownerId: string, id: string, answer: 'yes' | 'no'): Promise<boolean> {
+    const { rows } =
+      await sql`UPDATE workflow_run_wait SET answer=${answer} WHERE id=${id}::uuid AND "ownerId"=${ownerId}::uuid
+      AND reason='ask' AND "resumedAt" IS NULL AND answer IS NULL RETURNING id`.execute(this.db);
+    return rows.length > 0;
+  }
+
+  /** How many photos are stopped in the workflow, waiting to carry on. */
+  async countWaiting(workflowId: string): Promise<number> {
+    const { rows } = await sql<{
+      count: string;
+    }>`SELECT count(*) AS count FROM workflow_run_wait WHERE "workflowId"=${workflowId}::uuid AND "resumedAt" IS NULL`.execute(
+      this.db,
+    );
+    return Number(rows[0]?.count ?? 0);
+  }
+
+  /** Forgets the photos stopped in the workflow; one already handed back to the queue finishes. */
+  async cancelWaiting(workflowId: string): Promise<number> {
+    const { rows } =
+      await sql`DELETE FROM workflow_run_wait WHERE "workflowId"=${workflowId}::uuid AND "resumedAt" IS NULL RETURNING id`.execute(
+        this.db,
+      );
+    return rows.length;
+  }
+
+  /** Forgets finished rows no replay or At most count can still need. */
+  async deleteFinishedWaitsBefore(before: Date): Promise<number> {
+    const { rows } = await sql`DELETE FROM workflow_run_wait WHERE "finishedAt" < ${before} RETURNING id`.execute(
+      this.db,
+    );
+    return rows.length;
+  }
+
   /**
    * The steps a queued run has already completed (FL-179), by the job's `executionId`, and whether one
    * of them stopped the run. A replay of the same job skips them.
@@ -594,6 +811,7 @@ export class WorkflowRepository {
         'workflow_log.triggerDataId',
         'workflow_log.result',
         'workflow_log_detail.attempt',
+        'workflow_log_detail.path',
       ])
       .where('workflow_log.workflowId', '=', workflowId)
       .where('workflow_log.runId', '=', runId)

@@ -39,15 +39,27 @@
     buildRailSections,
     defaultRailCapabilities,
     hiddenRailDestinations,
+    SETTINGS_PLACES,
+    SIDEBAR_ALL,
     SIDEBAR_PLACES,
+    USUAL_SIDEBAR,
     type RailDestinationId,
   } from '$lib/frameleaf/navigation';
   import { createOwnPreferencesDraft } from '$lib/frameleaf/own-preferences-draft';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
-  import { getMemoryOccasions } from '@frameleaf/sdk';
+  import { getMemoryOccasions, type SidebarSection } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
-  import { mdiAccountGroupOutline, mdiHistory, mdiPinOutline, mdiRestore } from '@mdi/js';
+  import {
+    mdiAccountGroupOutline,
+    mdiArrowDown,
+    mdiArrowUp,
+    mdiFolderOutline,
+    mdiHistory,
+    mdiPinOutline,
+    mdiRestore,
+  } from '@mdi/js';
+  import { isEqual } from 'lodash-es';
   import { onMount } from 'svelte';
   import { t, type Translations } from 'svelte-i18n';
 
@@ -101,8 +113,18 @@
     'sidebar.allAlbums',
     'sidebar.allShared',
     'sidebar.sharedSpaces',
+    'sidebar.feed',
   ] as const;
-  const RECENT_ALBUM_COUNTS = [3, 5, 10];
+  /** FL-2069: how many of each the sidebar lists, and the order of its sections. */
+  const LAYOUT_KEYS = [
+    'sidebar.recentAlbumsCount',
+    'sidebar.albumsCount',
+    'sidebar.spacesCount',
+    'sidebar.sectionOrder',
+  ] as const;
+  /** The usual sidebar has every switch on but the pages Settings lists. */
+  const usualSwitch = (key: (typeof PLACE_KEYS)[number] | (typeof ALBUM_KEYS)[number]) =>
+    SETTINGS_PLACES.every((id) => key !== `sidebar.${id}`);
 
   const keys: AccountPreferenceKey[] = [
     'clients.enabled',
@@ -130,7 +152,7 @@
     'bestPhotos.sidebarWeb',
     ...PLACE_KEYS,
     ...ALBUM_KEYS,
-    'sidebar.recentAlbumsCount',
+    ...LAYOUT_KEYS,
   ];
 
   const store = createOwnPreferencesDraft(keys);
@@ -156,12 +178,19 @@
   /** The rail as these switches make it: the same builder the Library's sidebar uses, so it cannot drift. */
   const on = (id: string) => shown.some((tool) => tool.id === id);
   const hidden = $derived(
-    hiddenRailDestinations(
-      Object.fromEntries(
-        [...SIDEBAR_PLACES, 'allAlbums' as const, 'allShared' as const].map((id) => [id, draft[`sidebar.${id}`]]),
+    new Set<RailDestinationId>([
+      ...hiddenRailDestinations(
+        Object.fromEntries(
+          [...SIDEBAR_PLACES, 'allAlbums' as const, 'allShared' as const, 'feed' as const].map((id) => [
+            id,
+            draft[`sidebar.${id}`],
+          ]),
+        ),
+        on('best'),
       ),
-      on('best'),
-    ),
+      // As the rail: a licence retires the support entry.
+      ...(authManager.isPurchased ? (['support'] as const) : []),
+    ]),
   );
   const railSections = $derived(
     buildRailSections(
@@ -178,19 +207,19 @@
         sharedLinks: on('shared_links'),
       },
       hidden,
+      draft['sidebar.sectionOrder'],
     ),
   );
   /** A person's own albums and spaces cannot be listed here, so one line stands for each kind the sidebar shows. */
   type PreviewItem = { id: string; icon: string; label: string; fixed?: boolean };
   const sections = $derived(
-    (['library', 'explore', 'albums', 'spaces', 'footer'] as const)
+    (['library', ...draft['sidebar.sectionOrder'], 'footer'] as const)
       .map((id) => {
         const section = railSections.find((item) => item.id === id);
         const items: PreviewItem[] = (section?.destinations ?? []).map((item) => ({
           id: item.id,
           icon: item.icon,
-          // As the rail: a supporter is thanked instead of asked.
-          label: $t(item.id === 'support' && authManager.isPurchased ? 'frameleaf_support_thanks' : item.labelKey),
+          label: $t(item.labelKey),
           fixed: item.id === 'library' || item.id === 'settings',
         }));
         if (id === 'albums') {
@@ -200,9 +229,20 @@
               ? [{ id: 'recent', icon: mdiHistory, label: $t('frameleaf_prefs_sidebar_recent') }]
               : []),
           );
+          const count = draft['sidebar.albumsCount'];
+          if (count !== 0) {
+            items.push({
+              id: 'yours',
+              icon: mdiFolderOutline,
+              label:
+                count === SIDEBAR_ALL
+                  ? $t('frameleaf_prefs_sidebar_every_album')
+                  : $t('frameleaf_prefs_sidebar_first_albums', { values: { count } }),
+            });
+          }
         }
-        if (id === 'spaces' && draft['sidebar.sharedSpaces']) {
-          items.push({ id: 'spaces', icon: mdiAccountGroupOutline, label: $t('frameleaf_shared_spaces') });
+        if (id === 'shared' && draft['sidebar.sharedSpaces']) {
+          items.unshift({ id: 'spaces', icon: mdiAccountGroupOutline, label: $t('frameleaf_shared_spaces') });
         }
         return { id, labelKey: id === 'albums' ? ('albums' as Translations) : section?.labelKey, items };
       })
@@ -224,19 +264,50 @@
     });
   });
   const usual = $derived(
-    [...PLACE_KEYS, ...ALBUM_KEYS].every((key) => draft[key]) && draft['sidebar.recentAlbumsCount'] === 5,
+    [...PLACE_KEYS, ...ALBUM_KEYS].every((key) => draft[key] === usualSwitch(key)) &&
+      draft['sidebar.recentAlbumsCount'] === USUAL_SIDEBAR.recentAlbumsCount &&
+      draft['sidebar.albumsCount'] === USUAL_SIDEBAR.albumsCount &&
+      draft['sidebar.spacesCount'] === USUAL_SIDEBAR.spacesCount &&
+      isEqual(draft['sidebar.sectionOrder'], USUAL_SIDEBAR.sectionOrder),
   );
   const backToUsual = () => {
     for (const key of [...PLACE_KEYS, ...ALBUM_KEYS]) {
-      store.set(key, true);
+      store.set(key, usualSwitch(key));
     }
-    store.set('sidebar.recentAlbumsCount', 5);
+    store.set('sidebar.recentAlbumsCount', USUAL_SIDEBAR.recentAlbumsCount);
+    store.set('sidebar.albumsCount', USUAL_SIDEBAR.albumsCount);
+    store.set('sidebar.spacesCount', USUAL_SIDEBAR.spacesCount);
+    store.set('sidebar.sectionOrder', USUAL_SIDEBAR.sectionOrder);
   };
-  const recentCounts = $derived(
-    [...new Set([...RECENT_ALBUM_COUNTS, store.baseline['sidebar.recentAlbumsCount']])]
+  /** None, a few counts (with the saved one, when it is another) and, for the longer lists, All. */
+  const counts = (values: number[], saved: number, all = true) => [
+    { value: '0', label: $t('none') },
+    ...[...new Set([...values, ...(saved > 0 ? [saved] : [])])]
       .sort((a, b) => a - b)
       .map((value) => ({ value: String(value), label: String(value) })),
-  );
+    ...(all ? [{ value: String(SIDEBAR_ALL), label: $t('all') }] : []),
+  ];
+  /** Recent albums and Shared spaces keep their own switch; None turns it off and the number stays. */
+  const setCount = (
+    shown: 'sidebar.recentAlbums' | 'sidebar.sharedSpaces',
+    count: 'sidebar.recentAlbumsCount' | 'sidebar.spacesCount',
+    value: number,
+  ) => {
+    store.set(shown, value !== 0);
+    if (value !== 0) {
+      store.set(count, value);
+    }
+  };
+  const SECTION_LABELS: Record<SidebarSection, Translations> = {
+    shared: 'shared',
+    explore: 'explore',
+    albums: 'albums',
+  };
+  const moveSection = (index: number, by: number) => {
+    const order = [...draft['sidebar.sectionOrder']];
+    order.splice(index + by, 0, ...order.splice(index, 1));
+    store.set('sidebar.sectionOrder', order);
+  };
 
   /** A number as one of a few choices, with the saved number as "Custom" when it is none of them. */
   const choices = (values: number[], saved: number | null | undefined, word: Translations, custom: Translations) => [
@@ -408,27 +479,47 @@
           description={$t('frameleaf_prefs_sidebar_albums_description')}
         >
           <Row label={$t('frameleaf_prefs_sidebar_recent')} help={$t('frameleaf_prefs_sidebar_recent_help')}>
-            <div class="inline">
-              {#if draft['sidebar.recentAlbums']}
-                <SegmentedControl
-                  label={$t('frameleaf_prefs_sidebar_recent_count')}
-                  options={recentCounts}
-                  value={String(draft['sidebar.recentAlbumsCount'])}
-                  onChange={(value) => store.set('sidebar.recentAlbumsCount', Number(value))}
-                />
-              {/if}
-              <Switch
-                label={$t('frameleaf_prefs_tools_show', { values: { tool: $t('frameleaf_prefs_sidebar_recent') } })}
-                checked={draft['sidebar.recentAlbums']}
-                onChange={(value) => store.set('sidebar.recentAlbums', value)}
-              />
-            </div>
+            <SegmentedControl
+              label={$t('frameleaf_prefs_sidebar_recent_count')}
+              options={counts([3, 5, 10], store.baseline['sidebar.recentAlbumsCount'], false)}
+              value={draft['sidebar.recentAlbums'] ? String(draft['sidebar.recentAlbumsCount']) : '0'}
+              onChange={(value) => setCount('sidebar.recentAlbums', 'sidebar.recentAlbumsCount', Number(value))}
+            />
+          </Row>
+          <Row label={$t('frameleaf_rail_your_albums')} help={$t('frameleaf_prefs_sidebar_your_albums_help')}>
+            <SegmentedControl
+              label={$t('frameleaf_prefs_sidebar_your_albums_count')}
+              options={counts([10, 25, 50], store.baseline['sidebar.albumsCount'])}
+              value={String(draft['sidebar.albumsCount'])}
+              onChange={(value) => store.set('sidebar.albumsCount', Number(value))}
+            />
           </Row>
           <Row label={$t('all_albums')} help={$t('frameleaf_prefs_sidebar_all_albums_help')}>
             <Switch
               label={$t('frameleaf_prefs_tools_show', { values: { tool: $t('all_albums') } })}
               checked={draft['sidebar.allAlbums']}
               onChange={(value) => store.set('sidebar.allAlbums', value)}
+            />
+          </Row>
+        </Section>
+        <!-- FL-2069: everything shared is one section of the sidebar, so it is one here. -->
+        <Section
+          title={$t('frameleaf_prefs_sidebar_shared')}
+          description={$t('frameleaf_prefs_sidebar_shared_description')}
+        >
+          <Row label={$t('frameleaf_shared_spaces')} help={$t('frameleaf_prefs_sidebar_spaces_help')}>
+            <SegmentedControl
+              label={$t('frameleaf_prefs_sidebar_spaces_count')}
+              options={counts([5, 10], store.baseline['sidebar.spacesCount'])}
+              value={draft['sidebar.sharedSpaces'] ? String(draft['sidebar.spacesCount']) : '0'}
+              onChange={(value) => setCount('sidebar.sharedSpaces', 'sidebar.spacesCount', Number(value))}
+            />
+          </Row>
+          <Row label={$t('frameleaf_feed_title')} help={$t('frameleaf_prefs_sidebar_feed_help')}>
+            <Switch
+              label={$t('frameleaf_prefs_tools_show', { values: { tool: $t('frameleaf_feed_title') } })}
+              checked={draft['sidebar.feed']}
+              onChange={(value) => store.set('sidebar.feed', value)}
             />
           </Row>
           <Row label={$t('frameleaf_rail_all_shared')} help={$t('frameleaf_prefs_sidebar_all_shared_help')}>
@@ -438,12 +529,31 @@
               onChange={(value) => store.set('sidebar.allShared', value)}
             />
           </Row>
-          <Row label={$t('frameleaf_shared_spaces')} help={$t('frameleaf_prefs_sidebar_spaces_help')}>
-            <Switch
-              label={$t('frameleaf_prefs_tools_show', { values: { tool: $t('frameleaf_shared_spaces') } })}
-              checked={draft['sidebar.sharedSpaces']}
-              onChange={(value) => store.set('sidebar.sharedSpaces', value)}
-            />
+        </Section>
+        <Section title={$t('frameleaf_prefs_sidebar_layout')}>
+          <Row label={$t('frameleaf_prefs_sidebar_order')} help={$t('frameleaf_prefs_sidebar_order_help')}>
+            <ol class="order">
+              {#each draft['sidebar.sectionOrder'] as id, index (id)}
+                {@const section = $t(SECTION_LABELS[id])}
+                <li>
+                  <span>{section}</span>
+                  <Button
+                    label={$t('frameleaf_studio_site_move_up', { values: { section } })}
+                    disabled={index === 0}
+                    onclick={() => moveSection(index, -1)}
+                  >
+                    <Icon icon={mdiArrowUp} size="16" aria-hidden={true} />
+                  </Button>
+                  <Button
+                    label={$t('frameleaf_studio_site_move_down', { values: { section } })}
+                    disabled={index === draft['sidebar.sectionOrder'].length - 1}
+                    onclick={() => moveSection(index, 1)}
+                  >
+                    <Icon icon={mdiArrowDown} size="16" aria-hidden={true} />
+                  </Button>
+                </li>
+              {/each}
+            </ol>
           </Row>
         </Section>
       </div>
@@ -508,12 +618,23 @@
   .place > :global(svg) {
     color: var(--fl-muted);
   }
-  .inline {
+  /* FL-2069: the sidebar's sections in their order, each with its two arrows. */
+  .order {
+    display: grid;
+    gap: var(--fl-space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .order li {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    justify-content: flex-end;
-    gap: var(--fl-space-3);
+    gap: var(--fl-space-2);
+  }
+  .order span {
+    flex: 1;
+    min-width: 96px;
+    font-weight: 600;
   }
   /* backup-v2.css `.bk2-preview` with server.css `.srv-sidebar`. */
   .preview {

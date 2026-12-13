@@ -1,5 +1,5 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { render, toPlainText } from '@react-email/render';
+import { render } from '@react-email/render';
 import { setTimeout } from 'node:timers/promises';
 import { createElement } from 'react';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -7,6 +7,7 @@ import type { CampaignRow } from 'src/repositories/photography-campaign.reposito
 import { OnEvent, OnJob } from 'src/decorators.js';
 import { PhotographyCampaignSaveDto, PhotographyCampaignScheduleDto } from 'src/dtos/photography-campaign.dto.js';
 import { EmailLocaleContext, emailText } from 'src/emails/components/email-locale.js';
+import { clientPlainText } from 'src/emails/components/plain-text.js';
 import MiniSessionEmail from 'src/emails/photography-mini-session.email.js';
 import PrintSaleEmail from 'src/emails/photography-print-sale.email.js';
 import ReviewRequestEmail from 'src/emails/photography-review-request.email.js';
@@ -122,7 +123,7 @@ export class PhotographyCampaignService extends BaseService {
         }),
       ),
     );
-    return { html, text: toPlainText(html), unsubscribeUrl, delivery, owner };
+    return { html, text: clientPlainText(html), unsubscribeUrl, delivery, owner };
   }
   async results(auth: AuthDto, id: string) {
     await this.campaigns.get(this.workflow.studioOwner(auth), id);

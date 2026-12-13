@@ -32,6 +32,7 @@ import { AlbumService } from 'src/services/album.service.js';
 import { AssetMediaService } from 'src/services/asset-media.service.js';
 import { AssetService } from 'src/services/asset.service.js';
 import { SearchService } from 'src/services/search.service.js';
+import { cameraName } from 'src/utils/analytics.js';
 import { hexOrBufferToBase64 } from 'src/utils/bytes.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
@@ -419,7 +420,7 @@ export class PhotographyWorkspaceService {
         canRate: asset.ownerId === auth.user.id,
         stackCount: asset.stack?.assetCount ?? 1,
         currentRevisionId: current.get(asset.id) ?? null,
-        camera: [asset.exifInfo?.make, asset.exifInfo?.model].filter(Boolean).join(' '),
+        camera: cameraName(asset.exifInfo?.make, asset.exifInfo?.model) ?? asset.exifInfo?.make ?? '',
         capturedAt: asset.exifInfo?.dateTimeOriginal ?? asset.fileCreatedAt ?? null,
         isRaw: mimeTypes.isRaw(asset.originalFileName),
         stackId: asset.stack?.id ?? null,

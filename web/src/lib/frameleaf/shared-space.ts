@@ -5,7 +5,6 @@ import {
   type AlbumResponseDto,
   type PersonResponseDto,
   type SharedSpaceActivityResponseDto,
-  type SharedSpaceAlbumResponseDto,
   type SharedSpaceCommentResponseDto,
   type SharedSpaceEventResponseDto,
   type SharedSpaceMemberResponseDto,
@@ -135,35 +134,26 @@ export type SpacePanel = (typeof SPACE_PANELS)[number];
 export const isSpacePanel = (value: string | null | undefined): value is SpacePanel =>
   !!value && (SPACE_PANELS as readonly string[]).includes(value);
 
-/**
- * The albums this member could link into the space.
- *
- * One level, and one level only: a space links albums, never another space and
- * never a collection, because a collection is itself a container and linking
- * one would make the space two deep. The space itself and anything already
- * linked are gone too, so the picker never offers a no-op. The server enforces
- * all of this again — this is only about not offering a control that will be
- * refused.
- */
-export const linkableAlbums = (
-  albums: AlbumResponseDto[],
-  spaceId: string,
-  linkedIds: Iterable<string> = [],
-): AlbumResponseDto[] => {
-  const linked = new Set(linkedIds);
-  return albums.filter((album) => album.id !== spaceId && album.kind === AlbumKind.Album && !linked.has(album.id));
+/** The albums below this one, at any depth, that go with it: a Locked album stays private with everything in it. */
+export const albumIdsInside = (
+  albums: Pick<AlbumResponseDto, 'id' | 'parentId' | 'isLocked'>[],
+  albumId: string,
+): string[] => {
+  const ids = new Set<string>();
+  let level = [albumId];
+  while (level.length > 0) {
+    level = albums
+      .filter(
+        ({ id, parentId, isLocked }) =>
+          !!parentId && level.includes(parentId) && !isLocked && id !== albumId && !ids.has(id),
+      )
+      .map(({ id }) => id);
+    for (const id of level) {
+      ids.add(id);
+    }
+  }
+  return [...ids];
 };
-
-/**
- * Whether a linked album has anything to show yet.
- *
- * A link is a reference: it says "this album belongs to this space", not "copy
- * these photos here". So a freshly linked album can honestly be empty in the
- * space until somebody adds its items, and the panel says so rather than
- * implying a broken link.
- */
-export const linkedAlbumIsEmpty = (album: Pick<SharedSpaceAlbumResponseDto, 'assetCount'>): boolean =>
-  album.assetCount === 0;
 
 /** Whether the "new since your last visit" banner has anything to say. */
 export const hasNewSinceVisit = (info: Pick<SharedSpaceNewResponseDto, 'assetCount'> | null | undefined): boolean =>

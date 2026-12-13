@@ -19,7 +19,13 @@ const escape = (value: string) =>
   value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 const length = (child: TrackChild) =>
   child.type === 'transition' ? 0 : child.sourceRange ? seconds(child.sourceRange.duration) : 0;
-const fileUrl = (key: string) => (/^[a-z]+:\/\//i.test(key) ? key : encodeURI(key));
+/** A relative path as a URL: each segment encoded, so `#` and `?` in a file name stay part of it. */
+const encodePath = (path: string) =>
+  path
+    .split('/')
+    .map((segment) => encodeURIComponent(segment))
+    .join('/');
+const fileUrl = (key: string) => (/^[a-z]+:\/\//i.test(key) ? key : encodePath(key));
 
 /* ---------------------------------------------------------------- OpenTimelineIO */
 
@@ -179,7 +185,7 @@ const fcp7File = (context: Fcp7Context, clip: Clip) => {
   context.files.set(reference.key, id);
   const path = /^file:\/\//i.test(reference.key)
     ? reference.key
-    : `file://localhost/${encodeURI(reference.key.replace(/^\/+/, ''))}`;
+    : `file://localhost/${encodePath(reference.key.replace(/^\/+/, ''))}`;
   return `<file id="${id}"><name>${escape(reference.name)}</name><pathurl>${escape(path)}</pathurl>${fcp7Rate(context)}</file>`;
 };
 

@@ -311,3 +311,140 @@ describe('CloudJobDialog: removed without a job (FL-945)', () => {
     expect(quiet).not.toHaveBeenCalled();
   });
 });
+
+describe('CloudJobDialog: a set price per result (FL-1082)', () => {
+  const fixedPrice = {
+    priceNote: (price: { unitUsd: number }) => `note ${price.unitUsd}`,
+    payLabel: (amount: string) => `Make the clip · ${amount}`,
+    note: 'Your photo is sent to Frameleaf Cloud.',
+  };
+  const create = { kind: 'animate', movement: 'natural', lengthSeconds: 5 };
+  const priced = (overrides: Partial<CloudMlJobEstimateResponseDto> = {}) =>
+    ({
+      ...estimate(null),
+      p50Usd: 0.4,
+      p90Usd: 0.4,
+      holdUsd: 0,
+      availableUsd: 12.4,
+      perResult: { unitUsd: 0.4, items: 1, totalUsd: 0.4, sample: true },
+      ...overrides,
+    }) as unknown as CloudMlJobEstimateResponseDto;
+  const openFixed = (onSubmitted = vi.fn()) =>
+    render(CloudJobDialog, {
+      open: true,
+      title: 'Animate on Frameleaf Cloud',
+      workName: 'Animate',
+      summary: 'Natural, 5 seconds · Glacier creek.jpg',
+      request: {
+        assetId: 'asset-1',
+        purpose: CloudMlJobPurpose.Restoration,
+        stage: CloudMlJobStage.Full,
+        destinationId: 'cloud-1',
+        create,
+      } as never,
+      fixedPrice,
+      onSubmitted,
+    });
+
+  beforeEach(() => {
+    getCloudManager.close();
+    vi.clearAllMocks();
+  });
+
+  it('shows the price, the wallet and what is left, with no hold, model or range', async () => {
+    sdkMock.estimateCloudMlJob.mockResolvedValue(priced());
+    openFixed();
+
+    const facts = await screen.findByTestId('cloud-job-fixed-price');
+    expect(facts).toHaveTextContent('$0.40');
+    expect(facts).toHaveTextContent('note 0.4');
+    expect(facts).toHaveTextContent('frameleaf_cloud_job_fixed_paid_when');
+    expect(facts).toHaveTextContent('$12.40');
+    expect(facts).toHaveTextContent('frameleaf_cloud_job_fixed_left');
+    expect(screen.queryByText('frameleaf_cloud_job_fact_held')).toBeNull();
+    expect(screen.queryByText('frameleaf_cloud_job_fact_estimate')).toBeNull();
+    expect(screen.queryByText('frameleaf_cloud_job_legacy_price_tolerance')).toBeNull();
+    expect(screen.getByText('Your photo is sent to Frameleaf Cloud.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /frameleaf_cloud_job_submit/ })).toBeNull();
+    expect(await screen.findByRole('button', { name: /Make the clip · \$0\.40/ })).toBeInTheDocument();
+  });
+
+  it('confirms with the Create choices echoed, hands the job back and closes', async () => {
+    sdkMock.estimateCloudMlJob.mockResolvedValue(priced());
+    sdkMock.createCloudMlJob.mockResolvedValue({ operationId: 'op-1' } as never);
+    const onSubmitted = vi.fn();
+    openFixed(onSubmitted);
+
+    const pay = await screen.findByRole('button', { name: /Make the clip/ });
+    await waitFor(() => expect(pay).toBeEnabled());
+    await fireEvent.click(pay);
+
+    await waitFor(() => expect(onSubmitted).toHaveBeenCalledWith({ operationId: 'op-1' }));
+    expect(sdkMock.createCloudMlJob).toHaveBeenCalledWith({
+      cloudMlJobCreateDto: {
+        estimateId: 'estimate-1',
+        consentVersion: '2026-09-26.1',
+        acknowledgeDataLeaves: true,
+        create,
+      },
+    });
+    expect(sdkMock.estimateCloudMlJob).toHaveBeenCalledWith({
+      cloudMlJobEstimateRequestDto: expect.objectContaining({ create }),
+    });
+  });
+
+  it('says how short the wallet is, takes nothing, and offers Add credit as the main button', async () => {
+    sdkMock.estimateCloudMlJob.mockResolvedValue(
+      priced({
+        availableUsd: 0.12,
+        refusal: { code: 'insufficient-credits', message: 'Not enough credit.', topUpUrl: null },
+      } as never),
+    );
+    openFixed();
+
+    expect(await screen.findByText('frameleaf_cloud_job_fixed_short_refusal')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Make the clip/ })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_create_add_credit' }));
+    expect(getCloudManager.request).toMatchObject({ feature: 'processing', creditNeeded: 0.4 });
+  });
+  it('refuses work the server forbids with a message and Close only, never another try', async () => {
+    sdkMock.isHttpError.mockImplementation(
+      (error: unknown) => typeof error === 'object' && error !== null && 'status' in error,
+    );
+    sdkMock.estimateCloudMlJob.mockResolvedValue(priced());
+    sdkMock.createCloudMlJob.mockRejectedValue({
+      status: 403,
+      data: { message: 'Create works only on your own photos' },
+    });
+    openFixed();
+
+    const pay = await screen.findByRole('button', { name: /Make the clip/ });
+    await waitFor(() => expect(pay).toBeEnabled());
+    await fireEvent.click(pay);
+
+    expect(await screen.findByTestId('cloud-job-forbidden')).toHaveTextContent('Create works only on your own photos');
+    expect(screen.queryByRole('button', { name: /Make the clip/ })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'close' }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'cancel' })).toBeNull();
+  });
+
+  it('prices the work again when the wallet ran short since the estimate, so Add credit shows', async () => {
+    sdkMock.isHttpError.mockImplementation(
+      (error: unknown) => typeof error === 'object' && error !== null && 'status' in error,
+    );
+    sdkMock.estimateCloudMlJob.mockResolvedValueOnce(priced()).mockResolvedValue(
+      priced({
+        availableUsd: 0.12,
+        refusal: { code: 'insufficient-credits', message: 'Not enough credit.', topUpUrl: null },
+      } as never),
+    );
+    sdkMock.createCloudMlJob.mockRejectedValue({ status: 402, data: {} });
+    openFixed();
+
+    const pay = await screen.findByRole('button', { name: /Make the clip/ });
+    await waitFor(() => expect(pay).toBeEnabled());
+    await fireEvent.click(pay);
+
+    expect(await screen.findByRole('button', { name: 'frameleaf_create_add_credit' })).toBeInTheDocument();
+  });
+});

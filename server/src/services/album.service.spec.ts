@@ -40,8 +40,11 @@ describe(AlbumService.name, () => {
 
   beforeEach(() => {
     ({ sut, mocks } = newTestService(AlbumService));
-    mocks.albumUser.shareDirectly.mockResolvedValue('unchanged');
+    mocks.albumUser.shareDirectly.mockResolvedValue({ result: 'unchanged', subAlbums: [] });
     mocks.albumUser.getAlbumGroups.mockResolvedValue([]);
+    mocks.albumUser.getSubtreeUserIds.mockResolvedValue([]);
+    mocks.albumUser.delete.mockResolvedValue([]);
+    mocks.album.reparent.mockResolvedValue([]);
     mocks.partner.getAll.mockResolvedValue([]);
     mocks.album.getPositions.mockResolvedValue(new Map());
     mocks.album.getBookmarkCounts.mockResolvedValue(new Map());
@@ -1169,7 +1172,7 @@ describe(AlbumService.name, () => {
       mocks.album.getById.mockResolvedValue(getForAlbum(album));
       mocks.album.update.mockResolvedValue(getForAlbum(album));
       mocks.user.get.mockResolvedValue(user);
-      mocks.albumUser.shareDirectly.mockResolvedValue('added');
+      mocks.albumUser.shareDirectly.mockResolvedValue({ result: 'added', subAlbums: [] });
 
       await sut.addUsers(AuthFactory.create(owner), album.id, { albumUsers: [{ userId: user.id }] });
 
@@ -1187,13 +1190,36 @@ describe(AlbumService.name, () => {
       });
     });
 
+    it('shares the sub-albums too when asked, and tells open pages, without an invitation for each (FL-2068)', async () => {
+      const parent = AlbumFactory.create();
+      const { user: owner } = parent.albumUsers.find(({ role }) => role === AlbumUserRole.Owner)!;
+      const invited = UserFactory.create();
+      const childId = newUuid();
+      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([parent.id]));
+      mocks.album.getById.mockResolvedValue(getForAlbum(parent));
+      mocks.user.get.mockResolvedValue(invited);
+      const change = { albumId: childId, userId: invited.id, role: AlbumUserRole.Viewer };
+      mocks.albumUser.shareDirectly.mockResolvedValue({ result: 'added', subAlbums: [change] });
+
+      await sut.addUsers(AuthFactory.create(owner), parent.id, {
+        albumUsers: [{ userId: invited.id, role: AlbumUserRole.Viewer }],
+        includeSubAlbums: true,
+      });
+
+      expect(mocks.albumUser.shareDirectly).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ albumId: parent.id, includeSubAlbums: true, space: false }),
+      );
+      expect(mocks.websocket.clientSend).toHaveBeenCalledWith('AlbumUserUpdateV1', invited.id, change);
+      expect(mocks.event.emit).toHaveBeenCalledExactlyOnceWith('AlbumInvite', expect.anything());
+    });
+
     it('tells a member whose group-given role a direct share changed, without inviting them again', async () => {
       const memberId = newUuid();
       const album = AlbumFactory.from().albumUser({ userId: memberId }).build();
       const { user: owner } = album.albumUsers.find(({ role }) => role === AlbumUserRole.Owner)!;
       mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([album.id]));
       mocks.album.getById.mockResolvedValue(getForAlbum(album));
-      mocks.albumUser.shareDirectly.mockResolvedValue('changed');
+      mocks.albumUser.shareDirectly.mockResolvedValue({ result: 'changed', subAlbums: [] });
 
       await sut.addUsers(AuthFactory.create(owner), album.id, {
         albumUsers: [{ userId: memberId, role: AlbumUserRole.Editor }],
@@ -1216,7 +1242,7 @@ describe(AlbumService.name, () => {
       mocks.album.getById.mockResolvedValue(getForAlbum(album));
       mocks.user.get.mockResolvedValue(user);
       mocks.albumUser.shareDirectly.mockImplementation(({ userId }) =>
-        Promise.resolve(userId === user.id ? 'added' : 'unchanged'),
+        Promise.resolve({ result: userId === user.id ? 'added' : 'unchanged', subAlbums: [] }),
       );
 
       await sut.addUsers(AuthFactory.create(owner), album.id, {
@@ -1253,7 +1279,7 @@ describe(AlbumService.name, () => {
       const { user: owner } = album.albumUsers.find(({ role }) => role === AlbumUserRole.Owner)!;
       mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([album.id]));
       mocks.album.getById.mockResolvedValue(getForAlbum(album));
-      mocks.albumUser.delete.mockResolvedValue();
+      mocks.albumUser.delete.mockResolvedValue([]);
 
       await expect(sut.removeUser(AuthFactory.create(owner), album.id, userId)).resolves.toBeUndefined();
 
@@ -1277,7 +1303,7 @@ describe(AlbumService.name, () => {
       const { user: owner } = album.albumUsers.find(({ role }) => role === AlbumUserRole.Owner)!;
       mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([album.id]));
       mocks.album.getById.mockResolvedValue(getForAlbum(album));
-      mocks.albumUser.delete.mockResolvedValue();
+      mocks.albumUser.delete.mockResolvedValue([]);
       mocks.sharedLink.getAll.mockResolvedValue([{ id: 'link-1' }, { id: 'link-2' }] as never);
       mocks.sharedLink.remove.mockResolvedValue();
 
@@ -1320,7 +1346,7 @@ describe(AlbumService.name, () => {
       const user1 = UserFactory.create();
       const album = AlbumFactory.from().albumUser({ userId: user1.id }).build();
       mocks.album.getById.mockResolvedValue(getForAlbum(album));
-      mocks.albumUser.delete.mockResolvedValue();
+      mocks.albumUser.delete.mockResolvedValue([]);
 
       await sut.removeUser(AuthFactory.create(user1), album.id, user1.id);
 
@@ -1339,7 +1365,7 @@ describe(AlbumService.name, () => {
       const album = AlbumFactory.from().albumUser({ userId: member.id }).build();
       const { user: owner } = album.albumUsers.find(({ role }) => role === AlbumUserRole.Owner)!;
       mocks.album.getById.mockResolvedValue(getForAlbum(album));
-      mocks.albumUser.delete.mockResolvedValue();
+      mocks.albumUser.delete.mockResolvedValue([]);
 
       await sut.removeUser(AuthFactory.create(member), album.id, 'me');
 
@@ -1355,7 +1381,7 @@ describe(AlbumService.name, () => {
       const user = UserFactory.create();
       const album = AlbumFactory.from().albumUser({ userId: user.id }).build();
       mocks.album.getById.mockResolvedValue(getForAlbum(album));
-      mocks.albumUser.delete.mockResolvedValue();
+      mocks.albumUser.delete.mockResolvedValue([]);
 
       await sut.removeUser(AuthFactory.create(user), album.id, 'me');
 
@@ -1457,7 +1483,7 @@ describe(AlbumService.name, () => {
       const { user: owner } = album.albumUsers.find(({ role }) => role === AlbumUserRole.Owner)!;
       mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([album.id]));
       mocks.album.getById.mockResolvedValue(getForAlbum(album));
-      mocks.albumUser.update.mockResolvedValue();
+      mocks.albumUser.update.mockResolvedValue([]);
 
       await sut.updateUser(AuthFactory.create(owner), album.id, user.id, { role: AlbumUserRole.Viewer });
 
@@ -1473,7 +1499,7 @@ describe(AlbumService.name, () => {
       const { user: owner } = album.albumUsers.find(({ role }) => role === AlbumUserRole.Owner)!;
       mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([album.id]));
       mocks.album.getById.mockResolvedValue(getForAlbum(album));
-      mocks.albumUser.update.mockResolvedValue();
+      mocks.albumUser.update.mockResolvedValue([]);
 
       await sut.updateUser(AuthFactory.create(owner), album.id, user.id, { role: AlbumUserRole.Viewer });
 
@@ -1482,13 +1508,40 @@ describe(AlbumService.name, () => {
       expect(mocks.websocket.clientSend).toHaveBeenCalledWith('AlbumUserUpdateV1', owner.id, payload);
     });
 
+    it('turns the share of the sub-albums off without announcing a role change (FL-2068)', async () => {
+      const user = UserFactory.create();
+      const album = AlbumFactory.from().albumUser({ userId: user.id, role: AlbumUserRole.Viewer }).build();
+      const { user: owner } = album.albumUsers.find(({ role }) => role === AlbumUserRole.Owner)!;
+      const childId = newUuid();
+      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([album.id]));
+      mocks.album.getById.mockResolvedValue(getForAlbum(album));
+      mocks.albumUser.update.mockResolvedValue([{ albumId: childId, userId: user.id, role: null }]);
+
+      await sut.updateUser(AuthFactory.create(owner), album.id, user.id, {
+        role: AlbumUserRole.Viewer,
+        includeSubAlbums: false,
+      });
+
+      expect(mocks.albumUser.update).toHaveBeenCalledWith(
+        { albumId: album.id, userId: user.id },
+        { role: AlbumUserRole.Viewer, includeSubAlbums: false },
+      );
+      // access to the sub-album ended, so work done through it stops too
+      expect(mocks.event.emit).toHaveBeenCalledExactlyOnceWith('AlbumUserRemove', {
+        albumId: childId,
+        userId: user.id,
+        removedById: owner.id,
+        viaParent: true,
+      });
+    });
+
     it('tells the member by push that their access changed (FL-228)', async () => {
       const user = UserFactory.create();
       const album = AlbumFactory.from().albumUser({ userId: user.id }).build();
       const { user: owner } = album.albumUsers.find(({ role }) => role === AlbumUserRole.Owner)!;
       mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([album.id]));
       mocks.album.getById.mockResolvedValue(getForAlbum(album));
-      mocks.albumUser.update.mockResolvedValue();
+      mocks.albumUser.update.mockResolvedValue([]);
 
       await sut.updateUser(AuthFactory.create(owner), album.id, user.id, { role: AlbumUserRole.Viewer });
 
@@ -1616,7 +1669,7 @@ describe(AlbumService.name, () => {
       let moved = false;
       mocks.album.reparent.mockImplementation(() => {
         moved = true;
-        return Promise.resolve();
+        return Promise.resolve([]);
       });
       mocks.album.getById.mockImplementation((id: string) =>
         Promise.resolve(
@@ -4045,8 +4098,8 @@ describe(AlbumService.name, () => {
       mocks.albumUser.create.mockImplementation(({ albumId, userId, role }) =>
         Promise.resolve({ albumId, userId, role: role ?? AlbumUserRole.Editor }),
       );
-      mocks.albumUser.update.mockResolvedValue();
-      mocks.albumUser.delete.mockResolvedValue();
+      mocks.albumUser.update.mockResolvedValue([]);
+      mocks.albumUser.delete.mockResolvedValue([]);
       mocks.albumUser.createSpaceEvent.mockResolvedValue();
     });
 
@@ -4057,7 +4110,7 @@ describe(AlbumService.name, () => {
       mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([space.id]));
       mocks.album.getById.mockResolvedValue(getForAlbum(space));
       mocks.user.get.mockResolvedValue(user);
-      mocks.albumUser.shareDirectly.mockResolvedValue('added');
+      mocks.albumUser.shareDirectly.mockResolvedValue({ result: 'added', subAlbums: [] });
 
       await sut.addUsers(AuthFactory.create(owner), space.id, {
         albumUsers: [{ userId: user.id, role: AlbumUserRole.Viewer }],

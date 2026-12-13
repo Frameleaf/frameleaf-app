@@ -307,7 +307,7 @@ describe(SharedSpaceService.name, () => {
       const { album: ownersPrivate } = await ctx.newAlbum({ ownerId: owner.id, albumName: 'Private' });
 
       await expect(sut.linkAlbum(authOf(editor.id), space.id, ownersPrivate.id)).rejects.toThrow(
-        'Not found or no album.read access',
+        'Not found or no album.share access',
       );
     });
   });

@@ -25,7 +25,7 @@ import {
 } from 'src/repositories/icloud-edit-authority.repository.js';
 import { withICloudPublicationTransaction } from 'src/repositories/icloud-edit-transaction.js';
 import { lockICloudItemClaims } from 'src/repositories/icloud-item-claim-lock.js';
-import { guardScheduledAudit } from 'src/repositories/icloud-scheduled-authority.js';
+import { guardScheduledAudit, scheduledStagingTransaction } from 'src/repositories/icloud-scheduled-authority.js';
 import { ScheduledPublicationFiles, publishScheduledAudit } from 'src/repositories/icloud-scheduled-publication.js';
 import { ICloudScheduledStagingRepository } from 'src/repositories/icloud-scheduled-staging.repository.js';
 import {
@@ -435,7 +435,7 @@ export class MediaRecoveryRepository {
       matchedExternalAssetId?: string;
     },
   ): Promise<RecoveryReservation | undefined> {
-    return this.db.transaction().execute(async (trx) => {
+    return scheduledStagingTransaction(this.db, async (trx) => {
       const editAuthority = new ICloudEditAuthorityRepository(trx);
       // Scheduled resources are excluded from edit hints; select only their immutable item prefix here.
       const item =
@@ -460,6 +460,7 @@ export class MediaRecoveryRepository {
           candidateAssetIds: input.candidate ? [input.candidate.id] : [],
           managedPaths: [input.proposedPath, ...(input.candidate ? [input.candidate.originalPath] : [])],
           recoveryChecksum: input.verified.sha256,
+          holdsStagingLock: input.outcome !== 'reused',
         });
         if (!guarded || guarded.source.sourceAssetId !== item) return;
       }

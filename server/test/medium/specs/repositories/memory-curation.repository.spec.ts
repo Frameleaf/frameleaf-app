@@ -1,6 +1,7 @@
 import { Kysely, sql } from 'kysely';
 import { randomUUID } from 'node:crypto';
-import { MemoryShowLessKind, MemoryType } from 'src/enum.js';
+import { AssetLockReason, AssetStatus, AssetVisibility, MemoryShowLessKind, MemoryType } from 'src/enum.js';
+import { BestPhotosRepository } from 'src/repositories/best-photos.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MemoryRepository } from 'src/repositories/memory.repository.js';
 import { DB } from 'src/schema/index.js';
@@ -98,4 +99,89 @@ it('keeps each owner’s show-less rules, refuses unknown kinds', async () => {
   await expect(
     sql`INSERT INTO public.memory_show_less ("userId", kind, value) VALUES (${ada}::uuid, 'album', 'x')`.execute(db),
   ).rejects.toThrow();
+});
+
+// FL-970
+it('offers a weekly recap only what the open timeline shows, best first, once per week', async () => {
+  const { ctx } = setup();
+  const sut = ctx.get(MemoryRepository);
+  const { user } = await ctx.newUser();
+  const { user: other } = await ctx.newUser();
+  const taken = new Date('2026-11-04T10:00:00.000Z');
+  const on = async (ownerId: string, dto: Parameters<typeof ctx.newAsset>[0] = {}) =>
+    (await ctx.newAsset({ ownerId, localDateTime: taken, fileCreatedAt: taken, ...dto })).asset;
+
+  const good = await on(user.id);
+  const best = await on(user.id);
+  const unscored = await on(user.id);
+  const locked = await on(user.id, { visibility: AssetVisibility.Locked });
+  const marked = await on(user.id);
+  const archived = await on(user.id, { visibility: AssetVisibility.Archive });
+  const hidden = await on(user.id, { visibility: AssetVisibility.Hidden });
+  const trashed = await on(user.id);
+  const deleted = await on(user.id);
+  const ruled = await on(user.id);
+  const lastWeek = await on(user.id, { localDateTime: new Date('2026-11-01T23:59:59.000Z') });
+  const theirs = await on(other.id);
+  await db.updateTable('asset').set({ status: AssetStatus.Active }).execute();
+  await db
+    .updateTable('asset')
+    .set({ status: AssetStatus.Trashed, deletedAt: new Date() })
+    .where('id', '=', trashed.id)
+    .execute();
+  await db.updateTable('asset').set({ status: AssetStatus.Deleted }).where('id', '=', deleted.id).execute();
+  // Locked by a mark: still on the timeline, but held by an asset_lock record
+  await db.insertInto('asset_lock').values({ assetId: marked.id, reason: AssetLockReason.Marked }).execute();
+  // a Locked rule: everything with this tag is hidden while the session is locked
+  const { tag } = await ctx.newTag({ userId: user.id, value: 'Private' });
+  await ctx.newTagAsset({ tagIds: [tag.id], assetIds: [ruled.id] });
+
+  const scores = new BestPhotosRepository(db);
+  const scored = [good, best, locked, marked, archived, hidden, trashed, deleted, ruled, lastWeek, theirs];
+  for (const [index, asset] of scored.entries()) {
+    const score = asset.id === best.id ? 0.9 : asset.id === good.id ? 0.5 : 0.95 + index / 1000;
+    await scores.upsertScore({
+      assetId: asset.id,
+      ownerId: asset.ownerId,
+      score,
+      aestheticScore: score,
+      technicalScore: score,
+      subjectScore: score,
+      diversityScore: score,
+      scoreVersion: 1,
+      computedAt: new Date(),
+      metadata: {},
+      bestFrameTimestampMs: null,
+      frameScore: null,
+      frameMetadata: null,
+    });
+  }
+
+  const candidates = await sut.getWeeklyRecapCandidates(
+    user.id,
+    new Date('2026-11-02T00:00:00.000Z'),
+    new Date('2026-11-08T23:59:59.999Z'),
+    {
+      hiddenContent: {
+        userId: user.id,
+        includeNsfw: true,
+        tagIds: [tag.id],
+        personIds: [],
+        petIds: [],
+        scope: 'owned',
+      },
+    },
+  );
+
+  // never Locked, rule-hidden, archived, hidden, trashed, not Active, another week's or another owner's
+  expect(candidates.map(({ id }) => id)).toEqual([best.id, good.id, unscored.id]);
+
+  await ctx.newMemory({
+    ownerId: user.id,
+    type: MemoryType.EventStory,
+    data: { kind: 'event_story', recap: { week: '2026-11-02', generatedBy: 'template' } },
+  });
+  await expect(sut.hasWeeklyRecap(user.id, '2026-11-02')).resolves.toBe(true);
+  await expect(sut.hasWeeklyRecap(user.id, '2026-10-26')).resolves.toBe(false);
+  await expect(sut.hasWeeklyRecap(other.id, '2026-11-02')).resolves.toBe(false);
 });

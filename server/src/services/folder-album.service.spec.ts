@@ -186,11 +186,11 @@ const fakeWorld = (mocks: ServiceMocks, importPaths: string[]) => {
   });
   mocks.album.delete.mockImplementation((id) => {
     removeAlbum(id);
-    return Promise.resolve();
+    return Promise.resolve([]);
   });
   mocks.album.reparent.mockImplementation((id, parentId) => {
     albums.get(id)!.parentId = parentId;
-    return Promise.resolve();
+    return Promise.resolve([]);
   });
   mocks.album.getFolderPhotosToAdd.mockImplementation((_libraryId, folders) => {
     const pairs: { albumId: string; assetId: string }[] = [];
@@ -1028,7 +1028,7 @@ describe(`${LibraryService.name} folder albums`, () => {
       { albumId: 'album-root', folderPath: '/photos' },
       { albumId: 'album-trip', folderPath: '/photos/trip' },
     ]);
-    mocks.album.delete.mockResolvedValue();
+    mocks.album.delete.mockResolvedValue([]);
 
     await sut.update(library.id, { folderAlbums: false });
     expect(mocks.library.deleteFolderAlbums).toHaveBeenCalledWith(library.id);

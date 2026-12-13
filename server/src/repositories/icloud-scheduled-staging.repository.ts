@@ -12,6 +12,7 @@ import {
   ScheduledAuditResourceAuthority,
   guardScheduledAudit,
   scheduledAuditFinalFence,
+  scheduledStagingTransaction,
 } from 'src/repositories/icloud-scheduled-authority.js';
 import { ICloudResource } from 'src/repositories/icloud-sync.repository.js';
 import { ICloudTransportRepository } from 'src/repositories/icloud-transport.repository.js';
@@ -504,12 +505,13 @@ export class ICloudScheduledStagingRepository {
       next = await this.sealValidationInputs(envelope);
     }
     // All transport/configuration awaits precede locks. The locked full snapshot revalidates them.
-    return this.db.transaction().execute(async (db) => {
+    return scheduledStagingTransaction(this.db, async (db) => {
       await lockICloudItemClaims(db, input.ownerId, [resource.sourceAssetId]);
       await sql`SELECT pg_advisory_xact_lock(hashtextextended('icloud-staging-reservations',0))`.execute(db);
       const live = await guardScheduledAudit(db, input.authority, input.ownerId, {
         resource: input.resource,
         managedPaths: [payload.validationPath, payload.stagingDirectory, payload.directoryPath, payload.inputPath],
+        holdsStagingLock: true,
       });
       const locked = (
         await sql<ICloudResource>`SELECT *,"expectedSize"::float8 AS "expectedSize","reservedBytes"::float8 AS "reservedBytes"

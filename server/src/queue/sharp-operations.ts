@@ -7,6 +7,13 @@ import sharp, { type Sharp } from 'sharp';
 import { compose, flipX, flipY, identity, rotate } from 'transformation-matrix';
 // Standalone Node child has no application alias loader.
 
+import { extractPalette } from '../utils/asset-palette.js';
+import { applyDevelopCleanup } from '../utils/develop-cleanup.js';
+import { perspectiveFor, warpPerspective } from '../utils/develop-perspective.js';
+import { developRenderArtifacts, isActiveMask, planDevelopGeometry } from '../utils/develop-recipe.js';
+import { FONT_SPECIMEN } from '../utils/font-specimen.js';
+import { JPEG_EOI, type JpegRepairResult, jpegRepairCandidates } from '../utils/jpeg-repair.js';
+import { HASH_GRID } from '../utils/video-fingerprint.js';
 import {
   applyHdrDevelopDetail,
   applyHdrDevelopMasks,
@@ -15,19 +22,9 @@ import {
   transformHdrGeometry,
 } from './image-hdr-develop.js';
 import { hdrHistogram } from './image-hdr-histogram.js';
-
-import { resizeHdrImage } from './image-hdr-pixels.js';
-
+import { hdrRenditionTarget, resizeHdrImage } from './image-hdr-pixels.js';
 import { type LinearHdrImage, type PairedHdrImage, imageHdrInput, imageHdrOperation } from './image-hdr.js';
-
 import { SharpDecodeError, SharpResourceLimitError, sharpPayloadBytes } from './sharp-protocol.js';
-import { extractPalette } from '../utils/asset-palette.js';
-import { applyDevelopCleanup } from '../utils/develop-cleanup.js';
-import { perspectiveFor, warpPerspective } from '../utils/develop-perspective.js';
-import { developRenderArtifacts, isActiveMask, planDevelopGeometry } from '../utils/develop-recipe.js';
-import { FONT_SPECIMEN } from '../utils/font-specimen.js';
-import { JPEG_EOI, type JpegRepairResult, jpegRepairCandidates } from '../utils/jpeg-repair.js';
-import { HASH_GRID } from '../utils/video-fingerprint.js';
 
 import type { KnownAssetDevelopRecipe } from 'src/dtos/asset-develop.dto.js';
 import type { AssetEditActionItem } from 'src/dtos/editing.dto.js';
@@ -58,6 +55,8 @@ export type HdrRenditionOutput = {
   dynamicRange?: 'hdr' | 'sdr';
   format?: 'jpeg' | 'heic';
   histogram?: boolean;
+  /** A library copy with no `size` shrinks to what the surface budget holds, instead of failing. */
+  fit?: boolean;
 };
 
 export type ImageQualityStats = {
@@ -383,19 +382,19 @@ export class SharpOperations {
     const written: string[] = [];
     const results = [];
     try {
-      for (const { path, size, dynamicRange = 'hdr', histogram, format = 'jpeg' } of outputs) {
-        const scale = Math.min(
-          1,
-          (size ?? Math.max(source.width, source.height)) / Math.max(source.width, source.height),
-        );
-        const width = Math.max(1, Math.round(source.width * scale)),
-          height = Math.max(1, Math.round(source.height * scale));
-        const retained =
-          bytes.length + retainedEditBytes + source.data.length + ('sdr' in source ? source.sdr.length : 0);
-        if (retained + width * height * ('sdr' in source ? 68 : 64) > this.maxBytes) {
-          throw new SharpResourceLimitError('HDR rendition exceeds the combined surface budget');
-        }
-        const image = resizeHdrImage(source, size ?? Math.max(source.width, source.height), this.maxBytes);
+      for (const { path, size, dynamicRange = 'hdr', histogram, format = 'jpeg', fit } of outputs) {
+        const longest = Math.max(source.width, source.height);
+        const target = hdrRenditionTarget({
+          width: source.width,
+          height: source.height,
+          size,
+          // an edit or an export keeps its exact size or fails
+          fit: !!fit && !develop,
+          retained: bytes.length + retainedEditBytes + source.data.length + ('sdr' in source ? source.sdr.length : 0),
+          perPixel: 'sdr' in source ? 68 : 64,
+          maxBytes: this.maxBytes,
+        });
+        const image = resizeHdrImage(source, target, this.maxBytes);
         let encoded = this.encodeHdrImage(image, format);
         if (dynamicRange === 'sdr') {
           // The qualified encoder's paired tone mapper owns the SDR baseline. Re-encode its base
@@ -431,6 +430,7 @@ export class SharpOperations {
           height: image.height,
           gamut: dynamicRange === 'sdr' ? 0 : image.gamut,
           encoding: metadata,
+          ...(target < longest && size === undefined && { fitted: true }),
           ...(histogram && { histogram: hdrHistogram(image) }),
         });
         this.progress();

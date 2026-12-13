@@ -10,13 +10,19 @@
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { Route } from '$lib/route';
   import { Icon } from '@frameleaf/ui';
-  import { mdiFolderMultipleOutline, mdiHistory, mdiImageMultipleOutline, mdiMagnify } from '@mdi/js';
+  import {
+    mdiAccountGroupOutline,
+    mdiFolderMultipleOutline,
+    mdiHistory,
+    mdiImageMultipleOutline,
+    mdiMagnify,
+  } from '@mdi/js';
   import { t, type Translations } from 'svelte-i18n';
 
   /**
    * The phone tab bar (FL-30), ported from `.fl-tabbar` in `design/frameleaf/template/src/App.jsx`
    * and apple-style.css "#7 phone tab bar": a frosted capsule at the foot of the screen with
-   * Library, Memories, Albums and Search (owner decision, FL-146). It only shows at phone width;
+   * Library, Memories, Albums, Shared (FL-2069) and Search (owner decision, FL-146). It only shows at phone width;
    * the ☰ drawer stays, because Favorites, Archive, People, Map, Folders, Trash, Shared links and
    * Library Care are reachable only from there. Studio and the settings screens have no tab bar.
    *
@@ -34,8 +40,9 @@
   const ALL_TABS: Tab[] = [
     { id: 'library', labelKey: 'library', icon: mdiImageMultipleOutline, href: Route.photos() },
     { id: 'memories', labelKey: 'memories', icon: mdiHistory, href: Route.memories() },
-    // The prototype's "collections" screen: every album and shared space.
     { id: 'albums', labelKey: 'albums', icon: mdiFolderMultipleOutline, href: Route.albums() },
+    // FL-2069: shared spaces had no way in from the bar.
+    { id: 'shared', labelKey: 'shared', icon: mdiAccountGroupOutline, href: Route.sharing() },
     { id: 'search', labelKey: 'search', icon: mdiMagnify },
   ];
 

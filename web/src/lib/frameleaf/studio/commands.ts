@@ -248,8 +248,14 @@ export type StudioTitleStyle = {
   /** A family of the engine's font catalogue (`fonts.families` of the parameter catalogue). */
   fontFamily?: string | null;
   fontWeight?: StudioTitleFontWeight | null;
+  /** FL-1644: a whole number 100..900, drawn while `fontWeight` is its nearest name; send both. */
+  fontWeightValue?: number | null;
   fontStyle?: 'normal' | 'italic' | null;
   underline?: boolean | null;
+  /** FL-1629: a line through the text. */
+  strikethrough?: boolean | null;
+  /** FL-1629: all caps or small caps; `none` draws the text as typed. */
+  textCase?: 'none' | 'upper' | 'smallCaps' | null;
   lineHeight?: number | null;
   letterSpacing?: number | null;
   textPadding?: number | null;
@@ -266,8 +272,11 @@ export type StudioTitleSpan = {
   fontSize?: number;
   fontFamily?: string;
   fontWeight?: StudioTitleFontWeight;
+  fontWeightValue?: number;
   fontStyle?: 'normal' | 'italic';
   underline?: boolean;
+  strikethrough?: boolean;
+  textCase?: 'none' | 'upper' | 'smallCaps';
   color?: string;
   letterSpacing?: number;
 };

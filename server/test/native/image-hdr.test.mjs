@@ -425,8 +425,11 @@ test('Apple XMP accepts namespaced attributes and rejects duplicates or excessiv
 for (const [fixture, maximum] of [
   ['ramp', 0.015],
   ['colors', 0.05],
+  // A real iPhone photo (iOS 17.6.1, MIT-licensed upstream), not a synthetic ramp: measured against ImageIO its RMS is
+  // 0.032 and its maximum 0.425, both at highlight edges. The bounds sit just above those measurements.
+  ['iphone-ios17', 0.45],
 ]) {
-  test(`Apple ${fixture} reconstruction matches independent ImageIO linear RGB across all 256 codes`, () => {
+  test(`Apple ${fixture} reconstruction matches independent ImageIO linear RGB`, () => {
     const input = readFileSync(new URL(`./fixtures/apple-gain-map-${fixture}.heic`, import.meta.url));
     const reference = JSON.parse(
       readFileSync(new URL(`./fixtures/apple-gain-map-${fixture}-reference.json`, import.meta.url), 'utf8'),
@@ -449,7 +452,10 @@ for (const [fixture, maximum] of [
           count++;
         }
     assert.ok(max < maximum, `Apple reference max RGB error ${max}`);
-    assert.ok(Math.sqrt(squared / count) < maximum / 2, `Apple reference RMS error ${Math.sqrt(squared / count)}`);
+    assert.ok(
+      Math.sqrt(squared / count) < (fixture === 'iphone-ios17' ? 0.04 : maximum / 2),
+      `Apple reference RMS error ${Math.sqrt(squared / count)}`,
+    );
   });
 }
 

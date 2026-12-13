@@ -55,6 +55,7 @@ import { OcrService } from 'src/services/ocr.service.js';
 import { PersonService } from 'src/services/person.service.js';
 import { SmartInfoService } from 'src/services/smart-info.service.js';
 import { clearConfigCache } from 'src/utils/config.js';
+import { hydrateDesktopModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { controllerSetup, getKyselyDB } from 'test/utils.js';
 
@@ -128,7 +129,9 @@ it.skipIf(!desktop || !pack || !cache)(
       }
       const moduleNamespace = runtime.moduleNamespace ?? 'immich_ml';
       expect(['immich_ml', 'frameleaf_ml']).toContain(moduleNamespace);
-      const catalogue = JSON.parse(readFileSync('resources/desktop/model-catalogue.json', 'utf8'));
+      const catalogue = hydrateDesktopModelCatalogue(
+        JSON.parse(readFileSync('resources/desktop/model-catalogue.json', 'utf8')),
+      ) as any;
       const profile = catalogue.profiles.find(
         (p: { workload: string; runtimeSourceRevision: string; spec: { fixtureKind: string } }) =>
           p.runtimeSourceRevision === runtime.sourceRevision &&

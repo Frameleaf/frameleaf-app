@@ -29,6 +29,17 @@ function extendedMetadata(path) {
   };
 }
 
+/**
+ * FL-2050: the one link Frameleaf makes itself, the landmark-icon pack's `current` pointer (FL-355), at the
+ * thumbnails folder's root or in the library's own `thumbs`. It names a sibling folder, so it stays inside the copy
+ * and is copied as a link; any other link, or this one aimed anywhere else, is still refused.
+ */
+async function knownLink(relative, path) {
+  if (!/^(thumbs\/)?\.landmark-icons\/current$/.test(relative)) return undefined;
+  const target = await fs.readlink(path);
+  return /^[^/]+$/.test(target) && target !== '.' && target !== '..' ? target : undefined;
+}
+
 /** Walks the folder in a fixed order, handing each entry on as one line, so no library's size is held in memory. */
 async function inventory(root, each = () => {}) {
   const total = { files: 0, bytes: 0 };
@@ -36,6 +47,12 @@ async function inventory(root, each = () => {}) {
   async function visit(relative) {
     const path = relative ? join(root, relative) : root;
     const before = await fs.lstat(path, { bigint: true });
+    const link = before.isSymbolicLink() && before.dev === device ? await knownLink(relative, path) : undefined;
+    if (link !== undefined) {
+      // Only its target is compared: a link's own mode, owner and times are not kept alike by every cp.
+      await each(JSON.stringify({ path: relative, link }));
+      return;
+    }
     if (
       before.dev !== device ||
       before.isSymbolicLink() ||
@@ -186,6 +203,7 @@ async function copy(source, destination, manifest, cancel) {
     const total = await verify(source, destination, manifest);
     for await (const line of manifestLines(manifest)) {
       const entry = JSON.parse(line);
+      if (entry.link !== undefined) continue;
       const file = await fs.open(join(destination, entry.path), constants.O_RDONLY | constants.O_NOFOLLOW);
       try {
         await file.sync();

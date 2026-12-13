@@ -55,9 +55,18 @@
     const asset = page.url.searchParams.get('at');
     assetViewerManager.gridScrollTarget = { at: asset };
   });
+  const isPublicShare = $derived(
+    page.route.id?.startsWith('/(user)/share/') || page.route.id?.startsWith('/(user)/s/'),
+  );
 </script>
 
 <div class:display-none={assetViewerManager.isViewing}>
+  <!-- FL-851: a waiting request from your legacy contact is said on every page until it is decided (never on public shared links). -->
+  {#if authManager.authenticated && !isPublicShare}
+    {#await import('$lib/components/frameleaf/LegacyClaimBanner.svelte') then { default: LegacyClaimBanner }}
+      <LegacyClaimBanner />
+    {/await}
+  {/if}
   <UserShell page={shell.current}>
     {@render children?.()}
   </UserShell>

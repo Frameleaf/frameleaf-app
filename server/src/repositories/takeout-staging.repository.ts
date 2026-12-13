@@ -27,6 +27,11 @@ export const TAKEOUT_CHUNK_BYTES = 8 * 1024 * 1024;
 export const TAKEOUT_STAGING_RESERVE_BYTES = 1024 * 1024 * 1024;
 /** Sidecars larger than this are not Takeout photo metadata and are not read. */
 export const TAKEOUT_SIDECAR_MAX_BYTES = 4 * 1024 * 1024;
+/**
+ * FL-1045: a Flickr `photo_<id>.json` (long descriptions, many comments) or `albums.json` (a big
+ * account's album list) can be far larger than a Google Photos sidecar; still bounded, as it is read whole.
+ */
+export const TAKEOUT_FLICKR_SIDECAR_MAX_BYTES = 64 * 1024 * 1024;
 
 /** A problem the owner can act on (the archive differs, the offset is wrong); the service answers 400. */
 export class TakeoutStagingError extends Error {}
@@ -543,10 +548,10 @@ export class TakeoutStagingRepository {
   }
 
   /** Read a staged sidecar as JSON; undefined for anything that is not readable JSON of a sane size. */
-  async readSidecar(filePath: string): Promise<unknown> {
+  async readSidecar(filePath: string, maxBytes = TAKEOUT_SIDECAR_MAX_BYTES): Promise<unknown> {
     try {
       const info = await lstat(filePath);
-      if (!info.isFile() || info.size > TAKEOUT_SIDECAR_MAX_BYTES) {
+      if (!info.isFile() || info.size > maxBytes) {
         return undefined;
       }
       return JSON.parse(await readFile(filePath, 'utf8'));

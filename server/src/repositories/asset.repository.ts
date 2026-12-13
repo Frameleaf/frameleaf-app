@@ -65,6 +65,7 @@ import { AssetJobStatusTable } from 'src/schema/tables/asset-job-status.table.js
 import { AssetMetadataTable } from 'src/schema/tables/asset-metadata.table.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { type AlbumFolderView, albumFolderPredicate, albumVersionCount } from 'src/utils/album-folders.js';
+import { assetInAlbums, sharedAlbumIds } from 'src/utils/album-subtree.js';
 import { getLivePhotoMotion } from 'src/utils/asset.util.js';
 import { releaseLockedCoverReferences } from 'src/utils/cover-references.js';
 import {
@@ -79,6 +80,7 @@ import {
   hiddenContentOrOthersRules,
   inSharedAlbum,
   isMotionOfLockedStill,
+  lockAssetRowsForExif,
   removeUndefinedKeys,
   searchFilterPredicate,
   truncatedDate,
@@ -279,6 +281,8 @@ interface AssetBuilderOptions extends HiddenContentQueryOptions {
   isTrashed?: boolean;
   isDuplicate?: boolean;
   albumId?: string;
+  /** FL-2068: with `albumId`, also the items of its sub-albums that a link of this person reaches (`sharedAlbumIds`). */
+  subAlbumsOf?: string;
   /** FL-1838: with `albumId`, what an album made from a folder shows of itself (see `albumFolderPredicate`) */
   albumView?: AlbumFolderView;
   tagId?: string;
@@ -626,6 +630,8 @@ export class AssetRepository {
     kysely?: Transaction<DB>,
   ): Promise<void> {
     let query: Kysely<DB> = kysely ?? this.db;
+    // FL-2046: the asset row before its exif row, as metadata extraction takes them
+    await lockAssetRowsForExif(query, [exif.assetId!]);
     if (audio) {
       (query as any) = query.with('audio', (qb) =>
         qb
@@ -804,6 +810,7 @@ export class AssetRepository {
       return;
     }
     const locked = Object.keys(options) as LockableProperty[];
+    await lockAssetRowsForExif(this.db, ids);
     await this.db
       .updateTable('asset_exif')
       .set((eb) => ({
@@ -849,6 +856,7 @@ export class AssetRepository {
     if (ids.length === 0) {
       return;
     }
+    await lockAssetRowsForExif(this.db, ids);
     await this.db
       .updateTable('asset_exif')
       .set((eb) => ({
@@ -865,7 +873,8 @@ export class AssetRepository {
   }
   @GenerateSql({ params: [[DummyValue.UUID], DummyValue.NUMBER, DummyValue.STRING] })
   @Chunked()
-  updateDateTimeOriginal(ids: string[], delta?: number, timeZone?: string, exactOnly = false) {
+  async updateDateTimeOriginal(ids: string[], delta?: number, timeZone?: string, exactOnly = false) {
+    await lockAssetRowsForExif(this.db, ids);
     return (
       this.db
         .updateTable('asset_exif')
@@ -898,7 +907,8 @@ export class AssetRepository {
    * The durable bulk shift uses this with `recorded start + minutes`, which lands where the relative
    * update would and can be repeated without moving the date again. The time zone is not touched.
    */
-  setDateTimeOriginal(assetId: string, dateTimeOriginal: Date) {
+  async setDateTimeOriginal(assetId: string, dateTimeOriginal: Date) {
+    await lockAssetRowsForExif(this.db, [assetId]);
     return this.db
       .updateTable('asset_exif')
       .set((eb) => ({
@@ -917,6 +927,7 @@ export class AssetRepository {
     }
     const ids = items.map((item) => item.assetId);
     const dates = items.map((item) => item.dateTimeOriginal.toISOString());
+    await lockAssetRowsForExif(this.db, ids);
     const { rows } = await sql<{ assetId: string; dateTimeOriginal: Date | null; timeZone: string | null }>`
       update asset_exif
       set "dateTimeOriginal" = batch."dateTimeOriginal",
@@ -949,7 +960,8 @@ export class AssetRepository {
     `.execute(this.db);
   }
   @GenerateSql({ params: [DummyValue.UUID, ['description']] })
-  unlockProperties(assetId: string, properties: LockableProperty[], kysely: Kysely<DB> = this.db) {
+  async unlockProperties(assetId: string, properties: LockableProperty[], kysely: Kysely<DB> = this.db) {
+    await lockAssetRowsForExif(kysely, [assetId]);
     return kysely
       .updateTable('asset_exif')
       .where('assetId', '=', assetId)
@@ -1362,6 +1374,18 @@ export class AssetRepository {
       WHERE asset.id = ANY(${ids}::uuid[]) AND asset."ownerId" <> ${excludeOwnerId}::uuid
     `.execute(this.db);
     return Number(rows[0]?.bytes ?? 0);
+  }
+
+  /** FL-1974: which of these are not favourites yet; ids only, so a large selection stays cheap. */
+  @ChunkedArray()
+  async getNotFavoriteIds(ids: string[]): Promise<string[]> {
+    const rows = await this.db
+      .selectFrom('asset')
+      .select('asset.id')
+      .where('asset.id', '=', anyUuid(ids))
+      .where('asset.isFavorite', '=', false)
+      .execute();
+    return rows.map(({ id }) => id);
   }
 
   @GenerateSql({ params: [[DummyValue.UUID]] })
@@ -2066,6 +2090,8 @@ export class AssetRepository {
     if (ids.length === 0) {
       return;
     }
+    // FL-2046: in id order, so two bulk edits of the same assets never take them crosswise
+    await lockAssetRowsForExif(this.db, ids);
     // `locked` is never stored (FL-34): it is a lock record. `AssetService` translates a request for
     // it before it gets here; any other caller that still asks gets the lock, and nothing is stored.
     if (options.visibility === AssetVisibility.Locked) {
@@ -3358,10 +3384,13 @@ export class AssetRepository {
         // hidden assets include live-photo motion parts; those of Locked stills stay private (FL-34)
         .$if(options.visibility === AssetVisibility.Hidden, (qb) => qb.where((eb) => eb.not(isMotionOfLockedStill(eb))))
         .$call((qb) => withHiddenContentFilter(qb, options))
-        .$if(!!options.albumId, (qb) =>
+        .$if(!!options.albumId && !options.subAlbumsOf, (qb) =>
           qb
             .innerJoin('album_asset', 'asset.id', 'album_asset.assetId')
             .where('album_asset.albumId', '=', asUuid(options.albumId!)),
+        )
+        .$if(!!options.albumId && !!options.subAlbumsOf, (qb) =>
+          qb.where(assetInAlbums(sharedAlbumIds(asUuid(options.albumId!), asUuid(options.subAlbumsOf!)))),
         )
         .$if(!!options.albumId && !!options.albumView, (qb) =>
           qb.where(albumFolderPredicate(options.albumView!, options)),
@@ -4233,7 +4262,7 @@ export class AssetRepository {
             return withBoundingBox(withBoundingCircle, bbox);
           })
           .$if(timeBucket !== undefined, (qb) => qb.where(timeBucketDate, '=', timeBucket!.replace(/^[+-]/, '')))
-          .$if(!!options.albumId, (qb) =>
+          .$if(!!options.albumId && !options.subAlbumsOf, (qb) =>
             qb.where((eb) =>
               eb.exists(
                 eb
@@ -4242,6 +4271,9 @@ export class AssetRepository {
                   .where('album_asset.albumId', '=', asUuid(options.albumId!)),
               ),
             ),
+          )
+          .$if(!!options.albumId && !!options.subAlbumsOf, (qb) =>
+            qb.where(assetInAlbums(sharedAlbumIds(asUuid(options.albumId!), asUuid(options.subAlbumsOf!)))),
           )
           .$if(!!options.albumId && !!options.albumView, (qb) =>
             qb.where(albumFolderPredicate(options.albumView!, options)),

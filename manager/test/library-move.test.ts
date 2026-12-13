@@ -430,6 +430,36 @@ for (const crash of [
     });
   });
 }
+test('FL-2066: the folder markers Frameleaf rewrites at start do not fail a library move', async () => {
+  await movingFixture(async (move, store, root, source, step, checkpoint) => {
+    // In each folder the marker sorts before the files, so it was the first upload and the first thumbnail picked.
+    const folders = { library: 'a.jpg', thumbs: 'a.webp', upload: 'a.heic' };
+    for (const [folder, file] of Object.entries(folders)) {
+      await mkdir(join(source, folder));
+      await writeFile(join(source, folder, '.frameleaf'), '1700000000000');
+      await writeFile(join(source, folder, file), `original ${file}`);
+    }
+    const review = await move.review(root);
+    const { operation } = move.start(review.id, 'request');
+    const docker = (move as any).docker;
+    const compose = docker.compose;
+    docker.compose = async (path: string, project: string, action: string, services?: string[]) => {
+      await compose(path, project, action, services);
+      // The checkpoint starts only the database; the server rewrites each storage folder's marker on every start.
+      if (services && !services.includes('frameleaf-server')) return;
+      const library = store.get<Installation>('installation')!.mounts[0].source;
+      for (const folder of Object.keys(folders)) await writeFile(join(library, folder, '.frameleaf'), '1800000000000');
+    };
+    await move.run(operation, step(operation), checkpoint(operation.id), async () => ({
+      verificationPassed: true,
+      phase: 'complete',
+    }));
+    assert.notEqual(store.get<Installation>('installation')!.mounts[0].source, source);
+    // Only the markers are left out: the photos and thumbnails are still read back, an upload and a thumbnail first.
+    assert.deepEqual(docker.checked, ['upload/a.heic', 'thumbs/a.webp', 'library/a.jpg', 'photo']);
+  });
+});
+
 test('stop before switching safely restores the old mapping and retains the copied destination', async () => {
   await movingFixture(async (move, store, root, source, step, checkpoint, server) => {
     const review = await move.review(root),

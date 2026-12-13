@@ -110,6 +110,11 @@ describe('ViewerGesture (MediaViewer.jsx:524-578)', () => {
     expect(isGestureExempt(icon)).toBe(true);
     expect(isGestureExempt(document.createElement('video'))).toBe(true);
     expect(isGestureExempt(document.createElement('img'))).toBe(false);
+    const lookAround = document.createElement('div');
+    lookAround.dataset.viewerLookAround = '';
+    const sphere = document.createElement('canvas');
+    lookAround.append(sphere);
+    expect(isGestureExempt(sphere)).toBe(true);
     expect(isGestureExempt(null)).toBe(false);
   });
 });

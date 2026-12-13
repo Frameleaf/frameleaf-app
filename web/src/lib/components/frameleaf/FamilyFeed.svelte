@@ -1,48 +1,56 @@
 <script lang="ts">
   /**
-   * Family feed (FL-861): newest-first stream of what other people in your household did —
-   * new photos in shared albums and spaces, partner arrivals, comments, likes and emoji reactions.
-   * Unknown `kind` values are skipped cleanly for forward compatibility.
+   * Family (FL-861 server, FL-875; prototype `Household.jsx` `FamilyFeed`, copy in the prototype's
+   * `notes/household/README.md`): what the people you share with added, said and reacted to, newest first
+   * and grouped by day. "You're all caught up" divides what is new since the last visit from what was
+   * already seen. Opening the page marks it seen, which clears the badge in the rail.
+   *
+   * Kinds of item this client does not know are skipped. Locked and rule-hidden photos are never in the
+   * feed: the server leaves them out.
    */
+  import { goto } from '$app/navigation';
   import Button from '$lib/components/frameleaf/Button.svelte';
-  import EmptyRow from '$lib/components/frameleaf/EmptyRow.svelte';
+  import FamilyFeedPost from '$lib/components/frameleaf/FamilyFeedPost.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
-  import ListSkeleton from '$lib/components/frameleaf/ListSkeleton.svelte';
-  import { formatDateTime } from '$lib/frameleaf/date-format';
-  import { feedAssetHref, feedTargetHref, feedUnseen, isKnownFeedKind } from '$lib/frameleaf/family-feed.svelte';
+  import PersonPhoto from '$lib/components/frameleaf/PersonPhoto.svelte';
+  import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
+  import { formatDate } from '$lib/frameleaf/date-format';
+  import { feedUnseen, isKnownFeedKind } from '$lib/frameleaf/family-feed.svelte';
+  import { Route } from '$lib/route';
   import { locale } from '$lib/stores/preferences.store';
-  import { getAssetMediaUrl } from '$lib/utils';
-  import { AssetMediaSize, getFeed, markFeedSeen, type FeedItemDto } from '@frameleaf/sdk';
-  import { Icon } from '@frameleaf/ui';
   import {
-    mdiCommentTextOutline,
-    mdiEmoticonHappyOutline,
-    mdiHeartOutline,
-    mdiImageMultipleOutline,
-    mdiNewspaperVariantOutline,
-    mdiRefresh,
-  } from '@mdi/js';
+    getFeed,
+    markFeedSeen,
+    searchUsers,
+    UserAvatarColor,
+    type FeedItemDto,
+    type UserResponseDto,
+  } from '@frameleaf/sdk';
+  import { Icon } from '@frameleaf/ui';
+  import { mdiCheckCircleOutline, mdiHomeHeart, mdiLockOutline, mdiShareVariantOutline } from '@mdi/js';
   import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
 
   const PAGE_SIZE = 30;
-  const MAX_THUMBS = 6;
+  const DAY_MS = 24 * 60 * 60 * 1000;
 
   let items = $state<FeedItemDto[]>([]);
   let nextCursor = $state<string | null>(null);
+  /** Up to when the feed was seen before this visit; null on a first visit, when everything is new. */
+  let seenAt = $state<string | null>(null);
+  let accounts = $state<UserResponseDto[]>([]);
   let loading = $state(true);
   let loadingMore = $state(false);
   let loadFailed = $state(false);
+  let filterId = $state('');
   let mounted = true;
 
-  const visibleItems = $derived(items.filter((item) => isKnownFeedKind(item.kind)));
-
-  const markSeen = async (seenAt?: string) => {
+  const markSeen = async (upTo?: string) => {
     try {
-      await markFeedSeen({ feedSeenDto: seenAt ? { seenAt } : {} });
+      await markFeedSeen({ feedSeenDto: upTo ? { seenAt: upTo } : {} });
       feedUnseen.clear();
     } catch {
-      // non-fatal; user can retry or mark seen on next visit
+      // the badge stays until the next visit
     }
   };
 
@@ -60,8 +68,8 @@
       }
       items = page?.items ?? [];
       nextCursor = page?.nextCursor ?? null;
-      const newest = items[0]?.createdAt;
-      void markSeen(newest);
+      seenAt = page?.seenAt ?? null;
+      void markSeen(items[0]?.createdAt);
     } catch {
       if (mounted && generation === feedGeneration) {
         loadFailed = true;
@@ -85,11 +93,11 @@
       if (!mounted || generation !== feedGeneration) {
         return;
       }
-      const seen = new Set(items.map((item) => item.id));
-      items = [...items, ...(page?.items ?? []).filter((item) => !seen.has(item.id))];
+      const known = new Set(items.map((item) => item.id));
+      items = [...items, ...(page?.items ?? []).filter((item) => !known.has(item.id))];
       nextCursor = page?.nextCursor ?? null;
     } catch {
-      // leave existing items intact
+      // what is shown stays; the button asks again
     } finally {
       if (mounted && generation === feedGeneration) {
         loadingMore = false;
@@ -99,81 +107,93 @@
 
   onMount(() => {
     void load();
+    // people's photos are extra: without them a person is drawn as their initial
+    void searchUsers({})
+      .then((users) => (accounts = users ?? []))
+      .catch(() => {});
     return () => {
       mounted = false;
     };
   });
 
-  const relativeTime = (iso: string) => {
-    const seconds = Math.round((new Date(iso).getTime() - Date.now()) / 1000);
-    const abs = Math.abs(seconds);
-    const rtf = new Intl.RelativeTimeFormat($locale || undefined, { numeric: 'auto' });
-    if (abs < 60) {
-      return rtf.format(seconds, 'second');
+  /** Reads the next page as the end of the list nears the screen. */
+  const nearEnd = (node: HTMLElement) => {
+    if (typeof IntersectionObserver === 'undefined') {
+      return;
     }
-    if (abs < 3600) {
-      return rtf.format(Math.round(seconds / 60), 'minute');
-    }
-    if (abs < 86_400) {
-      return rtf.format(Math.round(seconds / 3600), 'hour');
-    }
-    if (abs < 86_400 * 30) {
-      return rtf.format(Math.round(seconds / 86_400), 'day');
-    }
-    return formatDateTime(iso, { dateStyle: 'medium', timeStyle: 'short' }, $locale || undefined);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          void loadMore();
+        }
+      },
+      { rootMargin: '800px 0px' },
+    );
+    observer.observe(node);
+    return { destroy: () => observer.disconnect() };
   };
 
-  const actorName = (item: FeedItemDto) => item.actor?.name ?? $t('frameleaf_feed_former_member');
-  const placeName = (item: FeedItemDto) => item.space?.name ?? item.album?.name ?? '';
+  const posts = $derived(items.filter((item) => isKnownFeedKind(item.kind)));
+  const isNew = (item: FeedItemDto) => !seenAt || new Date(item.createdAt).getTime() > new Date(seenAt).getTime();
+  const newCount = $derived(posts.filter((item) => isNew(item)).length);
 
-  const iconFor = (kind: string) => {
-    switch (kind) {
-      case 'comment': {
-        return mdiCommentTextOutline;
-      }
-      case 'like': {
-        return mdiHeartOutline;
-      }
-      case 'reaction': {
-        return mdiEmoticonHappyOutline;
-      }
-      default: {
-        return mdiImageMultipleOutline;
+  /** Everyone with a post that is loaded, in the order they first appear. */
+  const people = $derived.by(() => {
+    const byId = new Map<string, { id: string; name: string }>();
+    for (const item of posts) {
+      if (item.actor && !byId.has(item.actor.id)) {
+        byId.set(item.actor.id, item.actor);
       }
     }
-  };
+    return [...byId.values()];
+  });
+  const asUser = (person: { id: string; name: string }): UserResponseDto =>
+    accounts.find((user) => user.id === person.id) ?? {
+      id: person.id,
+      name: person.name,
+      email: '',
+      avatarColor: UserAvatarColor.Primary,
+      profileImagePath: '',
+      profileChangedAt: '',
+    };
 
-  const headlineFor = (item: FeedItemDto) => {
-    const actor = actorName(item);
-    const target = placeName(item);
-    switch (item.kind) {
-      case 'assets_added': {
-        return $t('frameleaf_feed_assets_added', { values: { actor, count: item.count, place: target } });
-      }
-      case 'partner_assets': {
-        return $t('frameleaf_feed_partner_assets', { values: { actor, count: item.count } });
-      }
-      case 'comment': {
-        return item.assetIds.length > 0
-          ? $t('frameleaf_feed_comment_item', { values: { actor, place: target } })
-          : $t('frameleaf_feed_comment_album', { values: { actor, place: target } });
-      }
-      case 'like': {
-        return item.assetIds.length > 0
-          ? $t('frameleaf_feed_like_item', { values: { actor, place: target } })
-          : $t('frameleaf_feed_like_album', { values: { actor, place: target } });
-      }
-      case 'reaction': {
-        const emoji = item.emoji ?? '❤️';
-        return target
-          ? $t('frameleaf_feed_reaction_place', { values: { actor, emoji, place: target } })
-          : $t('frameleaf_feed_reaction_direct', { values: { actor, emoji } });
-      }
-      default: {
-        return '';
+  const shown = $derived(filterId ? posts.filter((item) => item.actor?.id === filterId) : posts);
+  /**
+   * The divider is drawn once it is certain where the new posts end: an already seen post is loaded, or
+   * there is nothing left to load.
+   */
+  const dividerKnown = $derived(!nextCursor || posts.some((item) => !isNew(item)));
+
+  const startOfDay = (value: Date | string | number) => {
+    const day = new Date(value);
+    day.setHours(0, 0, 0, 0);
+    return day.getTime();
+  };
+  const dayLabel = (value: string) => {
+    const days = Math.round((startOfDay(Date.now()) - startOfDay(value)) / DAY_MS);
+    if (days <= 1) {
+      const text = new Intl.RelativeTimeFormat($locale || undefined, { numeric: 'auto' }).format(-days, 'day');
+      return text.charAt(0).toLocaleUpperCase($locale || undefined) + text.slice(1);
+    }
+    return days < 7
+      ? formatDate(new Date(value), { weekday: 'long' }, $locale)
+      : formatDate(new Date(value), { weekday: 'long', day: 'numeric', month: 'long' }, $locale);
+  };
+  const byDay = (list: FeedItemDto[]) => {
+    const days: { day: number; label: string; posts: FeedItemDto[] }[] = [];
+    for (const item of list) {
+      const day = startOfDay(item.createdAt);
+      const last = days.at(-1);
+      if (last?.day === day) {
+        last.posts.push(item);
+      } else {
+        days.push({ day, label: dayLabel(item.createdAt), posts: [item] });
       }
     }
+    return days;
   };
+  const fresh = $derived(byDay(shown.filter((item) => isNew(item))));
+  const older = $derived(byDay(shown.filter((item) => !isNew(item))));
 </script>
 
 <div class="feed-page">
@@ -182,120 +202,115 @@
       <h1>{$t('frameleaf_feed_title')}</h1>
       <p>{$t('frameleaf_feed_subtitle')}</p>
     </div>
-    <Button disabled={loading} onclick={() => void load()}>
-      <Icon icon={mdiRefresh} size="18" aria-hidden={true} />
-      {$t('frameleaf_feed_refresh')}
-    </Button>
+    {#if !loading && !loadFailed && newCount > 0 && seenAt}
+      <span class="new-pill">{$t('frameleaf_feed_new_count', { values: { count: newCount } })}</span>
+    {/if}
   </header>
 
   {#if loading}
-    <ListSkeleton rows={4} />
+    <div class="feed" role="status" aria-label={$t('frameleaf_feed_loading')}>
+      {#each [0, 1] as index (index)}
+        <div class="skeleton-post">
+          <Skeleton variant="block" width="60%" height="2.75rem" />
+          <Skeleton variant="block" height="16rem" />
+        </div>
+      {/each}
+      <p class="quiet">{$t('frameleaf_feed_loading')}</p>
+    </div>
   {:else if loadFailed}
     <InlineError message={$t('frameleaf_feed_load_failed')} onRetry={() => void load()} />
-  {:else if visibleItems.length === 0}
-    <EmptyRow
-      icon={mdiNewspaperVariantOutline}
-      title={$t('frameleaf_feed_empty_title')}
-      message={$t('frameleaf_feed_empty_body')}
-    />
+  {:else if posts.length === 0}
+    <div class="empty">
+      <span aria-hidden="true"><Icon icon={mdiHomeHeart} size="36" /></span>
+      <strong>{$t('frameleaf_feed_empty_title')}</strong>
+      <p>{$t('frameleaf_feed_empty_body')}</p>
+      <Button variant="primary" onclick={() => void goto(Route.albums())}>
+        <Icon icon={mdiShareVariantOutline} size="1.125em" aria-hidden />
+        {$t('frameleaf_feed_empty_action')}
+      </Button>
+    </div>
   {:else}
-    <ol class="stream">
-      {#each visibleItems as item (item.id)}
-        {@const targetHref = feedTargetHref(item)}
-        {@const shownIds = item.assetIds.slice(0, MAX_THUMBS)}
-        {@const remaining = Math.max(0, item.count - shownIds.length)}
-        <li class="card">
-          <div class="card-head">
-            <span class="kind-icon" aria-hidden="true">
-              {#if item.kind === 'reaction' && item.emoji}
-                <span class="reaction-badge">{item.emoji}</span>
-              {:else}
-                <Icon icon={iconFor(item.kind)} size="18" />
-              {/if}
-            </span>
-            <div class="meta">
-              <p class="headline">
-                {headlineFor(item)}
-                {#if targetHref && placeName(item)}
-                  <a class="target-link" href={targetHref}
-                    >{$t('frameleaf_feed_open_place', { values: { place: placeName(item) } })}</a
-                  >
-                {/if}
-              </p>
-              <time
-                datetime={item.createdAt}
-                title={formatDateTime(
-                  item.createdAt,
-                  { dateStyle: 'medium', timeStyle: 'short' },
-                  $locale || undefined,
-                )}
-              >
-                {relativeTime(item.createdAt)}
-              </time>
-            </div>
-          </div>
-
-          {#if item.kind === 'comment' && item.comment}
-            <blockquote class="comment">{item.comment}</blockquote>
-          {/if}
-
-          {#if shownIds.length > 0}
-            <div class="thumbs">
-              {#each shownIds as assetId (assetId)}
-                <a class="thumb" href={feedAssetHref(item, assetId)} aria-label={$t('frameleaf_feed_open_item')}>
-                  <img
-                    src={getAssetMediaUrl({ id: assetId, size: AssetMediaSize.Thumbnail })}
-                    alt=""
-                    loading="lazy"
-                    draggable="false"
-                  />
-                </a>
-              {/each}
-              {#if remaining > 0}
-                {#if targetHref}
-                  <a class="more-thumb" href={targetHref}>
-                    {$t('frameleaf_feed_more_items', { values: { count: remaining } })}
-                  </a>
-                {:else}
-                  <span class="more-thumb">
-                    {$t('frameleaf_feed_more_items', { values: { count: remaining } })}
-                  </span>
-                {/if}
-              {/if}
-            </div>
-          {/if}
-        </li>
+    <div class="chips" role="group" aria-label={$t('frameleaf_feed_filter_label')}>
+      <button type="button" class="chip is-text" aria-pressed={filterId === ''} onclick={() => (filterId = '')}>
+        {$t('frameleaf_feed_filter_all')}
+      </button>
+      {#each people as person (person.id)}
+        <button
+          type="button"
+          class="chip"
+          aria-pressed={filterId === person.id}
+          onclick={() => (filterId = filterId === person.id ? '' : person.id)}
+        >
+          <PersonPhoto user={asUser(person)} size="sm" />
+          {person.name}
+        </button>
       {/each}
-    </ol>
+    </div>
 
-    {#if nextCursor}
-      <div class="pager">
-        <Button disabled={loadingMore} onclick={() => void loadMore()}>
-          {loadingMore ? $t('loading') : $t('frameleaf_feed_load_more')}
-        </Button>
-      </div>
-    {/if}
+    <div class="feed">
+      {#each fresh as day (day.day)}
+        <section class="day" aria-label={day.label}>
+          <h2>{day.label}</h2>
+          {#each day.posts as item (item.id)}
+            <FamilyFeedPost {item} {accounts} />
+          {/each}
+        </section>
+      {/each}
+      {#if dividerKnown}
+        <div class="caught-up" role="note">
+          <span aria-hidden="true"><Icon icon={mdiCheckCircleOutline} size="32" /></span>
+          <strong>{$t('frameleaf_feed_caught_up')}</strong>
+          {#if seenAt && older.length > 0}
+            <p>
+              {$t('frameleaf_feed_caught_up_body', {
+                values: {
+                  day: formatDate(new Date(seenAt), { weekday: 'long', day: 'numeric', month: 'long' }, $locale),
+                },
+              })}
+            </p>
+          {/if}
+        </div>
+      {/if}
+      {#each older as day (day.day)}
+        <section class="day" aria-label={day.label}>
+          <h2>{day.label}</h2>
+          {#each day.posts as item (item.id)}
+            <FamilyFeedPost {item} {accounts} seen />
+          {/each}
+        </section>
+      {/each}
+      {#if nextCursor}
+        <div class="pager" use:nearEnd>
+          <Button disabled={loadingMore} onclick={() => void loadMore()}>
+            {loadingMore ? $t('loading') : $t('frameleaf_feed_load_more')}
+          </Button>
+        </div>
+      {/if}
+      <p class="privacy">
+        <Icon icon={mdiLockOutline} size="14" aria-hidden />
+        {$t('frameleaf_feed_privacy')}
+      </p>
+    </div>
   {/if}
 </div>
 
 <style>
+  /* Prototype `.hh-feed-page`: one readable column of posts. */
   .feed-page {
-    display: grid;
-    gap: var(--fl-space-6);
-    max-width: 880px;
+    max-width: 45rem;
     margin: 0 auto;
-    padding: var(--fl-space-6);
+    padding: var(--fl-space-8) var(--fl-space-6) var(--fl-space-12);
     color: var(--fl-text);
   }
   .head {
     display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
+    align-items: flex-start;
     justify-content: space-between;
-    gap: var(--fl-space-4);
+    gap: var(--fl-space-6);
+    margin-bottom: var(--fl-space-6);
   }
   h1 {
-    margin: 0 0 var(--fl-space-1);
+    margin: 0 0 var(--fl-space-2);
     font-size: var(--fl-font-display);
   }
   .head p {
@@ -303,114 +318,127 @@
     color: var(--fl-muted);
     font-size: var(--fl-font-callout);
   }
-  .stream {
-    display: grid;
-    gap: var(--fl-space-4);
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .card {
-    display: grid;
-    gap: var(--fl-space-3);
-    padding: var(--fl-space-4) var(--fl-space-5);
-    border: 1px solid var(--fl-border);
-    border-radius: var(--fl-radius-card);
-    background: var(--fl-panel);
-  }
-  .card-head {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--fl-space-3);
-  }
-  .kind-icon {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 34px;
-    height: 34px;
-    border-radius: var(--fl-radius-control);
-    background: var(--fl-accent-soft);
-    color: var(--fl-accent);
-  }
-  .reaction-badge {
-    font-size: 1rem;
-    line-height: 1;
-  }
-  .meta {
-    display: grid;
-    gap: var(--fl-space-1);
-    min-width: 0;
-  }
-  .headline {
-    margin: 0;
-    font-size: var(--fl-font-size);
-    line-height: 1.4;
-  }
-  .target-link {
-    margin-inline-start: var(--fl-space-2);
-    color: var(--fl-accent);
+  .new-pill {
+    padding: var(--fl-space-2) var(--fl-space-4);
+    color: var(--fl-accent-text);
     font-size: var(--fl-font-small);
     font-weight: 600;
-    text-decoration: none;
+    white-space: nowrap;
+    background: var(--fl-accent);
+    border-radius: var(--fl-radius-pill);
   }
-  .target-link:hover {
-    text-decoration: underline;
-  }
-  time {
-    color: var(--fl-muted);
-    font-size: var(--fl-font-small);
-  }
-  .comment {
-    margin: 0;
-    padding: var(--fl-space-2) var(--fl-space-3);
-    border-inline-start: 3px solid var(--fl-border-strong, var(--fl-border));
-    background: var(--fl-raised);
-    border-radius: 0 var(--fl-radius-control) var(--fl-radius-control) 0;
-    font-size: var(--fl-font-callout);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-  .thumbs {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(84px, 108px));
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
     gap: var(--fl-space-2);
   }
-  .thumb,
-  .more-thumb {
-    display: grid;
-    place-items: center;
-    aspect-ratio: 1;
-    overflow: hidden;
-    border: 1px solid var(--fl-border);
-    border-radius: var(--fl-radius-control);
-    background: var(--fl-raised);
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--fl-space-2);
+    min-height: 2.5rem;
+    padding: var(--fl-space-1) var(--fl-space-4) var(--fl-space-1) var(--fl-space-1);
     color: var(--fl-text);
-    text-decoration: none;
+    font: inherit;
+    background: var(--fl-panel);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-pill);
+    cursor: pointer;
   }
-  .thumb img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
+  .chip.is-text {
+    padding: var(--fl-space-1) var(--fl-space-4);
   }
-  .more-thumb {
+  .chip:hover {
+    background: var(--fl-raised);
+  }
+  .chip[aria-pressed='true'] {
+    background: var(--fl-accent-soft);
+    border-color: var(--fl-accent);
+  }
+
+  .feed {
+    display: grid;
+    gap: var(--fl-space-8);
+    margin-top: var(--fl-space-8);
+  }
+  .day {
+    display: grid;
+    gap: var(--fl-space-5);
+  }
+  .day > h2 {
+    margin: 0;
+    color: var(--fl-muted);
     font-size: var(--fl-font-small);
     font-weight: 600;
+  }
+  .skeleton-post {
+    display: grid;
+    gap: var(--fl-space-4);
+    padding: var(--fl-space-5);
+    background: var(--fl-panel);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-card);
+  }
+  .quiet {
+    margin: 0;
+    color: var(--fl-muted);
+    text-align: center;
+  }
+
+  .caught-up,
+  .empty {
+    display: grid;
+    justify-items: center;
+    gap: var(--fl-space-2);
+    padding: var(--fl-space-6);
+    text-align: center;
+  }
+  .caught-up {
+    border-top: 1px solid var(--fl-border);
+    border-bottom: 1px solid var(--fl-border);
+  }
+  .caught-up > span {
+    color: var(--fl-accent);
+  }
+  .caught-up p,
+  .empty p {
+    max-width: 32rem;
+    margin: 0;
     color: var(--fl-muted);
   }
-  .thumb:focus-visible,
-  .more-thumb:focus-visible,
-  .target-link:focus-visible {
-    outline: var(--fl-focus-ring);
-    outline-offset: var(--fl-focus-offset);
+  .empty {
+    gap: var(--fl-space-3);
+    margin-top: var(--fl-space-10);
+    padding: var(--fl-space-12) var(--fl-space-6);
+  }
+  .empty > span {
+    color: var(--fl-muted);
+  }
+  .empty p {
+    margin-bottom: var(--fl-space-3);
   }
   .pager {
     display: flex;
     justify-content: center;
   }
-  @media (max-width: 640px) {
+  .privacy {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--fl-space-2);
+    margin: 0;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+    text-align: center;
+  }
+  @media (max-width: 767px) {
     .feed-page {
-      padding: var(--fl-space-4);
+      padding: var(--fl-space-5) var(--fl-space-4) var(--fl-space-10);
+    }
+    .feed {
+      gap: var(--fl-space-6);
+      margin-top: var(--fl-space-4);
     }
   }
 </style>

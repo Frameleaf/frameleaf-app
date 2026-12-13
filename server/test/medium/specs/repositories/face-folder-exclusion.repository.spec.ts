@@ -1,5 +1,5 @@
 import { Kysely } from 'kysely';
-import { AssetFileType, SourceType } from 'src/enum.js';
+import { AssetFileType, AssetVisibility, SourceType } from 'src/enum.js';
 import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
@@ -110,6 +110,40 @@ describe('face folder exclusions', () => {
       .where('assetId', '=', kept.id)
       .executeTakeFirstOrThrow();
     expect(status.facesRecognizedAt).not.toBeNull();
+  });
+
+  it('FL-1946: a photo hidden or in Trash while its folder was left out waits for faces once the folder is back', async () => {
+    const { ctx, people, jobs } = setup();
+    const { user: owner } = await ctx.newUser();
+    const hidden = await photo(ctx, owner.id, '/photos/scan/hidden.jpg');
+    const trashed = await photo(ctx, owner.id, '/photos/scan/trashed.jpg');
+    const exclusion = await people.createFaceFolderExclusion(owner.id, '/photos/scan/');
+    await ctx.database
+      .updateTable('asset')
+      .set({ visibility: AssetVisibility.Hidden })
+      .where('id', '=', hidden.id)
+      .execute();
+    await ctx.database.updateTable('asset').set({ deletedAt: new Date() }).where('id', '=', trashed.id).execute();
+    await people.markFaceFolderExcludedDetected(owner.id);
+
+    await people.deleteFaceFolderExclusion(owner.id, exclusion.id);
+    await people.resetFaceFolderDetected(owner.id, '/photos/scan/');
+
+    const status = await ctx.database
+      .selectFrom('asset_job_status')
+      .select('facesRecognizedAt')
+      .where('assetId', 'in', [hidden.id, trashed.id])
+      .execute();
+    expect(status.map((row) => row.facesRecognizedAt)).toEqual([null, null]);
+
+    // shown again and restored, the overnight check offers both
+    await ctx.database
+      .updateTable('asset')
+      .set({ visibility: AssetVisibility.Timeline, deletedAt: null })
+      .where('id', 'in', [hidden.id, trashed.id])
+      .execute();
+    const offered = (await jobs.selectionForDetectFacesJob(false).execute()).map(({ id }) => id);
+    expect(offered).toEqual(expect.arrayContaining([hidden.id, trashed.id]));
   });
 
   it('previews and removes only the faces no one confirmed', async () => {

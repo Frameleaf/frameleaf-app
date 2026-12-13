@@ -9,6 +9,9 @@
    *
    * The message is announced when it appears (`role="alert"`). While `retrying` the button is
    * disabled and shows the spinner. `compact` is a single row for a list row or a small card.
+   *
+   * FL-1906: the root carries `fl-scope`, so its `.button` is drawn the same in surfaces outside
+   * `.frameleaf` (the photo viewer's panels) as inside it.
    */
   import Spinner from '$lib/components/frameleaf/Spinner.svelte';
   import { ICON_SIZE } from '$lib/frameleaf/tokens';
@@ -42,7 +45,7 @@
   } = $props();
 </script>
 
-<div class="fl-inline-error" class:compact role="alert" data-testid="frameleaf-inline-error">
+<div class="fl-inline-error fl-scope" class:compact role="alert" data-testid="frameleaf-inline-error">
   <span class="icon" aria-hidden="true"><Icon {icon} size={compact ? ICON_SIZE.lg : ICON_SIZE.hero} /></span>
   <div class="copy">
     {#if title}<p class="title">{title}</p>{/if}

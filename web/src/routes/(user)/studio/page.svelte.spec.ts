@@ -3,7 +3,9 @@ import {
   createStudioExportBatch,
   exportStudioProjectBundle,
   getMediaOperation,
+  listMlDestinations,
   MediaOperationDestination,
+  MlDestinationKind,
   StudioExportSubtitleMode,
 } from '@frameleaf/sdk';
 import { toastManager } from '@frameleaf/ui';
@@ -14,6 +16,7 @@ import { studioCaptionExportSidecars } from '$lib/frameleaf/studio/caption-langu
 import { createStudioCommandEnvelope } from '$lib/frameleaf/studio/commands';
 import { emptyStudioCapabilities } from '$lib/frameleaf/studio/host-contract';
 import { authManager } from '$lib/managers/auth-manager.svelte';
+import { getCloudManager } from '$lib/managers/get-cloud-manager.svelte';
 import { downloadBlob } from '$lib/utils';
 import { deferredPromise } from '@test-data/deferred';
 import { preferencesFactory } from '@test-data/factories/preferences-factory';
@@ -36,10 +39,14 @@ const harness = vi.hoisted(() => ({
           requestExport: () => void;
           setDirty: (dirty: boolean) => void;
           submitCommands: (envelopes: object[]) => Promise<{ status: string }[]>;
+          startCloudCaptions: (request: object) => Promise<{ id: string; clipId: string } | null>;
         };
         onExport?: () => void;
       }
     | undefined,
+  /** The Cloud price dialog on show. */
+  cloudJob: undefined as
+    { open: boolean; summary: string; onSubmitted: (job: object) => void; onDismissed: () => void } | undefined,
   bundleDialog: undefined as { onConfirm: (includeMedia: boolean) => void } | undefined,
   /** The capabilities the host reports, once set. */
   capabilities: undefined as object | undefined,
@@ -66,6 +73,11 @@ vi.mock('$lib/components/frameleaf/StudioBundleExportDialog.svelte', () => ({
 vi.mock('$lib/components/frameleaf/StudioExportDialog.svelte', () => ({
   default: (_anchor: unknown, props: NonNullable<typeof harness.exportDialog>) => {
     harness.exportDialog = props;
+  },
+}));
+vi.mock('$lib/components/frameleaf/cloud/CloudJobDialog.svelte', () => ({
+  default: (_anchor: unknown, props: NonNullable<typeof harness.cloudJob>) => {
+    harness.cloudJob = props;
   },
 }));
 vi.mock('$lib/frameleaf/studio/frame-engine', () => ({ registerFrameStudioEngine: vi.fn() }));
@@ -142,6 +154,8 @@ vi.mock('@frameleaf/sdk', async (original) => ({
   createStudioExport: vi.fn(),
   createStudioExportBatch: vi.fn(),
   getMediaOperation: vi.fn(),
+  listMlDestinations: vi.fn(),
+  estimateStudioTranscription: vi.fn().mockRejectedValue(new Error('not priced here')),
   exportStudioProjectBundle: vi.fn(),
 }));
 
@@ -622,4 +636,117 @@ describe('delivery batch recovery', () => {
       expect(harness.exportDialog!.open).toBe(true);
     },
   );
+});
+
+describe('Cloud captions before Frameleaf Cloud is set up (FL-2064)', () => {
+  const cloud = [{ id: 'cloud-1', kind: MlDestinationKind.FrameleafCloud }];
+  const one = { clipId: 'clip-a', language: 'auto', name: 'a.mp4' };
+  const clips = [
+    { clipId: 'clip-a', name: 'a.mp4' },
+    { clipId: 'clip-b', name: 'b.mp4' },
+  ];
+  const inBatch = (id: string, index: number) => ({ ...clips[index], language: 'auto', batch: { id, index, clips } });
+  const start = (request: object) => harness.host!.services.startCloudCaptions(request);
+  const sheet = () => vi.waitFor(() => expect(getCloudManager.request?.feature).toBe('processing'));
+  /** What GetCloudSheet does once nothing is missing. */
+  const finishSetUp = () => {
+    getCloudManager.request!.onDone?.();
+    getCloudManager.close();
+  };
+  const priced = (name: string) => vi.waitFor(() => expect(harness.cloudJob?.summary).toBe(name));
+
+  beforeEach(async () => {
+    localStorage.clear();
+    authManager.setUser(userAdminFactory.build());
+    authManager.setPreferences(preferencesFactory.build());
+    vi.mocked(listMlDestinations).mockReset();
+    vi.mocked(listMlDestinations)
+      .mockResolvedValueOnce([])
+      .mockResolvedValue(cloud as never);
+    render(StudioPage, { data });
+    await vi.waitFor(() => expect(harness.session).toBeDefined());
+    await tick();
+  });
+
+  afterEach(() => {
+    getCloudManager.close();
+    harness.cloudJob = undefined;
+    harness.host = undefined;
+    harness.session = undefined;
+  });
+
+  it('shows the price of the same clip once set-up finishes', async () => {
+    const started = start(one);
+    await sheet();
+    expect(harness.cloudJob).toBeUndefined();
+    finishSetUp();
+    await priced('a.mp4');
+    harness.cloudJob!.onSubmitted({ operationId: 'job-1' });
+    await expect(started).resolves.toMatchObject({ id: 'job-1', clipId: 'clip-a' });
+  });
+
+  it('sends nothing when the sheet is closed, and can be asked again', async () => {
+    const started = start(one);
+    await sheet();
+    getCloudManager.close();
+    await expect(started).resolves.toBeNull();
+    expect(harness.cloudJob).toBeUndefined();
+
+    const again = start(one);
+    await priced('a.mp4');
+    harness.cloudJob!.onDismissed();
+    await expect(again).resolves.toBeNull();
+  });
+
+  it('carries a batch on from its first clip, then prices the next', async () => {
+    const first = start(inBatch('batch-on', 0));
+    await sheet();
+    finishSetUp();
+    await priced('a.mp4');
+    harness.cloudJob!.onSubmitted({ operationId: 'job-1' });
+    await expect(first).resolves.toMatchObject({ id: 'job-1' });
+
+    const second = start(inBatch('batch-on', 1));
+    await priced('b.mp4');
+    harness.cloudJob!.onDismissed();
+    await expect(second).resolves.toBeNull();
+  });
+
+  it('stops the whole batch when the sheet is closed', async () => {
+    const first = start(inBatch('batch-off', 0));
+    await sheet();
+    getCloudManager.close();
+    await expect(first).resolves.toBeNull();
+    await expect(start(inBatch('batch-off', 1))).resolves.toBeNull();
+    expect(getCloudManager.request).toBeNull();
+    expect(harness.cloudJob).toBeUndefined();
+  });
+
+  it.each([
+    [
+      'the project has a newer revision',
+      () => {
+        const { state, onChange } = harness.session!;
+        onChange({ ...state, project: { ...(state.project as object), revision: 4 } });
+      },
+    ],
+    ['someone else is signed in', () => authManager.setUser(userAdminFactory.build())],
+  ])('shows no price when %s by the time set-up finishes', async (_, change) => {
+    const started = start(one);
+    await sheet();
+    change();
+    await tick();
+    finishSetUp();
+    await expect(started).resolves.toBeNull();
+    expect(harness.cloudJob).toBeUndefined();
+  });
+
+  it('reports a failure when Cloud is still missing after set-up', async () => {
+    vi.mocked(listMlDestinations).mockReset();
+    vi.mocked(listMlDestinations).mockResolvedValue([]);
+    const started = start(one);
+    await sheet();
+    finishSetUp();
+    await expect(started).rejects.toThrow('not available after set-up');
+  });
 });

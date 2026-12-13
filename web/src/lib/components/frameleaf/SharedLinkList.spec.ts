@@ -561,3 +561,86 @@ describe('paging (FL-1795)', () => {
     expect(document.querySelector('.sl-end')).toBeInTheDocument();
   });
 });
+
+describe('SharedLinkList view and download counts (FL-915)', () => {
+  const cardOf = async (title: string) => (await screen.findByText(title)).closest('li') as HTMLElement;
+  const build = (name: string, more: Partial<Link>) =>
+    sharedLinkFactory.build({
+      type: SharedLinkType.Individual,
+      assets: [{ id: name, originalFileName: name } as never],
+      assetCount: 1,
+      coverAssetIds: [name],
+      allowDownload: true,
+      ...more,
+    });
+
+  it('shows each link its views, downloads and when it was last viewed', async () => {
+    serverLinks.mockResolvedValue([
+      build('beach.jpg', {
+        stats: {
+          viewCount: 1284,
+          downloadCount: 37,
+          lastViewedAt: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
+          lastDownloadedAt: null,
+        },
+      }),
+    ]);
+
+    render(SharedLinkList);
+
+    const card = within(await cardOf('beach.jpg'));
+    expect(card.getByText(en.frameleaf_sharing.stats_views)).toBeInTheDocument();
+    expect(card.getByTestId('link-views')).toHaveTextContent((1284).toLocaleString());
+    // the card's "Downloads" permission badge uses the same word, so look next to the figure
+    expect(card.getByTestId('link-downloads').parentElement).toHaveTextContent(en.frameleaf_sharing.stats_downloads);
+    expect(card.getByTestId('link-downloads')).toHaveTextContent('37');
+    expect(card.getByText(en.frameleaf_sharing.stats_last_viewed)).toBeInTheDocument();
+    expect(card.getByTestId('link-last-viewed')).toHaveTextContent('3 hours ago');
+    // once under the cards, whose visits the figures leave out
+    expect(screen.getByText(en.frameleaf_sharing.stats_note)).toBeInTheDocument();
+  });
+
+  it('says a link nobody has opened is not viewed yet', async () => {
+    serverLinks.mockResolvedValue([
+      build('never.jpg', { stats: { viewCount: 0, downloadCount: 0, lastViewedAt: null, lastDownloadedAt: null } }),
+    ]);
+
+    render(SharedLinkList);
+
+    const card = within(await cardOf('never.jpg'));
+    expect(card.getByTestId('link-views')).toHaveTextContent('0');
+    expect(card.getByTestId('link-downloads')).toHaveTextContent('0');
+    expect(card.getByTestId('link-last-viewed')).toHaveTextContent(en.frameleaf_sharing.stats_not_viewed);
+  });
+
+  it('says downloads are off, unless some were made before they were turned off', async () => {
+    const lastViewedAt = new Date(Date.now() - 26 * 60 * 60 * 1000).toISOString();
+    serverLinks.mockResolvedValue([
+      build('off.jpg', {
+        allowDownload: false,
+        stats: { viewCount: 5, downloadCount: 0, lastViewedAt, lastDownloadedAt: null },
+      }),
+      build('was-on.jpg', {
+        allowDownload: false,
+        stats: { viewCount: 5, downloadCount: 2, lastViewedAt, lastDownloadedAt: lastViewedAt },
+      }),
+    ]);
+
+    render(SharedLinkList);
+
+    const off = within(await cardOf('off.jpg'));
+    expect(off.getByTestId('link-downloads')).toHaveTextContent(en.frameleaf_sharing.stats_downloads_off);
+    expect(off.getByTestId('link-last-viewed')).toHaveTextContent('Yesterday');
+    expect(within(await cardOf('was-on.jpg')).getByTestId('link-downloads')).toHaveTextContent('2');
+  });
+
+  it('shows no figures, and no note about them, for links that carry none', async () => {
+    serverLinks.mockResolvedValue([build('plain.jpg', {})]);
+
+    render(SharedLinkList);
+
+    const card = within(await cardOf('plain.jpg'));
+    expect(card.queryByTestId('link-views')).toBeNull();
+    expect(screen.queryByText(en.frameleaf_sharing.stats_note)).toBeNull();
+  });
+});

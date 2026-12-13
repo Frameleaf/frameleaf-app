@@ -171,18 +171,23 @@
         if (auth.hasPasskeys && !password) {
           return $t(frameleaf?.linked ? 'frameleaf_privacy_ways_passkey_frameleaf' : 'frameleaf_privacy_ways_passkey');
         }
-        if (auth.hasPasskeys) {
-          return $t(
-            frameleaf?.linked
-              ? 'frameleaf_privacy_ways_passkey_password_frameleaf'
-              : 'frameleaf_privacy_ways_passkey_password',
-          );
+        // FL-2058: two-step sign-in asks for a code after the password, so the row says so
+        const twoStep = password && auth.twoFactorEnabled;
+        if (twoStep && !auth.hasPasskeys && !frameleaf?.linked) {
+          return $t('frameleaf_privacy_ways_password_two_step');
         }
-        return frameleaf?.linked
-          ? $t(password ? 'frameleaf_privacy_ways_password_frameleaf' : 'frameleaf_privacy_ways_frameleaf')
-          : $t(password ? 'frameleaf_privacy_ways_password' : 'frameleaf_privacy_password_none', {
-              values: { email: authManager.user.email || authManager.user.username || '' },
-            });
+        const ways = auth.hasPasskeys
+          ? $t(
+              frameleaf?.linked
+                ? 'frameleaf_privacy_ways_passkey_password_frameleaf'
+                : 'frameleaf_privacy_ways_passkey_password',
+            )
+          : frameleaf?.linked
+            ? $t(password ? 'frameleaf_privacy_ways_password_frameleaf' : 'frameleaf_privacy_ways_frameleaf')
+            : $t(password ? 'frameleaf_privacy_ways_password' : 'frameleaf_privacy_password_none', {
+                values: { email: authManager.user.email || authManager.user.username || '' },
+              });
+        return twoStep ? $t('frameleaf_privacy_ways_two_step', { values: { ways } }) : ways;
       }
       case 'authorized-devices': {
         return sessions

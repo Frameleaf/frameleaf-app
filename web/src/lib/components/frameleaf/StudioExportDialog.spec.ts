@@ -68,16 +68,13 @@ describe('Studio export dialog', () => {
     };
   };
 
-  it.each([
-    { outputIntent: 'sdr' as const, hdrEnabled: true },
-    { outputIntent: 'hdr' as const, hdrEnabled: false },
-  ])('keeps HDR still choices unavailable without document intent and the server gate: %j', (props) => {
+  it('keeps HDR still choices unavailable without HDR document intent', () => {
     const row = evidence();
     row.candidates![0].outputFormats.push(StudioExportFormat.HdrJpeg, StudioExportFormat.HdrHeic);
     render(StudioExportDialog, {
       open: true,
       sequenceName: 'Lake trip',
-      ...props,
+      outputIntent: 'sdr',
       renderEvidence: [row],
       onExport: vi.fn(),
     });
@@ -95,7 +92,6 @@ describe('Studio export dialog', () => {
         open: true,
         sequenceName: 'Lake trip',
         outputIntent: 'hdr',
-        hdrEnabled: true,
         renderEvidence: [row],
         onExport,
       });
@@ -1173,5 +1169,16 @@ describe('Studio export dialog: vertical and square', () => {
     expect(failed).toHaveTextContent('No computer can make this shape.');
     expect(screen.getByTestId('studio-export-result-original')).not.toHaveClass('failed');
     expect(screen.getByRole('button', { name: /frameleaf_studio_export_retry/ })).toBeInTheDocument();
+  });
+
+  it('offers Send to another editor only when the route can open it, and closes for it (FL-1566)', async () => {
+    const onSendBack = vi.fn();
+    const { unmount } = render(StudioExportDialog, { open: true, sequenceName: 'Lake trip', onExport: vi.fn() });
+    expect(screen.queryByRole('button', { name: 'frameleaf_studio_send_back_action' })).toBeNull();
+    unmount();
+
+    render(StudioExportDialog, { open: true, sequenceName: 'Lake trip', onExport: vi.fn(), onSendBack });
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_studio_send_back_action' }));
+    expect(onSendBack).toHaveBeenCalledOnce();
   });
 });

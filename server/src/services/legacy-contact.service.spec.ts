@@ -139,6 +139,12 @@ describe(LegacyContactService.name, () => {
       await expect(sut.set(owner, { contactId: OTHER, waitDays: 7 })).rejects.toBeInstanceOf(BadRequestException);
     });
 
+    it.each(['child', 'guest'])('refuses a %s account as the contact (FL-851)', async (accountKind) => {
+      mocks.user.get.mockResolvedValue({ id: CONTACT, name: 'Cara', accountKind } as never);
+      await expect(sut.set(owner, { contactId: CONTACT, waitDays: 7 })).rejects.toBeInstanceOf(BadRequestException);
+      expect(legacy.setContact).not.toHaveBeenCalled();
+    });
+
     it('needs an unlocked session when the library has a PIN, as adding a partner does', async () => {
       mocks.user.getForPinCode.mockResolvedValue({ pinCode: 'hash', password: '' });
       const locked = authFor(OWNER, 'Olivia', false, false);
@@ -187,6 +193,13 @@ describe(LegacyContactService.name, () => {
       expect(legacy.cancelWaitingClaims).toHaveBeenCalledWith(OWNER);
       expect(legacy.removeContact).toHaveBeenCalledWith(OWNER);
       expect(notifiedUsers()).toEqual([CONTACT]);
+    });
+
+    it('tells the contact they were removed when no request was waiting (FL-851)', async () => {
+      await sut.remove(owner);
+
+      expect(notifiedUsers()).toEqual([CONTACT]);
+      expect(mocks.notification.create.mock.calls[0][0].title).toContain('removed you as their legacy contact');
     });
 
     it('dropping the designation mid-release revokes it under the owner lock: the retry starts no partnership', async () => {
@@ -377,6 +390,59 @@ describe(LegacyContactService.name, () => {
     });
   });
 
+  describe('withdraw (FL-851)', () => {
+    it('the contact takes back a waiting request, and the owner is told', async () => {
+      legacy.getContact.mockResolvedValue(contactRow());
+      legacy.cancelWaitingClaims.mockResolvedValue([claimRow({ outcome: LegacyClaimOutcome.Cancelled })]);
+
+      await sut.withdraw(contactAuth, OWNER);
+
+      expect(legacy.cancelWaitingClaims).toHaveBeenCalledWith(OWNER);
+      expect(legacy.removeContact).not.toHaveBeenCalled();
+      expect(notifiedUsers()).toEqual([OWNER]);
+      expect(mocks.notification.create.mock.calls[0][0].title).toBe('Cara withdrew their request');
+    });
+
+    it('says so when nothing is waiting', async () => {
+      legacy.getContact.mockResolvedValue(contactRow());
+
+      await expect(sut.withdraw(contactAuth, OWNER)).rejects.toBeInstanceOf(BadRequestException);
+      expect(notifiedUsers()).toEqual([]);
+    });
+
+    it('someone the owner did not name cannot withdraw the contact’s request', async () => {
+      legacy.getContact.mockResolvedValue(contactRow());
+
+      await expect(sut.withdraw(otherAuth, OWNER)).rejects.toBeInstanceOf(ForbiddenException);
+      expect(legacy.cancelWaitingClaims).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('decline (FL-851)', () => {
+    it('the contact declines or steps down: the designation and a waiting request go, and the owner is told', async () => {
+      legacy.getContact.mockResolvedValue(contactRow());
+      legacy.revokeUnfinishedReleases.mockResolvedValue([CONTACT]);
+      const revoked = vi.spyOn(lockedEncryption, 'onLegacyReleasesRevoked').mockResolvedValue();
+
+      await sut.decline(contactAuth, OWNER);
+
+      expect(legacy.cancelWaitingClaims).toHaveBeenCalledWith(OWNER);
+      expect(legacy.revokeUnfinishedReleases).toHaveBeenCalledWith(OWNER);
+      expect(legacy.removeContact).toHaveBeenCalledWith(OWNER);
+      expect(revoked).toHaveBeenCalledWith(OWNER, [CONTACT]);
+      expect(notifiedUsers()).toEqual([OWNER]);
+      expect(mocks.notification.create.mock.calls[0][0].title).toBe('Cara is no longer your legacy contact');
+    });
+
+    it('someone the owner did not name cannot remove the owner’s contact', async () => {
+      legacy.getContact.mockResolvedValue(contactRow());
+
+      await expect(sut.decline(otherAuth, OWNER)).rejects.toBeInstanceOf(ForbiddenException);
+      expect(legacy.removeContact).not.toHaveBeenCalled();
+      expect(notifiedUsers()).toEqual([]);
+    });
+  });
+
   describe('refuse', () => {
     it('refusal within the wait stops release and tells the contact', async () => {
       mocks.systemMetadata.get.mockResolvedValue({ notifications: { smtp: { enabled: true } } });
@@ -515,6 +581,34 @@ describe(LegacyContactService.name, () => {
     });
   });
 
+  describe('onLegacyClaimReleased (FL-1994)', () => {
+    const notice = { claimId: CLAIM, ownerId: OWNER, contactId: CONTACT };
+
+    it('opens the Locked handover for a recorded release', async () => {
+      legacy.getClaim.mockResolvedValue(claimRow({ outcome: LegacyClaimOutcome.Released }));
+
+      await sut.onLegacyClaimReleased(notice);
+
+      expect(legacy.getClaim).toHaveBeenCalledWith(CLAIM);
+      expect(lockedEncryption.onLegacyClaimReleased).toHaveBeenCalledWith(CONTACT);
+    });
+
+    it.each([
+      ['a claim that is gone', undefined],
+      ['a claim still waiting', claimRow()],
+      ['a refused claim', claimRow({ outcome: LegacyClaimOutcome.Refused })],
+      ['a revoked release', claimRow({ outcome: LegacyClaimOutcome.Released, revokedAt: new Date() as never })],
+      ['a release to someone else', claimRow({ outcome: LegacyClaimOutcome.Released, contactId: OTHER })],
+      ['a release of someone else', claimRow({ outcome: LegacyClaimOutcome.Released, ownerId: OTHER })],
+    ])('opens nothing for %s', async (_, claim) => {
+      legacy.getClaim.mockResolvedValue(claim);
+
+      await sut.onLegacyClaimReleased(notice);
+
+      expect(lockedEncryption.onLegacyClaimReleased).not.toHaveBeenCalled();
+    });
+  });
+
   describe('handleLegacyClaimRelease', () => {
     it('a release the owner revoked before it was recorded is neither recorded nor announced', async () => {
       legacy.getDueReleases.mockResolvedValue([claimRow()]);
@@ -547,6 +641,12 @@ describe(LegacyContactService.name, () => {
       expect(lockedEncryption.onPartnershipStarted).toHaveBeenCalledWith(OWNER, CONTACT);
       expect(lockedEncryption.onLegacyClaimReleased).toHaveBeenCalledWith(CONTACT);
       expect(legacy.markPartnerStarted).toHaveBeenCalledWith(CLAIM);
+      // FL-1994: the API process is told, with identifiers only, to open the handover itself
+      expect(mocks.websocket.serverSend).toHaveBeenCalledWith('LegacyClaimReleased', {
+        claimId: CLAIM,
+        ownerId: OWNER,
+        contactId: CONTACT,
+      });
       expect(mocks.event.emit).toHaveBeenCalledWith(
         'PushNotify',
         expect.objectContaining({ type: PushEventType.AccessChanged, userIds: [CONTACT] }),

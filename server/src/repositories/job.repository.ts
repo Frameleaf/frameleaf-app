@@ -807,22 +807,6 @@ export class JobRepository {
     return row.live;
   }
 
-  /**
-   * FL-1827: whether photos are still coming in or being made ready in these queues: work running or waiting its
-   * turn, or held by library setup. A task a person paused, and work waiting on a dependency (an offline drive), are
-   * left out: they can wait for days, and Best Photos only reads what is already ready.
-   */
-  async hasIncomingWork(queues: QueueName[]): Promise<boolean> {
-    const {
-      rows: [row],
-    } = await sql<{ busy: boolean }>`select exists (select 1 from job j join job_queue q on q.name = j.queue
-      where j.queue = any(${queues}::text[]) and j.state in ('pending','waiting','active')
-        and (j.state = 'active' or (j."dependencyReason" is null and not q.paused and (j."availableAt" <> 'infinity'::timestamptz
-          or exists (select 1 from job_run r where r.id = j."runId" and r.selection->'holds'->>j.name = 'setup'))))) busy`.execute(
-      this.store.db,
-    );
-    return row.busy;
-  }
   hasDedupJob(name: QueueName, id: string) {
     return this.store.hasDedup(name, id);
   }

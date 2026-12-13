@@ -268,7 +268,7 @@ describe(ImportConnectorWorkerService.name, () => {
               sidecarId: null,
               candidates: [],
               warnings: [],
-              locked: false,
+              locked: (item as { locked?: boolean }).locked === true,
               withheld: false,
               sourceName: connection.displayName,
             } as unknown as TakeoutItem;
@@ -330,6 +330,8 @@ describe(ImportConnectorWorkerService.name, () => {
   };
 
   let clock: number;
+  let assets: Record<string, any>;
+  let tags: Record<string, any>;
 
   beforeEach(async () => {
     directory = await mkdtemp(path.join(tmpdir(), 'frameleaf-import-connector-'));
@@ -419,7 +421,13 @@ describe(ImportConnectorWorkerService.name, () => {
         },
       ),
     };
-    const assets = {
+    tags = {
+      upsert: vi.fn((_auth: unknown, dto: { tags: string[] }) =>
+        Promise.resolve(dto.tags.map((value) => ({ id: `tag:${value}`, value }))),
+      ),
+      bulkTagAssets: vi.fn(),
+    };
+    assets = {
       lock: vi.fn(),
       fillMissingMetadata: vi.fn().mockResolvedValue(true),
       update: vi.fn((_auth: unknown, id: string, update: { description?: string; isFavorite?: boolean }) => {
@@ -467,6 +475,8 @@ describe(ImportConnectorWorkerService.name, () => {
       { relinkOne: vi.fn() } as never,
       config as never,
       sut,
+      tags as never,
+      {} as never,
     );
   });
 
@@ -693,6 +703,43 @@ describe(ImportConnectorWorkerService.name, () => {
     expect(library).toHaveLength(1);
     expect(library[0].checksum).toBe(sha256(data));
     expect(runs.get(importId)!.phase).toBe('completed');
+  });
+
+  it("carries a source's keywords into tags and its private files into Locked", async () => {
+    source.files = [
+      remote({ path: 'Trips/tagged.jpg', tags: ['Italy', ' Rome ', 'Italy', ''] }),
+      remote({ path: 'Trips/hidden.jpg', locked: true }),
+      remote({ path: 'Trips/plain.jpg' }),
+    ];
+    const importId = await startScan();
+    await runQueued();
+    startImport(importId);
+    await runQueued();
+
+    const idOf = (name: string) => library.find((asset) => asset.filename === name)!.id;
+    expect(tags.upsert).toHaveBeenCalledTimes(1);
+    expect(tags.upsert).toHaveBeenCalledWith(expect.anything(), { tags: ['Italy', 'Rome'] });
+    expect(tags.bulkTagAssets).toHaveBeenCalledWith(expect.anything(), {
+      assetIds: [idOf('tagged.jpg')],
+      tagIds: ['tag:Italy', 'tag:Rome'],
+    });
+    // Locked with the asset and once more before anything else is written; a Locked photo joins no album.
+    expect(assetMedia.uploadAsset.mock.calls.filter(([, dto]) => dto.visibility === 'locked')).toHaveLength(1);
+    expect(assets.lock).toHaveBeenCalledTimes(1);
+    expect(assets.lock).toHaveBeenCalledWith(expect.anything(), { ids: [idOf('hidden.jpg')] });
+    expect(albumNamed('Trips')!.toSorted()).toEqual([idOf('tagged.jpg'), idOf('plain.jpg')].toSorted());
+  });
+
+  it('does not import a file whose details the source cannot give, so nothing private arrives unlocked', async () => {
+    source.files = [remote({ path: 'Trips/hidden.jpg', locked: true })];
+    const importId = await startScan();
+    await runQueued();
+    source.failDetails = true;
+    startImport(importId);
+    await runQueued({ itemRetryUsed: true });
+
+    expect(stateOf('Trips/hidden.jpg')).toBe('failed');
+    expect(assetMedia.uploadAsset).not.toHaveBeenCalled();
   });
 
   it('reports a file that is gone by download time and imports the rest', async () => {

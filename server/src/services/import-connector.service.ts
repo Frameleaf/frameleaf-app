@@ -27,6 +27,7 @@ import {
   remoteSourceProvider,
   remoteSourceProviders,
 } from 'src/import-connectors/remote-source.js';
+import { smugmugEnabled, smugmugRemoteSourceProvider } from 'src/import-connectors/smugmug.source.js';
 import { webdavRemoteSourceProvider } from 'src/import-connectors/webdav.source.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
@@ -132,6 +133,10 @@ export class ImportConnectorService {
     registerRemoteSource(this.signIn.dropbox);
     registerRemoteSource(this.signIn.onedrive);
     registerRemoteSource(this.signIn.googleDrive);
+    // FL-1047: SmugMug reads, but nothing lets people connect it yet, so it is offered only where it is switched on.
+    if (smugmugEnabled()) {
+      registerRemoteSource(smugmugRemoteSourceProvider());
+    }
     if (this.config.getEnv().environment === FrameleafEnvironment.Testing) {
       registerRemoteSource(fakeRemoteSourceProvider);
     }

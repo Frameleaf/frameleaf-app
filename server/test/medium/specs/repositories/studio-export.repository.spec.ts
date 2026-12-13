@@ -1445,7 +1445,7 @@ describe(StudioExportRepository.name, () => {
         await Promise.all([blocker, revocation.settled, publishing?.settled]);
       }
 
-      expect(await revocation.settled).toEqual([{ status: 'fulfilled', value: undefined }]);
+      expect(await revocation.settled).toEqual([{ status: 'fulfilled', value: [] }]);
       expect(await publishing!.settled).toMatchObject([{ status: 'rejected', reason: { code: 'source-access-lost' } }]);
       const albums = await defaultDatabase
         .selectFrom('album')

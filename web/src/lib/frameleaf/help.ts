@@ -68,6 +68,7 @@ const SCREEN_NAMES: Record<string, string> = {
   explore: 'explore',
   search: 'search',
   memories: 'memories',
+  create: 'frameleaf_create_title',
   map: 'map',
   places: 'places',
   sharing: 'sharing',

@@ -92,6 +92,31 @@ export class LegacyContactController {
     return this.service.claim(auth, ownerId);
   }
 
+  @Delete('legacy-contact/:ownerId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Authenticated({ permission: Permission.PartnerUpdate })
+  @Endpoint({
+    summary: 'Decline or step down as a legacy contact',
+    description:
+      'As the person they named, decline the invitation or step down later. A waiting request is cancelled; they are told.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  declineLegacyContact(@Auth() auth: AuthDto, @Param() { ownerId }: LegacyOwnerParamDto): Promise<void> {
+    return this.service.decline(auth, ownerId);
+  }
+
+  @Delete('legacy-contact/:ownerId/claims')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Authenticated({ permission: Permission.PartnerUpdate })
+  @Endpoint({
+    summary: 'Withdraw your request for a library',
+    description: 'As their legacy contact, take back a waiting request. Nothing is shared; they are told.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  withdrawLegacyClaim(@Auth() auth: AuthDto, @Param() { ownerId }: LegacyOwnerParamDto): Promise<void> {
+    return this.service.withdraw(auth, ownerId);
+  }
+
   @Post('legacy-claims/:id/refuse')
   @HttpCode(HttpStatus.OK)
   @Authenticated({ permission: Permission.PartnerUpdate })

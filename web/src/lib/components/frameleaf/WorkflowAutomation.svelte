@@ -243,7 +243,8 @@
         </div>
       {/if}
       <p>
-        <strong>{summary}</strong>
+        <!-- A time such as "9:00 a.m." already ends the sentence. -->
+        <strong>{summary.replace(/\.\.$/, '.')}</strong>
         {$t('frameleaf_workflows.timezone', { values: { timezone: place } })}
         {nextRunAt
           ? $t('frameleaf_workflows.next_run', {

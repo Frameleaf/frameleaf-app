@@ -378,6 +378,41 @@ describe('memory stories', () => {
       });
     });
 
+    // FL-970
+    it("titles a weekly recap from its week, in the viewer's language, not from the stored English title", () => {
+      const weekly = {
+        ...memory(MemoryType.EventStory, {
+          kind: 'event_story',
+          year: 2026,
+          startDate: '2026-11-02',
+          endDate: '2026-11-08',
+          dayCount: 7,
+          assetCount: 42,
+          title: 'Your week: Nov 2–8',
+        }),
+        recap: { week: '2026-11-02', generatedBy: 'template' },
+      };
+      const range = (locale: string, monday: string, sunday: string) =>
+        new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', timeZone: 'UTC' }).formatRange(
+          new Date(`${monday}T00:00:00.000Z`),
+          new Date(`${sunday}T00:00:00.000Z`),
+        );
+
+      expect(memoryHeadline(weekly, { t, locale: 'en' })).toEqual({
+        title: `Your week: ${range('en', '2026-11-02', '2026-11-08')}`,
+        subtitle: '0 items',
+      });
+      expect(memoryHeadline(weekly, { t, locale: 'de' }).title).toContain(range('de', '2026-11-02', '2026-11-08'));
+      // a week that crosses a month names both
+      const crossing = { ...weekly, recap: { week: '2026-11-30', generatedBy: 'template' } };
+      expect(memoryHeadline(crossing, { t, locale: 'en' }).title).toBe(
+        `Your week: ${range('en', '2026-11-30', '2026-12-06')}`,
+      );
+      // the owner's own title still wins, and an event story without the marker is unchanged
+      expect(memoryHeadline({ ...weekly, title: 'Half term' }, { t, locale: 'en' }).title).toBe('Half term');
+      expect(memoryHeadline(eventStory, { t, locale: 'en' }).title).toBe('Lisbon, Portugal');
+    });
+
     // FL-356
     it('reads one day at a landmark as a day out, and a longer stay by the place', () => {
       const landmark = { id: 'Q181185', name: 'Disneyland Park', kind: 'theme_park' };
