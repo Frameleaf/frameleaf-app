@@ -274,6 +274,13 @@ describe(AssetDevelopService.name, () => {
       render: false,
     });
     expect(developRepository.create.mock.calls[1][0]).toMatchObject({ hdrSource: true, recipeVersion: 6 });
+    // a patch that brings the key frame itself, over an ordinary version, stays version 1 too
+    await sut.save(authStub.user1, asset.id, {
+      recipe: { version: 1, keyFrame: { timeMs: 1000 } },
+      sourceRevisionId: motion.id,
+      render: false,
+    });
+    expect(developRepository.create.mock.calls[2][0]).toMatchObject({ hdrSource: false, recipeVersion: 1 });
   });
 
   it('refuses a save and a preview of a Locked original whose key the viewer is not allowed, though it is loaded', async () => {

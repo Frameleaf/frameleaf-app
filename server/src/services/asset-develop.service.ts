@@ -286,15 +286,17 @@ export class AssetDevelopService {
   async save(auth: AuthDto, assetId: string, dto: AssetDevelopSaveDto): Promise<AssetDevelopRevisionResponseDto> {
     await requireAccess(this.accessRepository, { auth, permission: Permission.AssetEditCreate, ids: [assetId] });
     const asset = await this.requireEditableStill(assetId);
-    // A patch over a key-frame version (a Live Photo's motion frame) inherits the key frame, which stays version 1:
-    // carrying the patch alone to HDR would refuse the save for a version mismatch.
+    // A key-frame version (a Live Photo's motion frame) stays version 1, whether the key frame comes with this patch
+    // or is inherited from the version it patches: carrying only one side to HDR would refuse the save for a
+    // version mismatch.
     const inherited =
       dto.sourceRevisionId && !dto.replaceRecipe
         ? (await this.assetDevelopRepository.get(dto.sourceRevisionId))?.recipe
         : undefined;
-    const hdrSource =
-      !(inherited?.version === 1 && 'keyFrame' in inherited && inherited.keyFrame) &&
-      (await this.isHdrSource(asset, { viewerId: lockedViewerOf(auth) }));
+    const keyFramed = [inherited, dto.recipe as Record<string, unknown>].some(
+      (recipe) => recipe?.version === 1 && !!(recipe as Record<string, unknown>).keyFrame,
+    );
+    const hdrSource = !keyFramed && (await this.isHdrSource(asset, { viewerId: lockedViewerOf(auth) }));
     const recipe = hdrRecipeFor(developEnvelope(dto.recipe), hdrSource);
     if (recipe.version === 2 && recipe.sensorCanvas)
       throw new BadRequestException('The mask drawing canvas is for previews only');
