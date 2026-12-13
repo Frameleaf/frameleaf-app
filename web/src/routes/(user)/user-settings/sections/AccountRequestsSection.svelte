@@ -297,8 +297,9 @@
   >
     <div class="approve" bind:this={approveBody}>
       <p class="who">
-        {request.email}{#if request.message}
-          · {$t('frameleaf_account_request_quoted', { values: { message: request.message } })}{/if}
+        {request.message
+          ? `${request.email} · ${$t('frameleaf_account_request_quoted', { values: { message: request.message } })}`
+          : request.email}
       </p>
       <div class="part">
         <span class="label">{$t('frameleaf_userpage_kind')}</span>
