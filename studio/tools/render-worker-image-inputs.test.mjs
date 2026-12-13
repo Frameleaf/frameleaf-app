@@ -202,8 +202,6 @@ for (const format of ['jpeg', 'heic'])
       const input = claim.inputs.get(`library-asset:${mediaId}`);
       input.bytes = Buffer.from(original);
       input.sha256 = createHash('sha256').update(original).digest('hex');
-      const previous = process.env.FRAMELEAF_HDR_IMAGES;
-      process.env.FRAMELEAF_HDR_IMAGES = 'experimental';
       let adapted;
       try {
         adapted = await createClaimImageInputs(claim, () => true);
@@ -286,15 +284,8 @@ for (const format of ['jpeg', 'heic'])
         await adapted.dispose();
         assert.ok(raster.rgba.every((value) => value === 0));
         assert.deepEqual(input.bytes, original);
-        delete process.env.FRAMELEAF_HDR_IMAGES;
-        await assert.rejects(
-          createClaimImageInputs(claim, () => true),
-          /HDR_IMAGE_PROCESSING_DISABLED/,
-        );
       } finally {
         await adapted?.dispose();
-        if (previous === undefined) delete process.env.FRAMELEAF_HDR_IMAGES;
-        else process.env.FRAMELEAF_HDR_IMAGES = previous;
       }
     },
   );
@@ -366,8 +357,6 @@ for (const format of ['sdr-jpeg', 'hdr-jpeg', 'hdr-heic', 'sdr-document', '48mp-
       const input = claim.inputs.get(`library-asset:${mediaId}`);
       input.bytes = Buffer.from(source);
       input.sha256 = createHash('sha256').update(source).digest('hex');
-      const previous = process.env.FRAMELEAF_HDR_IMAGES;
-      process.env.FRAMELEAF_HDR_IMAGES = 'experimental';
       let adapted;
       let live = true;
       const release = [];
@@ -462,8 +451,6 @@ for (const format of ['sdr-jpeg', 'hdr-jpeg', 'hdr-heic', 'sdr-document', '48mp-
         await adapted?.dispose();
         pixels.fill(0);
         source.fill(0);
-        if (previous === undefined) delete process.env.FRAMELEAF_HDR_IMAGES;
-        else process.env.FRAMELEAF_HDR_IMAGES = previous;
       }
     },
   );

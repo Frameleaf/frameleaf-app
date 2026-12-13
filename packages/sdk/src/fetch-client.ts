@@ -1,6 +1,6 @@
 /**
  * Frameleaf
- * 1.3.11
+ * 1.3.12
  * DO NOT MODIFY - This file has been generated using oazapfts.
  * See https://www.npmjs.com/package/oazapfts
  */
@@ -21059,11 +21059,11 @@ export type ImageCapabilitiesDto = {
     };
     /** Available source decoders; availability alone does not establish qualification */
     decode: string[];
-    /** Whether the administrator enabled experimental HDR processing and delivery */
+    /** Deprecated: the same value as qualified. Kept so app builds that still require it can decode the response. */
     experimentalEnabled: boolean;
     /** Available encoded still output formats, independently of input formats */
     "export": string[];
-    /** Whether the exact build passed the real-media and physical-display acceptance gates */
+    /** Whether the HDR codec answered the server probe; false when it is not installed or did not answer in time */
     qualified: boolean;
     /** Available still-image render operations */
     render: string[];
@@ -51675,8 +51675,7 @@ export enum HdrRenderStatus {
     NotRequested = "not-requested",
     Pending = "pending",
     Rendered = "rendered",
-    Failed = "failed",
-    Disabled = "disabled"
+    Failed = "failed"
 }
 export enum AssetDevelopRevisionKind {
     Recipe = "recipe",

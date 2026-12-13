@@ -10,7 +10,6 @@
    * SDK, never a token, never the API base URL.
    */
   import { newRequestKey } from '$lib/frameleaf/request-key';
-  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { beforeNavigate, goto, replaceState } from '$app/navigation';
   import { formatFinishedTime } from '$lib/frameleaf/activity';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
@@ -2103,7 +2102,6 @@
 <StudioExportDialog
   bind:open={videoExportOpen}
   sequenceName={project.name}
-  hdrEnabled={featureFlagsManager.value.imageCapabilities?.experimentalEnabled === true}
   outputIntent={(project.graph as { metadata?: { colorManagement?: { workingRange?: string } } } | null)?.metadata
     ?.colorManagement?.workingRange === 'hdr'
     ? 'hdr'

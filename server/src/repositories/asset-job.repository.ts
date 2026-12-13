@@ -18,7 +18,14 @@ import {
   QueueName,
   UserMetadataKey,
 } from 'src/enum.js';
-import { NO_PICTURE_STEP, RAW_RUNG_STEP, processingFailureSteps } from 'src/queue/processing-failure.js';
+import {
+  APPLE_GAIN_MAP_UNREAD,
+  HDR_INSPECTION_STEP,
+  HDR_RENDITION_STEP,
+  NO_PICTURE_STEP,
+  RAW_RUNG_STEP,
+  processingFailureSteps,
+} from 'src/queue/processing-failure.js';
 import { publicationDatabase } from 'src/queue/transaction.js';
 import { DB } from 'src/schema/index.js';
 import {
@@ -40,6 +47,7 @@ import {
 } from 'src/utils/database.js';
 import { faceFolderExcluded, inFaceFolder } from 'src/utils/face-folder-exclusion.js';
 import { getHiddenContentQueryOptions, getOthersRulesQueryOptions } from 'src/utils/hidden-content.js';
+import { HDR_RENDITION_RENDERER_VERSION } from 'src/utils/image-rendition.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { effectiveVisibility, getLockedOwnerId, isLocked, isNotLocked, notLockedOrOwnedBy } from 'src/utils/locked.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
@@ -147,6 +155,23 @@ const pictureNotGivenUp = sql<boolean>`not exists (
       and none."lastError" = encode(asset.checksum, 'hex')
   )`;
 
+/** An Apple gain-map photo an older decoder could not read, not yet inspected again by this one. */
+const appleGainMapUnreadByOlderDecoder = sql<boolean>`exists (
+    select 1 from public.asset_exif exif
+    where exif."assetId" = asset.id and exif."imageEncoding"->>'fallbackReason' = ${sql.lit(APPLE_GAIN_MAP_UNREAD)}
+  ) and not exists (
+    select 1 from public.asset_processing_failure seen
+    where seen."assetId" = asset.id and seen.step = ${sql.lit(HDR_INSPECTION_STEP)}
+      and seen."lastError" = encode(asset.checksum, 'hex')
+  )`;
+
+/** An original whose HDR copies could not be made (`setHdrRenditionGivenUp`), until it or the renderer changes. */
+const hdrRenditionNotGivenUp = sql<boolean>`not exists (
+    select 1 from public.asset_processing_failure hdr
+    where hdr."assetId" = asset.id and hdr.step = ${sql.lit(HDR_RENDITION_STEP)}
+      and hdr."lastError" = encode(asset.checksum, 'hex') || ${sql.lit(':' + HDR_RENDITION_RENDERER_VERSION)}
+  )`;
+
 /** A partner copy whose live source has no thumbnail yet: the source's job hands its files over. */
 const waitsForSourceThumbnails = sql<boolean>`EXISTS (
   SELECT 1 FROM public.asset_origin origin
@@ -209,9 +234,9 @@ export class AssetJobRepository {
   ) {
     const selection = {
       [JobName.AssetExtractMetadata]: () =>
-        this.selectionForMetadataExtraction(false, false, true).where(originalNotMissing),
+        this.selectionForMetadataExtraction(false, true, true).where(originalNotMissing),
       [JobName.AssetGenerateThumbnails]: () =>
-        this.selectionForThumbnailJob({ force: false, fullsizeEnabled: options.fullsizeEnabled }),
+        this.selectionForThumbnailJob({ force: false, fullsizeEnabled: options.fullsizeEnabled, hdrBackfill: true }),
       [JobName.AssetEncodeVideo]: () =>
         this.selectionForVideoConversion(false)
           .innerJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
@@ -280,10 +305,24 @@ export class AssetJobRepository {
 
   /** Record that this original has no picture to render (`NO_PICTURE_STEP`); catching up leaves it alone. */
   async setNoPicture(assetId: string, checksum: Buffer): Promise<void> {
-    const lastError = checksum.toString('hex');
+    await this.setGivenUp(assetId, NO_PICTURE_STEP, checksum);
+  }
+
+  /** Record that this original's HDR copies cannot be made (`HDR_RENDITION_STEP`); catching up leaves them out. */
+  async setHdrRenditionGivenUp(assetId: string, checksum: Buffer): Promise<void> {
+    await this.setGivenUp(assetId, HDR_RENDITION_STEP, checksum, `:${HDR_RENDITION_RENDERER_VERSION}`);
+  }
+
+  /** Record that this decoder inspected the original and still cannot read its Apple gain map. */
+  async setHdrInspectionGivenUp(assetId: string, checksum: Buffer): Promise<void> {
+    await this.setGivenUp(assetId, HDR_INSPECTION_STEP, checksum);
+  }
+
+  private async setGivenUp(assetId: string, step: string, checksum: Buffer, suffix = ''): Promise<void> {
+    const lastError = checksum.toString('hex') + suffix;
     await this.db
       .insertInto('asset_processing_failure')
-      .values({ assetId, step: NO_PICTURE_STEP, attempts: 1, lastError, lastFailedAt: new Date() })
+      .values({ assetId, step, attempts: 1, lastError, lastFailedAt: new Date() })
       .onConflict((oc) => oc.columns(['assetId', 'step']).doUpdateSet({ lastError, lastFailedAt: new Date() }))
       .execute();
   }
@@ -563,6 +602,7 @@ export class AssetJobRepository {
                 and([
                   eb('asset.type', '=', sql.lit(AssetType.Image)),
                   eb('asset.isEdited', '=', false),
+                  hdrRenditionNotGivenUp,
                   exists(
                     selectFrom('asset_exif')
                       .whereRef('assetId', '=', 'asset.id')
@@ -1181,14 +1221,17 @@ export class AssetJobRepository {
               eb.and([
                 eb('asset.type', '=', sql.lit(AssetType.Image)),
                 sql<boolean>`lower(asset."originalFileName") not like all(array[${sql.join(raw)}]::text[])`,
-                eb.not(
-                  eb.exists(
-                    eb
-                      .selectFrom('asset_exif')
-                      .whereRef('assetId', '=', 'asset.id')
-                      .where('imageEncoding', 'is not', null),
+                eb.or([
+                  eb.not(
+                    eb.exists(
+                      eb
+                        .selectFrom('asset_exif')
+                        .whereRef('assetId', '=', 'asset.id')
+                        .where('imageEncoding', 'is not', null),
+                    ),
                   ),
-                ),
+                  appleGainMapUnreadByOlderDecoder,
+                ]),
               ]),
             );
           }

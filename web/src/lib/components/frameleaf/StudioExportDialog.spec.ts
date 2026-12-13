@@ -68,16 +68,13 @@ describe('Studio export dialog', () => {
     };
   };
 
-  it.each([
-    { outputIntent: 'sdr' as const, hdrEnabled: true },
-    { outputIntent: 'hdr' as const, hdrEnabled: false },
-  ])('keeps HDR still choices unavailable without document intent and the server gate: %j', (props) => {
+  it('keeps HDR still choices unavailable without HDR document intent', () => {
     const row = evidence();
     row.candidates![0].outputFormats.push(StudioExportFormat.HdrJpeg, StudioExportFormat.HdrHeic);
     render(StudioExportDialog, {
       open: true,
       sequenceName: 'Lake trip',
-      ...props,
+      outputIntent: 'sdr',
       renderEvidence: [row],
       onExport: vi.fn(),
     });
@@ -95,7 +92,6 @@ describe('Studio export dialog', () => {
         open: true,
         sequenceName: 'Lake trip',
         outputIntent: 'hdr',
-        hdrEnabled: true,
         renderEvidence: [row],
         onExport,
       });

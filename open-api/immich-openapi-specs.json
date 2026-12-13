@@ -88641,7 +88641,7 @@
   "info": {
     "title": "Frameleaf",
     "description": "Frameleaf API",
-    "version": "1.3.11",
+    "version": "1.3.12",
     "contact": {}
   },
   "tags": [
@@ -100692,8 +100692,7 @@
               "not-requested",
               "pending",
               "rendered",
-              "failed",
-              "disabled"
+              "failed"
             ],
             "type": "string"
           },
@@ -132127,7 +132126,7 @@
             "type": "array"
           },
           "experimentalEnabled": {
-            "description": "Whether the administrator enabled experimental HDR processing and delivery",
+            "description": "Deprecated: the same value as qualified. Kept so app builds that still require it can decode the response.",
             "type": "boolean"
           },
           "export": {
@@ -132138,7 +132137,7 @@
             "type": "array"
           },
           "qualified": {
-            "description": "Whether the exact build passed the real-media and physical-display acceptance gates",
+            "description": "Whether the HDR codec answered the server probe; false when it is not installed or did not answer in time",
             "type": "boolean"
           },
           "render": {

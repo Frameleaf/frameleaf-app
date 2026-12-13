@@ -381,7 +381,6 @@ describe(AssetService.name, () => {
     it.each([AssetMediaSize.PREVIEW, AssetMediaSize.FULLSIZE])(
       'enforces authenticated ownership, locks and revoked links for HDR and SDR %s',
       async (size) => {
-        vi.stubEnv('FRAMELEAF_HDR_IMAGES', 'experimental');
         const directory = await mkdtemp(join(tmpdir(), 'frameleaf-hdr-http-'));
         let http: Awaited<ReturnType<typeof controllerSetup>> | undefined;
         try {
