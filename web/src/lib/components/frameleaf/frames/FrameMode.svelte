@@ -529,14 +529,15 @@
     void acquireWakeLock('frame');
     const clock = setInterval(() => (now = new Date()), 15_000);
     // A change in Settings reaches a running frame, and a removed one hears of it however slow its pace.
-    const look = setInterval(async () => {
+    const readOptions = async () => {
       options = await loadFrameOptions(device?.token, options, (error) => {
         // refused means no photos either (the frame removed, the access of whoever paired it ended)
         if (device && isRefused(error)) {
           fail(new FeedError(error));
         }
       });
-    }, LOOK_MS);
+    };
+    const look = setInterval(() => void readOptions(), LOOK_MS);
     // A fresh page once a day, once the server answers; else an hour later.
     let reloadTimer: ReturnType<typeof setTimeout>;
     const scheduleReload = (delay: number) => {
