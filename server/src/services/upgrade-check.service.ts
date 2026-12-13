@@ -105,7 +105,10 @@ export class UpgradeCheckService extends BaseService {
     const known = new Map<string, SentinelRecord>(
       [...before.roots, ...(stored.roots ?? [])].map((root) => [root.path, root]),
     );
-    const recorded = [...known.values()].filter(({ path }) => paths.has(path));
+    const recorded = known
+      .values()
+      .filter(({ path }) => paths.has(path))
+      .toArray();
     const after = await this.capture(serverVersion.toString(), recorded, current);
     if (!after) {
       throw new ServiceUnavailableException('The library could not be counted just now');
