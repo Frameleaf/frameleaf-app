@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import {
   operationProgress, canCancel, serviceState, formatBytes, readable, hasGpu, processorName,
   lossText, photoAppReason, untestedNotice, restrictionText, ownerEmailProblems, isPhotoAppCapture, photoAppDetail,
-  sourceVersion, photoAppName, libraryCheckSummary,
+  sourceVersion, photoAppName, libraryCheckSummary, checkNeedsLook, checkRow,
 } from '../ui/src/presentation.js';
 
 test('operation timelines use journal steps and never infer successful completion from an error', () => {
@@ -239,4 +239,31 @@ test('FL-973: the library check after an update is said in one or two plain sent
   );
   assert.equal(libraryCheckSummary([{ reason: 'something-new', path: null, name: null, before: null, after: null }]), 'The library isn’t as it was before the update.');
   assert.ok(!/immich/i.test(libraryCheckSummary([drive, fewer])));
+});
+
+// FL-2028
+test('the weekly Server Backup check says what to do only when it helps', () => {
+  const sound = { kind: 'verify', snapshots: 3, missing: 0, damaged: 0, unsafe: 0, lost: 0, packsRead: 1, newest: true };
+  const row = (change: object, check: object = {}) => checkRow({ state: 'done', at: 0, outcome: { ...sound, ...change }, error: null, complete: null, found: false, ...check }, (error) => error, () => 'today');
+  assert.equal(row({}).title, 'All 3 backups are complete');
+  assert.match(row({}).detail, /a sample was read back/);
+  assert.doesNotMatch(row({ packsRead: 0 }).detail, /sample/);
+
+  const newestHurt = row({ unsafe: 2, newest: false });
+  assert.equal(newestHurt.tone, 'warning');
+  assert.match(newestHurt.detail, /Back up now to make a complete new backup, then check again\./);
+  // Another backup can't mend an older one, so it isn't asked for.
+  for (const older of [{ unsafe: 2 }, { damaged: 1 }, { lost: 1 }, { missing: 1 }]) {
+    const { tone, title, detail } = row(older);
+    assert.deepEqual([tone, title], ['warning', 'Some older backups may not restore fully']);
+    assert.match(detail, /^Your newest backup is complete\./);
+    assert.doesNotMatch(detail, /Back up now/);
+  }
+  assert.equal(row({ snapshots: 0, lost: 3, newest: false }).title, 'Your backups can’t be restored');
+  assert.equal(row({ snapshots: 0, newest: false }).tone, 'warning');
+
+  const early = { state: 'stopped', at: 0, outcome: null, error: null, complete: null, found: true };
+  assert.equal(checkNeedsLook(early), true);
+  assert.equal(checkNeedsLook({ ...early, found: false }), false);
+  assert.doesNotMatch(checkRow({ ...early, state: 'failed', found: false, error: 'worker_exited' }, (error) => error, () => '').detail, /aren’t affected/);
 });

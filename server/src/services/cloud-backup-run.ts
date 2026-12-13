@@ -468,9 +468,9 @@ export class CloudBackupRunner {
     const earlier = async (tree: string) => {
       if (!previous) {
         previous = new Map();
-        const newest = (await repository.listSnapshots()).at(-1);
-        if (newest) {
-          last = await repository.readSnapshot(newest.key);
+        // The same backup the engine compared with: the newest that still opens.
+        last = (await repository.newestSnapshot())?.snapshot;
+        if (last) {
           const catalog = await readVaultCatalog(repository, last);
           for (const file of catalogFiles(catalog)) {
             previous.set(file.objectKey!, file);

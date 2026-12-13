@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 import { DEFAULT_CHUNKER, checkChunker, gearTable } from './chunker.js';
 import { FORMAT, UnsealError, VERSION, deriveKeys, openBlob, seal, sealBlob, unseal, } from './keys.js';
+import { S3Error } from './s3.js';
 const PACK_MAGIC = Buffer.from('FLRP0001');
 const PACK_FOOTER = 4 + PACK_MAGIC.length;
 const ENTRY = 40;
@@ -42,6 +43,9 @@ export function checkSnapshotId(id) {
         throw new RangeError('A snapshot id is 16 to 64 lower-case hex characters');
     }
 }
+const aboutTheObject = (error) => error instanceof UnsealError ||
+    (error instanceof S3Error && ((error.status === 404 && error.code !== 'NoSuchBucket') || error.status === 416)) ||
+    error?.code === 'ENOENT';
 export class Repository {
     store;
     config;
@@ -90,13 +94,13 @@ export class Repository {
         const keys = deriveKeys(master, config.repoId);
         return new Repository(store, config, keys, gearTable(keys.cut));
     }
-    async loadIndex() {
+    async loadIndex(damagedPacks = []) {
         this.index.clear();
         const packs = new Set((await this.store.list('p/')).map((object) => object.key));
         const indexed = new Set();
         this.damagedIndexes.length = 0;
         this.suspectPacks.clear();
-        for (const pack of await this.readDamagedPacks()) {
+        for (const pack of [...(await this.readDamagedPacks()), ...damagedPacks]) {
             if (packs.has(pack)) {
                 this.suspectPacks.add(pack);
             }
@@ -139,15 +143,21 @@ export class Repository {
             if (indexed.has(pack)) {
                 continue;
             }
-            const adopted = await this.readTrailer(pack).catch((error) => {
-                if (error instanceof UnsealError) {
-                    return [];
-                }
-                throw error;
+            const adopted = await this.readTrailer(pack).catch(async (error) => {
+                await this.assertDamage(error);
+                return [];
             });
             for (const entry of adopted) {
                 place(entry.id, { pack, offset: entry.offset, length: entry.length });
             }
+        }
+    }
+    async assertDamage(error) {
+        if (!aboutTheObject(error)) {
+            throw error;
+        }
+        if (!(error instanceof UnsealError)) {
+            await this.store.get('config');
         }
     }
     holds(id) {
@@ -245,6 +255,17 @@ export class Repository {
             return match ? [{ key, seq: Number(match[1]) }] : [];
         })
             .sort((a, b) => a.seq - b.seq || a.key.localeCompare(b.key));
+    }
+    async newestSnapshot() {
+        for (const { key } of (await this.listSnapshots()).toReversed()) {
+            try {
+                return { key, snapshot: await this.readSnapshot(key) };
+            }
+            catch (error) {
+                await this.assertDamage(error);
+            }
+        }
+        return null;
     }
     async readSnapshot(key) {
         const snapshot = JSON.parse(unseal(this.keys.meta, Buffer.from(key), await this.store.get(key)).toString());

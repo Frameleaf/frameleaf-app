@@ -292,6 +292,19 @@ describe('a cloud backup run on the backup engine (FL-1676)', () => {
     expect(second.stored.snapshot.stats.storedBytes).toBeLessThan(10_000);
   });
 
+  it('goes by the newest backup that still opens when the last one is damaged', async () => {
+    const first = await run();
+    const second = await run();
+    const sealed = store.current.objects.get(second.stored.key)!;
+    sealed[20] ^= 1;
+    const third = await run();
+    expect(third).toMatchObject({ skipped: 4, missing: 0 });
+    expect(third.stored.snapshot.parent).toBe(first.stored.key);
+    const catalog = await readVaultCatalog(repository, third.stored.snapshot);
+    const [original] = catalog.assets[A1].files;
+    expect(original.sha256).toBe(sha256(bodies[original.path]));
+  });
+
   describe.skipIf(!hasJxlTools)('JPEG originals as lossless JPEG XL (FL-1033)', () => {
     const one = () => join(media, 'library', 'a', 'one.jpg');
     let jpeg: Buffer;

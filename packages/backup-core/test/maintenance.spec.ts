@@ -1,5 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import {
   type ChunkerParams,
   type Snapshot,
@@ -13,6 +15,7 @@ import {
   prune,
   readFile,
   retain,
+  s3Store,
   verify,
 } from '../src/index.js';
 
@@ -300,11 +303,88 @@ describe('a check that does not finish, or finds damage', () => {
     expect(await store.list('d/')).toEqual([]);
   });
 
+  /** A repository seen through S3, so errors are the ones Cloud storage really gives. */
+  const overS3 = async (held: Map<string, Buffer>, credentials: () => Promise<{ accessKeyId: string; secretAccessKey: string }>) => {
+    const server = createServer((request, response) => {
+      const url = new URL(request.url!, 'http://storage');
+      if (url.searchParams.has('list-type')) {
+        const keys = [...held.keys()].filter((key) => key.startsWith(url.searchParams.get('prefix') ?? '')).sort();
+        return response.end(`<ListBucketResult>${keys.map((key) => `<Contents><Key>${key}</Key><Size>${held.get(key)!.length}</Size><LastModified>2026-01-01T00:00:00Z</LastModified></Contents>`).join('')}</ListBucketResult>`);
+      }
+      const body = held.get(decodeURIComponent(url.pathname.slice('/bucket/'.length)));
+      if (!body) return response.writeHead(404).end('<Error><Code>NoSuchKey</Code></Error>');
+      const [, from, to] = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range ?? '') ?? [];
+      const start = from ? Number(from) : to ? Math.max(0, body.length - Number(to)) : 0;
+      if (request.headers.range && start >= body.length) return response.writeHead(416).end('<Error><Code>InvalidRange</Code></Error>');
+      return response.writeHead(200).end(body.subarray(start, from && to ? Number(to) + 1 : undefined));
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const { port } = server.address() as AddressInfo;
+    onTestFinished(() => void server.close());
+    return s3Store({ endpoint: `http://127.0.0.1:${port}`, region: 'x', bucket: 'bucket', credentials, retryDelaysMs: [] });
+  };
+  const allowed = { accessKeyId: 'a', secretAccessKey: 'b' };
+
+  it('does not call a pack damaged when the credentials for reading it are refused', async () => {
+    const { store } = await twoBackups();
+    let refuse = false;
+    const remote = await overS3(store.objects, () => (refuse ? Promise.reject(new Error('cloud_unreachable')) : Promise.resolve(allowed)));
+    const repository = await Repository.open(remote, { rootKey });
+    const found: string[] = [];
+    const check = verify(repository, { readPack: () => true, onDamage: (pack) => found.push(pack), onProgress: ({ done }) => (refuse = done >= 2) });
+    await expect(check).rejects.toThrow('cloud_unreachable');
+    expect(found).toEqual([]);
+  });
+
+  it('takes a pack cut short to nothing as damage, and the check goes on', async () => {
+    const { store, repository: before, b } = await twoBackups();
+    const chunk = (await find(before, await before.readSnapshot(b.key), ['c-keep.bin']))!.chunks![0]!;
+    const hurt = before.index.get(chunk)!.pack;
+    store.objects.set(hurt, Buffer.alloc(0));
+    // One no index mentions, as a stopped run leaves behind: its trailer is asked for while the index loads.
+    store.objects.set(`p/${'0'.repeat(32)}`, Buffer.alloc(0));
+    const repository = await Repository.open(await overS3(store.objects, () => Promise.resolve(allowed)), { rootKey });
+    const report = await verify(repository, { readPack: () => true, recordDamage: false });
+    expect(report.damagedPacks).toContain(hurt);
+    expect(report.unsafe).toBeGreaterThan(0);
+  });
+
+  it('ends when the drive is gone, instead of calling every pack damaged', async () => {
+    const { store, repository } = await twoBackups();
+    const check = verify(repository, { readPack: () => true, onProgress: ({ done }) => done === 2 && store.objects.clear() });
+    await expect(check).rejects.toThrow('No such object: config');
+  });
+
+  it('finds a folder list that does not open, and the next backup stores it again', async () => {
+    const { store, repository, b } = await twoBackups();
+    const { pack, offset } = repository.index.get((await repository.readSnapshot(b.key)).tree)!;
+    const body = store.objects.get(pack)!;
+    body[offset + 20] = body[offset + 20]! ^ 1;
+    const report = await verify(repository);
+    expect(report).toMatchObject({ damagedPacks: [pack], missing: [], damageRecorded: true });
+    expect(report.unsafe).toBeGreaterThan(0);
+
+    const later = await Repository.open(store, { rootKey });
+    const c = await backup(later, folder(second), { packTarget });
+    expect(await verify(later)).toMatchObject({ damagedPacks: [], missing: [], unsafe: 0 });
+    for (const [name, bytes] of Object.entries(second)) {
+      expect((await content(later, c.snapshot, name)).equals(bytes)).toBe(true);
+    }
+  });
+
+  it('counts what is in a pack the caller knows to be damaged', async () => {
+    const { repository, b } = await twoBackups();
+    const known = repository.index.get((await find(repository, await repository.readSnapshot(b.key), ['c-keep.bin']))!.chunks![0]!)!.pack;
+    expect((await verify(repository, { knownDamaged: [known] })).unsafe).toBeGreaterThan(0);
+    expect((await verify(repository)).unsafe).toBe(0);
+  });
+
   it('counts pieces only a damaged pack holds until a new backup has stored them again', async () => {
     const { store, repository, b } = await twoBackups();
     const newer = await repository.readSnapshot(b.key);
     const hurt = repository.index.get((await find(repository, newer, ['c-keep.bin']))!.chunks![0]!)!.pack;
-    store.objects.get(hurt)![5]! ^= 1;
+    const body = store.objects.get(hurt)!;
+    body[5] = body[5]! ^ 1;
     expect((await verify(repository, { readPack: () => true })).unsafe).toBeGreaterThan(0);
     // Remembered by a later check that reads no pack at all.
     expect((await verify(repository)).unsafe).toBeGreaterThan(0);
@@ -314,7 +394,8 @@ describe('a check that does not finish, or finds damage', () => {
 
   it('a newest backup that no longer opens does not stop the next one', async () => {
     const { store, repository, a, b } = await twoBackups();
-    store.objects.get(b.key)![20]! ^= 1;
+    const sealed = store.objects.get(b.key)!;
+    sealed[20] = sealed[20]! ^ 1;
     const c = await backup(repository, folder(second), { packTarget });
     expect(c.snapshot).toMatchObject({ seq: 3, parent: a.key });
     expect((await content(repository, c.snapshot, 'd-new.bin')).equals(second['d-new.bin'])).toBe(true);
@@ -322,6 +403,58 @@ describe('a check that does not finish, or finds damage', () => {
 });
 
 describe('damaged packs', () => {
+  /** Changes one byte of what a piece is stored as. */
+  const spoil = (store: { objects: Map<string, Buffer> }, { pack, offset }: { pack: string; offset: number }) => {
+    const body = store.objects.get(pack)!;
+    body[offset + 20] = body[offset + 20]! ^ 1;
+  };
+  const restores = async (store: Store, key: string, files: Record<string, Buffer>) => {
+    const repository = await Repository.open(store, { rootKey });
+    await repository.loadIndex();
+    const snapshot = await repository.readSnapshot(key);
+    for (const [name, body] of Object.entries(files)) {
+      expect((await content(repository, snapshot, name)).equals(body)).toBe(true);
+    }
+  };
+
+  it('a backup stores a folder list again when it finds it damaged itself, before any check has', async () => {
+    const { store, repository, b } = await twoBackups();
+    spoil(store, repository.index.get((await repository.readSnapshot(b.key)).tree)!);
+    const c = await backup(await Repository.open(store, { rootKey }), folder(second), { packTarget });
+    await restores(store, c.key, second);
+    expect(await verify(await Repository.open(store, { rootKey }))).toMatchObject({ newestComplete: true, unsafe: 0 });
+  });
+
+  it('a backup stores a large file’s chunk list again when its pack is damaged, even while the list still opens', async () => {
+    const files = { 'large.bin': noise(8_000_000, 7) };
+    const store = memoryStore();
+    const repository = await Repository.init(store, { rootKey, chunker });
+    const a = await backup(repository, folder(files), { packTarget });
+    const [list] = (await find(repository, a.snapshot, ['large.bin']))!.lists!;
+    const { pack } = repository.index.get(list!)!;
+    const b = await backup(repository, folder(files), { packTarget, knownDamaged: [pack] });
+    expect(repository.index.get((await find(repository, b.snapshot, ['large.bin']))!.lists![0]!)!.pack).not.toBe(pack);
+    expect(await verify(repository, { knownDamaged: [pack] })).toMatchObject({ newestComplete: true, unsafe: 0 });
+  });
+
+  it('tells damage only an older backup has from damage in the newest', async () => {
+    const { store, repository, a, b } = await twoBackups();
+    const old = (await find(repository, a.snapshot, ['b-old.bin']))!.chunks!;
+    spoil(store, repository.index.get(old[Math.floor(old.length / 2)]!)!);
+    const older = await verify(repository, { readPack: () => true, recordDamage: false });
+    expect(older.newestComplete).toBe(true);
+    expect(older.unsafe).toBeGreaterThan(0);
+    // Backing up again can't bring the older one back, and the newest stays complete.
+    await backup(repository, folder(second), { packTarget, knownDamaged: older.damagedPacks });
+    const again = await verify(repository, { knownDamaged: older.damagedPacks });
+    expect(again.newestComplete).toBe(true);
+    expect(again.unsafe).toBeGreaterThan(0);
+
+    const kept = (await find(repository, b.snapshot, ['c-keep.bin']))!.chunks![0]!;
+    spoil(store, repository.index.get(kept)!);
+    expect((await verify(repository, { readPack: () => true, recordDamage: false })).newestComplete).toBe(false);
+  });
+
   it('are noted by verify, stored again by the next backup, and removed by prune once nothing needs them', async () => {
     const { store, repository, b } = await twoBackups();
     const newer = await repository.readSnapshot(b.key);

@@ -1,6 +1,5 @@
 import { UnsealError, blobId, openBlob } from './keys.js';
 import { MissingBlobError, PACK_TARGET, PackWriter } from './repository.js';
-import { S3Error } from './s3.js';
 const DAY = 86_400_000;
 export const DEFAULT_RETENTION = { keepLast: 3, keepDays: 90, keepMonthly: 12 };
 export function retain(snapshots, policy, now) {
@@ -19,7 +18,7 @@ export function retain(snapshots, policy, now) {
     }
     return keep;
 }
-async function mark(repository, tree, live, visited, missing, signal) {
+async function mark(repository, tree, live, visited, damaged, signal) {
     signal?.throwIfAborted();
     if (visited.has(tree)) {
         return;
@@ -31,11 +30,14 @@ async function mark(repository, tree, live, visited, missing, signal) {
             return await repository.readBlob(id);
         }
         catch (error) {
-            if (missing && (error instanceof MissingBlobError || error instanceof UnsealError)) {
-                missing.add(id);
-                return null;
+            if (!damaged) {
+                throw error;
             }
-            throw error;
+            if (!(error instanceof MissingBlobError)) {
+                await repository.assertDamage(error);
+                damaged(repository.index.get(id).pack);
+            }
+            return null;
         }
     };
     const data = await read(tree);
@@ -44,7 +46,7 @@ async function mark(repository, tree, live, visited, missing, signal) {
     }
     for (const entry of JSON.parse(data.toString()).entries) {
         if (entry.tree) {
-            await mark(repository, entry.tree, live, visited, missing, signal);
+            await mark(repository, entry.tree, live, visited, damaged, signal);
         }
         for (const id of entry.chunks ?? []) {
             live.add(id);
@@ -59,10 +61,16 @@ async function mark(repository, tree, live, visited, missing, signal) {
     }
 }
 export async function verify(repository, options = {}) {
-    await repository.loadIndex();
+    await repository.loadIndex(options.knownDamaged);
     const live = new Set();
     const visited = new Set();
-    const missing = new Set();
+    const damagedPacks = new Set();
+    const hurt = (pack) => {
+        if (!damagedPacks.has(pack)) {
+            damagedPacks.add(pack);
+            options.onDamage?.(pack);
+        }
+    };
     const report = {
         snapshots: 0,
         blobs: 0,
@@ -72,6 +80,7 @@ export async function verify(repository, options = {}) {
         damagedPacks: [],
         unsafe: 0,
         damagedIndexes: [...repository.damagedIndexes],
+        newestComplete: false,
     };
     const snapshots = await repository.listSnapshots();
     const packs = (await repository.store.list('p/'))
@@ -81,27 +90,28 @@ export async function verify(repository, options = {}) {
     const total = snapshots.length + packs.length;
     let done = 0;
     const step = () => options.onProgress?.({ done: done++, total });
-    for (const { key } of snapshots) {
+    let newest = 0;
+    for (const { key } of snapshots.toReversed()) {
         options.signal?.throwIfAborted();
         step();
+        let tree;
         try {
-            await mark(repository, (await repository.readSnapshot(key)).tree, live, visited, missing, options.signal);
-            report.snapshots++;
+            tree = (await repository.readSnapshot(key)).tree;
         }
         catch (error) {
-            if (!(error instanceof UnsealError)) {
-                throw error;
-            }
+            await repository.assertDamage(error);
             report.damagedSnapshots.push(key);
+            continue;
+        }
+        await mark(repository, tree, live, visited, hurt, options.signal);
+        report.snapshots++;
+        if (key === snapshots.at(-1).key) {
+            newest = live.size;
         }
     }
-    for (const id of live) {
-        if (!repository.index.has(id)) {
-            missing.add(id);
-        }
-    }
+    report.damagedSnapshots.sort();
     report.blobs = live.size;
-    report.missing = [...missing].sort();
+    report.missing = [...live].filter((id) => !repository.index.has(id)).sort();
     for (const pack of packs) {
         options.signal?.throwIfAborted();
         step();
@@ -117,16 +127,21 @@ export async function verify(repository, options = {}) {
             }
         }
         catch (error) {
-            if (error instanceof S3Error && error.status !== 404) {
-                throw error;
-            }
-            report.damagedPacks.push(pack);
+            await repository.assertDamage(error);
+            hurt(pack);
         }
     }
-    const damaged = new Set([...repository.suspectPacks, ...report.damagedPacks]);
+    report.damagedPacks = [...damagedPacks].sort();
+    const damaged = new Set([...repository.suspectPacks, ...damagedPacks]);
+    report.newestComplete = newest > 0;
+    let at = 0;
     for (const id of live) {
-        if (damaged.has(repository.index.get(id)?.pack ?? '')) {
+        const pack = repository.index.get(id)?.pack;
+        if (pack && damaged.has(pack)) {
             report.unsafe++;
+        }
+        if (at++ < newest && (!pack || damaged.has(pack))) {
+            report.newestComplete = false;
         }
     }
     if (report.damagedPacks.length > 0 && options.recordDamage !== false) {

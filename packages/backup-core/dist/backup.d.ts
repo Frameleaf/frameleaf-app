@@ -17,6 +17,7 @@ export interface BackupOptions {
     packTarget?: number;
     sequence?: number;
     snapshotId?: string;
+    knownDamaged?: Iterable<string>;
     signal?: AbortSignal;
     onProgress?: (progress: {
         files: number;
