@@ -74,7 +74,7 @@ const isNotSensitive = (assetId: Expression<unknown>) => sql<boolean>`not ${nsfw
  * SQL: someone besides its owner sees this album row and so its cover: a shared space, an album with
  * members, one linked into a shared space, or one with a shared link.
  */
-const isSharedAlbum = (eb: ExpressionBuilder<DB, 'album'>) =>
+export const isSharedAlbum = (eb: ExpressionBuilder<DB, 'album'>) =>
   eb.or([
     eb('album.kind', '=', sql.lit(AlbumKind.Space)),
     eb.exists(
