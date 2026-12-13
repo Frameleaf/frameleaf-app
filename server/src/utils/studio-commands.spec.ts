@@ -391,6 +391,25 @@ describe('validateStudioCommandEnvelope', () => {
       }),
     ).toEqual({ valid: true });
     expect(valid({ clipId: 'c', style: { strikethrough: null, textCase: null } })).toEqual({ valid: true });
+    // FL-1629: further strokes and shadows, and a gradient fill.
+    const stroke = { width: 8, color: '#1b2a38' };
+    const shadow = { offsetX: 2, offsetY: 4, blur: 8, color: '#11111199' };
+    expect(
+      valid({
+        clipId: 'c',
+        style: {
+          moreStrokes: [stroke, { width: 2, color: '#ffffff' }],
+          moreShadows: [shadow],
+          fillType: 'linear',
+          gradientStartColor: '#ffcc00',
+          gradientEndColor: '#ff0066cc',
+          gradientAngle: -90,
+        },
+      }),
+    ).toEqual({ valid: true });
+    expect(
+      valid({ clipId: 'c', style: { moreStrokes: null, moreShadows: null, fillType: null, gradientAngle: null } }),
+    ).toEqual({ valid: true });
     for (const payload of [
       { clipId: 'c' },
       { clipId: '', style: {} },
@@ -405,6 +424,17 @@ describe('validateStudioCommandEnvelope', () => {
       { clipId: 'c', style: { fontWeight: 700 } },
       { clipId: 'c', style: { strikethrough: 'yes' } },
       { clipId: 'c', style: { textCase: 'lower' } },
+      { clipId: 'c', style: { moreStrokes: stroke } },
+      { clipId: 'c', style: { moreStrokes: [] } },
+      { clipId: 'c', style: { moreStrokes: Array.from({ length: 9 }, () => stroke) } },
+      { clipId: 'c', style: { moreStrokes: [{ width: 25, color: '#000000' }] } },
+      { clipId: 'c', style: { moreStrokes: [{ width: 2 }] } },
+      { clipId: 'c', style: { moreShadows: [{ ...shadow, spread: 2 }] } },
+      { clipId: 'c', style: { moreShadows: [null] } },
+      { clipId: 'c', style: { fillType: 'radial' } },
+      { clipId: 'c', style: { gradientStartColor: 'red' } },
+      { clipId: 'c', style: { gradientAngle: 181 } },
+      { clipId: 'c', style: {}, spans: [{ text: 'A', fillType: 'linear' }] },
       { clipId: 'c', style: {}, spans: [{ text: 'A', textCase: 'caps' }] },
       { clipId: 'c', style: { fontWeightValue: 99 } },
       { clipId: 'c', style: { fontWeightValue: 901 } },

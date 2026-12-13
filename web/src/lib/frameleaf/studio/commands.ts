@@ -248,13 +248,13 @@ export type StudioTitleStyle = {
   /** A family of the engine's font catalogue (`fonts.families` of the parameter catalogue). */
   fontFamily?: string | null;
   fontWeight?: StudioTitleFontWeight | null;
-  /** FL-1644: a whole number 100..900, drawn while `fontWeight` is its nearest name; send both. */
+  /** A whole number 100..900, drawn while `fontWeight` is its nearest name; send both. */
   fontWeightValue?: number | null;
   fontStyle?: 'normal' | 'italic' | null;
   underline?: boolean | null;
-  /** FL-1629: a line through the text. */
+  /** A line through the text. */
   strikethrough?: boolean | null;
-  /** FL-1629: all caps or small caps; `none` draws the text as typed. */
+  /** All caps or small caps; `none` draws the text as typed. */
   textCase?: 'none' | 'upper' | 'smallCaps' | null;
   lineHeight?: number | null;
   letterSpacing?: number | null;
@@ -263,6 +263,15 @@ export type StudioTitleStyle = {
   backgroundRadius?: number | null;
   textShadow?: { offsetX: number; offsetY: number; blur: number; color: string } | null;
   stroke?: { width: number; color: string } | null;
+  /** From 1 to 8 further strokes, drawn over `stroke` in order. */
+  moreStrokes?: { width: number; color: string }[] | null;
+  /** From 1 to 8 further shadows, under `textShadow` in order. */
+  moreShadows?: { offsetX: number; offsetY: number; blur: number; color: string }[] | null;
+  /** With `linear`, fills the title's own colour with a gradient. */
+  fillType?: 'solid' | 'linear' | null;
+  gradientStartColor?: string | null;
+  gradientEndColor?: string | null;
+  gradientAngle?: number | null;
   /** Only on a title that has a style preset: re-applies the preset at this scale. */
   textStyleScale?: number;
 };

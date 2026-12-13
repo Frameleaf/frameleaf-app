@@ -338,11 +338,22 @@ const TITLE_STYLE_FIELDS: Record<string, { check: FieldCheck; kept?: boolean }> 
   backgroundColor: { check: isHexColour },
   backgroundRadius: { check: within(0, 999) },
   textStyleScale: { check: within(0.5, 6), kept: true },
+  // FL-1629: a two-colour gradient in place of `color`; the fields are a shape's.
+  fillType: { check: oneOf('solid', 'linear') },
+  gradientStartColor: { check: isHexColour },
+  gradientEndColor: { check: isHexColour },
+  gradientAngle: { check: within(-180, 180) },
 };
 const TITLE_STYLE_OBJECTS: Record<string, Record<string, FieldCheck>> = {
   textShadow: { offsetX: within(-100, 100), offsetY: within(-100, 100), blur: within(0, 160), color: isHexColour },
   stroke: { width: within(0, 24), color: isHexColour },
 };
+/** FL-1629: the strokes and shadows after the first, as lists of the same closed objects. */
+const TITLE_STYLE_LISTS: Record<string, Record<string, FieldCheck>> = {
+  moreStrokes: TITLE_STYLE_OBJECTS.stroke,
+  moreShadows: TITLE_STYLE_OBJECTS.textShadow,
+};
+export const STUDIO_TITLE_MAX_MORE_PAINT = 8;
 const TITLE_SPAN_FIELDS = new Set([
   'fontSize',
   'fontFamily',
@@ -369,6 +380,21 @@ const titleStyleProblem = (payload: Record<string, unknown>): string | undefined
         value === null ? undefined : closedObjectProblem(`style.${name}`, value, TITLE_STYLE_OBJECTS[name], true);
       if (problem) {
         return problem;
+      }
+      continue;
+    }
+    if (Object.hasOwn(TITLE_STYLE_LISTS, name)) {
+      if (value === null) {
+        continue;
+      }
+      if (!Array.isArray(value) || value.length === 0 || value.length > STUDIO_TITLE_MAX_MORE_PAINT) {
+        return `style.${name} must be null or 1 to ${STUDIO_TITLE_MAX_MORE_PAINT} entries`;
+      }
+      for (const entry of value) {
+        const problem = closedObjectProblem(`style.${name}`, entry, TITLE_STYLE_LISTS[name], true);
+        if (problem) {
+          return problem;
+        }
       }
       continue;
     }
