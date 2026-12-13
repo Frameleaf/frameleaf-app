@@ -1,8 +1,8 @@
-import { LoginResponseDto } from '@frameleaf/sdk';
+import { LoginResponseDto, createFramePairOffer, getFrameDevices, revokeFrameDevice } from '@frameleaf/sdk';
 import { expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { testAssetDir, utils } from 'src/utils.js';
+import { asBearerAuth, testAssetDir, utils } from 'src/utils.js';
 import { test, withAssetReadySetup } from 'src/web-test.js';
 
 /** FL-848: frame mode, full screen and outside the app's bars. */
@@ -38,6 +38,31 @@ test.describe('Frame mode', () => {
         await utils.waitForAssetReady(admin.accessToken, asset.id, { signal });
       }),
     );
+
+    test('pairs a browser nobody signed in to with the code from Settings, until it is removed', async ({
+      browser,
+    }) => {
+      const headers = asBearerAuth(admin.accessToken);
+      const { code } = await createFramePairOffer({ headers });
+      const context = await browser.newContext();
+      try {
+        const page = await context.newPage();
+        await page.clock.setFixedTime(new Date('2026-12-10T12:00:00'));
+        await page.goto('/frame');
+        await expect(page.getByRole('heading', { name: 'Pair this frame' })).toBeVisible();
+
+        await page.goto(`/frame?code=${code}`);
+        await expect(page.locator('[data-frame-state="playing"] img')).toHaveAttribute('src', /^blob:/);
+        await expect(page).toHaveURL(/\/frame$/);
+
+        const [device] = await getFrameDevices({ headers });
+        await revokeFrameDevice({ id: device.id }, { headers });
+        await page.reload();
+        await expect(page.getByRole('heading', { name: 'This frame was removed' })).toBeVisible();
+      } finally {
+        await context.close();
+      }
+    });
 
     test('starts from the account menu, shows the photo and its controls, and Esc leaves', async ({ page }) => {
       await page.goto('/photos');

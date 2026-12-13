@@ -37356,6 +37356,22 @@ export function getPairedFrameFeed({ cursor, sources, xFrameleafFrameToken }: {
     }));
 }
 /**
+ * Read how a paired frame should look
+ */
+export function getPairedFrameLook({ xFrameleafFrameToken }: {
+    xFrameleafFrameToken: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: FrameSettingsLookDto;
+    }>("/frames/v1/look", {
+        ...opts,
+        headers: oazapfts.mergeHeaders(opts?.headers, {
+            "x-frameleaf-frame-token": xFrameleafFrameToken
+        })
+    }));
+}
+/**
  * Ask whether a frame was paired
  */
 export function pollFramePairing({ framePairPollDto }: {

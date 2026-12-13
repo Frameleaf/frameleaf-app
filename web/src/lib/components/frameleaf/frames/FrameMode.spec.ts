@@ -171,4 +171,50 @@ describe('FrameMode', () => {
     expect(screen.getByRole('button', { name: 'frameleaf_frame_unfavorite' })).toBeInTheDocument();
     expect(frameFavorites.read(user)).toEqual(['a']);
   });
+
+  describe('as a paired frame (FL-858)', () => {
+    const refused = (status: number) => Object.assign(new Error('refused'), { status });
+
+    it('reads its own feed and photos with its token, with nothing that needs an account', async () => {
+      sdkMock.getPairedFrameFeed.mockResolvedValue({ items: [item('a')], nextCursor: null });
+      const { container } = render(FrameMode, { paired: { token: 'secret', onGone: vi.fn() } });
+      await settle();
+      expect(container.querySelectorAll('img.fr-photo')).toHaveLength(1);
+      expect(sdkMock.getFrameFeed).not.toHaveBeenCalled();
+      expect(sdkMock.getPairedFrameFeed).toHaveBeenCalledWith(
+        expect.objectContaining({ xFrameleafFrameToken: 'secret' }),
+        expect.anything(),
+      );
+      expect(fetch).toHaveBeenCalledWith(
+        expect.stringMatching(/\/frames\/v1\/assets\/a\/image\?size=preview$/),
+        expect.objectContaining({ headers: { 'x-frameleaf-frame-token': 'secret' } }),
+      );
+      await press('x');
+      expect(screen.getByRole('button', { name: 'frameleaf_frame_next' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'frameleaf_frame_favorite' })).not.toBeInTheDocument();
+    });
+
+    it('forgets its saved photos and says it was removed on 410, and only not paired on 401', async () => {
+      for (const [status, removed] of [
+        [410, true],
+        [401, false],
+      ] as const) {
+        sdkMock.getPairedFrameFeed.mockRejectedValue(refused(status));
+        const onGone = vi.fn();
+        localStorage.setItem('frameleaf-frame-saved:paired', '[]');
+        const { unmount } = render(FrameMode, { paired: { token: 'secret', onGone } });
+        await settle();
+        expect(onGone).toHaveBeenCalledExactlyOnceWith(removed);
+        expect(localStorage.getItem('frameleaf-frame-saved:paired')).toBeNull();
+        unmount();
+      }
+    });
+
+    it('says it is away from home when the server lets it in only there', async () => {
+      sdkMock.getPairedFrameFeed.mockRejectedValue(refused(403));
+      render(FrameMode, { paired: { token: 'secret', onGone: vi.fn() } });
+      await settle();
+      expect(screen.getByText('frameleaf_frame_away_title')).toBeInTheDocument();
+    });
+  });
 });

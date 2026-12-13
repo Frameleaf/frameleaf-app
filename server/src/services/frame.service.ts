@@ -39,6 +39,7 @@ import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { FrameRepository } from 'src/repositories/frame.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
+import { FRAMES_SETTINGS_KEY } from 'src/types.js';
 import { checkAccess, requireAccess } from 'src/utils/access.js';
 import { AccountKind } from 'src/utils/account-kind.js';
 import { getDimensions } from 'src/utils/asset.util.js';
@@ -227,6 +228,13 @@ const requireAdult = (auth: AuthDto, action = 'pair, rename or remove a frame') 
   }
 };
 
+/** The albums and people in `next` that `current` did not have, each once. */
+const addedSources = (next: FrameSources, current: FrameSources | null): FrameSources => ({
+  ...next,
+  albumIds: [...new Set(next.albumIds)].filter((id) => !current?.albumIds.includes(id)),
+  personIds: [...new Set(next.personIds)].filter((id) => !current?.personIds.includes(id)),
+});
+
 const mapFrameDevice = (device: FrameDeviceRow): FrameDeviceDto => ({
   id: device.id,
   name: device.name,
@@ -263,15 +271,18 @@ export class FrameService {
 
   /** FL-2021: the household's frame settings. Anyone signed in reads them: frame mode needs them. */
   async getSettings(): Promise<FrameSettings> {
-    return mergeFrameSettings(await this.systemMetadataRepository.get(SystemMetadataKey.FramesSettings));
+    const saved = await this.systemMetadataRepository.get(FRAMES_SETTINGS_KEY);
+    return mergeFrameSettings(saved as Partial<FrameSettings> | null);
   }
 
   /** FL-2021: administrators and adults change them; child and guest accounts can't (owner decision 9). */
   async updateSettings(auth: AuthDto, dto: FrameSettingsDto): Promise<FrameSettings> {
     requireAdult(auth, 'change frame settings');
-    await this.requireSources(auth, dto.sources);
+    // what another adult chose stays, even where this one can't open it; only what is added is checked
+    const { sources } = await this.getSettings();
+    await this.requireSources(auth, addedSources(dto.sources, sources));
     const settings = mergeFrameSettings(dto);
-    await this.systemMetadataRepository.set(SystemMetadataKey.FramesSettings, settings);
+    await this.systemMetadataRepository.set(FRAMES_SETTINGS_KEY, settings);
     return settings;
   }
 
@@ -399,6 +410,9 @@ export class FrameService {
     if (state === 'unknown') {
       throw new NotFoundException('This pairing ran out or was already finished. Start again.');
     }
+    if (state === 'removed') {
+      throw new GoneException(FRAME_REMOVED);
+    }
     return state === 'paired' ? { paired: true, token } : { paired: false, token: null };
   }
 
@@ -439,8 +453,18 @@ export class FrameService {
   /** Any adult renames any frame of the household, or changes what it shows (null: the household mix). */
   async updateDevice(auth: AuthDto, id: string, dto: FrameDeviceUpdateDto): Promise<FrameDeviceDto> {
     requireAdult(auth);
+    const device = await this.getDevice(id);
     if (dto.sources) {
-      await this.requireSources(auth, dto.sources);
+      const added = addedSources(dto.sources, device.sources);
+      await this.requireSources(auth, added);
+      // the frame shows the library of whoever paired it, so they have to be able to open them too
+      const shown = await this.allowedSources({ user: { id: device.pairedBy.id } } as AuthDto, added);
+      if (shown.albumIds.length < added.albumIds.length || shown.personIds.length < added.personIds.length) {
+        throw new BadRequestException(`${device.pairedBy.name} paired this frame and can't open all of these.`);
+      }
+    }
+    if (dto.name === undefined && dto.sources === undefined) {
+      return device;
     }
     const values = {
       ...(dto.name === undefined ? {} : { name: dto.name }),
@@ -504,6 +528,13 @@ export class FrameService {
     };
   }
 
+  /** FL-2021: how the household set its frames to look; the rest of the settings stay with the household. */
+  async getDeviceLook(token: string | undefined, via: FrameleafVia | null): Promise<FrameSettings['look']> {
+    await this.frameFor(token, via);
+    const { look } = await this.getSettings();
+    return look;
+  }
+
   /** FL-858: a page of a paired frame's feed, from the library of whoever paired it. */
   async getDeviceFeed(token: string | undefined, via: FrameleafVia | null, cursor?: string) {
     const device = await this.frameFor(token, via);
@@ -543,8 +574,7 @@ export class FrameService {
       fileName: `${assetId}_${size}`,
       contentType: mimeTypes.lookup(path),
       cacheControl: CacheControl.PrivateWithCache,
-      // a frame never reads an encrypted Locked file
-      viewerId: null,
+      // no `viewerId`: nobody is signed in here, so a file sealed for Locked since the check above is refused
     });
   }
 }

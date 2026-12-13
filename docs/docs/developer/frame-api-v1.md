@@ -64,7 +64,8 @@ For a frame with no keyboard (a TV, a photo frame).
 
    `{ "paired": false, "token": null }` until the code is entered, then
    `{ "paired": true, "token": "…" }` **once**. Store the token on the frame; it is not shown again.
-   A pairing that ran out answers 404: start again.
+   A pairing that ran out answers 404: start again. One removed in Settings before the frame collected
+   its token answers 410 with the code `frame_removed`.
 
 ## Reading the feed
 
@@ -97,6 +98,12 @@ over when it runs out, so a frame can keep asking for ever; `nextCursor` is null
 nothing to show. `reason`, when present, says why the photo was chosen, for the line shown with the
 controls.
 
+## How the frame should look
+
+`GET /api/frames/v1/look`, with the same header, answers what the household chose under Settings > Frames >
+How frames look: `intervalSeconds`, `clock` (`off`, `time` or `timeAndDate`), `captions`, `twoUp`, `night`
+(`enabled`, `from`, `until`, `mode`) and `depthMotion`.
+
 ## Reading a photo
 
 ```bash
@@ -125,6 +132,12 @@ On the home network a frame always works. A frame somewhere else works when the 
 at its own address, or through Frameleaf's relay when the server's Frameleaf Cloud plan includes the
 relay.
 
+## A browser as a frame
+
+`/frame` on the server pairs a browser: it asks for the code Settings shows, or takes it from `?code=` when the
+square was scanned, then shows the photos full screen. A browser that is signed in and not paired shows its own
+account's frame mode there instead.
+
 ## For the household
 
 Signed in with a session, as an administrator or an adult (child and guest accounts get 403):
@@ -141,5 +154,5 @@ The household's frame settings are `GET /api/frames/settings` (anyone signed in;
 `memories`, `albumIds`, `personIds`), `skips` (`videos`, `blurryAndNearCopies`, `archived`,
 `sharedWithYou`, `unnamedPeople`) and `look` (`intervalSeconds`, `clock`, `captions`, `twoUp`, `night`,
 `depthMotion`). A frame with no sources of its own shows the household mix, and the feed always applies the
-`archived`, `sharedWithYou` and `unnamedPeople` skips; videos never show, and a burst shows only its best
-shot.
+`archived`, `sharedWithYou` and `unnamedPeople` skips; videos never show, and the best shot of a burst
+comes before its others, whatever the other two say.

@@ -300,6 +300,7 @@ export const mergeFrameSettings = (saved?: SavedFrameSettings | null): FrameSett
 };
 
 export class FrameSettingsDto extends createZodDto(FrameSettingsSchema) {}
+export class FrameSettingsLookDto extends createZodDto(FrameSettingsSchema.shape.look) {}
 export class FrameSourcesDto extends createZodDto(FrameSourcesSchema) {}
 export class FramePairStartDto extends createZodDto(FramePairStartSchema) {}
 export class FramePairOfferResponseDto extends createZodDto(FramePairOfferResponseSchema) {}

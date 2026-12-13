@@ -37812,6 +37812,45 @@
         ]
       }
     },
+    "/frames/v1/look": {
+      "get": {
+        "description": "For the frame itself, with its token in `x-frameleaf-frame-token`: the household’s pace, clock, captions, night hours and motion. Answers 401, 403 and 410 as the feed does.",
+        "operationId": "getPairedFrameLook",
+        "parameters": [
+          {
+            "name": "x-frameleaf-frame-token",
+            "in": "header",
+            "description": "The frame token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrameSettingsLookDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Read how a paired frame should look",
+        "tags": [
+          "Memories"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
     "/frames/v1/pair/poll": {
       "post": {
         "description": "Public, for the frame itself: ask every few seconds. Once the owner entered the code the answer carries the frame token, one time only; keep it and send it as `x-frameleaf-frame-token`. 404 when the pairing ran out.",

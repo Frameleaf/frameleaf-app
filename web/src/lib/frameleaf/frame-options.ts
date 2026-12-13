@@ -1,4 +1,4 @@
-import { FrameClockStyle, FrameNightMode, getFrameSettings } from '@frameleaf/sdk';
+import { FrameClockStyle, FrameNightMode, getFrameSettings, getPairedFrameLook } from '@frameleaf/sdk';
 import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
 
 /** FL-848: how frame mode looks, from the household's Frames settings (FL-2021). */
@@ -36,16 +36,22 @@ export const DEFAULT_FRAME_OPTIONS: FrameOptions = {
 /** The household's Frames settings page (FL-2021). */
 export const FRAME_SETTINGS_URL: string | undefined = commandCenterUrl('sharing', 'frames');
 
+/** Photos wait for the settings this long; then the frame starts with the defaults. */
+const SETTINGS_TIMEOUT_MS = 5000;
+
 const CLOCKS: Record<FrameClockStyle, FrameClock> = {
   [FrameClockStyle.Off]: 'off',
   [FrameClockStyle.Time]: 'time',
   [FrameClockStyle.TimeAndDate]: 'date',
 };
 
-/** How the household set its frames to look; the defaults when the server can't say. */
-export const loadFrameOptions = async (): Promise<FrameOptions> => {
+/** How the household set its frames to look, asked with a paired frame's token; the defaults when the server can't say. */
+export const loadFrameOptions = async (token?: string): Promise<FrameOptions> => {
   try {
-    const { look } = await getFrameSettings();
+    const signal = AbortSignal.timeout(SETTINGS_TIMEOUT_MS);
+    const look = token
+      ? await getPairedFrameLook({ xFrameleafFrameToken: token }, { signal })
+      : (await getFrameSettings({ signal })).look;
     return {
       intervalSeconds: look.intervalSeconds,
       clock: CLOCKS[look.clock],

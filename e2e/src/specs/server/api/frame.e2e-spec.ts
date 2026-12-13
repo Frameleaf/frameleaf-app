@@ -77,6 +77,9 @@ describe('/frames', () => {
     expect(feed.status).toBe(200);
     expect(feed.body.items.map(({ assetId }: { assetId: string }) => assetId)).toEqual([shown]);
 
+    const look = await request(app).get('/frames/v1/look').set(TOKEN, token);
+    expect(look.body).toMatchObject({ intervalSeconds: 60, clock: 'time' });
+
     const image = await request(app).get(`/frames/v1/assets/${shown}/image`).set(TOKEN, token);
     expect(image.status).toBe(200);
     expect(image.headers['content-type']).toMatch(/^image\//);
@@ -113,10 +116,12 @@ describe('/frames', () => {
     const { id, token } = await pair('Gone');
     expect((await request(app).get('/frames/v1/feed').set(TOKEN, token)).status).toBe(200);
 
-    const removed = await request(app).delete(`/frames/devices/${id}`).set('Authorization', `Bearer ${admin.accessToken}`);
+    const removed = await request(app)
+      .delete(`/frames/devices/${id}`)
+      .set('Authorization', `Bearer ${admin.accessToken}`);
     expect(removed.status).toBe(204);
 
-    for (const path of ['/frames/v1/feed', `/frames/v1/assets/${shown}/image`]) {
+    for (const path of ['/frames/v1/feed', '/frames/v1/look', `/frames/v1/assets/${shown}/image`]) {
       const { status, body } = await request(app).get(path).set(TOKEN, token);
       expect(status, path).toBe(410);
       expect(body).toMatchObject({ code: 'frame_removed' });

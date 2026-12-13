@@ -1,8 +1,7 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { defaultFrameSettings, mergeFrameSettings, parseFrameSources } from 'src/dtos/frame.dto.js';
-import { SystemMetadataKey } from 'src/enum.js';
 import {
   FrameService,
   decodeFrameCursor,
@@ -12,6 +11,7 @@ import {
   normalizePairCode,
   pickFramePage,
 } from 'src/services/frame.service.js';
+import { FRAMES_SETTINGS_KEY } from 'src/types.js';
 import { newAccessRepositoryMock } from 'test/repositories/access.repository.mock.js';
 
 const DAY = new Date('2026-12-10');
@@ -197,7 +197,7 @@ describe('household frame settings (FL-2021)', () => {
       const result = sut.updateSettings(auth(user), settings);
       if (allowed) {
         await expect(result).resolves.toEqual(settings);
-        expect(systemMetadataRepository.set).toHaveBeenCalledWith(SystemMetadataKey.FramesSettings, settings);
+        expect(systemMetadataRepository.set).toHaveBeenCalledWith(FRAMES_SETTINGS_KEY, settings);
       } else {
         await expect(result).rejects.toThrow(ForbiddenException);
         expect(systemMetadataRepository.set).not.toHaveBeenCalled();
@@ -209,6 +209,13 @@ describe('household frame settings (FL-2021)', () => {
     const { sut, systemMetadataRepository } = setup();
     await expect(sut.updateSettings(auth(), withAlbums([otherAlbumId]))).rejects.toThrow(BadRequestException);
     expect(systemMetadataRepository.set).not.toHaveBeenCalled();
+  });
+
+  it('keeps an album another adult chose when this one changes something else', async () => {
+    const { sut, systemMetadataRepository } = setup(withAlbums([otherAlbumId]));
+    const settings = withAlbums([otherAlbumId, albumId]);
+    await expect(sut.updateSettings(auth(), settings)).resolves.toEqual(settings);
+    expect(systemMetadataRepository.set).toHaveBeenCalledWith(FRAMES_SETTINGS_KEY, settings);
   });
 
   it('feeds the household sources and skips when no sources are passed, minus albums the viewer cannot open', async () => {
@@ -223,6 +230,21 @@ describe('household frame settings (FL-2021)', () => {
         skips: expect.objectContaining({ archived: false, sharedWithYou: true, unnamedPeople: false }),
       }),
     );
+  });
+
+  it('tells a paired frame how to look, and nothing to a token that never paired', async () => {
+    const { sut, frameRepository } = setup({ look: { intervalSeconds: 300 } });
+    frameRepository.getDeviceByToken.mockResolvedValueOnce({
+      id: 'frame',
+      ownerId: userId,
+      sources: {},
+      revokedAt: null,
+    });
+    await expect(sut.getDeviceLook('token', null)).resolves.toEqual({
+      ...defaultFrameSettings().look,
+      intervalSeconds: 300,
+    });
+    await expect(sut.getDeviceLook('nope', null)).rejects.toThrow(UnauthorizedException);
   });
 
   it('gives a paired frame with no sources of its own the household mix, and keeps its own otherwise', async () => {

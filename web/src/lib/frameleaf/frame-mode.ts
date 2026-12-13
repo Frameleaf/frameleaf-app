@@ -1,4 +1,4 @@
-import { isHttpError, type FrameFeedResponseDto, type FrameItemDto } from '@frameleaf/sdk';
+import { getBaseUrl, isHttpError, type FrameFeedResponseDto, type FrameItemDto } from '@frameleaf/sdk';
 import type { FrameOptions } from '$lib/frameleaf/frame-options';
 
 /** FL-848: the logic of frame mode, kept apart from the page so it can be tested. */
@@ -319,10 +319,41 @@ export const frameFavorites = {
   },
 };
 
+const PAIRED_TOKEN_KEY = `${CACHE_PREFIX}-token`;
+
+/** FL-858: this browser's own frame token, once it was paired with a code. Signing out here forgets it too. */
+export const pairedFrame = {
+  read: (): string | undefined => {
+    try {
+      return localStorage.getItem(PAIRED_TOKEN_KEY) ?? undefined;
+    } catch {
+      return undefined;
+    }
+  },
+  write: (token: string) => {
+    try {
+      localStorage.setItem(PAIRED_TOKEN_KEY, token);
+    } catch {
+      // Blocked storage: the frame runs until the page is left, then asks for a code again.
+    }
+  },
+  forget: () => {
+    try {
+      localStorage.removeItem(PAIRED_TOKEN_KEY);
+    } catch {
+      // Blocked storage keeps nothing.
+    }
+  },
+  /** Read with the token in its header, so never an image address by itself. */
+  imageUrl: (assetId: string) => `${getBaseUrl()}/frames/v1/assets/${assetId}/image?size=preview`,
+};
+
 type Saved = { item: FrameItemDto; url: string };
 
 type CacheOptions = {
   limit?: number;
+  /** Sent with each picture: a paired frame's token. */
+  headers?: Record<string, string>;
   signal?: AbortSignal;
   /** The network answered with the picture. */
   onNetwork?: () => void;
@@ -341,13 +372,15 @@ export class FrameImageCache {
   #released = false;
   #keys: ReturnType<typeof frameStorageKeys>;
   #limit: number;
+  #headers?: Record<string, string>;
   #signal?: AbortSignal;
   #onNetwork?: () => void;
   #onOffline?: () => void;
 
-  constructor(userId: string, { limit = CACHE_LIMIT, signal, onNetwork, onOffline }: CacheOptions = {}) {
+  constructor(userId: string, { limit = CACHE_LIMIT, headers, signal, onNetwork, onOffline }: CacheOptions = {}) {
     this.#keys = frameStorageKeys(userId);
     this.#limit = limit;
+    this.#headers = headers;
     this.#signal = signal;
     this.#onNetwork = onNetwork;
     this.#onOffline = onOffline;
@@ -421,7 +454,7 @@ export class FrameImageCache {
   async #fetch(url: string) {
     let failure: unknown;
     try {
-      const response = await fetch(url, { signal: this.#signal });
+      const response = await fetch(url, { headers: this.#headers, signal: this.#signal });
       if (response.ok) {
         await this.#store(url, response.clone());
         const blob = await response.blob();

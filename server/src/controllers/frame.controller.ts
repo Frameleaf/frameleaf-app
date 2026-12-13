@@ -35,6 +35,7 @@ import {
   FramePairStartDto,
   FramePairStartResponseDto,
   FrameSettingsDto,
+  FrameSettingsLookDto,
 } from 'src/dtos/frame.dto.js';
 import { ApiTag, Permission } from 'src/enum.js';
 import { Auth, Authenticated, FileResponse } from 'src/middleware/auth.guard.js';
@@ -235,6 +236,23 @@ export class FrameController {
     return this.service.getDeviceFeed(token, requestVia(req), dto.cursor);
   }
 
+  @Get('v1/look')
+  @Authenticated({ public: true })
+  @RateLimited(RATE_LIMITS.frameRead)
+  @FrameToken()
+  @Endpoint({
+    summary: 'Read how a paired frame should look',
+    description:
+      'For the frame itself, with its token in `x-frameleaf-frame-token`: the household’s pace, clock, captions, night hours and motion. Answers 401, 403 and 410 as the feed does.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  getPairedFrameLook(
+    @Headers(FRAME_TOKEN_HEADER) token: string | undefined,
+    @Req() req: Request,
+  ): Promise<FrameSettingsLookDto> {
+    return this.service.getDeviceLook(token, requestVia(req));
+  }
+
   @Get('v1/assets/:id/image')
   @Authenticated({ public: true })
   @RateLimited(RATE_LIMITS.frameRead)
@@ -254,6 +272,8 @@ export class FrameController {
     @Res() res: Response,
     @Next() next: NextFunction,
   ) {
-    await sendFile(res, next, () => this.service.getDeviceImage(token, requestVia(req), id, dto.size), this.logger);
+    // before sendFile, which answers 404 for anything thrown in it: the frame needs the 401, 403 or 410 itself
+    const file = await this.service.getDeviceImage(token, requestVia(req), id, dto.size);
+    await sendFile(res, next, () => file, this.logger);
   }
 }

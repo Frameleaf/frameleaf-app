@@ -6,6 +6,7 @@ import {
   getFramePairOffer,
   getFrameSettings,
   isHttpError,
+  redeemFramePairCode,
   revokeFrameDevice,
   updateFrameDevice,
   updateFrameSettings,
@@ -39,17 +40,20 @@ const request = async <T>(call: Promise<T>): Promise<T> => {
   }
 };
 
+/** Only pairing reads the server's code; the rest keep the SDK's error, which `handleError` acts on. */
 export const framesApi = {
-  getSettings: () => request(getFrameSettings()),
-  updateSettings: (settings: FrameSettings) => request(updateFrameSettings({ frameSettingsDto: settings })),
-  getDevices: () => request(getFrameDevices()),
+  getSettings: () => getFrameSettings(),
+  updateSettings: (settings: FrameSettings) => updateFrameSettings({ frameSettingsDto: settings }),
+  getDevices: () => getFrameDevices(),
   /** Without a name the server calls it Frame; it shows the household mix. */
   claim: (code: string, name?: string) =>
     request(claimFramePairing({ framePairClaimDto: { code, ...(name && { name }) } })),
   createOffer: () => request(createFramePairOffer()),
+  /** The other end: this browser enters the code Settings shows and gets its frame token. */
+  redeem: (code: string, kind: FrameKind) => request(redeemFramePairCode({ framePairRedeemDto: { code, kind } })),
   getOffer: (id: string) => request(getFramePairOffer({ id })),
-  rename: (id: string, name: string) => request(updateFrameDevice({ id, frameDeviceUpdateDto: { name } })),
-  remove: (id: string) => request(revokeFrameDevice({ id })),
+  rename: (id: string, name: string) => updateFrameDevice({ id, frameDeviceUpdateDto: { name } }),
+  remove: (id: string) => revokeFrameDevice({ id }),
 };
 
 /** Owner decision 19. */

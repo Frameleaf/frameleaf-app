@@ -630,8 +630,6 @@ export enum SystemMetadataKey {
   HardwareCheck = 'hardware-check',
   /** FL-488: the last good copy of the help website's article index, kept for in-app help offline. */
   HelpIndex = 'help-index',
-  /** FL-2021: the household's frame settings: what frames show, what they leave out and how they look. */
-  FramesSettings = 'frames-settings',
   /**
    * FL-159: set by migration 2100000000620 when it removed destinations of the previous cloud
    * provider, so administrators are told once, in plain language, what changed.

@@ -47,11 +47,14 @@
   let device = $state<FrameDevice>();
   let name = $state('');
   let saving = $state(false);
+  let nameFailed = $state(false);
   let codeInput: HTMLInputElement | undefined = $state();
   let nameInput: HTMLInputElement | undefined = $state();
   let poll: ReturnType<typeof setInterval> | undefined;
   let clock: ReturnType<typeof setInterval> | undefined;
   let destroyed = false;
+  // counts up with each code and each switch to typing one: an answer about an earlier code is dropped
+  let attempt = 0;
 
   const origin = typeof location === 'undefined' ? '' : location.origin;
   const address = framePairAddress(origin);
@@ -70,6 +73,8 @@
     device = next;
     name = next.name;
     step = 'paired';
+    // it is paired from here on, however the dialog is closed
+    onPaired(next);
     await tick();
     nameInput?.focus();
     nameInput?.select();
@@ -80,34 +85,38 @@
       return;
     }
     now = Date.now();
-    try {
-      const answer = await framesApi.getOffer(offer.offerId);
-      if (destroyed || step !== 'waiting') {
-        return;
-      }
-      if (answer.status === 'paired' && answer.device) {
-        await paired(answer.device);
-      } else if (answer.status === 'expired' || new Date(offer.expiresAt).getTime() <= Date.now()) {
-        stopPolling();
-        step = 'expired';
-      }
-    } catch {
-      // a missed check is tried again with the next one
+    const asked = attempt;
+    const { offerId, expiresAt } = offer;
+    // a missed check is tried again with the next one, until the code has run out
+    const answer = await framesApi.getOffer(offerId).catch(() => undefined);
+    if (destroyed || asked !== attempt || step !== 'waiting') {
+      return;
+    }
+    if (answer?.status === 'paired' && answer.device) {
+      await paired(answer.device);
+    } else if (answer?.status === 'expired' || new Date(expiresAt).getTime() <= Date.now()) {
+      stopPolling();
+      step = 'expired';
     }
   };
 
   const makeCode = async () => {
     stopPolling();
+    const asked = ++attempt;
     offer = undefined;
     offerError = '';
     step = 'waiting';
     try {
-      offer = await framesApi.createOffer();
-      if (destroyed) {
+      const made = await framesApi.createOffer();
+      if (destroyed || asked !== attempt) {
         return;
       }
+      offer = made;
       poll = setInterval(() => void check(), POLL_MS);
     } catch (error) {
+      if (asked !== attempt) {
+        return;
+      }
       offerError =
         error instanceof FramesApiError && error.code === 'frame_limit'
           ? $t('frameleaf_frames_limit', { values: { count: 10 } })
@@ -117,6 +126,7 @@
 
   const enterInstead = async () => {
     stopPolling();
+    attempt++;
     step = 'enter';
     await tick();
     codeInput?.focus();
@@ -142,19 +152,19 @@
     }
     const wanted = name.trim();
     if (!wanted || wanted === device.name) {
-      onPaired(device);
       open = false;
       return;
     }
     saving = true;
+    nameFailed = false;
     try {
       onPaired(await framesApi.rename(device.id, wanted));
+      open = false;
     } catch {
-      // the frame is paired either way; it keeps the name the server gave it
-      onPaired(device);
+      // the frame is paired either way; closing keeps the name the server gave it
+      nameFailed = true;
     } finally {
       saving = false;
-      open = false;
     }
   };
 
@@ -300,6 +310,12 @@
           <input bind:this={nameInput} class="name-input" bind:value={name} maxlength={40} />
         </label>
       </form>
+      {#if nameFailed}
+        <p class="error" role="alert">
+          <Icon icon={mdiAlertCircleOutline} size="18" aria-hidden />
+          {$t('frameleaf_frames_save_failed')}
+        </p>
+      {/if}
     {/if}
   </div>
 

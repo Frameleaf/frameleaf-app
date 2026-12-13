@@ -301,14 +301,18 @@ export class FrameRepository {
       .executeTakeFirst();
   }
 
-  /** `claimed` once the owner entered the code; the token hash is stored by the one poll that wins. */
-  async finishPairing(pairPollHash: Buffer, tokenHash: Buffer): Promise<'unknown' | 'pending' | 'paired'> {
+  /**
+   * `paired` once the owner entered the code; the token hash is stored by the one poll that wins. `removed`
+   * when the frame was removed again before it came back for its token.
+   */
+  async finishPairing(pairPollHash: Buffer, tokenHash: Buffer): Promise<'unknown' | 'pending' | 'paired' | 'removed'> {
     const paired = await this.devices
       .updateTable('frame_device')
       .set({ tokenHash, pairPollHash: null, pairExpiresAt: null })
       .where('pairPollHash', '=', pairPollHash)
       .where('ownerId', 'is not', null)
       .where('tokenHash', 'is', null)
+      .where('revokedAt', 'is', null)
       .where('pairExpiresAt', '>', new Date())
       .returning('id')
       .executeTakeFirst();
@@ -317,11 +321,14 @@ export class FrameRepository {
     }
     const pending = await this.devices
       .selectFrom('frame_device')
-      .select('id')
+      .select('revokedAt')
       .where('pairPollHash', '=', pairPollHash)
       .where('pairExpiresAt', '>', new Date())
       .executeTakeFirst();
-    return pending ? 'pending' : 'unknown';
+    if (!pending) {
+      return 'unknown';
+    }
+    return pending.revokedAt ? 'removed' : 'pending';
   }
 
   /**

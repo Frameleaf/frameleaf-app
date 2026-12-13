@@ -249,6 +249,15 @@ describe('FrameService (medium)', () => {
     });
     await expect(sut.claimPairing(auth, { code })).rejects.toBeInstanceOf(BadRequestException);
 
+    // one that was removed before it came back for its token is told so, and gets none
+    const early = await sut.startPairing();
+    const { id: earlyId } = await sut.claimPairing(auth, { code: early.code });
+    await sut.revokeDevice(auth, earlyId);
+    await expect(sut.pollPairing(early.pollId)).rejects.toMatchObject({
+      status: 410,
+      response: { code: 'frame_removed' },
+    });
+
     const { token } = await sut.pollPairing(pollId);
     expect(token).toEqual(expect.any(String));
     // the token is given once
@@ -280,6 +289,14 @@ describe('FrameService (medium)', () => {
     await expect(sut.updateDevice(authAs(other), device.id, { name: 'Kitchen' })).resolves.toMatchObject({
       name: 'Kitchen',
     });
+    await expect(sut.updateDevice(auth, device.id, {})).resolves.toMatchObject({ name: 'Kitchen', sources: null });
+    // an album whoever paired the frame can't open would never show on it
+    const { album } = await ctx.newAlbum({ ownerId: other.id });
+    await expect(
+      sut.updateDevice(authAs(other), device.id, {
+        sources: { highlights: false, memories: false, albumIds: [album.id], personIds: [] },
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
 
     await sut.revokeDevice(authAs(other), device.id);
     // the frame is told it was removed

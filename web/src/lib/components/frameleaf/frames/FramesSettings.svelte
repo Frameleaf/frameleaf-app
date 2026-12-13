@@ -34,7 +34,13 @@
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { getAssetMediaUrl, getPeopleThumbnailUrl } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
-  import { AssetMediaSize, getAllAlbums, getPeoplePicker, getRemoteAccess } from '@frameleaf/sdk';
+  import {
+    AssetMediaSize,
+    getAllAlbums,
+    getPeoplePicker,
+    getRemoteAccess,
+    type PeoplePickerItemDto,
+  } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
     mdiCellphoneScreenshot,
@@ -84,9 +90,20 @@
     86_400: 'frameleaf_frames_pace_1d',
   };
   type SkipKey = keyof FrameSettings['skips'];
-  const SKIPS: { key: SkipKey; label: string; help?: string }[] = [
-    { key: 'videos', label: 'frameleaf_frames_skip_videos', help: 'frameleaf_frames_skip_videos_help' },
-    { key: 'blurryAndNearCopies', label: 'frameleaf_frames_skip_similar', help: 'frameleaf_frames_skip_similar_help' },
+  /** `fixed`: the feed always does this for now, so the switch shows it and can't be turned off. */
+  const SKIPS: { key: SkipKey; label: string; help?: string; fixed?: boolean }[] = [
+    {
+      key: 'videos',
+      label: 'frameleaf_frames_skip_videos',
+      help: 'frameleaf_frames_skip_videos_help',
+      fixed: true,
+    },
+    {
+      key: 'blurryAndNearCopies',
+      label: 'frameleaf_frames_skip_similar',
+      help: 'frameleaf_frames_skip_similar_help',
+      fixed: true,
+    },
     { key: 'archived', label: 'frameleaf_frames_skip_archived' },
     { key: 'sharedWithYou', label: 'frameleaf_frames_skip_partner', help: 'frameleaf_frames_skip_partner_help' },
     { key: 'unnamedPeople', label: 'frameleaf_frames_skip_strangers', help: 'frameleaf_frames_skip_strangers_help' },
@@ -123,11 +140,20 @@
       settings.sources.personIds.length === 0,
   );
 
+  /** Everyone: the picker searches the list it is given. */
+  const loadPeople = async () => {
+    const everyone: PeoplePickerItemDto[] = [];
+    for (let page = 1; ; page++) {
+      const { people, hasNextPage } = await getPeoplePicker({ page, size: 500, withHidden: false });
+      everyone.push(...people);
+      if (!hasNextPage) {
+        return everyone;
+      }
+    }
+  };
+
   const loadPickers = async () => {
-    const [albumList, peopleList] = await Promise.allSettled([
-      getAllAlbums({}),
-      getPeoplePicker({ size: 500, withHidden: false }),
-    ]);
+    const [albumList, peopleList] = await Promise.allSettled([getAllAlbums({}), loadPeople()]);
     if (albumList.status === 'fulfilled') {
       albums = albumList.value.map((album) => ({
         id: album.id,
@@ -139,7 +165,7 @@
       }));
     }
     if (peopleList.status === 'fulfilled') {
-      people = peopleList.value.people
+      people = peopleList.value
         .filter((person) => person.name.trim())
         .map((person) => ({
           id: person.id,
@@ -164,7 +190,8 @@
   const load = async () => {
     loadState = 'loading';
     try {
-      [devices, settings] = await Promise.all([framesApi.getDevices(), framesApi.getSettings()]);
+      [devices, confirmed] = await Promise.all([framesApi.getDevices(), framesApi.getSettings()]);
+      settings = confirmed;
       loadState = 'ready';
     } catch {
       loadState = 'failed';
@@ -179,27 +206,63 @@
     return () => clearInterval(timer);
   });
 
-  /** Every change is saved as it is made; "Saved" shows beside the group's heading. */
-  const save = async (next: FrameSettings) => {
-    const before = settings;
-    settings = next;
-    saved = false;
-    try {
-      settings = await framesApi.updateSettings(next);
-      saved = true;
-    } catch (error) {
-      settings = before;
-      handleError(error, $t('frameleaf_frames_save_failed'));
+  type Change = (settings: FrameSettings) => FrameSettings;
+  /** What the server last said it has; what is on screen is this with the waiting changes on top. */
+  let confirmed: FrameSettings | undefined;
+  let waiting: Change[] = [];
+
+  /**
+   * Every change is saved as it is made, one at a time and in order; "Saved" shows beside the group's
+   * heading. One that fails drops out and leaves the ones after it.
+   */
+  const save = async (change: Change) => {
+    if (!confirmed) {
+      return;
     }
+    const show = () => (settings = waiting.reduce((shown, next) => next(shown), confirmed!));
+    waiting.push(change);
+    show();
+    saved = false;
+    if (waiting.length > 1) {
+      return;
+    }
+    let failed = false;
+    while (waiting.length > 0) {
+      try {
+        confirmed = await framesApi.updateSettings(waiting[0](confirmed));
+      } catch (error) {
+        failed = true;
+        handleError(error, $t('frameleaf_frames_save_failed'));
+      }
+      waiting.shift();
+      show();
+    }
+    saved = !failed;
   };
   const setSources = (patch: Partial<FrameSettings['sources']>) =>
-    settings && void save({ ...settings, sources: { ...settings.sources, ...patch } });
+    void save((current) => ({ ...current, sources: { ...current.sources, ...patch } }));
+  /** The albums or people to have, kept as what that adds and takes away, so a failed change doesn't ride along. */
+  const setChosen = (key: 'albumIds' | 'personIds', next: string[]) => {
+    const now = settings?.sources[key] ?? [];
+    const added = next.filter((id) => !now.includes(id));
+    const dropped = now.filter((id) => !next.includes(id));
+    void save((current) => ({
+      ...current,
+      sources: {
+        ...current.sources,
+        [key]: [...current.sources[key].filter((id) => !dropped.includes(id) && !added.includes(id)), ...added],
+      },
+    }));
+  };
   const setSkip = (key: SkipKey, value: boolean) =>
-    settings && void save({ ...settings, skips: { ...settings.skips, [key]: value } });
+    void save((current) => ({ ...current, skips: { ...current.skips, [key]: value } }));
   const setLook = (patch: Partial<FrameSettings['look']>) =>
-    settings && void save({ ...settings, look: { ...settings.look, ...patch } });
+    void save((current) => ({ ...current, look: { ...current.look, ...patch } }));
   const setNight = (patch: Partial<FrameSettings['look']['night']>) =>
-    settings && setLook({ night: { ...settings.look.night, ...patch } });
+    void save((current) => ({
+      ...current,
+      look: { ...current.look, night: { ...current.look.night, ...patch } },
+    }));
 
   /** "11 pm" from "23:00", in the app's language. */
   const plainTime = (time: string) => {
@@ -458,7 +521,10 @@
         </div>
         <div class="source-pick">
           {@render chips(albums, settings.sources.albumIds, $t('frameleaf_frames_no_albums'), false, (id) =>
-            setSources({ albumIds: settings!.sources.albumIds.filter((item) => item !== id) }),
+            setChosen(
+              'albumIds',
+              settings!.sources.albumIds.filter((item) => item !== id),
+            ),
           )}
           {#if canManage}
             <FramesPicker
@@ -466,7 +532,7 @@
               searchLabel={$t('frameleaf_frames_search_albums')}
               options={albums}
               chosen={settings.sources.albumIds}
-              onChange={(albumIds) => setSources({ albumIds })}
+              onChange={(albumIds) => setChosen('albumIds', albumIds)}
             />
           {/if}
         </div>
@@ -478,7 +544,10 @@
         </div>
         <div class="source-pick">
           {@render chips(people, settings.sources.personIds, $t('frameleaf_frames_no_people'), true, (id) =>
-            setSources({ personIds: settings!.sources.personIds.filter((item) => item !== id) }),
+            setChosen(
+              'personIds',
+              settings!.sources.personIds.filter((item) => item !== id),
+            ),
           )}
           {#if canManage}
             <FramesPicker
@@ -487,7 +556,7 @@
               searchLabel={$t('frameleaf_frames_search_people')}
               options={people}
               chosen={settings.sources.personIds}
-              onChange={(personIds) => setSources({ personIds })}
+              onChange={(personIds) => setChosen('personIds', personIds)}
             />
           {/if}
         </div>
@@ -522,8 +591,8 @@
         <Row label={$t(skip.label)} help={skip.help ? $t(skip.help) : undefined}>
           <Switch
             label={$t(skip.label)}
-            checked={settings.skips[skip.key]}
-            held={!canManage}
+            checked={skip.fixed || settings.skips[skip.key]}
+            held={!canManage || skip.fixed}
             onChange={(value) => setSkip(skip.key, value)}
           />
         </Row>

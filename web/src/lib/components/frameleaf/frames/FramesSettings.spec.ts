@@ -105,6 +105,25 @@ describe('FramesSettings', () => {
     expect(await screen.findByText('Saved')).toBeInTheDocument();
   });
 
+  it('saves one change at a time, and one that fails takes nothing else with it', async () => {
+    let fail!: (error: Error) => void;
+    api.updateSettings.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+    render(FramesSettings);
+    await fireEvent.click(await screen.findByRole('switch', { name: 'Highlights' }));
+    await fireEvent.click(screen.getByRole('switch', { name: 'Memories' }));
+    expect(api.updateSettings).toHaveBeenCalledTimes(1);
+
+    fail(new Error('down'));
+    await waitFor(() => expect(api.updateSettings).toHaveBeenCalledTimes(2));
+    expect(api.updateSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sources: expect.objectContaining({ highlights: true, memories: false }) }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: 'Highlights' })).toHaveAttribute('aria-checked', 'true'),
+    );
+    expect(screen.getByRole('switch', { name: 'Memories' })).toHaveAttribute('aria-checked', 'false');
+  });
+
   it('removes a frame after the confirmation', async () => {
     api.remove.mockResolvedValue();
     render(FramesSettings);
@@ -113,7 +132,9 @@ describe('FramesSettings', () => {
     expect(within(dialog).getByText(/forgets the ones it saved/)).toBeInTheDocument();
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Remove frame' }));
     await waitFor(() => expect(api.remove).toHaveBeenCalledWith('den'));
-    expect(await screen.findByText('Den TV was removed. It has stopped showing photos.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Den TV was removed. It stops showing photos the next time it reaches your server.'),
+    ).toBeInTheDocument();
   });
 
   it('says when nothing is paired', async () => {
@@ -169,6 +190,45 @@ describe('FramesSettings', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it('says a code ran out even when the server stopped answering', async () => {
+      api.createOffer.mockResolvedValue({
+        offerId: 'offer',
+        code: 'K7M2QP',
+        expiresAt: new Date(Date.now() + 1000).toISOString(),
+      });
+      api.getOffer.mockRejectedValue(new Error('down'));
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        render(FramesSettings);
+        await fireEvent.click(await screen.findByRole('button', { name: 'Add a frame' }));
+        expect(await screen.findByLabelText('Pairing code K 7 M 2 Q P')).toBeInTheDocument();
+        await vi.advanceTimersByTimeAsync(3500);
+        expect(await screen.findByText('That code has expired')).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('lists the frame once it is paired, and keeps the dialog when the name was not saved', async () => {
+      api.createOffer.mockResolvedValue({ offerId: 'offer', code: 'K7M2QP', expiresAt: '2099-01-01T00:00:00.000Z' });
+      api.claim.mockResolvedValueOnce(device({ id: 'hall', name: 'Frame' }));
+      api.rename.mockRejectedValueOnce(new Error('down'));
+      render(FramesSettings);
+      await fireEvent.click(await screen.findByRole('button', { name: 'Add a frame' }));
+      await fireEvent.click(await screen.findByRole('button', { name: 'The frame is showing a code instead' }));
+      await fireEvent.input(await screen.findByRole('textbox', { name: 'Code on the frame' }), {
+        target: { value: 'T4HW9D' },
+      });
+      await fireEvent.click(screen.getByRole('button', { name: 'Pair' }));
+      const name = await screen.findByRole('textbox', { name: 'Name' });
+      expect(screen.getByText('3 frames are paired, 2 showing photos now')).toBeInTheDocument();
+
+      await fireEvent.input(name, { target: { value: 'Hallway frame' } });
+      await fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('That change wasn’t saved. Try again.');
+      expect(name).toHaveValue('Hallway frame');
     });
 
     it('takes the code a frame shows, says when it is wrong, then names the frame', async () => {
