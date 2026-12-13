@@ -70,6 +70,7 @@ test.describe('Frameleaf shell navigation (FL-30)', () => {
     // Library care and Automations are in Settings. No Tools section: Clients is in the top bar.
     // FL-1886: Import is in Settings, not on the rail.
     // FL-971: Tidy (the daily Rewind and cleanup piles) follows Memories in Explore.
+    // FL-1066: Prints & books is here because test servers run on the print sandbox; a released server has no prints.
     expect(names).toEqual([
       'Library',
       'Favorites',
@@ -86,6 +87,7 @@ test.describe('Frameleaf shell navigation (FL-30)', () => {
       'Memories',
       'Tidy',
       'Create',
+      'Prints & books',
       'Documents',
       'Tags',
       'Folders',
