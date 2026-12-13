@@ -335,12 +335,15 @@ export class ImportConnectorRepository {
       // A run that stopped, was left at its review or was cancelled keeps files that never came in. With no
       // job at work on any run, they go back to being unclaimed so this scan's `offer` takes them. The scan
       // that found them stored its cursor, so the position is dropped and the source is listed in full. A
-      // finished run keeps the files it gave up on: changed at the source, they are offered again.
+      // finished run keeps the files it gave up on: changed at the source, they are offered again. The daily
+      // check imports without asking, so it only takes over a scan that stopped: what was cancelled or is
+      // waiting at its review stays out until the person checks again.
+      const left = dueBefore ? sql`phase = 'scanning'` : sql`phase <> 'completed'`;
       const released = await sql`
         update import_connection_item set "importId" = null, "fileId" = null, error = null
         where "connectionId" = ${connection.id}::uuid
           and "importId" in (
-            select id from takeout_import where "connectionId" = ${connection.id}::uuid and phase <> 'completed'
+            select id from takeout_import where "connectionId" = ${connection.id}::uuid and ${left}
           )
           and ("fileId" is null or exists (
             select 1 from takeout_item item

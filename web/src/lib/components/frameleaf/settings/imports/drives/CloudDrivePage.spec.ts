@@ -244,8 +244,11 @@ describe('One cloud drive’s page (FL-1016)', () => {
     open('&source=dropbox&connection=c1&step=connected');
     const dailySwitch = await screen.findByRole('switch', { name: en.frameleaf_drive_daily_label });
     await fireEvent.click(dailySwitch);
-    await waitFor(() => expect(dailySwitch).not.toBeChecked());
-    await fireEvent.click(screen.getByRole('button', { name: 'Check now' }));
+    await waitFor(() => expect(sdkMock.updateImportConnection).toHaveBeenCalled());
+    const checkNow = screen.getByRole('button', { name: 'Check now' });
+    await waitFor(() => expect(checkNow).toBeEnabled());
+    expect(dailySwitch).not.toBeChecked();
+    await fireEvent.click(checkNow);
     expect(await screen.findByRole('switch', { name: en.frameleaf_drive_albums_label })).not.toBeChecked();
     expect(screen.getByRole('switch', { name: en.frameleaf_drive_daily_label })).not.toBeChecked();
   });

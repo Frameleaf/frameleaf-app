@@ -59,7 +59,8 @@ describe('cloud drives (FL-1016)', () => {
   });
 
   it('takes the person back to a run that is at work, waiting for them or stopped part-way', () => {
-    expect(needsAttention(driveRun())).toBe(true);
+    expect(needsAttention(driveRun({ counts: { ready: 1 } }))).toBe(true);
+    expect(needsAttention(driveRun({ counts: { ready: 0 } }))).toBe(false);
     expect(needsAttention(driveRun({ state: TakeoutState.Importing, phase: TakeoutPhase.Importing }))).toBe(true);
     expect(needsAttention(driveRun({ state: TakeoutState.Failed, phase: TakeoutPhase.Importing }))).toBe(true);
     expect(needsAttention(driveRun({ state: TakeoutState.Completed, phase: TakeoutPhase.Completed }))).toBe(false);

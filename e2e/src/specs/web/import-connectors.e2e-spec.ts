@@ -25,7 +25,10 @@ const dav = (method: string, path: string, init: RequestInit = {}) =>
 const listing = async () => {
   const response = await dav('PROPFIND', `${FOLDER}/`, { headers: { depth: '1' } });
   const xml = await response.text();
-  return xml.match(/<[^>]*(?:href|getetag|getlastmodified|getcontentlength)>[^<]*/g);
+  // The server writes a file's properties in any order.
+  return xml
+    .split(/<\/[^>]*response>/)
+    .map((file) => file.match(/<[^/>]*(?:href|getetag|getlastmodified|getcontentlength)>[^<]*/g)?.toSorted());
 };
 
 test.describe('Import from a WebDAV server (FL-1016)', () => {
@@ -47,7 +50,7 @@ test.describe('Import from a WebDAV server (FL-1016)', () => {
   test('connects, imports a folder as an album, and keeps the photos after Disconnect', async ({ context, page }) => {
     const auth = { headers: asBearerAuth(admin.accessToken) };
     const before = await listing();
-    expect(before).not.toBeNull();
+    expect(before[0]).toBeDefined();
 
     await utils.setAuthCookies(context, admin.accessToken);
     await page.goto('/user-settings?area=backup');

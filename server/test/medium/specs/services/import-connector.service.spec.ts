@@ -535,7 +535,7 @@ describe('import connections on PostgreSQL (FL-920)', () => {
   });
 
   it('finds photos again that an earlier check found but never brought in (FL-1016)', async () => {
-    const { owner, source, service, worker, remote, connect, libraryOf } = await setup();
+    const { owner, source, service, connectors, worker, remote, connect, libraryOf } = await setup();
     source.files = [remote({ path: 'Trips/a.jpg' }), remote({ path: 'Trips/b.jpg' })];
     const connection = await connect();
     const counts = async (id: string) => (await service.run(owner, connection.id, id)).counts;
@@ -556,6 +556,17 @@ describe('import connections on PostgreSQL (FL-920)', () => {
       .where('ownerId', '=', owner.user.id)
       .where('status', '=', MediaOperationStatus.Queued)
       .execute();
+
+    // The daily check asks nobody, so it leaves out what was cancelled; checking again brings it back.
+    await db
+      .updateTable('import_connection')
+      .set({ lastScanAt: sql<Date>`now() - interval '25 hours'` })
+      .where('id', '=', connection.id)
+      .execute();
+    expect(await connectors.dailyCheck()).toBe(1);
+    await worker.drain();
+    expect(await libraryOf(owner.user.id)).toHaveLength(0);
+
     const third = await service.scan(owner, connection.id);
     await worker.drain();
     expect(await counts(third.id)).toMatchObject({ ready: 2 });

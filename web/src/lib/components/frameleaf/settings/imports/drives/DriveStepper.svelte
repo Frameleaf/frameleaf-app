@@ -69,4 +69,14 @@
     color: var(--fl-accent);
     border-color: var(--fl-accent);
   }
+  /* One line on a phone, as in the mock. */
+  @container kit (max-width: 620px) {
+    .drive-stepper {
+      column-gap: var(--fl-space-3);
+    }
+    li {
+      gap: var(--fl-space-1);
+      font-size: var(--fl-font-small);
+    }
+  }
 </style>

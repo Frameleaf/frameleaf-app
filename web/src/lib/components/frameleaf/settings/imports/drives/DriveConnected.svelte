@@ -152,7 +152,7 @@
           open,
         };
       }
-      if (run.state === TakeoutState.Review) {
+      if (run.state === TakeoutState.Review && open) {
         return {
           run,
           what: $t('frameleaf_drive_check_found', { values: { count: run.counts.ready } }),

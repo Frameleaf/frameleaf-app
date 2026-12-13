@@ -182,9 +182,10 @@ const WORKING = new Set<TakeoutState>([
 export const isRunWorking = (run: Pick<TakeoutResponseDto, 'state'>) => WORKING.has(run.state);
 
 /** A run the person should be taken back to when they open its drive: at work, waiting for them, or stopped part-way. */
-export const needsAttention = (run: Pick<TakeoutResponseDto, 'phase' | 'state'>) =>
+export const needsAttention = (run: Pick<TakeoutResponseDto, 'counts' | 'phase' | 'state'>) =>
   isRunWorking(run) ||
-  run.state === TakeoutState.Review ||
+  // Nothing left to review when the check found nothing, or a newer one took its photos over.
+  (run.state === TakeoutState.Review && run.counts.ready > 0) ||
   (run.state === TakeoutState.Failed && run.phase === 'importing');
 
 export type RunProblem = 'sign-in' | 'space' | 'source';
