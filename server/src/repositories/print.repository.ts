@@ -158,7 +158,8 @@ export type PrintLayoutFacts = {
 };
 export type PrintSource = { path: string; revisionId: string | null };
 
-const json = (value: unknown) => sql`${JSON.stringify(value)}::jsonb`;
+// Through text: cast straight to jsonb, postgres.js would encode it a second time and store a string.
+const json = (value: unknown) => sql`${JSON.stringify(value)}::text::jsonb`;
 
 @Injectable()
 export class PrintRepository {

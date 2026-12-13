@@ -42,7 +42,14 @@
     $props();
 
   type Failure =
-    'declined' | 'unreachable' | 'unconfirmed' | 'undeliverable' | 'cloud_unlinked' | 'unavailable' | 'idempotency' | 'request_failed';
+    | 'declined'
+    | 'unreachable'
+    | 'unconfirmed'
+    | 'undeliverable'
+    | 'cloud_unlinked'
+    | 'unavailable'
+    | 'idempotency'
+    | 'request_failed';
   /** One key per checkout attempt: a retry of the same order never places a second one. */
   const attempt = new CheckoutAttempt();
 
