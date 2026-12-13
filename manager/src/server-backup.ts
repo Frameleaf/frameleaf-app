@@ -77,10 +77,22 @@ interface Saved {
   snapshots: { key: string; time: string }[];
   /** The day (local, YYYY-MM-DD) the schedule last started a run, so it starts one a day. */
   scheduledOn: string | null;
-  /** Sunday's scheduled backup has started and the week's check has not. */
-  checkOwed?: boolean;
-  /** Stored files a check found damaged but could not note in storage. The next backup notes them. */
+  /** How many more nights the week's check may be started. Set by Sunday's scheduled backup, cleared when a check finishes. */
+  checkOwed?: number;
+  /** The `scheduledOn` the week's check was last started after, so it is tried once a night. */
+  checkTriedAfter?: string | null;
+  /** Stored files a check found damaged. The next backup notes them in storage and stores their pieces again. */
   damaged?: string[];
+  /** `damaged` as the last check that got to the end left it: anything else there was found by a later one. */
+  damagedAtCheck?: string[];
+  /** `snapshots` is known to match storage. Before this was kept, backups cleared out stayed on the list. */
+  tracked?: boolean;
+  /** Backups the last check did not find. They leave the list once a newer backup is stored. */
+  lost?: string[];
+  /** Backups being cleared out. A run cut short may have removed them without saying so. */
+  removing?: string[];
+  /** Cloud was asked to delete everything stored, so storage found empty later is no loss. */
+  purged?: boolean;
   /** Runs up to this one checked storage this Manager has since disconnected from. */
   checksAfter?: number;
 }
@@ -90,6 +102,8 @@ const KEY = 'server-backup';
 const TICK_CATCH_UP = 2 * 3_600_000;
 /** How long a check gets to end when a backup or restore needs its place. It only reads, so ending it hard loses nothing. */
 const CHECK_YIELD = 10_000;
+/** A week's check that is stopped or cut short is tried again after the next nights' backups, this many times in all. */
+const CHECK_TRIES = 3;
 /** A moment as the owner's wall clock shows it, in their time zone (or the container's when there is none). */
 function wall(date: Date, timeZone?: string) {
   const parts = Object.fromEntries(
@@ -325,25 +339,34 @@ export class ServerBackup {
   }
   /** Backups stop. What is stored stays where it is and stays restorable. */
   turnOff() {
-    if (this.child) throw new Refusal('server_backup_busy');
+    if (this.child) throw this.busy();
     this.save({ on: false });
+  }
+  private busy() {
+    return new Refusal(this.opening || this.current?.kind === 'verify' ? 'server_backup_checking' : 'server_backup_busy');
   }
   /**
    * Asks Frameleaf Cloud to delete everything stored for this server. Backups stop at once; what is stored stays
    * restorable through Cloud's 30-day hold, and the owner can keep it until then.
    */
   async deleteBackups() {
-    if (this.child || this.starting) throw new Refusal('server_backup_busy');
+    if (this.child || this.starting) throw this.busy();
     if (!this.options.cloud?.linked) throw new Refusal('server_backup_cloud_not_linked');
     // Holds off any run, by hand or on schedule, while Cloud is asked; released if Cloud can't be reached.
     this.starting = true;
     try {
       const purge = await this.options.cloud.requestPurge();
-      this.save({ on: false });
+      this.save({ on: false, purged: true });
       return purge;
     } finally {
       this.starting = false;
     }
+  }
+  /** The owner keeps the backups after all. Storage found empty from here on is a loss again. */
+  async keepBackups() {
+    if (!this.options.cloud?.linked) throw new Refusal('server_backup_cloud_not_linked');
+    await this.options.cloud.cancelPurge();
+    this.save({ purged: false });
   }
 
   /**
@@ -372,14 +395,14 @@ export class ServerBackup {
 
   /** Disconnects from Frameleaf Cloud: backups stop, and what this Manager knew of the stored ones is forgotten. The key stays. */
   async disconnect() {
-    if (this.child || this.starting) throw new Refusal('server_backup_busy');
+    if (this.child || this.starting) throw this.busy();
     if (!this.options.cloud?.linked) throw new Refusal('server_backup_cloud_not_linked');
     // Holds off any run, by hand or on schedule, while Cloud is asked; released if Cloud can't be reached.
     this.starting = true;
     try {
       await this.options.cloud.unlink();
       this.repository = null;
-      this.save({ on: false, snapshots: [], sizes: {}, damaged: [], checkOwed: false, checksAfter: this.runs(1)[0]?.id ?? 0 });
+      this.save({ on: false, snapshots: [], sizes: {}, damaged: [], damagedAtCheck: [], lost: [], removing: [], purged: false, checkOwed: 0, checksAfter: this.runs(1)[0]?.id ?? 0 });
     } finally {
       this.starting = false;
     }
@@ -395,7 +418,7 @@ export class ServerBackup {
     if (kind !== 'verify') await this.opening?.catch(() => undefined);
     // A check never holds up a backup or a restore: it ends, and the next one starts over.
     const yielding = kind !== 'verify' && this.current?.kind === 'verify';
-    if ((this.child && !yielding) || this.starting) throw new Refusal('server_backup_busy');
+    if ((this.child && !yielding) || this.starting) throw this.busy();
     this.starting = true;
     let session: Session | null = null;
     let settledRegistered = false;
@@ -455,15 +478,37 @@ export class ServerBackup {
         } else if (message.type === 'done') {
           if (message.outcome.kind === 'backup') {
             const { snapshot, time, sizes } = message.outcome;
-            this.save({ ...(message.outcome.noted ? { damaged: [] } : {}), sizes, snapshots: [...this.saved().snapshots.filter((item) => item.key !== snapshot), { key: snapshot, time }] });
-            // Retention may have removed older backups; the list is read again from storage when next browsed.
-            if (message.outcome.removed > 0) void this.refreshSnapshots().catch(() => undefined);
+            const { noted = [], removed = [], stored = [], fresh } = message.notes;
+            const { snapshots, damaged = [], lost = [], removing = [], purged } = this.saved();
+            const gone = new Set([...removed, ...lost, snapshot]);
+            const known = fresh && purged ? [] : snapshots.filter(({ key }) => !gone.has(key));
+            this.save({
+              sizes,
+              snapshots: [...known, { key: snapshot, time }],
+              damaged: damaged.filter((pack) => !noted.includes(pack)),
+              lost: [],
+              tracked: this.saved().tracked || known.length === 0,
+              removing: removing.filter((key) => !stored.includes(key) && known.some((item) => item.key === key)),
+              purged: false,
+            });
+          } else if (message.outcome.kind === 'verify') {
+            const { lost = [], stored } = message.notes;
+            const { snapshots, damaged = [], removing = [] } = this.saved();
+            this.save({
+              checkOwed: 0,
+              lost,
+              damagedAtCheck: damaged,
+              // One still stored was not cleared out after all, so it is missed again if it goes.
+              ...(stored
+                ? { tracked: true, snapshots: snapshots.filter(({ key }) => stored.includes(key) || lost.includes(key)), removing: removing.filter((key) => !stored.includes(key)) }
+                : {}),
+            });
           }
-          if (message.outcome.kind === 'verify') {
-            const { unnoted, ...outcome } = message.outcome;
-            if (unnoted) this.save({ damaged: [...new Set([...(this.saved().damaged ?? []), ...unnoted])] });
-            settle({ state: 'done', outcome });
-          } else settle({ state: 'done', outcome: message.outcome });
+          settle({ state: 'done', outcome: message.outcome });
+        } else if (message.type === 'damaged') {
+          this.save({ damaged: [...new Set([...(this.saved().damaged ?? []), message.pack])] });
+        } else if (message.type === 'removing') {
+          this.save({ removing: [...new Set([...(this.saved().removing ?? []), message.snapshot])] });
         } else if (message.type === 'ask') {
           const { id, ask } = message;
           const reply = (answer: Omit<Reply, 'type' | 'id'>) => child.connected && child.send({ type: 'answer', id, ...answer } satisfies Reply);
@@ -517,7 +562,8 @@ export class ServerBackup {
         retention: saved.settings.retention,
         prune: trigger === 'schedule' && wall(now, saved.settings.timeZone).sunday,
         ...(session?.sequence ? { sequence: session.sequence } : {}),
-        ...(saved.damaged?.length ? { damaged: saved.damaged } : {}),
+        // Read now: a check that has just given way may have found more.
+        damaged: this.saved().damaged,
       }),
       () => this.saveManagerState(),
     );
@@ -528,8 +574,18 @@ export class ServerBackup {
     const saved = this.saved();
     if (!saved.on) throw new Refusal('server_backup_off');
     if (saved.snapshots.length === 0) throw new Refusal('server_backup_nothing_stored');
-    if (this.child || this.starting || this.opening) throw new Refusal('server_backup_busy');
-    const work = this.rootKey(false).then((rootKey) => this.launch('verify', trigger, rootKey, (target) => ({ kind: 'verify', target, rootKey, slice: sliceOf(now) })));
+    if (this.child || this.starting || this.opening) throw this.busy();
+    const work = this.rootKey(false).then((rootKey) =>
+      this.launch('verify', trigger, rootKey, (target, session) => {
+        const { snapshots, damaged = [], removing = [], tracked } = this.saved();
+        const known = snapshots.map(({ key }) => key).filter((key) => !removing.includes(key)).sort();
+        // A list from before it was kept in step may name backups cleared out long ago: only the newest is sure to be stored.
+        const expected = new Set(tracked ? known : known.slice(-1));
+        // FL-1770: and the newest in Cloud's signed history, as when backups are opened.
+        if (session?.newest && target.kind === 'cloud') expected.add(session.newest.objectKey.replace(target.prefix, ''));
+        return { kind: 'verify', target, rootKey, slice: sliceOf(now), expected: [...expected], damaged };
+      }),
+    );
     this.opening = work;
     try {
       return await work;
@@ -610,7 +666,7 @@ export class ServerBackup {
       if (item.includes('..') || item.includes('.') || !this.insideApproved(place)) throw new Refusal('server_backup_folder_outside', 409, place);
     }
     const rootKey = await this.rootKey(false);
-    return this.launch('restore', 'you', rootKey, (target) => ({ kind: 'restore', target, rootKey, snapshot, items, into: into === null ? null : resolve(into) }));
+    return this.launch('restore', 'you', rootKey, (target) => ({ kind: 'restore', target, rootKey, snapshot, items, into: into === null ? null : resolve(into), damaged: this.saved().damaged }));
   }
 
   stop() {
@@ -643,7 +699,7 @@ export class ServerBackup {
     if (saved.scheduledOn === day) return this.weeklyCheck(saved, here.clock, now);
     // ponytail: the week's check and its thinning both hang on Sunday's scheduled backup; a server that is always off
     // on Sundays gets neither. Count from the last one instead if owners run into that.
-    this.save({ scheduledOn: day, ...(here.sunday ? { checkOwed: true } : {}) });
+    this.save({ scheduledOn: day, ...(here.sunday ? { checkOwed: CHECK_TRIES } : {}) });
     // A backup that could not even start is still part of the history, with its reason.
     await this.backUp('schedule', now).catch((error) => this.notStarted('backup', now, error));
   }
@@ -653,18 +709,18 @@ export class ServerBackup {
   }
   /**
    * The week's check, once Sunday's scheduled backup has ended. Outside the owner's hours it waits for the next
-   * night's; it is tried once a week, so one that is stopped is not started over every night.
+   * night's. One that is stopped, cut short or gives way to a backup is tried again after the next night's backup.
    */
-  private async weeklyCheck({ checkOwed, snapshots, settings }: Saved, clock: string, now: Date): Promise<void> {
-    if (!checkOwed || this.child || this.starting || this.opening || snapshots.length === 0) return;
+  private async weeklyCheck({ checkOwed, checkTriedAfter, scheduledOn, snapshots, settings }: Saved, clock: string, now: Date): Promise<void> {
+    if (!checkOwed || checkTriedAfter === scheduledOn || this.child || this.starting || this.opening || snapshots.length === 0) return;
     const { time, stop } = settings.schedule;
     if (stop && !(time < stop ? clock >= time && clock < stop : clock >= time || clock < stop)) return;
-    this.save({ checkOwed: false });
+    this.save({ checkOwed: checkOwed - 1, checkTriedAfter: scheduledOn });
     await this.check('schedule', now).catch((error) => this.notStarted('verify', now, error));
   }
   /** The newest check that ended, and the newest that got to the end: a stopped one must not hide what that one found. */
   private lastChecks() {
-    const after = this.saved().checksAfter ?? 0;
+    const { checksAfter: after = 0, damaged = [], damagedAtCheck = [] } = this.saved();
     const newest = (states: string) => {
       const row = this.store.db.prepare(`SELECT value FROM server_backup_runs WHERE id > ? AND json_extract(value, '$.kind')='verify' AND json_extract(value, '$.state') IN (${states}) ORDER BY id DESC LIMIT 1`).get(after) as { value: string } | undefined;
       if (!row) return null;
@@ -672,7 +728,8 @@ export class ServerBackup {
       return { state, at: finishedAt, outcome: outcome?.kind === 'verify' ? outcome : null, error };
     };
     const last = newest("'done','failed','stopped'");
-    return last && { ...last, complete: last.state === 'done' ? null : newest("'done'") };
+    // New damage found by one that ended early, until a backup has stored those pieces again.
+    return last && { ...last, complete: last.state === 'done' ? null : newest("'done'"), found: last.state !== 'done' && damaged.some((pack) => !damagedAtCheck.includes(pack)) };
   }
 
   private async opened(): Promise<Repository> {
@@ -693,14 +750,14 @@ export class ServerBackup {
     const newest = session?.newest;
     if (newest && target.kind === 'cloud' && !(await repository.listSnapshots()).some(({ key }) => target.prefix + key === newest.objectKey))
       throw new Refusal('server_backup_cloud_history_changed', 409);
-    await repository.loadIndex();
+    await repository.loadIndex(this.saved().damaged);
     return repository;
   }
   private async refreshSnapshots() {
     const repository = await this.opened();
     const snapshots: Saved['snapshots'] = [];
     for (const { key } of await repository.listSnapshots()) snapshots.push({ key, time: (await repository.readSnapshot(key)).time });
-    this.save({ snapshots });
+    this.save({ snapshots, tracked: true });
   }
 
   /**

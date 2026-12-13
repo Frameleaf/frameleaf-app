@@ -18,11 +18,14 @@ export interface VerifyReport {
     damagedPacks: string[];
     unsafe: number;
     damagedIndexes: string[];
+    newestComplete: boolean;
     damageRecorded?: boolean;
 }
 export interface VerifyOptions {
     readPack?: (pack: string, index: number) => boolean;
     recordDamage?: boolean;
+    knownDamaged?: Iterable<string>;
+    onDamage?: (pack: string) => void;
     signal?: AbortSignal;
     onProgress?: (progress: {
         done: number;
@@ -36,6 +39,7 @@ export interface PruneOptions {
         key: string;
         time: string;
     }[]) => Iterable<string>;
+    onRemove?: (snapshot: string) => void;
     dryRun?: boolean;
     now?: Date;
     minAgeDays?: number;
