@@ -14,7 +14,7 @@
   import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
-  import type { DriveSource } from '$lib/frameleaf/cloud-drives';
+  import { driveChoice, driveName, nightlyKey, type DriveSource } from '$lib/frameleaf/cloud-drives';
   import { Route } from '$lib/route';
   import type { ImportConnectionResponseDto, TakeoutItemResponseDto, TakeoutResponseDto } from '@frameleaf/sdk';
   import { mdiAlertCircleOutline, mdiCheckCircleOutline, mdiImageBrokenVariant } from '@mdi/js';
@@ -49,14 +49,14 @@
     onFinish: () => void;
   } = $props();
 
-  const name = $derived(source.name);
+  const name = $derived(driveName(source, connection));
   const added = $derived(run.counts.imported);
   const missed = $derived(run.counts.failed);
   const already = $derived(run.counts.matched);
   /** The folders that became albums. With files missing, a folder may have none yet, so nothing is claimed. */
   const albums = $derived(run.options.albums && missed === 0 ? run.albums.filter((album) => album.selected).length : 0);
   const daily = $derived(connection.dailyCheck);
-  const folders = $derived(connection.roots.length);
+  const choice = $derived(driveChoice(connection.roots));
   const fileName = (path: string) => path.split('/').at(-1) ?? path;
 
   const body = $derived(
@@ -128,9 +128,9 @@
     help={daily
       ? source.picks
         ? $t('frameleaf_drive_daily_done_google')
-        : folders > 0
-          ? $t('frameleaf_drive_daily_done', { values: { count: folders } })
-          : $t('frameleaf_drive_daily_help')
+        : choice.loose
+          ? $t(nightlyKey(connection.roots), { values: { name } })
+          : $t('frameleaf_drive_daily_done', { values: { count: choice.folders.length } })
       : $t('frameleaf_drive_daily_done_off', { values: { name } })}
   >
     <Switch label={$t('frameleaf_drive_daily_label')} checked={daily} held={busy} onChange={onDaily} />

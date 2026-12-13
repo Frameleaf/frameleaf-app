@@ -1,6 +1,7 @@
 import { TakeoutPhase, TakeoutState } from '@frameleaf/sdk';
 import {
   cloudDriveUrl,
+  driveChoice,
   connectProblem,
   DRIVE_SOURCES,
   driveIdentity,
@@ -41,12 +42,26 @@ describe('cloud drives (FL-1016)', () => {
       account: 'taylor on cloud.example.test',
       nextcloud: true,
     });
+    // A character of two halves is kept whole or left out, never cut through.
+    for (const address of ['https://cloud.example.test', 'https://clouds.example.test']) {
+      const cut = webdavDisplayName(true, '😀'.repeat(95), address);
+      expect(() => encodeURIComponent(cut)).not.toThrow();
+      expect(cut.length).toBeLessThanOrEqual(200);
+    }
     const long = webdavDisplayName(true, 'x'.repeat(190), 'https://cloud.example.test');
     expect(long.length).toBeLessThanOrEqual(200);
     expect(driveIdentity({ displayName: long }).nextcloud).toBe(true);
     expect(driveIdentity({ displayName: long }).account).toMatch(/x on cloud\.example\.test$/);
     expect(driveIdentity({ displayName: 'Dropbox (taylor@example.test)' }).account).toBe('taylor@example.test');
     expect(driveIdentity({ displayName: 'My drive' })).toEqual({ label: '', account: 'My drive', nextcloud: false });
+  });
+
+  it('tells the whole drive, the photos outside any folder and chosen folders apart', () => {
+    expect(driveChoice([])).toEqual({ whole: true, loose: true, folders: [] });
+    expect(driveChoice(['Photos', ''])).toEqual({ whole: true, loose: true, folders: [] });
+    expect(driveChoice(['.'])).toEqual({ whole: false, loose: true, folders: [] });
+    expect(driveChoice(['Photos', '.'])).toEqual({ whole: false, loose: true, folders: ['Photos'] });
+    expect(driveChoice(['Photos'])).toEqual({ whole: false, loose: false, folders: ['Photos'] });
   });
 
   it('calls a folder by the last part of its path', () => {

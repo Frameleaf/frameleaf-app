@@ -23,7 +23,7 @@ describe('Choose the folders a drive brings in (FL-1016)', () => {
   const onNext = vi.fn();
   const props = (roots: string[] = []) => ({
     source: DRIVE_SOURCES.dropbox,
-    connection: driveConnection({ roots }),
+    connection: driveConnection({ roots, importedItems: 0, lastScanAt: null }),
     onBack,
     onNext,
   });
@@ -102,7 +102,7 @@ describe('Choose the folders a drive brings in (FL-1016)', () => {
     expect(onNext).toHaveBeenLastCalledWith(['Photos']);
     await fireEvent.click(kept);
     expect(screen.getByText('Everything will be checked')).toBeInTheDocument();
-    await fireEvent.click(screen.getByRole('button', { name: 'Check these folders' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Check everything' }));
     expect(onNext).toHaveBeenLastCalledWith([]);
   });
 
@@ -121,7 +121,7 @@ describe('Choose the folders a drive brings in (FL-1016)', () => {
     sdkMock.getImportConnectionFolders.mockResolvedValue({ folders: [] });
     render(DriveFolders, props());
     expect(await screen.findByText('Everything will be checked')).toBeInTheDocument();
-    await fireEvent.click(screen.getByRole('button', { name: 'Check these folders' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Check everything' }));
     expect(onNext).toHaveBeenCalledWith([]);
   });
 
@@ -131,6 +131,73 @@ describe('Choose the folders a drive brings in (FL-1016)', () => {
     expect(await screen.findByText('The folders could not be listed')).toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('checkbox', { name: 'Photos' })).toBeInTheDocument();
+  });
+
+  describe('with photos outside any folder', () => {
+    const everything = () => screen.findByRole('checkbox', { name: /^Everything in Dropbox/ });
+    const outside = () => screen.getByRole('checkbox', { name: /^Photos outside any folder/ });
+    beforeEach(() => {
+      sdkMock.getImportConnectionFolders.mockImplementation(({ path }) =>
+        Promise.resolve({ folders: TREE[path ?? ''] ?? [], ...(!path && { loose: 214 }) }),
+      );
+    });
+
+    it('says they are left out, and includes them from there', async () => {
+      render(DriveFolders, props());
+      expect(await screen.findByText('214 photos and videos are outside any folder')).toBeInTheDocument();
+      expect(screen.getByText('Tick at least one')).toBeInTheDocument();
+      await fireEvent.click(screen.getByRole('button', { name: 'Include them' }));
+      expect(outside()).toBeChecked();
+      expect(outside()).toHaveFocus();
+      expect(screen.queryByText('214 photos and videos are outside any folder')).not.toBeInTheDocument();
+      await fireEvent.click(screen.getByRole('button', { name: 'Check these photos' }));
+      expect(onNext).toHaveBeenLastCalledWith(['.']);
+
+      await fireEvent.click(screen.getByRole('checkbox', { name: 'Photos' }));
+      expect(screen.getByText('1 folder and photos outside any folder')).toBeInTheDocument();
+      await fireEvent.click(screen.getByRole('button', { name: 'Check these folders' }));
+      expect(onNext).toHaveBeenLastCalledWith(['Photos', '.']);
+    });
+
+    it('takes the whole drive, and brings the earlier ticks back when that is turned off', async () => {
+      render(DriveFolders, props(['Photos', '.']));
+      await fireEvent.click(await everything());
+      expect(screen.getByRole('checkbox', { name: 'Camera Uploads' })).toBeChecked();
+      expect(screen.getByRole('checkbox', { name: 'Camera Uploads' })).toBeDisabled();
+      expect(outside()).toBeDisabled();
+      await fireEvent.click(screen.getByRole('button', { name: 'Check everything' }));
+      expect(onNext).toHaveBeenLastCalledWith(['']);
+      await fireEvent.click(await everything());
+      expect(screen.getByRole('checkbox', { name: 'Camera Uploads' })).not.toBeChecked();
+      await fireEvent.click(screen.getByRole('button', { name: 'Check these folders' }));
+      expect(onNext).toHaveBeenLastCalledWith(['Photos', '.']);
+    });
+
+    it.each([
+      { roots: [''], lastScanAt: null },
+      // Checked whole when it had no folders yet, whether or not photos came in.
+      { roots: [], lastScanAt: '2026-11-14T03:10:00.000Z' },
+    ])('opens on the whole drive when that is what comes in: $roots', async ({ roots, lastScanAt }) => {
+      const connection = driveConnection({ roots, lastScanAt, importedItems: 0 });
+      render(DriveFolders, { ...props(), connection });
+      expect(await everything()).toBeChecked();
+      // The special roots are no folders of their own.
+      expect(screen.getAllByRole('checkbox')).toHaveLength(4);
+    });
+
+    it('never adds them to folders chosen before', async () => {
+      render(DriveFolders, props(['Photos']));
+      expect(await everything()).not.toBeChecked();
+      expect(outside()).not.toBeChecked();
+      await fireEvent.click(screen.getByRole('button', { name: 'Check these folders' }));
+      expect(onNext).toHaveBeenCalledWith(['Photos']);
+    });
+  });
+
+  it('says nothing about photos outside any folder when the drive has none', async () => {
+    render(DriveFolders, props());
+    await screen.findByRole('checkbox', { name: 'Photos' });
+    expect(screen.queryByText(/outside any folder/)).not.toBeInTheDocument();
   });
 
   it('goes back', async () => {

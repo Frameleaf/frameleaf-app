@@ -134481,7 +134481,7 @@
           },
           "roots": {
             "default": [],
-            "description": "The folders to import from, as the source names them; empty means everything it offers",
+            "description": "The folders to import from, as the source names them; empty, or an empty name, means everything it offers, and `.` the photos at the top outside any folder",
             "items": {
               "maxLength": 4096,
               "type": "string"
@@ -134520,6 +134520,12 @@
               "$ref": "#/components/schemas/ImportConnectionFolderDto"
             },
             "type": "array"
+          },
+          "loose": {
+            "description": "Photos and videos at the top outside any folder, which the root `.` brings in; only when the top is listed, and only from a source that can read them by themselves",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
           }
         },
         "required": [
@@ -134627,8 +134633,17 @@
       },
       "ImportConnectionRootsDto": {
         "properties": {
+          "previous": {
+            "description": "The folders this change was made from. A folder added since, in neither list, is kept",
+            "items": {
+              "maxLength": 4096,
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          },
           "roots": {
-            "description": "The folders to import from, as the source names them; empty means everything it offers",
+            "description": "The folders to import from, as the source names them; empty, or an empty name, means everything it offers, and `.` the photos at the top outside any folder",
             "items": {
               "maxLength": 4096,
               "type": "string"

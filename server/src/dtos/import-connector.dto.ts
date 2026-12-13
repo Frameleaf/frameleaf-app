@@ -14,7 +14,9 @@ import z from 'zod';
 const RootsSchema = z
   .array(z.string().max(4096))
   .max(1000)
-  .describe('The folders to import from, as the source names them; empty means everything it offers');
+  .describe(
+    'The folders to import from, as the source names them; empty, or an empty name, means everything it offers, and `.` the photos at the top outside any folder',
+  );
 
 export class ImportConnectionCreateDto extends createZodDto(
   z
@@ -44,7 +46,16 @@ export class ImportConnectionUpdateDto extends createZodDto(
 ) {}
 
 export class ImportConnectionRootsDto extends createZodDto(
-  z.object({ roots: RootsSchema }).meta({ id: 'ImportConnectionRootsDto' }),
+  z
+    .object({
+      roots: RootsSchema,
+      previous: z
+        .array(z.string().max(4096))
+        .max(1000)
+        .optional()
+        .describe('The folders this change was made from. A folder added since, in neither list, is kept'),
+    })
+    .meta({ id: 'ImportConnectionRootsDto' }),
 ) {}
 
 export class ImportConnectionParamsDto extends createZodDto(z.object({ id: z.uuid() })) {}
@@ -89,6 +100,12 @@ export class ImportConnectionFoldersResponseDto extends createZodDto(
           })
           .meta({ id: 'ImportConnectionFolderDto' }),
       ),
+      loose: z
+        .int()
+        .optional()
+        .describe(
+          'Photos and videos at the top outside any folder, which the root `.` brings in; only when the top is listed, and only from a source that can read them by themselves',
+        ),
     })
     .meta({ id: 'ImportConnectionFoldersResponseDto' }),
 ) {}

@@ -9,9 +9,11 @@ import {
   watchedDownload,
 } from 'src/import-connectors/provider-http.js';
 import {
+  LOOSE_ROOT,
   type RemoteCursor,
   type RemoteFolder,
   type RemoteItem,
+  type RemoteListing,
   type RemoteScanBatch,
   type RemoteSource,
   RemoteSourceAuthError,
@@ -152,6 +154,9 @@ export const onedriveRoots = (roots: string[]) => {
 };
 
 const isUnder = (filePath: string, root: string) => {
+  if (root === LOOSE_ROOT) {
+    return !filePath.includes('/');
+  }
   const file = filePath.toLowerCase();
   const folder = root.toLowerCase();
   return folder === '' || file.startsWith(`${folder}/`);
@@ -166,6 +171,18 @@ export const onedriveAlbumHint = (filePath: string) => {
   const lower = `${folder.toLowerCase()}/`;
   return lower.startsWith('camera roll/') || lower.startsWith('pictures/camera roll/') ? null : folder;
 };
+
+/** A photo or video OneDrive can hand over. */
+const isImportable = (item: DriveItem): item is DriveItem & { name: string; size: number } =>
+  !!item.file &&
+  !item.folder &&
+  !item.package &&
+  !item.deleted &&
+  !item.remoteItem &&
+  !item.malware &&
+  typeof item.name === 'string' &&
+  typeof item.size === 'number' &&
+  mimeTypes.isAsset(item.name);
 
 const dateOf = (...values: unknown[]) => {
   for (const value of values) {
@@ -209,12 +226,13 @@ export class OneDriveSource implements RemoteSource {
     this.http = new ProviderHttp('OneDrive', tokens, accountId, options);
   }
 
-  async listFolders(folder: string): Promise<RemoteFolder[]> {
+  async listFolders(folder: string): Promise<RemoteListing> {
     const signal = AbortSignal.timeout(5 * 60_000);
     const parent = relative(folder);
     const base = parent ? `${DRIVE}/root:/${itemPath(parent)}:/children` : `${DRIVE}/root/children`;
     const folders: RemoteFolder[] = [];
-    let url: string | undefined = `${base}?$select=id,name,folder,package,remoteItem&$top=200`;
+    let loose = 0;
+    let url: string | undefined = `${base}?$select=id,name,folder,package,remoteItem,file,size,malware&$top=200`;
     while (url) {
       const response = await this.get(url, signal);
       if (response.status === 404) {
@@ -225,11 +243,14 @@ export class OneDriveSource implements RemoteSource {
       for (const item of page.items) {
         if (item.folder && !item.package && !item.remoteItem && typeof item.name === 'string') {
           folders.push({ path: parent ? `${parent}/${item.name}` : item.name, name: item.name });
+        } else if (isImportable(item)) {
+          loose++;
         }
       }
       url = page.next;
     }
-    return folders.toSorted((a, b) => a.name.localeCompare(b.name));
+    const sorted = folders.toSorted((a, b) => a.name.localeCompare(b.name));
+    return parent ? { folders: sorted } : { folders: sorted, loose };
   }
 
   async *scan(roots: string[], cursor: RemoteCursor | null, signal: AbortSignal): AsyncIterable<RemoteScanBatch> {
@@ -364,6 +385,9 @@ export class OneDriveSource implements RemoteSource {
       return;
     }
     for (const root of roots) {
+      if (root === LOOSE_ROOT) {
+        continue;
+      }
       const response = await this.get(`${DRIVE}/root:/${itemPath(root)}?$select=id`, signal);
       await discard(response);
       if (response.status === 404) {
@@ -384,7 +408,8 @@ export class OneDriveSource implements RemoteSource {
         continue;
       }
       const place = await this.folderPath(folders, item.id, cameraRollId, signal);
-      if (place && roots.some((root) => isUnder(place.path, root))) {
+      // A folder at the top is beside the loose photos, not among them.
+      if (place && roots.some((root) => root !== LOOSE_ROOT && isUnder(place.path, root))) {
         return true;
       }
     }
@@ -478,19 +503,7 @@ export class OneDriveSource implements RemoteSource {
     cameraRollId: string | null,
     signal: AbortSignal,
   ): Promise<RemoteItem | null> {
-    if (
-      !item.file ||
-      item.folder ||
-      item.package ||
-      item.deleted ||
-      item.remoteItem ||
-      item.malware ||
-      typeof item.id !== 'string' ||
-      typeof item.name !== 'string' ||
-      typeof item.size !== 'number' ||
-      typeof item.parentReference?.id !== 'string' ||
-      !mimeTypes.isAsset(item.name)
-    ) {
+    if (!isImportable(item) || typeof item.id !== 'string' || typeof item.parentReference?.id !== 'string') {
       return null;
     }
     // Used only where the file has no date of its own: the date inside the file always wins at import.

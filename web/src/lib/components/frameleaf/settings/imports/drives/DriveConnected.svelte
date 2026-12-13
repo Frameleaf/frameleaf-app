@@ -8,6 +8,7 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import ConfirmDialog from '$lib/components/frameleaf/ConfirmDialog.svelte';
   import DriveAllowed from '$lib/components/frameleaf/settings/imports/drives/DriveAllowed.svelte';
+  import DriveLeftOut from '$lib/components/frameleaf/settings/imports/drives/DriveLeftOut.svelte';
   import Hero from '$lib/components/frameleaf/settings/kit/Hero.svelte';
   import HistoryList from '$lib/components/frameleaf/settings/kit/HistoryList.svelte';
   import HistoryRow from '$lib/components/frameleaf/settings/kit/HistoryRow.svelte';
@@ -21,10 +22,13 @@
   import TextLink from '$lib/components/frameleaf/settings/kit/TextLink.svelte';
   import {
     cloudDriveUrl,
+    driveChoice,
     driveIdentity,
+    driveName,
     ERROR_SIGN_IN,
     isRunWorking,
     needsAttention,
+    nightlyKey,
     rootName,
     runScreen,
     SIGN_IN_REQUIRED,
@@ -41,8 +45,10 @@
   import {
     mdiAccountAlertOutline,
     mdiCloudCheckOutline,
+    mdiFolderMultipleOutline,
     mdiFolderOutline,
     mdiFolderPlusOutline,
+    mdiImageMultipleOutline,
     mdiKeyVariant,
   } from '@mdi/js';
   import { onMount } from 'svelte';
@@ -80,9 +86,15 @@
   let asking = $state(false);
   /** What Google calls each picked folder: the connection only keeps their ids. */
   const names = new SvelteMap<string, string>();
+  /** Photos at the top of the drive outside any folder, as the drive last said. */
+  let outside = $state(0);
+  const choice = $derived(
+    source.picks ? { whole: false, loose: false, folders: connection.roots } : driveChoice(connection.roots),
+  );
+  const onlyFolders = $derived(!choice.whole && !choice.loose);
 
   onMount(async () => {
-    if (!source.picks) {
+    if (!source.picks && !onlyFolders) {
       return;
     }
     try {
@@ -90,8 +102,9 @@
       for (const folder of answer?.folders ?? []) {
         names.set(folder.path, folder.name);
       }
+      outside = answer?.loose ?? 0;
     } catch {
-      // The picks still list; Google names them the next time it can be read.
+      // What was chosen still lists; the drive is asked again the next time the page opens.
     }
   });
 
@@ -250,16 +263,20 @@
 {/if}
 
 <Section
-  title={$t('frameleaf_drive_folders_section')}
+  title={onlyFolders ? $t('frameleaf_drive_folders_section') : $t('frameleaf_drive_what_section')}
   description={$t('frameleaf_drive_signed_in_as', { values: { account: identity.account } })}
 >
   {#snippet action()}
     <Button disabled={expired || working} onclick={onChange}>
-      {source.picks ? $t('frameleaf_drive_pick_in_google') : $t('frameleaf_drive_change_folders')}
+      {#if source.picks}
+        {$t('frameleaf_drive_pick_in_google')}
+      {:else}
+        {onlyFolders ? $t('frameleaf_drive_change_folders') : $t('frameleaf_drive_change_choice')}
+      {/if}
     </Button>
   {/snippet}
   <ItemList noMeasure>
-    {#each connection.roots as root (root)}
+    {#each choice.folders as root (root)}
       <Item
         icon={mdiFolderOutline}
         quiet
@@ -268,32 +285,48 @@
         tone={expired ? 'off' : 'good'}
         status={expired ? $t('frameleaf_drive_check_waiting') : $t('frameleaf_drive_folder_included')}
       />
-    {:else}
+    {/each}
+    {#if source.picks && connection.roots.length === 0}
       <Item
         icon={mdiFolderOutline}
         quiet
-        name={source.picks
-          ? $t('frameleaf_drive_google_none_title')
-          : $t('frameleaf_drive_everything', { values: { name: source.name } })}
-        tone={expired || source.picks ? 'off' : 'good'}
-        status={expired
-          ? $t('frameleaf_drive_check_waiting')
-          : source.picks
-            ? $t('frameleaf_drive_google_none_note')
-            : $t('frameleaf_drive_folder_included')}
+        name={$t('frameleaf_drive_google_none_title')}
+        status={expired ? $t('frameleaf_drive_check_waiting') : $t('frameleaf_drive_google_none_note')}
       />
-    {/each}
+    {:else if !onlyFolders}
+      <!-- The whole drive is one choice, so it reads as one line. -->
+      <Item
+        icon={choice.whole ? mdiFolderMultipleOutline : mdiImageMultipleOutline}
+        quiet
+        name={choice.whole
+          ? $t('frameleaf_drive_everything', { values: { name: driveName(source, connection) } })
+          : $t('frameleaf_drive_loose_name')}
+        detail={choice.whole ? $t('frameleaf_drive_everything_included') : $t('frameleaf_drive_loose_detail')}
+        tone={expired ? 'off' : 'good'}
+        status={expired ? $t('frameleaf_drive_check_waiting') : $t('frameleaf_drive_folder_included')}
+      />
+    {/if}
   </ItemList>
   <Row
     label={$t('frameleaf_drive_daily_label')}
     help={daily
       ? source.picks
         ? $t('frameleaf_drive_daily_connected_google')
-        : $t('frameleaf_drive_daily_help')
+        : $t(nightlyKey(connection.roots), { values: { name: driveName(source, connection) } })
       : $t('frameleaf_drive_daily_connected_off')}
   >
     <Switch label={$t('frameleaf_drive_daily_label')} checked={daily} held={busy} onChange={onDaily} />
   </Row>
+  {#if outside > 0 && onlyFolders && !source.picks}
+    <div class="left-out">
+      <DriveLeftOut
+        count={outside}
+        label={$t('frameleaf_drive_loose_add')}
+        disabled={expired || working}
+        onAdd={onChange}
+      />
+    </div>
+  {/if}
   {#if source.picks}
     <div class="form">
       <Notice icon={mdiFolderPlusOutline} title={$t('frameleaf_drive_google_new_folder_title')}>
@@ -352,6 +385,9 @@
 </ConfirmDialog>
 
 <style>
+  .left-out {
+    padding: var(--fl-space-2) 0 var(--fl-space-6);
+  }
   .form {
     max-width: 640px;
     padding: var(--fl-space-2) 0 var(--fl-space-6);

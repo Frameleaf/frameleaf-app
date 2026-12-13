@@ -116,7 +116,7 @@ export const cloudDriveUrl = (
     connection: params.connection,
     run: params.run,
     step: params.step,
-    albums: params.albums === false ? 'off' : undefined,
+    albums: params.albums === undefined ? undefined : params.albums ? 'on' : 'off',
   });
 
 export const SIGN_IN_REQUIRED = 'sign_in_required';
@@ -140,7 +140,15 @@ export const webdavDisplayName = (nextcloud: boolean, username: string, address:
     // An address the server accepted always parses; the typed text stands in for one that did not.
   }
   // Cut inside the brackets, which `driveIdentity` reads the name back by; the username gives way to the host.
-  const who = username.slice(0, Math.max(1, 176 - host.length));
+  // Whole characters only: half of one is not text the server can store.
+  const room = 176 - host.length;
+  let who = '';
+  for (const character of username) {
+    if (who && who.length + character.length > room) {
+      break;
+    }
+    who += character;
+  }
   return `${nextcloud ? NEXTCLOUD : WEBDAV} (${`${who} on ${host}`.slice(0, 180)})`;
 };
 
@@ -152,9 +160,43 @@ export const driveIdentity = (connection: Pick<ImportConnectionResponseDto, 'dis
     : { label: '', account: connection.displayName, nextcloud: false };
 };
 
+/** What a drive is called inside a sentence: a WebDAV server is a Nextcloud only when it was connected as one. */
+export const driveName = (source: DriveSource, connection: Pick<ImportConnectionResponseDto, 'displayName'>) =>
+  source.id === 'webdav' ? driveIdentity(connection).label || source.name : source.name;
+
 /** What a root is called: the last part of its path. Google Drive's roots are ids, named by `names`. */
 export const rootName = (root: string, names?: Map<string, string>) =>
   names?.get(root) ?? root.split('/').findLast((part) => part !== '') ?? root;
+
+/** The root that is the whole drive, and the one that is the photos at its top outside any folder (the server's `LOOSE_ROOT`). */
+export const WHOLE_ROOT = '';
+export const LOOSE_ROOT = '.';
+
+/**
+ * What a connection's roots bring in. No roots at all is the whole drive too: a drive with no folders to choose
+ * between is saved that way. Google Drive's roots are what was picked there, so this is not asked of it.
+ */
+export const driveChoice = (roots: string[]) => {
+  const whole = roots.length === 0 || roots.includes(WHOLE_ROOT);
+  return {
+    whole,
+    /** The photos outside any folder come in. */
+    loose: whole || roots.includes(LOOSE_ROOT),
+    folders: whole ? [] : roots.filter((root) => root !== LOOSE_ROOT),
+  };
+};
+
+/** What the daily check looks through, in the same words on every page; takes `name`. */
+export const nightlyKey = (roots: string[]): Translations => {
+  const { whole, loose, folders } = driveChoice(roots);
+  if (whole) {
+    return 'frameleaf_drive_daily_everything';
+  }
+  if (loose) {
+    return folders.length > 0 ? 'frameleaf_drive_daily_folders_loose' : 'frameleaf_drive_daily_loose';
+  }
+  return 'frameleaf_drive_daily_help';
+};
 
 export type RunScreen = 'checking' | 'review' | 'importing' | 'done' | 'stopped';
 
