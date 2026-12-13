@@ -12048,6 +12048,8 @@ export type FrameItemDto = {
     caption: string | null;
     /** Height in pixels as displayed, 0 when unknown */
     height: number;
+    /** Whether the person the feed is for gave it their own heart */
+    isFavorite?: boolean;
     /** Taller than wide */
     isPortrait: boolean;
     /** When it was taken, in the local time of the photo */

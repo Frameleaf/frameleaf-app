@@ -19,6 +19,7 @@ const candidate = (over: Partial<Parameters<typeof frameScore>[0]> = {}) => ({
   score: 0.5,
   inMemory: false,
   hasNamedFace: false,
+  isFavorite: false,
   ...over,
 });
 
