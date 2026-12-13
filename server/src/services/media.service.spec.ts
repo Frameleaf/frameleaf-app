@@ -560,6 +560,21 @@ describe(MediaService.name, () => {
       });
     });
 
+    it('takes a set-aside photo along to its HDR copies when the run does', async () => {
+      const asset = gainMapPhoto().build();
+      mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(getForGenerateThumbnail(asset));
+      mocks.media.generateImageThumbnails.mockResolvedValue({
+        info: rawInfo,
+        thumbhash: Buffer.from('hash'),
+        isTransparent: false,
+      });
+      await sut.handleGenerateThumbnails({ id: asset.id, includeSetAside: true });
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.AssetGenerateThumbnails,
+        data: { id: asset.id, hdrCopies: true, includeSetAside: true },
+      });
+    });
+
     it('makes only the HDR copies in their own job', async () => {
       const asset = gainMapPhoto().file({ type: AssetFileType.Preview }).build();
       mocks.assetJob.getForGenerateThumbnailJob.mockResolvedValue(getForGenerateThumbnail(asset));

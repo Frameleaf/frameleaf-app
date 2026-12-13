@@ -295,19 +295,6 @@ export class JobService extends BaseService {
     }
   }
 
-  /** Tells the owner's open sessions that an item they already have changed. */
-  private async sendAssetUpdate(id: string) {
-    const [asset] = await this.assetRepository.getByIdsWithAllRelationsButStacks([id]);
-    if (asset) {
-      this.sendOwnAssetEvent(
-        await this.getOwnAssetAudience(asset.ownerId, [asset]),
-        asset.libraryScope === LibraryScope.Design ? 'LibraryAssetUpdateV1' : 'on_asset_update',
-        asset.id,
-        await this.withNamedPlace(await this.withLandmarks(mapAsset(asset)), asset.ownerId),
-      );
-    }
-  }
-
   private async onSuccess(job: JobItem, response: JobStatus | undefined) {
     try {
       await afterJobCommit(async () => {
@@ -451,7 +438,15 @@ export class JobService extends BaseService {
             ? await this.assetEditRepository.getVideoVersion(item.data.id, item.data.versionId)
             : undefined;
           if (!item.data.versionId || (version?.status === 'ready' && version.purpose !== 'export')) {
-            await this.sendAssetUpdate(asset.id);
+            const [updatedAsset] = await this.assetRepository.getByIdsWithAllRelationsButStacks([asset.id]);
+            if (updatedAsset) {
+              this.sendOwnAssetEvent(
+                await this.getOwnAssetAudience(updatedAsset.ownerId, [updatedAsset]),
+                updatedAsset.libraryScope === LibraryScope.Design ? 'LibraryAssetUpdateV1' : 'on_asset_update',
+                updatedAsset.id,
+                await this.withNamedPlace(await this.withLandmarks(mapAsset(updatedAsset)), updatedAsset.ownerId),
+              );
+            }
           }
         }
 
@@ -462,7 +457,12 @@ export class JobService extends BaseService {
         // FL-2080: the photo is already announced; an open viewer swaps in the HDR copy that has just been made
         if (item.data.hdrCopies) {
           if (response === JobStatus.Success) {
-            await afterJobCommit(() => this.sendAssetUpdate(item.data.id));
+            await afterJobCommit(async () => {
+              const asset = await this.assetRepository.getById(item.data.id);
+              if (asset) {
+                this.websocketRepository.clientSend('AssetHdrReadyV1', asset.ownerId, asset.id);
+              }
+            });
           }
           break;
         }

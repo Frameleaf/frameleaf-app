@@ -547,6 +547,7 @@ export class MediaService extends BaseService {
     id,
     afterCare,
     hdrCopies,
+    includeSetAside,
   }: JobOf<JobName.AssetGenerateThumbnails>): Promise<JobStatus> {
     const asset = await this.assetJobRepository.getForGenerateThumbnailJob(id);
     const config = await this.getConfig({ withCache: true });
@@ -618,7 +619,10 @@ export class MediaService extends BaseService {
       await this.shareFilesWithCopies(asset.id);
       if (!hdrCopies && hdrCopiesFollow(asset)) {
         await this.jobRepository.collectFollowups(() =>
-          this.jobRepository.queue({ name: JobName.AssetGenerateThumbnails, data: { id: asset.id, hdrCopies: true } }),
+          this.jobRepository.queue({
+            name: JobName.AssetGenerateThumbnails,
+            data: { id: asset.id, hdrCopies: true, ...(includeSetAside && { includeSetAside }) },
+          }),
         );
       }
     }

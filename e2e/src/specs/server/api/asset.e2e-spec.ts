@@ -1234,7 +1234,7 @@ describe('/asset', () => {
         expect(announced.imageRenditions).toMatchObject({ sdrPreview: true, hdrPreview: false });
         await viewer('auto').expect(200);
 
-        await utils.waitForWebsocketEvent({ event: 'assetUpdate', id, timeout: 40_000 });
+        await utils.waitForWebsocketEvent({ event: 'assetHdrReady', id, timeout: 40_000 });
         const finished = await utils.getAssetInfo(admin.accessToken, id);
         expect(finished.imageRenditions).toMatchObject({ hdrPreview: true, hdrFullsize: true });
         await viewer('hdr').expect(200);

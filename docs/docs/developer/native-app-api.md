@@ -263,8 +263,9 @@ The SDR renditions of a gain-map photo publish first and the upload is announced
 then; its HDR renditions follow in a job of their own. Until they do,
 `hdrPreview` and `hdrFullsize` are `false`, `auto` returns the SDR rendition with
 `Cache-Control: private, no-cache`, and `hdr` fails. When they are ready the
-server sends `on_asset_update`, and the same `auto` address returns HDR. A PQ or
-HLG photo without a gain map publishes both together, because its SDR rendition
+server sends `AssetHdrReadyV1` to the owner's sessions with the photo's ID and
+nothing else; read the photo again for its new `imageRenditions`. The same
+`auto` address then returns HDR. A PQ or HLG photo without a gain map publishes both together, because its SDR rendition
 is made from the HDR one. Failed regeneration retains the prior set. No original
 or Live Photo motion is rewritten.
 

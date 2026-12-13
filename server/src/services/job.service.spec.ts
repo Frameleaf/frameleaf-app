@@ -418,12 +418,11 @@ describe(JobService.name, () => {
   });
 
   it.each([
-    { response: JobStatus.Success, events: ['on_asset_update'] },
+    { response: JobStatus.Success, events: [['AssetHdrReadyV1', 'owner-1', 'asset-1']] },
     { response: JobStatus.Skipped, events: [] },
   ])('tells open viewers about finished HDR copies, and never announces the upload again ($response)', async (row) => {
-    const asset = AssetFactory.create({ id: 'asset-1', type: AssetType.Image });
+    const asset = AssetFactory.create({ id: 'asset-1', ownerId: 'owner-1', type: AssetType.Image });
     mocks.asset.getById.mockResolvedValue(asset as never);
-    mocks.asset.getByIdsWithAllRelationsButStacks.mockResolvedValue([asset as never]);
     mocks.job.run.mockResolvedValue(row.response);
 
     await sut.onJobRun(QueueName.ThumbnailGeneration, {
@@ -431,7 +430,7 @@ describe(JobService.name, () => {
       data: { id: asset.id, hdrCopies: true },
     });
 
-    expect(mocks.websocket.clientSend.mock.calls.map(([event]) => event)).toEqual(row.events);
+    expect(mocks.websocket.clientSend.mock.calls).toEqual(row.events);
     expect(mocks.job.queueAll).not.toHaveBeenCalled();
   });
 
