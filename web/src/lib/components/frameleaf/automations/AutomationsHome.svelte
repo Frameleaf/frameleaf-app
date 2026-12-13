@@ -8,9 +8,11 @@
    * A template (FL-1970) opens as an unsaved new automation that is off, like an import: nothing is
    * made until the person saves. One with blanks asks for them first; Cancel makes nothing.
    */
+  import AutomationApprovals from './AutomationApprovals.svelte';
   import AutomationBlanks from './AutomationBlanks.svelte';
   import AutomationEditor from './AutomationEditor.svelte';
   import AutomationTemplates from './AutomationTemplates.svelte';
+  import AutomationViewSwitch from './AutomationViewSwitch.svelte';
   import { beforeNavigate, goto } from '$app/navigation';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import EmptyRow from '$lib/components/frameleaf/EmptyRow.svelte';
@@ -21,6 +23,7 @@
   import Toggle from '$lib/components/frameleaf/Toggle.svelte';
   import { emptyDiscoveryQuery, parseDiscoveryQueryText } from '$lib/components/discovery/query';
   import {
+    approvalGroups,
     automationShareUserIds,
     automationSummary,
     availableTemplates,
@@ -44,14 +47,18 @@
   } from '$lib/frameleaf/workflows';
   import { pluginManager } from '$lib/managers/plugin-manager.svelte';
   import { Route } from '$lib/route';
+  import { automationsView } from '$lib/stores/preferences.store';
   import { downloadJson } from '$lib/utils';
   import { getServerErrorMessage } from '$lib/utils/handle-error';
   import {
+    getWorkflowApprovals,
     getWorkflowForShare,
+    getWorkflowWaiting,
     runWorkflow,
     searchWorkflows,
     updateWorkflow,
     type PluginTemplateResponseDto,
+    type WorkflowApprovalResponseDto,
     type WorkflowResponseDto,
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
@@ -100,12 +107,44 @@
   /** Whether the open automation has unsaved changes (the editor reports it). */
   let dirty = $state(false);
 
+  /** FL-2017: photos waiting at an Ask me first block, and how many photos wait in each automation. */
+  let approvals = $state<WorkflowApprovalResponseDto[]>([]);
+  let waiting = $state<Record<string, number>>({});
+  const groups = $derived(approvalGroups(approvals, workflows));
+
+  /** What waits is extra: what cannot be read is left out, and the page shows the automations without it. */
+  const orNone = async <T,>(read: () => Promise<T>, none: T): Promise<T> => {
+    try {
+      return (await read()) ?? none;
+    } catch {
+      return none;
+    }
+  };
+  let approvalsRead = 0;
+  /** Read again each time the list shows, so a save that cancelled waiting photos is counted. */
+  const loadWaiting = async (list: WorkflowResponseDto[]) => {
+    const mine = ++approvalsRead;
+    const [requests, counts] = await Promise.all([
+      orNone(() => getWorkflowApprovals(), undefined),
+      // ponytail: one request per automation; the ceiling is a person with a few hundred automations
+      Promise.all(list.map((item) => orNone(async () => (await getWorkflowWaiting({ id: item.id })).count, undefined))),
+    ]);
+    // what could not be read stays as it was; a read from before an answer would bring that photo back
+    if (requests && mine === approvalsRead) {
+      approvals = requests;
+    }
+    for (const [i, item] of list.entries()) {
+      waiting[item.id] = counts[i] ?? waiting[item.id] ?? 0;
+    }
+  };
+
   const load = async () => {
     loadFailed = false;
     loaded = false;
     try {
       const [list] = await Promise.all([searchWorkflows({}), pluginManager.ready()]);
       workflows = list;
+      void loadWaiting(list);
     } catch {
       loadFailed = true;
     } finally {
@@ -126,6 +165,16 @@
       });
     }
   });
+
+  /**
+   * Answered photos leave the list at once. The server hands out a hundred requests at a time, and a photo
+   * of an automation that is off still waits after its answer, so both are read again.
+   */
+  const onAnswered = (ids: string[]) => {
+    const answered = new Set(approvals.filter(({ id }) => ids.includes(id)).map(({ workflowId }) => workflowId));
+    approvals = approvals.filter((item) => !ids.includes(item.id));
+    void loadWaiting(workflows.filter(({ id }) => answered.has(id)));
+  };
 
   /** Kit 3 refuses `noScroll`/`keepFocus` (and deprecates `replaceState`); `reset: false` keeps scroll and focus. */
   const navigate = (params?: Parameters<typeof Route.automations>[0], replace = false) =>
@@ -175,6 +224,9 @@
     error = '';
     asking = null;
     if (!wanted) {
+      if (editing) {
+        void loadWaiting(workflows);
+      }
       editing = null;
       return;
     }
@@ -284,6 +336,7 @@
     editing = null;
     shown = undefined;
     navigate();
+    void loadWaiting(workflows);
   };
 
   const onSaved = (response: WorkflowResponseDto) => {
@@ -452,6 +505,9 @@
       workflow={editing.workflow}
       draft={editing.draft}
       unsaved={editing.imported}
+      others={workflows
+        .filter((item) => item.id !== editing?.workflow?.id)
+        .map((item) => ({ id: item.id, name: item.name }))}
       {onSaved}
       onBack={close}
       {onDeleted}
@@ -466,6 +522,11 @@
         <p>{$t('automation_intro')}</p>
       </div>
       <div class="head-actions">
+        <AutomationViewSwitch
+          view={$automationsView}
+          label={$t('automation_view_home')}
+          onChange={(view) => automationsView.set(view)}
+        />
         <Button variant="primary" onclick={() => open()}>
           <Icon icon={mdiPlus} size="16" aria-hidden />
           {$t('automation_new')}
@@ -479,6 +540,10 @@
 
     {#if error}<p role="alert" class="au-problem">{error}</p>{/if}
     {#if notice}<p role="status" class="au-muted">{notice}</p>{/if}
+
+    {#if groups.length > 0}
+      <AutomationApprovals {groups} {onAnswered} />
+    {/if}
 
     <section aria-labelledby="automations-yours">
       <h2 id="automations-yours">{$t('automation_yours')}</h2>
@@ -497,10 +562,17 @@
         <ul class="yours">
           {#each workflows as workflow (workflow.id)}
             {@const name = workflow.name || $t('automation_new')}
+            {@const count = waiting[workflow.id] ?? 0}
             <li>
               <span class="icon" aria-hidden="true"><Icon icon={mdiRobotOutline} size="20" /></span>
               <button type="button" class="open" onclick={() => open(workflow)}>
-                <strong>{name}</strong>
+                <strong>
+                  {name}
+                  {#if workflow.needsAdvanced}<span class="pill">{$t('automation_mode_advanced')}</span>{/if}
+                  {#if count > 0}
+                    <span class="pill quiet">{$t('automation_waiting_pill', { values: { count } })}</span>
+                  {/if}
+                </strong>
                 <span class="au-muted">
                   {automationSummary(
                     draftFromWorkflow(workflow),
@@ -510,7 +582,10 @@
                     userNames,
                   )}
                 </span>
-                <!-- On or off is the switch's to say; the line only appears when something needs fixing -->
+                <!-- On or off is the switch's to say; a line only appears for photos held while off, or something to fix -->
+                {#if !workflow.enabled && count > 0}
+                  <span class="au-muted">{$t('automation_waiting_held', { values: { count } })}</span>
+                {/if}
                 {#if workflow.issues.length > 0}
                   <span class="au-warning">{$t('automation_attention')} · {issueReason(workflow)}</span>
                 {/if}
@@ -582,8 +657,9 @@
   }
   .head-actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--fl-space-2);
+    gap: var(--fl-space-3);
   }
   h2 {
     margin: 0 0 var(--fl-space-3);
@@ -639,8 +715,29 @@
     outline-offset: var(--fl-focus-offset);
   }
   .open strong {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--fl-space-2);
     font-weight: 600;
     overflow-wrap: anywhere;
+  }
+  /* prototype automations.css `.au-pill.ai`: an automation only Advanced can show */
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    padding: var(--fl-space-half) var(--fl-space-2);
+    border-radius: var(--fl-radius-pill);
+    background: var(--fl-ai-soft);
+    color: var(--fl-ai);
+    font-size: var(--fl-font-micro);
+    font-weight: 600;
+    vertical-align: middle;
+  }
+  /* prototype `.au-pill.quiet`: photos waiting in the automation */
+  .pill.quiet {
+    background: var(--fl-raised);
+    color: var(--fl-muted);
   }
   @media (max-width: 640px) {
     .automations {
@@ -650,6 +747,9 @@
     .head {
       flex-direction: column;
       align-items: stretch;
+    }
+    .head-actions {
+      justify-content: space-between;
     }
     .icon {
       display: none;

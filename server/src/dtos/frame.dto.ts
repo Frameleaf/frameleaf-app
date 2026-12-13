@@ -73,6 +73,7 @@ const FrameItemSchema = z
     takenAt: z.string().meta({ format: 'date-time' }).describe('When it was taken, in the local time of the photo'),
     caption: z.string().nullable().describe('Place and year, or the year alone'),
     isPortrait: z.boolean().describe('Taller than wide'),
+    isFavorite: z.boolean().optional().describe('Whether the person the feed is for gave it their own heart'),
   })
   .meta({ id: 'FrameItemDto' });
 

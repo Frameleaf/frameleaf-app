@@ -11,6 +11,7 @@ import {
   WorkflowExecutionService,
   addedByContentsChainId,
   getAutomaticRetryExecutionId,
+  pathChoiceId,
 } from 'src/services/workflow-execution.service.js';
 import { WorkflowService } from 'src/services/workflow.service.js';
 import { fetchAutomationHop, sendWebhook } from 'src/utils/public-fetch.js';
@@ -23,6 +24,15 @@ vitest.mock('src/utils/public-fetch.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('src/utils/public-fetch.js')>();
   return { ...actual, sendWebhook: vitest.fn(actual.sendWebhook), fetchAutomationHop: vitest.fn() };
 });
+
+// FL-2078: analysis only holds a photo back while machine learning as a whole is on
+const analysisCases = [
+  { enabled: false, nsfw: false, description: true, runs: true },
+  { enabled: false, nsfw: true, description: false, runs: true },
+  { enabled: true, nsfw: false, description: true, runs: false },
+  { enabled: true, nsfw: true, description: false, runs: false },
+  { enabled: true, nsfw: false, description: false, runs: true },
+];
 
 describe(WorkflowExecutionService.name, () => {
   let sut: WorkflowExecutionService;
@@ -449,6 +459,28 @@ describe(WorkflowExecutionService.name, () => {
       expect(update).not.toHaveBeenCalled();
     });
 
+    it.each(analysisCases)(
+      'with machine learning $enabled, sensitive check $nsfw and descriptions $description, a photo not analysed yet runs: $runs',
+      async ({ enabled, nsfw, description, runs }) => {
+        setup();
+        (sut as unknown as { getConfig: () => Promise<unknown> }).getConfig = vitest.fn().mockResolvedValue({
+          machineLearning: {
+            enabled,
+            nsfwDetection: { enabled: nsfw },
+            imageDescription: { enabled: description },
+          },
+        });
+        mocks.workflow.isWorkflowEligible.mockImplementation((_id, { requireEnrichment }) =>
+          Promise.resolve(!requireEnrichment),
+        );
+        mocks.plugin.callMethod.mockResolvedValue({});
+
+        await sut.handleAssetTrigger({ workflowId, assetId });
+
+        expect(mocks.plugin.callMethod.mock.calls.length > 0).toBe(runs);
+      },
+    );
+
     it('freezes the prepared source in an automatic retry', async () => {
       setup();
       const source = { filter: { takenAt: { gte: new Date('2026-10-01Z') } } };
@@ -736,6 +768,116 @@ describe(WorkflowExecutionService.name, () => {
 
         expect(mocks.job.queue.mock.calls[0]?.[0]).toMatchObject({
           data: { fromStepId: webhookId, path: [{ blockId: split, pathId: yes }] },
+        });
+      });
+
+      describe('FL-2008 paths chosen on the way', () => {
+        const [first, split, yes, no] = [newUuid(), newUuid(), newUuid(), newUuid()];
+        const [changeId, yesId, noId] = [newUuid(), newUuid(), newUuid()];
+        const favourites = { filter: { isFavorite: { eq: true } } };
+        const favouriteSplit = {
+          id: split,
+          kind: 'split',
+          name: null,
+          extra: {},
+          paths: [
+            { id: yes, name: null, source: favourites, extra: {}, steps: [action(yesId, 'webhook')] },
+            { id: no, name: null, source: null, extra: {}, steps: [action(noId, 'webhook')] },
+          ],
+        };
+        const ran = () => mocks.plugin.callMethod.mock.calls.map(([, payload]) => (payload as any).workflow.stepId);
+        let prepareSource: ReturnType<typeof vitest.spyOn>;
+
+        beforeEach(() => {
+          setup({
+            definitionSteps: [action(changeId, 'webhook'), favouriteSplit] as never,
+            steps: [
+              runnableStep(changeId, 'webhook', 0, hook),
+              runnableStep(yesId, 'webhook', 1, hook),
+              runnableStep(noId, 'webhook', 2, hook),
+            ],
+          });
+          prepareSource = vi
+            .spyOn(WorkflowService.prototype, 'prepareSource')
+            .mockImplementation((source) => Promise.resolve({ source } as never)) as never;
+          // the photo is a favourite once the first step ran
+          mocks.workflow.matchesSource.mockImplementation(() => Promise.resolve(ran().includes(changeId)));
+          mocks.plugin.callMethod.mockResolvedValue({});
+        });
+
+        it('a block after an action sees what the action changed, and the choice is kept', async () => {
+          const executionId = newUuid();
+          await sut.handleAssetTrigger({ workflowId, assetId, executionId });
+
+          expect(ran()).toEqual([changeId, yesId]);
+          expect(mocks.workflow.completeStep.mock.calls.map(([step]) => step.stepId)).toEqual([
+            changeId,
+            pathChoiceId(split, yes),
+            yesId,
+          ]);
+          expect(mocks.workflow.log).toHaveBeenCalledWith(
+            expect.objectContaining({ result: WorkflowResult.Completed, path: [{ blockId: split, pathId: yes }] }),
+          );
+        });
+
+        it('a replay stays on the path the photo took', async () => {
+          mocks.workflow.getCompletedSteps.mockResolvedValue(
+            new Map([changeId, pathChoiceId(split, no)].map((id) => [id, { halted: false }])),
+          );
+          await sut.handleAssetTrigger({ workflowId, assetId, executionId: newUuid() });
+
+          expect(ran()).toEqual([noId]);
+          expect(mocks.workflow.matchesSource).not.toHaveBeenCalled();
+        });
+
+        it('a retry of a library run finds the path its first attempt took', async () => {
+          const runId = newUuid();
+          mocks.workflow.isBatchActive.mockResolvedValue(true);
+          mocks.workflow.getCompletedSteps.mockImplementation((id) =>
+            Promise.resolve(new Map(id === runId ? [[pathChoiceId(split, no), { halted: false }]] : [])),
+          );
+          mocks.plugin.callMethod.mockRejectedValueOnce(new Error('down'));
+          await sut.handleAssetTrigger({ workflowId, assetId });
+          const { definitionSha256 } = (mocks.job.queue.mock.calls[0]![0] as any).data;
+          mocks.plugin.callMethod.mockClear();
+
+          await sut.handleAssetTrigger({
+            workflowId,
+            assetId,
+            batchId: newUuid(),
+            runId,
+            executionId: newUuid(),
+            attempt: 1,
+            fromStepId: noId,
+            definitionSha256,
+          });
+          expect(ran()).toEqual([noId]);
+        });
+
+        it('prepares a condition once for the photo, however often it is asked', async () => {
+          const again = {
+            ...favouriteSplit,
+            id: first,
+            paths: favouriteSplit.paths.map((path) => ({ ...path, id: newUuid(), steps: [] })),
+          };
+          setup({
+            definitionSteps: [again, favouriteSplit] as never,
+            steps: [runnableStep(yesId, 'webhook', 0, hook), runnableStep(noId, 'webhook', 1, hook)],
+          });
+          await sut.handleAssetTrigger({ workflowId, assetId });
+          expect(mocks.workflow.matchesSource).toHaveBeenCalledTimes(2);
+          expect(prepareSource).toHaveBeenCalledOnce();
+        });
+
+        it('a condition that cannot be checked is tried once more from its block, not from the start', async () => {
+          mocks.workflow.matchesSource.mockRejectedValueOnce(new Error('model away'));
+          await expect(sut.handleAssetTrigger({ workflowId, assetId })).resolves.toBe(JobStatus.Failed);
+          expect(ran()).toEqual([changeId]);
+          const { data } = mocks.job.queue.mock.calls[0]![0] as any;
+          expect(data.path).toBeUndefined();
+
+          await sut.handleAssetTrigger(data);
+          expect(ran()).toEqual([changeId, yesId]);
         });
       });
 
@@ -2321,6 +2463,28 @@ describe('photo-contents conditions on photos that were just added (FL-1970)', (
     const added = () => sut.onAssetMetadataExtracted({ userId, assetId, source: 'upload' } as never);
     return { sut, mocks, assetId, looksLike, extracted, plain, changed, runsOf, lookedAt, added, held };
   };
+
+  it.each(analysisCases)(
+    'with machine learning $enabled, sensitive check $nsfw and descriptions $description, an added photo not analysed yet is queued: $runs',
+    async ({ enabled, nsfw, description, runs }) => {
+      const { sut, mocks, plain, runsOf, added } = setup();
+      (sut as unknown as { getConfig: () => Promise<unknown> }).getConfig = vitest.fn().mockResolvedValue({
+        machineLearning: {
+          enabled,
+          clip: { enabled: false },
+          nsfwDetection: { enabled: nsfw },
+          imageDescription: { enabled: description },
+        },
+      });
+      mocks.workflow.isWorkflowEligible.mockImplementation((_id, { requireEnrichment }) =>
+        Promise.resolve(!requireEnrichment),
+      );
+
+      await added();
+
+      expect(runsOf(plain.id)).toHaveLength(runs ? 1 : 0);
+    },
+  );
 
   it('runs it when the photo is looked at while it is being held, and leaves no hold behind', async () => {
     const { mocks, looksLike, extracted, runsOf, added, held } = setup();

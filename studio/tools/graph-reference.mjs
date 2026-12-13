@@ -3111,10 +3111,19 @@ const TITLE_FIELDS = [
   ['textPadding', between(0, 160)],
   ['backgroundColor', colour],
   ['backgroundRadius', between(0, 999)],
+  ['fillType', among('solid', 'linear')],
+  ['gradientStartColor', colour],
+  ['gradientEndColor', colour],
+  ['gradientAngle', between(-180, 180)],
 ];
 const TITLE_OBJECTS = [
   ['textShadow', [['offsetX', between(-100, 100)], ['offsetY', between(-100, 100)], ['blur', between(0, 160)], ['color', colour]]],
   ['stroke', [['width', between(0, 24)], ['color', colour]]],
+];
+/** 14.3.4 (FL-1629): lists of 1 to 8 whole objects, each with the fields of the single one. */
+const TITLE_LISTS = [
+  ['moreStrokes', TITLE_OBJECTS[1][1]],
+  ['moreShadows', TITLE_OBJECTS[0][1]],
 ];
 const SPAN_FIELDS = [['fontSize', between(8, 500)], ['fontFamily', font], ['fontWeight', weight], ['fontWeightValue', weightValue], ['fontStyle', slant], ['underline', bool], ['strikethrough', bool], ['textCase', textCase], ['color', colour], ['letterSpacing', between(-20, 100)]];
 
@@ -3134,6 +3143,8 @@ function scaledStyle(state, presetId, scale) {
 /* 14.3: titles */
 
 const STYLE_FIELDS_A_PRESET_MAY_OMIT = ['backgroundColor', 'textShadow', 'stroke'];
+/** FL-1629: a preset also takes away a gradient and the further strokes and shadows (14.3.4). */
+const PAINT_A_PRESET_REMOVES = ['fillType', 'moreStrokes', 'moreShadows'];
 
 /** 14.3.2: the fields a title style writes on this canvas, and those it removes. */
 function titleStyle(state, style) {
@@ -3145,7 +3156,7 @@ function titleStyle(state, style) {
   const step = catalogue.titleStyles.sizes[preset.fontSize.size];
   const size = Math.min(step.max, Math.max(step.min, Math.round(state.canvas.height * step.heightFactor)));
   const set = { ...preset.fields, fontSize: Math.round(size * preset.fontSize.multiplier) };
-  return { set, remove: [...STYLE_FIELDS_A_PRESET_MAY_OMIT.filter((field) => !(field in set)), 'fontWeightValue'] };
+  return { set, remove: [...STYLE_FIELDS_A_PRESET_MAY_OMIT.filter((field) => !(field in set)), 'fontWeightValue', ...PAINT_A_PRESET_REMOVES] };
 }
 const withStyle = (state, clip, style) => {
   const { set, remove } = titleStyle(state, style);
@@ -3622,7 +3633,7 @@ Object.assign(commands, {
     if (!plainRecord(style)) invalid(`${command}: style must be an object`);
     refuseLocked(state, [clip.id], command);
     for (const key of Object.keys(style)) {
-      if (key !== 'textStyleScale' && ![...TITLE_FIELDS, ...TITLE_OBJECTS].some(([name]) => name === key)) invalid(`${command}: unknown style field "${key}"`);
+      if (key !== 'textStyleScale' && ![...TITLE_FIELDS, ...TITLE_OBJECTS, ...TITLE_LISTS].some(([name]) => name === key)) invalid(`${command}: unknown style field "${key}"`);
     }
     let next = { ...clip };
     if (style.textStyleScale !== undefined) {
@@ -3644,21 +3655,27 @@ Object.assign(commands, {
     }
     // FL-1644: a weight name written without a number replaces the number (14.3.4)
     if (style.fontWeight !== undefined && style.fontWeightValue === undefined) next = without(next, 'fontWeightValue');
-    for (const [name, fields] of TITLE_OBJECTS) {
-      const given = style[name];
-      if (given === undefined) continue;
-      if (given === null) {
-        next = without(next, name);
-        continue;
-      }
-      if (!plainRecord(given)) invalid(`${command}: style.${name} must be an object or null`);
+    const whole = (name, fields, given) => {
+      if (!plainRecord(given)) invalid(`${command}: style.${name} must be an object`);
       for (const key of Object.keys(given)) if (!fields.some(([field]) => field === key)) invalid(`${command}: unknown style.${name} field "${key}"`);
       const written = {};
       for (const [field, { check, expects }] of fields) {
         if (!check(given[field])) invalid(`${command}: style.${name}.${field} must be ${expects}`);
         written[field] = given[field];
       }
-      next[name] = written;
+      return written;
+    };
+    for (const [name, fields] of TITLE_OBJECTS) {
+      if (style[name] === null) next = without(next, name);
+      else if (style[name] !== undefined) next[name] = whole(name, fields, style[name]);
+    }
+    for (const [name, fields] of TITLE_LISTS) {
+      const given = style[name];
+      if (given === null) next = without(next, name);
+      else if (given !== undefined) {
+        if (!Array.isArray(given) || given.length < 1 || given.length > 8) invalid(`${command}: style.${name} must be null or 1 to 8 entries`);
+        next[name] = given.map((entry) => whole(name, fields, entry));
+      }
     }
     if (spans === null) {
       next = without(next, 'textSpans');
