@@ -1,8 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import type { UpgradeCheckResponseDto, UpgradeCheckSummary } from 'src/dtos/upgrade-check.dto.js';
 import { serverVersion } from 'src/constants.js';
 import { OnEvent } from 'src/decorators.js';
-import { FrameleafWorker } from 'src/enum.js';
+import { AssetType, FrameleafWorker } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import {
   type LibraryFingerprint,
@@ -24,11 +24,13 @@ const isGone = (error: unknown) => errorCode(error) === 'ENOENT' || errorCode(er
 /** The short form of the latest check, shared with "What needs your attention". */
 export const upgradeCheckSummary = (state: UpgradeFingerprintState | null | undefined): UpgradeCheckSummary => {
   const latest = state?.latest;
+  const checking = state?.pending?.toVersion === serverVersion.toString();
   if (!latest) {
-    return { state: 'none', reason: null, checkedAt: null, fromVersion: null, toVersion: null };
+    return { state: 'none', checking, reason: null, checkedAt: null, fromVersion: null, toVersion: null };
   }
   return {
     state: latest.state,
+    checking,
     reason: latest.state === 'attention' ? 'upgrade-check-failed' : null,
     checkedAt: latest.checkedAt,
     fromVersion: latest.fromVersion,
@@ -66,8 +68,48 @@ export class UpgradeCheckService extends BaseService {
       findings: latest?.findings ?? [],
       assetsBefore: latest?.assets.before ?? null,
       assetsAfter: latest?.assets.after ?? null,
+      checked: latest
+        ? {
+            photos: latest.after.assets.byType[AssetType.Image] ?? 0,
+            videos: latest.after.assets.byType[AssetType.Video] ?? 0,
+            newestAt: latest.after.assets.newestAt,
+            folders: [...new Set(latest.after.roots.filter(({ kind }) => kind === 'library').map(({ name }) => name))],
+          }
+        : null,
       counts: latest?.tables ?? [],
     };
+  }
+
+  /**
+   * FL-2032: "Check again". Takes the fingerprint again and compares it with the one from before the
+   * upgrade, so a drive that is back, or photos that were put back, stop being reported. The sentinels
+   * are only read. The state is read again before it is saved, so a start's own check is never undone.
+   */
+  async checkAgain(): Promise<UpgradeCheckResponseDto> {
+    const stored = await this.read();
+    const before = stored?.latest?.before;
+    if (!before) {
+      throw new BadRequestException('There is no check after an upgrade to repeat');
+    }
+    const current = storageRoots(await this.libraryRepository.getAll());
+    // A drive replaced on purpose carries the sentinel a later start took up, and a library removed since
+    // has no folder left to look for.
+    const paths = new Set(current.map(({ path }) => path));
+    const adopted = new Map(stored.roots?.map((root) => [root.path, root]));
+    const recorded = before.roots.filter(({ path }) => paths.has(path)).map((root) => adopted.get(root.path) ?? root);
+    const after = await this.capture(serverVersion.toString(), recorded, current);
+    if (!after) {
+      throw new ServiceUnavailableException('The library could not be counted just now');
+    }
+    const state = await this.read();
+    const latest = state?.latest;
+    if (latest && latest.before.capturedAt === before.capturedAt) {
+      await this.systemMetadataRepository.set(UPGRADE_FINGERPRINT_KEY, {
+        ...state,
+        latest: { ...compareLibraryFingerprints(before, after), before, after },
+      } satisfies UpgradeFingerprintState);
+    }
+    return this.getUpgradeCheck();
   }
 
   /** Runs the check when a fingerprint for this version is waiting, then brings the sentinels up to date. */

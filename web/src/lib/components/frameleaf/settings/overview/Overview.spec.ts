@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import { addMessages } from 'svelte-i18n';
 import { get } from 'svelte/store';
 import { analyticsReportFixture } from '$lib/frameleaf/analytics.fixture';
+import { libraryMove } from '$lib/frameleaf/library-move.svelte';
 import { locale } from '$lib/stores/preferences.store';
 import en from '../../../../../../../i18n/en.json';
 import Overview from './Overview.svelte';
@@ -20,11 +21,19 @@ const sdk = vi.hoisted(() => ({
   getOvernight: vi.fn(),
   listAllBackupDevices: vi.fn(),
   getCloudBackupStatus: vi.fn(),
+  getUpgradeCheck: vi.fn(),
+  getLibraryMoveNotice: vi.fn(),
+  resumeLibraryMovePause: vi.fn(),
   createJob: vi.fn(),
 }));
-vi.mock('$lib/managers/cloud-manager.svelte', () => ({
-  cloudManager: { listen: () => () => {}, status: null, license: null },
+const cloud = vi.hoisted(() => ({
+  listen: () => () => {},
+  status: null as unknown,
+  license: null,
+  checkIn: vi.fn(),
+  refresh: vi.fn(),
 }));
+vi.mock('$lib/managers/cloud-manager.svelte', () => ({ cloudManager: cloud }));
 vi.mock('@frameleaf/sdk', async (original) => ({ ...(await original<typeof import('@frameleaf/sdk')>()), ...sdk }));
 vi.mock('$lib/components/frameleaf/analytics/AnalyticsChart.svelte', async () => ({
   default: (await import('../../../../../test-data/components/MockText.svelte')).default,
@@ -43,7 +52,7 @@ const healthy = {
   fileProblems: { fixed: 0, needsYou: 0, since: null, latest: null },
   processingFailures: { count: 0, setAside: 0 },
   unexplainedOriginals: { count: 0, since: null },
-  upgradeCheck: { state: 'none', reason: null, checkedAt: null, fromVersion: null, toVersion: null },
+  upgradeCheck: { state: 'none', checking: false, reason: null, checkedAt: null, fromVersion: null, toVersion: null },
 };
 
 describe('Overview (FL-363)', () => {
@@ -70,6 +79,94 @@ describe('Overview (FL-363)', () => {
     sdk.getOvernight.mockResolvedValue({ timezone: 'UTC', nextRunAt: null, steps: [], run: null, nights: [] });
     sdk.listAllBackupDevices.mockReset().mockResolvedValue({ devices: [], nextOffset: null });
     sdk.getCloudBackupStatus.mockReset().mockResolvedValue({ drillNeedsAttention: false, lastDrill: null });
+  });
+
+  describe('the notices (FL-2030, FL-2031, FL-2032)', () => {
+    afterEach(() => {
+      cloud.status = null;
+      libraryMove.notice = undefined;
+      libraryMove.resumed = false;
+    });
+    const linked = (patch = {}) => ({
+      state: 'linked',
+      configured: true,
+      remoteAccessEnabled: true,
+      relinkRequested: false,
+      cloneSuspected: false,
+      heartbeatFailures: 0,
+      lastContactAt: new Date().toISOString(),
+      linkedAt: '2026-03-03T00:00:00.000Z',
+      ...patch,
+    });
+
+    it('says when Frameleaf Cloud stopped hearing from this server, only after three tries, and checks in', async () => {
+      cloud.status = linked({ heartbeatFailures: 2 });
+      const quiet = render(Overview);
+      expect(await screen.findByRole('heading', { name: 'Everything is working' })).toBeInTheDocument();
+      quiet.unmount();
+
+      cloud.status = linked({ heartbeatFailures: 3 });
+      cloud.checkIn.mockRejectedValue(new Error('no'));
+      render(Overview);
+      expect(await screen.findByText('Frameleaf Cloud can’t hear from this server')).toBeInTheDocument();
+      expect(screen.getByText('Not getting through')).toBeInTheDocument();
+      expect(screen.getByText(/^The last check-in was today at /)).toBeInTheDocument();
+      await fireEvent.click(screen.getByRole('button', { name: 'Check in now' }));
+      expect(await screen.findByText('Frameleaf Cloud still can’t hear from this server')).toBeInTheDocument();
+    });
+
+    it('sends a server that has to be linked again to its account page', async () => {
+      cloud.status = linked({ relinkRequested: true, heartbeatFailures: 9 });
+      render(Overview);
+      expect(await screen.findByText('This server needs linking to Frameleaf again')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Link again' })).toHaveAttribute(
+        'href',
+        expect.stringContaining('section=cloud-account'),
+      );
+    });
+
+    it('lets an unfinished library move go, after asking', async () => {
+      libraryMove.notice = {
+        paused: true,
+        stalled: true,
+        lastContactAt: '2026-12-12T14:40:00.000Z',
+        leaseExpiresAt: '2026-12-12T16:40:00.000Z',
+      };
+      render(Overview);
+      expect(await screen.findByText('The library move didn’t finish')).toBeInTheDocument();
+      expect(screen.getByText('Move not finished')).toBeInTheDocument();
+      await fireEvent.click(screen.getByRole('button', { name: 'Resume now' }));
+      expect(await screen.findByRole('dialog', { name: 'Turn uploads and changes back on?' })).toBeInTheDocument();
+      expect(sdk.resumeLibraryMovePause).not.toHaveBeenCalled();
+    });
+
+    it('names a drive that is missing since the update, until that is dismissed for this version', async () => {
+      const upgradeCheck = {
+        state: 'attention',
+        checking: false,
+        reason: 'upgrade-check-failed',
+        checkedAt: '2026-10-20T15:00:00.000Z',
+        fromVersion: '1.3.11',
+        toVersion: '1.3.12',
+      };
+      sdk.getAttention.mockResolvedValue({ ...healthy, upgradeCheck });
+      sdk.getUpgradeCheck.mockResolvedValue({
+        ...upgradeCheck,
+        findings: [{ reason: 'drive-missing', name: 'Family archive', path: '/mnt/usb', before: 3648 }],
+      });
+      const view = render(Overview);
+      expect(await screen.findByText('“Family archive” can’t be reached since the update')).toBeInTheDocument();
+      expect(screen.getByText('A drive can’t be reached')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'See the report' })).toHaveAttribute(
+        'href',
+        expect.stringContaining('section=after-update'),
+      );
+      view.unmount();
+
+      sdk.getAttention.mockResolvedValue({ ...healthy, upgradeCheck, dismissed: ['after-update:1-3-12'] });
+      render(Overview);
+      expect(await screen.findByRole('heading', { name: 'Everything is working' })).toBeInTheDocument();
+    });
   });
 
   it('reads every phone and says when one stopped sending photos (FL-518)', async () => {

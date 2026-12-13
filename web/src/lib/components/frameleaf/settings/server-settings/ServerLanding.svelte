@@ -13,7 +13,12 @@
   import Links, { type LinkRow } from '$lib/components/frameleaf/settings/kit/Links.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import { askInstalledVersion, updateState } from '$lib/components/frameleaf/settings/server-settings/update-status';
-  import { ADVANCED_SECTIONS, commandCenterUrl, type SettingsHostSection } from '$lib/frameleaf/settings-areas';
+  import {
+    ADVANCED_SECTIONS,
+    commandCenterUrl,
+    NAV_HIDDEN_SECTIONS,
+    type SettingsHostSection,
+  } from '$lib/frameleaf/settings-areas';
   import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { locale } from '$lib/stores/preferences.store';
   import { websocketStore } from '$lib/stores/websocket';
@@ -113,6 +118,7 @@
   };
   const rows = (behind: boolean) =>
     sections
+      .filter((section) => !NAV_HIDDEN_SECTIONS.server?.includes(section.key))
       .filter((section) => advanced.includes(section.key) === behind)
       .map((section): LinkRow => ({
         icon: ICONS[section.key] ?? section.icon,

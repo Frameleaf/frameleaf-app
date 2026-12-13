@@ -37,6 +37,28 @@ describe('Frameleaf Cloud landing (FL-367)', () => {
     expect(screen.getByText('What you need for each feature')).toBeInTheDocument();
   });
 
+  it('puts check-ins that fail first, and says remote access may not work (FL-2030)', () => {
+    cloud.status = {
+      state: 'linked',
+      configured: true,
+      remoteAccessEnabled: true,
+      relinkRequested: false,
+      cloneSuspected: false,
+      heartbeatFailures: 3,
+      lastContactAt: '2026-12-01T09:12:00.000Z',
+      linkedAt: '2026-03-03T00:00:00.000Z',
+    };
+    cloud.license = {
+      state: LicenseState.Active,
+      plan: { kind: LicenseKind.Plan, state: LicenseState.Active, expiresAt: '2027-03-03T00:00:00.000Z' },
+      entitlements: {},
+    };
+    render(CloudLanding);
+    expect(screen.getByRole('heading', { name: 'Frameleaf Cloud can’t hear from this server' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Check in now' })).toBeInTheDocument();
+    expect(screen.getByText('May not work')).toBeInTheDocument();
+  });
+
   it('lists what a linked server has, with a plan and a licence', () => {
     cloud.status = {
       state: 'linked',

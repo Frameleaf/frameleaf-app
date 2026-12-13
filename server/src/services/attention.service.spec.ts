@@ -116,7 +116,7 @@ describe(AttentionService.name, () => {
       fileProblems: { fixed: 0, needsYou: 0, since: null, latest: null },
       processingFailures: { count: 0, setAside: 0 },
       unexplainedOriginals: { count: 0, since: null },
-      upgradeCheck: { state: 'none', reason: null, checkedAt: null, fromVersion: null, toVersion: null },
+      upgradeCheck: { state: 'none', checking: false, reason: null, checkedAt: null, fromVersion: null, toVersion: null },
     });
   });
 
@@ -135,6 +135,7 @@ describe(AttentionService.name, () => {
 
     expect(response.upgradeCheck).toEqual({
       state: 'attention',
+      checking: false,
       reason: 'upgrade-check-failed',
       checkedAt: daysAgo(1),
       fromVersion: '1.4.0',

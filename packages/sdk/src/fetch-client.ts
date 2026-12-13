@@ -167,6 +167,8 @@ export type AttentionUnexplainedOriginalsDto = {
 export type UpgradeCheckSummaryDto = {
     /** When the check ran */
     checkedAt: string | null;
+    /** The check after the upgrade to this version has not finished yet; the rest is the check before it */
+    checking: boolean;
     /** The version before the upgrade */
     fromVersion: string | null;
     /** Set when the state is attention */
@@ -4318,6 +4320,16 @@ export type TrashEveryoneResponseDto = {
     /** Whether the trash is on */
     trashEnabled: boolean;
 };
+export type UpgradeCheckedDto = {
+    /** The external libraries whose folders were looked at */
+    folders: string[];
+    /** When the newest photo was added */
+    newestAt: string | null;
+    /** Photos now */
+    photos: number;
+    /** Videos now */
+    videos: number;
+};
 export type UpgradeCheckCountDto = {
     /** Rows now */
     after: number | null;
@@ -4346,8 +4358,12 @@ export type UpgradeCheckResponseDto = {
     assetsAfter: number | null;
     /** Photos and videos before the upgrade */
     assetsBefore: number | null;
+    /** What the check found here; null before the first one */
+    checked: (UpgradeCheckedDto) | null;
     /** When the check ran */
     checkedAt: string | null;
+    /** The check after the upgrade to this version has not finished yet; the rest is the check before it */
+    checking: boolean;
     /** Row counts of the key tables, before and after */
     counts: UpgradeCheckCountDto[];
     /** Each difference found, a drive that is not mounted first */
@@ -21171,6 +21187,16 @@ export type ServerIdentityChallengeResponseDto = {
     /** The same payload signed by the key the last rotation replaced, only while that key is still kept, so an app that pinned it keeps working until it learns the new key from a trusted path */
     retiringProof?: string;
 };
+export type LibraryMoveNoticeDto = {
+    /** When the Manager was last heard from (ISO 8601) */
+    lastContactAt: string | null;
+    /** When the pause lifts by itself (ISO 8601) */
+    leaseExpiresAt: string | null;
+    /** Uploads, changes and background work are paused for a library move */
+    paused: boolean;
+    /** The Manager has not been heard from for a while, so the move was probably left unfinished */
+    stalled: boolean;
+};
 export type LibraryMovePauseDto = {
     /** Frameleaf Manager move operation that holds the pause */
     operationId: string;
@@ -30814,6 +30840,18 @@ export function getUpgradeCheck(opts?: Oazapfts.RequestOpts) {
         data: UpgradeCheckResponseDto;
     }>("/admin/upgrade-check", {
         ...opts
+    }));
+}
+/**
+ * Repeat the library check after the last upgrade
+ */
+export function repeatUpgradeCheck(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: UpgradeCheckResponseDto;
+    }>("/admin/upgrade-check", {
+        ...opts,
+        method: "POST"
     }));
 }
 /**
@@ -44074,6 +44112,17 @@ export function serverIdentityChallenge({ serverIdentityChallengeDto }: {
         method: "POST",
         body: serverIdentityChallengeDto
     })));
+}
+/**
+ * Whether a library move has paused uploads and changes, and until when
+ */
+export function getLibraryMoveNotice(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: LibraryMoveNoticeDto;
+    }>("/server/library-move", {
+        ...opts
+    }));
 }
 /**
  * Manager machine-authenticated library move pause status (renews the named operation)

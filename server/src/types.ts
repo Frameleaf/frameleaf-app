@@ -1094,6 +1094,8 @@ export type LibraryMovePauseState = {
   pausedAt: string;
   leaseExpiresAt: string;
   queues: string[];
+  /** FL-2031: when the Manager last paused or renewed, or the server last started; absent on older pauses. */
+  lastContactAt?: string;
 };
 export type MemoriesState = {
   /** memories have already been created through this date */

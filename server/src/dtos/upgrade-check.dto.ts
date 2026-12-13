@@ -58,6 +58,9 @@ const UpgradeCheckCountSchema = z
 const UpgradeCheckSummarySchema = z
   .object({
     state: UpgradeCheckStateSchema,
+    checking: z
+      .boolean()
+      .describe('The check after the upgrade to this version has not finished yet; the rest is the check before it'),
     reason: UpgradeCheckReasonSchema.nullable().describe('Set when the state is attention'),
     checkedAt: dateTime().nullable().describe('When the check ran'),
     fromVersion: z.string().nullable().describe('The version before the upgrade'),
@@ -65,10 +68,20 @@ const UpgradeCheckSummarySchema = z
   })
   .meta({ id: 'UpgradeCheckSummaryDto' });
 
+const UpgradeCheckedSchema = z
+  .object({
+    photos: z.int().min(0).describe('Photos now'),
+    videos: z.int().min(0).describe('Videos now'),
+    newestAt: dateTime().nullable().describe('When the newest photo was added'),
+    folders: z.array(z.string()).describe('The external libraries whose folders were looked at'),
+  })
+  .meta({ id: 'UpgradeCheckedDto' });
+
 const UpgradeCheckResponseSchema = UpgradeCheckSummarySchema.extend({
   findings: z.array(UpgradeCheckFindingSchema).describe('Each difference found, a drive that is not mounted first'),
   assetsBefore: z.int().min(0).nullable().describe('Photos and videos before the upgrade'),
   assetsAfter: z.int().min(0).nullable().describe('Photos and videos after it'),
+  checked: UpgradeCheckedSchema.nullable().describe('What the check found here; null before the first one'),
   counts: z.array(UpgradeCheckCountSchema).describe('Row counts of the key tables, before and after'),
 }).meta({ id: 'UpgradeCheckResponseDto' });
 

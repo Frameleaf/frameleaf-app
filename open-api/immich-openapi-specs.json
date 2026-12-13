@@ -12061,6 +12061,51 @@
         ],
         "x-immich-permission": "server.statistics",
         "x-immich-state": "Alpha"
+      },
+      "post": {
+        "description": "Counts the library again and compares it with how it was just before the last upgrade. It changes no photo and no setting.",
+        "operationId": "repeatUpgradeCheck",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpgradeCheckResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Repeat the library check after the last upgrade",
+        "tags": [
+          "Attention (admin)"
+        ],
+        "x-immich-admin-only": true,
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "server.statistics",
+        "x-immich-state": "Alpha"
       }
     },
     "/admin/user-groups": {
@@ -65597,6 +65642,50 @@
           }
         },
         "summary": "Prove server identity",
+        "tags": [
+          "Server"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.2.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/server/library-move": {
+      "get": {
+        "operationId": "getLibraryMoveNotice",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryMoveNoticeDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Whether a library move has paused uploads and changes, and until when",
         "tags": [
           "Server"
         ],
@@ -136490,6 +136579,35 @@
         ],
         "type": "object"
       },
+      "LibraryMoveNoticeDto": {
+        "properties": {
+          "lastContactAt": {
+            "description": "When the Manager was last heard from (ISO 8601)",
+            "nullable": true,
+            "type": "string"
+          },
+          "leaseExpiresAt": {
+            "description": "When the pause lifts by itself (ISO 8601)",
+            "nullable": true,
+            "type": "string"
+          },
+          "paused": {
+            "description": "Uploads, changes and background work are paused for a library move",
+            "type": "boolean"
+          },
+          "stalled": {
+            "description": "The Manager has not been heard from for a while, so the move was probably left unfinished",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "lastContactAt",
+          "leaseExpiresAt",
+          "paused",
+          "stalled"
+        ],
+        "type": "object"
+      },
       "LibraryMovePauseDto": {
         "additionalProperties": false,
         "properties": {
@@ -203088,11 +203206,24 @@
             "nullable": true,
             "type": "integer"
           },
+          "checked": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UpgradeCheckedDto"
+              }
+            ],
+            "description": "What the check found here; null before the first one",
+            "nullable": true
+          },
           "checkedAt": {
             "description": "When the check ran",
             "format": "date-time",
             "nullable": true,
             "type": "string"
+          },
+          "checking": {
+            "description": "The check after the upgrade to this version has not finished yet; the rest is the check before it",
+            "type": "boolean"
           },
           "counts": {
             "description": "Row counts of the key tables, before and after",
@@ -203134,7 +203265,9 @@
         "required": [
           "assetsAfter",
           "assetsBefore",
+          "checked",
           "checkedAt",
+          "checking",
           "counts",
           "findings",
           "fromVersion",
@@ -203161,6 +203294,10 @@
             "nullable": true,
             "type": "string"
           },
+          "checking": {
+            "description": "The check after the upgrade to this version has not finished yet; the rest is the check before it",
+            "type": "boolean"
+          },
           "fromVersion": {
             "description": "The version before the upgrade",
             "nullable": true,
@@ -203186,10 +203323,47 @@
         },
         "required": [
           "checkedAt",
+          "checking",
           "fromVersion",
           "reason",
           "state",
           "toVersion"
+        ],
+        "type": "object"
+      },
+      "UpgradeCheckedDto": {
+        "properties": {
+          "folders": {
+            "description": "The external libraries whose folders were looked at",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "newestAt": {
+            "description": "When the newest photo was added",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "photos": {
+            "description": "Photos now",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "videos": {
+            "description": "Videos now",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "folders",
+          "newestAt",
+          "photos",
+          "videos"
         ],
         "type": "object"
       },
