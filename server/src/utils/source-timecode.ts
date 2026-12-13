@@ -61,9 +61,12 @@ export const sourceTimecodeSeconds = (label: string | null | undefined, fps: num
   if (!match || !fps || !(fps > 0)) {
     return null;
   }
-  const rate = TIMECODE_RATES.reduce((nearest, standard) =>
-    Math.abs(standard - fps) < Math.abs(nearest - fps) ? standard : nearest,
-  );
+  let rate = TIMECODE_RATES[0];
+  for (const standard of TIMECODE_RATES) {
+    if (Math.abs(standard - fps) < Math.abs(rate - fps)) {
+      rate = standard;
+    }
+  }
   if (Math.abs(rate - fps) > rate * 0.03) {
     return null;
   }
