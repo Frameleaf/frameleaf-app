@@ -16821,14 +16821,16 @@ export type PrintCropDto = {
     fit: PrintFit;
     /** 90 turns the paper against the photo’s own orientation */
     turn: 0 | 90;
-    /** The crop’s centre across, in percent of the photo */
+    /** Where the crop sits across, in percent of the room left beside it: 0 left, 50 centred, 100 right */
     x: number;
-    /** The crop’s centre down, in percent of the photo */
+    /** Where the crop sits down, in percent of the room left above and below: 0 top, 50 centred, 100 bottom */
     y: number;
 };
 export type GalleryPrintOrderCreateDto = {
     address: PrintAddressDto;
     email: string;
+    /** The total the buyer was shown; 409 `price_changed` (nothing charged) when the order costs something else now */
+    expectedTotal: number;
     /** A key the app makes for one checkout attempt; sending it again returns the same order, never a second one */
     idempotencyKey: string;
     items: {
@@ -20074,6 +20076,8 @@ export type PrintLineDto = {
 };
 export type PrintOrderCreateDto = {
     address: PrintAddressDto;
+    /** The total the buyer was shown; 409 `price_changed` (nothing charged) when the order costs something else now */
+    expectedTotal: number;
     /** A key the app makes for one checkout attempt; sending it again returns the same order, never a second one */
     idempotencyKey: string;
     items: PrintLineDto[];

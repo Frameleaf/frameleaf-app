@@ -56053,7 +56053,7 @@
     },
     "/photography/galleries/{id}/print-orders": {
       "post": {
-        "description": "Prices come from the studio’s price list. 409 with code `cloud_unlinked`, `undeliverable`, `unavailable` or `unprintable`; 402 `declined` and 503 `unreachable` charge nothing.",
+        "description": "Prices come from the studio’s price list. 409 with code `cloud_unlinked`, `undeliverable`, `unavailable`, `unprintable` or `price_changed`; 402 `declined` and 503 `unreachable` charge nothing.",
         "operationId": "createGalleryPrintOrder",
         "parameters": [
           {
@@ -61557,7 +61557,7 @@
         ]
       },
       "post": {
-        "description": "Pays through Frameleaf Cloud checkout, then makes the print-ready files and hands them to the lab. 409 with code `cloud_unlinked`, `undeliverable`, `unavailable` or `unprintable`; 402 `declined` and 503 `unreachable` charge nothing.",
+        "description": "Pays through Frameleaf Cloud checkout, then makes the print-ready files and hands them to the lab. 409 with code `cloud_unlinked`, `undeliverable`, `unavailable`, `unprintable` or `price_changed`; 402 `declined` and 503 `unreachable` charge nothing.",
         "operationId": "createPrintOrder",
         "parameters": [],
         "requestBody": {
@@ -127848,6 +127848,12 @@
             "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
             "type": "string"
           },
+          "expectedTotal": {
+            "description": "The total the buyer was shown; 409 `price_changed` (nothing charged) when the order costs something else now",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
           "idempotencyKey": {
             "description": "A key the app makes for one checkout attempt; sending it again returns the same order, never a second one",
             "format": "uuid",
@@ -127910,6 +127916,7 @@
         "required": [
           "address",
           "email",
+          "expectedTotal",
           "idempotencyKey",
           "items",
           "speedId"
@@ -175911,14 +175918,14 @@
             "description": "90 turns the paper against the photo’s own orientation"
           },
           "x": {
-            "description": "The crop’s centre across, in percent of the photo",
+            "description": "Where the crop sits across, in percent of the room left beside it: 0 left, 50 centred, 100 right",
             "format": "double",
             "maximum": 100,
             "minimum": 0,
             "type": "number"
           },
           "y": {
-            "description": "The crop’s centre down, in percent of the photo",
+            "description": "Where the crop sits down, in percent of the room left above and below: 0 top, 50 centred, 100 bottom",
             "format": "double",
             "maximum": 100,
             "minimum": 0,
@@ -176046,6 +176053,12 @@
           "address": {
             "$ref": "#/components/schemas/PrintAddressDto"
           },
+          "expectedTotal": {
+            "description": "The total the buyer was shown; 409 `price_changed` (nothing charged) when the order costs something else now",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
           "idempotencyKey": {
             "description": "A key the app makes for one checkout attempt; sending it again returns the same order, never a second one",
             "format": "uuid",
@@ -176073,6 +176086,7 @@
         },
         "required": [
           "address",
+          "expectedTotal",
           "idempotencyKey",
           "items",
           "speedId"

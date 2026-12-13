@@ -12,7 +12,6 @@ import {
   type MediaOperationDuplicateGroupDto,
 } from '@frameleaf/sdk';
 import { SvelteMap } from 'svelte/reactivity';
-import { newRequestId } from '$lib/frameleaf/request-id';
 import {
   decisionAssetIds,
   decisionParts,
@@ -26,6 +25,7 @@ import {
   type ReviewFigures,
   type ReviewGroup,
 } from '$lib/frameleaf/duplicate-review';
+import { newRequestId } from '$lib/frameleaf/request-id';
 
 /**
  * The live state of the duplicate review page (FL-61): the groups, the decisions it can undo, and

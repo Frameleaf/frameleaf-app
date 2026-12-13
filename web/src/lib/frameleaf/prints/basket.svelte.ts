@@ -30,7 +30,8 @@ export const BASKET_KEY = 'frameleaf-prints-basket';
 /** What is kept in this browser belongs to whoever is signed in: the next person here never sees it. */
 export const userKey = (key: string) => (authManager.authenticated ? `${key}:${authManager.user.id}` : key);
 
-const lineId = (line: Omit<BasketLine, 'id'>) => (line.projectId ? `project-${line.projectId}` : (newRequestId() ?? `${Date.now()}-${Math.random()}`));
+const lineId = (line: Omit<BasketLine, 'id'>) =>
+  line.projectId ? `project-${line.projectId}` : (newRequestId() ?? `${Date.now()}-${Math.random()}`);
 
 export const toPrintLine = (line: BasketLine): PrintLine =>
   line.projectId

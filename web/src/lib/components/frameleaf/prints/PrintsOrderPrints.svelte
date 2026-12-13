@@ -216,10 +216,7 @@
           <h2 id="pb-photos">{$t('frameleaf_prints_photos_selected', { values: { count: photos.length } })}</h2>
         </div>
         {#if missing > 0}
-          <PrintsNotice
-            tone="warning"
-            title={$t('frameleaf_prints_photos_left_out', { values: { count: missing } })}
-          />
+          <PrintsNotice tone="warning" title={$t('frameleaf_prints_photos_left_out', { values: { count: missing } })} />
         {/if}
         <ul class="pb-strip">
           {#each photos as photo (photo.id)}

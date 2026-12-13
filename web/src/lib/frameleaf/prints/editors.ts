@@ -90,7 +90,6 @@ export function addSpread(book: BookDocument, layouts: SpreadLayout[], maxPages:
   };
 }
 
-
 /** True when a place fills a whole page or more (the server's `isFullPage`). */
 export const isFullPage = (slot: number[]) => slot[2] >= 50 && slot[3] >= 100;
 

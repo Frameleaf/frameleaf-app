@@ -228,13 +228,13 @@
   <div class="pb-two">
     <div class="pb-main">
       {#if placed}
-      <section class="pb-card pb-done">
-        <span class="pb-empty-icon is-success"><Icon icon={mdiCheck} size="28" aria-hidden={true} /></span>
-        <div>
-          <h2>{$t('frameleaf_prints_order_number', { values: { number: placed.number } })}</h2>
-          <p>{$t('frameleaf_prints_receipt_sent', { values: { email: authManager.user?.email ?? '' } })}</p>
-        </div>
-      </section>
+        <section class="pb-card pb-done">
+          <span class="pb-empty-icon is-success"><Icon icon={mdiCheck} size="28" aria-hidden={true} /></span>
+          <div>
+            <h2>{$t('frameleaf_prints_order_number', { values: { number: placed.number } })}</h2>
+            <p>{$t('frameleaf_prints_receipt_sent', { values: { email: authManager.user?.email ?? '' } })}</p>
+          </div>
+        </section>
         <section class="pb-card">
           <dl class="pb-facts">
             <div>
@@ -417,10 +417,7 @@
           </p>
           <div class="pb-row is-end">
             <Button onclick={() => go({ view: 'checkout', step: 'shipping' })}>{$t('back')}</Button>
-            <Button
-              variant="primary"
-              type="submit"
-              disabled={!ready}
+            <Button variant="primary" type="submit" disabled={!ready}
               >{$t('frameleaf_prints_pay', {
                 values: { amount: quote.value ? money(quote.value.totals.total) : '' },
               })}</Button

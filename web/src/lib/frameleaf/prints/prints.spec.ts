@@ -37,7 +37,8 @@ describe('prints helpers (FL-1066)', () => {
 
   it('places the crop in percent of the room beside it, as the server prints it', () => {
     // the same example as the server's `fillRegion` test
-    const crop = (x: number) => cropFrame({ width: 3000, height: 2000 }, { long: 10, short: 10 }, { turn: 0, x, y: 50 });
+    const crop = (x: number) =>
+      cropFrame({ width: 3000, height: 2000 }, { long: 10, short: 10 }, { turn: 0, x, y: 50 });
     expect(crop(20).left).toBeCloseTo((200 / 3000) * 100);
     expect(crop(100).left).toBeCloseTo((1000 / 3000) * 100);
   });

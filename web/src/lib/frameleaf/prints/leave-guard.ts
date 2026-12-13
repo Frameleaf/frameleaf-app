@@ -1,8 +1,8 @@
+import { onMount } from 'svelte';
 import { beforeNavigate, goto } from '$app/navigation';
 import { confirmFrameleaf } from '$lib/frameleaf/confirm';
 import type { ProjectAutosave } from '$lib/frameleaf/prints/project-autosave';
 import { getFormatter } from '$lib/utils/i18n';
-import { onMount } from 'svelte';
 
 /**
  * Asks before a book or calendar is left with changes that could not be saved (a failed save, or a draft changed
