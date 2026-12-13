@@ -146,7 +146,9 @@
   const linkCount = $derived(summary?.bookmarks?.count ?? 0);
   const available = $derived((summary?.count ?? 0) + linkCount);
   const nextGoesAt = $derived(
-    [summary?.nextGoesAt, summary?.bookmarks?.nextGoesAt].filter((at) => !!at).toSorted()[0] as string | undefined,
+    [summary?.nextGoesAt, summary?.bookmarks?.nextGoesAt]
+      .filter((at): at is string => !!at)
+      .sort((a, b) => Date.parse(a) - Date.parse(b))[0],
   );
   /** "8 photos and videos and 2 saved links", leaving out whichever there are none of. */
   const inWords = (count: number, links: number) => {
@@ -509,8 +511,7 @@
       const { count } = await applyTrashReview({ trashApplyDto: { action, ...request, token: reviewed.token } });
       notice = restoredText(count, reviewed.bookmarkCount ?? 0, count === 1 && rows.length === 1 ? rows[0] : undefined);
       // Undo is offered only when the items it would move back are exactly the ones restored.
-      undoIds =
-        restored && restored.ids.length + restored.bookmarkIds.length === count && count > 0 ? restored : null;
+      undoIds = restored && restored.ids.length + restored.bookmarkIds.length === count && count > 0 ? restored : null;
     } catch (error_) {
       // A newer load has replaced the page; putting the old rows back would show stale items.
       if (run === generation) {
@@ -893,6 +894,7 @@
   >
     {#each shownItems as row (row.id)}
       {@const isSelected = selectedSet.has(row.id)}
+      {@const picture = pictureOf(row)}
       <article class:selected={isSelected} class:offline={row.isOffline} data-row-id={row.id}>
         <div class="tm-photo">
           <button
@@ -900,7 +902,6 @@
             aria-label={$t('frameleaf_trash_preview', { values: { name: row.originalFileName } })}
             onclick={() => openPreview(row)}
           >
-            {@const picture = pictureOf(row)}
             {#if picture}
               <img
                 src={getAssetMediaUrl({ id: picture, size: AssetMediaSize.Thumbnail })}
@@ -1012,8 +1013,8 @@
 
 <Dialog title={inspect?.originalFileName ?? ''} closeLabel={$t('close')} bind:open={inspectOpen}>
   {#if inspect}
+    {@const picture = pictureOf(inspect)}
     <div class="tm-dialog">
-      {@const picture = pictureOf(inspect)}
       {#if picture}
         <img
           class="tm-preview"
@@ -1047,13 +1048,13 @@
   bind:open={reviewOpen}
 >
   {#if review}
+    {@const links = review.bookmarkCount ?? 0}
     <div class="tm-dialog">
       <p>
         <strong>
           {$t('frameleaf_trash_review_count', { values: { count: review.count, size: formatBytes(review.bytes) } })}
         </strong>
       </p>
-      {@const links = review.bookmarkCount ?? 0}
       <Notice tone="warn" title={$t('frameleaf_trash_review_cannot_undo')}>
         {review.action === TrashReviewAction.Empty
           ? $t('frameleaf_trash_review_scope_all')

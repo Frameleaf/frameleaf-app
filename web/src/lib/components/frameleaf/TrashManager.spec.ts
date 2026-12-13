@@ -165,7 +165,9 @@ describe('TrashManager (FL-47)', () => {
     // FL-1412 (M13): the one empty-page pattern in place of the hero, with how long things wait.
     const title = await screen.findByRole('heading', { name: 'Trash is empty' });
     const empty = title.closest<HTMLElement>('[data-testid="frameleaf-empty-state"]')!;
-    expect(empty).toHaveTextContent('Deleted photos wait here for 30 days before they are removed for good.');
+    expect(empty).toHaveTextContent(
+      'Deleted photos, videos and saved links wait here for 30 days before they are removed for good.',
+    );
     expect(empty.querySelector('button, a')).toBeNull();
     expect(screen.getAllByTestId('frameleaf-empty-state')).toHaveLength(1);
     expect(screen.queryByText(en.frameleaf_trash_hero_empty_title)).toBeNull();

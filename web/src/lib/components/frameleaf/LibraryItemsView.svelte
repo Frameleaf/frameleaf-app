@@ -1425,8 +1425,7 @@
         onChooseColor={chooseColor}
         onChange={reload}
         onTrash={isBoards
-          ? (bookmark) =>
-              trashOne(`bookmark:${bookmark.id}`, [{ kind: LibraryBookmarkItemKind.Bookmark, bookmark }])
+          ? (bookmark) => trashOne(`bookmark:${bookmark.id}`, [{ kind: LibraryBookmarkItemKind.Bookmark, bookmark }])
           : undefined}
       />
     </div>

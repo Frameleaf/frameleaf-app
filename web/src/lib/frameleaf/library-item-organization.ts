@@ -255,4 +255,6 @@ export const restoreLibraryItems = async (moved: { assets: string[]; bookmarks: 
 
 /** What an item is called: a file's name, or a link's title or address. */
 export const libraryItemName = (item: LibraryItemDto) =>
-  item.kind === LibraryAssetItemKind.Asset ? item.asset.originalFileName : item.bookmark.title.trim() || item.bookmark.url;
+  item.kind === LibraryAssetItemKind.Asset
+    ? item.asset.originalFileName
+    : item.bookmark.title.trim() || item.bookmark.url;

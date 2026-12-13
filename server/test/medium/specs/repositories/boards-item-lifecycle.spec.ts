@@ -1,5 +1,5 @@
 import { UnauthorizedException } from '@nestjs/common';
-import { Kysely } from 'kysely';
+import { Kysely, sql } from 'kysely';
 import { LibraryItemSearchDto } from 'src/dtos/library-search.dto.js';
 import { TrashBookmarkFilter, TrashItemSort } from 'src/dtos/trash.dto.js';
 import { AlbumUserRole, AssetStatus, AssetType, LibraryScope, Permission } from 'src/enum.js';
@@ -539,11 +539,30 @@ describe('saved links in the Trash', () => {
     ).resolves.toMatchObject({ count: 1 });
   });
 
+  it('starts the days of links trashed before this release once, so none goes before it was seen', async () => {
+    const ctx = setup();
+    const { user } = await ctx.newUser();
+    const trash = new TrashRepository(db);
+    await sql`delete from system_metadata where key = 'bookmark-trash-clock'`.execute(db);
+    const old = await newLink(user.id, { deletedAt: ago(200) });
+    const live = await newLink(user.id);
+
+    await trash.deleteExpiredBookmarks(ago(30));
+    expect((await linkOf(old.id))!.deletedAt!.getTime()).toBeGreaterThan(ago(1).getTime());
+    expect((await linkOf(live.id))?.deletedAt).toBeNull();
+
+    // only once: from then on a link keeps the day it was trashed
+    const later = await newLink(user.id, { deletedAt: ago(10) });
+    await trash.startBookmarkClock();
+    await expect(linkOf(later.id)).resolves.toMatchObject({ deletedAt: later.deletedAt });
+  });
+
   it('cleans out only links trashed before the cutoff, whoever owns them', async () => {
     const ctx = setup();
     const { user } = await ctx.newUser();
     const { user: other } = await ctx.newUser();
     const trash = new TrashRepository(db);
+    await trash.startBookmarkClock();
     const cutoff = ago(30);
     const expired = await newLink(user.id, { deletedAt: new Date(cutoff.getTime() - 1000) });
     const theirs = await newLink(other.id, { deletedAt: ago(40), isLocked: true });

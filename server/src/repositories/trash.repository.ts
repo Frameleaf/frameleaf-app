@@ -504,11 +504,27 @@ export class TrashRepository {
   }
 
   /**
+   * FL-2026: before this release a trashed link could not be seen or restored, and nothing cleaned it
+   * out. Those links start their days in the Trash now, once per library, so none goes before its owner
+   * could have seen it. A plain key, as `frameleaf-served`: src/enum.ts is pinned by the schema catalog.
+   */
+  async startBookmarkClock(): Promise<void> {
+    await sql`with started as (
+        insert into system_metadata (key, value)
+        values ('bookmark-trash-clock', jsonb_build_object('startedAt', now()))
+        on conflict (key) do nothing returning key
+      )
+      update bookmark set "deletedAt" = now()
+      where "deletedAt" is not null and exists (select 1 from started)`.execute(this.db);
+  }
+
+  /**
    * FL-2026: the automatic clean-out. Removes every account's saved links trashed at or before
    * `cutoff` for good; a link restored since is not in the trash and is never touched. Returns the
    * pictures that went with them, whose files the caller removes.
    */
   async deleteExpiredBookmarks(cutoff: Date): Promise<{ count: number; pictureIds: string[] }> {
+    await this.startBookmarkClock();
     return this.db.transaction().execute(async (trx) => {
       const expired = await trx
         .selectFrom('bookmark')

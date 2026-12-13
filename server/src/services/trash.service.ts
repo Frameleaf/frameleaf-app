@@ -23,7 +23,7 @@ import {
   UtilityActivityResponseDto,
   UtilityActivityTool,
 } from 'src/dtos/trash.dto.js';
-import { AssetStatus, JobName, JobStatus, Permission, QueueName } from 'src/enum.js';
+import { AssetStatus, FrameleafWorker, JobName, JobStatus, Permission, QueueName } from 'src/enum.js';
 import { advanceJobProgress } from 'src/queue/context.js';
 import { AlbumOriginField } from 'src/repositories/partner-origin.repository.js';
 import { BaseService } from 'src/services/base.service.js';
@@ -518,6 +518,12 @@ export class TrashService extends BaseService {
           ))) ?? [];
     await this.afterChange(auth, action, changed, sequenced);
     return { count: changed.length };
+  }
+
+  /** FL-2026: so the Trash page never says an older link goes tonight. */
+  @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
+  async onBootstrap() {
+    await this.trashRepository.startBookmarkClock();
   }
 
   @OnEvent({ name: 'AssetDeleteAll' })

@@ -83276,7 +83276,7 @@
     },
     "/trash/empty": {
       "post": {
-        "description": "Permanently delete all items in the trash.",
+        "description": "Permanently delete all photos, videos and files in the trash. Saved links are left alone.",
         "operationId": "emptyTrash",
         "parameters": [],
         "responses": {
@@ -83326,9 +83326,17 @@
     },
     "/trash/items": {
       "get": {
-        "description": "One page of your own trash, filtered by file name and media type and ordered by deletion time, size or name. Locked media is listed only in an unlocked session.",
+        "description": "One page of your own trash, filtered by file name and media type and ordered by deletion time, size or name. Locked media is listed only in an unlocked session. Saved links are listed only when asked for with `bookmarks`.",
         "operationId": "getTrashItems",
         "parameters": [
+          {
+            "name": "bookmarks",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/TrashBookmarkFilter"
+            }
+          },
           {
             "name": "goingWithinDays",
             "required": false,
@@ -83434,7 +83442,7 @@
     },
     "/trash/restore": {
       "post": {
-        "description": "Restore all items in the trash.",
+        "description": "Restore all photos, videos and files in the trash. Saved links are left alone.",
         "operationId": "restoreTrash",
         "parameters": [],
         "responses": {
@@ -204435,6 +204443,16 @@
           "action": {
             "$ref": "#/components/schemas/TrashReviewAction"
           },
+          "bookmarkIds": {
+            "description": "FL-2026: the chosen saved links, for trash, restore and delete. Ignored by restore-all and empty.",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 50000,
+            "type": "array"
+          },
           "ids": {
             "description": "The chosen items, for trash, restore and delete. Ignored by restore-all and empty.",
             "items": {
@@ -204444,6 +204462,10 @@
             },
             "maxItems": 50000,
             "type": "array"
+          },
+          "includeBookmarks": {
+            "description": "FL-2026: restore-all and empty also cover the saved links in the trash. Without it they are left alone.",
+            "type": "boolean"
           },
           "source": {
             "$ref": "#/components/schemas/UtilityActivityTool",
@@ -204459,6 +204481,35 @@
         "required": [
           "action",
           "token"
+        ],
+        "type": "object"
+      },
+      "TrashBookmarkFilter": {
+        "description": "List saved links beside the other items, or only saved links",
+        "enum": [
+          "include",
+          "only"
+        ],
+        "type": "string"
+      },
+      "TrashBookmarkSummaryDto": {
+        "properties": {
+          "count": {
+            "description": "Saved links in your trash this session can see",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "nextGoesAt": {
+            "description": "When the next saved link is removed for good, or null with none",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "nextGoesAt"
         ],
         "type": "object"
       },
@@ -204566,8 +204617,44 @@
         ],
         "type": "object"
       },
+      "TrashItemBookmarkDto": {
+        "properties": {
+          "albumNames": {
+            "description": "The first collections the link goes back to when it is restored",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "libraryScope": {
+            "$ref": "#/components/schemas/LibraryScope"
+          },
+          "previewAssetId": {
+            "description": "The picture on the link’s card, when this session may see it",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "url": {
+            "description": "The saved address",
+            "type": "string"
+          }
+        },
+        "required": [
+          "albumNames",
+          "libraryScope",
+          "previewAssetId",
+          "url"
+        ],
+        "type": "object"
+      },
       "TrashItemResponseDto": {
         "properties": {
+          "bookmark": {
+            "$ref": "#/components/schemas/TrashItemBookmarkDto",
+            "description": "FL-2026: set when this is a saved link and not an asset; only listed when asked for with `bookmarks`"
+          },
           "fileSizeInByte": {
             "description": "Size of the original, in bytes, when known",
             "maximum": 9007199254740991,
@@ -204576,7 +204663,7 @@
             "type": "integer"
           },
           "id": {
-            "description": "Asset ID",
+            "description": "Asset ID, or the bookmark ID of a saved link",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
@@ -204590,7 +204677,7 @@
             "type": "boolean"
           },
           "originalFileName": {
-            "description": "Original file name",
+            "description": "Original file name, or the title of a saved link",
             "type": "string"
           },
           "trashedAt": {
@@ -204626,6 +204713,9 @@
       },
       "TrashItemsDto": {
         "properties": {
+          "bookmarks": {
+            "$ref": "#/components/schemas/TrashBookmarkFilter"
+          },
           "goingWithinDays": {
             "description": "Only items removed for good within this many days (FL-519). With the trash off, every item goes tonight",
             "maximum": 36500,
@@ -204738,6 +204828,16 @@
           "action": {
             "$ref": "#/components/schemas/TrashReviewAction"
           },
+          "bookmarkIds": {
+            "description": "FL-2026: the chosen saved links, for trash, restore and delete. Ignored by restore-all and empty.",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 50000,
+            "type": "array"
+          },
           "ids": {
             "description": "The chosen items, for trash, restore and delete. Ignored by restore-all and empty.",
             "items": {
@@ -204747,6 +204847,10 @@
             },
             "maxItems": 50000,
             "type": "array"
+          },
+          "includeBookmarks": {
+            "description": "FL-2026: restore-all and empty also cover the saved links in the trash. Without it they are left alone.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -204759,6 +204863,12 @@
           "action": {
             "$ref": "#/components/schemas/TrashReviewAction"
           },
+          "bookmarkCount": {
+            "description": "FL-2026: of those, saved links, when the review covers them",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
           "bytes": {
             "description": "Combined size of their originals, in bytes",
             "maximum": 9007199254740991,
@@ -204766,7 +204876,7 @@
             "type": "integer"
           },
           "count": {
-            "description": "Items the action will change",
+            "description": "Items the action will change, saved links included",
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
@@ -204808,6 +204918,10 @@
       },
       "TrashSummaryResponseDto": {
         "properties": {
+          "bookmarks": {
+            "$ref": "#/components/schemas/TrashBookmarkSummaryDto",
+            "description": "FL-2026: saved links, counted apart from the items above. Left out without access to bookmarks"
+          },
           "bytes": {
             "description": "Combined size of their originals, in bytes. Not the space deleting them frees.",
             "maximum": 9007199254740991,

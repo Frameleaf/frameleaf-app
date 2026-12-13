@@ -56,6 +56,12 @@ describe(TrashService.name, () => {
       Promise.resolve(verify(rows, []) ? rows.map((row) => row.id) : null),
     );
 
+  it('starts the days of older saved links when the server starts (FL-2026)', async () => {
+    mocks.trash.startBookmarkClock.mockResolvedValue();
+    await sut.onBootstrap();
+    expect(mocks.trash.startBookmarkClock).toHaveBeenCalledOnce();
+  });
+
   describe('getEveryone (FL-365)', () => {
     it('adds up every account and counts what a shorter keep time removes tonight', async () => {
       mocks.systemMetadata.get.mockResolvedValue({ trash: { enabled: true, days: 30 } });
