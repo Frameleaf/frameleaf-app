@@ -457,6 +457,10 @@
       "memories-weekly-recap": {
         "title": "Souvenirs",
         "body": "Votre semaine en photos est prête"
+      },
+      "account-request-admin": {
+        "title": "{name} a demandé un compte",
+        "body": "{name} a demandé un compte sur ce serveur. Approuvez ou refusez la demande dans Paramètres › Utilisateurs."
       }
     }
   },
@@ -918,6 +922,10 @@
       "memories-weekly-recap": {
         "title": "Recuerdos",
         "body": "Tu semana en fotos está lista"
+      },
+      "account-request-admin": {
+        "title": "{name} ha pedido una cuenta",
+        "body": "{name} ha pedido una cuenta en este servidor. Apruébala o recházala en Ajustes › Usuarios."
       }
     }
   },
@@ -1379,6 +1387,10 @@
       "memories-weekly-recap": {
         "title": "Erinnerungen",
         "body": "Deine Woche in Fotos ist bereit"
+      },
+      "account-request-admin": {
+        "title": "{name} hat ein Konto angefragt",
+        "body": "{name} hat ein Konto auf diesem Server angefragt. Genehmige oder lehne die Anfrage unter Einstellungen › Benutzer ab."
       }
     }
   },
@@ -1840,6 +1852,10 @@
       "memories-weekly-recap": {
         "title": "Ricordi",
         "body": "La tua settimana in foto è pronta"
+      },
+      "account-request-admin": {
+        "title": "{name} ha chiesto un account",
+        "body": "{name} ha chiesto un account su questo server. Approva o rifiuta la richiesta in Impostazioni › Utenti."
       }
     }
   },
@@ -2301,6 +2317,10 @@
       "memories-weekly-recap": {
         "title": "Memórias",
         "body": "A sua semana em fotos está pronta"
+      },
+      "account-request-admin": {
+        "title": "{name} pediu uma conta",
+        "body": "{name} pediu uma conta neste servidor. Aprove ou recuse o pedido em Definições › Utilizadores."
       }
     }
   },
@@ -2762,6 +2782,10 @@
       "memories-weekly-recap": {
         "title": "Herinneringen",
         "body": "Je week in foto’s staat klaar"
+      },
+      "account-request-admin": {
+        "title": "{name} heeft een account aangevraagd",
+        "body": "{name} heeft een account op deze server aangevraagd. Keur het verzoek goed of wijs het af in Instellingen › Gebruikers."
       }
     }
   },
@@ -3223,6 +3247,10 @@
       "memories-weekly-recap": {
         "title": "Wspomnienia",
         "body": "Twój tydzień na zdjęciach jest gotowy"
+      },
+      "account-request-admin": {
+        "title": "{name} prosi o konto",
+        "body": "{name} prosi o konto na tym serwerze. Zatwierdź lub odrzuć prośbę w Ustawienia › Użytkownicy."
       }
     }
   },
@@ -3684,6 +3712,10 @@
       "memories-weekly-recap": {
         "title": "Minnen",
         "body": "Din vecka i bilder är klar"
+      },
+      "account-request-admin": {
+        "title": "{name} har bett om ett konto",
+        "body": "{name} har bett om ett konto på den här servern. Godkänn eller avböj förfrågan under Inställningar › Användare."
       }
     }
   },
@@ -4145,6 +4177,10 @@
       "memories-weekly-recap": {
         "title": "Minder",
         "body": "Din uge i billeder er klar"
+      },
+      "account-request-admin": {
+        "title": "{name} har bedt om en konto",
+        "body": "{name} har bedt om en konto på denne server. Godkend eller afvis anmodningen under Indstillinger › Brugere."
       }
     }
   },
@@ -4606,6 +4642,10 @@
       "memories-weekly-recap": {
         "title": "Minner",
         "body": "Uken din i bilder er klar"
+      },
+      "account-request-admin": {
+        "title": "{name} har bedt om en konto",
+        "body": "{name} har bedt om en konto på denne serveren. Godkjenn eller avslå forespørselen under Innstillinger › Brukere."
       }
     }
   }

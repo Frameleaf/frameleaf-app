@@ -98,6 +98,7 @@
     "/auth/onboarding": 531488,
     "/auth/pin-prompt": 476845,
     "/auth/register": 514073,
+    "/auth/request-account": 479874,
     "/frame": 479454,
     "/link": 469557,
     "/maintenance": 491612,
@@ -913,6 +914,15 @@
         "messages/core": 4108,
         "messages/settings": 6031
       }
+    },
+    {
+      "added": 1,
+      "bytes": 0,
+      "date": "2026-12-13",
+      "raised": 0,
+      "reason": "FL-876: the new Request an account page",
+      "removed": 0,
+      "routes": {}
     }
   ]
 }

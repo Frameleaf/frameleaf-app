@@ -50,6 +50,7 @@
     "/auth/onboarding",
     "/auth/pin-prompt",
     "/auth/register",
+    "/auth/request-account",
     "/automations",
     "/best-photos/[[photos=photos]]/[[assetId=id]]",
     "/buy",
