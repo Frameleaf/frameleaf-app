@@ -75,6 +75,34 @@ export const ENGINE_CONTROLS_STRINGS = {
     host: 'frameleaf_studio_controls_text_case_small_caps',
     engine: 'engineControls.text.caseSmallCaps',
   },
+  controlsTextShadowNumber: {
+    host: 'frameleaf_studio_controls_text_shadow_number',
+    engine: 'engineControls.text.shadowNumber',
+    values: ['number'],
+  },
+  controlsTextAddShadow: {
+    host: 'frameleaf_studio_controls_text_add_shadow',
+    engine: 'engineControls.text.addShadow',
+  },
+  controlsTextRemoveShadow: {
+    host: 'frameleaf_studio_controls_text_remove_shadow',
+    engine: 'engineControls.text.removeShadow',
+    values: ['number'],
+  },
+  controlsTextStrokeNumber: {
+    host: 'frameleaf_studio_controls_text_stroke_number',
+    engine: 'engineControls.text.strokeNumber',
+    values: ['number'],
+  },
+  controlsTextAddStroke: {
+    host: 'frameleaf_studio_controls_text_add_stroke',
+    engine: 'engineControls.text.addStroke',
+  },
+  controlsTextRemoveStroke: {
+    host: 'frameleaf_studio_controls_text_remove_stroke',
+    engine: 'engineControls.text.removeStroke',
+    values: ['number'],
+  },
   controlsFontsKeptNote: { host: 'frameleaf_studio_controls_fonts_kept_note', engine: 'engineControls.fonts.keptNote' },
   controlsFontsAddFailed: {
     host: 'frameleaf_studio_controls_fonts_add_failed',

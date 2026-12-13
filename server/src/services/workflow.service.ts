@@ -40,7 +40,7 @@ import {
 } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import { getLockedOwnerId } from 'src/utils/locked-visibility.js';
-import { findOrFail, isSmartSearchEnabled } from 'src/utils/misc.js';
+import { findOrFail, isSensitiveAnalysisEnabled, isSmartSearchEnabled } from 'src/utils/misc.js';
 import { getPreferences, getPreferencesPartial } from 'src/utils/preferences.js';
 import { collectFilterIds } from 'src/utils/search-filter.js';
 import { NONSENSE_SEARCH_TEXTS, frameMatchLimit } from 'src/utils/search-relevance.js';
@@ -146,7 +146,7 @@ export class WorkflowService extends BaseService {
     let embedding: string | undefined;
     let embeddingKey: string | undefined;
     const { machineLearning } = await this.getConfig({ withCache: true });
-    const requireEnrichment = machineLearning.nsfwDetection.enabled || machineLearning.imageDescription.enabled;
+    const requireEnrichment = isSensitiveAnalysisEnabled(machineLearning);
     if (resolved.semantic) {
       if (!isSmartSearchEnabled(machineLearning)) throw new BadRequestException('Smart search is not enabled');
       const read = await this.machineLearningRepository.captureClipRead();
@@ -156,7 +156,7 @@ export class WorkflowService extends BaseService {
         if (
           reference.ownerId !== ownerId ||
           !(await this.workflowRepository.isWorkflowEligible(reference.id, {
-            requireEnrichment: machineLearning.nsfwDetection.enabled || machineLearning.imageDescription.enabled,
+            requireEnrichment,
           }))
         )
           throw new BadRequestException('Reference photo is unavailable');

@@ -116,6 +116,11 @@ export type WorkflowRunWait = WorkflowRunWaitInsert & {
   createdAt: Date;
 };
 
+/** FL-2008: the path a run took. Frameleaf up to 1.3.12 stored it as a JSON string, read here as the list it holds. */
+const loggedPath = sql<WorkflowRunLog['path']>`CASE jsonb_typeof("workflow_log_detail"."path")
+  WHEN 'string' THEN ("workflow_log_detail"."path" #>> '{}')::jsonb
+  ELSE "workflow_log_detail"."path" END`.as('path');
+
 @Injectable()
 export class WorkflowRepository {
   constructor(@InjectKysely() private db: Kysely<DB>) {}
@@ -589,7 +594,7 @@ export class WorkflowRepository {
         'workflow_log_detail.attempt',
         'workflow_log_detail.errorCode',
         'workflow_log_detail.error',
-        'workflow_log_detail.path',
+        loggedPath,
       ])
       .where('workflow_log.workflowId', '=', id)
       .select((eb) => [
@@ -620,7 +625,8 @@ export class WorkflowRepository {
           attempt,
           errorCode: errorCode ?? null,
           error: error ?? null,
-          path: path ? (JSON.stringify(path) as never) : null,
+          // through text: a parameter sent as jsonb is encoded once more, and would be stored as a string
+          path: path ? sql`${JSON.stringify(path)}::text::jsonb` : null,
         })
         .execute();
       return id;
@@ -811,7 +817,7 @@ export class WorkflowRepository {
         'workflow_log.triggerDataId',
         'workflow_log.result',
         'workflow_log_detail.attempt',
-        'workflow_log_detail.path',
+        loggedPath,
       ])
       .where('workflow_log.workflowId', '=', workflowId)
       .where('workflow_log.runId', '=', runId)
