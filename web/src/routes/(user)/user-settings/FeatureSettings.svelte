@@ -739,9 +739,6 @@
     line-height: 1.5;
   }
   /* A tool's options under its row: closed, as the prototype's `<details>`. */
-  .options {
-    margin-top: var(--fl-space-3);
-  }
   .options summary {
     color: var(--fl-muted);
     font-size: var(--fl-font-small);

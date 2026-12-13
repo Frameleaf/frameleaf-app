@@ -26,7 +26,7 @@
     columns: string[];
     rows: TellRow[];
     cell: Snippet<[TellRow, number]>;
-    /** More about one row under its help, such as a closed "options" disclosure (Tools & sidebar). */
+    /** More about one row, across the full width under it, such as a closed "options" disclosure (Tools & sidebar). */
     detail?: Snippet<[TellRow]>;
   } = $props();
 </script>
@@ -44,7 +44,6 @@
         <strong>{row.label}</strong>
         {#if row.help}<p>{row.help}</p>{/if}
         {#if row.link}<a href={row.link.href}>{row.link.text}</a>{/if}
-        {@render detail?.(row)}
       </div>
       {#each columns as column, index (column)}
         <div class="cell" role="cell">
@@ -52,6 +51,9 @@
           {@render cell(row, index)}
         </div>
       {/each}
+      {#if detail}
+        <div class="detail" role="cell" aria-colspan={columns.length + 1}>{@render detail(row)}</div>
+      {/if}
     </div>
   {/each}
 </div>
@@ -103,6 +105,13 @@
     outline: var(--fl-focus-ring);
     outline-offset: var(--fl-focus-offset);
     border-radius: var(--fl-radius-sm);
+  }
+  .detail {
+    grid-column: 1 / -1;
+  }
+  /* a row with nothing more to say leaves no gap */
+  .detail:not(:has(*)) {
+    display: none;
   }
   .cell {
     color: var(--fl-muted);
