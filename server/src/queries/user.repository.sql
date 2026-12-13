@@ -969,6 +969,17 @@ set
                 original."assetId" = asset.id
             ),
             0
+          ) + COALESCE(
+            (
+              SELECT
+                sum(companion.size)
+              FROM
+                public.asset_companion_file companion
+              WHERE
+                companion."assetId" = asset.id
+                AND companion.kind = 'ios-unadjusted'
+            ),
+            0
           )
         ),
         0

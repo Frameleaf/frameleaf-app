@@ -7729,6 +7729,18 @@ export type CastMediaUrlResponseDto = {
     /** The signed URL path (`/api/cast/{token}`), relative to the server origin. Prefix the server address the Cast receiver can reach. Works without a session token or cookies until `expiresAt`; never contains a session token. */
     path: string;
 };
+export type AssetCompanionFileResponseDto = {
+    /** Base64 SHA-256 of the file */
+    checksum: string;
+    /** When it was stored */
+    createdAt: string;
+    /** Suggested file name */
+    fileName: string;
+    /** ios-adjustment (Photos adjustment data, AAE) or ios-unadjusted (unedited original) */
+    kind: string;
+    /** Size in bytes */
+    size: number;
+};
 export type AssetCreationDto = {
     /** The result: a new photo (Restyle) or video (Animate) */
     assetId: string;
@@ -32739,6 +32751,24 @@ export function appendAssetUploadResource({ uploadComplete, uploadDraftInteropVe
     }));
 }
 /**
+ * Attach iPhone edit companions to a resumable photo upload
+ */
+export function attachAssetUploadCompanions({ id, body }: {
+    id: string;
+    body: {
+        /** Photos adjustment data (AAE), at most 1 MB */
+        adjustmentData?: Blob;
+        /** The unedited original, when the photo uploaded is the rendered edit */
+        unadjustedOriginal?: Blob;
+    };
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/assets/uploads/${encodeURIComponent(id)}/companions`, oazapfts.multipart({
+        ...opts,
+        method: "PUT",
+        body
+    })));
+}
+/**
  * Negotiate a resource-scoped direct upload data channel
  */
 export function negotiateAssetUploadDirect({ id, assetUploadDirectDescriptionDto }: {
@@ -32927,6 +32957,33 @@ export function createCastMediaUrl({ id, castMediaUrlCreateDto }: {
         method: "POST",
         body: castMediaUrlCreateDto
     })));
+}
+/**
+ * List the iPhone edit companions of an asset
+ */
+export function getAssetCompanions({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: AssetCompanionFileResponseDto[];
+    }>(`/assets/${encodeURIComponent(id)}/companions`, {
+        ...opts
+    }));
+}
+/**
+ * Download an iPhone edit companion of an asset
+ */
+export function downloadAssetCompanion({ id, kind }: {
+    id: string;
+    kind: "ios-adjustment" | "ios-unadjusted";
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchBlob<{
+        status: 200;
+        data: Blob;
+    }>(`/assets/${encodeURIComponent(id)}/companions/${encodeURIComponent(kind)}`, {
+        ...opts
+    }));
 }
 /**
  * Discard a Create result

@@ -1791,6 +1791,7 @@ export class AssetRepository {
     return rows;
   }
 
+  @GenerateSql({ params: [DummyValue.UUID] })
   async deleteAll(
     ownerId: string,
     onBatch?: (
