@@ -974,6 +974,11 @@ export class AssetMediaService extends BaseService {
     await this.lockCopies(auth, dto, [assetId], once);
   }
 
+  /** FL-1036: companions added to a photo that is Locked and encrypted are encrypted now, not by the hourly sweep. */
+  async sealCompanions(assetId: string): Promise<void> {
+    await this.queueLockedSeal([assetId]);
+  }
+
   private async lockCopies(auth: AuthDto, dto: UploadDestination, copies: string[], once?: LockedOnce) {
     const ids: string[] = [];
     for (const id of copies) {

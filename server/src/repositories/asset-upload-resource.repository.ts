@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { Kysely, Selectable, Transaction, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
+import type { AssetCompanionFile } from 'src/utils/asset-companion.js';
 import { AssetMediaStatus } from 'src/dtos/asset-media-response.dto.js';
 import { AssetFileType, AssetType, AssetVisibility, LibraryScope } from 'src/enum.js';
 import { AssetChecksumRepository } from 'src/repositories/asset-checksum.repository.js';
@@ -326,7 +327,16 @@ export class AssetUploadResourceRepository {
    * The upload restored an existing photo's lost original: the file now belongs to that photo, so
    * nothing is created, charged or ingested. A photo the uploader may not see reads as a duplicate.
    */
-  publishRestored(tx: Kysely<DB>, resource: AssetUploadResource, assetId: string, visible: boolean) {
+  async publishRestored(
+    tx: Kysely<DB>,
+    resource: AssetUploadResource,
+    assetId: string,
+    visible: boolean,
+    companions: AssetCompanionFile[] = [],
+  ) {
+    if (resource.ownerId) {
+      await this.attachCompanions(tx, resource.ownerId, assetId, companions);
+    }
     return tx
       .updateTable('asset_upload_resource')
       .set({
@@ -338,6 +348,43 @@ export class AssetUploadResourceRepository {
       .where('id', '=', resource.id)
       .returningAll()
       .executeTakeFirstOrThrow();
+  }
+  /**
+   * FL-1036: records the iPhone companions on the asset an upload resulted in (a new one, a duplicate, an edit's
+   * own asset or a photo put back), only when `ownerId` owns it. A companion sent again replaces the earlier one,
+   * whose file the expiry of its own upload folder sweeps. The unedited original counts like an original (the AAE,
+   * at most 1 MB, does not): one that no longer fits the quota is left out, and the photo is kept.
+   */
+  private async attachCompanions(tx: Kysely<DB>, ownerId: string, assetId: string, companions: AssetCompanionFile[]) {
+    for (const companion of companions) {
+      if (companion.kind === 'ios-unadjusted') {
+        // its own statement: one that also writes the row would not see the size it replaces
+        const { rows } = await sql<{ size: number }>`
+          SELECT size::float8 AS size FROM asset_companion_file
+          WHERE "assetId" = ${assetId}::uuid AND kind = ${companion.kind} FOR UPDATE`.execute(tx);
+        if (!(await this.chargeUsage(tx, ownerId, companion.size - Number(rows[0]?.size ?? 0)))) continue;
+      }
+      await sql`
+        INSERT INTO asset_companion_file ("assetId", kind, path, checksum, size)
+        SELECT asset.id, ${companion.kind}, ${companion.path}, ${companion.checksum}, ${companion.size}
+        FROM public.asset asset WHERE asset.id = ${assetId}::uuid AND asset."ownerId" = ${ownerId}::uuid
+        ON CONFLICT ("assetId", kind) DO UPDATE SET path = EXCLUDED.path, checksum = EXCLUDED.checksum,
+          size = EXCLUDED.size`.execute(tx);
+    }
+  }
+  /** False, charging nothing, when `bytes` more do not fit the owner's quota. */
+  private async chargeUsage(tx: Kysely<DB>, ownerId: string, bytes: number) {
+    if (bytes === 0) return true;
+    const charged = await tx
+      .updateTable('user')
+      .set({ quotaUsageInBytes: sql`"quotaUsageInBytes" + ${bytes}` })
+      .where('id', '=', ownerId)
+      .$if(bytes > 0, (qb) =>
+        qb.where(sql<boolean>`("quotaSizeInBytes" IS NULL OR "quotaUsageInBytes" + ${bytes} <= "quotaSizeInBytes")`),
+      )
+      .returning('id')
+      .executeTakeFirst();
+    return !!charged;
   }
   /** Asset, initial privacy/enrichment, quota, checksum evidence and upload result commit together. */
   async publish(
@@ -351,6 +398,8 @@ export class AssetUploadResourceRepository {
       rejectDuplicate?: boolean;
       quotaCharged?: boolean;
       sidecarPath?: string;
+      /** FL-1036: iPhone adjustment data and unedited original, recorded before the upload folder is swept. */
+      companions?: AssetCompanionFile[];
     } = {},
   ) {
     if (
@@ -442,6 +491,7 @@ export class AssetUploadResourceRepository {
         source: 'upload',
       });
     }
+    await this.attachCompanions(tx, resource.ownerId, assetId, options.companions ?? []);
     if (edit) {
       await editAuthority.published(tx, resource.ownerId, edit, assetId, !duplicateId);
     }
@@ -463,8 +513,8 @@ export class AssetUploadResourceRepository {
     still: AssetUploadResource,
     video: AssetUploadResource,
     prepared?: {
-      still: Parameters<AssetUploadResourceRepository['publish']>[2];
-      video: Parameters<AssetUploadResourceRepository['publish']>[2];
+      still: Parameters<AssetUploadResourceRepository['publish']>[2] & { companions?: AssetCompanionFile[] };
+      video: Parameters<AssetUploadResourceRepository['publish']>[2] & { companions?: AssetCompanionFile[] };
     },
   ) {
     if (
@@ -548,7 +598,7 @@ export class AssetUploadResourceRepository {
         ...prepared.video,
         asset: { ...prepared.video.asset, visibility: AssetVisibility.Hidden },
       },
-      { rejectDuplicate: true, quotaCharged: true },
+      { rejectDuplicate: true, quotaCharged: true, companions: prepared.video.companions },
     );
     const publishedStill = await this.publish(
       tx,
@@ -557,7 +607,7 @@ export class AssetUploadResourceRepository {
         ...prepared.still,
         asset: { ...prepared.still.asset, livePhotoVideoId: publishedVideo.resultAssetId },
       },
-      { rejectDuplicate: true, quotaCharged: true },
+      { rejectDuplicate: true, quotaCharged: true, companions: prepared.still.companions },
     );
     return { still: publishedStill, video: publishedVideo };
   }

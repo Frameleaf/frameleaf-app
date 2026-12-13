@@ -102,6 +102,32 @@ where
   )
 union
 select
+  c.path,
+  false
+from
+  public.asset_companion_file c
+  join public.asset a on a.id = c."assetId"
+where
+  a."ownerId" = $3::uuid
+  and a."libraryId" is null
+  and not exists (
+    select
+      1
+    from
+      public.asset_lock l
+    where
+      l."assetId" = a.id
+  )
+  and not exists (
+    select
+      1
+    from
+      public.asset_origin o
+    where
+      o."assetId" = a.id
+  )
+union
+select
   kept.path,
   true
 from
@@ -126,7 +152,7 @@ from
       and jsonb_typeof(s.undo) = 'object'
   ) as kept (path)
 where
-  a."ownerId" = $3::uuid
+  a."ownerId" = $4::uuid
   and a."libraryId" is null
   and kept.path like '/%'
   and not exists (

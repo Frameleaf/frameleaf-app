@@ -109,7 +109,7 @@
     "messages/automations": 14331,
     "messages/boards": 4653,
     "messages/clients": 22643,
-    "messages/core": 199748,
+    "messages/core": 203935,
     "messages/rest": 45509,
     "messages/settings": 279003,
     "messages/studio": 14464
@@ -900,6 +900,17 @@
       "removed": 0,
       "routes": {
         "messages/settings": 8690
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 4187,
+      "date": "2026-12-13",
+      "raised": 1,
+      "reason": "FL-2031: the library move bar can show on any page, so its strings join the core messages",
+      "removed": 0,
+      "routes": {
+        "messages/core": 4187
       }
     }
   ]

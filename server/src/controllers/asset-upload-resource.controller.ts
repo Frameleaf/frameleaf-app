@@ -1,11 +1,17 @@
 import {
   Body,
+  type CallHandler,
   ConflictException,
   Controller,
   Delete,
+  type ExecutionContext,
+  ForbiddenException,
   Get,
   Head,
   HttpCode,
+  HttpException,
+  Injectable,
+  type NestInterceptor,
   Options,
   Param,
   ParseFilePipe,
@@ -15,10 +21,13 @@ import {
   Req,
   Res,
   UploadedFile,
+  UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { FileFieldsInterceptor, FileInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes, ApiHeader, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { type Observable } from 'rxjs';
+import { z } from 'zod';
 import type { Request, Response } from 'express';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { AssetUploadResource } from 'src/repositories/asset-upload-resource.repository.js';
@@ -31,14 +40,49 @@ import {
   LivePhotoUploadResultDto,
 } from 'src/dtos/asset-upload-resource.dto.js';
 import { ApiTag, Permission } from 'src/enum.js';
-import { Auth, Authenticated } from 'src/middleware/auth.guard.js';
+import { Auth, type AuthRequest, Authenticated } from 'src/middleware/auth.guard.js';
 import { AssetUploadDirectService } from 'src/services/asset-upload-direct.service.js';
 import { AssetUploadResourceService } from 'src/services/asset-upload-resource.service.js';
+import { MAX_UNADJUSTED_ORIGINAL_BYTES, companionUploadStorage } from 'src/utils/asset-companion.js';
 import { assetUploadRequestHeaders, writeAssetUploadHeaders } from 'src/utils/asset-upload-response.js';
 import { atRequestBase } from 'src/utils/base-path.js';
 import { writeInformation } from 'src/utils/response.js';
 import { MAX_XMP_BYTES } from 'src/utils/xmp-sidecar.js';
 import { UUIDParamDto } from 'src/validation.js';
+
+/** FL-1036: the upload is checked before Multer takes the body, which goes to a scratch file in its folder. */
+@Injectable()
+export class AssetCompanionUploadInterceptor implements NestInterceptor {
+  constructor(private service: AssetUploadResourceService) {}
+
+  async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
+    const request = context.switchToHttp().getRequest<AuthRequest>();
+    if (!request.user) throw new ForbiddenException();
+    const { id } = request.params;
+    // the parameter pipe, which runs after this, answers a malformed id
+    if (!z.uuid().safeParse(id).success) return next.handle();
+    const folder = await this.service.companionFolder(
+      request.user,
+      id as string,
+      Number(request.headers['content-length'] ?? 0),
+    );
+    const interceptor = new (FileFieldsInterceptor(
+      [
+        { name: 'adjustmentData', maxCount: 1 },
+        { name: 'unadjustedOriginal', maxCount: 1 },
+      ],
+      { storage: companionUploadStorage(folder), limits: { files: 2, fileSize: MAX_UNADJUSTED_ORIGINAL_BYTES } },
+    ))();
+    try {
+      return await interceptor.intercept(context, next);
+    } catch (error) {
+      if (['ENOSPC', 'EDQUOT'].includes((error as NodeJS.ErrnoException)?.code ?? '')) {
+        throw new HttpException('Insufficient upload storage', 507);
+      }
+      throw error;
+    }
+  }
+}
 
 @ApiTags(ApiTag.Assets)
 @Controller('assets/uploads')
@@ -164,6 +208,40 @@ export class AssetUploadResourceController {
     @UploadedFile(new ParseFilePipe()) file: Express.Multer.File,
   ): Promise<void> {
     await this.service.attachUploadSidecar(auth, id, file.buffer);
+  }
+
+  @Put(':id/companions')
+  @Authenticated({ permission: Permission.AssetUpload })
+  @HttpCode(204)
+  @UseInterceptors(AssetCompanionUploadInterceptor)
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        adjustmentData: { type: 'string', format: 'binary', description: 'Photos adjustment data (AAE), at most 1 MB' },
+        unadjustedOriginal: {
+          type: 'string',
+          format: 'binary',
+          description: 'The unedited original, when the photo uploaded is the rendered edit',
+        },
+      },
+    },
+  })
+  @Endpoint({
+    summary: 'Attach iPhone edit companions to a resumable photo upload',
+    description: 'Sent before the photo parts, like the XMP sidecar. Kept for the owner only.',
+    history: new HistoryBuilder().added('v3.5.0').beta('v3.5.0'),
+  })
+  async attachAssetUploadCompanions(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+    @UploadedFiles() files: { adjustmentData?: Express.Multer.File[]; unadjustedOriginal?: Express.Multer.File[] } = {},
+  ): Promise<void> {
+    await this.service.attachUploadCompanions(auth, id, {
+      'ios-adjustment': files.adjustmentData?.[0],
+      'ios-unadjusted': files.unadjustedOriginal?.[0],
+    });
   }
 
   private respond(

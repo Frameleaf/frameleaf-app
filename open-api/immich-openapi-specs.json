@@ -12061,6 +12061,51 @@
         ],
         "x-immich-permission": "server.statistics",
         "x-immich-state": "Alpha"
+      },
+      "post": {
+        "description": "Counts the library again and compares it with how it was just before the last upgrade. It changes no photo and no setting.",
+        "operationId": "repeatUpgradeCheck",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpgradeCheckResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Repeat the library check after the last upgrade",
+        "tags": [
+          "Attention (admin)"
+        ],
+        "x-immich-admin-only": true,
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "server.statistics",
+        "x-immich-state": "Alpha"
       }
     },
     "/admin/user-groups": {
@@ -20083,6 +20128,78 @@
         "x-immich-state": "Beta"
       }
     },
+    "/assets/uploads/{id}/companions": {
+      "put": {
+        "description": "Sent before the photo parts, like the XMP sidecar. Kept for the owner only.",
+        "operationId": "attachAssetUploadCompanions",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "adjustmentData": {
+                    "description": "Photos adjustment data (AAE), at most 1 MB",
+                    "format": "binary",
+                    "type": "string"
+                  },
+                  "unadjustedOriginal": {
+                    "description": "The unedited original, when the photo uploaded is the rendered edit",
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Attach iPhone edit companions to a resumable photo upload",
+        "tags": [
+          "Assets"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Beta"
+          }
+        ],
+        "x-immich-permission": "asset.upload",
+        "x-immich-state": "Beta"
+      }
+    },
     "/assets/uploads/{id}/direct": {
       "post": {
         "description": "Version 1 complete data-only offer/answer; native upload ownership, durable offsets and receipts remain authoritative.",
@@ -20834,6 +20951,136 @@
           }
         ],
         "x-immich-permission": "asset.view"
+      }
+    },
+    "/assets/{id}/companions": {
+      "get": {
+        "description": "The Photos adjustment data and unedited original kept with an iPhone photo. Owner only.",
+        "operationId": "getAssetCompanions",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AssetCompanionFileResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List the iPhone edit companions of an asset",
+        "tags": [
+          "Assets"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Beta"
+          }
+        ],
+        "x-immich-permission": "asset.download",
+        "x-immich-state": "Beta"
+      }
+    },
+    "/assets/{id}/companions/{kind}": {
+      "get": {
+        "description": "Owner only.",
+        "operationId": "downloadAssetCompanion",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ios-adjustment",
+                "ios-unadjusted"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Download an iPhone edit companion of an asset",
+        "tags": [
+          "Assets"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Beta"
+          }
+        ],
+        "x-immich-permission": "asset.download",
+        "x-immich-state": "Beta"
       }
     },
     "/assets/{id}/creation/discard": {
@@ -65613,6 +65860,50 @@
         "x-immich-state": "Alpha"
       }
     },
+    "/server/library-move": {
+      "get": {
+        "operationId": "getLibraryMoveNotice",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryMoveNoticeDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Whether a library move has paused uploads and changes, and until when",
+        "tags": [
+          "Server"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.2.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-state": "Alpha"
+      }
+    },
     "/server/library-move/manager": {
       "get": {
         "operationId": "getManagerLibraryMovePause",
@@ -99557,6 +99848,40 @@
         "required": [
           "action",
           "id"
+        ],
+        "type": "object"
+      },
+      "AssetCompanionFileResponseDto": {
+        "properties": {
+          "checksum": {
+            "description": "Base64 SHA-256 of the file",
+            "type": "string"
+          },
+          "createdAt": {
+            "description": "When it was stored",
+            "type": "string"
+          },
+          "fileName": {
+            "description": "Suggested file name",
+            "type": "string"
+          },
+          "kind": {
+            "description": "ios-adjustment (Photos adjustment data, AAE) or ios-unadjusted (unedited original)",
+            "type": "string"
+          },
+          "size": {
+            "description": "Size in bytes",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "checksum",
+          "createdAt",
+          "fileName",
+          "kind",
+          "size"
         ],
         "type": "object"
       },
@@ -136645,6 +136970,35 @@
           "itemCount",
           "items",
           "nextCursor"
+        ],
+        "type": "object"
+      },
+      "LibraryMoveNoticeDto": {
+        "properties": {
+          "lastContactAt": {
+            "description": "When the Manager was last heard from (ISO 8601)",
+            "nullable": true,
+            "type": "string"
+          },
+          "leaseExpiresAt": {
+            "description": "When the pause lifts by itself (ISO 8601)",
+            "nullable": true,
+            "type": "string"
+          },
+          "paused": {
+            "description": "Uploads, changes and background work are paused for a library move",
+            "type": "boolean"
+          },
+          "stalled": {
+            "description": "The Manager has not been heard from for a while, so the move was probably left unfinished",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "lastContactAt",
+          "leaseExpiresAt",
+          "paused",
+          "stalled"
         ],
         "type": "object"
       },
@@ -191677,6 +192031,11 @@
           "source": {
             "$ref": "#/components/schemas/StudioMediaFactsSource"
           },
+          "sourceTimecode": {
+            "description": "The file's own start timecode as the camera wrote it (HH:MM:SS:FF, `;` before the frames for drop-frame); null when it carries none",
+            "nullable": true,
+            "type": "string"
+          },
           "type": {
             "$ref": "#/components/schemas/AssetTypeEnum"
           },
@@ -193616,6 +193975,13 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "sourceTimecodes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Each placed library video's own start timecode (HH:MM:SS:FF, `;` before the frames for drop-frame), by asset id. Videos without one, and sources that did not resolve for the acting account, are left out",
+            "type": "object"
           },
           "unsupportedSources": {
             "description": "Placed videos this server cannot decode, refused as 'unsupported-source' when admitted. The owner's only; empty for a reviewer",
@@ -203401,11 +203767,24 @@
             "nullable": true,
             "type": "integer"
           },
+          "checked": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UpgradeCheckedDto"
+              }
+            ],
+            "description": "What the check found here; null before the first one",
+            "nullable": true
+          },
           "checkedAt": {
             "description": "When the check ran",
             "format": "date-time",
             "nullable": true,
             "type": "string"
+          },
+          "checking": {
+            "description": "The check after the upgrade to this version has not finished yet; the rest is the check before it",
+            "type": "boolean"
           },
           "counts": {
             "description": "Row counts of the key tables, before and after",
@@ -203447,7 +203826,9 @@
         "required": [
           "assetsAfter",
           "assetsBefore",
+          "checked",
           "checkedAt",
+          "checking",
           "counts",
           "findings",
           "fromVersion",
@@ -203474,6 +203855,10 @@
             "nullable": true,
             "type": "string"
           },
+          "checking": {
+            "description": "The check after the upgrade to this version has not finished yet; the rest is the check before it",
+            "type": "boolean"
+          },
           "fromVersion": {
             "description": "The version before the upgrade",
             "nullable": true,
@@ -203499,10 +203884,47 @@
         },
         "required": [
           "checkedAt",
+          "checking",
           "fromVersion",
           "reason",
           "state",
           "toVersion"
+        ],
+        "type": "object"
+      },
+      "UpgradeCheckedDto": {
+        "properties": {
+          "folders": {
+            "description": "The external libraries whose folders were looked at",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "newestAt": {
+            "description": "When the newest photo or video was added",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "photos": {
+            "description": "Photos now",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "videos": {
+            "description": "Videos now",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "folders",
+          "newestAt",
+          "photos",
+          "videos"
         ],
         "type": "object"
       },
