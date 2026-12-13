@@ -3812,7 +3812,8 @@ export class AssetRepository {
         where p.proname = 'timeline_change_log' and not t.tgisinternal and t.tgenabled <> 'D'
       `
         .execute(this.db)
-        .then(({ rows }) => new Set(rows.map(({ relname }) => relname)));
+        // FL-1022: writes to video_face note themselves (`noteTimelineChange`)
+        .then(({ rows }) => new Set([...rows.map(({ relname }) => relname), 'video_face']));
       const watched = await this.timelineWatchedTables;
       const { rows } = await sql<{ 'QUERY PLAN': unknown }>`explain (format json) ${query}`.execute(this.db);
       const read = new Set<string>();

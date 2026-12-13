@@ -42,6 +42,7 @@ import {
   isNsfwHidingEnabled,
   isOcrEnabled,
   isSmartSearchEnabled,
+  isVideoUnderstandingEnabled,
 } from 'src/utils/misc.js';
 import { remoteAccessPublication } from 'src/utils/public-url.js';
 import { systemTimeZone } from 'src/utils/server-time-zone.js';
@@ -363,6 +364,7 @@ export class ServerService extends BaseService {
       email: notifications.smtp.enabled,
       imageDescription: isImageDescriptionEnabled(machineLearning),
       nsfwDetection: isNsfwDetectionEnabled(machineLearning),
+      videoUnderstanding: isVideoUnderstandingEnabled(machineLearning),
       nsfwHiding: isNsfwHidingEnabled(machineLearning),
       // universal storage: one file per content is always on
       physicalDeduplication: true,

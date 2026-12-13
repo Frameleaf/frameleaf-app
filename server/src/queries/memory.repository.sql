@@ -94,6 +94,23 @@ where
                     select
                       1
                     from
+                      video_face
+                    where
+                      video_face."personGroupId" in (
+                        select
+                          (
+                            jsonb_path_query(
+                              owner_rules.value,
+                              '$.privacy.suppression.personIds[*]'
+                            ) #>> '{}'
+                          )::uuid
+                      )
+                      and video_face."assetId" = "asset"."id"
+                  )
+                  or exists (
+                    select
+                      1
+                    from
                       pet_observation
                       inner join pet on pet.id = pet_observation."petId"
                     where
@@ -186,6 +203,23 @@ where
                           )
                           and asset_face."deletedAt" is null
                           and asset_face."isVisible" is true
+                      )
+                      or exists (
+                        select
+                          1
+                        from
+                          video_face
+                        where
+                          video_face."personGroupId" in (
+                            select
+                              (
+                                jsonb_path_query(
+                                  owner_rules.value,
+                                  '$.privacy.suppression.personIds[*]'
+                                ) #>> '{}'
+                              )::uuid
+                          )
+                          and video_face."assetId" = "owner_rules_lineage_asset"."id"
                       )
                       or exists (
                         select
@@ -446,6 +480,23 @@ where
                     select
                       1
                     from
+                      video_face
+                    where
+                      video_face."personGroupId" in (
+                        select
+                          (
+                            jsonb_path_query(
+                              owner_rules.value,
+                              '$.privacy.suppression.personIds[*]'
+                            ) #>> '{}'
+                          )::uuid
+                      )
+                      and video_face."assetId" = "asset"."id"
+                  )
+                  or exists (
+                    select
+                      1
+                    from
                       pet_observation
                       inner join pet on pet.id = pet_observation."petId"
                     where
@@ -538,6 +589,23 @@ where
                           )
                           and asset_face."deletedAt" is null
                           and asset_face."isVisible" is true
+                      )
+                      or exists (
+                        select
+                          1
+                        from
+                          video_face
+                        where
+                          video_face."personGroupId" in (
+                            select
+                              (
+                                jsonb_path_query(
+                                  owner_rules.value,
+                                  '$.privacy.suppression.personIds[*]'
+                                ) #>> '{}'
+                              )::uuid
+                          )
+                          and video_face."assetId" = "owner_rules_lineage_asset"."id"
                       )
                       or exists (
                         select
@@ -795,6 +863,23 @@ select
                         select
                           1
                         from
+                          video_face
+                        where
+                          video_face."personGroupId" in (
+                            select
+                              (
+                                jsonb_path_query(
+                                  owner_rules.value,
+                                  '$.privacy.suppression.personIds[*]'
+                                ) #>> '{}'
+                              )::uuid
+                          )
+                          and video_face."assetId" = "asset"."id"
+                      )
+                      or exists (
+                        select
+                          1
+                        from
                           pet_observation
                           inner join pet on pet.id = pet_observation."petId"
                         where
@@ -887,6 +972,23 @@ select
                               )
                               and asset_face."deletedAt" is null
                               and asset_face."isVisible" is true
+                          )
+                          or exists (
+                            select
+                              1
+                            from
+                              video_face
+                            where
+                              video_face."personGroupId" in (
+                                select
+                                  (
+                                    jsonb_path_query(
+                                      owner_rules.value,
+                                      '$.privacy.suppression.personIds[*]'
+                                    ) #>> '{}'
+                                  )::uuid
+                              )
+                              and video_face."assetId" = "owner_rules_lineage_asset"."id"
                           )
                           or exists (
                             select
@@ -1074,6 +1176,23 @@ where
                     select
                       1
                     from
+                      video_face
+                    where
+                      video_face."personGroupId" in (
+                        select
+                          (
+                            jsonb_path_query(
+                              owner_rules.value,
+                              '$.privacy.suppression.personIds[*]'
+                            ) #>> '{}'
+                          )::uuid
+                      )
+                      and video_face."assetId" = "asset"."id"
+                  )
+                  or exists (
+                    select
+                      1
+                    from
                       pet_observation
                       inner join pet on pet.id = pet_observation."petId"
                     where
@@ -1166,6 +1285,23 @@ where
                           )
                           and asset_face."deletedAt" is null
                           and asset_face."isVisible" is true
+                      )
+                      or exists (
+                        select
+                          1
+                        from
+                          video_face
+                        where
+                          video_face."personGroupId" in (
+                            select
+                              (
+                                jsonb_path_query(
+                                  owner_rules.value,
+                                  '$.privacy.suppression.personIds[*]'
+                                ) #>> '{}'
+                              )::uuid
+                          )
+                          and video_face."assetId" = "owner_rules_lineage_asset"."id"
                       )
                       or exists (
                         select
@@ -1426,6 +1562,23 @@ select
                         select
                           1
                         from
+                          video_face
+                        where
+                          video_face."personGroupId" in (
+                            select
+                              (
+                                jsonb_path_query(
+                                  owner_rules.value,
+                                  '$.privacy.suppression.personIds[*]'
+                                ) #>> '{}'
+                              )::uuid
+                          )
+                          and video_face."assetId" = "asset"."id"
+                      )
+                      or exists (
+                        select
+                          1
+                        from
                           pet_observation
                           inner join pet on pet.id = pet_observation."petId"
                         where
@@ -1518,6 +1671,23 @@ select
                               )
                               and asset_face."deletedAt" is null
                               and asset_face."isVisible" is true
+                          )
+                          or exists (
+                            select
+                              1
+                            from
+                              video_face
+                            where
+                              video_face."personGroupId" in (
+                                select
+                                  (
+                                    jsonb_path_query(
+                                      owner_rules.value,
+                                      '$.privacy.suppression.personIds[*]'
+                                    ) #>> '{}'
+                                  )::uuid
+                              )
+                              and video_face."assetId" = "owner_rules_lineage_asset"."id"
                           )
                           or exists (
                             select
@@ -1713,6 +1883,23 @@ where
                     select
                       1
                     from
+                      video_face
+                    where
+                      video_face."personGroupId" in (
+                        select
+                          (
+                            jsonb_path_query(
+                              owner_rules.value,
+                              '$.privacy.suppression.personIds[*]'
+                            ) #>> '{}'
+                          )::uuid
+                      )
+                      and video_face."assetId" = "asset"."id"
+                  )
+                  or exists (
+                    select
+                      1
+                    from
                       pet_observation
                       inner join pet on pet.id = pet_observation."petId"
                     where
@@ -1805,6 +1992,23 @@ where
                           )
                           and asset_face."deletedAt" is null
                           and asset_face."isVisible" is true
+                      )
+                      or exists (
+                        select
+                          1
+                        from
+                          video_face
+                        where
+                          video_face."personGroupId" in (
+                            select
+                              (
+                                jsonb_path_query(
+                                  owner_rules.value,
+                                  '$.privacy.suppression.personIds[*]'
+                                ) #>> '{}'
+                              )::uuid
+                          )
+                          and video_face."assetId" = "owner_rules_lineage_asset"."id"
                       )
                       or exists (
                         select
@@ -2065,6 +2269,23 @@ select
                         select
                           1
                         from
+                          video_face
+                        where
+                          video_face."personGroupId" in (
+                            select
+                              (
+                                jsonb_path_query(
+                                  owner_rules.value,
+                                  '$.privacy.suppression.personIds[*]'
+                                ) #>> '{}'
+                              )::uuid
+                          )
+                          and video_face."assetId" = "asset"."id"
+                      )
+                      or exists (
+                        select
+                          1
+                        from
                           pet_observation
                           inner join pet on pet.id = pet_observation."petId"
                         where
@@ -2157,6 +2378,23 @@ select
                               )
                               and asset_face."deletedAt" is null
                               and asset_face."isVisible" is true
+                          )
+                          or exists (
+                            select
+                              1
+                            from
+                              video_face
+                            where
+                              video_face."personGroupId" in (
+                                select
+                                  (
+                                    jsonb_path_query(
+                                      owner_rules.value,
+                                      '$.privacy.suppression.personIds[*]'
+                                    ) #>> '{}'
+                                  )::uuid
+                              )
+                              and video_face."assetId" = "owner_rules_lineage_asset"."id"
                           )
                           or exists (
                             select
@@ -2345,6 +2583,23 @@ where
                     select
                       1
                     from
+                      video_face
+                    where
+                      video_face."personGroupId" in (
+                        select
+                          (
+                            jsonb_path_query(
+                              owner_rules.value,
+                              '$.privacy.suppression.personIds[*]'
+                            ) #>> '{}'
+                          )::uuid
+                      )
+                      and video_face."assetId" = "asset"."id"
+                  )
+                  or exists (
+                    select
+                      1
+                    from
                       pet_observation
                       inner join pet on pet.id = pet_observation."petId"
                     where
@@ -2437,6 +2692,23 @@ where
                           )
                           and asset_face."deletedAt" is null
                           and asset_face."isVisible" is true
+                      )
+                      or exists (
+                        select
+                          1
+                        from
+                          video_face
+                        where
+                          video_face."personGroupId" in (
+                            select
+                              (
+                                jsonb_path_query(
+                                  owner_rules.value,
+                                  '$.privacy.suppression.personIds[*]'
+                                ) #>> '{}'
+                              )::uuid
+                          )
+                          and video_face."assetId" = "owner_rules_lineage_asset"."id"
                       )
                       or exists (
                         select
@@ -2697,6 +2969,23 @@ select
                         select
                           1
                         from
+                          video_face
+                        where
+                          video_face."personGroupId" in (
+                            select
+                              (
+                                jsonb_path_query(
+                                  owner_rules.value,
+                                  '$.privacy.suppression.personIds[*]'
+                                ) #>> '{}'
+                              )::uuid
+                          )
+                          and video_face."assetId" = "asset"."id"
+                      )
+                      or exists (
+                        select
+                          1
+                        from
                           pet_observation
                           inner join pet on pet.id = pet_observation."petId"
                         where
@@ -2789,6 +3078,23 @@ select
                               )
                               and asset_face."deletedAt" is null
                               and asset_face."isVisible" is true
+                          )
+                          or exists (
+                            select
+                              1
+                            from
+                              video_face
+                            where
+                              video_face."personGroupId" in (
+                                select
+                                  (
+                                    jsonb_path_query(
+                                      owner_rules.value,
+                                      '$.privacy.suppression.personIds[*]'
+                                    ) #>> '{}'
+                                  )::uuid
+                              )
+                              and video_face."assetId" = "owner_rules_lineage_asset"."id"
                           )
                           or exists (
                             select
@@ -2980,6 +3286,23 @@ where
                     select
                       1
                     from
+                      video_face
+                    where
+                      video_face."personGroupId" in (
+                        select
+                          (
+                            jsonb_path_query(
+                              owner_rules.value,
+                              '$.privacy.suppression.personIds[*]'
+                            ) #>> '{}'
+                          )::uuid
+                      )
+                      and video_face."assetId" = "asset"."id"
+                  )
+                  or exists (
+                    select
+                      1
+                    from
                       pet_observation
                       inner join pet on pet.id = pet_observation."petId"
                     where
@@ -3072,6 +3395,23 @@ where
                           )
                           and asset_face."deletedAt" is null
                           and asset_face."isVisible" is true
+                      )
+                      or exists (
+                        select
+                          1
+                        from
+                          video_face
+                        where
+                          video_face."personGroupId" in (
+                            select
+                              (
+                                jsonb_path_query(
+                                  owner_rules.value,
+                                  '$.privacy.suppression.personIds[*]'
+                                ) #>> '{}'
+                              )::uuid
+                          )
+                          and video_face."assetId" = "owner_rules_lineage_asset"."id"
                       )
                       or exists (
                         select
@@ -3339,6 +3679,23 @@ select
                         select
                           1
                         from
+                          video_face
+                        where
+                          video_face."personGroupId" in (
+                            select
+                              (
+                                jsonb_path_query(
+                                  owner_rules.value,
+                                  '$.privacy.suppression.personIds[*]'
+                                ) #>> '{}'
+                              )::uuid
+                          )
+                          and video_face."assetId" = "asset"."id"
+                      )
+                      or exists (
+                        select
+                          1
+                        from
                           pet_observation
                           inner join pet on pet.id = pet_observation."petId"
                         where
@@ -3431,6 +3788,23 @@ select
                               )
                               and asset_face."deletedAt" is null
                               and asset_face."isVisible" is true
+                          )
+                          or exists (
+                            select
+                              1
+                            from
+                              video_face
+                            where
+                              video_face."personGroupId" in (
+                                select
+                                  (
+                                    jsonb_path_query(
+                                      owner_rules.value,
+                                      '$.privacy.suppression.personIds[*]'
+                                    ) #>> '{}'
+                                  )::uuid
+                              )
+                              and video_face."assetId" = "owner_rules_lineage_asset"."id"
                           )
                           or exists (
                             select
@@ -3618,6 +3992,23 @@ where
                     select
                       1
                     from
+                      video_face
+                    where
+                      video_face."personGroupId" in (
+                        select
+                          (
+                            jsonb_path_query(
+                              owner_rules.value,
+                              '$.privacy.suppression.personIds[*]'
+                            ) #>> '{}'
+                          )::uuid
+                      )
+                      and video_face."assetId" = "asset"."id"
+                  )
+                  or exists (
+                    select
+                      1
+                    from
                       pet_observation
                       inner join pet on pet.id = pet_observation."petId"
                     where
@@ -3710,6 +4101,23 @@ where
                           )
                           and asset_face."deletedAt" is null
                           and asset_face."isVisible" is true
+                      )
+                      or exists (
+                        select
+                          1
+                        from
+                          video_face
+                        where
+                          video_face."personGroupId" in (
+                            select
+                              (
+                                jsonb_path_query(
+                                  owner_rules.value,
+                                  '$.privacy.suppression.personIds[*]'
+                                ) #>> '{}'
+                              )::uuid
+                          )
+                          and video_face."assetId" = "owner_rules_lineage_asset"."id"
                       )
                       or exists (
                         select
@@ -3984,6 +4392,23 @@ select
                         select
                           1
                         from
+                          video_face
+                        where
+                          video_face."personGroupId" in (
+                            select
+                              (
+                                jsonb_path_query(
+                                  owner_rules.value,
+                                  '$.privacy.suppression.personIds[*]'
+                                ) #>> '{}'
+                              )::uuid
+                          )
+                          and video_face."assetId" = "asset"."id"
+                      )
+                      or exists (
+                        select
+                          1
+                        from
                           pet_observation
                           inner join pet on pet.id = pet_observation."petId"
                         where
@@ -4076,6 +4501,23 @@ select
                               )
                               and asset_face."deletedAt" is null
                               and asset_face."isVisible" is true
+                          )
+                          or exists (
+                            select
+                              1
+                            from
+                              video_face
+                            where
+                              video_face."personGroupId" in (
+                                select
+                                  (
+                                    jsonb_path_query(
+                                      owner_rules.value,
+                                      '$.privacy.suppression.personIds[*]'
+                                    ) #>> '{}'
+                                  )::uuid
+                              )
+                              and video_face."assetId" = "owner_rules_lineage_asset"."id"
                           )
                           or exists (
                             select
@@ -4361,6 +4803,23 @@ select
                         select
                           1
                         from
+                          video_face
+                        where
+                          video_face."personGroupId" in (
+                            select
+                              (
+                                jsonb_path_query(
+                                  owner_rules.value,
+                                  '$.privacy.suppression.personIds[*]'
+                                ) #>> '{}'
+                              )::uuid
+                          )
+                          and video_face."assetId" = "asset"."id"
+                      )
+                      or exists (
+                        select
+                          1
+                        from
                           pet_observation
                           inner join pet on pet.id = pet_observation."petId"
                         where
@@ -4453,6 +4912,23 @@ select
                               )
                               and asset_face."deletedAt" is null
                               and asset_face."isVisible" is true
+                          )
+                          or exists (
+                            select
+                              1
+                            from
+                              video_face
+                            where
+                              video_face."personGroupId" in (
+                                select
+                                  (
+                                    jsonb_path_query(
+                                      owner_rules.value,
+                                      '$.privacy.suppression.personIds[*]'
+                                    ) #>> '{}'
+                                  )::uuid
+                              )
+                              and video_face."assetId" = "owner_rules_lineage_asset"."id"
                           )
                           or exists (
                             select

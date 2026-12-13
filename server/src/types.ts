@@ -894,6 +894,14 @@ export type JobItem =
     }
   /** FL-59: caption a newly described video's reusable frames, when "Describe video moments" is on. */
   | { name: JobName.VideoMomentCaptions; data: IEntityJob }
+  /** FL-1022 / FL-1044: `force` reads a video again even when it was read from the same original. */
+  | { name: JobName.VideoUnderstandingQueueAll; data?: IBaseJob }
+  | { name: JobName.VideoUnderstanding; data: IEntityJob }
+  /**
+   * After a face is named: the owner's unmatched video faces near that person in this video become them. With
+   * `ownerId` in place of a video, near the person's faces in that owner's photos.
+   */
+  | { name: JobName.VideoUnderstandingRematch; data: { personGroupId: string; id?: string; ownerId?: string } }
   | { name: JobName.NsfwDetectionQueueAll; data: IBaseJob }
   | { name: JobName.NsfwDetection; data: IEntityJob }
 

@@ -295,6 +295,15 @@
         onChange={(value) => (settingsDraft.draft.metadata.faces.write = value)}
       />
     </Row>
+    <!-- FL-1044: read videos for the people in them and, two minutes or longer, scene chapters. -->
+    <Row label={$t('frameleaf_intel_video_understanding')} help={$t('frameleaf_intel_video_understanding_help')}>
+      <Switch
+        label={$t('frameleaf_intel_video_understanding')}
+        checked={settingsDraft.draft.machineLearning.videoUnderstanding?.enabled ?? false}
+        held={disabled}
+        onChange={(value) => (settingsDraft.draft.machineLearning.videoUnderstanding = { enabled: value })}
+      />
+    </Row>
     <Notice icon={mdiShieldCheckOutline} title={$t('frameleaf_intel_faces_pledge')}>
       {$t('frameleaf_intel_faces_pledge_body')}
     </Notice>
