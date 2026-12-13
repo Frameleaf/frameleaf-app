@@ -65,7 +65,6 @@
 
   /** Files that could not be added, listed on Review and Finished. */
   const LISTED = 20;
-  const IMPORTED: readonly TakeoutPhase[] = [TakeoutPhase.Importing, TakeoutPhase.Completed];
   const STEPS: readonly DriveStep[] = ['connect', 'folders', 'connected'];
 
   const query = $derived(page.url.searchParams);
@@ -179,7 +178,8 @@
         }
         runs = list;
         // Checking again starts from the choice made for the last import.
-        albums = list.find(({ phase }) => IMPORTED.includes(phase))?.options.albums ?? albums;
+        const imported = list.find(({ phase }) => phase === TakeoutPhase.Importing || phase === TakeoutPhase.Completed);
+        albums = imported?.options.albums ?? albums;
         if (!wantedStep) {
           // Opened from the hub: back to what needs the person, or to the first step still to do.
           const latest = list[0];

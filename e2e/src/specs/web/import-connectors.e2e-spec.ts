@@ -78,8 +78,10 @@ test.describe('Import from a WebDAV server (FL-1016)', () => {
     await expect(page.getByRole('heading', { name: '2 photos and videos added' })).toBeVisible({ timeout: 45_000 });
 
     // The album list counts in the background (FL-1297).
-    const albums = async () =>
-      (await getAllAlbums({}, auth)).map(({ albumName, assetCount }) => [albumName, assetCount]);
+    const albums = async () => {
+      const listed = await getAllAlbums({}, auth);
+      return listed.map(({ albumName, assetCount }) => [albumName, assetCount]);
+    };
     await expect.poll(albums, { timeout: 30_000 }).toEqual([[FOLDER, 2]]);
 
     await page.getByRole('button', { name: 'Open this connection' }).click();
