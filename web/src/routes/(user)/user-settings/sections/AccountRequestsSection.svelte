@@ -30,6 +30,7 @@
     declineAccountRequest,
     getAccountRequests,
     getAllAlbums,
+    isHttpError,
     type AccountRequestResponseDto,
     type AlbumResponseDto,
   } from '@frameleaf/sdk';
@@ -178,9 +179,13 @@
     } catch (error) {
       // the account may have been made all the same, with only its email failing: then the request is answered
       await loadRequests();
-      if (phase === 'ready' && requests.every(({ id }) => id !== request.id)) {
+      const answered = phase === 'ready' && requests.every(({ id }) => id !== request.id);
+      if (answered) {
         approveOpen = false;
         onApproved?.();
+      }
+      // a refusal (4xx) with the request gone means another administrator answered it first
+      if (answered && isHttpError(error) && error.status >= 500) {
         toastManager.warning($t('frameleaf_account_request_approved_no_link', { values: { name: request.name } }));
       } else {
         handleError(error, $t('frameleaf_account_request_approve_failed'));

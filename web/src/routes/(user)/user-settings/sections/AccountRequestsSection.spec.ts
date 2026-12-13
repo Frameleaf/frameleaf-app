@@ -140,21 +140,26 @@ describe('Account requests on Settings › Users (FL-876)', () => {
     expect(await screen.findByText('Email is not set up')).toBeInTheDocument();
   });
 
-  it('says the account was made when only its email failed', async () => {
+  it.each([
+    ['says the account was made when only its email failed', 500, 1],
+    ['does not say so when another administrator answered the request first', 400, 0],
+  ])('%s', async (_name, status, warnings) => {
+    vi.spyOn(toastManager, 'danger').mockImplementation(() => {});
     sdkMock.getAccountRequests.mockResolvedValueOnce([sam]).mockResolvedValue([]);
-    sdkMock.approveAccountRequest.mockRejectedValue(new Error('link'));
+    sdkMock.isHttpError.mockReturnValue(true);
+    sdkMock.approveAccountRequest.mockRejectedValue(Object.assign(new Error('refused'), { status, data: {} }));
     const { onApproved } = show();
 
     await fireEvent.click(await screen.findByRole('button', { name: 'Approve Sam Rivera' }));
     const sheet = within(await screen.findByRole('dialog', { name: 'Approve Sam Rivera' }));
     await fireEvent.click(sheet.getByRole('button', { name: 'Approve and email Sam' }));
 
-    await waitFor(() =>
-      expect(toastManager.warning).toHaveBeenCalledWith(
+    await waitFor(() => expect(onApproved).toHaveBeenCalled());
+    expect(vi.mocked(toastManager.warning).mock.calls).toEqual(
+      Array.from({ length: warnings }, () => [
         'Sam Rivera’s account is made, but the email with their link wasn’t sent. Send a new link from Users.',
-      ),
+      ]),
     );
-    expect(onApproved).toHaveBeenCalled();
   });
 
   it('can approve as a guest, never as an administrator', async () => {
