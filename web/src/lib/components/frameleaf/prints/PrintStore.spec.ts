@@ -42,16 +42,7 @@ vi.mock('$lib/frameleaf/prints/api', async (original) => {
 
 vi.mock('$lib/frameleaf/confirm', () => ({ confirmFrameleaf: vi.fn(() => Promise.resolve(true)) }));
 
-/** Labels the tests find controls by, until the FL-1070 strings are merged into en.json (which wins). */
-const messages: Record<string, string> = {
-  frameleaf_clients_print_edit_list: 'Edit {name}',
-  frameleaf_clients_print_shoot_select: 'Price list for {name}',
-  frameleaf_clients_print_markup_for: 'Markup for {product} {size}',
-  frameleaf_clients_print_markup_type_for: 'Markup type for {product} {size}',
-  ...en,
-};
-/** The English copy; a key not merged yet shows as itself, as svelte-i18n shows it. */
-const copy = (key: string) => messages[key] ?? key;
+const copy = (key: keyof typeof en) => en[key] as string;
 
 const row = (key: string, change: Partial<PrintPriceRow> = {}): PrintPriceRow => {
   const [productId, sizeId] = key.split(':', 2);
@@ -102,7 +93,7 @@ const storeView = (change: Partial<PrintStore> = {}): PrintStore => ({
   ...change,
 });
 
-beforeAll(() => addMessages('dev', messages));
+beforeAll(() => addMessages('dev', en));
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(printsApi.catalogue).mockRejectedValue(new Error('offline'));

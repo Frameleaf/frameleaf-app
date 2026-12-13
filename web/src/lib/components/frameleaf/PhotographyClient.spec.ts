@@ -600,12 +600,6 @@ it('keeps the selfie filter across the viewer while preserving favourites and no
 });
 
 describe('Buy prints (FL-1070)', () => {
-  /** Button names until the FL-1070 strings are merged into en.json (which wins). */
-  const names: Record<string, string> = {
-    frameleaf_clients_print_buy_prints: 'Buy prints',
-    frameleaf_clients_print_buy_a_print: 'Buy a print',
-    ...en,
-  };
   const products: GalleryPrintProducts = {
     available: true,
     sample: true,
@@ -641,34 +635,34 @@ describe('Buy prints (FL-1070)', () => {
     ],
     countries: ['Canada'],
   };
-  beforeAll(() => addMessages('dev', names));
+  beforeAll(() => addMessages('dev', en));
 
   it('hides Buy prints when the gallery does not sell prints', async () => {
     vi.mocked(galleryPrintsApi.products).mockResolvedValue({ ...products, available: false, photos: [], products: [] });
     render(PhotographyClient, { galleryId: 'shoot' });
     await screen.findByRole('img', { name: 'Photo 7' });
     await waitFor(() => expect(galleryPrintsApi.products).toHaveBeenCalledWith('shoot', 'scoped'));
-    expect(screen.queryByRole('button', { name: names.frameleaf_clients_print_buy_prints })).toBeNull();
+    expect(screen.queryByRole('button', { name: en.frameleaf_clients_print_buy_prints })).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'View photo 7' }));
     const viewer = screen.getByRole('dialog', { name: 'Photo 7' });
-    expect(within(viewer).queryByRole('button', { name: names.frameleaf_clients_print_buy_a_print })).toBeNull();
+    expect(within(viewer).queryByRole('button', { name: en.frameleaf_clients_print_buy_a_print })).toBeNull();
   });
 
   it('hides Buy prints when the print products can’t be loaded', async () => {
     render(PhotographyClient, { galleryId: 'shoot' });
     await screen.findByRole('img', { name: 'Photo 7' });
     await waitFor(() => expect(galleryPrintsApi.products).toHaveBeenCalled());
-    expect(screen.queryByRole('button', { name: names.frameleaf_clients_print_buy_prints })).toBeNull();
+    expect(screen.queryByRole('button', { name: en.frameleaf_clients_print_buy_prints })).toBeNull();
   });
 
   it('sells a print of an opened photograph at the client’s price only', async () => {
     vi.mocked(galleryPrintsApi.products).mockResolvedValue(structuredClone(products));
     render(PhotographyClient, { galleryId: 'shoot' });
-    expect(await screen.findByRole('button', { name: names.frameleaf_clients_print_buy_prints })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: en.frameleaf_clients_print_buy_prints })).toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: 'View photo 7' }));
     const viewer = screen.getByRole('dialog', { name: 'Photo 7' });
-    await fireEvent.click(within(viewer).getByRole('button', { name: names.frameleaf_clients_print_buy_a_print }));
-    const dialog = await screen.findByRole('dialog', { name: names.frameleaf_clients_print_buy_a_print });
+    await fireEvent.click(within(viewer).getByRole('button', { name: en.frameleaf_clients_print_buy_a_print }));
+    const dialog = await screen.findByRole('dialog', { name: en.frameleaf_clients_print_buy_a_print });
     expect(within(dialog).getAllByText('CA$3.99').length).toBeGreaterThan(0);
     expect(within(dialog).getByRole('radio', { name: /13 × 18 cm/ })).toBeInTheDocument();
     // the studio's side of the price never reaches the client
