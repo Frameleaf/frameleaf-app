@@ -62,11 +62,14 @@ test('forget refuses an unknown point and never overlaps a backup', async () => 
   const calls: string[] = [];
   let release!: () => void;
   const held = new Promise<void>((resolve) => (release = resolve));
+  let begin!: () => void;
+  const begun = new Promise<void>((resolve) => (begin = resolve));
   const execute = async (_binary: string, args: string[]) => {
     if (args.includes('snapshots'))
       return JSON.stringify(args.includes('--no-lock') ? [{ id: known, time: '2026-01-01T00:00:00Z', paths: ['/c'], tags: ['frameleaf-manager-database', 'frameleaf-canonical'] }] : []);
     calls.push(args.includes('backup') ? 'backup' : args.includes('forget') ? `forget ${args.slice(-2).join(' ')}` : args.find((a) => a === 'check') ?? '');
     if (args.includes('backup')) {
+      begin();
       await held;
       return JSON.stringify({ message_type: 'summary', snapshot_id: 'b'.repeat(64) });
     }
@@ -80,6 +83,8 @@ test('forget refuses an unknown point and never overlaps a backup', async () => 
     await assert.rejects(backups.forget(['c'.repeat(64)]), /unknown_snapshot/);
     const snapshot = backups.snapshot(directory, 'operation');
     const forget = backups.forget([known]);
+    // However slow the runner, the backup is running first; then a prune that doesn't wait gets time to show itself.
+    await begun;
     await new Promise((resolve) => setTimeout(resolve, 10));
     assert.deepEqual(calls, ['backup'], 'the prune waits for the backup');
     release();
@@ -152,6 +157,8 @@ test('locks are checked before a backup, a restore and a prune, and opening wait
     const known = 'a'.repeat(64), calls: string[] = [];
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
+    let begin!: () => void;
+    const begun = new Promise<void>((resolve) => (begin = resolve));
     const execute = async (_binary: string, args: string[]) => {
       if (args.includes('snapshots'))
         return JSON.stringify([{ id: known, time: '2026-01-01T00:00:00Z', paths: ['/c'], tags: ['frameleaf-manager-database', 'frameleaf-canonical'] }]);
@@ -160,13 +167,17 @@ test('locks are checked before a backup, a restore and a prune, and opening wait
         return JSON.stringify({ time: new Date().toISOString(), hostname: 'b'.repeat(12), pid: 1 });
       }
       calls.push(args.includes('forget') ? 'forget' : 'config');
-      if (args.includes('forget')) await held;
+      if (args.includes('forget')) {
+        begin();
+        await held;
+      }
       return '';
     };
     const backups = new Backups(repository, key, execute as never, { host: null, ended: async () => true });
     await writeFile(join(repository, 'locks', 'd'.repeat(64)), '');
     const pruned = backups.forget([known]);
     const opened = backups.initialize();
+    await begun;
     await new Promise((resolve) => setTimeout(resolve, 20));
     assert.deepEqual(calls, ['lock', 'forget']);
     release();
