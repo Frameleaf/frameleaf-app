@@ -1566,6 +1566,9 @@ describe('Live Photo required postcommit ingestion', () => {
       service as unknown as { finalize: (_auth: AuthDto, id: string) => Promise<AssetUploadResource> },
       'finalize',
     ).mockImplementation((_auth, id) => Promise.resolve(rowFor(id)));
+    vi.spyOn(service as unknown as { folder: (id: string) => string }, 'folder').mockReturnValue(
+      join(tmpdir(), randomUUID()),
+    );
     const dto = { stillResourceId: rows[0].id, videoResourceId: rows[1].id };
     await expect(service.commitLivePhoto(auth, dto)).rejects.toThrow('still ingestion failed');
     expect(rows.map((row) => row.ingested)).toEqual([false, true]);
