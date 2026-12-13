@@ -10942,7 +10942,7 @@
   "frameleaf_frames_never_hidden_detail": "Ocultas por ti, por una regla o con «Ocultar de los marcos» en un marco.",
   "frameleaf_frames_never_locked": "Fotos bloqueadas",
   "frameleaf_frames_never_locked_detail": "Nada de lo que está en Bloqueado sale de allí, en ningún marco.",
-  "frameleaf_frames_never_receipts": "Recibos y documentos",
+  "frameleaf_frames_never_receipts": "Recibos y documentos reconocidos",
   "frameleaf_frames_never_receipts_detail": "Facturas, entradas, pizarras, documentos de identidad y páginas escaneadas, reconocidos por el nombre del archivo o por su texto. Lo que no se reconozca aún puede aparecer.",
   "frameleaf_frames_never_screenshots": "Capturas y grabaciones de pantalla",
   "frameleaf_frames_never_title": "Nunca se muestran",

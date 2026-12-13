@@ -10845,7 +10845,7 @@
   "frameleaf_frames_never_hidden_detail": "Hidden by you, by a rule, or with “Hide from frames” on a frame.",
   "frameleaf_frames_never_locked": "Locked photos",
   "frameleaf_frames_never_locked_detail": "Nothing in Locked ever leaves it, on any frame.",
-  "frameleaf_frames_never_receipts": "Receipts and documents",
+  "frameleaf_frames_never_receipts": "Recognized receipts and documents",
   "frameleaf_frames_never_receipts_detail": "Bills, tickets, whiteboards, IDs and scanned pages, recognized by their file name or the text in them. One that isn’t recognized can still show.",
   "frameleaf_frames_never_screenshots": "Screenshots and screen recordings",
   "frameleaf_frames_never_title": "Never shown",

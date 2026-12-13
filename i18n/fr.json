@@ -10940,7 +10940,7 @@
   "frameleaf_frames_never_hidden_detail": "Masquées par vous, par une règle ou avec « Masquer sur les cadres » sur un cadre.",
   "frameleaf_frames_never_locked": "Photos verrouillées",
   "frameleaf_frames_never_locked_detail": "Rien de ce qui est dans Verrouillé n’en sort, sur aucun cadre.",
-  "frameleaf_frames_never_receipts": "Reçus et documents",
+  "frameleaf_frames_never_receipts": "Reçus et documents reconnus",
   "frameleaf_frames_never_receipts_detail": "Factures, billets, tableaux blancs, pièces d’identité et pages numérisées, reconnus à leur nom de fichier ou à leur texte. Un document non reconnu peut encore s’afficher.",
   "frameleaf_frames_never_screenshots": "Captures d’écran et enregistrements d’écran",
   "frameleaf_frames_never_title": "Jamais affichées",

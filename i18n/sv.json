@@ -10938,7 +10938,7 @@
   "frameleaf_frames_never_hidden_detail": "Dolda av dig, av en regel eller med ”Dölj från ramar” på en ram.",
   "frameleaf_frames_never_locked": "Foton i Locked",
   "frameleaf_frames_never_locked_detail": "Inget i Locked lämnar Locked, på någon ram.",
-  "frameleaf_frames_never_receipts": "Kvitton och dokument",
+  "frameleaf_frames_never_receipts": "Igenkända kvitton och dokument",
   "frameleaf_frames_never_receipts_detail": "Räkningar, biljetter, whiteboardtavlor, id-handlingar och skannade sidor, som känns igen på filnamnet eller texten i dem. Ett som inte känns igen kan fortfarande visas.",
   "frameleaf_frames_never_screenshots": "Skärmbilder och skärminspelningar",
   "frameleaf_frames_never_title": "Visas aldrig",

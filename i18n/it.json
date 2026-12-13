@@ -10942,7 +10942,7 @@
   "frameleaf_frames_never_hidden_detail": "Nascoste da te, da una regola o con “Nascondi dalle cornici” su una cornice.",
   "frameleaf_frames_never_locked": "Foto bloccate",
   "frameleaf_frames_never_locked_detail": "Nulla di ciò che è in Bloccati ne esce, su nessuna cornice.",
-  "frameleaf_frames_never_receipts": "Ricevute e documenti",
+  "frameleaf_frames_never_receipts": "Ricevute e documenti riconosciuti",
   "frameleaf_frames_never_receipts_detail": "Bollette, biglietti, lavagne, documenti d’identità e pagine scansionate, riconosciuti dal nome del file o dal testo che contengono. Ciò che non viene riconosciuto può ancora comparire.",
   "frameleaf_frames_never_screenshots": "Screenshot e registrazioni dello schermo",
   "frameleaf_frames_never_title": "Mai mostrate",

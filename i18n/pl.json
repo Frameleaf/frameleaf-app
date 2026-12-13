@@ -10943,7 +10943,7 @@
   "frameleaf_frames_never_hidden_detail": "Ukryte przez Ciebie, przez regułę lub opcją „Ukryj przed ramkami” na ramce.",
   "frameleaf_frames_never_locked": "Zdjęcia w Locked",
   "frameleaf_frames_never_locked_detail": "Nic z Locked nigdy go nie opuszcza, na żadnej ramce.",
-  "frameleaf_frames_never_receipts": "Paragony i dokumenty",
+  "frameleaf_frames_never_receipts": "Rozpoznane paragony i dokumenty",
   "frameleaf_frames_never_receipts_detail": "Rachunki, bilety, tablice, dokumenty tożsamości i zeskanowane strony, rozpoznawane po nazwie pliku lub zawartym tekście. Nierozpoznane nadal mogą się pojawić.",
   "frameleaf_frames_never_screenshots": "Zrzuty ekranu i nagrania ekranu",
   "frameleaf_frames_never_title": "Nigdy nie pokazywane",

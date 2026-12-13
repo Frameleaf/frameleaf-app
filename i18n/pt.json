@@ -10942,7 +10942,7 @@
   "frameleaf_frames_never_hidden_detail": "Ocultadas por si, por uma regra ou com «Ocultar das molduras» numa moldura.",
   "frameleaf_frames_never_locked": "Fotografias bloqueadas",
   "frameleaf_frames_never_locked_detail": "Nada do que está em Bloqueados sai de lá, em nenhuma moldura.",
-  "frameleaf_frames_never_receipts": "Recibos e documentos",
+  "frameleaf_frames_never_receipts": "Recibos e documentos reconhecidos",
   "frameleaf_frames_never_receipts_detail": "Faturas, bilhetes, quadros brancos, documentos de identificação e páginas digitalizadas, reconhecidos pelo nome do ficheiro ou pelo texto. O que não for reconhecido ainda pode aparecer.",
   "frameleaf_frames_never_screenshots": "Capturas e gravações de ecrã",
   "frameleaf_frames_never_title": "Nunca mostradas",

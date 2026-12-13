@@ -10942,7 +10942,7 @@
   "frameleaf_frames_never_hidden_detail": "Von dir, durch eine Regel oder mit „Auf Rahmen verstecken“ an einem Rahmen versteckt.",
   "frameleaf_frames_never_locked": "Gesperrte Fotos",
   "frameleaf_frames_never_locked_detail": "Nichts aus Gesperrt verlässt diesen Bereich, auf keinem Rahmen.",
-  "frameleaf_frames_never_receipts": "Belege und Dokumente",
+  "frameleaf_frames_never_receipts": "Erkannte Belege und Dokumente",
   "frameleaf_frames_never_receipts_detail": "Rechnungen, Tickets, Whiteboards, Ausweise und gescannte Seiten, erkannt am Dateinamen oder am Text darin. Was nicht erkannt wird, kann trotzdem erscheinen.",
   "frameleaf_frames_never_screenshots": "Screenshots und Bildschirmaufnahmen",
   "frameleaf_frames_never_title": "Wird nie gezeigt",

@@ -10942,7 +10942,7 @@
   "frameleaf_frames_never_hidden_detail": "Skjult av deg, av en regel eller med «Skjul fra rammer» på en ramme.",
   "frameleaf_frames_never_locked": "Bilder i Locked",
   "frameleaf_frames_never_locked_detail": "Ingenting i Locked forlater noen gang Locked, på noen ramme.",
-  "frameleaf_frames_never_receipts": "Kvitteringer og dokumenter",
+  "frameleaf_frames_never_receipts": "Gjenkjente kvitteringer og dokumenter",
   "frameleaf_frames_never_receipts_detail": "Regninger, billetter, tavler, ID-papirer og skannede sider, som gjenkjennes på filnavnet eller teksten i dem. Et som ikke gjenkjennes, kan fortsatt vises.",
   "frameleaf_frames_never_screenshots": "Skjermbilder og skjermopptak",
   "frameleaf_frames_never_title": "Vises aldri",
