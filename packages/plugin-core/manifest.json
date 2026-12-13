@@ -1889,12 +1889,12 @@
             },
             {
               "ocr": {
-                "matches": "driving licence number"
+                "matches": "driving licence class"
               }
             },
             {
               "ocr": {
-                "matches": "driver license number"
+                "matches": "driver license class"
               }
             },
             {
@@ -2451,7 +2451,7 @@
           "method": "immich-plugin-core#notifyMe",
           "config": {
             "title": "Your week in favourites",
-            "message": "Have a look at the photos you favourited this week."
+            "message": "Have a look at this week’s photos that are in your favourites."
           }
         }
       ],
@@ -3675,12 +3675,12 @@
                     },
                     {
                       "ocr": {
-                        "matches": "driving licence number"
+                        "matches": "driving licence class"
                       }
                     },
                     {
                       "ocr": {
-                        "matches": "driver license number"
+                        "matches": "driver license class"
                       }
                     },
                     {
@@ -3690,17 +3690,7 @@
                     },
                     {
                       "ocr": {
-                        "matches": "credit card number"
-                      }
-                    },
-                    {
-                      "ocr": {
-                        "matches": "debit card number"
-                      }
-                    },
-                    {
-                      "ocr": {
-                        "matches": "visa debit card"
+                        "matches": "valid thru date"
                       }
                     }
                   ]
@@ -3749,12 +3739,12 @@
             },
             {
               "ocr": {
-                "matches": "driving licence number"
+                "matches": "driving licence class"
               }
             },
             {
               "ocr": {
-                "matches": "driver license number"
+                "matches": "driver license class"
               }
             },
             {
@@ -3764,17 +3754,7 @@
             },
             {
               "ocr": {
-                "matches": "credit card number"
-              }
-            },
-            {
-              "ocr": {
-                "matches": "debit card number"
-              }
-            },
-            {
-              "ocr": {
-                "matches": "visa debit card"
+                "matches": "valid thru date"
               }
             },
             {

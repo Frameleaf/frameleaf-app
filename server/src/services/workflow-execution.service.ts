@@ -1019,9 +1019,9 @@ export class WorkflowExecutionService extends BaseService {
     // once for each photo of the person, a page at a time, as a change to a person runs AssetChanged
     const workflows = (await this.enabledWorkflows(WorkflowTrigger.PersonNamed)).get(ownerId) ?? [];
     if (workflows.length === 0) return;
-    // FL-1977: {{person}} is who was just named, not everybody in the photo
+    // FL-1977: {{person}} is who was just named, not everybody in the photo; a hidden person's name is never filled in
     const person = await this.personRepository.getByGroupId({ ownerId, personGroupId });
-    const values = person?.name ? { person: person.name } : undefined;
+    const values = { person: person && !person.isHidden ? person.name : '' };
     let after: string | undefined;
     while (true) {
       const ids = await this.personRepository.getAssetIdsForPeople(ownerId, [personGroupId], { after, limit: 500 });
@@ -1716,6 +1716,20 @@ export class WorkflowExecutionService extends BaseService {
         if (block?.kind === 'setVar' && typeof block.config?.name === 'string' && !(block.config.name in values)) {
           values[block.config.name] = fillValues(String(block.config.value ?? ''), values);
         }
+      }
+      // the person just named is not known to a retry from run history, and the photo has more than one
+      if (
+        workflow.trigger === WorkflowTrigger.PersonNamed &&
+        usedValues.has('person') &&
+        job.values?.person === undefined &&
+        people.length > 1
+      ) {
+        await log({
+          result: WorkflowResult.Error,
+          errorCode: WorkflowRunErrorCode.Unsupported,
+          error: 'This run did not start with a person being named, so {{person}} could be anybody in the photo.',
+        });
+        return JobStatus.Skipped;
       }
       // a retry from run history, a library run or Run another automation has no album the photo was just added to
       if (usedValues.has('album') && values.album === undefined) {

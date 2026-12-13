@@ -679,6 +679,30 @@ describe(WorkflowExecutionService.name, () => {
         );
       });
 
+      it('does not guess who was named when a retry of a person-named run has several people', async () => {
+        const config = { url: 'https://hooks.example.test/{{person}}' };
+        const workflow = setup({
+          definitionSteps: [
+            block('setVar', { name: 'who', value: 'x' }),
+            action(webhookId, 'webhook', config),
+          ] as never,
+          steps: [runnableStep(webhookId, 'webhook', 0, config)],
+        });
+        workflow.trigger = WorkflowTrigger.PersonNamed;
+        mocks.workflow.getPersonNames.mockResolvedValue(['Emma', 'Noah']);
+        mocks.plugin.callMethod.mockResolvedValue({});
+
+        await expect(sut.handleAssetTrigger({ workflowId, assetId })).resolves.toBe(JobStatus.Skipped);
+        expect(mocks.plugin.callMethod).not.toHaveBeenCalled();
+
+        await sut.handleAssetTrigger({ workflowId, assetId, values: { person: 'Emma' } });
+        expect(mocks.plugin.callMethod).toHaveBeenCalledWith(
+          expect.any(Object),
+          expect.objectContaining({ config: { url: 'https://hooks.example.test/Emma' } }),
+          expect.any(Object),
+        );
+      });
+
       it('tries a failed step again, then runs its failure path and carries on', async () => {
         const [notifyId, afterId] = [newUuid(), newUuid()];
         const guard = block('onError', { retries: 2 }, [action(notifyId, 'webhook')]);
@@ -2117,6 +2141,11 @@ describe('workflow change causation', () => {
     expect(mocks.job.queueAll.mock.calls[0][0]).toHaveLength(2);
     // {{person}} is who was named, whoever else is in the photo
     expect(mocks.job.queueAll.mock.calls[0][0][0]).toMatchObject({ data: { values: { person: 'Emma' } } });
+    // a hidden person's name is not written anywhere
+    mocks.person.getAssetIdsForPeople.mockResolvedValueOnce(ids);
+    mocks.person.getByGroupId.mockResolvedValueOnce({ name: 'Emma', isHidden: true } as never);
+    await sut.onPersonNamed({ ownerId, personGroupId: newUuid() });
+    expect(mocks.job.queueAll.mock.calls[1][0][0]).toMatchObject({ data: { values: { person: '' } } });
   });
   it('does not execute plugins from a changed frozen definition', async () => {
     const { sut, mocks } = newTestService(WorkflowExecutionService);
