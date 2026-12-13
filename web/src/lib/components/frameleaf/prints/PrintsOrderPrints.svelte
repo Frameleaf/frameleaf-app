@@ -349,8 +349,10 @@
           </div>
         </dl>
         <p class="pb-muted">{$t('frameleaf_prints_change_each_next')}</p>
-        <Button variant="primary" disabled={printable.length === 0 || !product?.available || !selectionQuote.current} onclick={start}
-          >{$t('frameleaf_prints_next_crop')}</Button
+        <Button
+          variant="primary"
+          disabled={printable.length === 0 || !product?.available || !selectionQuote.current}
+          onclick={start}>{$t('frameleaf_prints_next_crop')}</Button
         >
       </div>
     </aside>
