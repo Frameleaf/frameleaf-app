@@ -1187,7 +1187,7 @@ describe('/asset', () => {
         filepath: 'formats/motionphoto/pixel-8a.jpg',
         checksum: '7YdY+WF0h+CXHbiXpi0HiCMTTjs=',
       },
-    ])(`should extract motionphoto video from $filepath`, async ({ filepath, checksum }) => {
+    ])(`should extract motionphoto video from $filepath`, { timeout: 40_000 }, async ({ filepath, checksum }) => {
       const response = await utils.createAsset(admin.accessToken, {
         assetData: {
           bytes: await readFile(join(testAssetDir, filepath)),
@@ -1195,7 +1195,8 @@ describe('/asset', () => {
         },
       });
 
-      await utils.waitForWebsocketEvent({ event: 'assetUpload', id: response.id });
+      // A Pixel photo is Ultra HDR: its two HDR copies are made before the upload event, slowly on a busy runner.
+      await utils.waitForWebsocketEvent({ event: 'assetUpload', id: response.id, timeout: 25_000 });
 
       expect(response.status).toBe(AssetMediaStatus.Created);
 

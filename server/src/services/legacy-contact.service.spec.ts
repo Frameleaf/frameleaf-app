@@ -50,6 +50,8 @@ const claimRow = (overrides: Partial<LegacyClaim> = {}): LegacyClaim => ({
   releaseAt: new Date('2026-12-17T00:00:00Z') as never,
   outcome: LegacyClaimOutcome.Waiting,
   notifiedAt: new Date('2026-12-03T00:00:00Z') as never,
+  appNotifiedAt: null,
+  emailNotifiedAt: null,
   decidedAt: null,
   partnerStartedAt: null,
   lockedKeyWrap: null,

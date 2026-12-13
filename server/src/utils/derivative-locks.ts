@@ -113,7 +113,7 @@ export const lockDerivedResults = async (db: Kysely<DB>, assetIds: string[]): Pr
  * so no table of its own is needed. Only completed jobs published results, and only results still on file (in the
  * trash too: one put back keeps its lock) are answered.
  */
-// ponytail: reads the completed Cloud jobs' JSON through the (kind, status) index; a partial index on Create jobs (a migration) when there are many
+// ponytail: reads every Create job's JSON through media_operation_create_idx; a table of links if there are ever many thousands
 const createLinks = (assetIds: string[]) => sql`
   SELECT (source ->> 'assetId')::uuid AS "sourceId", made.id AS "resultAssetId"
   FROM media_operation operation
@@ -125,7 +125,7 @@ const createLinks = (assetIds: string[]) => sql`
     END
   ) AS result
   JOIN asset made ON made.id::text = result ->> 'resultAssetId'
-  WHERE operation.kind = ${MediaOperationKind.CloudMlJob}
+  WHERE operation.kind = ${sql.lit(MediaOperationKind.CloudMlJob)}
     AND operation.status = ${MediaOperationStatus.Completed}
     AND operation.snapshot ? 'create'
     AND source ->> 'assetId' = ANY(${assetIds}::text[])

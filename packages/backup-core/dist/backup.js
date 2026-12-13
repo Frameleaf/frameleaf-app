@@ -1,5 +1,5 @@
 import { chunkStream } from './chunker.js';
-import { blobId } from './keys.js';
+import { UnsealError, blobId } from './keys.js';
 import { PackWriter, checkSnapshotId } from './repository.js';
 import { encodeTree, fileChunks, readTree, safeName } from './tree.js';
 const INLINE_CHUNKS = 1024;
@@ -29,8 +29,20 @@ export async function backup(repository, source, options = {}) {
     const problems = [];
     const stats = { files: 0, folders: 0, bytes: 0, storedBytes: 0 };
     let unchanged = 0;
-    const parentKey = (await repository.listSnapshots()).at(-1)?.key ?? null;
-    const parent = parentKey ? await repository.readSnapshot(parentKey) : null;
+    let parentKey = null;
+    let parent = null;
+    for (const { key } of (await repository.listSnapshots()).toReversed()) {
+        try {
+            parent = await repository.readSnapshot(key);
+            parentKey = key;
+            break;
+        }
+        catch (error) {
+            if (!(error instanceof UnsealError)) {
+                throw error;
+            }
+        }
+    }
     const store = async (writer, plain) => {
         const id = blobId(repository.keys, plain);
         await writer.add(id, plain);
