@@ -90,6 +90,7 @@
       activity={data.activity}
       canEditDetails={data.canEditDetails}
       editorsCanEditDetails={data.editorsCanEditDetails}
+      includeInMemories={data.includeInMemories}
       onRefresh={refresh}
     />
   </Theme>
