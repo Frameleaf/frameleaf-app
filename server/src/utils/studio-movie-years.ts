@@ -107,17 +107,22 @@ export const studioYearsPeriodOf = (day: string, birthDate: string | null): { ke
 
 /**
  * One photo per period, oldest first: the best face of each (`studioYearsFaceScore`). `birthDate` is
- * `YYYY-MM-DD` or null; without it every period is a year.
+ * `YYYY-MM-DD` or null; without it every period is a year. A photo dated before the birth has a wrong date
+ * or shows someone else, so it is left out, unless the birth itself is a guess (`birthIsGuess`).
  */
 export const pickStudioYearsPeriods = (
   candidates: readonly StudioYearsCandidate[],
   birthDate: string | null,
+  birthIsGuess = false,
 ): StudioYearsPeriod[] => {
   const born = birthDate && DAY.test(birthDate) ? birthDate : null;
   const best = new Map<string, StudioYearsPeriod & { score: number }>();
   for (const photo of candidates) {
     if (!DAY.test(photo.day) || !(photo.face.width > 0) || !isStudioYearsFaceLargeEnough(photo.face, photo.aspect)) {
       // A period whose only photos have a face too small to line up is left out.
+      continue;
+    }
+    if (born && !birthIsGuess && photo.day < born) {
       continue;
     }
     const period = studioYearsPeriodOf(photo.day, born);

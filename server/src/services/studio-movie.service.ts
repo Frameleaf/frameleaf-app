@@ -304,8 +304,8 @@ export class StudioMovieService {
     }
     const candidates = await this.movies.getYearsCandidates(personId, auth.user.id, getHiddenContentQueryOptions(auth));
     // ponytail: a date of birth known only to the year or "about" (FL-1814) is used as stored, so the
-    // monthly photos of such a person may start or stop some months early. Read the precision if it matters.
-    return { person, periods: pickStudioYearsPeriods(candidates, person.birthDate) };
+    // monthly photos of such a person may start or stop some months early.
+    return { person, periods: pickStudioYearsPeriods(candidates, person.birthDate, person.birthIsGuess) };
   }
 
   private async createYears(auth: AuthDto, dto: StudioMovieCreateDto): Promise<StudioMovieQueuedDto> {
@@ -648,6 +648,8 @@ export class StudioMovieService {
           shots: shots.map((shot) => ({ assetId: shot.moment.asset.id, start: shot.start, end: shot.end })),
         };
       }
+      // The music can take longer than a lease lasts.
+      await this.studio.acquireLease(auth, projectId, { clientId });
       const head = await this.studio.get(auth, projectId, clientId);
       const saved = await this.studio.save(auth, projectId, {
         envelope: {
@@ -693,10 +695,15 @@ export class StudioMovieService {
       }
     } catch (error) {
       const held = await this.operations.getForWorker(operation.id);
-      if (held?.claimToken === claimToken && held.status === MediaOperationStatus.Cancelling) {
+      const claimed = held?.claimToken === claimToken;
+      const cancelled = claimed && held?.status === MediaOperationStatus.Cancelling;
+      const refused = error instanceof BadRequestException;
+      if (claimed && auth && projectId && (cancelled || refused)) {
+        await this.trashEmpty(auth, projectId, operation, clientId);
+      }
+      if (cancelled) {
         await this.operations.acknowledgeCancel(operation.id, claimToken, { released: true });
       } else {
-        const refused = error instanceof BadRequestException;
         await this.operations.fail(
           operation.id,
           claimToken,
@@ -720,6 +727,22 @@ export class StudioMovieService {
         await this.studio.releaseLease(auth, projectId, { clientId }).catch(() => {});
       }
       await this.storage.unlinkDir(folder, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  /** A movie that ends without one leaves no empty project behind; one that holds a saved movie stays. */
+  private async trashEmpty(auth: AuthDto, projectId: string, operation: MediaOperation, clientId: string) {
+    if (this.snapshot(operation).projectId) {
+      return;
+    }
+    try {
+      // Opened in the editor meanwhile: the person is using it, so it stays.
+      const { revision, lease } = await this.studio.get(auth, projectId, clientId);
+      if (revision === 0 && !lease.heldByAnother) {
+        await this.studio.remove(auth, projectId);
+      }
+    } catch (error) {
+      this.logger.warn(`Make a movie ${operation.id}: its empty project was not taken away: ${error}`);
     }
   }
 
@@ -752,6 +775,8 @@ export class StudioMovieService {
       const made = await this.generate(
         operation.id,
         { prompt: style.prompt, durationSeconds: snapshot.lengthSeconds, seed: snapshot.seed },
+        // Through the years offers no song of your own, only a movie without music.
+        snapshot.years ? 'Turn off the music and try again.' : 'Choose a song from your library instead.',
         source,
         signal,
         (done, total) => onProgress(PROGRESS.music + ((PROGRESS.cuts - PROGRESS.music - 5) * done) / total),
@@ -802,6 +827,7 @@ export class StudioMovieService {
   private async generate(
     jobId: string,
     options: { prompt: string; durationSeconds: number; seed: number },
+    instead: string,
     wavPath: string,
     signal: AbortSignal,
     onProgress: (done: number, total: number) => void,
@@ -844,8 +870,8 @@ export class StudioMovieService {
     }
     throw new BadRequestException(
       cloudOnly
-        ? 'Music for movies is made on this server or a computer at home, and none is available now. Choose a song from your library instead.'
-        : 'No computer that can make music is available now. Choose a song from your library instead.',
+        ? `Music for movies is made on this server or a computer at home, and none is available now. ${instead}`
+        : `No computer that can make music is available now. ${instead}`,
     );
   }
 

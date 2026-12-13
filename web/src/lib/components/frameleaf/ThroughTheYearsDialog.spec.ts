@@ -147,6 +147,35 @@ describe('ThroughTheYearsDialog', () => {
     await waitFor(() => expect(onOpenProject).toHaveBeenCalledWith(projectId), { timeout: 4000 });
   }, 10_000);
 
+  it('asks for the people with the named ones first, so unnamed people never crowd them out', async () => {
+    render(ThroughTheYearsDialog, { open: true, onOpenProject: vi.fn() });
+    await screen.findByRole('radiogroup', { name: 'Who' });
+    expect(sdkMock.getPeoplePicker).toHaveBeenCalledWith({ size: 24 });
+  });
+
+  it('opens nothing when the movie is ready after the dialog was closed', async () => {
+    const onOpenProject = vi.fn();
+    let finishReading!: (value: never) => void;
+    sdkMock.getStudioMovie.mockReturnValue(
+      new Promise<never>((resolve) => {
+        finishReading = resolve;
+      }),
+    );
+    const { rerender } = render(ThroughTheYearsDialog, { open: true, onOpenProject });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Make movie' }));
+    await waitFor(() => expect(sdkMock.getStudioMovie).toHaveBeenCalledOnce());
+
+    await rerender({ open: false });
+    finishReading(job(MediaOperationStatus.Completed) as never);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(onOpenProject).not.toHaveBeenCalled();
+
+    // Opening it again finds the finished movie.
+    sdkMock.getStudioMovie.mockResolvedValue(job(MediaOperationStatus.Completed) as never);
+    await rerender({ open: true });
+    await waitFor(() => expect(onOpenProject).toHaveBeenCalledWith(projectId));
+  });
+
   it('asks for no music when that is turned off or nothing can make it', async () => {
     sdkMock.getMlCapabilities.mockResolvedValue({ workloads: [], studio: {} } as never);
     render(ThroughTheYearsDialog, { open: true, onOpenProject: vi.fn() });
