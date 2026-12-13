@@ -105,7 +105,10 @@ describe('FeatureSettings: Tools & sidebar (ACCOUNT-P4)', () => {
 
       await fireEvent.change(time, { target: { value: '07:30' } });
       expect(tools.set).toHaveBeenCalledWith('memories.pushTime', '07:30');
-      expect(tools.set).toHaveBeenCalledWith('memories.pushTimeZone', Intl.DateTimeFormat().resolvedOptions().timeZone);
+      expect(tools.set).toHaveBeenCalledWith(
+        'memories.pushTimeZone',
+        new Intl.DateTimeFormat().resolvedOptions().timeZone,
+      );
 
       // a cleared field keeps the time there was
       tools.set.mockClear();

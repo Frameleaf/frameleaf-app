@@ -46,6 +46,7 @@
     type RailDestinationId,
   } from '$lib/frameleaf/navigation';
   import { createOwnPreferencesDraft } from '$lib/frameleaf/own-preferences-draft';
+  import { browserTimeZone } from '$lib/frameleaf/time-zones';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { getMemoryOccasions, listPushDevices, type SidebarSection } from '@frameleaf/sdk';
@@ -330,7 +331,7 @@
   const setDayTime = (time: string) => {
     if (time) {
       store.set('memories.pushTime', time);
-      store.set('memories.pushTimeZone', Intl.DateTimeFormat().resolvedOptions().timeZone);
+      store.set('memories.pushTimeZone', browserTimeZone());
     }
   };
   onMount(() => {
