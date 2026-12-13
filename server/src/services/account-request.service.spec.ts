@@ -6,8 +6,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { AccountRequestController } from 'src/controllers/account-request.controller.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import { AccountRequestController } from 'src/controllers/account-request.controller.js';
 import { AlbumUserRole, NotificationType } from 'src/enum.js';
 import { RateLimitGuard, type RateLimitedRequest } from 'src/middleware/rate-limit.guard.js';
 import {
@@ -65,7 +65,7 @@ const memoryRequests = (existingEmails: string[] = []) => {
     rows,
     create: vi.fn(({ name, email, message }: { name: string; email: string; message: string | null }) => {
       const taken =
-        existingEmails.includes(email) || [...rows.values()].some((row) => row.email === email && !row.decidedAt);
+        existingEmails.includes(email) || rows.values().some((row) => row.email === email && !row.decidedAt);
       if (taken) {
         return Promise.resolve(undefined);
       }
@@ -73,11 +73,18 @@ const memoryRequests = (existingEmails: string[] = []) => {
       rows.set(row.id, row);
       return Promise.resolve(row);
     }),
-    getWaiting: vi.fn(() => Promise.resolve([...rows.values()].filter((row) => !row.decidedAt))),
+    getWaiting: vi.fn(() =>
+      Promise.resolve(
+        rows
+          .values()
+          .filter((row) => !row.decidedAt)
+          .toArray(),
+      ),
+    ),
     approve: vi.fn(async <T>(id: string, decidedById: string, work: (request: AccountRequest) => Promise<T>) => {
       const row = rows.get(id);
       if (!row || row.decidedAt) {
-        return undefined;
+        return;
       }
       const result = await work(row);
       rows.set(id, { ...row, decidedAt: new Date() as never, decidedById, outcome: AccountRequestOutcome.Approved });
@@ -228,7 +235,7 @@ describe(AccountRequestService.name, () => {
     beforeEach(async () => {
       await sut.create({ name: 'Sam Rivera', email: 'sam.rivera@example.test', message: 'Hi' });
     });
-    const waitingId = () => [...repository.rows.keys()][0];
+    const waitingId = () => repository.rows.keys().toArray()[0];
 
     it('lists waiting requests for administrators only', async () => {
       await expect(sut.getWaiting(admin)).resolves.toEqual([

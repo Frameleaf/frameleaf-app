@@ -78,7 +78,7 @@ export class AccountRequestRepository {
         .forUpdate()
         .executeTakeFirst();
       if (!request) {
-        return undefined;
+        return;
       }
       const result = await work(request);
       await trx

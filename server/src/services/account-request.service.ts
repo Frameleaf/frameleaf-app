@@ -100,7 +100,7 @@ export class AccountRequestService extends BaseService {
       throw new BadRequestException(NOT_WAITING);
     }
 
-    for (const spaceId of new Set(dto.spaceIds ?? [])) {
+    for (const spaceId of new Set(dto.spaceIds)) {
       try {
         await this.albumService.addUsers(auth, spaceId, {
           albumUsers: [{ userId: user.id, role: AlbumUserRole.Editor }],
