@@ -98,7 +98,7 @@
     "/auth/onboarding": 531488,
     "/auth/pin-prompt": 476845,
     "/auth/register": 514073,
-    "/auth/request-account": 480966,
+    "/auth/request-account": 479874,
     "/frame": 479454,
     "/link": 469557,
     "/maintenance": 491612,
@@ -112,7 +112,7 @@
     "messages/clients": 22643,
     "messages/core": 203935,
     "messages/rest": 45509,
-    "messages/settings": 270313,
+    "messages/settings": 275817,
     "messages/studio": 14464
   },
   "raises": [
@@ -905,12 +905,14 @@
     },
     {
       "added": 1,
-      "bytes": 0,
+      "bytes": 5504,
       "date": "2026-12-13",
-      "raised": 0,
-      "reason": "FL-876: the new Request an account page",
+      "raised": 1,
+      "reason": "FL-876: the new Request an account page, and its settings and approval text",
       "removed": 0,
-      "routes": {}
+      "routes": {
+        "messages/settings": 5504
+      }
     }
   ]
 }
