@@ -214,7 +214,8 @@ test.describe('Cloud-drive import (FL-1016)', () => {
     await expect(page.getByText('Nothing is deleted at the source.').first()).toBeVisible();
     await page.getByRole('button', { name: 'Import 2 photos and videos' }).click();
 
-    await expect(page.getByRole('heading', { name: '2 photos and videos added' })).toBeVisible();
+    // The page asks every 2.5 seconds and the second answer says finished, just past the usual 5-second wait.
+    await expect(page.getByRole('heading', { name: '2 photos and videos added' })).toBeVisible({ timeout: 15_000 });
     // The address opens the same finished import again.
     await page.reload();
     await expect(page.getByRole('heading', { name: '2 photos and videos added' })).toBeVisible();
