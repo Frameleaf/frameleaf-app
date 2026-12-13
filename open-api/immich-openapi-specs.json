@@ -199301,10 +199301,12 @@
         "type": "object"
       },
       "TakeoutFormat": {
-        "description": "The kind of export the import reads: a Google Photos Takeout, or a Flickr account export",
+        "description": "The kind of export the import reads: a Google Photos Takeout, a Flickr account export, a WhatsApp chat export or a Telegram Desktop export",
         "enum": [
           "google",
-          "flickr"
+          "flickr",
+          "whatsapp",
+          "telegram"
         ],
         "type": "string"
       },
@@ -199481,6 +199483,10 @@
             "description": "The source said the photo was not public; it goes into Locked only when `lockPrivate` is chosen",
             "type": "boolean"
           },
+          "sender": {
+            "description": "Who sent the photo in a chat; written in front of the description only when `senderInDescription` is chosen",
+            "type": "string"
+          },
           "tags": {
             "description": "Tags the source recorded",
             "items": {
@@ -199508,6 +199514,10 @@
       },
       "TakeoutOptionsDto": {
         "properties": {
+          "albumPerChat": {
+            "description": "Chat exports: make an album for each chat, named after it; omitted means true",
+            "type": "boolean"
+          },
           "albums": {
             "default": true,
             "description": "Recreate album memberships, including for photos already in the library",
@@ -199556,6 +199566,10 @@
             "maxItems": 20000,
             "type": "array"
           },
+          "senderInDescription": {
+            "description": "Chat exports: start the description of each photo with who sent it (“Sent by Morgan”); omitted means false",
+            "type": "boolean"
+          },
           "sidecarReview": {
             "default": false,
             "description": "Let the owner choose for items whose metadata sidecars disagree; they wait while everything else imports. Off imports them with the most likely sidecar",
@@ -199571,6 +199585,10 @@
       },
       "TakeoutOptionsResponseDto": {
         "properties": {
+          "albumPerChat": {
+            "description": "Present and false when albums per chat were turned off",
+            "type": "boolean"
+          },
           "albums": {
             "type": "boolean"
           },
@@ -199587,7 +199605,7 @@
             "type": "boolean"
           },
           "format": {
-            "description": "The kind of export the import reads, when it is not a Google Photos Takeout: `flickr`",
+            "description": "The kind of export the import reads, when it is not a Google Photos Takeout: `flickr`, `whatsapp` or `telegram`",
             "type": "string"
           },
           "includeTrashed": {
@@ -199605,6 +199623,10 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "senderInDescription": {
+            "description": "The sender’s name is written to each photo’s description",
+            "type": "boolean"
           },
           "sidecarReview": {
             "type": "boolean"
@@ -199734,6 +199756,42 @@
         "properties": {
           "missingMetadata": {
             "description": "Photos and videos imported without the details the source kept for them",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "notIncluded": {
+            "description": "Chat exports: photos and videos a chat mentions that the export does not contain",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "skippedAudio": {
+            "description": "Chat exports: audio files left out",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "skippedDocuments": {
+            "description": "Chat exports: documents left out",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "skippedOther": {
+            "description": "Chat exports: other attachments left out",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "skippedStickers": {
+            "description": "Chat exports: stickers left out",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "skippedVoiceNotes": {
+            "description": "Chat exports: voice notes left out",
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
             "type": "integer"
