@@ -102,6 +102,7 @@ describe('FeatureSettings: Tools & sidebar (ACCOUNT-P4)', () => {
       expect(daily()).toBeChecked();
       const time = screen.getByLabelText('Time of day for the photo');
       expect(time).toHaveValue('09:00');
+      expect(screen.getByText(/uses the server’s time zone until you change the time here/)).toBeInTheDocument();
 
       await fireEvent.change(time, { target: { value: '07:30' } });
       expect(tools.set).toHaveBeenCalledWith('memories.pushTime', '07:30');
@@ -118,11 +119,11 @@ describe('FeatureSettings: Tools & sidebar (ACCOUNT-P4)', () => {
       expect(tools.set).toHaveBeenCalledWith('memories.onThisDayPush', false);
     });
 
-    it('is held off until a phone or tablet is signed in', async () => {
+    it('is held off until a phone or tablet can get notifications', async () => {
       occasions.listPushDevices.mockResolvedValue({ devices: [] });
       render(FeatureSettings);
       await fireEvent.click(screen.getByText('Memories options'));
-      expect(await screen.findByText(/^You aren’t signed in on a phone or tablet yet/)).toBeInTheDocument();
+      expect(await screen.findByText(/^No phone or tablet is set up for notifications yet/)).toBeInTheDocument();
       expect(daily()).not.toBeChecked();
       expect(screen.queryByLabelText('Time of day for the photo')).not.toBeInTheDocument();
     });

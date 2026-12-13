@@ -175114,7 +175114,7 @@
             "type": "string"
           },
           "timeZone": {
-            "description": "The device's own time zone, such as America/Edmonton, for notifications sent at a time of day; send it again when it changes. Without it the account's time zone is used",
+            "description": "The device's own time zone, such as America/Edmonton, for notifications sent at a time of day; send it again when it changes. Without it the account's time zone is used; one the server does not know is ignored",
             "maxLength": 64,
             "type": "string"
           },
@@ -175318,7 +175318,7 @@
             "type": "string"
           },
           "timeZone": {
-            "description": "The device's own time zone, such as America/Edmonton, for notifications sent at a time of day; send it again when it changes. Without it the account's time zone is used",
+            "description": "The device's own time zone, such as America/Edmonton, for notifications sent at a time of day; send it again when it changes. Without it the account's time zone is used; one the server does not know is ignored",
             "maxLength": 64,
             "type": "string"
           },

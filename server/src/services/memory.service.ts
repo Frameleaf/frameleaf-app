@@ -429,6 +429,7 @@ export class MemoryService extends BaseService {
     }
     const serverZone = serverTimeZone((await this.getConfig({ withCache: true })).server);
     const zones = pushDeviceZonesOf(await this.systemMetadataRepository.get(PUSH_DEVICE_ZONES));
+    const phoneZones = [...new Set(Object.values(zones))];
     // ponytail: every person's preferences are read each minute; fine for a household, one query for
     // "whose time is due" if a server ever holds thousands of people
     let failed = false;
@@ -438,10 +439,21 @@ export class MemoryService extends BaseService {
         if (!memories.enabled || !memories.onThisDayPush) {
           continue;
         }
+        // their phones are only read in a minute that is the chosen time on some clock
+        const accountZone = memories.pushTimeZone || serverZone;
+        if ([accountZone, ...phoneZones].every((zone) => !onThisDayPushDay(memories.pushTime, zone, since, now))) {
+          continue;
+        }
         // FL-2019: each phone by its own clock; one that has not said its zone goes by the account's
         for (const { zone, key: sentKey, deviceIds } of await this.onThisDayClocks(ownerId, zones)) {
-          const day = onThisDayPushDay(memories.pushTime, zone || memories.pushTimeZone || serverZone, since, now);
+          const day = onThisDayPushDay(memories.pushTime, zone || accountZone, since, now);
           if (!day || sent[sentKey] === day) {
+            continue;
+          }
+          // a phone that has just said its zone may have had today's with the account's others; noting the day
+          // here keeps that to its first one, so it never waits behind them again
+          if (!sent[sentKey] && sent[ownerId] === day) {
+            sent[sentKey] = day;
             continue;
           }
           // what the owner's memories list shows them, with sensitive items counted as hidden: a notification

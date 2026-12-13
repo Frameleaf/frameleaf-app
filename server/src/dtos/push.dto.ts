@@ -1,4 +1,3 @@
-import { IANAZone } from 'luxon';
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
 import { ExtraModel } from 'src/decorators.js';
@@ -48,9 +47,8 @@ const UnifiedPushAuthSchema = z
 const PushTimeZoneSchema = z
   .string()
   .max(64)
-  .refine((zone) => IANAZone.isValidZone(zone), 'Unknown time zone')
   .describe(
-    "The device's own time zone, such as America/Edmonton, for notifications sent at a time of day; send it again when it changes. Without it the account's time zone is used",
+    "The device's own time zone, such as America/Edmonton, for notifications sent at a time of day; send it again when it changes. Without it the account's time zone is used; one the server does not know is ignored",
   );
 
 const PushPreferencesSchema = z
