@@ -195,6 +195,7 @@ describe(QueueService.name, () => {
         { name: JobName.PushBackupStaleCheck },
         { name: JobName.UserAccessEnd },
         { name: JobName.LegacyClaimRelease },
+        { name: JobName.PrintOrderSync },
       ]);
     });
 
@@ -235,6 +236,7 @@ describe(QueueService.name, () => {
         { name: JobName.PushBackupStaleCheck },
         { name: JobName.UserAccessEnd },
         { name: JobName.LegacyClaimRelease },
+        { name: JobName.PrintOrderSync },
       ]);
     });
   });

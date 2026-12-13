@@ -826,6 +826,8 @@ export type JobItem =
   /** `delay`: a later check that turning on or off has finished, kept apart from the immediate sweeps */
   | { name: JobName.LockedSweep; data: { userId?: string; delay?: number } }
   | { name: JobName.LegacyClaimRelease; data?: IBaseJob }
+  | { name: JobName.PrintOrderRender; data: IEntityJob }
+  | { name: JobName.PrintOrderSync; data?: IBaseJob }
 
   // Cleanup
   | { name: JobName.SessionCleanup; data?: IBaseJob }
@@ -2135,6 +2137,8 @@ export interface UserMetadata extends Record<UserMetadataKey, Record<string, any
   [UserMetadataKey.PhotographyWorkspace]: {
     shoots: import('src/dtos/photography-workspace.dto.js').StoredShoot[];
     brand?: import('src/dtos/photography-workspace.dto.js').PhotographyBrand;
+    /** FL-1069: see `PrintStoreSettings`. */
+    printStore?: import('src/repositories/print.repository.js').PrintStoreSettings;
   };
   [UserMetadataKey.PinnedCollections]: { pins: import('src/dtos/pinned-collection.dto.js').StoredPinnedCollection[] };
   [UserMetadataKey.Preferences]: DeepPartial<UserPreferences>;

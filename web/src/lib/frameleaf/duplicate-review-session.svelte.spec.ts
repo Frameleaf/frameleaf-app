@@ -14,10 +14,10 @@ import type { ReviewGroup } from '$lib/frameleaf/duplicate-review';
 import {
   DUPLICATE_REVIEW_PAGE,
   DuplicateReviewSession,
-  newRequestId,
   readDuplicateReview,
   type DuplicateReviewGateway,
 } from '$lib/frameleaf/duplicate-review-session.svelte';
+import { newRequestId } from '$lib/frameleaf/request-id';
 
 vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@frameleaf/sdk')>()),

@@ -17,7 +17,7 @@ vi.mock('$lib/managers/auth-manager.svelte', () => ({
   authManager: { user: { id: 'me', isAdmin: false, name: 'Me', email: 'me@example.com' }, params: {}, captureSession },
 }));
 vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
-  featureFlagsManager: { value: { map: false } },
+  featureFlagsManager: { value: { map: false, prints: true } },
 }));
 
 const me = userAdminFactory.build({ id: 'me', name: 'Me' });
@@ -193,6 +193,43 @@ describe('AlbumHeader', () => {
     expect(more.getByRole('menuitem', { name: 'Edit details…' })).toBeInTheDocument();
     expect(more.getByRole('menuitem', { name: /Delete album/ })).toBeInTheDocument();
     expect(more.queryByRole('menuitem', { name: /Leave album/ })).toBeNull();
+  });
+
+  // FL-1066 / FL-1068 (approved mock FL-857): the Print group in More actions.
+  it('orders prints of the album and starts a photo book from it', async () => {
+    sdkMock.searchAssets.mockResolvedValue({ assets: { items: [{ id: 'a' }, { id: 'b' }], nextPage: null } } as never);
+    renderHeader(albumAs(AlbumUserRole.Owner));
+
+    let more = await openMore();
+    expect(more.getByRole('group', { name: 'Print' })).toBeInTheDocument();
+    await fireEvent.click(more.getByRole('menuitem', { name: 'Order prints' }));
+    await waitFor(() => expect(goto).toHaveBeenCalledWith('/prints?view=order&step=product&photos=a%2Cb'));
+    expect(sdkMock.searchAssets).toHaveBeenCalledWith({
+      metadataSearchDto: expect.objectContaining({ albumIds: ['album-1'], type: 'IMAGE' }),
+    });
+
+    more = await openMore();
+    await fireEvent.click(more.getByRole('menuitem', { name: 'Make a book' }));
+    expect(goto).toHaveBeenCalledWith('/prints?view=book&source=album%3Aalbum-1');
+  });
+
+  it('offers no Print group on a server without prints (FL-754)', async () => {
+    featureFlagsManager.value.prints = false;
+    renderHeader(albumAs(AlbumUserRole.Owner));
+    const more = await openMore();
+    expect(more.queryByRole('group', { name: 'Print' })).toBeNull();
+    featureFlagsManager.value.prints = true;
+  });
+
+  it('offers no Print group in a shared space or a Locked album', async () => {
+    const { unmount } = renderHeader(albumAs(AlbumUserRole.Editor, { kind: AlbumKind.Space, albumName: 'Family' }));
+    let more = await openMore();
+    expect(more.queryByRole('menuitem', { name: 'Order prints' })).toBeNull();
+    unmount();
+
+    renderHeader(albumAs(AlbumUserRole.Owner, { kind: AlbumKind.Album, isLocked: true }));
+    more = await openMore();
+    expect(more.queryByRole('menuitem', { name: 'Make a book' })).toBeNull();
   });
 
   it('hides preservation export for a Locked album', async () => {

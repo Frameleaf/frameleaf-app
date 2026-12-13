@@ -51,6 +51,7 @@ export const RESERVED_BASE_PATHS: ReadonlySet<string> = new Set([
   'photography',
   'photos',
   'places',
+  'prints',
   'pro',
   'raw-support',
   'recently-added',

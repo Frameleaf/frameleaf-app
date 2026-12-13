@@ -65,6 +65,7 @@
     mdiPaletteOutline,
     mdiCloudUploadOutline,
     mdiPlus,
+    mdiPrinterOutline,
     mdiRestore,
     mdiShieldCheckOutline,
     mdiSort,
@@ -132,6 +133,7 @@
   import { loadWorkflowSummaries, type WorkflowSummary } from '$lib/frameleaf/photography/workflow-api';
   import { DURATION, ICON_SIZE } from '$lib/frameleaf/tokens';
   import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { Route } from '$lib/route';
   import { getAssetMediaUrl } from '$lib/utils';
   import { locale } from '$lib/stores/preferences.store';
@@ -146,6 +148,7 @@
     | 'payment-links'
     | 'booking-types'
     | 'payments'
+    | 'print-store'
     | 'shoots'
     | 'branding'
     | 'watermarks'
@@ -478,42 +481,46 @@
           ? $t('campaign_title')
           : section === 'payments'
             ? $t('frameleaf_clients_payments')
-            : section === 'payment-links'
-              ? $t('frameleaf_clients_payment_links')
-              : section === 'booking-types'
-                ? $t('frameleaf_clients_bookings')
-                : section === 'settings'
-                  ? $t('settings')
-                  : section === 'branding'
-                    ? $t('frameleaf_photography_branding')
-                    : section === 'watermarks'
-                      ? $t('frameleaf_photography_watermarks')
-                      : section === 'website'
-                        ? $t('frameleaf_photography_website')
-                        : section === 'publishing'
-                          ? $t('frameleaf_photography_publishing')
-                          : isShootSection(section)
-                            ? $t(shootSectionKeys[section])
-                            : (active?.name ?? $t('frameleaf_photography_shoots')),
+            : section === 'print-store'
+              ? $t('frameleaf_clients_print_store_title')
+              : section === 'payment-links'
+                ? $t('frameleaf_clients_payment_links')
+                : section === 'booking-types'
+                  ? $t('frameleaf_clients_bookings')
+                  : section === 'settings'
+                    ? $t('settings')
+                    : section === 'branding'
+                      ? $t('frameleaf_photography_branding')
+                      : section === 'watermarks'
+                        ? $t('frameleaf_photography_watermarks')
+                        : section === 'website'
+                          ? $t('frameleaf_photography_website')
+                          : section === 'publishing'
+                            ? $t('frameleaf_photography_publishing')
+                            : isShootSection(section)
+                              ? $t(shootSectionKeys[section])
+                              : (active?.name ?? $t('frameleaf_photography_shoots')),
   );
   const subtitle = $derived(
     (['settings', 'campaigns', 'payments', 'contracts', 'invoices', 'payment-links'] as Section[]).includes(section)
       ? ''
       : section === 'booking-types'
         ? $t('frameleaf_clients_bookings_lead')
-        : section === 'branding'
-          ? $t('frameleaf_photography_branding_lead')
-          : section === 'watermarks'
-            ? $t('frameleaf_photography_watermarks_lead')
-            : section === 'website'
-              ? $t('frameleaf_photography_website_lead')
-              : section === 'publishing'
-                ? $t('frameleaf_photography_publishing_lead')
-                : isShootSection(section)
-                  ? $t(sectionLeads[section])
-                  : active
-                    ? `${active.client} · ${$t(shootTypeKeys[active.type])} · ${dateLabel(active.date)}`
-                    : $t('frameleaf_photography_shoots_lead'),
+        : section === 'print-store'
+          ? $t('frameleaf_clients_print_store_lead')
+          : section === 'branding'
+            ? $t('frameleaf_photography_branding_lead')
+            : section === 'watermarks'
+              ? $t('frameleaf_photography_watermarks_lead')
+              : section === 'website'
+                ? $t('frameleaf_photography_website_lead')
+                : section === 'publishing'
+                  ? $t('frameleaf_photography_publishing_lead')
+                  : isShootSection(section)
+                    ? $t(sectionLeads[section])
+                    : active
+                      ? `${active.client} · ${$t(shootTypeKeys[active.type])} · ${dateLabel(active.date)}`
+                      : $t('frameleaf_photography_shoots_lead'),
   );
   const summaryFor = (id: string) => workflowSummaries.find((row) => row.shootId === id);
   /** The shoot whose pages the rail lists: the open one, else the one opened last, else the newest. */
@@ -1138,7 +1145,7 @@
         {/each}
       {/if}
       <p class="phw-rail-heading">{$t('frameleaf_photography_studio_heading')}</p>
-      {#each [['contracts', $t('frameleaf_clients_contract_title'), mdiFileDocumentOutline], ['invoices', $t('frameleaf_clients_invoice_title'), mdiReceiptTextOutline], ['campaigns', $t('campaign_title'), mdiEmailOutline], ['booking-types', $t('frameleaf_clients_bookings'), mdiCalendarOutline], ['payment-links', $t('frameleaf_clients_payment_links'), mdiLinkVariant], ['payments', $t('frameleaf_clients_payments'), mdiCreditCardOutline], ['website', $t('frameleaf_photography_website'), mdiWeb], ['watermarks', $t('frameleaf_photography_watermarks'), mdiBrushOutline], ['branding', $t('frameleaf_photography_branding'), mdiPaletteOutline], ['publishing', $t('frameleaf_photography_publishing'), mdiCloudUploadOutline], ['settings', $t('settings'), mdiTune]] as const as [id, label, icon] (id)}
+      {#each [['contracts', $t('frameleaf_clients_contract_title'), mdiFileDocumentOutline], ['invoices', $t('frameleaf_clients_invoice_title'), mdiReceiptTextOutline], ['campaigns', $t('campaign_title'), mdiEmailOutline], ['booking-types', $t('frameleaf_clients_bookings'), mdiCalendarOutline], ['payment-links', $t('frameleaf_clients_payment_links'), mdiLinkVariant], ['payments', $t('frameleaf_clients_payments'), mdiCreditCardOutline], ...(featureFlagsManager.value.prints ? ([['print-store', $t('frameleaf_clients_print_store_title'), mdiPrinterOutline]] as const) : []), ['website', $t('frameleaf_photography_website'), mdiWeb], ['watermarks', $t('frameleaf_photography_watermarks'), mdiBrushOutline], ['branding', $t('frameleaf_photography_branding'), mdiPaletteOutline], ['publishing', $t('frameleaf_photography_publishing'), mdiCloudUploadOutline], ['settings', $t('settings'), mdiTune]] as const as [id, label, icon] (id)}
         <button
           type="button"
           aria-current={section === id ? 'page' : undefined}
@@ -1237,6 +1244,11 @@
         <PhotographyCampaigns shoots={workspace.shoots} />
       {:else if section === 'payments'}
         <PhotographyPayments studioName={studio?.name ?? ''} />
+      {:else if section === 'print-store' && featureFlagsManager.value.prints}
+        <!-- FL-1070: loaded when opened, like Bookings (bundle budget). -->
+        {#await import('$lib/components/frameleaf/prints/PrintStore.svelte') then { default: PrintStore }}
+          <PrintStore />
+        {/await}
       {:else if section === 'booking-types'}
         <!-- FL-1606: loaded when opened, so it isn't part of what /photography loads up front (bundle budget). -->
         {#await import('$lib/components/frameleaf/PhotographyBookings.svelte') then { default: PhotographyBookings }}
