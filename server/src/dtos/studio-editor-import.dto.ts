@@ -8,8 +8,8 @@ export const StudioEditorImportSourceSchema = z
   .meta({ id: 'StudioEditorImportSource' });
 
 export const StudioEditorImportStepSchema = z
-  .enum(['reading', 'media', 'building', 'checking', 'done'])
-  .describe('What the job is doing: reading the file, finding media, building the project, checking it')
+  .enum(['reading', 'media', 'building', 'checking', 'comparing', 'done'])
+  .describe('What the job is doing: reading the file, finding media, building the project, checking it, comparing it with the movie of the original')
   .meta({ id: 'StudioEditorImportStep' });
 
 export const StudioEditorImportMatchSchema = z
@@ -147,6 +147,33 @@ export const StudioEditorImportBuildSchema = z
         total: z.int().min(0),
       })
       .meta({ id: 'StudioEditorImportMediaTotals' }),
+    match: z
+      .object({
+        compared: z.boolean().describe('Whether the imported timeline was compared with the movie'),
+        reason: z
+          .enum(['no-render-worker', 'not-renderable', 'render-failed', 'movie-unreadable'])
+          .nullable()
+          .describe('Why it was not compared')
+          .meta({ id: 'StudioEditorImportMovieMatchReason' }),
+        movie: z.string().describe('The movie’s file name'),
+        clips: z.int().min(0).describe('Clips compared'),
+        close: z.int().min(0).describe('Clips that match closely'),
+        low: z
+          .array(
+            z
+              .object({
+                clip: z.string().describe('The clip’s name'),
+                atSeconds: z.number().min(0).meta({ format: 'double' }).describe('Where it starts on the timeline'),
+                score: z.int().min(0).max(100).describe('How closely it matches, in percent'),
+              })
+              .meta({ id: 'StudioEditorImportMovieMatchClip' }),
+          )
+          .max(200)
+          .describe('The clips that do not match closely, lowest first'),
+      })
+      .optional()
+      .describe('With a movie of the original: how the imported timeline compares with it, picture by picture')
+      .meta({ id: 'StudioEditorImportMovieMatch' }),
   })
   .meta({ id: 'StudioEditorImportBuildDto' });
 export type StudioEditorImportBuild = z.infer<typeof StudioEditorImportBuildSchema>;

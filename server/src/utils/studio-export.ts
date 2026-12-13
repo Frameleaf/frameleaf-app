@@ -98,6 +98,8 @@ export type StudioExportPublishSnapshot = {
   revision: number;
   /** The result stays with its project until the owner saves it to the library (FL-194). */
   retain?: 'project';
+  /** The server asked for this render itself (FL-2043); it is not announced. */
+  internal?: true;
   /** FL-102: what the result must have, copied from the render's snapshot. */
   contract?: StudioExportContract | null;
   /** FL-162: Smooth motion of the published video, its own job after publication. */

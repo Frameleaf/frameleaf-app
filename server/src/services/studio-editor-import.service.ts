@@ -42,6 +42,7 @@ import { AlbumService } from 'src/services/album.service.js';
 import { AssetMediaService } from 'src/services/asset-media.service.js';
 import { StudioBundleService } from 'src/services/studio-bundle.service.js';
 import { StudioCatalogService } from 'src/services/studio-catalog.service.js';
+import { StudioEditorImportMatchService } from 'src/services/studio-editor-import-match.service.js';
 import { StudioMediaService } from 'src/services/studio-media.service.js';
 import { StudioProjectImportService, studioImportStagePath } from 'src/services/studio-project-import.service.js';
 import { ZipByteSource, ZipEntry, digestZipEntry } from 'src/utils/studio-bundle.js';
@@ -104,7 +105,7 @@ const VIDEO_EXTENSIONS = new Set([
   '.mpeg',
 ]);
 /** Progress through a job: reading, finding media, building, checking. */
-const PROGRESS = { reading: 0, media: 30, building: 60, checking: 90 } as const;
+const PROGRESS = { reading: 0, media: 30, building: 60, checking: 90, comparing: 92 } as const;
 /** Codes that depend on the media the person picks; the check leaves them to the media list. */
 const MEDIA_CODES = new Set(['media-missing', 'media-shorter']);
 
@@ -133,6 +134,9 @@ export const studioEditorImportStep = (
 ): StudioEditorImportDto['step'] => {
   if (status === MediaOperationStatus.Completed) {
     return 'done';
+  }
+  if (progress >= PROGRESS.comparing) {
+    return 'comparing';
   }
   if (progress >= PROGRESS.checking) {
     return 'checking';
@@ -190,6 +194,9 @@ export class StudioEditorImportService {
   private timer?: ReturnType<typeof setInterval>;
   private active?: Promise<void>;
   private movieSweptAt = 0;
+  private stopped = new AbortController();
+  /** Builds waiting for their project to be rendered and compared; they hold up no other import. */
+  private comparing = new Set<Promise<void>>();
 
   constructor(
     private logger: LoggingRepository,
@@ -204,6 +211,7 @@ export class StudioEditorImportService {
     private storage: StorageRepository,
     private media: StudioMediaService,
     private projectImports: StudioProjectImportService,
+    private matches: StudioEditorImportMatchService,
   ) {
     this.logger.setContext(StudioEditorImportService.name);
   }
@@ -490,6 +498,7 @@ export class StudioEditorImportService {
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
   onBootstrap() {
     this.stopping = false;
+    this.stopped = new AbortController();
     this.timer ??= setInterval(() => this.tick(), TICK_MS);
     this.tick();
   }
@@ -499,7 +508,9 @@ export class StudioEditorImportService {
     this.stopping = true;
     clearInterval(this.timer);
     this.timer = undefined;
+    this.stopped.abort();
     await this.active;
+    await Promise.all(this.comparing);
   }
 
   tick() {
@@ -531,11 +542,18 @@ export class StudioEditorImportService {
       if (!job) {
         return;
       }
-      await this.run(job);
+      // A comparison waits for a render, which can take hours: the next import starts meanwhile.
+      await new Promise<void>((next, fail) => {
+        const run: Promise<void> = this.run(job, () => {
+          this.comparing.add(run);
+          next();
+        });
+        run.then(next, fail).finally(() => this.comparing.delete(run));
+      });
     }
   }
 
-  async run({ operation, claimToken }: Job): Promise<void> {
+  async run({ operation, claimToken }: Job, onComparing: () => void = () => {}): Promise<void> {
     if (!isStudioUuid(operation.id) || !isStudioUuid(operation.ownerId) || !isStudioUuid(claimToken)) {
       return;
     }
@@ -560,7 +578,7 @@ export class StudioEditorImportService {
       const result =
         snapshot.stage === 'check'
           ? await this.check(auth, snapshot, step)
-          : await this.build(auth, operation, snapshot, step);
+          : await this.build(auth, operation, snapshot, step, onComparing);
       if (!(await this.operations.beginValidation(operation.id, claimToken, true))) {
         throw new Error('Claim lost');
       }
@@ -877,6 +895,22 @@ export class StudioEditorImportService {
     operation: MediaOperation,
     snapshot: Snapshot,
     step: (value: number) => Promise<void>,
+    onComparing: () => void,
+  ) {
+    const { build, compare } = await this.buildProject(auth, operation, snapshot, step);
+    // The project is saved by now, and its file closed: what follows only adds a score to the report.
+    if (snapshot.movieUploadId) {
+      onComparing();
+      build.match = await compare(snapshot.movieUploadId);
+    }
+    return StudioEditorImportBuildSchema.parse(build) as unknown as Record<string, unknown>;
+  }
+
+  private async buildProject(
+    auth: AuthDto,
+    operation: MediaOperation,
+    snapshot: Snapshot,
+    step: (value: number) => Promise<void>,
   ) {
     return this.read(auth.user.id, snapshot, async ({ project, carried, document }, source, digest) => {
       const timeline = project.timelines[snapshot.timeline ?? -1];
@@ -996,7 +1030,25 @@ export class StudioEditorImportService {
         notices: project.notices ?? [],
         media: counts,
       };
-      return StudioEditorImportBuildSchema.parse(build) as unknown as Record<string, unknown>;
+      const compare = async (movieUploadId: string): Promise<StudioEditorImportBuild['match']> => {
+        await step(PROGRESS.comparing);
+        const movie = await this.getImportUpload(auth.user.id, movieUploadId, 'movie').catch(() => null);
+        if (!movie) {
+          return { compared: false, reason: 'movie-unreadable', movie: '', clips: 0, close: 0, low: [] };
+        }
+        return this.matches.compare(auth, {
+          operationId: operation.id,
+          name,
+          envelope: checked.envelope,
+          graphBytes: checked.graphBytes,
+          items: graph.timeline.items,
+          fps,
+          movie: { path: movie.path, name: movie.originalFileName },
+          step: (fraction) => step(PROGRESS.comparing + Math.floor(fraction * (99 - PROGRESS.comparing))),
+          signal: this.stopped.signal,
+        });
+      };
+      return { build, compare };
     });
   }
 

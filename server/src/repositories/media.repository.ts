@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { parentPort } from 'node:worker_threads';
@@ -915,6 +916,56 @@ export class MediaRepository {
       colorTransfer: text(stream.color_transfer),
       meanLuma: Math.round((sum / (pixels.length / 3)) * 10) / 10,
     };
+  }
+
+  /**
+   * FL-2043: how alike two movies are, picture by picture: the structural similarity (SSIM, 0 to 1) of
+   * their grey pictures at each 1/`rate` second, until the shorter one ends.
+   */
+  async compareVideoFrames(
+    first: string,
+    second: string,
+    { width, height, rate }: { width: number; height: number; rate: number },
+    signal?: AbortSignal,
+  ): Promise<number[]> {
+    signal?.throwIfAborted();
+    const small = `fps=${rate},scale=${width}:${height}:flags=area,format=gray,setsar=1`;
+    const protocols = ['-protocol_whitelist', 'file,pipe'];
+    const child = spawn(
+      'ffmpeg',
+      [
+        ...['-hide_banner', '-v', 'error', '-nostdin'],
+        ...[...protocols, '-i', first, ...protocols, '-i', second],
+        '-filter_complex',
+        `[0:v:0]${small}[a];[1:v:0]${small}[b];[a][b]ssim=stats_file=-:shortest=1`,
+        ...['-an', '-sn', '-dn', '-f', 'null', '-'],
+      ],
+      { stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    const lifetime = superviseMediaProcess(child, { signal, progress: () => {} });
+    let stderr = '';
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr = (stderr + chunk.toString()).slice(-4096);
+    });
+    const closed = new Promise<number | null>((resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', resolve);
+    });
+    // Handled here too, so a spawn failure while the lines are read is not an unhandled rejection.
+    closed.catch(() => {});
+    const scores: number[] = [];
+    for await (const line of createInterface({ input: child.stdout })) {
+      const score = Number(/ All:([\d.]+)/.exec(line)?.[1]);
+      if (Number.isFinite(score)) {
+        scores.push(score);
+        lifetime.progress(scores.length);
+      }
+    }
+    const code = await closed;
+    if (lifetime.error() || code !== 0) {
+      throw lifetime.error() ?? new Error(`ffmpeg could not compare the movies: ${stderr.trim()}`);
+    }
+    return scores;
   }
 
   private readFramePixels(input: string, signal?: AbortSignal): Promise<Buffer> {
