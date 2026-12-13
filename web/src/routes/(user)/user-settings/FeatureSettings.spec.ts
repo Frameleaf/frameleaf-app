@@ -119,6 +119,15 @@ describe('FeatureSettings: Tools & sidebar (ACCOUNT-P4)', () => {
       expect(tools.set).toHaveBeenCalledWith('memories.onThisDayPush', false);
     });
 
+    it('has its options under the whole row, not squeezed in beside the row’s switches', () => {
+      render(FeatureSettings);
+      const options = screen.getByText('Memories options');
+      expect(options.closest('[role="rowheader"]')).toBeNull();
+      const cells = within(options.closest<HTMLElement>('[role="row"]')!).getAllByRole('cell');
+      expect(cells).toHaveLength(3);
+      expect(cells[2]).toContainElement(options);
+    });
+
     it('is held off until a phone or tablet can get notifications', async () => {
       occasions.listPushDevices.mockResolvedValue({ devices: [] });
       render(FeatureSettings);
