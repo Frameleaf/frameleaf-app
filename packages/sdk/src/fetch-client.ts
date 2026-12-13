@@ -14847,6 +14847,12 @@ export type MemorySlimAssetDto = {
     /** Asset width */
     width: number | null;
 };
+export type MemorySourceSpaceDto = {
+    /** Shared space ID */
+    id: string;
+    /** The shared space name */
+    name: string;
+};
 export type MemoryResponseDto = {
     /** The items; empty when the search asked for `slim` */
     assets: AssetResponseDto[];
@@ -14877,6 +14883,8 @@ export type MemoryResponseDto = {
     showAt?: string;
     /** The items in the same order, when the search asked for `slim` */
     slimAssets?: MemorySlimAssetDto[];
+    /** The shared space this memory's items come from; absent for the owner's own memories */
+    sourceSpace?: MemorySourceSpaceDto;
     /** The owner's own title, when they set one */
     title: string | null;
     "type": MemoryType;
@@ -21878,6 +21886,8 @@ export type SharedSpaceMembersResponseDto = {
     canEditDetails?: boolean;
     /** The owner's switch: editors may name people and change the date, place and description of items in the space */
     editorsCanEditDetails?: boolean;
+    /** The caller's own switch: items from this space may appear in their memories */
+    includeInMemories?: boolean;
     /** Members and pending invitations, owner first */
     members: SharedSpaceMemberResponseDto[];
 };
@@ -21922,8 +21932,10 @@ export type SharedSpacePersonRenameDto = {
     name: string;
 };
 export type SharedSpaceSettingsDto = {
-    /** Editors may name people and change the date, place and description of items in the space. Each change is listed and can be undone. */
-    editorsCanEditDetails: boolean;
+    /** Editors may name people and change the date, place and description of items in the space. Each change is listed and can be undone. Only the owner may change it. */
+    editorsCanEditDetails?: boolean;
+    /** The caller's own switch: items from this space may appear in their memories. Any member may change it. */
+    includeInMemories?: boolean;
 };
 export type MySmartAlbumDto = {
     albumId: string;

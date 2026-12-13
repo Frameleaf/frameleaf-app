@@ -972,6 +972,20 @@ where
       )
   )
   and (
+    "memory"."sourceSpaceId" is null
+    or exists (
+      select
+      from
+        album_user as space_member
+        inner join album as space_album on space_album.id = space_member."albumId"
+      where
+        space_member."albumId" = "memory"."sourceSpaceId"
+        and space_member."userId" = "memory"."ownerId"
+        and space_member."includeInMemories"
+        and space_album."deletedAt" is null
+    )
+  )
+  and (
     not exists (
       select
         "memory_asset"."memoriesId"
