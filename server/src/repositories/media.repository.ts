@@ -489,8 +489,14 @@ export class MediaRepository {
     return sharpProcessPool.run('renderFontSpecimen', args, AbortSignal.any(signals));
   }
 
-  async generateThumbnail(input: string | Buffer, options: GenerateThumbnailOptions, output: string): Promise<void> {
-    return sharpProcessPool.run('generateThumbnail', [input, options, output]);
+  async generateThumbnail(
+    input: string | Buffer,
+    options: GenerateThumbnailOptions,
+    output: string,
+    /** Outside a job, a limit of the caller's own (FL-980: a first view's time budget). */
+    signal?: AbortSignal,
+  ): Promise<void> {
+    return sharpProcessPool.run('generateThumbnail', [input, options, output], signal);
   }
 
   async generateImageThumbnails(

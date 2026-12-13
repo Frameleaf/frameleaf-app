@@ -15,6 +15,7 @@ import {
   JobName,
   JobStatus,
   LibraryImportPathReason,
+  LibraryThumbnailMode,
   UserStatus,
 } from 'src/enum.js';
 import { LibraryService } from 'src/services/library.service.js';
@@ -599,6 +600,22 @@ describe(LibraryService.name, () => {
 
         await expect(sut.create(dto)).resolves.toMatchObject({ readOnly: true });
         expect(mocks.library.create).toHaveBeenCalledWith(expect.objectContaining({ readOnly: true }));
+      });
+
+      it('makes thumbnails ahead unless asked to make them when first viewed (FL-980)', async () => {
+        mocks.library.create.mockResolvedValue(factory.library());
+        await expect(sut.create({ ownerId: authStub.admin.user.id })).resolves.toMatchObject({
+          thumbnailMode: LibraryThumbnailMode.Ahead,
+        });
+        expect(mocks.library.create).toHaveBeenLastCalledWith(expect.objectContaining({ thumbnailMode: undefined }));
+
+        mocks.library.create.mockResolvedValue({ ...factory.library(), thumbnailMode: LibraryThumbnailMode.OnDemand });
+        await expect(
+          sut.create({ ownerId: authStub.admin.user.id, thumbnailMode: LibraryThumbnailMode.OnDemand }),
+        ).resolves.toMatchObject({ thumbnailMode: LibraryThumbnailMode.OnDemand });
+        expect(mocks.library.create).toHaveBeenLastCalledWith(
+          expect.objectContaining({ thumbnailMode: LibraryThumbnailMode.OnDemand }),
+        );
       });
 
       it('makes folder albums only when asked (FL-838)', async () => {

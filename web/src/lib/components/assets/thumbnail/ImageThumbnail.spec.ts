@@ -209,6 +209,107 @@ describe('ImageThumbnail component', () => {
   });
 });
 
+// FL-980: a library that makes previews when first viewed answers with a 1×1 placeholder while it makes one.
+describe('a thumbnail made when first viewed (FL-980)', () => {
+  const url = '/api/assets/a/thumbnail?size=thumbnail';
+  let probes: HTMLImageElement[];
+
+  const sized = (element: HTMLImageElement, size: number) => {
+    Object.defineProperties(element, {
+      naturalWidth: { value: size, configurable: true },
+      naturalHeight: { value: size, configurable: true },
+    });
+  };
+  const answer = async (element: HTMLImageElement, size: number) => {
+    sized(element, size);
+    await fireEvent.load(element);
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    probes = [];
+    vi.stubGlobal('Image', function FakeImage() {
+      const element = document.createElement('img');
+      probes.push(element);
+      return element;
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('shows a plain bordered square, not the stretched placeholder, and does not call it loaded', async () => {
+    const onComplete = vi.fn();
+    const { baseElement } = render(ImageThumbnail, { url, altText: 'Test image', widthStyle: '200px', onComplete });
+    await answer(baseElement.querySelector('img')!, 1);
+
+    expect(baseElement.querySelector('img')).toBeNull();
+    const square = baseElement.querySelector<HTMLElement>('[data-thumbnail-waiting]')!;
+    expect(square).toHaveClass('fl-thumb-waiting');
+    expect(square).toHaveAccessibleName('frameleaf_thumbnail_pending');
+    expect(square.style.width).toBe('200px');
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  it('asks again behind the square, waiting longer each time, and shows the thumbnail once it is made', async () => {
+    const onComplete = vi.fn();
+    const { baseElement } = render(ImageThumbnail, { url, altText: 'Test image', widthStyle: '200px', onComplete });
+    await answer(baseElement.querySelector('img')!, 1);
+
+    await vi.advanceTimersByTimeAsync(999);
+    expect(probes).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(probes[0]).toHaveAttribute('src', `${url}&retry=1`);
+    await answer(probes[0], 1);
+
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(probes).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(probes[1]).toHaveAttribute('src', `${url}&retry=2`);
+    await answer(probes[1], 250);
+
+    expect(baseElement.querySelector('[data-thumbnail-waiting]')).toBeNull();
+    const image = baseElement.querySelector('img')!;
+    expect(image).toHaveAttribute('src', `${url}&retry=2`);
+    await answer(image, 250);
+    expect(image).toHaveAttribute('alt', 'Test image');
+    expect(onComplete).toHaveBeenCalledWith(false);
+  });
+
+  it('stops asking after eight tries', async () => {
+    const { baseElement } = render(ImageThumbnail, { url, altText: 'Test image', widthStyle: '200px' });
+    await answer(baseElement.querySelector('img')!, 1);
+    for (let index = 0; index < 8; index++) {
+      await vi.advanceTimersByTimeAsync(30_000);
+      await answer(probes[index], 1);
+    }
+
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(probes).toHaveLength(8);
+    expect(baseElement.querySelector('[data-thumbnail-waiting]')).not.toBeNull();
+  });
+
+  it('stops asking when the tile leaves the screen', async () => {
+    const { baseElement, unmount } = render(ImageThumbnail, { url, altText: 'Test image', widthStyle: '200px' });
+    await answer(baseElement.querySelector('img')!, 1);
+    unmount();
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(probes).toHaveLength(0);
+  });
+
+  it('does nothing more for an ordinary thumbnail', async () => {
+    const { baseElement } = render(ImageThumbnail, { url, altText: 'Test image', widthStyle: '200px' });
+    await answer(baseElement.querySelector('img')!, 250);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(probes).toHaveLength(0);
+    expect(baseElement.querySelector('[data-thumbnail-waiting]')).toBeNull();
+    expect(baseElement.querySelector('img')).toHaveAttribute('alt', 'Test image');
+  });
+});
+
 // FL-1457 (FL-1409 leftover): the pending placeholder's band of light does not move under reduced motion. Component
 // styles are not applied under jsdom, so this reads the stylesheet: the band animates, and the reduced-motion block
 // stops it.
