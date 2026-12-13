@@ -8,6 +8,8 @@ import {
   addBookmarksToAlbum,
   removeAssetFromAlbum,
   removeBookmarksFromAlbum,
+  restoreAssets,
+  restoreBookmark,
   bulkTagAssets,
   BulkIdErrorReason,
   addBookmarkTags,
@@ -224,7 +226,7 @@ export const setLibraryItemsScope = async (
   assertCurrent();
 };
 
-/** Move the selected files and links to the trash; both can be restored from there. */
+/** Move the selected files and links to the trash, and say what moved; both can be restored from there. */
 export const trashLibraryItems = async (items: LibraryItemDto[], keys: string[], ownerId: string, current: Current) => {
   const assertCurrent = guard(current);
   assertCurrent();
@@ -238,4 +240,19 @@ export const trashLibraryItems = async (items: LibraryItemDto[], keys: string[],
     await trashBookmark({ id });
   }
   assertCurrent();
+  return { assets, bookmarks };
 };
+
+/** FL-2026: take that move back. Nothing about the items changed in the trash, so this is all there is to it. */
+export const restoreLibraryItems = async (moved: { assets: string[]; bookmarks: string[] }) => {
+  for (const ids of chunk(moved.assets)) {
+    await restoreAssets({ bulkIdsDto: { ids } });
+  }
+  for (const id of moved.bookmarks) {
+    await restoreBookmark({ id });
+  }
+};
+
+/** What an item is called: a file's name, or a link's title or address. */
+export const libraryItemName = (item: LibraryItemDto) =>
+  item.kind === LibraryAssetItemKind.Asset ? item.asset.originalFileName : item.bookmark.title.trim() || item.bookmark.url;

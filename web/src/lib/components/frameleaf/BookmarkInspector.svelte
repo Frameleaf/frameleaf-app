@@ -25,7 +25,7 @@
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
   import { getAssetMediaUrl } from '$lib/utils';
   import { Icon } from '@frameleaf/ui';
-  import { mdiClose, mdiLinkVariantPlus, mdiOpenInNew, mdiWeb } from '@mdi/js';
+  import { mdiClose, mdiLinkVariantPlus, mdiOpenInNew, mdiTrashCanOutline, mdiWeb } from '@mdi/js';
   import { onDestroy } from 'svelte';
   import { t } from 'svelte-i18n';
 
@@ -35,6 +35,7 @@
     onClose,
     onChange,
     onChooseColor,
+    onTrash,
   }: {
     id: string;
     bookmark?: BookmarkResponseDto;
@@ -42,6 +43,8 @@
     onChange?: (bookmark: BookmarkResponseDto) => void;
     /** A colour from the link's picture finds similar items (prototype `Inspector` Colours). */
     onChooseColor?: (color: ColorFilter) => void;
+    /** FL-2026: "Move to trash" at the foot of Details, as for a file; the owner's only. */
+    onTrash?: (bookmark: BookmarkResponseDto) => void;
   } = $props();
   /** The link's own tags (bookmark tag API), as tag records for the editor; null until read. */
   let tags = $state<TagResponseDto[] | null>(null);
@@ -244,6 +247,12 @@
         given={bookmarkSources(detail)}
         fallbackVia={{ icon: mdiLinkVariantPlus, label: $t('frameleaf_boards_save_link') }}
       />
+      {#if owner && onTrash}
+        {@const shown = detail}
+        <button type="button" class="fl-bookmark-trash fl-control" onclick={() => onTrash(shown)}>
+          <Icon icon={mdiTrashCanOutline} size="18" aria-hidden />{$t('frameleaf_boards_move_to_trash')}
+        </button>
+      {/if}
     {:else if !failed}<div role="status" aria-busy="true" aria-label={$t('loading')}>
         <Skeleton variant="block" aspect="16 / 9" /><Skeleton variant="text" lines={4} />
       </div>{/if}
@@ -295,6 +304,20 @@
     object-fit: contain;
     color: var(--fl-muted);
     background: var(--fl-raised);
+    border-radius: var(--fl-radius-control);
+  }
+  /* Details' own button (LibraryWorkInspector `.action.danger`). */
+  .fl-bookmark-trash {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    justify-content: center;
+    gap: var(--fl-space-2);
+    min-height: var(--fl-control-height);
+    padding: 0 var(--fl-space-3);
+    color: var(--fl-danger);
+    background: var(--fl-raised);
+    border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-control);
   }
   .fl-bookmark-open {

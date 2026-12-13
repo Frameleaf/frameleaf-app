@@ -4,11 +4,12 @@ import { InjectKysely } from 'nestjs-kysely';
 import { randomUUID } from 'node:crypto';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
-import type { TrashReviewRow, TrashScopeRow } from 'src/utils/trash-review.js';
+import type { TrashBookmarkRow, TrashReviewRow, TrashScopeRow } from 'src/utils/trash-review.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { TrashItemSort, UtilityActivityAction, UtilityActivityTool } from 'src/dtos/trash.dto.js';
 import { AssetStatus, AssetType, AssetVisibility, LibraryScope } from 'src/enum.js';
 import { AssetLocalEffectRepository } from 'src/repositories/asset-local-effect.repository.js';
+import { owned as ownedBookmark } from 'src/repositories/bookmark.repository.js';
 import {
   type DuplicateUndoClaim,
   requireDuplicateUndoClaim,
@@ -37,7 +38,9 @@ import { getLockedOwnerId, isLocked, isNotLocked } from 'src/utils/locked.js';
 import { resendSharedDetails } from 'src/utils/shared-details.js';
 import {
   TrashReviewAction,
+  bookmarkName,
   escapeLikeTerm,
+  isLinkPictureName,
   toByteCount,
   trashActionSourceStatus,
   trashActionTargetStatus,
@@ -55,6 +58,14 @@ export type TrashScopeOptions = {
   /** FL-1986: only items with this scope; a trash asked from Photos never takes an item that is also in Boards. */
   libraryScope?: LibraryScope;
 };
+/** FL-2026: the saved links a reviewed action also covers, read with this session's bookmark rules. */
+export type TrashBookmarkChange = {
+  auth: AuthDto;
+  /** The chosen links; without it every link in the trash the session can see. */
+  ids?: string[];
+  /** Told, inside the transaction, what changed: the links, and the pictures deleted with them. */
+  changed: (bookmarkIds: string[], pictureIds: string[]) => void;
+};
 export type TrashItemsOptions = TrashScopeOptions & {
   terms: string[];
   type?: AssetType;
@@ -63,6 +74,8 @@ export type TrashItemsOptions = TrashScopeOptions & {
   order: TrashItemSort;
   page: number;
   size: number;
+  /** FL-2026: also, or only, this session's saved links. */
+  bookmarks?: { auth: AuthDto; only: boolean };
 };
 export type TrashItemRow = {
   id: string;
@@ -73,6 +86,7 @@ export type TrashItemRow = {
   deletedAt: Date | null;
   isLocked: boolean;
   isOffline: boolean;
+  bookmark?: { url: string; previewAssetId: string | null; libraryScope: LibraryScope; albumNames: string[] };
 };
 /** One item of a utility activity entry, as stored: what it was when it was moved. */
 export type UtilityActivityItem = {
@@ -183,27 +197,40 @@ export class TrashRepository {
    * items), and how many were deleted before `before`: what a shorter keep time removes tonight.
    */
   getEveryone(before: Date) {
-    return this.db
+    // FL-2026: saved links wait here too; they take next to no space.
+    const waiting = this.db
       .selectFrom('asset')
-      .innerJoin('user', 'user.id', 'asset.ownerId')
       .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
       .where('asset.status', '=', AssetStatus.Trashed)
       .where('asset.deletedAt', 'is not', null)
       .where('asset.visibility', '!=', AssetVisibility.Hidden)
+      .select(['asset.ownerId', 'asset.deletedAt', sql<string>`coalesce(asset_exif."fileSizeInByte", 0)`.as('bytes')])
+      .unionAll(
+        this.db
+          .selectFrom('bookmark')
+          .where('bookmark.deletedAt', 'is not', null)
+          .select(['bookmark.ownerId', 'bookmark.deletedAt', sql<string>`0::bigint`.as('bytes')]),
+      );
+    return this.db
+      .selectFrom(waiting.as('item'))
+      .innerJoin('user', 'user.id', 'item.ownerId')
       .groupBy(['user.id', 'user.name'])
       .select((eb) => [
         'user.id as userId',
         'user.name as name',
         eb.fn.countAll<string>().as('count'),
-        sql<string>`coalesce(sum(asset_exif."fileSizeInByte"), 0)`.as('bytes'),
-        sql<Date | null>`min(asset."deletedAt")`.as('oldestDeletedAt'),
-        sql<string>`count(*) filter (where asset."deletedAt" < ${before})`.as('older'),
+        sql<string>`coalesce(sum(item.bytes), 0)`.as('bytes'),
+        sql<Date | null>`min(item."deletedAt")`.as('oldestDeletedAt'),
+        sql<string>`count(*) filter (where item."deletedAt" < ${before})`.as('older'),
       ])
       .orderBy(sql`count(*)`, 'desc')
       .execute();
   }
   /** One page of the owner's trash, filtered and ordered as the page asks, with the matching total. */
   async getItems(userId: string, options: TrashItemsOptions) {
+    if (options.bookmarks) {
+      return this.getItemsWithBookmarks(userId, { ...options, bookmarks: options.bookmarks });
+    }
     const filtered = this.scope(this.db, userId, 'listed', options)
       .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
       .$if(!!options.type, (qb) => qb.where('asset.type', '=', options.type as AssetType))
@@ -256,14 +283,265 @@ export class TrashRepository {
     rows.splice(options.size);
     return { items: rows, hasNextPage, total: Number(count) };
   }
-  /** FL-518: items in every account's Trash deleted before `cutoff` (what the tidy-up removes). */
+  /** This session's own saved links, in the trash or out of it (FL-2026), by the bookmark rules. */
+  private bookmarkScope(db: Kysely<DB>, auth: AuthDto, trashed: boolean) {
+    return db
+      .selectFrom('bookmark')
+      .where(ownedBookmark(auth))
+      .where('bookmark.deletedAt', trashed ? 'is not' : 'is', null);
+  }
+
+  /** FL-2026: how many saved links this session sees in its trash, and the one that goes first. */
+  async getBookmarkSummary(auth: AuthDto) {
+    const { count, oldestDeletedAt } = await this.bookmarkScope(this.db, auth, true)
+      .select((eb) => [
+        eb.fn.countAll<string>().as('count'),
+        sql<Date | null>`min(bookmark."deletedAt")`.as('oldestDeletedAt'),
+      ])
+      .executeTakeFirstOrThrow();
+    return { count: Number(count), oldestDeletedAt: oldestDeletedAt ? new Date(oldestDeletedAt) : null };
+  }
+
+  /**
+   * FL-2026: one page of the trash with saved links among, or instead of, the other items. The page
+   * is cut over both kinds together, in one order, and each kind is then read by its own rules.
+   */
+  private async getItemsWithBookmarks(
+    userId: string,
+    options: TrashItemsOptions & { bookmarks: { auth: AuthDto; only: boolean } },
+  ) {
+    const { auth, only } = options.bookmarks;
+    const matches = (name: ReturnType<typeof sql>) =>
+      sql<boolean>`${sql.join(
+        [
+          sql`true`,
+          ...options.terms.map(
+            (term) => sql`f_unaccent(${name}) ilike '%' || f_unaccent(${escapeLikeTerm(term)}) || '%'`,
+          ),
+        ],
+        sql` and `,
+      )}`;
+    const assets = this.scope(this.db, userId, 'listed', options)
+      .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+      .where(sql<boolean>`${!only}`)
+      .$if(!!options.deletedBefore, (qb) => qb.where('asset.deletedAt', '<=', options.deletedBefore as Date))
+      .where(matches(sql`asset."originalFileName"`))
+      .select([
+        'asset.id',
+        sql<boolean>`false`.as('isBookmark'),
+        'asset.deletedAt',
+        sql<string | null>`asset_exif."fileSizeInByte"`.as('bytes'),
+        sql<string>`asset."originalFileName"::text`.as('name'),
+      ]);
+    const links = this.bookmarkScope(this.db, auth, true)
+      .$if(!!options.deletedBefore, (qb) => qb.where('bookmark.deletedAt', '<=', options.deletedBefore as Date))
+      .where(matches(sql`concat_ws(' ', bookmark.title, bookmark.url)`))
+      .select([
+        'bookmark.id',
+        sql<boolean>`true`.as('isBookmark'),
+        'bookmark.deletedAt',
+        sql<string | null>`null::bigint`.as('bytes'),
+        sql<string>`coalesce(nullif(btrim(bookmark.title), ''), bookmark.url)`.as('name'),
+      ]);
+    const order = {
+      [TrashItemSort.Size]: sql`bytes desc nulls last, id`,
+      [TrashItemSort.Name]: sql`name, id`,
+      [TrashItemSort.Soonest]: sql`"deletedAt", id`,
+      [TrashItemSort.Recent]: sql`"deletedAt" desc, id desc`,
+    }[options.order];
+    const matched = this.db.selectFrom(assets.unionAll(links).as('item'));
+    const { count } = await matched.select((eb) => eb.fn.countAll<string>().as('count')).executeTakeFirstOrThrow();
+    const page = await matched
+      .select(['item.id', 'item.isBookmark'])
+      .orderBy(order)
+      .limit(options.size + 1)
+      .offset((options.page - 1) * options.size)
+      .execute();
+    const hasNextPage = page.length > options.size;
+    page.splice(options.size);
+    const idsOf = (bookmarks: boolean) => page.filter((row) => row.isBookmark === bookmarks).map((row) => row.id);
+
+    const rows = new Map<string, TrashItemRow>();
+    const assetIds = idsOf(false);
+    if (assetIds.length > 0) {
+      const found = await this.scope(this.db, userId, 'listed', options)
+        .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+        .where('asset.id', '=', anyUuid(assetIds))
+        .select([
+          'asset.id',
+          'asset.originalFileName',
+          'asset.type',
+          'asset.status',
+          'asset.deletedAt',
+          'asset.isOffline',
+          'asset_exif.fileSizeInByte',
+          isLocked('asset').as('isLocked'),
+        ])
+        .execute();
+      for (const row of found) rows.set(row.id, row);
+    }
+    const bookmarkIds = idsOf(true);
+    if (bookmarkIds.length > 0) {
+      const found = await this.bookmarkScope(this.db, auth, true)
+        .where('bookmark.id', '=', anyUuid(bookmarkIds))
+        .select([
+          'bookmark.id',
+          'bookmark.title',
+          'bookmark.url',
+          'bookmark.deletedAt',
+          'bookmark.isLocked',
+          'bookmark.previewAssetId',
+          'bookmark.libraryScope',
+          // Only collections this account is in; a Locked one is named only in an unlocked session.
+          sql<string[]>`array(select album."albumName" from album_bookmark membership
+            join album on album.id = membership."albumId" and album."deletedAt" is null
+              and (not album."isLocked" or ${getLockedOwnerId(auth) === auth.user.id})
+            join album_user member on member."albumId" = album.id and member."userId" = ${auth.user.id}::uuid
+            where membership."bookmarkId" = bookmark.id order by membership."createdAt", album.id limit 3)`.as(
+            'albumNames',
+          ),
+        ])
+        .execute();
+      for (const { title, url, previewAssetId, libraryScope, albumNames, ...row } of found) {
+        rows.set(row.id, {
+          ...row,
+          originalFileName: bookmarkName({ title, url }),
+          type: AssetType.Other,
+          status: AssetStatus.Trashed,
+          fileSizeInByte: null,
+          isOffline: false,
+          bookmark: { url, previewAssetId, libraryScope, albumNames },
+        });
+      }
+    }
+    return {
+      items: page.flatMap(({ id }) => {
+        const row = rows.get(id);
+        return row ? [row] : [];
+      }),
+      hasNextPage,
+      total: Number(count),
+    };
+  }
+
+  /** FL-2026: the saved links an action would change, with what the review shows about each. */
+  getReviewBookmarks(
+    auth: AuthDto,
+    action: TrashReviewAction,
+    ids: string[] | undefined,
+  ): Promise<(TrashBookmarkRow & { title: string; url: string })[]> {
+    return this.bookmarkScope(this.db, auth, action !== TrashReviewAction.Trash)
+      .$if(ids !== undefined, (qb) => qb.where('bookmark.id', '=', anyUuid(ids ?? [])))
+      .select([
+        'bookmark.id',
+        'bookmark.ownerId',
+        'bookmark.deletedAt',
+        'bookmark.isLocked',
+        'bookmark.title',
+        'bookmark.url',
+      ])
+      .orderBy('bookmark.id')
+      .execute();
+  }
+
+  /** Change the links `rows` names, which this transaction has locked. Restoring keeps everything else about them. */
+  private async changeBookmarks(trx: Transaction<DB>, action: TrashReviewAction, rows: TrashBookmarkRow[]) {
+    const ids = rows.map((row) => row.id);
+    if (ids.length === 0) {
+      return { ids, pictureIds: [] };
+    }
+    if (trashActionTargetStatus(action) === AssetStatus.Deleted) {
+      return { ids, pictureIds: await this.deleteBookmarks(trx, ids) };
+    }
+    await trx
+      .updateTable('bookmark')
+      .set({ deletedAt: action === TrashReviewAction.Trash ? new Date() : null })
+      .where('id', '=', anyUuid(ids))
+      .execute();
+    return { ids, pictureIds: [] };
+  }
+
+  /**
+   * Remove links for good, with their notes, tags and places in collections (the database cascades).
+   * The picture Save a link stored for a card goes too: it is never shown on its own, and would
+   * turn up in Boards as a file nobody added. Only that picture: one the owner filed, tagged,
+   * rated, shared or locked apart from its link, or that any other link shows, is left alone.
+   */
+  private async deleteBookmarks(trx: Transaction<DB>, ids: string[]): Promise<string[]> {
+    const pictures = await trx
+      .selectFrom('bookmark')
+      .innerJoin('asset', (join) =>
+        join.onRef('asset.id', '=', 'bookmark.previewAssetId').onRef('asset.ownerId', '=', 'bookmark.ownerId'),
+      )
+      .where('bookmark.id', '=', anyUuid(ids))
+      .where('asset.status', '=', AssetStatus.Active)
+      .where('asset.deletedAt', 'is', null)
+      .where('asset.libraryScope', '=', LibraryScope.Design)
+      .where('asset.isFavorite', '=', false)
+      .where('asset.stackId', 'is', null)
+      .where(
+        sql<boolean>`not exists (select 1 from bookmark other where other."previewAssetId" = asset.id and not (other.id = ${anyUuid(ids)}))
+          and not exists (select 1 from album_asset where album_asset."assetId" = asset.id)
+          and not exists (select 1 from tag_asset where tag_asset."assetId" = asset.id)
+          and not exists (select 1 from shared_link_asset where shared_link_asset."assetId" = asset.id)
+          and not exists (select 1 from asset_exif where asset_exif."assetId" = asset.id and asset_exif.rating is not null)
+          and (bookmark."isLocked" or not exists (select 1 from asset_lock where asset_lock."assetId" = asset.id))`,
+      )
+      .select(['asset.id', 'asset.originalFileName', 'bookmark.url'])
+      .execute();
+    const pictureIds = [
+      ...new Set(pictures.filter((row) => isLinkPictureName(row.url, row.originalFileName)).map((row) => row.id)),
+    ];
+    await trx.deleteFrom('bookmark').where('id', '=', anyUuid(ids)).where('deletedAt', 'is not', null).execute();
+    if (pictureIds.length > 0) {
+      await trx
+        .updateTable('asset')
+        .set({ status: AssetStatus.Deleted, deletedAt: new Date() })
+        .where('id', '=', anyUuid(pictureIds))
+        .execute();
+    }
+    return pictureIds;
+  }
+
+  /**
+   * FL-2026: the automatic clean-out. Removes every account's saved links trashed at or before
+   * `cutoff` for good; a link restored since is not in the trash and is never touched. Returns the
+   * pictures that went with them, whose files the caller removes.
+   */
+  async deleteExpiredBookmarks(cutoff: Date): Promise<{ count: number; pictureIds: string[] }> {
+    return this.db.transaction().execute(async (trx) => {
+      const expired = await trx
+        .selectFrom('bookmark')
+        .where('deletedAt', '<=', cutoff)
+        .select('id')
+        .orderBy('id')
+        .forUpdate()
+        .execute();
+      const ids = expired.map((row) => row.id);
+      return { count: ids.length, pictureIds: ids.length > 0 ? await this.deleteBookmarks(trx, ids) : [] };
+    });
+  }
+
+  /** FL-518: items in every account's Trash deleted before `cutoff` (what the tidy-up removes), saved links included. */
   @GenerateSql({ params: [DummyValue.DATE] })
   async countTrashedBefore(cutoff: Date): Promise<number> {
     const { count } = await this.db
-      .selectFrom('asset')
-      .select((eb) => eb.fn.countAll<number>().as('count'))
-      .where('status', '=', AssetStatus.Trashed)
-      .where('deletedAt', '<', cutoff)
+      .selectNoFrom((eb) =>
+        eb(
+          eb
+            .selectFrom('asset')
+            .select((eb) => eb.fn.countAll<number>().as('count'))
+            .where('status', '=', AssetStatus.Trashed)
+            .where('deletedAt', '<', cutoff)
+            .$asScalar(),
+          '+',
+          eb
+            .selectFrom('bookmark')
+            .select((eb) => eb.fn.countAll<number>().as('count'))
+            .where('deletedAt', '<', cutoff)
+            .$asScalar(),
+        ).as('count'),
+      )
       .executeTakeFirstOrThrow();
     return Number(count);
   }
@@ -358,11 +636,12 @@ export class TrashRepository {
     action: TrashReviewAction,
     ids: string[] | undefined,
     options: TrashScopeOptions,
-    verify: (rows: TrashScopeRow[]) => boolean,
+    verify: (rows: TrashScopeRow[], bookmarks: TrashBookmarkRow[]) => boolean,
     auth?: AuthDto,
     capture?: (sequencedAssetIds: string[]) => void,
     duplicateUndo?: DuplicateUndoClaim,
     captureUndoEffects?: (effects: DuplicateUndoEffects) => void,
+    bookmarks?: TrashBookmarkChange,
   ): Promise<string[] | null> {
     if (
       !duplicateUndo &&
@@ -370,7 +649,7 @@ export class TrashRepository {
     )
       return this.db
         .transaction()
-        .execute((trx) => this.applyReviewedWithin(trx, userId, action, ids, options, verify));
+        .execute((trx) => this.applyReviewedWithin(trx, userId, action, ids, options, verify, bookmarks));
     if (duplicateUndo && (action !== TrashReviewAction.Restore || ids === undefined))
       throw new ForbiddenException('duplicate_undo_claim_required');
     if (!duplicateUndo && (auth!.user.id !== userId || auth!.sharedLink))
@@ -446,6 +725,8 @@ export class TrashRepository {
           eligible.map((row) => row.id),
           freshOptions,
           verify,
+          // the links follow the session as it is now, like the assets
+          bookmarks && { ...bookmarks, auth: live! },
         );
         let undoEffects: DuplicateUndoEffects | undefined;
         if (duplicateUndo) {
@@ -586,7 +867,8 @@ export class TrashRepository {
     action: TrashReviewAction,
     ids: string[] | undefined,
     options: TrashScopeOptions,
-    verify: (rows: TrashScopeRow[]) => boolean,
+    verify: (rows: TrashScopeRow[], bookmarks: TrashBookmarkRow[]) => boolean,
+    bookmarks?: TrashBookmarkChange,
   ): Promise<string[] | null> {
     const source = trashActionSourceStatus(action);
     const target = trashActionTargetStatus(action);
@@ -597,8 +879,20 @@ export class TrashRepository {
       .forUpdate()
       .execute();
     const rows = found.map((row) => ({ ...row, isLocked: !!row.isLocked }));
-    if (!verify(rows)) {
+    const links = bookmarks
+      ? await this.bookmarkScope(trx, bookmarks.auth, action !== TrashReviewAction.Trash)
+          .$if(bookmarks.ids !== undefined, (qb) => qb.where('bookmark.id', '=', anyUuid(bookmarks.ids ?? [])))
+          .select(['bookmark.id', 'bookmark.ownerId', 'bookmark.deletedAt', 'bookmark.isLocked'])
+          .orderBy('bookmark.id')
+          .forUpdate()
+          .execute()
+      : [];
+    if (!verify(rows, links)) {
       return null;
+    }
+    if (bookmarks) {
+      const { ids: changed, pictureIds } = await this.changeBookmarks(trx, action, links);
+      bookmarks.changed(changed, pictureIds);
     }
     if (rows.length === 0) {
       return [];

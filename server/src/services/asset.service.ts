@@ -1388,6 +1388,18 @@ export class AssetService extends BaseService {
       advanceJobProgress(assets.length);
     }
 
+    // FL-2026: saved links wait in the trash for the same number of days.
+    const links = await this.trashRepository.deleteExpiredBookmarks(trashedBefore);
+    if (links.count > 0) {
+      this.logger.log(`Permanently deleted ${links.count} saved link(s) from the trash`);
+      advanceJobProgress(links.count);
+    }
+    if (links.pictureIds.length > 0) {
+      await this.jobRepository.queueAll(
+        links.pictureIds.map((id) => ({ name: JobName.AssetDelete, data: { id, deleteOnDisk: true } })),
+      );
+    }
+
     // FL-39: video versions whose asset is gone (left behind while fork writes were disabled, or
     // archived by a handoff return) release their files here.
     const orphanedVersionPaths = await this.assetEditRepository.releaseOrphanedVideoVersions();

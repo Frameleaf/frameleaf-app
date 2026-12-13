@@ -47,12 +47,13 @@ describe(TrashService.name, () => {
 
   beforeEach(() => {
     ({ sut, mocks } = newTestService(TrashService));
+    mocks.trash.getBookmarkSummary.mockResolvedValue({ count: 0, oldestDeletedAt: null });
   });
 
   /** Apply the service's verify callback to `rows`, as the repository does inside its transaction. */
   const applyAgainst = (rows: TrashScopeRow[]) =>
     mocks.trash.applyReviewed.mockImplementation((_userId, _action, _ids, _options, verify) =>
-      Promise.resolve(verify(rows) ? rows.map((row) => row.id) : null),
+      Promise.resolve(verify(rows, []) ? rows.map((row) => row.id) : null),
     );
 
   describe('getEveryone (FL-365)', () => {
@@ -238,6 +239,7 @@ describe(TrashService.name, () => {
         pendingDeletion: 0,
         nextGoesAt: '2026-10-31T00:00:00.000Z',
         freesBytes: 1000,
+        bookmarks: { count: 0, nextGoesAt: null },
       });
       // counted in the database, never by reading every row of the trash
       expect(mocks.trash.getFreedBytes).toHaveBeenCalledWith('user-id', TrashReviewAction.Empty, { privacy: {} });

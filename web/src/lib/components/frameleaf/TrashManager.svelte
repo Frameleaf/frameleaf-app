@@ -21,6 +21,7 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Hero from '$lib/components/frameleaf/settings/kit/Hero.svelte';
   import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
+  import Notice from '$lib/components/frameleaf/settings/kit/Notice.svelte';
   import Pill from '$lib/components/frameleaf/settings/kit/Pill.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
@@ -45,12 +46,16 @@
     TRASH_SELECTION_LIMIT,
     TRASH_SOON_DAYS,
     trashAgeLabel,
+    trashBookmarkFilter,
     trashGoingWithin,
+    trashTargets,
     trashTimeLeft,
     trashTypeFilter,
     withoutIds,
     type TrashMediaFilter,
+    type TrashTargets,
   } from '$lib/frameleaf/trash';
+  import { libraryReferenceUrl } from '$lib/frameleaf/library-reference';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { eventManager } from '$lib/managers/event-manager.svelte';
@@ -64,7 +69,9 @@
     AssetTypeEnum,
     getTrashItems,
     getTrashSummary,
+    LibraryScope,
     reviewTrash,
+    TrashBookmarkFilter,
     TrashItemSort,
     TrashReviewAction,
     type TrashItemResponseDto,
@@ -80,6 +87,7 @@
     mdiDeleteOutline,
     mdiTrashCanOutline,
     mdiDeleteRestore,
+    mdiLinkVariant,
     mdiMagnify,
     mdiMovieOpenOutline,
   } from '@mdi/js';
@@ -93,7 +101,8 @@
 
   let { items = $bindable([]) }: Props = $props();
 
-  type Review = TrashReviewResponseDto & { ids?: string[] };
+  /** `ids`: the chosen rows; `chosen`: the same set as the request names it. */
+  type Review = TrashReviewResponseDto & { ids?: string[]; chosen: ReturnType<typeof requestOf> };
 
   let summary = $state<TrashSummaryResponseDto | null>(null);
   let total = $state(0);
@@ -111,7 +120,7 @@
   let selected = $state.raw<string[]>([]);
   let notice = $state('');
   /** What the last restore put back, so it can be undone while its notice is shown. */
-  let undoIds = $state<string[] | null>(null);
+  let undoIds = $state<TrashTargets | null>(null);
   let error = $state('');
   let busy = $state(false);
 
@@ -133,7 +142,30 @@
 
   const trashEnabled = $derived(featureFlagsManager.value.trash);
   const days = $derived(serverConfigManager.value.trashDays);
-  const available = $derived(summary?.count ?? 0);
+  /** FL-2026: saved links wait here beside photos and videos; the server counts them apart. */
+  const linkCount = $derived(summary?.bookmarks?.count ?? 0);
+  const available = $derived((summary?.count ?? 0) + linkCount);
+  const nextGoesAt = $derived(
+    [summary?.nextGoesAt, summary?.bookmarks?.nextGoesAt].filter((at) => !!at).toSorted()[0] as string | undefined,
+  );
+  /** "8 photos and videos and 2 saved links", leaving out whichever there are none of. */
+  const inWords = (count: number, links: number) => {
+    const media = $t('frameleaf_trash_count_media', { values: { count: count - links } });
+    const saved = $t('frameleaf_trash_count_links', { values: { count: links } });
+    if (links === 0) {
+      return media;
+    }
+    return count === links ? saved : $t('frameleaf_trash_count_both', { values: { media, links: saved } });
+  };
+  const heroTitle = $derived(
+    available === 0
+      ? $t('frameleaf_trash_hero_empty_title')
+      : linkCount === 0
+        ? $t('frameleaf_trash_hero_title', { values: { count: available } })
+        : linkCount === available
+          ? $t('frameleaf_trash_hero_title_links', { values: { count: linkCount } })
+          : $t('frameleaf_trash_hero_title_both', { values: { items: inWords(available, linkCount) } }),
+  );
   /** Missing external-library originals are listed but managed by the library scan, not from here. */
   const actionable = $derived(Math.max(0, available - (summary?.offline ?? 0)));
   const selectable = $derived(items.filter((row) => !row.isOffline));
@@ -229,6 +261,7 @@
       sort,
       ...(appliedQuery.trim() && { query: appliedQuery.trim() }),
       ...(trashTypeFilter(media) && { $type: trashTypeFilter(media) }),
+      ...(trashBookmarkFilter(media) && { bookmarks: trashBookmarkFilter(media) }),
       ...(trashGoingWithin(media) !== undefined && { goingWithinDays: trashGoingWithin(media) }),
     });
 
@@ -377,7 +410,7 @@
    * Every item "Restore all" will put back, when that can be known cheaply: the rows on the page if
    * they are the whole trash, otherwise the trash read page by page. `null` when it cannot be known.
    */
-  const everyRestorableId = async (onPage: string[], whole: boolean): Promise<string[] | null> => {
+  const everyRestorable = async (onPage: TrashTargets, whole: boolean): Promise<TrashTargets | null> => {
     if (whole) {
       return onPage;
     }
@@ -385,18 +418,51 @@
       return null;
     }
     try {
-      const ids: string[] = [];
+      const rows: TrashItemResponseDto[] = [];
       for (let page = 1; ; page++) {
-        const answer = await getTrashItems({ page, size: TRASH_MAX_PAGE_SIZE, sort: TrashItemSort.Recent });
-        ids.push(...answer.items.filter((row) => !row.isOffline).map((row) => row.id));
-        if (!answer.nextPage || ids.length > RESTORE_ALL_UNDO_LIMIT) {
+        const answer = await getTrashItems({
+          page,
+          size: TRASH_MAX_PAGE_SIZE,
+          sort: TrashItemSort.Recent,
+          bookmarks: TrashBookmarkFilter.Include,
+        });
+        rows.push(...answer.items.filter((row) => !row.isOffline));
+        if (!answer.nextPage || rows.length > RESTORE_ALL_UNDO_LIMIT) {
           break;
         }
       }
-      return ids.length > RESTORE_ALL_UNDO_LIMIT ? null : ids;
+      return rows.length > RESTORE_ALL_UNDO_LIMIT ? null : trashTargets(rows);
     } catch {
       return null;
     }
+  };
+
+  /**
+   * What a request names: the chosen photos and links, or the whole trash, links included only when
+   * this page has counted them. A set without links is asked for as it always was.
+   */
+  const requestOf = (targets: TrashTargets | null) =>
+    targets
+      ? {
+          ids: targets.ids,
+          ...(targets.bookmarkIds.length > 0 && { bookmarkIds: targets.bookmarkIds }),
+        }
+      : { ids: undefined, ...(linkCount > 0 && { includeBookmarks: true }) };
+
+  /** FL-2026: what came back, and for a link where to: "“Quiet cabins” is back in Boards, in Warm outdoors." */
+  const restoredText = (count: number, links: number, only?: TrashItemResponseDto) => {
+    if (only?.bookmark) {
+      const { libraryScope, albumNames } = only.bookmark;
+      if (libraryScope !== LibraryScope.Personal) {
+        const name = only.originalFileName;
+        return albumNames.length > 0
+          ? $t('frameleaf_trash_link_restored_in', { values: { name, collection: albumNames.join(', ') } })
+          : $t('frameleaf_trash_link_restored', { values: { name } });
+      }
+    } else if (links > 0) {
+      return $t('frameleaf_trash_restored_with_links', { values: { items: inWords(count, links) } });
+    }
+    return $t('frameleaf_trash_restored', { values: { count } });
   };
 
   /**
@@ -418,8 +484,12 @@
     undoIds = null;
     const before = { items, selected };
     const leaving = targets ?? selectable.map((row) => row.id);
+    const leavingIds = new Set(leaving);
+    const rows = items.filter((row) => leavingIds.has(row.id));
+    const chosenTargets = targets && trashTargets(rows);
+    const request = requestOf(chosenTargets);
     // Read before the page is cleared: "Restore all" covers the whole trash, whatever is filtered.
-    const restorable = targets ?? everyRestorableId(leaving, !filtered && nextPage === null);
+    const restorable = chosenTargets ?? everyRestorable(trashTargets(rows), !filtered && nextPage === null);
     inspectOpen = false;
     await removeRows(leaving, () => {
       items = withoutIds(items, leaving);
@@ -433,14 +503,14 @@
     try {
       const restored = await restorable;
       const action = targets === null ? TrashReviewAction.RestoreAll : TrashReviewAction.Restore;
-      const ids = targets ?? undefined;
       // A newer load only fences the rows; the person's restore still goes ahead (the review token
       // refuses it if the items changed), and what it did is always said.
-      const reviewed = await reviewTrash({ trashReviewDto: { action, ids } });
-      const { count } = await applyTrashReview({ trashApplyDto: { action, ids, token: reviewed.token } });
-      notice = $t('frameleaf_trash_restored', { values: { count } });
+      const reviewed = await reviewTrash({ trashReviewDto: { action, ...request } });
+      const { count } = await applyTrashReview({ trashApplyDto: { action, ...request, token: reviewed.token } });
+      notice = restoredText(count, reviewed.bookmarkCount ?? 0, count === 1 && rows.length === 1 ? rows[0] : undefined);
       // Undo is offered only when the items it would move back are exactly the ones restored.
-      undoIds = restored && restored.length === count && count > 0 ? restored : null;
+      undoIds =
+        restored && restored.ids.length + restored.bookmarkIds.length === count && count > 0 ? restored : null;
     } catch (error_) {
       // A newer load has replaced the page; putting the old rows back would show stale items.
       if (run === generation) {
@@ -456,16 +526,17 @@
 
   /** Moves what the last restore put back into the trash again. */
   const undoRestore = async () => {
-    const ids = undoIds;
-    if (!ids || busy) {
+    const targets = undoIds;
+    if (!targets || busy) {
       return;
     }
     busy = true;
     error = '';
     try {
       const action = TrashReviewAction.Trash;
-      const reviewed = await reviewTrash({ trashReviewDto: { action, ids } });
-      const { count } = await applyTrashReview({ trashApplyDto: { action, ids, token: reviewed.token } });
+      const request = requestOf(targets);
+      const reviewed = await reviewTrash({ trashReviewDto: { action, ...request } });
+      const { count } = await applyTrashReview({ trashApplyDto: { action, ...request, token: reviewed.token } });
       undoIds = null;
       notice = $t('frameleaf_trash_restore_undone', { values: { count } });
     } catch {
@@ -489,17 +560,18 @@
     if (ids && ids.length === 0) {
       return;
     }
+    const request = requestOf(ids ? trashTargets(chosen) : null);
     busy = true;
     error = '';
     // Not `generation`: any trash event bumps that, and the person's Delete would then do nothing. The
     // reviewed set is frozen by the server, and its token is refused if the items changed.
     const run = viewGeneration;
     try {
-      const reviewed = await reviewTrash({ trashReviewDto: { action, ids } });
+      const reviewed = await reviewTrash({ trashReviewDto: { action, ...request } });
       if (run !== viewGeneration) {
         return;
       }
-      review = { ...reviewed, ids };
+      review = { ...reviewed, ids, chosen: request };
       reviewStale = false;
       confirmation = '';
       reviewError = '';
@@ -522,7 +594,7 @@
     reviewError = '';
     try {
       const { count } = await applyTrashReview({
-        trashApplyDto: { action: current.action, ids: current.ids, token: current.token },
+        trashApplyDto: { action: current.action, ...current.chosen, token: current.token },
       });
       // The deletion happened: its review closes and is reported even when a newer load (often this
       // deletion's own change, arriving first) has replaced the rows, which are then left to that load.
@@ -576,6 +648,20 @@
 
   const sizeText = (row: TrashItemResponseDto) =>
     row.fileSizeInByte === null ? $t('frameleaf_trash_size_unknown') : formatBytes(row.fileSizeInByte);
+
+  const siteOf = (row: TrashItemResponseDto) => {
+    const url = libraryReferenceUrl(row.bookmark?.url);
+    return url ? new URL(url).hostname.replace(/^www\./, '') : '';
+  };
+  /** A link shows its site, not a size (it takes next to no space). */
+  const detailText = (row: TrashItemResponseDto) =>
+    row.bookmark
+      ? [siteOf(row), row.bookmark.libraryScope === LibraryScope.Personal ? '' : $t('frameleaf_pro_title')]
+          .filter(Boolean)
+          .join(' · ')
+      : `${sizeText(row)} · ${kindText(row)}`;
+  /** The picture of a photo or video, or of a link's card; a link without one shows its icon. */
+  const pictureOf = (row: TrashItemResponseDto) => (row.bookmark ? row.bookmark.previewAssetId : row.id);
 
   const kindText = (row: TrashItemResponseDto) =>
     row.type === AssetTypeEnum.Video ? $t('frameleaf_trash_kind_video') : $t('frameleaf_trash_kind_photo');
@@ -640,15 +726,15 @@
       <Hero
         label={$t('frameleaf_trash_hero_label')}
         icon={available > 0 ? mdiDeleteRestore : mdiDeleteOutline}
-        title={available > 0
-          ? $t('frameleaf_trash_hero_title', { values: { count: available } })
-          : $t('frameleaf_trash_hero_empty_title')}
+        title={heroTitle}
         body={available > 0
           ? `${$t('frameleaf_trash_hero_body', { values: { days } })}${
-              summary.nextGoesAt
-                ? ` ${$t('frameleaf_trash_hero_next', { values: { date: dayOf(summary.nextGoesAt) } })}`
+              nextGoesAt ? ` ${$t('frameleaf_trash_hero_next', { values: { date: dayOf(nextGoesAt) } })}` : ''
+            }${
+              summary.count > 0
+                ? ` ${$t('frameleaf_trash_hero_size', { values: { size: formatBytes(summary.bytes) } })}`
                 : ''
-            } ${$t('frameleaf_trash_hero_size', { values: { size: formatBytes(summary.bytes) } })}`
+            }`
           : $t('frameleaf_trash_hero_empty_body', { values: { days } })}
         actions={authManager.user.isAdmin ? changeKept : undefined}
       />
@@ -729,6 +815,7 @@
               <option value="soon">{$t('frameleaf_trash_media_soon', { values: { count: TRASH_SOON_DAYS } })}</option>
               <option value="image">{$t('frameleaf_trash_media_photos')}</option>
               <option value="video">{$t('frameleaf_trash_media_videos')}</option>
+              <option value="links">{$t('frameleaf_trash_media_links')}</option>
             </select>
             <select aria-label={$t('frameleaf_trash_sort')} bind:value={sort} onchange={resetView}>
               <option value={TrashItemSort.Soonest}>{$t('frameleaf_trash_sort_soonest')}</option>
@@ -813,12 +900,17 @@
             aria-label={$t('frameleaf_trash_preview', { values: { name: row.originalFileName } })}
             onclick={() => openPreview(row)}
           >
-            <img
-              src={getAssetMediaUrl({ id: row.id, size: AssetMediaSize.Thumbnail })}
-              alt={row.originalFileName}
-              loading="lazy"
-              draggable="false"
-            />
+            {@const picture = pictureOf(row)}
+            {#if picture}
+              <img
+                src={getAssetMediaUrl({ id: picture, size: AssetMediaSize.Thumbnail })}
+                alt={row.originalFileName}
+                loading="lazy"
+                draggable="false"
+              />
+            {:else}
+              <span class="tm-blank"><Icon icon={mdiLinkVariant} size="2rem" aria-hidden={true} /></span>
+            {/if}
           </button>
           {#if !row.isOffline}
             <!-- The photo grid's selection circle (asset-tile.css `.at-select`), always shown here. -->
@@ -834,7 +926,12 @@
               </span>
             </label>
           {/if}
-          {#if row.type === AssetTypeEnum.Video}
+          {#if row.bookmark}
+            <span>
+              <Icon icon={mdiLinkVariant} size="0.9375rem" aria-hidden={true} />
+              {$t('frameleaf_boards_saved_link')}
+            </span>
+          {:else if row.type === AssetTypeEnum.Video}
             <span>
               <Icon icon={mdiMovieOpenOutline} size="0.9375rem" aria-hidden={true} />
               {$t('frameleaf_trash_kind_video')}
@@ -843,7 +940,7 @@
         </div>
         <div class="tm-detail">
           <strong>{row.originalFileName}</strong>
-          <span>{sizeText(row)} · {kindText(row)}</span>
+          <span>{detailText(row)}</span>
           <small>{ageText(row)}</small>
           {#if !row.isOffline}
             {@const left = leftOf(row)}
@@ -916,12 +1013,15 @@
 <Dialog title={inspect?.originalFileName ?? ''} closeLabel={$t('close')} bind:open={inspectOpen}>
   {#if inspect}
     <div class="tm-dialog">
-      <img
-        class="tm-preview"
-        src={getAssetMediaUrl({ id: inspect.id, size: AssetMediaSize.Preview })}
-        alt={inspect.originalFileName}
-      />
-      <p>{sizeText(inspect)} · {ageText(inspect)}</p>
+      {@const picture = pictureOf(inspect)}
+      {#if picture}
+        <img
+          class="tm-preview"
+          src={getAssetMediaUrl({ id: picture, size: AssetMediaSize.Preview })}
+          alt={inspect.originalFileName}
+        />
+      {/if}
+      <p>{inspect.bookmark ? detailText(inspect) : sizeText(inspect)} · {ageText(inspect)}</p>
       {#if inspect.isOffline}
         <p>{$t('frameleaf_trash_offline')}</p>
       {/if}
@@ -932,7 +1032,7 @@
           disabled={busy || inspect.isOffline}
           onclick={() => inspect && void restore([inspect.id])}
         >
-          {$t('frameleaf_trash_restore_to_library')}
+          {inspect.bookmark ? $t('frameleaf_trash_restore') : $t('frameleaf_trash_restore_to_library')}
         </Button>
       </div>
     </div>
@@ -940,9 +1040,9 @@
 </Dialog>
 
 <Dialog
-  title={review?.action === TrashReviewAction.Empty
-    ? $t('frameleaf_trash_review_empty_title')
-    : $t('frameleaf_trash_review_delete_title')}
+  title={review
+    ? $t('frameleaf_trash_review_title', { values: { items: inWords(review.count, review.bookmarkCount ?? 0) } })
+    : ''}
   closeLabel={$t('cancel')}
   bind:open={reviewOpen}
 >
@@ -953,12 +1053,17 @@
           {$t('frameleaf_trash_review_count', { values: { count: review.count, size: formatBytes(review.bytes) } })}
         </strong>
       </p>
-      <p>
-        {$t('frameleaf_trash_review_permanent')}
+      {@const links = review.bookmarkCount ?? 0}
+      <Notice tone="warn" title={$t('frameleaf_trash_review_cannot_undo')}>
         {review.action === TrashReviewAction.Empty
           ? $t('frameleaf_trash_review_scope_all')
           : $t('frameleaf_trash_review_scope_selected')}
-      </p>
+        {#if links > 0}
+          {links === review.count
+            ? $t('frameleaf_trash_review_links', { values: { count: links } })
+            : $t('frameleaf_trash_review_links_too')}
+        {/if}
+      </Notice>
       <ul class="tm-delete-list">
         {#each review.names as name, index (index)}
           <li>{name}</li>
@@ -991,7 +1096,7 @@
             reviewError = '';
           }}
         >
-          {$t('cancel')}
+          {$t('frameleaf_trash_review_keep', { values: { count: review.count } })}
         </Button>
         <Button variant="danger" disabled={!canConfirm} onclick={() => void remove()}>
           {$t('frameleaf_trash_review_submit', { values: { count: review.count } })}
@@ -1181,6 +1286,13 @@
       width: 24px;
       height: 24px;
     }
+  }
+  .tm-blank {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    color: var(--fl-muted);
   }
   .tm-photo > span {
     position: absolute;

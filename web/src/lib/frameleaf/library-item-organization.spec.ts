@@ -6,6 +6,7 @@ import {
   ownsLibrarySelection,
   rateLibraryItems,
   setLibraryItemsScope,
+  restoreLibraryItems,
   trashLibraryItems,
 } from './library-item-organization';
 
@@ -112,9 +113,13 @@ describe('Boards selection changes', () => {
   });
 
   it('moves both kinds to the trash', async () => {
-    await trashLibraryItems(owned, keys, 'owner', () => true);
+    const moved = await trashLibraryItems(owned, keys, 'owner', () => true);
     expect(sdkMock.deleteAssets).toHaveBeenCalledWith({ assetBulkDeleteDto: { ids: ['file'] } });
     expect(sdkMock.trashBookmark).toHaveBeenCalledWith({ id: 'link' });
+    // FL-2026: Undo brings back exactly what moved
+    await restoreLibraryItems(moved);
+    expect(sdkMock.restoreAssets).toHaveBeenCalledExactlyOnceWith({ bulkIdsDto: { ids: ['file'] } });
+    expect(sdkMock.restoreBookmark).toHaveBeenCalledExactlyOnceWith({ id: 'link' });
   });
 
   it("refuses to change someone else's item", async () => {

@@ -40,10 +40,12 @@
   } from '$lib/frameleaf/library-item-search';
   import { compilePaletteQuery, readPaletteState } from '$lib/frameleaf/search-palette';
   import {
+    libraryItemName,
     organizeIntoAlbums,
     organizeLibraryItems,
     ownsLibrarySelection,
     rateLibraryItems,
+    restoreLibraryItems,
     setLibraryItemsScope,
     trashLibraryItems,
   } from '$lib/frameleaf/library-item-organization';
@@ -110,6 +112,7 @@
   import { libraryGridPreferences, designLibraryGridPreferences } from '$lib/frameleaf/library-grid-preferences.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { navigateToAsset } from '$lib/utils/asset-utils';
+  import { toastUndo } from '$lib/frameleaf/toast';
   import { toTimelineAsset } from '$lib/utils/timeline-util';
   import { Icon, Theme as AppTheme, themeManager, toastManager } from '@frameleaf/ui';
   import { loadAllTags } from '$lib/frameleaf/tag-store';
@@ -119,7 +122,9 @@
     LibraryScope,
     LibraryViewScope,
     LibraryAssetItemKind,
+    LibraryBookmarkItemKind,
     type ColorFilter as ColorCondition,
+    type LibraryItemDto,
     type TagResponseDto,
   } from '@frameleaf/sdk';
 
@@ -676,14 +681,34 @@
       document.querySelector<HTMLElement>(`[data-asset-id="${CSS.escape(key)}"] button`)?.focus();
     }
   };
+  /** FL-2026: says what moved to the Trash, with Undo for as long as the message stays. */
+  const announceTrashed = (moved: Awaited<ReturnType<typeof trashLibraryItems>>, name?: string) => {
+    const count = moved.assets.length + moved.bookmarks.length;
+    const message =
+      count === 1 && name
+        ? $t('frameleaf_boards_trashed_one', { values: { name } })
+        : $t('frameleaf_boards_trashed', { values: { count } });
+    toastUndo(message, async () => {
+      try {
+        await restoreLibraryItems(moved);
+      } catch {
+        toastManager.danger($t('frameleaf_boards_trash_undo_failed'));
+      }
+      reload();
+    });
+  };
+  const keyOf = (item: LibraryItemDto) =>
+    item.kind === LibraryAssetItemKind.Asset ? item.asset.id : `bookmark:${item.bookmark.id}`;
   /** Details' "Move to trash" (prototype `.pro-inspector-actions`): this one item, then Details closes. */
-  const trashOne = (asset: { id: string }) => {
+  const trashOne = (key: string, items: LibraryItemDto[] = results.items) => {
     const owner = authManager.user.id;
     const current = authManager.captureSession();
+    const item = items.find((row) => keyOf(row) === key);
     activeAsset = null;
-    void trashLibraryItems(results.items, [asset.id], owner, current)
-      .then(() => {
-        toastManager.primary($t('frameleaf_boards_trashed', { values: { count: 1 } }));
+    activeBookmark = null;
+    void trashLibraryItems(items, [key], owner, current)
+      .then((moved) => {
+        announceTrashed(moved, item && libraryItemName(item));
         reload();
       })
       .catch(() => {
@@ -775,11 +800,16 @@
     runSelection((keys, owner, current) => rateLibraryItems(results.items, keys, owner, rating, current));
   const setScope = (scope: LibraryScope) =>
     runSelection((keys, owner, current) => setLibraryItemsScope(results.items, keys, owner, scope, current));
-  const trash = () =>
-    runSelection(
-      (keys, owner, current) => trashLibraryItems(results.items, keys, owner, current),
-      (count) => toastManager.primary($t('frameleaf_boards_trashed', { values: { count } })),
+  const trash = () => {
+    const only = results.items.find((row) => keyOf(row) === session.selection[0]);
+    let moved: Awaited<ReturnType<typeof trashLibraryItems>> | undefined;
+    return runSelection(
+      async (keys, owner, current) => {
+        moved = await trashLibraryItems(results.items, keys, owner, current);
+      },
+      () => moved && announceTrashed(moved, only && libraryItemName(only)),
     );
+  };
   const downloadName = $derived(album?.albumName || 'frameleaf');
   const selectedBookmarkIds = $derived(
     session.selection.filter((key) => key.startsWith('bookmark:')).map((key) => key.slice(9)),
@@ -1394,6 +1424,10 @@
         onClose={isBoards ? closeDetails : closeBookmark}
         onChooseColor={chooseColor}
         onChange={reload}
+        onTrash={isBoards
+          ? (bookmark) =>
+              trashOne(`bookmark:${bookmark.id}`, [{ kind: LibraryBookmarkItemKind.Bookmark, bookmark }])
+          : undefined}
       />
     </div>
   {:else if inspectorOpen && selectedAsset && isBoards && isFontName(selectedAsset.originalFileName) && !selectedAsset.isImage && !selectedAsset.isVideo}
@@ -1401,7 +1435,7 @@
     {#await import('$lib/components/frameleaf/FontViewer.svelte') then { default: FontViewer }}<FontViewer
         asset={selectedAsset}
         onClose={closeDetails}
-        onTrash={trashOne}
+        onTrash={(asset) => trashOne(asset.id)}
         onChooseColor={chooseColor}
       />{/await}
   {:else if inspectorOpen && selectedAsset}
@@ -1417,7 +1451,7 @@
           }
         }}
         onClose={() => (isBoards ? closeDetails() : (inspectorOpen = false))}
-        onTrash={isBoards ? trashOne : undefined}
+        onTrash={isBoards ? (asset) => trashOne(asset.id) : undefined}
         onChooseColor={chooseColor}
       />
     </div>

@@ -1,6 +1,6 @@
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
-import { AssetTypeSchema } from 'src/enum.js';
+import { AssetTypeSchema, LibraryScopeSchema } from 'src/enum.js';
 import { BULK_MAX_ITEMS } from 'src/utils/bulk-operation.js';
 import { TrashReviewAction } from 'src/utils/trash-review.js';
 
@@ -29,6 +29,17 @@ const TrashItemSortSchema = z
   .describe('Trash order: going soonest, most recently deleted, largest original, or file name')
   .meta({ id: 'TrashItemSort' });
 
+/** FL-2026: whether a trash list holds saved links. Without it a list holds only photos, videos and files. */
+export enum TrashBookmarkFilter {
+  Include = 'include',
+  Only = 'only',
+}
+
+const TrashBookmarkFilterSchema = z
+  .enum(TrashBookmarkFilter)
+  .describe('List saved links beside the other items, or only saved links')
+  .meta({ id: 'TrashBookmarkFilter' });
+
 export const TrashReviewActionSchema = z
   .enum(TrashReviewAction)
   .describe('A reviewed change to items in, or into, the trash')
@@ -55,6 +66,18 @@ const TrashSummaryResponseSchema = z
       .int()
       .min(0)
       .describe('FL-539: the space emptying the Trash frees: originals no other item still uses, in bytes'),
+    bookmarks: z
+      .object({
+        count: z.int().min(0).describe('Saved links in your trash this session can see'),
+        nextGoesAt: z
+          .string()
+          .meta({ format: 'date-time' })
+          .nullable()
+          .describe('When the next saved link is removed for good, or null with none'),
+      })
+      .meta({ id: 'TrashBookmarkSummaryDto' })
+      .optional()
+      .describe('FL-2026: saved links, counted apart from the items above. Left out without access to bookmarks'),
   })
   .meta({ id: 'TrashSummaryResponseDto' });
 
@@ -118,15 +141,25 @@ const TrashItemsSchema = z
       .describe(
         'Only items removed for good within this many days (FL-519). With the trash off, every item goes tonight',
       ),
+    bookmarks: TrashBookmarkFilterSchema.optional(),
     page: z.coerce.number().int().min(1).default(1).optional().describe('Page number, from 1'),
     size: z.coerce.number().int().min(1).max(1000).default(200).optional().describe('Items per page'),
   })
   .meta({ id: 'TrashItemsDto' });
 
+const TrashItemBookmarkSchema = z
+  .object({
+    url: z.string().describe('The saved address'),
+    previewAssetId: z.uuidv4().nullable().describe('The picture on the link’s card, when this session may see it'),
+    libraryScope: LibraryScopeSchema,
+    albumNames: z.array(z.string()).describe('The first collections the link goes back to when it is restored'),
+  })
+  .meta({ id: 'TrashItemBookmarkDto' });
+
 const TrashItemResponseSchema = z
   .object({
-    id: z.uuidv4().describe('Asset ID'),
-    originalFileName: z.string().describe('Original file name'),
+    id: z.uuidv4().describe('Asset ID, or the bookmark ID of a saved link'),
+    originalFileName: z.string().describe('Original file name, or the title of a saved link'),
     type: AssetTypeSchema,
     fileSizeInByte: z.int().min(0).nullable().describe('Size of the original, in bytes, when known'),
     trashedAt: z.string().meta({ format: 'date-time' }).nullable().describe('When the item was moved to the trash'),
@@ -134,6 +167,9 @@ const TrashItemResponseSchema = z
     isOffline: z
       .boolean()
       .describe('The library scan found this external original missing and manages it; trash actions do not change it'),
+    bookmark: TrashItemBookmarkSchema.optional().describe(
+      'FL-2026: set when this is a saved link and not an asset; only listed when asked for with `bookmarks`',
+    ),
   })
   .meta({ id: 'TrashItemResponseDto' });
 
@@ -153,13 +189,25 @@ const TrashReviewSchema = z
       .max(BULK_MAX_ITEMS)
       .optional()
       .describe('The chosen items, for trash, restore and delete. Ignored by restore-all and empty.'),
+    bookmarkIds: z
+      .array(z.uuidv4())
+      .max(BULK_MAX_ITEMS)
+      .optional()
+      .describe('FL-2026: the chosen saved links, for trash, restore and delete. Ignored by restore-all and empty.'),
+    includeBookmarks: z
+      .boolean()
+      .optional()
+      .describe(
+        'FL-2026: restore-all and empty also cover the saved links in the trash. Without it they are left alone.',
+      ),
   })
   .meta({ id: 'TrashReviewDto' });
 
 const TrashReviewResponseSchema = z
   .object({
     action: TrashReviewActionSchema,
-    count: z.int().min(0).describe('Items the action will change'),
+    count: z.int().min(0).describe('Items the action will change, saved links included'),
+    bookmarkCount: z.int().min(0).optional().describe('FL-2026: of those, saved links, when the review covers them'),
     bytes: z.int().min(0).describe('Combined size of their originals, in bytes'),
     retainedOriginals: z
       .int()

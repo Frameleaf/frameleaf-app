@@ -2818,6 +2818,25 @@ describe(AssetService.name, () => {
 
     beforeEach(() => {
       mocks.assetEdit.releaseOrphanedVideoVersions.mockResolvedValue([]);
+      mocks.trash.deleteExpiredBookmarks.mockResolvedValue({ count: 0, pictureIds: [] });
+    });
+
+    it.each([
+      { trash: { enabled: true, days: 7 }, days: 7 },
+      { trash: { enabled: false, days: 7 }, days: 0 },
+    ])('cleans out saved links with the same cutoff as everything else (FL-2026): $days', async ({ trash, days }) => {
+      mocks.assetJob.streamForDeletedJob.mockReturnValue(makeStream([]));
+      mocks.systemMetadata.get.mockResolvedValue({ trash });
+      mocks.trash.deleteExpiredBookmarks.mockResolvedValue({ count: 2, pictureIds: ['link-picture'] });
+
+      await expect(sut.handleAssetDeletionCheck()).resolves.toBe(JobStatus.Success);
+
+      const cutoff = DateTime.now().minus({ days }).toJSDate();
+      expect(mocks.trash.deleteExpiredBookmarks).toHaveBeenCalledExactlyOnceWith(cutoff);
+      expect(mocks.assetJob.streamForDeletedJob).toHaveBeenCalledWith(cutoff);
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        { name: JobName.AssetDelete, data: { id: 'link-picture', deleteOnDisk: true } },
+      ]);
     });
 
     afterAll(() => {
