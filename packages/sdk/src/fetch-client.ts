@@ -16818,8 +16818,7 @@ export type PrintAddressDto = {
     region?: string;
 };
 export type PrintCropDto = {
-    /** `fill` covers the paper, cropping the photo; `fit` shows the whole photo */
-    fit: Fit;
+    fit: PrintFit;
     /** 90 turns the paper against the photo’s own orientation */
     turn: 0 | 90;
     /** The crop’s centre across, in percent of the photo */
@@ -16842,7 +16841,7 @@ export type GalleryPrintOrderCreateDto = {
     }[];
     /** As for a household order */
     paymentToken?: string | null;
-    speedId: SpeedId;
+    speedId: PrintSpeed;
 };
 export type PrintTotalsDto = {
     shipping: number;
@@ -17448,7 +17447,7 @@ export type PhotographyPresetSaveDto = {
     name: string;
 };
 export type PrintMarkupDto = {
-    "type": Type7;
+    "type": PrintMarkupType;
     /** Percent of the lab cost, or cents added to it */
     value: number;
 };
@@ -17567,7 +17566,7 @@ export type PrintPriceListSaveDto = {
     /** Items (`product:size`) not sold */
     off?: string[];
     /** Rounds client prices up: none, to .99, whole or 5 */
-    rounding?: Rounding;
+    rounding?: PrintPriceRounding;
 };
 export type PrintStoreShootUpdateDto = {
     /** The price list this shoot sells with; null sells no prints */
@@ -17591,7 +17590,7 @@ export type PhotographyWorkspaceDto = {
         name: string;
         notes?: string;
         stage: Stage;
-        "type": Type8;
+        "type": Type7;
         unavailable: boolean;
     }[];
 };
@@ -17609,7 +17608,7 @@ export type PhotographyWorkspaceSaveDto = {
         name: string;
         notes?: string;
         stage: Stage;
-        "type": Type8;
+        "type": Type7;
     }[];
 };
 export type PhotographyBrandDto = {
@@ -17652,7 +17651,7 @@ export type PhotographyBrandDto = {
                 size?: number;
                 spacing?: number;
                 text: string;
-                "type"?: Type9;
+                "type"?: Type8;
             };
         }[];
         watermarkSize: number;
@@ -17703,7 +17702,7 @@ export type PhotographyBrandSaveDto = {
                 size?: number;
                 spacing?: number;
                 text: string;
-                "type"?: Type9;
+                "type"?: Type8;
             };
         }[];
         watermarkSize: number;
@@ -17740,7 +17739,7 @@ export type PhotographyRenditionPreviewDto = {
         size?: number;
         spacing?: number;
         text: string;
-        "type"?: Type9;
+        "type"?: Type8;
     };
 };
 export type PhotographyBulkCreateDto = {
@@ -18201,7 +18200,7 @@ export type PhotographyWorkflowDto = {
                 size?: number;
                 spacing?: number;
                 text: string;
-                "type"?: Type9;
+                "type"?: Type8;
             } | null;
         }[];
         downloadWatermark: {
@@ -18223,7 +18222,7 @@ export type PhotographyWorkflowDto = {
             size?: number;
             spacing?: number;
             text: string;
-            "type"?: Type9;
+            "type"?: Type8;
         } | null;
         expiresAt: string | null;
         includedCount: number;
@@ -18238,7 +18237,7 @@ export type PhotographyWorkflowDto = {
                 id: string;
                 selection?: Selection;
                 text: string;
-                "type": Type10;
+                "type": Type9;
             }[];
             coverCaptureId: string | null;
             coverFocal: number;
@@ -18272,7 +18271,7 @@ export type PhotographyWorkflowDto = {
             size?: number;
             spacing?: number;
             text: string;
-            "type"?: Type11;
+            "type"?: Type10;
         };
         /** Reminder emails the client should get */
         reminders?: {
@@ -18304,7 +18303,7 @@ export type PhotographyWorkflowDto = {
             size?: number;
             spacing?: number;
             text: string;
-            "type"?: Type11;
+            "type"?: Type10;
         } | null;
         /** Shown to the client at the top of the gallery */
         welcomeMessage?: string;
@@ -18401,7 +18400,7 @@ export type PhotographyWorkflowDto = {
                     size?: number;
                     spacing?: number;
                     text: string;
-                    "type"?: Type11;
+                    "type"?: Type10;
                 } | null;
             }[];
             downloadWatermark: {
@@ -18423,7 +18422,7 @@ export type PhotographyWorkflowDto = {
                 size?: number;
                 spacing?: number;
                 text: string;
-                "type"?: Type11;
+                "type"?: Type10;
             } | null;
             expiresAt: string | null;
             includedCount: number;
@@ -18438,7 +18437,7 @@ export type PhotographyWorkflowDto = {
                     id: string;
                     selection?: Selection;
                     text: string;
-                    "type": Type12;
+                    "type": Type11;
                 }[];
                 coverCaptureId: string | null;
                 coverFocal: number;
@@ -18472,7 +18471,7 @@ export type PhotographyWorkflowDto = {
                 size?: number;
                 spacing?: number;
                 text: string;
-                "type"?: Type13;
+                "type"?: Type12;
             };
             /** Reminder emails the client should get */
             reminders?: {
@@ -18504,7 +18503,7 @@ export type PhotographyWorkflowDto = {
                 size?: number;
                 spacing?: number;
                 text: string;
-                "type"?: Type13;
+                "type"?: Type12;
             } | null;
             /** Shown to the client at the top of the gallery */
             welcomeMessage?: string;
@@ -18606,7 +18605,7 @@ export type PhotographyWorkflowDto = {
                         size?: number;
                         spacing?: number;
                         text: string;
-                        "type"?: Type13;
+                        "type"?: Type12;
                     } | null;
                 }[];
                 downloadWatermark: {
@@ -18628,7 +18627,7 @@ export type PhotographyWorkflowDto = {
                     size?: number;
                     spacing?: number;
                     text: string;
-                    "type"?: Type13;
+                    "type"?: Type12;
                 } | null;
                 expiresAt: string | null;
                 includedCount: number;
@@ -18643,7 +18642,7 @@ export type PhotographyWorkflowDto = {
                         id: string;
                         selection?: Selection;
                         text: string;
-                        "type": Type14;
+                        "type": Type13;
                     }[];
                     coverCaptureId: string | null;
                     coverFocal: number;
@@ -18677,7 +18676,7 @@ export type PhotographyWorkflowDto = {
                     size?: number;
                     spacing?: number;
                     text: string;
-                    "type"?: Type15;
+                    "type"?: Type14;
                 };
                 /** Reminder emails the client should get */
                 reminders?: {
@@ -18709,7 +18708,7 @@ export type PhotographyWorkflowDto = {
                     size?: number;
                     spacing?: number;
                     text: string;
-                    "type"?: Type15;
+                    "type"?: Type14;
                 } | null;
                 /** Shown to the client at the top of the gallery */
                 welcomeMessage?: string;
@@ -18780,7 +18779,7 @@ export type PhotographyWorkflowConfigDto = {
                 size?: number;
                 spacing?: number;
                 text: string;
-                "type"?: Type15;
+                "type"?: Type14;
             } | null;
         }[];
         downloadWatermark: {
@@ -18802,7 +18801,7 @@ export type PhotographyWorkflowConfigDto = {
             size?: number;
             spacing?: number;
             text: string;
-            "type"?: Type15;
+            "type"?: Type14;
         } | null;
         expiresAt: string | null;
         includedCount: number;
@@ -18817,7 +18816,7 @@ export type PhotographyWorkflowConfigDto = {
                 id: string;
                 selection?: Selection;
                 text: string;
-                "type": Type16;
+                "type": Type15;
             }[];
             coverCaptureId: string | null;
             coverFocal: number;
@@ -18851,7 +18850,7 @@ export type PhotographyWorkflowConfigDto = {
             size?: number;
             spacing?: number;
             text: string;
-            "type"?: Type17;
+            "type"?: Type16;
         };
         /** Reminder emails the client should get */
         reminders?: {
@@ -18883,7 +18882,7 @@ export type PhotographyWorkflowConfigDto = {
             size?: number;
             spacing?: number;
             text: string;
-            "type"?: Type17;
+            "type"?: Type16;
         } | null;
         /** Shown to the client at the top of the gallery */
         welcomeMessage?: string;
@@ -18926,7 +18925,7 @@ export type PhotographyOrderCreateDto = {
             size?: number;
             spacing?: number;
             text: string;
-            "type"?: Type17;
+            "type"?: Type16;
         } | null;
     }[];
     pricing: Pricing;
@@ -19044,7 +19043,7 @@ export type PhotographyInvitationDto = {
                     size?: number;
                     spacing?: number;
                     text: string;
-                    "type"?: Type17;
+                    "type"?: Type16;
                 } | null;
             }[];
             downloadWatermark: {
@@ -19066,7 +19065,7 @@ export type PhotographyInvitationDto = {
                 size?: number;
                 spacing?: number;
                 text: string;
-                "type"?: Type17;
+                "type"?: Type16;
             } | null;
             expiresAt: string | null;
             includedCount: number;
@@ -19081,7 +19080,7 @@ export type PhotographyInvitationDto = {
                     id: string;
                     selection?: Selection;
                     text: string;
-                    "type": Type18;
+                    "type": Type17;
                 }[];
                 coverCaptureId: string | null;
                 coverFocal: number;
@@ -19115,7 +19114,7 @@ export type PhotographyInvitationDto = {
                 size?: number;
                 spacing?: number;
                 text: string;
-                "type"?: Type19;
+                "type"?: Type18;
             };
             /** Reminder emails the client should get */
             reminders?: {
@@ -19147,7 +19146,7 @@ export type PhotographyInvitationDto = {
                 size?: number;
                 spacing?: number;
                 text: string;
-                "type"?: Type19;
+                "type"?: Type18;
             } | null;
             /** Shown to the client at the top of the gallery */
             welcomeMessage?: string;
@@ -19244,7 +19243,7 @@ export type PhotographyInvitationDto = {
                         size?: number;
                         spacing?: number;
                         text: string;
-                        "type"?: Type19;
+                        "type"?: Type18;
                     } | null;
                 }[];
                 downloadWatermark: {
@@ -19266,7 +19265,7 @@ export type PhotographyInvitationDto = {
                     size?: number;
                     spacing?: number;
                     text: string;
-                    "type"?: Type19;
+                    "type"?: Type18;
                 } | null;
                 expiresAt: string | null;
                 includedCount: number;
@@ -19281,7 +19280,7 @@ export type PhotographyInvitationDto = {
                         id: string;
                         selection?: Selection;
                         text: string;
-                        "type": Type20;
+                        "type": Type19;
                     }[];
                     coverCaptureId: string | null;
                     coverFocal: number;
@@ -19315,7 +19314,7 @@ export type PhotographyInvitationDto = {
                     size?: number;
                     spacing?: number;
                     text: string;
-                    "type"?: Type21;
+                    "type"?: Type20;
                 };
                 /** Reminder emails the client should get */
                 reminders?: {
@@ -19347,7 +19346,7 @@ export type PhotographyInvitationDto = {
                     size?: number;
                     spacing?: number;
                     text: string;
-                    "type"?: Type21;
+                    "type"?: Type20;
                 } | null;
                 /** Shown to the client at the top of the gallery */
                 welcomeMessage?: string;
@@ -19449,7 +19448,7 @@ export type PhotographyInvitationDto = {
                             size?: number;
                             spacing?: number;
                             text: string;
-                            "type"?: Type21;
+                            "type"?: Type20;
                         } | null;
                     }[];
                     downloadWatermark: {
@@ -19471,7 +19470,7 @@ export type PhotographyInvitationDto = {
                         size?: number;
                         spacing?: number;
                         text: string;
-                        "type"?: Type21;
+                        "type"?: Type20;
                     } | null;
                     expiresAt: string | null;
                     includedCount: number;
@@ -19486,7 +19485,7 @@ export type PhotographyInvitationDto = {
                             id: string;
                             selection?: Selection;
                             text: string;
-                            "type": Type22;
+                            "type": Type21;
                         }[];
                         coverCaptureId: string | null;
                         coverFocal: number;
@@ -19520,7 +19519,7 @@ export type PhotographyInvitationDto = {
                         size?: number;
                         spacing?: number;
                         text: string;
-                        "type"?: Type23;
+                        "type"?: Type22;
                     };
                     /** Reminder emails the client should get */
                     reminders?: {
@@ -19552,7 +19551,7 @@ export type PhotographyInvitationDto = {
                         size?: number;
                         spacing?: number;
                         text: string;
-                        "type"?: Type23;
+                        "type"?: Type22;
                     } | null;
                     /** Shown to the client at the top of the gallery */
                     welcomeMessage?: string;
@@ -20080,7 +20079,7 @@ export type PrintOrderCreateDto = {
     items: PrintLineDto[];
     /** The payment Frameleaf Cloud’s card form made; no card details reach this server. Sandbox: a `sandbox-…` token pays except `sandbox-declined` (declined) and `sandbox-unreachable` (cannot reach Frameleaf Cloud); no token is declined */
     paymentToken?: string | null;
-    speedId: SpeedId;
+    speedId: PrintSpeed;
 };
 export type PrintQuoteLineDto = {
     assetId: string | null;
@@ -20124,14 +20123,14 @@ export type PrintProblemDto = {
     text: string;
 };
 export type PrintBookDocumentDto = {
-    cover: Cover;
+    cover: PrintBookCover;
     coverId: string | null;
     pages: number;
     sizeId: string;
     spreads: {
         caption: string;
         id: string;
-        layout: Layout;
+        layout: PrintSpreadLayout;
         photoIds: string[];
     }[];
     title: string;
@@ -20143,7 +20142,7 @@ export type PrintCalendarDocumentDto = {
         photoId: string | null;
         year: number;
     }[];
-    region: Region;
+    region: PrintHolidayRegion;
     sizeId: string;
     /** The first month, 0 for January */
     start: number;
@@ -20189,11 +20188,11 @@ export type PrintProjectCreateDto = {
     albumId?: string;
     /** Chosen photos, or a trip’s photos */
     assetIds?: string[];
-    cover?: Cover;
-    kind: Kind10;
+    cover?: PrintBookCover;
+    kind: PrintProjectKind;
     memoryId?: string;
     pages?: number;
-    region?: Region;
+    region?: PrintHolidayRegion;
     /** A book or calendar size; the first when left out */
     sizeId?: string;
     startMonth?: number;
@@ -20214,7 +20213,7 @@ export type PrintQuoteDto = {
     country?: string;
     items: PrintLineDto[];
     /** Delivery speed; standard when left out */
-    speedId?: SpeedId;
+    speedId?: PrintSpeed;
 };
 export type FrameleafPublicConfigDto = {
     /** This server on the home network; given only to a remote-access visitor who is on it */
@@ -20369,7 +20368,7 @@ export type PushDeviceRegisterDto = {
 };
 export type PushActivityTokenDto = {
     /** The Live Activity type: `cloud-backup-activation` (ActivationAttributes) or `studio-render` (RenderAttributes) */
-    kind: Kind11;
+    kind: Kind10;
     /** Required for studio-render: the owned Studio render media operation this activity follows */
     operationId?: string;
     /** The ActivityKit push token of this activity */
@@ -24172,7 +24171,7 @@ export type SyncAckDeleteDto = {
 export type SyncAckDto = {
     /** Acknowledgment ID */
     ack: string;
-    "type": Type24;
+    "type": Type23;
 };
 export type SyncAckSetDto = {
     /** Acknowledgment IDs (max 1000) */
@@ -25370,7 +25369,7 @@ export type PinnedCollection = {
     /** Current readable cover asset; null when unavailable or empty */
     coverAssetId: string | null;
     id: string;
-    kind: Kind12;
+    kind: Kind11;
     /** Null when unavailable; the inaccessible target identity is not disclosed */
     targetId: string | null;
     /** Current access-filtered title; null when unavailable */
@@ -25385,7 +25384,7 @@ export type PinnedCollectionsResponseDto = {
 export type PinnedCollectionRef = {
     /** Opaque pin ID chosen by the client and retained across reorders */
     id: string;
-    kind: Kind12;
+    kind: Kind11;
     /** Target UUID, saved-search name, or built-in ID. Null retains an existing unavailable pin by its opaque ID */
     targetId: string | null;
 };
@@ -27879,7 +27878,7 @@ export type SyncPinnedCollectionV1 = {
     /** Current readable cover asset; null when unavailable or empty */
     coverAssetId: string | null;
     id: string;
-    kind: Kind12;
+    kind: Kind11;
     position: number;
     targetId: string;
     /** Current access-filtered title; null when unavailable */
@@ -27937,7 +27936,7 @@ export type SyncSharedSpaceV1 = {
     description: string | null;
     icon: string | null;
     id: string;
-    kind: Kind13;
+    kind: Kind12;
     name: string;
     updatedAt: string;
 };
@@ -54175,11 +54174,11 @@ export enum Status5 {
     Ready = "ready",
     Failed = "failed"
 }
-export enum Fit {
+export enum PrintFit {
     Fill = "fill",
     Fit = "fit"
 }
-export enum SpeedId {
+export enum PrintSpeed {
     Standard = "standard",
     Express = "express"
 }
@@ -54315,11 +54314,11 @@ export enum Type6 {
     Logo = "logo",
     Both = "both"
 }
-export enum Type7 {
+export enum PrintMarkupType {
     Percent = "percent",
     Fixed = "fixed"
 }
-export enum Rounding {
+export enum PrintPriceRounding {
     $99 = "99",
     None = "none",
     Whole = "whole",
@@ -54332,7 +54331,7 @@ export enum Stage {
     Proofing = "Proofing",
     Delivered = "Delivered"
 }
-export enum Type8 {
+export enum Type7 {
     FamilyPortrait = "Family portrait",
     Wedding = "Wedding",
     Portrait = "Portrait",
@@ -54357,7 +54356,7 @@ export enum Font8 {
     Serif = "serif",
     Sans = "sans"
 }
-export enum Type9 {
+export enum Type8 {
     Text = "text",
     Logo = "logo",
     Both = "both"
@@ -54466,7 +54465,7 @@ export enum State6 {
     Approved = "approved",
     Delivered = "delivered"
 }
-export enum Type10 {
+export enum Type9 {
     Chapter = "chapter",
     Grid = "grid",
     Full = "full",
@@ -54484,7 +54483,7 @@ export enum Font12 {
     Serif = "serif",
     Sans = "sans"
 }
-export enum Type11 {
+export enum Type10 {
     Text = "text",
     Logo = "logo",
     Both = "both"
@@ -54503,7 +54502,7 @@ export enum Status7 {
     Refunded = "refunded",
     Cancelled = "cancelled"
 }
-export enum Type12 {
+export enum Type11 {
     Chapter = "chapter",
     Grid = "grid",
     Full = "full",
@@ -54521,7 +54520,7 @@ export enum Font14 {
     Serif = "serif",
     Sans = "sans"
 }
-export enum Type13 {
+export enum Type12 {
     Text = "text",
     Logo = "logo",
     Both = "both"
@@ -54532,7 +54531,7 @@ export enum Status8 {
     Ready = "ready",
     Failed = "failed"
 }
-export enum Type14 {
+export enum Type13 {
     Chapter = "chapter",
     Grid = "grid",
     Full = "full",
@@ -54550,12 +54549,12 @@ export enum Font16 {
     Serif = "serif",
     Sans = "sans"
 }
-export enum Type15 {
+export enum Type14 {
     Text = "text",
     Logo = "logo",
     Both = "both"
 }
-export enum Type16 {
+export enum Type15 {
     Chapter = "chapter",
     Grid = "grid",
     Full = "full",
@@ -54573,7 +54572,7 @@ export enum Font18 {
     Serif = "serif",
     Sans = "sans"
 }
-export enum Type17 {
+export enum Type16 {
     Text = "text",
     Logo = "logo",
     Both = "both"
@@ -54592,7 +54591,7 @@ export enum Scope2 {
     AllEligible = "all-eligible",
     Selected = "selected"
 }
-export enum Type18 {
+export enum Type17 {
     Chapter = "chapter",
     Grid = "grid",
     Full = "full",
@@ -54610,7 +54609,7 @@ export enum Font20 {
     Serif = "serif",
     Sans = "sans"
 }
-export enum Type19 {
+export enum Type18 {
     Text = "text",
     Logo = "logo",
     Both = "both"
@@ -54623,7 +54622,7 @@ export enum Status9 {
     Refunded = "refunded",
     Cancelled = "cancelled"
 }
-export enum Type20 {
+export enum Type19 {
     Chapter = "chapter",
     Grid = "grid",
     Full = "full",
@@ -54641,7 +54640,7 @@ export enum Font22 {
     Serif = "serif",
     Sans = "sans"
 }
-export enum Type21 {
+export enum Type20 {
     Text = "text",
     Logo = "logo",
     Both = "both"
@@ -54652,7 +54651,7 @@ export enum Status10 {
     Ready = "ready",
     Failed = "failed"
 }
-export enum Type22 {
+export enum Type21 {
     Chapter = "chapter",
     Grid = "grid",
     Full = "full",
@@ -54670,7 +54669,7 @@ export enum Font24 {
     Serif = "serif",
     Sans = "sans"
 }
-export enum Type23 {
+export enum Type22 {
     Text = "text",
     Logo = "logo",
     Both = "both"
@@ -54809,11 +54808,11 @@ export enum PreservationRestoreItemState {
     Matched = "matched",
     Skipped = "skipped"
 }
-export enum Cover {
+export enum PrintBookCover {
     Soft = "soft",
     Hard = "hard"
 }
-export enum Layout {
+export enum PrintSpreadLayout {
     Hero = "hero",
     OneOne = "one-one",
     OneTwo = "one-two",
@@ -54821,7 +54820,7 @@ export enum Layout {
     TwoTwo = "two-two",
     TextOne = "text-one"
 }
-export enum Region {
+export enum PrintHolidayRegion {
     NoHolidays = "No holidays",
     Canada = "Canada",
     CanadaAlberta = "Canada: Alberta",
@@ -54838,7 +54837,7 @@ export enum Region {
     France = "France",
     Netherlands = "Netherlands"
 }
-export enum Kind10 {
+export enum PrintProjectKind {
     Book = "book",
     Calendar = "calendar"
 }
@@ -54855,7 +54854,7 @@ export enum PushPlatform {
     Ios = "ios",
     Android = "android"
 }
-export enum Kind11 {
+export enum Kind10 {
     CloudBackupActivation = "cloud-backup-activation",
     StudioRender = "studio-render"
 }
@@ -55571,7 +55570,7 @@ export enum SyncEntityType {
     SyncResetV1 = "SyncResetV1",
     SyncCompleteV1 = "SyncCompleteV1"
 }
-export enum Type24 {
+export enum Type23 {
     AlbumAssetAccessV1 = "AlbumAssetAccessV1",
     AlbumAssetAccessDeleteV1 = "AlbumAssetAccessDeleteV1",
     PartnerAssetAccessV1 = "PartnerAssetAccessV1",
@@ -55926,7 +55925,7 @@ export enum LockedEncryptionState {
     On = "on",
     Decrypting = "decrypting"
 }
-export enum Kind12 {
+export enum Kind11 {
     Album = "album",
     SmartAlbum = "smart-album",
     SavedSearch = "saved-search",
@@ -56095,7 +56094,7 @@ export enum Status12 {
     Trashed = "trashed",
     Deleted = "deleted"
 }
-export enum Kind13 {
+export enum Kind12 {
     Space = "space"
 }
 export enum UserMetadataKey {

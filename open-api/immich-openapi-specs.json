@@ -127904,11 +127904,7 @@
             "type": "string"
           },
           "speedId": {
-            "enum": [
-              "standard",
-              "express"
-            ],
-            "type": "string"
+            "$ref": "#/components/schemas/PrintSpeed"
           }
         },
         "required": [
@@ -175495,15 +175491,19 @@
         ],
         "type": "object"
       },
+      "PrintBookCover": {
+        "description": "Book cover",
+        "enum": [
+          "soft",
+          "hard"
+        ],
+        "type": "string"
+      },
       "PrintBookDocumentDto": {
         "additionalProperties": false,
         "properties": {
           "cover": {
-            "enum": [
-              "soft",
-              "hard"
-            ],
-            "type": "string"
+            "$ref": "#/components/schemas/PrintBookCover"
           },
           "coverId": {
             "format": "uuid",
@@ -175535,15 +175535,7 @@
                   "type": "string"
                 },
                 "layout": {
-                  "enum": [
-                    "hero",
-                    "one-one",
-                    "one-two",
-                    "one-three",
-                    "two-two",
-                    "text-one"
-                  ],
-                  "type": "string"
+                  "$ref": "#/components/schemas/PrintSpreadLayout"
                 },
                 "photoIds": {
                   "items": {
@@ -175620,24 +175612,7 @@
             "type": "array"
           },
           "region": {
-            "enum": [
-              "No holidays",
-              "Canada",
-              "Canada: Alberta",
-              "Canada: British Columbia",
-              "Canada: Ontario",
-              "Canada: Quebec",
-              "United States",
-              "United Kingdom: England and Wales",
-              "United Kingdom: Scotland",
-              "Ireland",
-              "Australia",
-              "New Zealand",
-              "Germany",
-              "France",
-              "Netherlands"
-            ],
-            "type": "string"
+            "$ref": "#/components/schemas/PrintHolidayRegion"
           },
           "sizeId": {
             "maxLength": 40,
@@ -175916,12 +175891,7 @@
         "additionalProperties": false,
         "properties": {
           "fit": {
-            "description": "`fill` covers the paper, cropping the photo; `fit` shows the whole photo",
-            "enum": [
-              "fill",
-              "fit"
-            ],
-            "type": "string"
+            "$ref": "#/components/schemas/PrintFit"
           },
           "turn": {
             "anyOf": [
@@ -175962,6 +175932,35 @@
           "y"
         ],
         "type": "object"
+      },
+      "PrintFit": {
+        "description": "`fill` covers the paper, cropping the photo; `fit` shows the whole photo",
+        "enum": [
+          "fill",
+          "fit"
+        ],
+        "type": "string"
+      },
+      "PrintHolidayRegion": {
+        "description": "Whose holidays a calendar shows",
+        "enum": [
+          "No holidays",
+          "Canada",
+          "Canada: Alberta",
+          "Canada: British Columbia",
+          "Canada: Ontario",
+          "Canada: Quebec",
+          "United States",
+          "United Kingdom: England and Wales",
+          "United Kingdom: Scotland",
+          "Ireland",
+          "Australia",
+          "New Zealand",
+          "Germany",
+          "France",
+          "Netherlands"
+        ],
+        "type": "string"
       },
       "PrintLineDto": {
         "additionalProperties": false,
@@ -176017,11 +176016,7 @@
         "additionalProperties": false,
         "properties": {
           "type": {
-            "enum": [
-              "percent",
-              "fixed"
-            ],
-            "type": "string"
+            "$ref": "#/components/schemas/PrintMarkupType"
           },
           "value": {
             "description": "Percent of the lab cost, or cents added to it",
@@ -176036,6 +176031,14 @@
           "value"
         ],
         "type": "object"
+      },
+      "PrintMarkupType": {
+        "description": "Markup type",
+        "enum": [
+          "percent",
+          "fixed"
+        ],
+        "type": "string"
       },
       "PrintOrderCreateDto": {
         "additionalProperties": false,
@@ -176065,11 +176068,7 @@
             "type": "string"
           },
           "speedId": {
-            "enum": [
-              "standard",
-              "express"
-            ],
-            "type": "string"
+            "$ref": "#/components/schemas/PrintSpeed"
           }
         },
         "required": [
@@ -176394,15 +176393,9 @@
             "type": "array"
           },
           "rounding": {
+            "$ref": "#/components/schemas/PrintPriceRounding",
             "default": "none",
-            "description": "Rounds client prices up: none, to .99, whole or 5",
-            "enum": [
-              "99",
-              "none",
-              "whole",
-              "five"
-            ],
-            "type": "string"
+            "description": "Rounds client prices up: none, to .99, whole or 5"
           }
         },
         "required": [
@@ -176410,6 +176403,16 @@
           "name"
         ],
         "type": "object"
+      },
+      "PrintPriceRounding": {
+        "description": "Client price rounding",
+        "enum": [
+          "99",
+          "none",
+          "whole",
+          "five"
+        ],
+        "type": "string"
       },
       "PrintPriceRowDto": {
         "properties": {
@@ -176613,18 +176616,10 @@
             "type": "array"
           },
           "cover": {
-            "enum": [
-              "soft",
-              "hard"
-            ],
-            "type": "string"
+            "$ref": "#/components/schemas/PrintBookCover"
           },
           "kind": {
-            "enum": [
-              "book",
-              "calendar"
-            ],
-            "type": "string"
+            "$ref": "#/components/schemas/PrintProjectKind"
           },
           "memoryId": {
             "format": "uuid",
@@ -176637,24 +176632,7 @@
             "type": "integer"
           },
           "region": {
-            "enum": [
-              "No holidays",
-              "Canada",
-              "Canada: Alberta",
-              "Canada: British Columbia",
-              "Canada: Ontario",
-              "Canada: Quebec",
-              "United States",
-              "United Kingdom: England and Wales",
-              "United Kingdom: Scotland",
-              "Ireland",
-              "Australia",
-              "New Zealand",
-              "Germany",
-              "France",
-              "Netherlands"
-            ],
-            "type": "string"
+            "$ref": "#/components/schemas/PrintHolidayRegion"
           },
           "sizeId": {
             "description": "A book or calendar size; the first when left out",
@@ -176698,6 +176676,14 @@
           "kind"
         ],
         "type": "object"
+      },
+      "PrintProjectKind": {
+        "description": "Project kind",
+        "enum": [
+          "book",
+          "calendar"
+        ],
+        "type": "string"
       },
       "PrintProjectListQueryDto": {
         "properties": {
@@ -176904,12 +176890,8 @@
             "type": "array"
           },
           "speedId": {
-            "description": "Delivery speed; standard when left out",
-            "enum": [
-              "standard",
-              "express"
-            ],
-            "type": "string"
+            "$ref": "#/components/schemas/PrintSpeed",
+            "description": "Delivery speed; standard when left out"
           }
         },
         "required": [
@@ -177087,6 +177069,26 @@
           "price"
         ],
         "type": "object"
+      },
+      "PrintSpeed": {
+        "description": "Delivery speed",
+        "enum": [
+          "standard",
+          "express"
+        ],
+        "type": "string"
+      },
+      "PrintSpreadLayout": {
+        "description": "Spread layout",
+        "enum": [
+          "hero",
+          "one-one",
+          "one-two",
+          "one-three",
+          "two-two",
+          "text-one"
+        ],
+        "type": "string"
       },
       "PrintStoreOrderDto": {
         "properties": {

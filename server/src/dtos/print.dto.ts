@@ -84,7 +84,7 @@ export const PrintAddressSchema = z
 const PrintOrderCreateSchema = z
   .strictObject({
     items: z.array(PrintLineSchema).min(1).max(200),
-    speedId: Speed,
+    speedId: PrintSpeedSchema,
     address: PrintAddressSchema,
     paymentToken: z
       .string()
