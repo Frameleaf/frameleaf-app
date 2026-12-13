@@ -282,11 +282,13 @@ describe('SmugMug source', () => {
   describe('folders', () => {
     it('lists the folders and galleries at the top, across pages', async () => {
       const { source, calls } = setup(library());
-      await expect(source.listFolders('')).resolves.toEqual([
-        { path: 'FAMI1', name: 'Family' },
-        { path: 'UNIC1', name: 'Reise nach Köln 日本' },
-        { path: 'TRAV1', name: 'Travel' },
-      ]);
+      await expect(source.listFolders('')).resolves.toEqual({
+        folders: [
+          { path: 'FAMI1', name: 'Family' },
+          { path: 'UNIC1', name: 'Reise nach Köln 日本' },
+          { path: 'TRAV1', name: 'Travel' },
+        ],
+      });
       expect(calls.map(({ url }) => url)).toEqual([
         `${API}/api/v2!authuser`,
         `${API}${children('ROOT1')}`,
@@ -297,10 +299,12 @@ describe('SmugMug source', () => {
 
     it('lists inside a folder by its own id, with a path that leads back to it', async () => {
       const { source, calls } = setup(library());
-      await expect(source.listFolders('TRAV1')).resolves.toEqual([
-        { path: 'TRAV1/DEEP1', name: 'Hikes-Alps' },
-        { path: 'TRAV1/ITAL1', name: 'Italy 2019' },
-      ]);
+      await expect(source.listFolders('TRAV1')).resolves.toEqual({
+        folders: [
+          { path: 'TRAV1/DEEP1', name: 'Hikes-Alps' },
+          { path: 'TRAV1/ITAL1', name: 'Italy 2019' },
+        ],
+      });
       expect(calls.map(({ url }) => url)).toEqual([`${API}${children('TRAV1')}`]);
     });
 

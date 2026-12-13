@@ -357,10 +357,12 @@ describe('Google Drive source', () => {
 
   it('lists the folders the API shows, by id', async () => {
     const { source, calls } = setup(() => listing([folder('z', 'Zoo'), folder('a', 'Art')]));
-    await expect(source.listFolders('')).resolves.toEqual([
-      { path: 'a', name: 'Art' },
-      { path: 'z', name: 'Zoo' },
-    ]);
+    await expect(source.listFolders('')).resolves.toEqual({
+      folders: [
+        { path: 'a', name: 'Art' },
+        { path: 'z', name: 'Zoo' },
+      ],
+    });
     expect(query(calls[0]).get('q')).toBe(`mimeType='${FOLDER}' and trashed=false`);
     await expect(source.listFolders("x' or '1'='1")).rejects.toBeInstanceOf(RemoteSourceError);
   });

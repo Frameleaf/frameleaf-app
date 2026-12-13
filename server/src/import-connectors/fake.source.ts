@@ -1,5 +1,6 @@
 import { Readable } from 'node:stream';
 import {
+  LOOSE_ROOT,
   type RemoteItem,
   type RemoteItemDetails,
   type RemoteSource,
@@ -61,14 +62,19 @@ export class FakeRemoteSource implements RemoteSource {
         names.add(folder.slice(prefix.length).split('/', 1)[0]);
       }
     }
-    return Promise.resolve([...names].toSorted().map((name) => ({ path: prefix + name, name })));
+    const folders = [...names].toSorted().map((name) => ({ path: prefix + name, name }));
+    const loose = this.files.filter((file) => !file.path.includes('/')).length;
+    return Promise.resolve(path ? { folders } : { folders, loose });
   }
 
   // eslint-disable-next-line @typescript-eslint/require-await
   async *scan(roots: string[]) {
     this.check();
     const inRoots = (filePath: string) =>
-      roots.length === 0 || roots.some((root) => root === '' || filePath.startsWith(`${root}/`));
+      roots.length === 0 ||
+      roots.some(
+        (root) => root === '' || (root === LOOSE_ROOT ? !filePath.includes('/') : filePath.startsWith(`${root}/`)),
+      );
     const items: RemoteItem[] = this.files
       .filter((file) => inRoots(file.path))
       .map((file) => {

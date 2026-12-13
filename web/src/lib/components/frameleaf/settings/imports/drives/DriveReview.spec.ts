@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
-import '$lib/__mocks__/sdk.mock';
+import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { DRIVE_SOURCES } from '$lib/frameleaf/cloud-drives';
 import { driveConnection, driveItem, driveRun } from '@test-data/frameleaf/cloud-drives';
 import en from '../../../../../../../../i18n/en.json';
@@ -68,6 +68,42 @@ describe('Review what a drive will bring in (FL-1016)', () => {
     expect(screen.getAllByText('Goes to your timeline')).toHaveLength(2);
     await fireEvent.click(screen.getByRole('button', { name: 'Import 6,930 photos and videos' }));
     expect(handlers.onImport).toHaveBeenCalled();
+  });
+
+  it('warns that photos outside any folder are left out, and goes back to add them', async () => {
+    sdkMock.getImportConnectionFolders.mockResolvedValue({ folders: [], loose: 214 });
+    render(DriveReview, { source: DRIVE_SOURCES.dropbox, connection: fresh, run: found, ...handlers });
+    expect(await screen.findByText('214 photos and videos are outside any folder')).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Change what comes in' }));
+    expect(handlers.onBack).toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      roots: ['Photos', '.'],
+      looked: /^Frameleaf looked through 1 folder and the photos outside any folder in Dropbox and found/,
+      nightly: en.frameleaf_drive_daily_folders_loose,
+    },
+    {
+      roots: ['.'],
+      looked: /^Frameleaf looked through the photos outside any folder in Dropbox and found/,
+      nightly: en.frameleaf_drive_daily_loose,
+    },
+    {
+      roots: [''],
+      looked: /^Frameleaf looked through everything in Dropbox and found/,
+      nightly: en.frameleaf_drive_daily_everything.replace('{name}', 'Dropbox'),
+    },
+  ])('says what was looked through for $roots', async ({ roots, looked, nightly }) => {
+    sdkMock.getImportConnectionFolders.mockResolvedValue({ folders: [], loose: 214 });
+    const connection = { ...fresh, roots };
+    render(DriveReview, { source: DRIVE_SOURCES.dropbox, connection, run: found, ...handlers });
+    expect(screen.getByText(looked)).toBeInTheDocument();
+    expect(screen.getByText(nightly)).toBeInTheDocument();
+    const row = (await screen.findByText('Goes to your timeline, no album')).closest('li');
+    // Not how many of them are new, so no number is given.
+    expect(row).not.toHaveTextContent('214');
+    expect(screen.queryByText('214 photos and videos are outside any folder')).not.toBeInTheDocument();
   });
 
   it('says Google Drive’s daily check only sees the folders picked in Google’s window', () => {

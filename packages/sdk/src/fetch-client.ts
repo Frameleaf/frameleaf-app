@@ -12907,7 +12907,7 @@ export type ImportConnectionCreateDto = {
     displayName: string;
     /** The kind of source, one of the providers this server lists */
     provider: string;
-    /** The folders to import from, as the source names them; empty means everything it offers */
+    /** The folders to import from, as the source names them; empty, or an empty name, means everything it offers, and `.` the photos at the top outside any folder */
     roots?: string[];
 };
 export type ImportConnectionProvidersResponseDto = {
@@ -12940,9 +12940,13 @@ export type ImportConnectionFolderDto = {
 };
 export type ImportConnectionFoldersResponseDto = {
     folders: ImportConnectionFolderDto[];
+    /** Photos and videos at the top outside any folder, which the root `.` brings in; only when the top is listed, and only from a source that can read them by themselves */
+    loose?: number;
 };
 export type ImportConnectionRootsDto = {
-    /** The folders to import from, as the source names them; empty means everything it offers */
+    /** The folders this change was made from. A folder added since, in neither list, is kept */
+    previous?: string[];
+    /** The folders to import from, as the source names them; empty, or an empty name, means everything it offers, and `.` the photos at the top outside any folder */
     roots: string[];
 };
 export type TakeoutAlbumDto = {
