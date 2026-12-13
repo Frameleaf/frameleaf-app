@@ -444,7 +444,7 @@
     }
     .tag {
       justify-self: start;
-      margin-inline-start: calc(20px + var(--fl-space-3));
+      margin-inline-start: calc(var(--fl-space-5) + var(--fl-space-3));
       margin-bottom: var(--fl-space-2);
     }
   }
