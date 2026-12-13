@@ -19447,7 +19447,7 @@ export type PluginTemplateSuggestDto = {
 export type LegacyPluginTemplateResponseDto = {
     /** What the person must choose before the automation can be turned on */
     blanks?: PluginTemplateBlankDto[];
-    /** Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value */
+    /** Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety, advanced; ignore any other value */
     categories?: string[];
     /** Template description */
     description: string;
@@ -19465,6 +19465,10 @@ export type LegacyPluginTemplateResponseDto = {
     suggest?: PluginTemplateSuggestDto;
     /** Template title */
     title: string;
+    /** For a template that needs Advanced: its actions and blocks, as a workflow tree. Build the automation from this instead of steps; a blank path steps.<index> means the action at that position in steps */
+    tree?: {
+        [key: string]: any;
+    }[];
     trigger: Trigger;
     /** Ui hints, for example "smart-album" */
     uiHints: string[];
@@ -25219,7 +25223,7 @@ export type WorkflowEventTriggerResponseDto = {
 export type PluginOtherTemplateResponseDto = {
     /** What the person must choose before the automation can be turned on */
     blanks?: PluginTemplateBlankDto[];
-    /** Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value */
+    /** Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety, advanced; ignore any other value */
     categories?: string[];
     /** Template description */
     description: string;
@@ -25237,6 +25241,10 @@ export type PluginOtherTemplateResponseDto = {
     suggest?: PluginTemplateSuggestDto;
     /** Template title */
     title: string;
+    /** For a template that needs Advanced: its actions and blocks, as a workflow tree. Build the automation from this instead of steps; a blank path steps.<index> means the action at that position in steps */
+    tree?: {
+        [key: string]: any;
+    }[];
     /** Trigger to store on a workflow, for example CloudBackupFailed */
     trigger: string;
     /** Ui hints, for example "smart-album" */
@@ -25251,7 +25259,7 @@ export type WorkflowPhotoTriggerResponseDto = {
 export type PluginTemplateResponseDto = {
     /** What the person must choose before the automation can be turned on */
     blanks?: PluginTemplateBlankDto[];
-    /** Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value */
+    /** Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety, advanced; ignore any other value */
     categories?: string[];
     /** Template description */
     description: string;
@@ -25269,6 +25277,10 @@ export type PluginTemplateResponseDto = {
     suggest?: PluginTemplateSuggestDto;
     /** Template title */
     title: string;
+    /** For a template that needs Advanced: its actions and blocks, as a workflow tree. Build the automation from this instead of steps; a blank path steps.<index> means the action at that position in steps */
+    tree?: {
+        [key: string]: any;
+    }[];
     /** Workflow trigger */
     trigger: WorkflowTrigger;
     /** Ui hints, for example "smart-album" */
@@ -25332,6 +25344,16 @@ export type WorkflowPreviewResponseDto = {
         result: WorkflowPreviewStepResult;
     }[];
     suggestedMaxDistance?: number;
+};
+export type WorkflowSuggestionResponseDto = {
+    /** How many photos in your library it would help with */
+    count: number;
+    /** The suggested template */
+    templateKey: string;
+};
+export type WorkflowSuggestionDismissDto = {
+    /** The template not to suggest again */
+    templateKey: string;
 };
 export type WorkflowTestRunPathDto = {
     /** Photos that take this path */
@@ -49479,6 +49501,29 @@ export function previewWorkflow({ workflowPreviewDto }: {
         ...opts,
         method: "POST",
         body: workflowPreviewDto
+    })));
+}
+/**
+ * Suggested templates
+ */
+export function getWorkflowSuggestions(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: WorkflowSuggestionResponseDto[];
+    }>("/workflows/suggestions", {
+        ...opts
+    }));
+}
+/**
+ * Dismiss a suggestion
+ */
+export function dismissWorkflowSuggestion({ workflowSuggestionDismissDto }: {
+    workflowSuggestionDismissDto: WorkflowSuggestionDismissDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText("/workflows/suggestions/dismiss", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: workflowSuggestionDismissDto
     })));
 }
 /**

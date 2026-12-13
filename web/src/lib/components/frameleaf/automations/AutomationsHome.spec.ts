@@ -87,6 +87,7 @@ beforeEach(() => {
   plugins.pluginManager.templates = [];
   sdkMock.getWorkflowCapabilities.mockResolvedValue({ timezone: 'UTC', sourceFilters: true } as never);
   sdkMock.previewWorkflow.mockReturnValue(new Promise(() => {}) as never);
+  sdkMock.getWorkflowSuggestions.mockResolvedValue([]);
   Element.prototype.scrollIntoView ??= () => {};
 });
 
@@ -206,6 +207,31 @@ describe('AutomationsHome', () => {
     // the heading's button; the empty list offers the same one
     await fireEvent.click((await screen.findAllByRole('button', { name: en.automation_new }))[0]);
     expect(await screen.findByLabelText(en.automation_name)).toHaveValue('');
+  });
+
+  it('opens a suggested template as the gallery does (FL-1979)', async () => {
+    sdkMock.searchWorkflows.mockResolvedValue([]);
+    sdkMock.getWorkflowSuggestions.mockResolvedValue([{ templateKey: 'core#archive-screenshots', count: 1240 }]);
+    plugins.pluginManager.templates = [
+      {
+        key: 'core#archive-screenshots',
+        title: 'Archive screenshots',
+        description: 'Moves screenshots out of the way.',
+        trigger: 'AssetCreate',
+        uiHints: [],
+        steps: [{ method: 'core#assetArchive', config: {}, enabled: true }],
+      },
+    ];
+    renderWithTooltips(AutomationsHome, {});
+
+    const suggested = await screen.findByRole('region', { name: en.automation_suggested });
+    await fireEvent.click(within(suggested).getByRole('button', { name: 'Set up Archive screenshots' }));
+
+    expect(await screen.findByLabelText(en.automation_name)).toHaveValue('Archive screenshots');
+    expect(goto).toHaveBeenLastCalledWith(
+      '/automations?automation=new&template=core%23archive-screenshots',
+      expect.objectContaining({ reset: false }),
+    );
   });
 
   it('imports a file as a paused, unsaved new automation in the address', async () => {
