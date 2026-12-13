@@ -19826,7 +19826,7 @@ export type PushDeviceUpdateDto = {
     pushToStartToken?: string | null;
     /** A rotated APNs or FCM token */
     pushToken?: string;
-    /** The device's own time zone, such as America/Edmonton, for notifications sent at a time of day; send it again when it changes. Without it the account's time zone is used */
+    /** The device's own time zone, such as America/Edmonton, for notifications sent at a time of day; send it again when it changes. Without it the account's time zone is used; one the server does not know is ignored */
     timeZone?: string;
     /** The Web Push authentication secret (`auth`): 16 bytes, base64url (RFC 8291) */
     unifiedPushAuth?: string | null;
@@ -19847,7 +19847,7 @@ export type PushDeviceRegisterDto = {
     pushToStartToken?: string | null;
     /** The APNs device token or FCM registration token. Optional only for an Android device that registers a UnifiedPush endpoint. */
     pushToken?: string;
-    /** The device's own time zone, such as America/Edmonton, for notifications sent at a time of day; send it again when it changes. Without it the account's time zone is used */
+    /** The device's own time zone, such as America/Edmonton, for notifications sent at a time of day; send it again when it changes. Without it the account's time zone is used; one the server does not know is ignored */
     timeZone?: string;
     /** The Web Push authentication secret (`auth`): 16 bytes, base64url (RFC 8291) */
     unifiedPushAuth?: string | null;

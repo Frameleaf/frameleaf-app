@@ -711,6 +711,43 @@ describe(MemoryService.name, () => {
       expect(getByUser).not.toHaveBeenCalledWith(offId);
     });
 
+    it('sends no second photo on the day a phone first says its zone, and its own every day after (FL-2019)', async () => {
+      const [userId, phone, other] = newUuids();
+      mocks.database.tryLock.mockResolvedValue(true);
+      mocks.database.holdsLock.mockResolvedValue(true);
+      let zones = {};
+      let state: object | null = null;
+      mocks.systemMetadata.get.mockImplementation((key) =>
+        Promise.resolve(((key as string) === 'push-device-zones' ? { zones } : state) as never),
+      );
+      mocks.systemMetadata.set.mockImplementation((_key, value) => {
+        state = value;
+        return Promise.resolve();
+      });
+      mocks.user.getList.mockResolvedValue([{ id: userId }] as never);
+      mocks.user.getMetadata.mockResolvedValue(preferences({ pushTime: '08:30', pushTimeZone: 'Europe/Berlin' }));
+      const getByUser = vi.fn().mockResolvedValue([{ id: phone }, { id: other }]);
+      Object.assign(sut, { pushDevices: { getByUser } });
+      mocks.memory.getOnThisDayItems.mockResolvedValue([
+        { id: 'best', localDateTime: new Date('2025-12-10T12:00:00.000Z'), city: null, yearCount: 1 },
+      ]);
+
+      await sut.announceOnThisDay(new Date('2026-12-10T07:30:20.000Z'));
+      zones = { [phone]: 'America/Phoenix' };
+      await sut.announceOnThisDay(NOW);
+      expect(mocks.event.emit).toHaveBeenCalledTimes(1);
+
+      await sut.announceOnThisDay(new Date('2026-12-11T07:30:20.000Z'));
+      // no one's time: the phones are not read
+      getByUser.mockClear();
+      await sut.announceOnThisDay(new Date('2026-12-11T12:00:20.000Z'));
+      expect(getByUser).not.toHaveBeenCalled();
+      await sut.announceOnThisDay(new Date('2026-12-11T15:30:20.000Z'));
+      expect(
+        mocks.event.emit.mock.calls.slice(1).map(([, notice]) => (notice as { deviceIds?: string[] }).deviceIds),
+      ).toEqual([[other], [phone]]);
+    });
+
     it('sends one a day, even when the time is moved later after it went out', async () => {
       const [userId] = newUuids();
       mocks.database.tryLock.mockResolvedValue(true);

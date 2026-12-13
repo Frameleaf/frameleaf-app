@@ -326,7 +326,7 @@
   // FL-880: the switch is held off until someone is added as a mother or father. If the answer cannot be
   // read the setting stays usable: it changes nothing by itself.
   let hasParent = $state(true);
-  // FL-2019: the same for the photo from this day, which goes to phones and tablets signed in to the app.
+  // FL-2019: the same for the photo from this day, which goes to phones and tablets that allow notifications.
   let hasPhone = $state(true);
   const setDayTime = (time: string) => {
     if (time) {
@@ -423,7 +423,11 @@
                   {#if hasPhone && draft['memories.onThisDayPush']}
                     <Row
                       label={$t('frameleaf_prefs_tools_memories_day_time')}
-                      help={$t('frameleaf_prefs_tools_memories_day_time_help')}
+                      help={draft['memories.pushTimeZone']
+                        ? $t('frameleaf_prefs_tools_memories_day_time_help', {
+                            values: { zone: draft['memories.pushTimeZone'] },
+                          })
+                        : $t('frameleaf_prefs_tools_memories_day_time_help_server')}
                     >
                       <input
                         type="time"

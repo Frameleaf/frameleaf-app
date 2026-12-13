@@ -334,8 +334,10 @@ describe(PushService.name, () => {
       await sut.update(auth, { timeZone: 'America/Edmonton' });
       await sut.update(auth, { timeZone: 'Europe/Berlin' });
       await sut.update(auth, { preferences: { memories: true } });
+      // a zone the server does not know is left out, and the rest of the request still counts
+      expect(PushDeviceUpdateSchema.safeParse({ timeZone: 'Nowhere/Else' }).success).toBe(true);
+      await sut.update(auth, { timeZone: 'Nowhere/Else' });
       expect(metadata.get('push-device-zones')).toEqual({ zones: { [travelling.id]: 'Europe/Berlin' } });
-      expect(PushDeviceUpdateSchema.safeParse({ timeZone: 'Nowhere/Else' }).success).toBe(false);
 
       devices.getDeliveryTargets.mockResolvedValue([travelling, home]);
       await sut.handleDeliver({ notice: notice({ deviceIds: [home.id] }) });
