@@ -1,4 +1,4 @@
-import type { FrameItemDto } from '@frameleaf/sdk';
+import type { FrameFeedResponseDto, FrameItemDto } from '@frameleaf/sdk';
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import FrameMode from '$lib/components/frameleaf/frames/FrameMode.svelte';
@@ -142,6 +142,8 @@ describe('FrameMode', () => {
     feed(item('a', true), item('b', false));
     const { container } = render(FrameMode);
     await settle();
+    // kept for saved photos while offline
+    expect(frameFavorites.read(user)).toEqual(['a']);
     await fireEvent.click(container.querySelector('.fr-frame')!);
     await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_frame_unfavorite' }));
     await settle();
@@ -151,5 +153,22 @@ describe('FrameMode', () => {
     await press('ArrowRight');
     expect(shown(container)).toBe('b');
     expect(screen.getByRole('button', { name: 'frameleaf_frame_favorite' })).toBeInTheDocument();
+  });
+
+  it('keeps a heart given here while an older answer of the feed was on its way', async () => {
+    let answer!: (page: FrameFeedResponseDto) => void;
+    sdkMock.getFrameFeed
+      .mockResolvedValueOnce({ items: ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => item(id, false)), nextCursor: 'next' })
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const { container } = render(FrameMode);
+    await settle();
+    expect(sdkMock.getFrameFeed).toHaveBeenCalledTimes(2);
+    await fireEvent.click(container.querySelector('.fr-frame')!);
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_frame_favorite' }));
+    await settle();
+    answer({ items: [item('a', false)], nextCursor: null });
+    await settle();
+    expect(screen.getByRole('button', { name: 'frameleaf_frame_unfavorite' })).toBeInTheDocument();
+    expect(frameFavorites.read(user)).toEqual(['a']);
   });
 });
