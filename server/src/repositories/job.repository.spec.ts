@@ -76,6 +76,16 @@ describe(JobRepository.name, () => {
     expect(enqueue.mock.calls[1][0][0].options).toEqual({ jobId: 'album/user', delay: 3000 });
   });
 
+  it('takes the HDR copies of an upload out of the arrivals, so they never hold up the next photo (FL-2080)', async () => {
+    await sut.queue({ name: JobName.AssetGenerateThumbnails, data: { id: 'asset', source: 'upload' } });
+    await sut.queue({ name: JobName.AssetGenerateThumbnails, data: { id: 'asset', hdrCopies: true } });
+    expect(enqueue.mock.calls.map(([items]) => items[0].options)).toEqual([
+      undefined,
+      // `availability` in the queue store puts only work without a delay in the arrivals' place
+      { jobId: 'asset/hdr', delay: 1 },
+    ]);
+  });
+
   it('keeps one fix per photo, and lets a fix put itself back beside its own live row (FL-1337)', async () => {
     await sut.queue({ name: JobName.MediaHealthFixAsset, data: { id: 'asset', from: 'preview' } });
     await sut.queue({ name: JobName.MediaHealthFixAsset, data: { id: 'asset', from: 'check', requeue: 0 } });

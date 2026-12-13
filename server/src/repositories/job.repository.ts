@@ -1664,6 +1664,11 @@ export class JobRepository {
         const owesPreviews = item.data.source === 'upload' || item.data.source === 'copy';
         return { jobId: owesPreviews ? `${item.data.id}/previews` : item.data.id };
       }
+      case JobName.AssetGenerateThumbnails: {
+        // FL-2080: the HDR copies are work of their own. Any delay takes them out of the arrivals' place in line, so
+        // the copies of one upload never hold up the ordinary thumbnails of the next.
+        return item.data.hdrCopies ? { jobId: `${item.data.id}/hdr`, delay: 1 } : null;
+      }
       case JobName.MediaHealthFixAsset: {
         // FL-1337: one fix per photo at a time, so the feeds of one photo collapse while it is queued or
         // running. A fix that puts itself back carries its own key: the store drops a job whose key

@@ -1574,6 +1574,12 @@ export class AssetMediaService extends BaseService {
       throw new NotFoundException('Asset media not found');
     }
 
+    // FL-2080: the HDR copy this viewer asked for comes a little after the photo, at this same address
+    const standsInForHdr =
+      hdrSize &&
+      dto.dynamicRange === 'auto' &&
+      imageEncoding?.dynamicRange === 'hdr' &&
+      imageEncoding.reconstructionAvailable;
     const fileNameBase =
       auth.sharedLink && !auth.sharedLink.showExif ? id : getFileNameWithoutExtension(originalFileName);
     const fileName = `${fileNameBase}_${size}${getFilenameExtension(path)}`;
@@ -1585,7 +1591,9 @@ export class AssetMediaService extends BaseService {
       cacheControl:
         size === AssetFileType.Thumbnail && thumbhash && dto.c === hexOrBufferToBase64(thumbhash)
           ? CacheControl.PrivateImmutable
-          : CacheControl.PrivateWithCache,
+          : standsInForHdr
+            ? CacheControl.PrivateWithoutCache
+            : CacheControl.PrivateWithCache,
       viewerId: lockedViewerOf(auth),
     });
 

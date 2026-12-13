@@ -2681,6 +2681,30 @@ describe(AssetMediaService.name, () => {
       }
     });
 
+    it('lets the browser ask again for an HDR photo whose HDR copy is not made yet', async () => {
+      const asset = AssetFactory.from({ ownerId: authStub.admin.user.id })
+        .file({ type: AssetFileType.Preview })
+        .build();
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
+      const ordinary = {
+        ...asset,
+        path: asset.files[0].path,
+        renditionIdentity: null,
+        imageEncoding: { dynamicRange: 'hdr' as const, gainMap: 'ultra-hdr', reconstructionAvailable: true },
+      };
+      mocks.asset.getForThumbnail.mockImplementation((_id, type) =>
+        Promise.resolve(type === AssetFileType.HdrPreview ? { ...ordinary, path: null } : ordinary),
+      );
+      for (const [dynamicRange, cacheControl] of [
+        ['auto', CacheControl.PrivateWithoutCache],
+        ['sdr', CacheControl.PrivateWithCache],
+      ] as const) {
+        await expect(
+          sut.viewThumbnail(authStub.admin, asset.id, { size: AssetMediaSize.PREVIEW, dynamicRange }),
+        ).resolves.toMatchObject({ path: ordinary.path, cacheControl });
+      }
+    });
+
     it('serves the last accepted HDR edit through regeneration and keeps default delivery SDR', async () => {
       try {
         const asset = AssetFactory.from({ ownerId: authStub.admin.user.id })

@@ -444,6 +444,8 @@ export interface IGenerateThumbnailsJob extends IEntityJob {
    * preview then fails the job, to be retried, instead of going back to Library care (which would ask again).
    */
   afterCare?: boolean;
+  /** FL-2080: make only the HDR copies. Queued once the ordinary thumbnails are published, so a photo shows first. */
+  hdrCopies?: boolean;
 }
 
 export interface IAssetDeleteJob extends IEntityJob {

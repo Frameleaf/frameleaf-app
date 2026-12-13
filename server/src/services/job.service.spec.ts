@@ -417,6 +417,24 @@ describe(JobService.name, () => {
     });
   });
 
+  it.each([
+    { response: JobStatus.Success, events: ['on_asset_update'] },
+    { response: JobStatus.Skipped, events: [] },
+  ])('tells open viewers about finished HDR copies, and never announces the upload again ($response)', async (row) => {
+    const asset = AssetFactory.create({ id: 'asset-1', type: AssetType.Image });
+    mocks.asset.getById.mockResolvedValue(asset as never);
+    mocks.asset.getByIdsWithAllRelationsButStacks.mockResolvedValue([asset as never]);
+    mocks.job.run.mockResolvedValue(row.response);
+
+    await sut.onJobRun(QueueName.ThumbnailGeneration, {
+      name: JobName.AssetGenerateThumbnails,
+      data: { id: asset.id, hdrCopies: true },
+    });
+
+    expect(mocks.websocket.clientSend.mock.calls.map(([event]) => event)).toEqual(row.events);
+    expect(mocks.job.queueAll).not.toHaveBeenCalled();
+  });
+
   describe('a skipped thumbnail job', () => {
     const attempt = () => ({ signal: new AbortController().signal, adoptions: [] }) as unknown as QueueExecution;
     /** Runs one attempt as the queue does, and accepts it: its adoptions, then what waits for the commit. */
