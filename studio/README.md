@@ -192,13 +192,20 @@ mount/teardown callbacks. They qualify these ownership controls only; real
 Chromium/Firefox/Safari permission, hotplug and measured recording latency remain
 open. The adapted source digest still requires the artifact owner's binding.
 
+Patch 0232 (FL-1629, second slice) gives a title several strokes and shadows and a gradient fill.
+`moreStrokes` and `moreShadows` follow the existing `stroke` and `textShadow`, so titles made before open
+unchanged; `fillType`, `gradientStartColor`, `gradientEndColor` and `gradientAngle` are a shape's fields on a
+title. Only the canvas painter draws them: the GPU glyph atlas declines such a title and the preview keeps it
+on the rendered overlay instead of the DOM player, so preview, export and the render worker show the same
+painter's picture. A preset takes them all away; the None, Shadow, Outline
+and Glow buttons take away the strokes and shadows. Still to come for FL-1629: text on a path, vertical text,
+keyframed tracking and the larger preset library.
+
 Patch 0230 (FL-1629, first slice) adds strikethrough and text case to titles and to runs of characters.
 `strikethrough` draws the underline's rule 0.3 of the font size above the baseline, in the canvas, GPU and
 preview painters. `textCase` is `upper` (the typed text is drawn in capitals, and is wrapped and measured as
 capitals) or `smallCaps` (the `small-caps` font variant, carried in the face string so every painter and the
 measurer agree). The stored text stays as typed. The inspector gains a Strikethrough button and a Case list.
-Still to come for FL-1629: several strokes and shadows, gradient fill, text on a path, vertical text,
-keyframed tracking and the larger preset library.
 
 Patch 0231 (FL-2064) makes the clip menu's Frameleaf Cloud batch item count the clips that would be captioned.
 The host answers `batchCount` with the rule the batch list uses, so a clip and its linked sound are one, and

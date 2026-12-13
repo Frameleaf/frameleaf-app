@@ -113,6 +113,26 @@ describe('FrameService (medium)', () => {
     await expect(ids(undefined, `album:${theirs.id}`)).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('gives each viewer their own hearts', async () => {
+    const { ctx, sut, user, photo } = await setup();
+    const mine = await photo({ isFavorite: true });
+    const plain = await photo();
+    const { user: friend } = await ctx.newUser();
+    const theirs = await photo({ ownerId: friend.id });
+    // the owner's heart on their own photo is not the viewer's
+    const ownersHeart = await photo({ ownerId: friend.id, isFavorite: true });
+    await ctx.get(AssetRepository).setSharedFavorites(user.id, [theirs.id], true);
+    const { album } = await ctx.newAlbum({ ownerId: user.id }, [mine.id, plain.id, theirs.id, ownersHeart.id]);
+
+    const { items } = await sut.getFeed(factory.auth({ user }), { sources: `album:${album.id}` });
+    expect(Object.fromEntries(items.map(({ assetId, isFavorite }) => [assetId, isFavorite]))).toEqual({
+      [mine.id]: true,
+      [plain.id]: false,
+      [theirs.id]: true,
+      [ownersHeart.id]: false,
+    });
+  });
+
   it('shows every photo once, scored ones first, then starts over', async () => {
     const { sut, user, photo } = await setup();
     const all: string[] = [];

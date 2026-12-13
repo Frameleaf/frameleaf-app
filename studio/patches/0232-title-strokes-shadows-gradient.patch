@@ -1,0 +1,1624 @@
+diff --git a/src/features/editor/components/properties-sidebar/clip-panel/text-section.tsx b/src/features/editor/components/properties-sidebar/clip-panel/text-section.tsx
+--- a/src/features/editor/components/properties-sidebar/clip-panel/text-section.tsx
++++ b/src/features/editor/components/properties-sidebar/clip-panel/text-section.tsx
+@@ -39,6 +39,7 @@ import {
+   SliderInput,
+ } from '../components'
+ import { FontPicker } from './font-picker'
++import { MoreShadowsControls, MoreStrokesControls, TitleFillControls } from './title-paint-controls'
+ import { FONT_CATALOG, FONT_WEIGHT_MAP } from '@/shared/typography/fonts'
+ import { getProjectFonts, subscribeProjectFonts } from '@/shared/typography/project-fonts'
+ import {
+@@ -720,7 +721,8 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+       // Frameleaf (FL-1644): a span draws a number it has or inherits from the title, so a name
+       // picked here also writes its own number whenever one is in play; otherwise none is kept.
+       const numbered =
+-        current?.fontWeightValue !== undefined || textItems.some((item) => item.fontWeightValue !== undefined)
++        current?.fontWeightValue !== undefined ||
++        textItems.some((item) => item.fontWeightValue !== undefined)
+       nextSpans[index] = {
+         ...(current ?? { text: '' }),
+         fontWeight: name,
+@@ -1119,6 +1121,15 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+     [baseStroke, finalizePreviewChange, updateTextItems],
+   )
+ 
++  // Frameleaf (FL-1629): the gradient, and the strokes and shadows after the first.
++  const handleTitlePaintChange = useCallback(
++    (updates: Partial<TextItem>) => {
++      updateTextItems(updates)
++      finalizePreviewChange()
++    },
++    [finalizePreviewChange, updateTextItems],
++  )
++
+   const handleApplyTextEffectPreset = useCallback(
+     (presetId: (typeof TEXT_EFFECT_PRESETS)[number]['id']) => {
+       const preset = TEXT_EFFECT_PRESETS.find((entry) => entry.id === presetId)
+@@ -1127,7 +1138,11 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+       }
+ 
+       const effectColor = sharedValues?.color ?? textItems[0]?.color ?? '#ffffff'
+-      updateTextItems(preset.getUpdates(effectColor))
++      updateTextItems({
++        moreStrokes: undefined,
++        moreShadows: undefined,
++        ...preset.getUpdates(effectColor),
++      })
+       finalizePreviewChange()
+     },
+     [finalizePreviewChange, sharedValues?.color, textItems, updateTextItems],
+@@ -1242,10 +1257,7 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+             {firstTextItem?.textSpans?.length ? (
+               <div className="space-y-2">
+                 {activeEditorSpans.map((span, index) => (
+-                  <div
+-                    key={index}
+-                    className="rounded-md border border-border/70 p-2"
+-                  >
++                  <div key={index} className="rounded-md border border-border/70 p-2">
+                     {(() => {
+                       const config = spanEditorConfigs[index] ?? {
+                         label: t('editor.textSection.span', { count: index + 1 }),
+@@ -1455,7 +1467,8 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+                 </SelectTrigger>
+                 <SelectContent>
+                   {/* A weight the font lacks stays listed while a title still asks for it. */}
+-                  {(sharedValues.weight === undefined || supportedWeights.includes(sharedValues.weight)
++                  {(sharedValues.weight === undefined ||
++                  supportedWeights.includes(sharedValues.weight)
+                     ? supportedWeights
+                     : [...supportedWeights, sharedValues.weight].sort((a, b) => a - b)
+                   ).map((weight) => (
+@@ -1618,6 +1631,14 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+             />
+           )}
+ 
++          {firstTextItem && (
++            <TitleFillControls
++              item={firstTextItem}
++              onLiveChange={setTextPropertiesPreview}
++              onChange={handleTitlePaintChange}
++            />
++          )}
++
+           <PropertyRow label={t('editor.textSection.background')}>
+             <div className="flex flex-1 min-w-0 gap-1">
+               <div className="flex-1 min-w-0">
+@@ -1807,6 +1828,14 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+             </div>
+           </PropertyRow>
+ 
++          {firstTextItem && (
++            <MoreShadowsControls
++              item={firstTextItem}
++              onLiveChange={setTextPropertiesPreview}
++              onChange={handleTitlePaintChange}
++            />
++          )}
++
+           <PropertyRow label={t('editor.textSection.strokeWidth')}>
+             <div className="flex items-center gap-1 min-w-0 w-full">
+               <NumberInput
+@@ -1838,6 +1867,14 @@ function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps)
+               allowAlpha
+             />
+           )}
++
++          {firstTextItem && (
++            <MoreStrokesControls
++              item={firstTextItem}
++              onLiveChange={setTextPropertiesPreview}
++              onChange={handleTitlePaintChange}
++            />
++          )}
+         </PropertySection>
+       )}
+ 
+diff --git a/src/features/editor/components/properties-sidebar/clip-panel/title-paint-controls.test.tsx b/src/features/editor/components/properties-sidebar/clip-panel/title-paint-controls.test.tsx
+new file mode 100644
+--- /dev/null
++++ b/src/features/editor/components/properties-sidebar/clip-panel/title-paint-controls.test.tsx
+@@ -0,0 +1,76 @@
++import type { ReactNode } from 'react'
++import { fireEvent, render, screen } from '@testing-library/react'
++import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
++import type { TextItem } from '@/types/timeline'
++
++vi.mock('react-i18next', () => ({
++  useTranslation: () => ({
++    t: (key: string, values?: { number: number }) => (values ? `${key} ${values.number}` : key),
++  }),
++}))
++vi.mock('../components', () => ({
++  PropertyRow: ({ label, children }: { label: string; children: ReactNode }) => (
++    <div data-testid={label}>{children}</div>
++  ),
++  ColorPicker: ({ label, onChange }: { label: string; onChange: (value: string) => void }) => (
++    <button onClick={() => onChange('#123456')}>{label}</button>
++  ),
++  NumberInput: ({ value, onChange }: { value: number; onChange: (value: number) => void }) => (
++    <button onClick={() => onChange(9)}>{`value ${value}`}</button>
++  ),
++  SliderInput: ({ onChange }: { onChange: (value: number) => void }) => (
++    <button onClick={() => onChange(45)}>angle</button>
++  ),
++}))
++
++const { MoreShadowsControls, MoreStrokesControls, TitleFillControls } =
++  await import('./title-paint-controls')
++
++const onChange = vi.fn()
++const title = (overrides: Partial<TextItem> = {}) =>
++  ({ id: 't', type: 'text', text: 'Title', color: '#ffffff', ...overrides }) as TextItem
++const controls = (item: TextItem) => ({ item, onChange, onLiveChange: vi.fn() })
++
++describe('title paint controls (FL-1629)', () => {
++  beforeEach(() => onChange.mockClear())
++
++  it('adds, changes and removes the strokes after the first', () => {
++    const navy = { color: '#1b2a38', width: 8 }
++    const white = { color: '#ffffff', width: 3 }
++    render(<MoreStrokesControls {...controls(title({ moreStrokes: [navy, white] }))} />)
++
++    fireEvent.click(screen.getByText('engineControls.text.addStroke'))
++    expect(onChange).toHaveBeenLastCalledWith({
++      moreStrokes: [navy, white, { color: '#000000', width: 2 }],
++    })
++    fireEvent.click(screen.getByText('value 3'))
++    expect(onChange).toHaveBeenLastCalledWith({ moreStrokes: [navy, { ...white, width: 9 }] })
++    fireEvent.click(screen.getByText('engineControls.text.strokeNumber 2'))
++    expect(onChange).toHaveBeenLastCalledWith({
++      moreStrokes: [{ ...navy, color: '#123456' }, white],
++    })
++    fireEvent.click(screen.getByText('engineControls.text.removeStroke 2'))
++    expect(onChange).toHaveBeenLastCalledWith({ moreStrokes: [white] })
++  })
++
++  it('drops the list with its last shadow, so the title goes back to the plain painters', () => {
++    const shadow = { color: '#000000', offsetX: 1, offsetY: 2, blur: 3 }
++    render(<MoreShadowsControls {...controls(title({ moreShadows: [shadow] }))} />)
++
++    fireEvent.click(screen.getByText('value 2'))
++    expect(onChange).toHaveBeenLastCalledWith({ moreShadows: [{ ...shadow, offsetY: 9 }] })
++    fireEvent.click(screen.getByText('engineControls.text.removeShadow 2'))
++    expect(onChange).toHaveBeenLastCalledWith({ moreShadows: undefined })
++  })
++
++  it('shows the gradient colours and angle only for a gradient', () => {
++    const { rerender } = render(<TitleFillControls {...controls(title())} />)
++    expect(screen.queryByText('angle')).toBeNull()
++
++    rerender(<TitleFillControls {...controls(title({ fillType: 'linear' }))} />)
++    fireEvent.click(screen.getByText('editor.shapeSection.gradientEndColor'))
++    expect(onChange).toHaveBeenLastCalledWith({ gradientEndColor: '#123456' })
++    fireEvent.click(screen.getByText('angle'))
++    expect(onChange).toHaveBeenLastCalledWith({ gradientAngle: 45 })
++  })
++})
+diff --git a/src/features/editor/components/properties-sidebar/clip-panel/title-paint-controls.tsx b/src/features/editor/components/properties-sidebar/clip-panel/title-paint-controls.tsx
+new file mode 100644
+--- /dev/null
++++ b/src/features/editor/components/properties-sidebar/clip-panel/title-paint-controls.tsx
+@@ -0,0 +1,247 @@
++import { Plus, X } from 'lucide-react'
++import { useTranslation } from 'react-i18next'
++import { Button } from '@/components/ui/button'
++import {
++  Select,
++  SelectContent,
++  SelectItem,
++  SelectTrigger,
++  SelectValue,
++} from '@/components/ui/select'
++import {
++  DEFAULT_SHAPE_GRADIENT_ANGLE,
++  DEFAULT_SHAPE_GRADIENT_END_COLOR,
++} from '@/shared/graphics/shapes/linear-gradient'
++import { MAX_MORE_TITLE_PAINT } from '@/shared/typography/text-paint'
++import type { TextShadow, TextStroke } from '@/types/text'
++import type { TextItem } from '@/types/timeline'
++import { ColorPicker, NumberInput, PropertyRow, SliderInput } from '../components'
++
++/**
++ * Frameleaf (FL-1629): a title's gradient fill, and the strokes and shadows after its first. Like the
++ * first stroke and shadow, a change to several titles gives them all the first title's rows.
++ */
++
++type TitlePaintUpdate = Pick<
++  Partial<TextItem>,
++  | 'fillType'
++  | 'gradientStartColor'
++  | 'gradientEndColor'
++  | 'gradientAngle'
++  | 'moreStrokes'
++  | 'moreShadows'
++>
++
++interface TitlePaintControlsProps {
++  item: TextItem
++  onLiveChange: (update: TitlePaintUpdate) => void
++  onChange: (update: TitlePaintUpdate) => void
++}
++
++const NEW_STROKE: TextStroke = { color: '#000000', width: 2 }
++const NEW_SHADOW: TextShadow = { color: '#000000', offsetX: 4, offsetY: 4, blur: 8 }
++const DEFAULT_TITLE_COLOR = '#ffffff'
++
++/** Solid or gradient, and the gradient's two colours and angle. The solid colour has its own control. */
++export function TitleFillControls({ item, onLiveChange, onChange }: TitlePaintControlsProps) {
++  const { t } = useTranslation()
++  const startColor = item.gradientStartColor ?? item.color ?? DEFAULT_TITLE_COLOR
++
++  return (
++    <>
++      <PropertyRow label={t('editor.shapeSection.fillType')}>
++        <Select
++          value={item.fillType ?? 'solid'}
++          onValueChange={(value) =>
++            onChange(value === 'linear' ? { fillType: 'linear' } : { fillType: undefined })
++          }
++        >
++          <SelectTrigger
++            className="h-[34px] text-[13px] flex-1 min-w-0"
++            aria-label={t('editor.shapeSection.fillType')}
++          >
++            <SelectValue />
++          </SelectTrigger>
++          <SelectContent>
++            <SelectItem value="solid">{t('editor.shapeSection.fillTypeSolid')}</SelectItem>
++            <SelectItem value="linear">{t('editor.shapeSection.fillTypeLinear')}</SelectItem>
++          </SelectContent>
++        </Select>
++      </PropertyRow>
++      {item.fillType === 'linear' && (
++        <>
++          <ColorPicker
++            label={t('editor.shapeSection.gradientStartColor')}
++            color={startColor}
++            onChange={(value) => onChange({ gradientStartColor: value })}
++            onLiveChange={(value) => onLiveChange({ gradientStartColor: value })}
++            onReset={() => onChange({ gradientStartColor: undefined })}
++            defaultColor={item.color ?? DEFAULT_TITLE_COLOR}
++            allowAlpha
++          />
++          <ColorPicker
++            label={t('editor.shapeSection.gradientEndColor')}
++            color={item.gradientEndColor ?? DEFAULT_SHAPE_GRADIENT_END_COLOR}
++            onChange={(value) => onChange({ gradientEndColor: value })}
++            onLiveChange={(value) => onLiveChange({ gradientEndColor: value })}
++            onReset={() => onChange({ gradientEndColor: undefined })}
++            defaultColor={DEFAULT_SHAPE_GRADIENT_END_COLOR}
++            allowAlpha
++          />
++          <PropertyRow label={t('editor.shapeSection.gradientAngle')}>
++            <SliderInput
++              value={item.gradientAngle ?? DEFAULT_SHAPE_GRADIENT_ANGLE}
++              onChange={(value) => onChange({ gradientAngle: value })}
++              onLiveChange={(value) => onLiveChange({ gradientAngle: value })}
++              min={-180}
++              max={180}
++              step={1}
++              unit="°"
++              className="flex-1 min-w-0"
++            />
++          </PropertyRow>
++        </>
++      )}
++    </>
++  )
++}
++
++/** The shadows after the first, each with its colour, offset and blur. */
++export function MoreShadowsControls({ item, onLiveChange, onChange }: TitlePaintControlsProps) {
++  const { t } = useTranslation()
++  const shadows = item.moreShadows ?? []
++  const write = (next: TextShadow[]): TitlePaintUpdate => ({
++    moreShadows: next.length > 0 ? next : undefined,
++  })
++  const patched = (index: number, patch: Partial<TextShadow>) =>
++    write(shadows.map((shadow, i) => (i === index ? { ...shadow, ...patch } : shadow)))
++
++  return (
++    <>
++      {shadows.map((shadow, index) => {
++        const number = { number: index + 2 }
++        return (
++          <div key={index} className="flex flex-col gap-1.5">
++            <ColorPicker
++              label={t('engineControls.text.shadowNumber', number)}
++              color={shadow.color}
++              onChange={(value) => onChange(patched(index, { color: value }))}
++              onLiveChange={(value) => onLiveChange(patched(index, { color: value }))}
++              allowAlpha
++            />
++            {(
++              [
++                ['offsetX', 'shadowX', -100, 100],
++                ['offsetY', 'shadowY', -100, 100],
++                ['blur', 'shadowBlur', 0, 160],
++              ] as const
++            ).map(([field, labelKey, min, max]) => (
++              <PropertyRow key={field} label={t(`editor.textSection.${labelKey}`)}>
++                <NumberInput
++                  value={shadow[field]}
++                  onChange={(value) => onChange(patched(index, { [field]: value }))}
++                  onLiveChange={(value) => onLiveChange(patched(index, { [field]: value }))}
++                  min={min}
++                  max={max}
++                  step={1}
++                  unit="px"
++                  className="flex-1 min-w-0"
++                />
++              </PropertyRow>
++            ))}
++            <RemoveRow
++              label={t('engineControls.text.removeShadow', number)}
++              onRemove={() => onChange(write(shadows.filter((_, i) => i !== index)))}
++            />
++          </div>
++        )
++      })}
++      <AddRow
++        label={t('engineControls.text.addShadow')}
++        disabled={shadows.length >= MAX_MORE_TITLE_PAINT}
++        onAdd={() => onChange(write([...shadows, NEW_SHADOW]))}
++      />
++    </>
++  )
++}
++
++/** The strokes after the first. Each is drawn over the ones before it, so the widest goes first. */
++export function MoreStrokesControls({ item, onLiveChange, onChange }: TitlePaintControlsProps) {
++  const { t } = useTranslation()
++  const strokes = item.moreStrokes ?? []
++  const write = (next: TextStroke[]): TitlePaintUpdate => ({
++    moreStrokes: next.length > 0 ? next : undefined,
++  })
++  const patched = (index: number, patch: Partial<TextStroke>) =>
++    write(strokes.map((stroke, i) => (i === index ? { ...stroke, ...patch } : stroke)))
++
++  return (
++    <>
++      {strokes.map((stroke, index) => {
++        const number = { number: index + 2 }
++        return (
++          <div key={index} className="flex flex-col gap-1.5">
++            <ColorPicker
++              label={t('engineControls.text.strokeNumber', number)}
++              color={stroke.color}
++              onChange={(value) => onChange(patched(index, { color: value }))}
++              onLiveChange={(value) => onLiveChange(patched(index, { color: value }))}
++              allowAlpha
++            />
++            <PropertyRow label={t('editor.textSection.strokeWidth')}>
++              <NumberInput
++                value={stroke.width}
++                onChange={(value) => onChange(patched(index, { width: value }))}
++                onLiveChange={(value) => onLiveChange(patched(index, { width: value }))}
++                min={0}
++                max={24}
++                step={1}
++                unit="px"
++                className="flex-1 min-w-0"
++              />
++            </PropertyRow>
++            <RemoveRow
++              label={t('engineControls.text.removeStroke', number)}
++              onRemove={() => onChange(write(strokes.filter((_, i) => i !== index)))}
++            />
++          </div>
++        )
++      })}
++      <AddRow
++        label={t('engineControls.text.addStroke')}
++        disabled={strokes.length >= MAX_MORE_TITLE_PAINT}
++        onAdd={() => onChange(write([...strokes, NEW_STROKE]))}
++      />
++    </>
++  )
++}
++
++function RemoveRow({ label, onRemove }: { label: string; onRemove: () => void }) {
++  return (
++    <Button variant="ghost" size="sm" className="h-7 self-end text-xs" onClick={onRemove}>
++      <X className="mr-1 h-3 w-3" />
++      {label}
++    </Button>
++  )
++}
++
++interface AddRowProps {
++  label: string
++  disabled: boolean
++  onAdd: () => void
++}
++
++function AddRow({ label, disabled, onAdd }: AddRowProps) {
++  return (
++    <Button
++      variant="outline"
++      size="sm"
++      className="h-7 w-full text-xs"
++      disabled={disabled}
++      onClick={onAdd}
++    >
++      <Plus className="mr-1 h-3 w-3" />
++      {label}
++    </Button>
++  )
++}
+diff --git a/src/features/export/utils/canvas-item-renderer/text-raster-cache-key.test.ts b/src/features/export/utils/canvas-item-renderer/text-raster-cache-key.test.ts
+--- a/src/features/export/utils/canvas-item-renderer/text-raster-cache-key.test.ts
++++ b/src/features/export/utils/canvas-item-renderer/text-raster-cache-key.test.ts
+@@ -38,6 +38,16 @@ describe('getTextRasterCacheKey', () => {
+     expect(getTextRasterCacheKey(item({ text: 'other' }), 500, 200)).not.toBe(base)
+     expect(getTextRasterCacheKey(item(), 501, 200)).not.toBe(base)
+     expect(getTextRasterCacheKey(item({ color: '#ff7a00' }), 500, 200)).not.toBe(base)
++    for (const paint of [
++      { moreStrokes: [{ color: '#000000', width: 4 }] },
++      { moreShadows: [{ color: '#000000', offsetX: 4, offsetY: 4, blur: 8 }] },
++      { fillType: 'linear' },
++      { gradientStartColor: '#ff0000' },
++      { gradientEndColor: '#0000ff' },
++      { gradientAngle: 45 },
++    ] satisfies Array<Partial<TextItem>>) {
++      expect(getTextRasterCacheKey(item(paint), 500, 200)).not.toBe(base)
++    }
+   })
+ 
+   it('distinguishes inline vs stacked span layout (regression: raster reuse across modes)', () => {
+diff --git a/src/features/export/utils/canvas-item-renderer/text.ts b/src/features/export/utils/canvas-item-renderer/text.ts
+--- a/src/features/export/utils/canvas-item-renderer/text.ts
++++ b/src/features/export/utils/canvas-item-renderer/text.ts
+@@ -16,7 +16,15 @@ import {
+   lineInkWidth,
+   strikethroughY,
+   type LaidOutLine,
++  type TextBlockLayout,
+ } from '@/shared/typography/text-block-layout'
++import {
++  createTitleGradient,
++  paintMoreTitleShadows,
++  titleShadows,
++  titleStrokes,
++} from '@/shared/typography/text-paint'
++import { TEXT_DEFAULTS } from '@/shared/typography/text-style'
+ import {
+   applyCanvasLetterSpacing,
+   createCanvasTextMeasurer,
+@@ -81,6 +89,12 @@ export function getTextRasterCacheKey(item: TextItem, boxWidth: number, boxHeigh
+     textPadding: item.textPadding,
+     textShadow: item.textShadow,
+     stroke: item.stroke,
++    moreStrokes: item.moreStrokes,
++    moreShadows: item.moreShadows,
++    fillType: item.fillType,
++    gradientStartColor: item.gradientStartColor,
++    gradientEndColor: item.gradientEndColor,
++    gradientAngle: item.gradientAngle,
+     textStyleScale: item.textStyleScale,
+     textLayoutDrafts: item.textLayoutDrafts,
+   })
+@@ -129,20 +143,61 @@ function paintTextBlock(
+     }
+   }
+ 
+-  if (item.textShadow) {
+-    ctx.shadowColor = item.textShadow.color
+-    ctx.shadowBlur = item.textShadow.blur
+-    ctx.shadowOffsetX = item.textShadow.offsetX
+-    ctx.shadowOffsetY = item.textShadow.offsetY
+-  }
+-
+   ctx.textBaseline = 'alphabetic'
+   ctx.textAlign = 'left'
+-  const strokeWidth = item.stroke?.width ?? 0
++  const fillOf = titleFill(ctx, item, layout, originX, originY)
++  const paintLines = () => {
++    for (const line of layout.lines) {
++      if (line.text.length === 0) continue
++      paintLaidOutLine(ctx, item, line, originX + line.startX, originY + line.baselineY, fillOf)
++    }
++  }
++
++  paintMoreTitleShadows(ctx, item, paintLines)
++  applyTitleShadow(ctx, item)
++  paintLines()
++}
++
++/** The title's own shadow, cast by every draw that follows. */
++function applyTitleShadow(ctx: OffscreenCanvasRenderingContext2D, item: TextItem): void {
++  if (!item.textShadow) return
++  ctx.shadowColor = item.textShadow.color
++  ctx.shadowBlur = item.textShadow.blur
++  ctx.shadowOffsetX = item.textShadow.offsetX
++  ctx.shadowOffsetY = item.textShadow.offsetY
++}
++
++type TitleFill = (color: string) => string | CanvasGradient
++
++/**
++ * Frameleaf (FL-1629): what letters of a colour are filled with. A gradient replaces the title's own
++ * colour; a run of letters given another colour keeps it.
++ */
++function titleFill(
++  ctx: OffscreenCanvasRenderingContext2D,
++  item: TextItem,
++  layout: TextBlockLayout,
++  originX: number,
++  originY: number,
++): TitleFill {
++  const gradient = createTitleGradient(ctx, item, layout, originX, originY)
++  const own = item.color ?? TEXT_DEFAULTS.color
++  return (color) => (gradient && color === own ? gradient : color)
++}
+ 
+-  for (const line of layout.lines) {
+-    if (line.text.length === 0) continue
+-    paintLaidOutLine(ctx, item, line, originX + line.startX, originY + line.baselineY, strokeWidth)
++/** The stroke passes of one piece of text, in order, under its fill. */
++function strokeTitleText(
++  ctx: OffscreenCanvasRenderingContext2D,
++  item: TextItem,
++  text: string,
++  x: number,
++  y: number,
++): void {
++  for (const stroke of titleStrokes(item)) {
++    ctx.strokeStyle = stroke.color
++    ctx.lineWidth = stroke.width * 2
++    ctx.lineJoin = 'round'
++    ctx.strokeText(text, x, y)
+   }
+ }
+ 
+@@ -153,20 +208,15 @@ function paintLaidOutLine(
+   line: LaidOutLine,
+   x: number,
+   y: number,
+-  strokeWidth: number,
++  fillOf: TitleFill,
+ ): void {
+   ctx.font = line.cssFont
+   applyCanvasLetterSpacing(ctx, line.letterSpacing)
+ 
+-  if (item.stroke && strokeWidth > 0) {
+-    ctx.strokeStyle = item.stroke.color
+-    ctx.lineWidth = strokeWidth * 2
+-    ctx.lineJoin = 'round'
+-    ctx.strokeText(line.text, x, y)
+-  }
++  strokeTitleText(ctx, item, line.text, x, y)
+ 
+   if (!line.runs || line.runs.length === 0) {
+-    ctx.fillStyle = line.color
++    ctx.fillStyle = fillOf(line.color)
+     ctx.fillText(line.text, x, y)
+     if (line.underline) drawUnderline(ctx, line, x, y)
+     if (line.strikethrough) drawStrikethrough(ctx, line, x, y)
+@@ -176,7 +226,7 @@ function paintLaidOutLine(
+   // Inline span flow: same geometry as the whole-line draw (runs are
+   // prefix-measured offsets), painted per-run for color/underline.
+   for (const run of line.runs) {
+-    ctx.fillStyle = run.color
++    ctx.fillStyle = fillOf(run.color)
+     ctx.fillText(run.text, x + run.offsetX, y)
+     if (run.underline) {
+       drawUnderline(ctx, { ...line, width: run.width, color: run.color }, x + run.offsetX, y)
+@@ -201,9 +251,8 @@ function drawGlyphWithMotion(
+   advance: number,
+   cssFont: string,
+   fontSize: number,
+-  color: string,
+-  strokeColor: string | undefined,
+-  strokeWidth: number,
++  fill: string | CanvasGradient,
++  item: TextItem,
+   motion: GlyphMotionState | null,
+ ): void {
+   ctx.save()
+@@ -220,13 +269,8 @@ function drawGlyphWithMotion(
+     if (motion.soften > 0) ctx.filter = `blur(${motion.soften}px)`
+   }
+   ctx.font = cssFont
+-  ctx.fillStyle = color
+-  if (strokeColor && strokeWidth > 0) {
+-    ctx.strokeStyle = strokeColor
+-    ctx.lineWidth = strokeWidth * 2
+-    ctx.lineJoin = 'round'
+-    ctx.strokeText(char, x, baselineY)
+-  }
++  ctx.fillStyle = fill
++  strokeTitleText(ctx, item, char, x, baselineY)
+   ctx.fillText(char, x, baselineY)
+   ctx.restore()
+ }
+@@ -296,82 +340,87 @@ function paintTextBlockWithMotion(
+     }
+   }
+ 
+-  if (item.textShadow) {
+-    ctx.shadowColor = item.textShadow.color
+-    ctx.shadowBlur = item.textShadow.blur
+-    ctx.shadowOffsetX = item.textShadow.offsetX
+-    ctx.shadowOffsetY = item.textShadow.offsetY
+-  }
+-
+   ctx.textBaseline = 'alphabetic'
+   ctx.textAlign = 'left'
+-  const strokeWidth = item.stroke?.width ?? 0
+-  const strokeColor = item.stroke?.color
+-
+-  for (const [lineIndex, line] of layout.lines.entries()) {
+-    if (line.text.length === 0) continue
+-    ctx.font = line.cssFont
+-    // Advance per glyph manually, so draw single glyphs WITHOUT native
+-    // letter-spacing (which would add a trailing gap to each fillText).
+-    applyCanvasLetterSpacing(ctx, 0)
+-    const lineUnits = segmentation.lineUnitIndices[lineIndex]
+-    // Inline span flow: per-glyph color follows the run covering that char.
+-    const runColorByChar = line.runs?.flatMap((run) => Array.from(run.text, () => run.color))
+-    const baselineY = originY + line.baselineY
+-    let currentX = originX + line.startX
+-    let charIndex = 0
+-    for (const char of line.text) {
+-      const advance = ctx.measureText(char).width
+-      if (char !== ' ') {
+-        const glyphMotion = evaluate(lineUnits?.[charIndex] ?? null, line.fontSize)
+-        // Fully hidden glyphs (typewriter pre-reveal) emit nothing.
+-        if (!glyphMotion || glyphMotion.alpha > 0) {
+-          drawGlyphWithMotion(
+-            ctx,
+-            char,
+-            currentX,
+-            baselineY,
+-            advance,
+-            line.cssFont,
+-            line.fontSize,
+-            runColorByChar?.[charIndex] ?? line.color,
+-            strokeColor,
+-            strokeWidth,
+-            glyphMotion,
+-          )
++  const fillOf = titleFill(ctx, item, layout, originX, originY)
++
++  const paintLines = () => {
++    for (const [lineIndex, line] of layout.lines.entries()) {
++      if (line.text.length === 0) continue
++      ctx.font = line.cssFont
++      // Advance per glyph manually, so draw single glyphs WITHOUT native
++      // letter-spacing (which would add a trailing gap to each fillText).
++      applyCanvasLetterSpacing(ctx, 0)
++      const lineUnits = segmentation.lineUnitIndices[lineIndex]
++      // Inline span flow: per-glyph color follows the run covering that char.
++      const runColorByChar = line.runs?.flatMap((run) => Array.from(run.text, () => run.color))
++      const baselineY = originY + line.baselineY
++      let currentX = originX + line.startX
++      let charIndex = 0
++      for (const char of line.text) {
++        const advance = ctx.measureText(char).width
++        if (char !== ' ') {
++          const glyphMotion = evaluate(lineUnits?.[charIndex] ?? null, line.fontSize)
++          // Fully hidden glyphs (typewriter pre-reveal) emit nothing.
++          if (!glyphMotion || glyphMotion.alpha > 0) {
++            drawGlyphWithMotion(
++              ctx,
++              char,
++              currentX,
++              baselineY,
++              advance,
++              line.cssFont,
++              line.fontSize,
++              fillOf(runColorByChar?.[charIndex] ?? line.color),
++              item,
++              glyphMotion,
++            )
++          }
+         }
++        currentX += advance + line.letterSpacing
++        charIndex++
+       }
+-      currentX += advance + line.letterSpacing
+-      charIndex++
+-    }
+ 
+-    for (const drawRule of [
+-      ...(line.underline ? [drawUnderline] : []),
+-      ...(line.strikethrough ? [drawStrikethrough] : []),
+-    ]) {
+-      // Underline takes the line's representative unit (first non-null); solids
+-      // can't rotate in the GPU path, so drop rotation here too for parity.
+-      const representative = lineUnits?.find((unit) => unit !== null) ?? null
+-      const state = evaluate(representative, line.fontSize)
+-      const underlineMotion = state && state.rotation !== 0 ? { ...state, rotation: 0 } : state
+-      if (!underlineMotion || underlineMotion.alpha > 0) {
+-        ctx.save()
+-        if (underlineMotion) {
+-          const width = lineInkWidth(line)
+-          const cx = originX + line.startX + width / 2
+-          const cy = baselineY
+-          ctx.translate(underlineMotion.dx, underlineMotion.dy)
+-          ctx.translate(cx, cy)
+-          if (underlineMotion.scale !== 1) ctx.scale(underlineMotion.scale, underlineMotion.scale)
+-          ctx.translate(-cx, -cy)
+-          if (underlineMotion.alpha !== 1) ctx.globalAlpha *= underlineMotion.alpha
++      for (const drawRule of [
++        ...(line.underline ? [drawUnderline] : []),
++        ...(line.strikethrough ? [drawStrikethrough] : []),
++      ]) {
++        // Underline takes the line's representative unit (first non-null); solids
++        // can't rotate in the GPU path, so drop rotation here too for parity.
++        const representative = lineUnits?.find((unit) => unit !== null) ?? null
++        const state = evaluate(representative, line.fontSize)
++        const underlineMotion = state && state.rotation !== 0 ? { ...state, rotation: 0 } : state
++        if (!underlineMotion || underlineMotion.alpha > 0) {
++          ctx.save()
++          if (underlineMotion) {
++            const width = lineInkWidth(line)
++            const cx = originX + line.startX + width / 2
++            const cy = baselineY
++            ctx.translate(underlineMotion.dx, underlineMotion.dy)
++            ctx.translate(cx, cy)
++            if (underlineMotion.scale !== 1) ctx.scale(underlineMotion.scale, underlineMotion.scale)
++            ctx.translate(-cx, -cy)
++            if (underlineMotion.alpha !== 1) ctx.globalAlpha *= underlineMotion.alpha
++          }
++          ctx.fillStyle = fillOf(line.color)
++          drawRule(ctx, line, originX + line.startX, baselineY)
++          ctx.restore()
+         }
+-        ctx.fillStyle = line.color
+-        drawRule(ctx, line, originX + line.startX, baselineY)
+-        ctx.restore()
+       }
+     }
+   }
++
++  paintMoreTitleShadows(ctx, item, paintLines)
++  applyTitleShadow(ctx, item)
++  paintLines()
++}
++
++/** How far past the text box the farthest shadow can show along one axis. */
++function shadowReach(
++  shadows: ReturnType<typeof titleShadows>,
++  axis: 'offsetX' | 'offsetY',
++): number {
++  return Math.max(0, ...shadows.map((shadow) => shadow.blur * 2 + Math.abs(shadow[axis])))
+ }
+ 
+ /**
+@@ -385,14 +434,12 @@ function rasterizeTextBlock(
+   boxHeight: number,
+   rctx: ItemRenderContext,
+ ): TextRasterCacheEntry | null {
+-  const blur = item.textShadow?.blur ?? 0
+-  const offX = Math.abs(item.textShadow?.offsetX ?? 0)
+-  const offY = Math.abs(item.textShadow?.offsetY ?? 0)
++  const shadows = titleShadows(item)
+   const fontSize = item.fontSize ?? 0
+   // Canvas shadowBlur fades out within ~2-3x its value; pad generously, plus a
+   // font-size-relative margin for ascenders/descenders/side-bearings.
+-  const padX = Math.ceil(blur * 2 + offX + fontSize * 0.5)
+-  const padY = Math.ceil(blur * 2 + offY + fontSize * 0.7)
++  const padX = Math.ceil(shadowReach(shadows, 'offsetX') + fontSize * 0.5)
++  const padY = Math.ceil(shadowReach(shadows, 'offsetY') + fontSize * 0.7)
+   const width = Math.max(1, Math.ceil(boxWidth) + padX * 2)
+   const height = Math.max(1, Math.ceil(boxHeight) + padY * 2)
+   if (width * height > TEXT_RASTER_MAX_PIXELS) return null
+diff --git a/src/features/export/utils/canvas-render-scale.test.ts b/src/features/export/utils/canvas-render-scale.test.ts
+--- a/src/features/export/utils/canvas-render-scale.test.ts
++++ b/src/features/export/utils/canvas-render-scale.test.ts
+@@ -30,6 +30,8 @@ describe('canvas render scaling', () => {
+       backgroundRadius: 16,
+       textShadow: { offsetX: 8, offsetY: 4, blur: 12, color: '#000' },
+       stroke: { width: 4, color: '#000' },
++      moreStrokes: [{ width: 8, color: '#fff' }],
++      moreShadows: [{ offsetX: 16, offsetY: 8, blur: 4, color: '#f00' }],
+     }
+ 
+     const scaled = scaleTextItemForCanvas(item, previewCanvas)
+@@ -40,6 +42,8 @@ describe('canvas render scaling', () => {
+       backgroundRadius: 4,
+       textShadow: { offsetX: 2, offsetY: 1, blur: 3 },
+       stroke: { width: 1 },
++      moreStrokes: [{ width: 2 }],
++      moreShadows: [{ offsetX: 4, offsetY: 2, blur: 1 }],
+     })
+     expect(item.fontSize).toBe(80)
+   })
+diff --git a/src/features/export/utils/canvas-render-scale.ts b/src/features/export/utils/canvas-render-scale.ts
+--- a/src/features/export/utils/canvas-render-scale.ts
++++ b/src/features/export/utils/canvas-render-scale.ts
+@@ -1,3 +1,4 @@
++import type { TextShadow, TextStroke } from '@/types/text'
+ import type { ShapeItem, SubtitleSegmentItem, TextItem } from '@/types/timeline'
+ import type { ResolvedTransform } from '@/types/transform'
+ 
+@@ -77,6 +78,16 @@ function scaleTextStyleForCanvas<TItem extends TextItem | SubtitleSegmentItem>(
+ ): TItem {
+   const scale = getCanvasRenderScale(canvas)
+   if (scale.x === 1 && scale.y === 1) return item
++  const scaleShadow = (shadow: TextShadow): TextShadow => ({
++    ...shadow,
++    offsetX: shadow.offsetX * scale.x,
++    offsetY: shadow.offsetY * scale.y,
++    blur: shadow.blur * scale.uniform,
++  })
++  const scaleStroke = (stroke: TextStroke): TextStroke => ({
++    ...stroke,
++    width: stroke.width * scale.uniform,
++  })
+ 
+   return {
+     ...item,
+@@ -93,17 +104,10 @@ function scaleTextStyleForCanvas<TItem extends TextItem | SubtitleSegmentItem>(
+           })),
+         }
+       : {}),
+-    textShadow: item.textShadow
+-      ? {
+-          ...item.textShadow,
+-          offsetX: item.textShadow.offsetX * scale.x,
+-          offsetY: item.textShadow.offsetY * scale.y,
+-          blur: item.textShadow.blur * scale.uniform,
+-        }
+-      : item.textShadow,
+-    stroke: item.stroke
+-      ? { ...item.stroke, width: item.stroke.width * scale.uniform }
+-      : item.stroke,
++    textShadow: item.textShadow ? scaleShadow(item.textShadow) : item.textShadow,
++    stroke: item.stroke ? scaleStroke(item.stroke) : item.stroke,
++    ...(item.moreShadows ? { moreShadows: item.moreShadows.map(scaleShadow) } : {}),
++    ...(item.moreStrokes ? { moreStrokes: item.moreStrokes.map(scaleStroke) } : {}),
+   }
+ }
+ 
+diff --git a/src/features/preview/hooks/use-gpu-effects-overlay.test.ts b/src/features/preview/hooks/use-gpu-effects-overlay.test.ts
+--- a/src/features/preview/hooks/use-gpu-effects-overlay.test.ts
++++ b/src/features/preview/hooks/use-gpu-effects-overlay.test.ts
+@@ -286,6 +286,25 @@ describe('shouldForceContinuousPreviewOverlay', () => {
+     expect(shouldForceContinuousPreviewOverlay([textItem], 0, 120)).toBe(false)
+   })
+ 
++  it('forces continuous overlay for a title only the canvas can paint (FL-1629)', () => {
++    const title = {
++      id: 'title-1',
++      type: 'text',
++      trackId: 'track-1',
++      from: 0,
++      durationInFrames: 90,
++      label: 'Title',
++      text: 'Headline',
++      color: '#ffffff',
++      fillType: 'linear',
++    } as TimelineItem
++    const solid = { ...title, fillType: undefined } as TimelineItem
++
++    expect(shouldForceContinuousPreviewOverlay([title], 0, 0)).toBe(true)
++    expect(shouldForceContinuousPreviewOverlay([title], 0, 120)).toBe(false)
++    expect(shouldForceContinuousPreviewOverlay([solid], 0, 0)).toBe(false)
++  })
++
+   it('forces continuous overlay only inside a text clip in/out motion window', () => {
+     const motionText: TimelineItem = {
+       id: 'motion-1',
+diff --git a/src/features/preview/hooks/use-gpu-effects-overlay.ts b/src/features/preview/hooks/use-gpu-effects-overlay.ts
+--- a/src/features/preview/hooks/use-gpu-effects-overlay.ts
++++ b/src/features/preview/hooks/use-gpu-effects-overlay.ts
+@@ -17,6 +17,7 @@ import {
+ import { hasCornerPin } from '@/features/preview/deps/composition-runtime'
+ import { hasActiveSubjectCutout } from '@/features/preview/deps/export-contract'
+ import { isTextMotionActive } from '@/shared/typography/text-motion'
++import { needsCanvasTitlePaint } from '@/shared/typography/text-paint'
+ 
+ function hasEnabledGpuEffect(effects: ItemEffect[] | undefined): boolean {
+   return effects?.some((e) => e.enabled && e.effect.type === 'gpu-effect') ?? false
+@@ -45,12 +46,18 @@ function hasTextMotionSpec(item: TimelineItem): boolean {
+   )
+ }
+ 
++/** Frameleaf (FL-1629): a title whose strokes, shadows or gradient only the rendered picture shows. */
++function hasCanvasTitlePaint(item: TimelineItem): boolean {
++  return item.type === 'text' && needsCanvasTitlePaint(item)
++}
++
+ function needsRenderedOverlayPath(item: TimelineItem): boolean {
+   return (
+     hasEnabledGpuEffect(item.effects) ||
+     hasRenderableBlendMode(item) ||
+     hasCornerPin(item.cornerPin) ||
+     hasTextMotionSpec(item) ||
++    hasCanvasTitlePaint(item) ||
+     // Frameleaf (FL-639): a cut-out exists only in the rendered picture, never in the DOM player.
+     hasActiveSubjectCutout(item)
+   )
+@@ -169,6 +176,7 @@ export function buildContinuousPreviewOverlayIndex(
+     if (hasRenderableBlendMode(item)) return true
+     if (hasCornerPin(item.cornerPin)) return true
+     if (hasTextMotionSpec(item)) return true
++    if (hasCanvasTitlePaint(item)) return true
+     if (item.type === 'composition' && compositionById) {
+       const subComp = compositionById[item.compositionId]
+       return Boolean(subComp && subCompositionNeedsRenderedOverlayPath(subComp, compositionById))
+@@ -228,12 +236,7 @@ export function shouldForceContinuousPreviewOverlayFromIndex(
+ 
+   return index.candidateItems.some((item) => {
+     if (
+-      !rangesOverlap(
+-        startFrame,
+-        endFrameExclusive,
+-        item.from,
+-        item.from + item.durationInFrames,
+-      )
++      !rangesOverlap(startFrame, endFrameExclusive, item.from, item.from + item.durationInFrames)
+     ) {
+       return false
+     }
+@@ -241,6 +244,7 @@ export function shouldForceContinuousPreviewOverlayFromIndex(
+     if (hasEnabledGpuEffect(effectiveEffects)) return true
+     if (hasRenderableBlendMode(item)) return true
+     if (hasCornerPin(item.cornerPin)) return true
++    if (hasCanvasTitlePaint(item)) return true
+     if (
+       item.type === 'text' &&
+       item.textMotion !== undefined &&
+@@ -372,6 +376,7 @@ export function shouldForceContinuousPreviewOverlayInWindow(
+     if (hasEnabledGpuEffect(effectiveEffects)) return true
+     if (hasRenderableBlendMode(item)) return true
+     if (hasCornerPin(item.cornerPin)) return true
++    if (hasCanvasTitlePaint(item)) return true
+     // Keep the continuous GPU overlay on while a text clip's motion window is
+     // active — otherwise playback falls to the DOM Player, which cannot render
+     // per-glyph motion (fps is unused by isTextMotionActive).
+diff --git a/src/features/preview/hooks/use-preview-composition-model.ts b/src/features/preview/hooks/use-preview-composition-model.ts
+--- a/src/features/preview/hooks/use-preview-composition-model.ts
++++ b/src/features/preview/hooks/use-preview-composition-model.ts
+@@ -167,6 +167,12 @@ export function mergeLiveItemPresentation(
+     textPadding: liveItem.textPadding,
+     textShadow: liveItem.textShadow,
+     stroke: liveItem.stroke,
++    moreStrokes: liveItem.moreStrokes,
++    moreShadows: liveItem.moreShadows,
++    fillType: liveItem.fillType,
++    gradientStartColor: liveItem.gradientStartColor,
++    gradientEndColor: liveItem.gradientEndColor,
++    gradientAngle: liveItem.gradientAngle,
+   } as TimelineItem
+ }
+ 
+diff --git a/src/features/preview/stores/gizmo-store.ts b/src/features/preview/stores/gizmo-store.ts
+--- a/src/features/preview/stores/gizmo-store.ts
++++ b/src/features/preview/stores/gizmo-store.ts
+@@ -143,6 +143,8 @@ export interface ItemPropertiesPreview extends Partial<Pick<ShapeItem, ShapePrev
+     width: number
+     color: string
+   }
++  moreStrokes?: import('@/types/text').TextStroke[]
++  moreShadows?: import('@/types/text').TextShadow[]
+ }
+ 
+ /**
+diff --git a/src/features/preview/utils/dom-text-scrub-overlay.ts b/src/features/preview/utils/dom-text-scrub-overlay.ts
+--- a/src/features/preview/utils/dom-text-scrub-overlay.ts
++++ b/src/features/preview/utils/dom-text-scrub-overlay.ts
+@@ -1,3 +1,4 @@
++import { needsCanvasTitlePaint } from '@/shared/typography/text-paint'
+ import type { ItemKeyframes } from '@/types/keyframe'
+ import type { TimelineItem, TimelineTrack } from '@/types/timeline'
+ 
+@@ -69,6 +70,7 @@ function collectVisibleOverlayItems(tracks: TimelineTrack[]): VisibleOverlayItem
+ function isDomSafeText(item: Extract<TimelineItem, { type: 'text' }>): boolean {
+   return (
+     !hasTextMotion(item) &&
++    !needsCanvasTitlePaint(item) &&
+     !hasEnabledEffects(item) &&
+     (!item.blendMode || item.blendMode === 'normal') &&
+     !item.transformParent?.parentItemId
+diff --git a/src/features/preview/utils/group-text-scale.ts b/src/features/preview/utils/group-text-scale.ts
+--- a/src/features/preview/utils/group-text-scale.ts
++++ b/src/features/preview/utils/group-text-scale.ts
+@@ -6,6 +6,7 @@ import {
+ } from '@/features/preview/deps/keyframes'
+ import { useTransitionsStore } from '@/features/preview/deps/timeline-store'
+ import type { ItemKeyframes } from '@/types/keyframe'
++import type { TextShadow, TextStroke } from '@/types/text'
+ import type { TextItem, TextSpan, TimelineItem } from '@/types/timeline'
+ import type { Transform } from '../types/gizmo'
+ 
+@@ -26,6 +27,8 @@ export interface GroupScaledTextProperties {
+   backgroundRadius: number
+   textShadow?: TextItem['textShadow']
+   stroke?: TextItem['stroke']
++  moreShadows?: TextItem['moreShadows']
++  moreStrokes?: TextItem['moreStrokes']
+   textSpans?: TextSpan[]
+   textStyleScale?: number
+ }
+@@ -36,25 +39,25 @@ export interface GroupTextScaleCommit {
+ }
+ 
+ function scaleTextProperties(item: TextItem, factor: number): GroupScaledTextProperties {
++  const scaleShadow = (shadow: TextShadow): TextShadow => ({
++    ...shadow,
++    offsetX: shadow.offsetX * factor,
++    offsetY: shadow.offsetY * factor,
++    blur: shadow.blur * factor,
++  })
++  const scaleStroke = (stroke: TextStroke): TextStroke => ({
++    ...stroke,
++    width: stroke.width * factor,
++  })
+   return {
+     fontSize: (item.fontSize ?? TEXT_DEFAULTS.fontSize) * factor,
+     letterSpacing: (item.letterSpacing ?? TEXT_DEFAULTS.letterSpacing) * factor,
+     textPadding: (item.textPadding ?? TEXT_DEFAULTS.textPadding) * factor,
+     backgroundRadius: (item.backgroundRadius ?? 0) * factor,
+-    textShadow: item.textShadow
+-      ? {
+-          ...item.textShadow,
+-          offsetX: item.textShadow.offsetX * factor,
+-          offsetY: item.textShadow.offsetY * factor,
+-          blur: item.textShadow.blur * factor,
+-        }
+-      : undefined,
+-    stroke: item.stroke
+-      ? {
+-          ...item.stroke,
+-          width: item.stroke.width * factor,
+-        }
+-      : undefined,
++    textShadow: item.textShadow ? scaleShadow(item.textShadow) : undefined,
++    stroke: item.stroke ? scaleStroke(item.stroke) : undefined,
++    ...(item.moreShadows ? { moreShadows: item.moreShadows.map(scaleShadow) } : {}),
++    ...(item.moreStrokes ? { moreStrokes: item.moreStrokes.map(scaleStroke) } : {}),
+     textSpans: item.textSpans?.map((span) => ({
+       ...span,
+       fontSize: span.fontSize === undefined ? undefined : span.fontSize * factor,
+@@ -98,13 +101,7 @@ function getGroupTextKeyframeOperation(
+   currentFrame: number,
+   forceFrameScoped: boolean,
+ ): AutoKeyframeOperation | null {
+-  const automatic = getAutoKeyframeOperation(
+-    item,
+-    itemKeyframes,
+-    property,
+-    value,
+-    currentFrame,
+-  )
++  const automatic = getAutoKeyframeOperation(item, itemKeyframes, property, value, currentFrame)
+   if (automatic || !forceFrameScoped) return automatic
+ 
+   const relativeFrame = currentFrame - item.from
+@@ -147,6 +144,8 @@ export function buildGroupTextScaleCommit(
+   const itemUpdates: Partial<TextItem> = {
+     letterSpacing: updates.letterSpacing,
+     textSpans: updates.textSpans,
++    ...(updates.moreShadows ? { moreShadows: updates.moreShadows } : {}),
++    ...(updates.moreStrokes ? { moreStrokes: updates.moreStrokes } : {}),
+   }
+ 
+   const commitScalar = (
+@@ -207,6 +206,8 @@ export function buildGroupTextScaleCommit(
+     const keyframed = commitScalar('strokeWidth', updates.stroke.width, () => {})
+     if (!keyframed) itemUpdates.stroke = updates.stroke
+   }
++  if (updates.moreShadows) itemUpdates.moreShadows = updates.moreShadows
++  if (updates.moreStrokes) itemUpdates.moreStrokes = updates.moreStrokes
+ 
+   return { autoKeyframeOperations, itemUpdates }
+ }
+diff --git a/src/features/preview/utils/text-render-guard.ts b/src/features/preview/utils/text-render-guard.ts
+--- a/src/features/preview/utils/text-render-guard.ts
++++ b/src/features/preview/utils/text-render-guard.ts
+@@ -1,3 +1,4 @@
++import { needsCanvasTitlePaint } from '@/shared/typography/text-paint'
+ import type { ItemKeyframes } from '@/types/keyframe'
+ import type { TimelineTrack } from '@/types/timeline'
+ 
+@@ -20,7 +21,8 @@ function hasVisibleMotionText(track: TimelineTrack): boolean {
+     // the canvas/GPU preview path, so never prefer the Player while one is visible.
+     const hasMotion =
+       !!item.textMotion && !!(item.textMotion.in || item.textMotion.out || item.textMotion.loop)
+-    if (hasMotion) return true
++    // Frameleaf (FL-1629): nor one whose strokes, shadows or gradient the Player cannot draw.
++    if (hasMotion || needsCanvasTitlePaint(item)) return true
+   }
+ 
+   return false
+diff --git a/src/features/project-bundle/schemas/project-schema.ts b/src/features/project-bundle/schemas/project-schema.ts
+--- a/src/features/project-bundle/schemas/project-schema.ts
++++ b/src/features/project-bundle/schemas/project-schema.ts
+@@ -490,7 +490,7 @@ const timelineItemSchema = z
+     fontSize: z.number().optional(),
+     fontFamily: z.string().optional(),
+     fontWeight: fontWeightSchema.optional(),
+-  fontWeightValue: fontWeightValueSchema.optional(),
++    fontWeightValue: fontWeightValueSchema.optional(),
+     fontStyle: fontStyleSchema.optional(),
+     underline: z.boolean().optional(),
+     strikethrough: z.boolean().optional(),
+@@ -507,6 +507,8 @@ const timelineItemSchema = z
+     textPadding: z.number().min(0).optional(),
+     textShadow: textShadowSchema.optional(),
+     stroke: textStrokeSchema.optional(),
++    moreStrokes: z.array(textStrokeSchema).optional(),
++    moreShadows: z.array(textShadowSchema).optional(),
+     // Shape fields
+     shapeType: shapeTypeSchema.optional(),
+     fillColor: z.string().optional(),
+diff --git a/src/i18n/locales/partials/de/engine-controls.json b/src/i18n/locales/partials/de/engine-controls.json
+--- a/src/i18n/locales/partials/de/engine-controls.json
++++ b/src/i18n/locales/partials/de/engine-controls.json
+@@ -122,7 +122,13 @@
+       "case": "Case",
+       "caseAsTyped": "As typed",
+       "caseAllCaps": "All caps",
+-      "caseSmallCaps": "Small caps"
++      "caseSmallCaps": "Small caps",
++      "shadowNumber": "Schatten {{number}}",
++      "addShadow": "Schatten hinzufügen",
++      "removeShadow": "Schatten {{number}} entfernen",
++      "strokeNumber": "Kontur {{number}}",
++      "addStroke": "Kontur hinzufügen",
++      "removeStroke": "Kontur {{number}} entfernen"
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/en/engine-controls.json b/src/i18n/locales/partials/en/engine-controls.json
+--- a/src/i18n/locales/partials/en/engine-controls.json
++++ b/src/i18n/locales/partials/en/engine-controls.json
+@@ -122,7 +122,13 @@
+       "case": "Case",
+       "caseAsTyped": "As typed",
+       "caseAllCaps": "All caps",
+-      "caseSmallCaps": "Small caps"
++      "caseSmallCaps": "Small caps",
++      "shadowNumber": "Shadow {{number}}",
++      "addShadow": "Add shadow",
++      "removeShadow": "Remove shadow {{number}}",
++      "strokeNumber": "Stroke {{number}}",
++      "addStroke": "Add stroke",
++      "removeStroke": "Remove stroke {{number}}"
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/es/engine-controls.json b/src/i18n/locales/partials/es/engine-controls.json
+--- a/src/i18n/locales/partials/es/engine-controls.json
++++ b/src/i18n/locales/partials/es/engine-controls.json
+@@ -122,7 +122,13 @@
+       "case": "Case",
+       "caseAsTyped": "As typed",
+       "caseAllCaps": "All caps",
+-      "caseSmallCaps": "Small caps"
++      "caseSmallCaps": "Small caps",
++      "shadowNumber": "Sombra {{number}}",
++      "addShadow": "Añadir sombra",
++      "removeShadow": "Quitar sombra {{number}}",
++      "strokeNumber": "Contorno {{number}}",
++      "addStroke": "Añadir contorno",
++      "removeStroke": "Quitar contorno {{number}}"
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/fr/engine-controls.json b/src/i18n/locales/partials/fr/engine-controls.json
+--- a/src/i18n/locales/partials/fr/engine-controls.json
++++ b/src/i18n/locales/partials/fr/engine-controls.json
+@@ -122,7 +122,13 @@
+       "case": "Case",
+       "caseAsTyped": "As typed",
+       "caseAllCaps": "All caps",
+-      "caseSmallCaps": "Small caps"
++      "caseSmallCaps": "Small caps",
++      "shadowNumber": "Ombre {{number}}",
++      "addShadow": "Ajouter une ombre",
++      "removeShadow": "Supprimer l’ombre {{number}}",
++      "strokeNumber": "Contour {{number}}",
++      "addStroke": "Ajouter un contour",
++      "removeStroke": "Supprimer le contour {{number}}"
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/ja/engine-controls.json b/src/i18n/locales/partials/ja/engine-controls.json
+--- a/src/i18n/locales/partials/ja/engine-controls.json
++++ b/src/i18n/locales/partials/ja/engine-controls.json
+@@ -122,7 +122,13 @@
+       "case": "Case",
+       "caseAsTyped": "As typed",
+       "caseAllCaps": "All caps",
+-      "caseSmallCaps": "Small caps"
++      "caseSmallCaps": "Small caps",
++      "shadowNumber": "影 {{number}}",
++      "addShadow": "影を追加",
++      "removeShadow": "影 {{number}} を削除",
++      "strokeNumber": "縁取り {{number}}",
++      "addStroke": "縁取りを追加",
++      "removeStroke": "縁取り {{number}} を削除"
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/ko/engine-controls.json b/src/i18n/locales/partials/ko/engine-controls.json
+--- a/src/i18n/locales/partials/ko/engine-controls.json
++++ b/src/i18n/locales/partials/ko/engine-controls.json
+@@ -122,7 +122,13 @@
+       "case": "Case",
+       "caseAsTyped": "As typed",
+       "caseAllCaps": "All caps",
+-      "caseSmallCaps": "Small caps"
++      "caseSmallCaps": "Small caps",
++      "shadowNumber": "그림자 {{number}}",
++      "addShadow": "그림자 추가",
++      "removeShadow": "그림자 {{number}} 제거",
++      "strokeNumber": "외곽선 {{number}}",
++      "addStroke": "외곽선 추가",
++      "removeStroke": "외곽선 {{number}} 제거"
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/pt-BR/engine-controls.json b/src/i18n/locales/partials/pt-BR/engine-controls.json
+--- a/src/i18n/locales/partials/pt-BR/engine-controls.json
++++ b/src/i18n/locales/partials/pt-BR/engine-controls.json
+@@ -122,7 +122,13 @@
+       "case": "Case",
+       "caseAsTyped": "As typed",
+       "caseAllCaps": "All caps",
+-      "caseSmallCaps": "Small caps"
++      "caseSmallCaps": "Small caps",
++      "shadowNumber": "Sombra {{number}}",
++      "addShadow": "Adicionar sombra",
++      "removeShadow": "Remover sombra {{number}}",
++      "strokeNumber": "Contorno {{number}}",
++      "addStroke": "Adicionar contorno",
++      "removeStroke": "Remover contorno {{number}}"
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/tr/engine-controls.json b/src/i18n/locales/partials/tr/engine-controls.json
+--- a/src/i18n/locales/partials/tr/engine-controls.json
++++ b/src/i18n/locales/partials/tr/engine-controls.json
+@@ -122,7 +122,13 @@
+       "case": "Case",
+       "caseAsTyped": "As typed",
+       "caseAllCaps": "All caps",
+-      "caseSmallCaps": "Small caps"
++      "caseSmallCaps": "Small caps",
++      "shadowNumber": "Gölge {{number}}",
++      "addShadow": "Gölge ekle",
++      "removeShadow": "{{number}}. gölgeyi kaldır",
++      "strokeNumber": "Kontur {{number}}",
++      "addStroke": "Kontur ekle",
++      "removeStroke": "{{number}}. konturu kaldır"
+     }
+   }
+ }
+diff --git a/src/i18n/locales/partials/zh/engine-controls.json b/src/i18n/locales/partials/zh/engine-controls.json
+--- a/src/i18n/locales/partials/zh/engine-controls.json
++++ b/src/i18n/locales/partials/zh/engine-controls.json
+@@ -122,7 +122,13 @@
+       "case": "Case",
+       "caseAsTyped": "As typed",
+       "caseAllCaps": "All caps",
+-      "caseSmallCaps": "Small caps"
++      "caseSmallCaps": "Small caps",
++      "shadowNumber": "阴影 {{number}}",
++      "addShadow": "添加阴影",
++      "removeShadow": "移除阴影 {{number}}",
++      "strokeNumber": "描边 {{number}}",
++      "addStroke": "添加描边",
++      "removeStroke": "移除描边 {{number}}"
+     }
+   }
+ }
+diff --git a/src/infrastructure/gpu-text/glyph-atlas-text-pipeline.ts b/src/infrastructure/gpu-text/glyph-atlas-text-pipeline.ts
+--- a/src/infrastructure/gpu-text/glyph-atlas-text-pipeline.ts
++++ b/src/infrastructure/gpu-text/glyph-atlas-text-pipeline.ts
+@@ -1,7 +1,12 @@
+ import type { TextItem } from '@/types/timeline'
+ import type { TextMotionSpec } from '@/types/text-motion'
+-import { layoutTextBlock, lineInkWidth, strikethroughY } from '@/shared/typography/text-block-layout'
++import {
++  layoutTextBlock,
++  lineInkWidth,
++  strikethroughY,
++} from '@/shared/typography/text-block-layout'
+ import { parseFontSizePx, type TextMeasurer } from '@/shared/typography/text-measurer'
++import { needsCanvasTitlePaint } from '@/shared/typography/text-paint'
+ import {
+   evaluateGlyphMotion,
+   getActiveTextMotionSlot,
+@@ -266,6 +271,8 @@ export class GlyphAtlasTextPipeline {
+   }
+ 
+   renderTextToTexture(outputTexture: GPUTexture, params: GpuTextRenderParams): boolean {
++    // Frameleaf (FL-1629): the caller draws these titles with the canvas painter instead.
++    if (needsCanvasTitlePaint(params.item)) return false
+     if (
+       outputTexture.width !== params.outputWidth ||
+       outputTexture.height !== params.outputHeight
+diff --git a/src/runtime/composition-runtime/utils/text-layout.ts b/src/runtime/composition-runtime/utils/text-layout.ts
+--- a/src/runtime/composition-runtime/utils/text-layout.ts
++++ b/src/runtime/composition-runtime/utils/text-layout.ts
+@@ -6,6 +6,7 @@ import {
+   parseFontSizePx,
+   type TextMeasurer,
+ } from '@/shared/typography/text-measurer'
++import { titleShadows, titleStrokes } from '@/shared/typography/text-paint'
+ import { resolveTextStyle } from '@/shared/typography/text-style'
+ 
+ export interface TextLayoutPreviewProperties {
+@@ -102,10 +103,11 @@ function getTextRequiredHeight(
+   // block, never its size), so pass 0 and read the wrapped content height.
+   const layout = layoutTextBlock(merged, width, 0, getHeightMeasurer())
+ 
+-  const strokePad = (style.stroke?.width ?? 0) * 2
+-  const shadowPad = style.textShadow
+-    ? Math.abs(style.textShadow.offsetY) + style.textShadow.blur
+-    : 0
++  const strokePad = Math.max(0, ...titleStrokes(merged).map((stroke) => stroke.width)) * 2
++  const shadowPad = Math.max(
++    0,
++    ...titleShadows(merged).map((shadow) => Math.abs(shadow.offsetY) + shadow.blur),
++  )
+ 
+   return layout.totalHeight + style.textPadding * 2 + strokePad + shadowPad * 2
+ }
+diff --git a/src/shared/typography/text-paint.test.ts b/src/shared/typography/text-paint.test.ts
+new file mode 100644
+--- /dev/null
++++ b/src/shared/typography/text-paint.test.ts
+@@ -0,0 +1,101 @@
++import { describe, expect, it } from 'vite-plus/test'
++import type { TextItem } from '@/types/timeline'
++import type { TextBlockLayout } from './text-block-layout'
++import {
++  createTitleGradient,
++  needsCanvasTitlePaint,
++  paintMoreTitleShadows,
++  titleShadows,
++  titleStrokes,
++} from './text-paint'
++
++const navy = { color: '#1b2a38', width: 8 }
++const white = { color: '#ffffff', width: 3 }
++const shadow = (color: string, offsetX: number) => ({ color, offsetX, offsetY: 4, blur: 6 })
++
++describe('title paint (FL-1629)', () => {
++  it('keeps one colour, stroke and shadow on every painter and the rest on the canvas one', () => {
++    expect(needsCanvasTitlePaint({ stroke: navy, textShadow: shadow('#000', 2) })).toBe(false)
++    expect(needsCanvasTitlePaint({ moreStrokes: [], moreShadows: [], fillType: 'solid' })).toBe(
++      false,
++    )
++    expect(needsCanvasTitlePaint({ moreStrokes: [{ ...white, width: 0 }] })).toBe(false)
++    expect(needsCanvasTitlePaint({ moreStrokes: [white] })).toBe(true)
++    expect(needsCanvasTitlePaint({ moreShadows: [shadow('#000', 2)] })).toBe(true)
++    expect(needsCanvasTitlePaint({ fillType: 'linear' })).toBe(true)
++  })
++
++  it('lists strokes and shadows with the first field first, and no empty stroke', () => {
++    expect(titleStrokes({ stroke: navy, moreStrokes: [{ ...white, width: 0 }, white] })).toEqual([
++      navy,
++      white,
++    ])
++    expect(titleStrokes({ moreStrokes: [white] })).toEqual([white])
++    expect(
++      titleShadows({ textShadow: shadow('#111', 1), moreShadows: [shadow('#222', 2)] }),
++    ).toEqual([shadow('#111', 1), shadow('#222', 2)])
++  })
++
++  it('spans the gradient over the inked block and falls back to the title colour', () => {
++    const calls: number[][] = []
++    const stops: Array<[number, string]> = []
++    const ctx = {
++      createLinearGradient: (...points: number[]) => {
++        calls.push(points)
++        return { addColorStop: (at: number, color: string) => stops.push([at, color]) }
++      },
++    } as unknown as OffscreenCanvasRenderingContext2D
++    const line = { top: 10, text: 'a' }
++    const layout = {
++      lines: [
++        { ...line, startX: 40, width: 100 },
++        { ...line, startX: 20, width: 200, top: 60 },
++        { ...line, startX: 0, width: 0, top: 110, text: '' },
++      ],
++      totalHeight: 150,
++    } as unknown as TextBlockLayout
++    const item = { color: '#ffcc00', gradientEndColor: '#0000ff' } as TextItem
++
++    expect(createTitleGradient(ctx, item, layout, 0, 0)).toBeNull()
++    createTitleGradient(ctx, { ...item, fillType: 'linear' }, layout, 1000, 500)
++    expect(calls[0]).toEqual([1020, 585, 1220, 585])
++    expect(stops).toEqual([
++      [0, '#ffcc00'],
++      [1, '#0000ff'],
++    ])
++    createTitleGradient(ctx, { ...item, fillType: 'linear', gradientAngle: 90 }, layout, 0, 0)
++    expect(calls[1]!.map(Math.round)).toEqual([120, 10, 120, 160])
++  })
++
++  it('casts the further shadows bottom first, from letters drawn off the canvas', () => {
++    const casts: Array<{ color: string; landsAt: number; lettersAt: number }> = []
++    const ctx = {
++      shadowColor: '',
++      shadowBlur: 0,
++      shadowOffsetX: 0,
++      shadowOffsetY: 0,
++      at: 0,
++      save: () => {},
++      restore: () => {},
++      getTransform: () => ({ a: 2, b: 0, c: 0, d: 2, e: 30, f: 5 }),
++      setTransform(_a: number, _b: number, _c: number, _d: number, e: number) {
++        this.at = e
++      },
++    }
++    paintMoreTitleShadows(
++      ctx as unknown as OffscreenCanvasRenderingContext2D,
++      { moreShadows: [shadow('#222', 7), shadow('#333', 9)] },
++      () =>
++        casts.push({
++          color: ctx.shadowColor,
++          landsAt: ctx.at + ctx.shadowOffsetX,
++          lettersAt: ctx.at,
++        }),
++    )
++    expect(casts.map(({ color, landsAt }) => [color, landsAt])).toEqual([
++      ['#333', 39],
++      ['#222', 37],
++    ])
++    expect(casts.every(({ lettersAt }) => lettersAt < -16384)).toBe(true)
++  })
++})
+diff --git a/src/shared/typography/text-paint.ts b/src/shared/typography/text-paint.ts
+new file mode 100644
+--- /dev/null
++++ b/src/shared/typography/text-paint.ts
+@@ -0,0 +1,111 @@
++/**
++ * Frameleaf (FL-1629): title paint beyond one colour, one stroke and one shadow.
++ *
++ * Only the canvas painter draws these. The GPU glyph atlas declines such a title and the preview keeps
++ * it on the rendered overlay instead of the DOM player, so preview, export and the render worker all
++ * show the same painter's picture.
++ */
++
++import {
++  getLinearGradientUnitEndpoints,
++  resolveShapeLinearGradient,
++} from '@/shared/graphics/shapes/linear-gradient'
++import type { TextShadow, TextStroke, TextStyleFields } from '@/types/text'
++import type { TextBlockLayout } from './text-block-layout'
++import { TEXT_DEFAULTS } from './text-style'
++
++type TitlePaintFields = Pick<
++  TextStyleFields,
++  | 'color'
++  | 'stroke'
++  | 'textShadow'
++  | 'moreStrokes'
++  | 'moreShadows'
++  | 'fillType'
++  | 'gradientStartColor'
++  | 'gradientEndColor'
++  | 'gradientAngle'
++>
++
++/** How many strokes, and how many shadows, a title can have after its first (protocol 14.3.4). */
++export const MAX_MORE_TITLE_PAINT = 8
++
++/** The strokes that draw something, in painting order. */
++export function titleStrokes(item: TitlePaintFields): TextStroke[] {
++  return [...(item.stroke ? [item.stroke] : []), ...(item.moreStrokes ?? [])].filter(
++    (stroke) => stroke.width > 0,
++  )
++}
++
++/** Every shadow of a title, the topmost first. */
++export function titleShadows(item: TitlePaintFields): TextShadow[] {
++  return [...(item.textShadow ? [item.textShadow] : []), ...(item.moreShadows ?? [])]
++}
++
++/** Whether only the canvas painter can draw this title. */
++export function needsCanvasTitlePaint(item: TitlePaintFields): boolean {
++  return (
++    item.fillType === 'linear' ||
++    (item.moreStrokes ?? []).some((stroke) => stroke.width > 0) ||
++    (item.moreShadows ?? []).length > 0
++  )
++}
++
++/**
++ * The title's gradient across its text block: from the leftmost line start to the rightmost line end,
++ * and from the top of the first line to the bottom of the last. Null for a solid fill.
++ */
++export function createTitleGradient(
++  ctx: Pick<OffscreenCanvasRenderingContext2D, 'createLinearGradient'>,
++  item: TitlePaintFields,
++  layout: Pick<TextBlockLayout, 'lines' | 'totalHeight'>,
++  originX: number,
++  originY: number,
++): CanvasGradient | null {
++  const gradient = resolveShapeLinearGradient({
++    ...item,
++    fillColor: item.color ?? TEXT_DEFAULTS.color,
++  })
++  const lines = layout.lines.filter((line) => line.text.length > 0)
++  if (!gradient || lines.length === 0) return null
++
++  const left = Math.min(...lines.map((line) => line.startX))
++  const width = Math.max(...lines.map((line) => line.startX + line.width)) - left
++  const top = layout.lines[0]!.top
++  const { start, end } = getLinearGradientUnitEndpoints(gradient.angle)
++  const fill = ctx.createLinearGradient(
++    originX + left + start.x * width,
++    originY + top + start.y * layout.totalHeight,
++    originX + left + end.x * width,
++    originY + top + end.y * layout.totalHeight,
++  )
++  fill.addColorStop(0, gradient.startColor)
++  fill.addColorStop(1, gradient.endColor)
++  return fill
++}
++
++/** How far aside the letters are drawn while only their shadow is wanted; past any canvas's edge. */
++const ASIDE = 32768
++
++/**
++ * Paint the shadows under the title's own (`textShadow`), bottom one first. `paintLetters` draws the
++ * letters aside, off the canvas, and the shadow is cast back, so no letter is drawn twice.
++ */
++export function paintMoreTitleShadows(
++  ctx: OffscreenCanvasRenderingContext2D,
++  item: TitlePaintFields,
++  paintLetters: () => void,
++): void {
++  for (const shadow of [...(item.moreShadows ?? [])].reverse()) {
++    ctx.save()
++    // Shadow offsets are in canvas pixels whatever the transform, so the letters are moved in them too.
++    const { a, b, c, d, e, f } = ctx.getTransform()
++    ctx.setTransform(a, b, c, d, e - ASIDE, f)
++    ctx.shadowColor = shadow.color
++    ctx.shadowBlur = shadow.blur
++    ctx.shadowOffsetX = shadow.offsetX + ASIDE
++    ctx.shadowOffsetY = shadow.offsetY
++    paintLetters()
++    ctx.restore()
++  }
++}
+diff --git a/src/shared/typography/text-style-presets.ts b/src/shared/typography/text-style-presets.ts
+--- a/src/shared/typography/text-style-presets.ts
++++ b/src/shared/typography/text-style-presets.ts
+@@ -729,6 +729,10 @@ function buildResolvedPresetStyle(
+     fontWeight: preset.style.fontWeight,
+     // Frameleaf (FL-1644): a style sets its own weight, so a numeric weight set by hand goes.
+     fontWeightValue: undefined,
++    // Frameleaf (FL-1629): and its own paint, so a gradient and any further strokes and shadows go.
++    fillType: undefined,
++    moreStrokes: undefined,
++    moreShadows: undefined,
+     fontStyle: preset.style.fontStyle,
+     underline: preset.style.underline,
+     fontSize: Math.round(resolveSize(scale, preset.style.size) * styleScale),
+diff --git a/src/types/text.ts b/src/types/text.ts
+--- a/src/types/text.ts
++++ b/src/types/text.ts
+@@ -58,6 +58,19 @@ export type TextVisualStyleFields = {
+   textPadding?: number
+   textShadow?: TextShadow
+   stroke?: TextStroke
++  /** Frameleaf (FL-1629): strokes drawn over `stroke`, in order, so the widest comes first. */
++  moreStrokes?: TextStroke[]
++  /** Frameleaf (FL-1629): shadows drawn under `textShadow`, the first on top. */
++  moreShadows?: TextShadow[]
++  /**
++   * Frameleaf (FL-1629): `linear` fills the letters drawn in the title's own colour with a two-colour
++   * gradient. The fields and their meaning are a shape's (`ShapeStyleFields`).
++   */
++  fillType?: 'solid' | 'linear'
++  gradientStartColor?: string
++  gradientEndColor?: string
++  /** Degrees; 0 runs left to right. */
++  gradientAngle?: number
+ }
+ 
+ export type TextStyleFields = TextInlineStyleFields & TextVisualStyleFields
