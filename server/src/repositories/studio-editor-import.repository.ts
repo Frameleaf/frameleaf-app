@@ -8,6 +8,7 @@ import { DB } from 'src/schema/index.js';
 import { hiddenContentAssetIdExists } from 'src/utils/database.js';
 import { isLocked, isNotLocked } from 'src/utils/locked.js';
 import { TERMINAL_MEDIA_OPERATION_STATUSES } from 'src/utils/media-operation.js';
+import { sourceTimecodeSeconds } from 'src/utils/source-timecode.js';
 
 const kindOf = (type: string): InterchangeCandidate['kind'] =>
   type === AssetType.Video
@@ -55,6 +56,7 @@ export class StudioEditorImportRepository {
     return this.db
       .selectFrom('asset')
       .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+      .leftJoin('asset_video', 'asset_video.assetId', 'asset.id')
       .select([
         'asset.id',
         'asset.originalFileName',
@@ -62,6 +64,8 @@ export class StudioEditorImportRepository {
         'asset.duration',
         'asset_exif.exifImageWidth',
         'asset_exif.exifImageHeight',
+        'asset_exif.fps',
+        'asset_video.sourceTimecode',
       ])
       .where('asset.ownerId', '=', ownerId)
       .where('asset.deletedAt', 'is', null)
@@ -77,6 +81,8 @@ export class StudioEditorImportRepository {
     duration: number | null;
     exifImageWidth: number | null;
     exifImageHeight: number | null;
+    fps: number | null;
+    sourceTimecode: string | null;
   }): InterchangeCandidate {
     return {
       id: row.id,
@@ -85,6 +91,7 @@ export class StudioEditorImportRepository {
       durationSeconds: typeof row.duration === 'number' && row.duration > 0 ? row.duration / 1000 : null,
       width: row.exifImageWidth,
       height: row.exifImageHeight,
+      startSeconds: sourceTimecodeSeconds(row.sourceTimecode, row.fps),
     };
   }
 

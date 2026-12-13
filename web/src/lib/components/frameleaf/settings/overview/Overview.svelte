@@ -43,10 +43,19 @@
     type NeedLevel,
   } from '$lib/components/frameleaf/settings/overview/overview';
   import { nightOutcome } from '$lib/components/frameleaf/settings/overnight/overnight';
+  import LibraryMoveResumeDialog from '$lib/components/frameleaf/LibraryMoveResumeDialog.svelte';
+  import {
+    afterUpdateDismissalId,
+    afterUpdateState,
+    checkedRecently,
+  } from '$lib/components/frameleaf/settings/server-settings/after-update';
   import { attentionView, type AttentionSayings, type Words } from '$lib/frameleaf/attention';
+  import { CloudCheckin, checkinKey, lastHeard } from '$lib/frameleaf/cloud-checkin.svelte';
+  import { libraryMove } from '$lib/frameleaf/library-move.svelte';
   import { cloudGlance, gpuStudioState, mlEndpointState } from '$lib/frameleaf/overview-readiness';
   import { formatBytes } from '$lib/frameleaf/format-bytes';
   import { phonesBehind } from '$lib/components/frameleaf/settings/overview/overview';
+  import { isTabHidden } from '$lib/frameleaf/quiet-poll';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { cloudManager } from '$lib/managers/cloud-manager.svelte';
@@ -63,6 +72,7 @@
     getOvernight,
     getRenderWorkerCompatibility,
     getStorage,
+    getUpgradeCheck,
     listAllBackupDevices,
     listMlDestinations,
     ManualJobName,
@@ -79,6 +89,7 @@
     type RenderWorkerCompatibilityResponseDto,
     type ServerAboutResponseDto,
     type ServerStorageResponseDto,
+    type UpgradeCheckResponseDto,
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
@@ -87,16 +98,19 @@
     mdiCellphone,
     mdiCheckCircleOutline,
     mdiChevronRight,
+    mdiCloudAlertOutline,
     mdiCloudOutline,
     mdiFileCheckOutline,
     mdiFileClockOutline,
     mdiFileQuestionOutline,
     mdiHarddisk,
+    mdiHarddiskRemove,
     mdiImageSearchOutline,
     mdiMovieOpenOutline,
     mdiProgressClock,
     mdiRefresh,
     mdiServerOutline,
+    mdiTruckAlertOutline,
     mdiShieldCheckOutline,
     mdiWeatherNight,
   } from '@mdi/js';
@@ -115,6 +129,9 @@
   let overnight = $state<OvernightResponseDto | null>(null);
   /** FL-518: every account's phones that send photos here (the app's backup report). */
   let phones = $state<BackupDeviceDto[] | null>(null);
+  /** FL-2032: what the check after the last update found; read only when it needs someone. */
+  let upgrade = $state<UpgradeCheckResponseDto | null>(null);
+  let resuming = $state(false);
   let loading = $state(true);
   let failed = $state(false);
   let said = $state('');
@@ -174,6 +191,13 @@
     phones = settled(results[8])?.devices ?? null;
     cloudBackup = settled(results[9]);
     failed = !attention && !storage;
+    upgrade =
+      attention?.upgradeCheck?.state === 'attention' && !attention.upgradeCheck.checking
+        ? await getUpgradeCheck().catch(() => null)
+        : null;
+    if (read !== loadRead) {
+      return;
+    }
     loading = false;
     // Defer the library summary/growth query until the critical checks have landed so it never
     // competes for browser sockets or Postgres pool connections during initial render.
@@ -183,10 +207,31 @@
       reportLoading = false;
     }
   };
+  const UPGRADE_POLL_MS = 5000;
+  let following = false;
+  const followUpgradeCheck = async () => {
+    if (following || loading || !attention?.upgradeCheck?.checking || isTabHidden()) {
+      return;
+    }
+    following = true;
+    const read = loadRead;
+    const answer = await getUpgradeCheck().catch(() => null);
+    following = false;
+    if (answer && attention && read === loadRead) {
+      attention.upgradeCheck = answer;
+      upgrade = answer.state === 'attention' && !answer.checking ? answer : null;
+    }
+  };
   onMount(() => {
     void load();
+    // FL-2032: the check after an update runs as the server starts, so this page may open before it is done
+    const timer = setInterval(() => void followUpgradeCheck(), UPGRADE_POLL_MS);
     // Overview only reads status and licence state; skip unused product pricing and outbound backup-coverage calls.
-    return cloudManager.listen({ includeProducts: false, includeBackupCoverage: false });
+    const stop = cloudManager.listen({ includeProducts: false, includeBackupCoverage: false });
+    return () => {
+      clearInterval(timer);
+      stop();
+    };
   });
 
   const words = ({ key, values }: Words) => $t(key, { values });
@@ -211,6 +256,36 @@
   const aiState = $derived(aiOff ? 'off' : ml ? mlEndpointState(ml.destinations, ml.routes) : null);
   const studioReady = $derived(compatibility ? gpuStudioState(compatibility) : null);
   const studioNeedsComputer = $derived(!!compatibility && compatibility.unavailable.length > 0);
+  // FL-2030: Frameleaf Cloud has stopped hearing from this server.
+  const checkin = new CloudCheckin();
+  const heard = $derived(lastHeard(cloudManager.status, { locale: $locale, sentence: true }));
+  const heardWhen = $derived(heard ? $t(heard.key, { values: heard.values }) : '');
+  const silent = $derived(!!checkin.state && checkin.state !== 'worked');
+  // FL-2032: the library after the last update.
+  const afterUpdate = $derived.by(() => {
+    const summary = attention?.upgradeCheck;
+    if (!summary) {
+      return 'none';
+    }
+    if (summary.checking) {
+      return 'checking';
+    }
+    if (summary.state === 'attention') {
+      return dismissed.has(afterUpdateDismissalId(summary.toVersion))
+        ? 'none'
+        : upgrade
+          ? afterUpdateState(upgrade)
+          : 'different';
+    }
+    return summary.state === 'ok' && checkedRecently(summary.checkedAt) ? 'ok' : 'none';
+  });
+  // FL-2031: a library move that was left unfinished keeps uploads and changes paused.
+  const moveStalled = $derived(libraryMove.state === 'stalled');
+  const moveEnds = $derived(
+    libraryMove.notice?.leaseExpiresAt
+      ? formatTime(new Date(libraryMove.notice.leaseExpiresAt), { hour: 'numeric', minute: '2-digit' }, $locale)
+      : '',
+  );
   const checkOf = (kind: string) => attention?.checks.find((check) => check.kind === kind)?.state;
   /**
    * Neither Cloud Backup nor Buddy Backup is turned on. That is the person's choice, so the Overview
@@ -245,12 +320,74 @@
     level: NeedLevel;
     title: string;
     body: string;
-    actions: { label: string; href: string }[];
+    /** Where it is put right, or what puts it right from here. */
+    actions: { label: string; href?: string; onSelect?: () => void; disabled?: boolean }[];
     dismiss?: boolean;
   };
 
   const needs = $derived.by((): Need[] => {
     const found: Need[] = [];
+    if (moveStalled) {
+      found.push({
+        id: 'library-move',
+        icon: mdiTruckAlertOutline,
+        level: 'now',
+        title: $t('frameleaf_libmove_stalled_title'),
+        body: $t('frameleaf_libmove_need_body', { values: { time: moveEnds } }),
+        actions: [
+          { label: $t('frameleaf_libmove_resume'), onSelect: () => (resuming = true) },
+          { label: $t('frameleaf_libmove_see'), href: commandCenterUrl('storage', 'migration') },
+        ],
+      });
+    }
+    if (afterUpdate === 'drive' || afterUpdate === 'different') {
+      const missing = afterUpdate === 'drive' ? upgrade?.findings[0] : undefined;
+      found.push({
+        id: afterUpdateDismissalId(attention?.upgradeCheck.toVersion ?? null),
+        icon: missing ? mdiHarddiskRemove : mdiAlertCircleOutline,
+        level: 'now',
+        title: missing
+          ? $t('frameleaf_overview_need_after_drive', {
+              values: { name: missing.name ?? $t('frameleaf_after_update_own') },
+            })
+          : $t('frameleaf_after_update_different_title', {
+              values: { version: (attention?.upgradeCheck.toVersion ?? '').replace(/^v/, '') },
+            }),
+        body: missing
+          ? $t('frameleaf_overview_need_after_drive_body', { values: { count: missing.before ?? 0 } })
+          : $t('frameleaf_after_update_different_body'),
+        actions: [
+          { label: $t('frameleaf_overview_need_after_report'), href: commandCenterUrl('server', 'after-update') },
+        ],
+        // a library that is meant to differ would otherwise say so until the next update
+        dismiss: true,
+      });
+    }
+    if (checkin.state && silent) {
+      const fix =
+        checkin.state === 'relink'
+          ? $t('frameleaf_cloud_silent_relink_action')
+          : checkin.state === 'twice'
+            ? $t('frameleaf_cloud_silent_twice_action')
+            : null;
+      found.push({
+        id: 'cloud-checkin',
+        icon: mdiCloudAlertOutline,
+        level: 'now',
+        title: $t(checkinKey(checkin.state, 'title')),
+        body: $t(checkinKey(checkin.state, 'body'), { values: { when: heardWhen } }),
+        actions: fix
+          ? [{ label: fix, href: commandCenterUrl('cloud', 'cloud-account') }]
+          : [
+              {
+                label: $t(checkin.state === 'checking' ? 'frameleaf_cloud_silent_busy' : 'frameleaf_cloud_check_in'),
+                onSelect: () => void checkin.checkIn(),
+                disabled: checkin.state === 'checking',
+              },
+              { label: $t('frameleaf_cloud_silent_see'), href: commandCenterUrl('cloud') },
+            ],
+      });
+    }
     for (const item of attention?.items ?? []) {
       const view = attentionView(item, say);
       // On the Overview itself, a full drive goes to Storage, where the space is looked after.
@@ -435,6 +572,24 @@
         ? { wrong: true, text: $t('frameleaf_overview_says_update') }
         : { wrong: false, text: $t('frameleaf_overview_says_up_to_date') },
     );
+    if (moveStalled) {
+      phrases.push({ wrong: true, text: $t('frameleaf_libmove_says') });
+    }
+    if (afterUpdate === 'drive' || afterUpdate === 'different') {
+      phrases.push({
+        wrong: true,
+        text: $t(
+          afterUpdate === 'drive' ? 'frameleaf_overview_says_after_drive' : 'frameleaf_overview_says_after_different',
+        ),
+      });
+    }
+    if (checkin.state === 'relink' || checkin.state === 'twice') {
+      // the cloud does hear from this server then; said mid-sentence, so without the title's capital
+      const title = $t(checkinKey(checkin.state, 'title'));
+      phrases.push({ wrong: true, text: title.charAt(0).toLocaleLowerCase() + title.slice(1) });
+    } else if (silent) {
+      phrases.push({ wrong: true, text: $t('frameleaf_cloud_silent_failing_title') });
+    }
     // The other needs above the cards are said too, so the sentence never says all is well under a need.
     const behind = needs.filter((need) => need.id.startsWith('phone-')).length;
     if (behind > 0) {
@@ -515,9 +670,25 @@
         icon: mdiHarddisk,
         name: $t('frameleaf_overview_check_storage'),
         detail: $t('frameleaf_overview_check_storage_detail'),
-        tone: itemOf('storage') ? (itemOf('storage')!.level === 'now' ? 'bad' : 'warn') : disk ? 'good' : 'off',
-        status: disk ? $t('frameleaf_overview_free', { values: { size: size(disk.diskAvailableRaw) } }) : unread,
-        note: disk ? $t('frameleaf_overview_full', { values: { percent: used } }) : undefined,
+        tone: moveStalled
+          ? 'bad'
+          : itemOf('storage')
+            ? itemOf('storage')!.level === 'now'
+              ? 'bad'
+              : 'warn'
+            : disk
+              ? 'good'
+              : 'off',
+        status: moveStalled
+          ? $t('frameleaf_libmove_status')
+          : disk
+            ? $t('frameleaf_overview_free', { values: { size: size(disk.diskAvailableRaw) } })
+            : unread,
+        note: moveStalled
+          ? $t('frameleaf_libmove_member_title')
+          : disk
+            ? $t('frameleaf_overview_full', { values: { percent: used } })
+            : undefined,
         href: commandCenterUrl('storage'),
       },
       files && {
@@ -575,25 +746,43 @@
         icon: mdiServerOutline,
         name: $t('frameleaf_overview_check_server'),
         detail: about ? $t('frameleaf_overview_version', { values: { version: about.version } }) : '',
-        tone: versionItem ? 'warn' : 'good',
+        tone: afterUpdate === 'drive' || afterUpdate === 'different' ? 'bad' : versionItem ? 'warn' : 'good',
         status: $t('frameleaf_overview_running'),
-        note: versionItem
-          ? $t('frameleaf_overview_update_ready', { values: { version: versionItem.version?.available ?? '' } })
-          : $t('frameleaf_overview_up_to_date'),
-        href: commandCenterUrl('server', 'version-check'),
+        note:
+          afterUpdate === 'drive' || afterUpdate === 'different' || (afterUpdate !== 'none' && !versionItem)
+            ? $t(`frameleaf_overview_after_${afterUpdate}` as Translations)
+            : versionItem
+              ? $t('frameleaf_overview_update_ready', { values: { version: versionItem.version?.available ?? '' } })
+              : $t('frameleaf_overview_up_to_date'),
+        href:
+          afterUpdate === 'none' || (versionItem && (afterUpdate === 'ok' || afterUpdate === 'checking'))
+            ? commandCenterUrl('server', 'version-check')
+            : commandCenterUrl('server', 'after-update'),
       },
       {
         id: 'cloud',
         icon: mdiCloudOutline,
         name: $t('frameleaf_settings_area_cloud'),
         detail: $t('frameleaf_overview_check_cloud_detail'),
-        tone: !cloud?.configured ? 'off' : cloud.attention ? 'bad' : cloud.link === 'linked' ? 'good' : 'off',
+        tone: !cloud?.configured ? 'off' : silent || cloud.attention ? 'bad' : cloud.link === 'linked' ? 'good' : 'off',
         status: !cloud
           ? unread
           : !cloud.configured
             ? $t('frameleaf_cc_cloud_not_set_up')
-            : $t(`frameleaf_cc_cloud_link_${cloud.link}` as Translations),
-        note: cloud?.configured ? $t(`frameleaf_cc_cloud_plan_${cloud.plan}` as Translations) : undefined,
+            : checkin.state === 'worked'
+              ? $t('frameleaf_cloud_silent_status_worked')
+              : checkin.state === 'relink' || checkin.state === 'twice'
+                ? $t('frameleaf_cloud_silent_status_you')
+                : silent
+                  ? $t('frameleaf_cloud_silent_status_failing')
+                  : $t(`frameleaf_cc_cloud_link_${cloud.link}` as Translations),
+        note: !cloud?.configured
+          ? undefined
+          : checkin.state === 'worked'
+            ? $t('frameleaf_cloud_silent_note_now')
+            : silent && heard
+              ? $t('frameleaf_cloud_silent_note_last', { values: { when: heardWhen } })
+              : $t(`frameleaf_cc_cloud_plan_${cloud.plan}` as Translations),
         href: commandCenterUrl('cloud'),
       },
       {
@@ -792,10 +981,18 @@
                 )}</Pill
               >
               <div class="need-buttons">
-                {#each need.actions as action, actionIndex (action.href)}
-                  <a class="fl-control button" class:primary={index === 0 && actionIndex === 0} href={action.href}
-                    >{action.label}</a
-                  >
+                {#each need.actions as action, actionIndex (actionIndex)}
+                  {#if action.href}
+                    <a class="fl-control button" class:primary={index === 0 && actionIndex === 0} href={action.href}
+                      >{action.label}</a
+                    >
+                  {:else}
+                    <Button
+                      variant={index === 0 && actionIndex === 0 ? 'primary' : 'default'}
+                      disabled={action.disabled}
+                      onclick={action.onSelect}>{action.label}</Button
+                    >
+                  {/if}
                 {/each}
                 <!-- UI review 2026-10-30 #17: one "Check again", on the status above, not one per row too. -->
                 {#if need.dismiss}
@@ -896,6 +1093,8 @@
     </Section>
   {/if}
 </KitPage>
+
+<LibraryMoveResumeDialog bind:open={resuming} />
 
 <style>
   .needs {

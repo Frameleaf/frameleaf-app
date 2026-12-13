@@ -50,6 +50,7 @@ export type HeldLock = { backendPid: number; verify: () => Promise<boolean>; rel
 const MEDIA_PATH_COLUMNS: ReadonlyArray<readonly [string, readonly string[]]> = [
   ['asset', ['originalPath', 'libraryPath']],
   ['asset_file', ['path']],
+  ['asset_companion_file', ['path']],
   ['person', ['thumbnailPath']],
   ['user', ['profileImagePath']],
   ['physical_file', ['path']],

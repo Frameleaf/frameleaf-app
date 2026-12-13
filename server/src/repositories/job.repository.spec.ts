@@ -86,6 +86,17 @@ describe(JobRepository.name, () => {
     ]);
   });
 
+  it('keeps one first-view thumbnail job per photo, ahead of an import (FL-980)', async () => {
+    await sut.queue({ name: JobName.AssetGenerateThumbnails, data: { id: 'asset', onDemand: true } });
+    expect(enqueue.mock.calls[0][0][0]).toMatchObject({
+      front: true,
+      options: { deduplication: { id: `${JobName.AssetGenerateThumbnails}:onDemand:asset` } },
+    });
+    await sut.queue({ name: JobName.AssetGenerateThumbnails, data: { id: 'asset' } });
+    expect(enqueue.mock.calls[1][0][0].front).toBeUndefined();
+    expect(enqueue.mock.calls[1][0][0].options).toBeUndefined();
+  });
+
   it('keeps one fix per photo, and lets a fix put itself back beside its own live row (FL-1337)', async () => {
     await sut.queue({ name: JobName.MediaHealthFixAsset, data: { id: 'asset', from: 'preview' } });
     await sut.queue({ name: JobName.MediaHealthFixAsset, data: { id: 'asset', from: 'check', requeue: 0 } });

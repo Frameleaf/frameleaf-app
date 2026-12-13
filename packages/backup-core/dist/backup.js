@@ -1,7 +1,7 @@
 import { chunkStream } from './chunker.js';
-import { UnsealError, blobId } from './keys.js';
+import { blobId } from './keys.js';
 import { PackWriter, checkSnapshotId } from './repository.js';
-import { encodeTree, fileChunks, readTree, safeName } from './tree.js';
+import { encodeTree, safeName } from './tree.js';
 const INLINE_CHUNKS = 1024;
 const LIST_CHUNKS = 32_768;
 class SourceError extends Error {
@@ -23,26 +23,13 @@ const same = (before, now) => before.type === 'file' &&
 export async function backup(repository, source, options = {}) {
     options.signal?.throwIfAborted();
     checkSnapshotId(options.snapshotId);
-    await repository.loadIndex();
+    await repository.loadIndex(options.knownDamaged);
     const data = new PackWriter(repository, options.packTarget);
     const trees = new PackWriter(repository, options.packTarget);
     const problems = [];
     const stats = { files: 0, folders: 0, bytes: 0, storedBytes: 0 };
     let unchanged = 0;
-    let parentKey = null;
-    let parent = null;
-    for (const { key } of (await repository.listSnapshots()).toReversed()) {
-        try {
-            parent = await repository.readSnapshot(key);
-            parentKey = key;
-            break;
-        }
-        catch (error) {
-            if (!(error instanceof UnsealError)) {
-                throw error;
-            }
-        }
-    }
+    const parent = options.parent === undefined ? await repository.newestSnapshot() : options.parent;
     const store = async (writer, plain) => {
         const id = blobId(repository.keys, plain);
         await writer.add(id, plain);
@@ -60,8 +47,39 @@ export async function backup(repository, source, options = {}) {
         }
         return { ids, bytes };
     };
-    const held = async (before) => before.type === 'file' &&
-        (await fileChunks(repository, before).then((ids) => ids.every((id) => repository.holds(id)), () => false));
+    const readList = async (id) => {
+        try {
+            return await repository.readBlob(id);
+        }
+        catch (error) {
+            const damaged = await repository.assertDamage(error).then(() => true, () => false);
+            const pack = repository.index.get(id)?.pack;
+            if (damaged && pack) {
+                await repository.recordDamagedPacks([pack]).catch(() => {
+                    repository.suspectPacks.add(pack);
+                    options.onUnnoted?.(pack);
+                });
+            }
+            return null;
+        }
+    };
+    const held = async (before) => {
+        if (before.type !== 'file' || !(before.chunks ?? []).every((id) => repository.holds(id))) {
+            return false;
+        }
+        for (const list of before.lists ?? []) {
+            const ids = repository.holds(list) ? await readList(list) : null;
+            if (!ids) {
+                return false;
+            }
+            for (let at = 0; at < ids.length; at += 32) {
+                if (!repository.holds(ids.toString('hex', at, at + 32))) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    };
     const file = async (path, now, before) => {
         const { size: _, ...rest } = now;
         if (before && same(before, now) && (await held(before))) {
@@ -109,7 +127,8 @@ export async function backup(repository, source, options = {}) {
     });
     const folder = async (path, beforeTree) => {
         const before = new Map();
-        const earlierTree = beforeTree ? await readTree(repository, beforeTree).catch(() => null) : null;
+        const listing = beforeTree ? await readList(beforeTree) : null;
+        const earlierTree = listing && JSON.parse(listing.toString()).entries;
         for (const entry of earlierTree ?? []) {
             before.set(entry.name, entry);
         }
@@ -120,11 +139,34 @@ export async function backup(repository, source, options = {}) {
         }
         catch (error) {
             problems.push({ path, message: error instanceof Error ? error.message : String(error) });
-            if (beforeTree && earlierTree) {
-                return totals(beforeTree, earlierTree);
+            if (earlierTree) {
+                return totals(await store(trees, encodeTree(earlierTree)), earlierTree);
             }
         }
-        for (const now of listed) {
+        let suspects = repository.suspectPacks.size;
+        for (let at = 0;; at++) {
+            if (path.length === 0) {
+                const tree = before.get(listed[at]?.name ?? '')?.tree;
+                if (tree) {
+                    await readList(tree);
+                }
+                if (repository.suspectPacks.size > suspects) {
+                    suspects = repository.suspectPacks.size;
+                    await data.flush();
+                    await trees.flush();
+                    entries.length = 0;
+                    problems.length = 0;
+                    Object.assign(stats, { files: 0, folders: 0, bytes: 0 });
+                    unchanged = 0;
+                    options.onRestart?.();
+                    at = -1;
+                    continue;
+                }
+            }
+            const now = listed[at];
+            if (!now) {
+                break;
+            }
             options.signal?.throwIfAborted();
             const child = [...path, now.name];
             if (!safeName(now.name)) {
@@ -179,7 +221,7 @@ export async function backup(repository, source, options = {}) {
     };
     let tree;
     try {
-        tree = (await folder([], parent?.tree)).tree;
+        tree = (await folder([], parent?.snapshot.tree)).tree;
         options.signal?.throwIfAborted();
     }
     catch (error) {
@@ -196,7 +238,7 @@ export async function backup(repository, source, options = {}) {
     const written = await repository.writeSnapshot({
         time: (options.time ?? new Date()).toISOString(),
         tree,
-        parent: parentKey,
+        parent: parent?.key ?? null,
         stats,
     }, options.sequence, options.signal, options.snapshotId);
     return { ...written, problems, unchanged };

@@ -200,7 +200,10 @@ describe(UpgradeCheckService.name, () => {
       mocks.library.getAll.mockRejectedValue(new Error('connection terminated'));
 
       await expect(sut.onBootstrap()).resolves.toBeUndefined();
-      expect(mocks.systemMetadata.set).not.toHaveBeenCalled();
+      expect(saved()).toEqual({
+        roots: [record],
+        pending: { toVersion: CURRENT, before: expect.anything(), failed: true },
+      });
       expect(mocks.logger.warn).toHaveBeenCalledWith(expect.stringContaining('connection terminated'));
     });
   });
@@ -332,6 +335,7 @@ describe(UpgradeCheckService.name, () => {
     it('says none before the first upgrade with the check in place', async () => {
       await expect(sut.getUpgradeCheck()).resolves.toEqual({
         state: 'none',
+        checking: false,
         reason: null,
         checkedAt: null,
         fromVersion: null,
@@ -339,8 +343,31 @@ describe(UpgradeCheckService.name, () => {
         findings: [],
         assetsBefore: null,
         assetsAfter: null,
+        checked: null,
         counts: [],
       });
+    });
+
+    it('stops saying it is checking when the check broke off, and the next start tries again', async () => {
+      stored = { roots: [record], pending: { toVersion: CURRENT, before: before() } };
+      mocks.database.getLibraryFingerprintCounts.mockRejectedValueOnce(new Error('timeout'));
+      await sut.onBootstrap();
+      stored = saved();
+      expect((await sut.getUpgradeCheck()).checking).toBe(false);
+
+      // an older update that went well doesn't stand in for this one; what an older one found still does
+      const older = { before: before(), after: before(), findings: [], assets: {}, tables: [] };
+      const latest = (state: string) => ({ ...stored, latest: { ...older, state } }) as never;
+      expect(upgradeCheckSummary(latest('ok')).state).toBe('none');
+      expect(upgradeCheckSummary(latest('attention')).state).toBe('attention');
+
+      mocks.systemMetadata.set.mockClear();
+      await sut.onBootstrap();
+      const [retrying] = mocks.systemMetadata.set.mock.calls;
+      expect(upgradeCheckSummary(retrying[1] as UpgradeFingerprintState).checking).toBe(true);
+      stored = saved();
+      expect(stored?.pending).toBeUndefined();
+      expect(stored?.latest?.toVersion).toBe(CURRENT);
     });
 
     it('returns the latest check', async () => {
@@ -359,6 +386,7 @@ describe(UpgradeCheckService.name, () => {
         toVersion: CURRENT,
         assetsBefore: 600,
         assetsAfter: 600,
+        checked: { photos: 600, videos: 0, newestAt: '2027-01-04T18:30:00.000Z', folders: ['Family archive'] },
       });
       expect(response.findings).toHaveLength(1);
       expect(response.counts).toContainEqual({ name: 'asset', before: 600, after: 600 });
@@ -368,10 +396,113 @@ describe(UpgradeCheckService.name, () => {
     });
   });
 
+  describe('checkAgain', () => {
+    /** The server as the upgrade left it: the library's drive was away when the check ran. */
+    const upgradeWithDriveAway = async () => {
+      stored = { roots: [record], pending: { toVersion: CURRENT, before: before() } };
+      folders.set(LIBRARY, []);
+      files.clear();
+      await sut.onBootstrap();
+      stored = saved();
+      expect(stored.latest?.state).toBe('attention');
+      mocks.systemMetadata.set.mockImplementation((_, value) => {
+        stored = value as UpgradeFingerprintState;
+        return Promise.resolve();
+      });
+    };
+    const mount = (sentinel: string) => {
+      folders.set(LIBRARY, ['.frameleaf-sentinel', '2023', '2024']);
+      files.set(`${LIBRARY}/.frameleaf-sentinel`, `${sentinel}\n`);
+    };
+
+    it('clears the finding once the drive is back, and keeps what it compared with', async () => {
+      await upgradeWithDriveAway();
+      mount(SENTINEL);
+
+      await expect(sut.checkAgain()).resolves.toMatchObject({ state: 'ok', findings: [], fromVersion: PREVIOUS });
+      expect(stored?.latest?.before).toEqual(before());
+      expect(mocks.storage.createFile).not.toHaveBeenCalledWith(`${LIBRARY}/.frameleaf-sentinel`, expect.anything());
+    });
+
+    it('still reports the drive while it is away', async () => {
+      await upgradeWithDriveAway();
+      await expect(sut.checkAgain()).resolves.toMatchObject({
+        state: 'attention',
+        findings: [expect.objectContaining({ reason: 'drive-missing', path: LIBRARY })],
+      });
+    });
+
+    it('accepts a drive replaced on purpose once a later start took it up', async () => {
+      await upgradeWithDriveAway();
+      mount('b3c1f0de-0000-4000-8000-000000000002');
+      await expect(sut.checkAgain()).resolves.toMatchObject({ state: 'attention' });
+      await sut.onBootstrap();
+      await expect(sut.checkAgain()).resolves.toMatchObject({ state: 'ok' });
+    });
+
+    it('stops reporting the drive of a library that was removed', async () => {
+      await upgradeWithDriveAway();
+      mocks.library.getAll.mockResolvedValue([]);
+      await expect(sut.checkAgain()).resolves.toMatchObject({ state: 'ok' });
+    });
+
+    it('knows a library added since the upgrade by its sentinel, and names no folder it could not read', async () => {
+      await upgradeWithDriveAway();
+      mount(SENTINEL);
+      const added = { kind: 'library' as const, name: 'Scans', path: '/mnt/scans', sentinelId: 'scans-sentinel' };
+      stored!.roots!.push(added);
+      mocks.library.getAll.mockResolvedValue([
+        { name: 'Family archive', importPaths: [LIBRARY] },
+        { name: 'Scans', importPaths: [added.path] },
+      ] as never);
+      // its drive is away: the empty folder Docker leaves is still there
+      folders.set(added.path, []);
+      await expect(sut.checkAgain()).resolves.toMatchObject({
+        state: 'attention',
+        findings: [expect.objectContaining({ reason: 'drive-missing', name: 'Scans' })],
+      });
+
+      mocks.storage.readFile.mockImplementation((path: string) =>
+        path.startsWith(added.path)
+          ? Promise.reject(Object.assign(new Error('EACCES'), { code: 'EACCES' }))
+          : Promise.resolve(Buffer.from(files.get(path)!)),
+      );
+      await expect(sut.checkAgain()).resolves.toMatchObject({
+        state: 'ok',
+        checked: { folders: ['Family archive'] },
+      });
+    });
+
+    it('keeps its answer when a start that read the older one saves after it', async () => {
+      await upgradeWithDriveAway();
+      const older = structuredClone(stored);
+      mount(SENTINEL);
+      await sut.checkAgain();
+      mocks.systemMetadata.get.mockResolvedValueOnce(older as never);
+      await sut.run();
+      expect(stored?.latest?.state).toBe('ok');
+    });
+
+    it('changes nothing when there is no check to repeat or the library cannot be counted', async () => {
+      await expect(sut.checkAgain()).rejects.toThrow('There is no check after an upgrade to repeat');
+      await upgradeWithDriveAway();
+      const kept = structuredClone(stored);
+      mocks.database.getLibraryFingerprintCounts.mockResolvedValue(null as never);
+      await expect(sut.checkAgain()).rejects.toThrow('could not be counted');
+      expect(stored).toEqual(kept);
+    });
+  });
+
   describe('upgradeCheckSummary', () => {
+    it('says the check is still running while a fingerprint for this version waits', () => {
+      expect(upgradeCheckSummary({ pending: { toVersion: CURRENT, before: before() } }).checking).toBe(true);
+      expect(upgradeCheckSummary({ pending: { toVersion: '9.9.9', before: before() } }).checking).toBe(false);
+    });
+
     it('gives a reason only when the check needs someone', () => {
       expect(upgradeCheckSummary(null)).toEqual({
         state: 'none',
+        checking: false,
         reason: null,
         checkedAt: null,
         fromVersion: null,

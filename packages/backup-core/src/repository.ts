@@ -12,6 +12,7 @@ import {
   sealBlob,
   unseal,
 } from './keys.js';
+import { S3Error } from './s3.js';
 import type { Store } from './store.js';
 
 const PACK_MAGIC = Buffer.from('FLRP0001');
@@ -98,6 +99,12 @@ export function checkSnapshotId(id: string | undefined) {
   }
 }
 
+/** Whether a read failed because of the stored object itself: it doesn't open, is cut short, or is gone. */
+const aboutTheObject = (error: unknown) =>
+  error instanceof UnsealError ||
+  (error instanceof S3Error && ((error.status === 404 && error.code !== 'NoSuchBucket') || error.status === 416)) ||
+  (error as NodeJS.ErrnoException | null)?.code === 'ENOENT';
+
 export class Repository {
   /**
    * Every blob the repository holds, by id.
@@ -167,14 +174,15 @@ export class Repository {
    * Rebuilds the index from storage. Only blobs in packs that are really there count, and a pack no
    * index mentions is adopted from its own trailer, so a run that stopped before writing its index
    * loses nothing and re-sends nothing.
+   * `damagedPacks` names packs the caller knows to be damaged, besides those noted in storage.
    */
-  async loadIndex(): Promise<void> {
+  async loadIndex(damagedPacks: Iterable<string> = []): Promise<void> {
     this.index.clear();
     const packs = new Set((await this.store.list('p/')).map((object) => object.key));
     const indexed = new Set<string>();
     this.damagedIndexes.length = 0;
     this.suspectPacks.clear();
-    for (const pack of await this.readDamagedPacks()) {
+    for (const pack of [...(await this.readDamagedPacks()), ...damagedPacks]) {
       if (packs.has(pack)) {
         this.suspectPacks.add(pack);
       }
@@ -186,7 +194,10 @@ export class Repository {
         this.index.set(id, location);
       }
     };
-    for (const object of await this.store.list('i/')) {
+    // Oldest first, so of two copies the one stored last is read: a backup stores a piece again only when the copy
+    // before it is damaged, and this holds even when that damage could not be noted.
+    const indexes = (await this.store.list('i/')).toSorted((a, b) => a.modified.getTime() - b.modified.getTime());
+    for (const object of indexes) {
       const sealed = await this.store.get(object.key);
       let data: Buffer;
       try {
@@ -223,15 +234,27 @@ export class Repository {
         continue;
       }
       // A pack whose trailer can't be opened was never finished. A storage failure is not that, and is passed on.
-      const adopted = await this.readTrailer(pack).catch((error: unknown) => {
-        if (error instanceof UnsealError) {
-          return [];
-        }
-        throw error;
+      const adopted = await this.readTrailer(pack).catch(async (error: unknown) => {
+        await this.assertDamage(error);
+        return [];
       });
       for (const entry of adopted) {
         place(entry.id, { pack, offset: entry.offset, length: entry.length });
       }
+    }
+  }
+
+  /**
+   * Returns when a failed read says the stored object is damaged, cut short or gone, and throws when it says nothing
+   * about it: storage that can't be reached, credentials that were refused, or anything not known to be damage.
+   */
+  async assertDamage(error: unknown): Promise<void> {
+    if (!aboutTheObject(error)) {
+      throw error;
+    }
+    // "Not there" is also what a drive answers once it is unmounted: then the repository's own description is gone too.
+    if (!(error instanceof UnsealError)) {
+      await this.store.get('config');
     }
   }
 
@@ -349,6 +372,18 @@ export class Repository {
         return match ? [{ key, seq: Number(match[1]) }] : [];
       })
       .sort((a, b) => a.seq - b.seq || a.key.localeCompare(b.key));
+  }
+
+  /** The newest backup that still opens: what the next one is compared with. */
+  async newestSnapshot(): Promise<{ key: string; snapshot: Snapshot } | null> {
+    for (const { key } of (await this.listSnapshots()).toReversed()) {
+      try {
+        return { key, snapshot: await this.readSnapshot(key) };
+      } catch (error) {
+        await this.assertDamage(error);
+      }
+    }
+    return null;
   }
 
   async readSnapshot(key: string): Promise<Snapshot> {

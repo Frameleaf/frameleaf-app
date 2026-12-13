@@ -1038,7 +1038,9 @@ export class JobRepository {
       // A Boards download is a new arrival, as an upload is. It saves its file from inside its own job, so the file's
       // work (metadata, then thumbnails) joins this job's run instead of an upload run; from the front, each next
       // step keeps that place (`enqueueFollowups`) and does not wait behind a library-wide backlog.
-      ...(item.name === JobName.MediaImport && { front: true }),
+      // FL-980: someone is waiting for a first-view thumbnail, so it doesn't wait behind a library's import either.
+      ...((item.name === JobName.MediaImport ||
+        (item.name === JobName.AssetGenerateThumbnails && item.data.onDemand)) && { front: true }),
     };
   }
 
@@ -1603,6 +1605,15 @@ export class JobRepository {
       case JobName.LandmarkInfer: {
         return item.data?.id ? null : { deduplication: { id: JobName.LandmarkInfer, keepLastIfActive: true } };
       }
+      case JobName.AssetGenerateThumbnails: {
+        // FL-980: a tile waiting for its first-view thumbnail asks again and again; one job per photo is enough
+        if (item.data.onDemand) {
+          return { deduplication: { id: `${JobName.AssetGenerateThumbnails}:onDemand:${item.data.id}` } };
+        }
+        // FL-2080: the HDR copies are work of their own. Any delay takes them out of the arrivals' place in line, so
+        // the copies of one upload never hold up the ordinary thumbnails of the next.
+        return item.data.hdrCopies ? { jobId: `${item.data.id}/hdr`, delay: 1 } : null;
+      }
       case JobName.LegacyClaimRelease: {
         // FL-833: one daily check at a time; asking again while one waits asks for nothing new
         return { deduplication: { id: JobName.LegacyClaimRelease, keepLastIfActive: true } };
@@ -1663,11 +1674,6 @@ export class JobRepository {
         // previews were never queued. Both run, one after the other; the second finds the file in place.
         const owesPreviews = item.data.source === 'upload' || item.data.source === 'copy';
         return { jobId: owesPreviews ? `${item.data.id}/previews` : item.data.id };
-      }
-      case JobName.AssetGenerateThumbnails: {
-        // FL-2080: the HDR copies are work of their own. Any delay takes them out of the arrivals' place in line, so
-        // the copies of one upload never hold up the ordinary thumbnails of the next.
-        return item.data.hdrCopies ? { jobId: `${item.data.id}/hdr`, delay: 1 } : null;
       }
       case JobName.MediaHealthFixAsset: {
         // FL-1337: one fix per photo at a time, so the feeds of one photo collapse while it is queued or

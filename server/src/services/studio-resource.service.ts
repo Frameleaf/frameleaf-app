@@ -1724,10 +1724,12 @@ export class StudioResourceService extends BaseService {
    * or the HLG transfer (FL-689: an export keeps an HDR picture only when every video shares one).
    * Callers pass only ids the acting account resolved. Sorted for a stable response.
    */
-  async hdrLibrarySources(ids: readonly string[]): Promise<{ hdr: string[]; pq: string[]; hlg: string[] }> {
+  async hdrLibrarySources(
+    ids: readonly string[],
+  ): Promise<{ hdr: string[]; pq: string[]; hlg: string[]; timecodes: Record<string, string> }> {
     const candidates = [...new Set(ids.filter((id) => isStudioUuid(id)))];
     if (candidates.length === 0) {
-      return { hdr: [], pq: [], hlg: [] };
+      return { hdr: [], pq: [], hlg: [], timecodes: {} };
     }
     const streams = await this.assetRepository.getVideoStreamsForDecode(candidates);
     const assets = (keep: (stream: (typeof streams)[number]) => boolean) =>
@@ -1738,6 +1740,10 @@ export class StudioResourceService extends BaseService {
       hdr: assets((stream) => pq(stream) || hlg(stream) || stream.dvProfile !== null),
       pq: assets(pq),
       hlg: assets(hlg),
+      // FL-1930: each video's own start timecode, from the same rows
+      timecodes: Object.fromEntries(
+        streams.flatMap((stream) => (stream.sourceTimecode ? [[stream.assetId, stream.sourceTimecode]] : [])),
+      ),
     };
   }
 

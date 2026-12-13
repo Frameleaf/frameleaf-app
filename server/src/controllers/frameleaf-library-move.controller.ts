@@ -2,6 +2,7 @@ import { Body, Controller, Get, Headers, HttpCode, HttpStatus, Post, Query } fro
 import { ApiTags } from '@nestjs/swagger';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import {
+  LibraryMoveNoticeDto,
   LibraryMovePauseDto,
   LibraryMovePauseStatusDto,
   LibraryMoveResumeDto,
@@ -82,6 +83,24 @@ export class FrameleafLibraryMoveController {
   async thumbnails(@Headers(MANAGER_TOKEN_HEADER) token?: string): Promise<LibraryMoveThumbnailsDto> {
     await this.setup.authorizeManager(token);
     return this.move.queueThumbnails();
+  }
+}
+
+/** FL-2031: everyone signed in is told why uploads and changes are refused during a library move. */
+@ApiTags(ApiTag.Server)
+@Controller('server/library-move')
+export class FrameleafLibraryMoveNoticeController {
+  constructor(private move: FrameleafLibraryMoveService) {}
+
+  @Get()
+  @Authenticated()
+  @Endpoint({
+    operationId: 'getLibraryMoveNotice',
+    summary: 'Whether a library move has paused uploads and changes, and until when',
+    history,
+  })
+  notice(): Promise<LibraryMoveNoticeDto> {
+    return this.move.notice();
   }
 }
 

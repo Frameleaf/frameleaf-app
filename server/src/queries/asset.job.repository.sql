@@ -179,6 +179,15 @@ where
           AND f."isEdited" = false
       )
   )
+  and not exists (
+    select
+      1
+    from
+      library
+    where
+      library.id = asset."libraryId"
+      and library."thumbnailMode" = 'on-demand'
+  )
   and exists (
     select
       "assetId"
@@ -421,6 +430,14 @@ select
           "asset_edit"."assetId" = "asset"."id"
       ) as agg
   ) as "edits",
+  (
+    select
+      "library"."thumbnailMode"
+    from
+      "library"
+    where
+      "library"."id" = "asset"."libraryId"
+  ) as "libraryThumbnailMode",
   to_json("asset_exif") as "exifInfo",
   (
     select

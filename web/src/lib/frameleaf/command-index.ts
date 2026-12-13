@@ -627,6 +627,13 @@ export const ADMIN_SETTINGS_AREAS: readonly {
     descriptionKey: 'frameleaf_cc_section_versions_description',
     icon: mdiUpdate,
   },
+  // FL-2032: the library check after the last update.
+  {
+    key: 'after-update',
+    titleKey: 'frameleaf_after_update_title',
+    descriptionKey: 'frameleaf_after_update_description',
+    icon: mdiUpdate,
+  },
   {
     key: 'video-transcoding',
     titleKey: 'frameleaf_cc_section_playback',

@@ -257,6 +257,8 @@ export interface VideoPacketInfo {
 export interface VideoFormat {
   formatName?: string;
   formatLongName?: string;
+  /** FL-1930: the file's own start timecode (`HH:MM:SS:FF`, `;` before drop-frame frames); null when none. */
+  timecode?: string | null;
   duration: number;
   bitrate: number;
 }
@@ -446,6 +448,8 @@ export interface IGenerateThumbnailsJob extends IEntityJob {
   afterCare?: boolean;
   /** FL-2080: make only the HDR copies. Queued once the ordinary thumbnails are published, so a photo shows first. */
   hdrCopies?: boolean;
+  /** FL-980: someone is looking at a photo of an on-demand library, so its thumbnails are made now. */
+  onDemand?: boolean;
 }
 
 export interface IAssetDeleteJob extends IEntityJob {
@@ -1096,6 +1100,8 @@ export type LibraryMovePauseState = {
   pausedAt: string;
   leaseExpiresAt: string;
   queues: string[];
+  /** FL-2031: when the Manager last paused or renewed, or the server last started; absent on older pauses. */
+  lastContactAt?: string;
 };
 export type MemoriesState = {
   /** memories have already been created through this date */
@@ -1940,9 +1946,11 @@ export type UserPreferences = {
     occasionRegion: string;
     /** FL-970: a push when the weekly recap is ready; off unless the person turns it on */
     weeklyRecapPush: boolean;
+    /** FL-2019: whether the On this day notification is sent at all */
+    onThisDayPush: boolean;
     /** FL-873: when the On this day notification arrives, HH:mm on the owner's clock */
     pushTime: string;
-    /** FL-873: the owner's IANA time zone for `pushTime`; empty follows the server's */
+    /** FL-873: the IANA time zone for `pushTime` on a device that has not said its own (FL-2019); empty follows the server's */
     pushTimeZone: string;
   };
   people: {

@@ -199,7 +199,7 @@ export const SETTINGS_AREAS: readonly SettingsAreaDefinition[] = Object.freeze([
   {
     id: 'server',
     group: 'server',
-    sections: ['version-check', 'server', 'location', 'logging', 'logs', 'theme', 'configuration'],
+    sections: ['version-check', 'after-update', 'server', 'location', 'logging', 'logs', 'theme', 'configuration'],
   },
   // FL-71: the old /admin/maintenance page (Maintenance.jsx): mode, database backups, integrity.
   { id: 'maintenance', group: 'server', sections: ['mode', 'backups', 'integrity'] },
@@ -320,6 +320,8 @@ export const isScreenArea = (area: SettingsAreaId) => SCREEN_AREAS.includes(area
 export const NAV_HIDDEN_SECTIONS: Partial<Record<SettingsAreaId, readonly string[]>> = Object.freeze({
   processing: ['hardware'],
   care: ['location-scan', 'couldnt-process', 'dates', 'tidy-up-review', 'found-files'],
+  // FL-2032: opened from the Overview and from Updates.
+  server: ['after-update'],
 });
 
 /**
@@ -386,6 +388,7 @@ export const PAGE_DESCRIPTIONS: Readonly<Record<string, Translations>> = Object.
   'email-preferences': 'frameleaf_page_email_preferences_description',
   signals: 'frameleaf_page_signals_description',
   'version-check': 'frameleaf_page_versions_description',
+  'after-update': 'frameleaf_after_update_description',
   server: 'frameleaf_page_identity_description',
   logging: 'frameleaf_page_diagnostics_description',
   logs: 'frameleaf_page_logs_description',
@@ -860,6 +863,7 @@ const DIRECTORY_GROUPS: Partial<Record<SettingsAreaId, Record<string, DirectoryG
     server: 'this_server',
     theme: 'this_server',
     'version-check': 'updates',
+    'after-update': 'updates',
     logging: 'updates',
     logs: 'updates',
     configuration: 'updates',

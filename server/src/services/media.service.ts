@@ -46,6 +46,7 @@ import {
   ImageFormat,
   JobName,
   JobStatus,
+  LibraryThumbnailMode,
   MediaOperationDestination,
   MediaOperationKind,
   MediaOperationStatus,
@@ -165,6 +166,7 @@ import { rational, toDisplaySeconds } from 'src/utils/rational-time.js';
 import { RawRenderError, type RawRenderFailure } from 'src/utils/raw-renderer.js';
 import { openRenderArtifact } from 'src/utils/render-artifact.js';
 import { getStudioHdrProxyCommand, planStudioHdrProxy } from 'src/utils/studio-hdr-proxy.js';
+import { previewIsRead, thumbnailsWaitForView } from 'src/utils/thumbnail-mode.js';
 import { getOutputDimensions } from 'src/utils/transform.js';
 import {
   STITCHED_PLAYBACK_MAX_HEIGHT,
@@ -346,6 +348,7 @@ export class MediaService extends BaseService {
       force,
       fullsizeEnabled: isFullsizeEnabled,
       hdrBackfill: true,
+      previewsRead: previewIsRead(config.machineLearning),
     });
     await this.jobRepository.queueSelection(
       JobName.AssetGenerateThumbnails,
@@ -548,6 +551,7 @@ export class MediaService extends BaseService {
     afterCare,
     hdrCopies,
     includeSetAside,
+    onDemand,
   }: JobOf<JobName.AssetGenerateThumbnails>): Promise<JobStatus> {
     const asset = await this.assetJobRepository.getForGenerateThumbnailJob(id);
     const config = await this.getConfig({ withCache: true });
@@ -563,6 +567,18 @@ export class MediaService extends BaseService {
     // FL-967: the back of a print is hidden but is shown under its front and read for text
     if (asset.visibility === AssetVisibility.Hidden && !asset.isPrintBack) {
       this.logger.verbose(`Thumbnail generation skipped for asset ${id}: not visible`);
+      return JobStatus.Skipped;
+    }
+
+    // FL-980: an on-demand library's photo gets its thumbnails when someone first scrolls to it. Its follow-up work
+    // (search, faces) is still queued; while any of it reads the preview, the preview is made now as before.
+    if (thumbnailsWaitForView(asset, config.machineLearning, { onDemand })) {
+      this.logger.verbose(`Thumbnail generation skipped for asset ${id}: made when first viewed`);
+      return JobStatus.Skipped;
+    }
+    // asked for by a view, and an earlier request's job has made everything since
+    const has = (type: AssetFileType) => asset.files.some((file) => file.type === type);
+    if (onDemand && asset.thumbhash && has(AssetFileType.Thumbnail) && has(AssetFileType.Preview)) {
       return JobStatus.Skipped;
     }
 
@@ -841,8 +857,13 @@ export class MediaService extends BaseService {
 
     // FL-2080: HDR copies this job did not make belong to their own job, which may be replacing them right now
     const madeHdrCopies = generated.files.some((file) => isHdrCopy(file));
+    // FL-980: a first view may have saved a file of its own since this job read them; it is replaced like any other
+    const latest =
+      asset.libraryThumbnailMode === LibraryThumbnailMode.OnDemand
+        ? await this.assetJobRepository.getForGenerateThumbnailJob(asset.id)
+        : undefined;
     await this.syncFiles(
-      asset.files.filter((file) => madeHdrCopies || !isHdrCopy(file)),
+      (latest?.files ?? asset.files).filter((file) => madeHdrCopies || !isHdrCopy(file)),
       generated.files,
     );
     const thumbhash = editedGenerated?.thumbhash || generated.thumbhash;

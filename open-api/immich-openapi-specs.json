@@ -12061,6 +12061,51 @@
         ],
         "x-immich-permission": "server.statistics",
         "x-immich-state": "Alpha"
+      },
+      "post": {
+        "description": "Counts the library again and compares it with how it was just before the last upgrade. It changes no photo and no setting.",
+        "operationId": "repeatUpgradeCheck",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpgradeCheckResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Repeat the library check after the last upgrade",
+        "tags": [
+          "Attention (admin)"
+        ],
+        "x-immich-admin-only": true,
+        "x-immich-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "server.statistics",
+        "x-immich-state": "Alpha"
       }
     },
     "/admin/user-groups": {
@@ -20083,6 +20128,78 @@
         "x-immich-state": "Beta"
       }
     },
+    "/assets/uploads/{id}/companions": {
+      "put": {
+        "description": "Sent before the photo parts, like the XMP sidecar. Kept for the owner only.",
+        "operationId": "attachAssetUploadCompanions",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "adjustmentData": {
+                    "description": "Photos adjustment data (AAE), at most 1 MB",
+                    "format": "binary",
+                    "type": "string"
+                  },
+                  "unadjustedOriginal": {
+                    "description": "The unedited original, when the photo uploaded is the rendered edit",
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Attach iPhone edit companions to a resumable photo upload",
+        "tags": [
+          "Assets"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Beta"
+          }
+        ],
+        "x-immich-permission": "asset.upload",
+        "x-immich-state": "Beta"
+      }
+    },
     "/assets/uploads/{id}/direct": {
       "post": {
         "description": "Version 1 complete data-only offer/answer; native upload ownership, durable offsets and receipts remain authoritative.",
@@ -20834,6 +20951,136 @@
           }
         ],
         "x-immich-permission": "asset.view"
+      }
+    },
+    "/assets/{id}/companions": {
+      "get": {
+        "description": "The Photos adjustment data and unedited original kept with an iPhone photo. Owner only.",
+        "operationId": "getAssetCompanions",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AssetCompanionFileResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List the iPhone edit companions of an asset",
+        "tags": [
+          "Assets"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Beta"
+          }
+        ],
+        "x-immich-permission": "asset.download",
+        "x-immich-state": "Beta"
+      }
+    },
+    "/assets/{id}/companions/{kind}": {
+      "get": {
+        "description": "Owner only.",
+        "operationId": "downloadAssetCompanion",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ios-adjustment",
+                "ios-unadjusted"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Download an iPhone edit companion of an asset",
+        "tags": [
+          "Assets"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Beta"
+          }
+        ],
+        "x-immich-permission": "asset.download",
+        "x-immich-state": "Beta"
       }
     },
     "/assets/{id}/creation/discard": {
@@ -65613,6 +65860,50 @@
         "x-immich-state": "Alpha"
       }
     },
+    "/server/library-move": {
+      "get": {
+        "operationId": "getLibraryMoveNotice",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryMoveNoticeDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Whether a library move has paused uploads and changes, and until when",
+        "tags": [
+          "Server"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.2.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-state": "Alpha"
+      }
+    },
     "/server/library-move/manager": {
       "get": {
         "operationId": "getManagerLibraryMovePause",
@@ -87942,6 +88233,94 @@
         "x-immich-permission": "workflow.read"
       }
     },
+    "/workflows/suggestions": {
+      "get": {
+        "description": "Up to three templates with the most photos in your library they would help with, leaving out ones you set up or dismissed. Counted in the background: the first answer can be empty.",
+        "operationId": "getWorkflowSuggestions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WorkflowSuggestionResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Suggested templates",
+        "tags": [
+          "Workflows"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.0.0",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "workflow.read"
+      }
+    },
+    "/workflows/suggestions/dismiss": {
+      "post": {
+        "description": "Stop suggesting this template.",
+        "operationId": "dismissWorkflowSuggestion",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowSuggestionDismissDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Dismiss a suggestion",
+        "tags": [
+          "Workflows"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.0.0",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "workflow.update"
+      }
+    },
     "/workflows/test-run": {
       "post": {
         "description": "Count the photos that would reach each action and block, and take each path, without running anything or changing a photo.",
@@ -99469,6 +99848,40 @@
         "required": [
           "action",
           "id"
+        ],
+        "type": "object"
+      },
+      "AssetCompanionFileResponseDto": {
+        "properties": {
+          "checksum": {
+            "description": "Base64 SHA-256 of the file",
+            "type": "string"
+          },
+          "createdAt": {
+            "description": "When it was stored",
+            "type": "string"
+          },
+          "fileName": {
+            "description": "Suggested file name",
+            "type": "string"
+          },
+          "kind": {
+            "description": "ios-adjustment (Photos adjustment data, AAE) or ios-unadjusted (unedited original)",
+            "type": "string"
+          },
+          "size": {
+            "description": "Size in bytes",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "checksum",
+          "createdAt",
+          "fileName",
+          "kind",
+          "size"
         ],
         "type": "object"
       },
@@ -117800,6 +118213,9 @@
           "readOnly": {
             "description": "Keep source originals and sidecars read-only. Fixed once created.",
             "type": "boolean"
+          },
+          "thumbnailMode": {
+            "$ref": "#/components/schemas/LibraryThumbnailMode"
           }
         },
         "required": [
@@ -125769,6 +126185,10 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "isFavorite": {
+            "description": "Whether the person the feed is for gave it their own heart",
+            "type": "boolean"
           },
           "isPortrait": {
             "description": "Taller than wide",
@@ -135966,7 +136386,7 @@
             "type": "array"
           },
           "categories": {
-            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value",
+            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety, advanced; ignore any other value",
             "items": {
               "type": "string"
             },
@@ -136008,6 +136428,15 @@
           "title": {
             "description": "Template title",
             "type": "string"
+          },
+          "tree": {
+            "description": "For a template that needs Advanced: its actions and blocks, as a workflow tree. Build the automation from this instead of steps; a blank path steps.<index> means the action at that position in steps",
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "maxItems": 100,
+            "type": "array"
           },
           "trigger": {
             "enum": [
@@ -136547,6 +136976,35 @@
         ],
         "type": "object"
       },
+      "LibraryMoveNoticeDto": {
+        "properties": {
+          "lastContactAt": {
+            "description": "When the Manager was last heard from (ISO 8601)",
+            "nullable": true,
+            "type": "string"
+          },
+          "leaseExpiresAt": {
+            "description": "When the pause lifts by itself (ISO 8601)",
+            "nullable": true,
+            "type": "string"
+          },
+          "paused": {
+            "description": "Uploads, changes and background work are paused for a library move",
+            "type": "boolean"
+          },
+          "stalled": {
+            "description": "The Manager has not been heard from for a while, so the move was probably left unfinished",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "lastContactAt",
+          "leaseExpiresAt",
+          "paused",
+          "stalled"
+        ],
+        "type": "object"
+      },
       "LibraryMovePauseDto": {
         "additionalProperties": false,
         "properties": {
@@ -136927,6 +137385,9 @@
             ],
             "description": "The latest scan, or null if the library was never scanned",
             "nullable": true
+          },
+          "thumbnailMode": {
+            "$ref": "#/components/schemas/LibraryThumbnailMode"
           },
           "updatedAt": {
             "description": "Last update date",
@@ -137469,6 +137930,14 @@
           "contains"
         ],
         "type": "object"
+      },
+      "LibraryThumbnailMode": {
+        "description": "When thumbnails and previews are made: while the library is scanned (ahead), or when a photo is first shown (on-demand)",
+        "enum": [
+          "ahead",
+          "on-demand"
+        ],
+        "type": "string"
       },
       "LibraryViewResponse": {
         "description": "Library View menu choices",
@@ -145005,12 +145474,16 @@
             "description": "Whether to make Mother's Day and Father's Day memories",
             "type": "boolean"
           },
+          "onThisDayPush": {
+            "description": "Whether to send one photo from this day in past years, at most once a day; on by default",
+            "type": "boolean"
+          },
           "pushTime": {
-            "description": "When the On this day notification arrives, as HH:mm on your clock",
+            "description": "When the On this day notification arrives, as HH:mm on each device's own clock",
             "type": "string"
           },
           "pushTimeZone": {
-            "description": "Your time zone for pushTime; empty follows the server",
+            "description": "The time zone for pushTime on a device that has not registered its own; empty follows the server",
             "type": "string"
           },
           "sidebarWeb": {
@@ -145027,6 +145500,7 @@
           "enabled",
           "occasionRegion",
           "occasions",
+          "onThisDayPush",
           "pushTime",
           "pushTimeZone",
           "sidebarWeb",
@@ -145065,13 +145539,17 @@
             "description": "Whether to make Mother's Day and Father's Day memories",
             "type": "boolean"
           },
+          "onThisDayPush": {
+            "description": "Whether to send one photo from this day in past years, at most once a day; on by default",
+            "type": "boolean"
+          },
           "pushTime": {
-            "description": "When the On this day notification arrives, as HH:mm on your clock",
+            "description": "When the On this day notification arrives, as HH:mm on each device's own clock",
             "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
             "type": "string"
           },
           "pushTimeZone": {
-            "description": "Your time zone for pushTime, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too",
+            "description": "The time zone for pushTime on a device that has not registered its own, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too",
             "maxLength": 64,
             "type": "string"
           },
@@ -172448,7 +172926,7 @@
             "type": "array"
           },
           "categories": {
-            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value",
+            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety, advanced; ignore any other value",
             "items": {
               "type": "string"
             },
@@ -172490,6 +172968,15 @@
           "title": {
             "description": "Template title",
             "type": "string"
+          },
+          "tree": {
+            "description": "For a template that needs Advanced: its actions and blocks, as a workflow tree. Build the automation from this instead of steps; a blank path steps.<index> means the action at that position in steps",
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "maxItems": 100,
+            "type": "array"
           },
           "trigger": {
             "description": "Trigger to store on a workflow, for example CloudBackupFailed",
@@ -172638,7 +173125,7 @@
             "type": "array"
           },
           "categories": {
-            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value",
+            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety, advanced; ignore any other value",
             "items": {
               "type": "string"
             },
@@ -172680,6 +173167,15 @@
           "title": {
             "description": "Template title",
             "type": "string"
+          },
+          "tree": {
+            "description": "For a template that needs Advanced: its actions and blocks, as a workflow tree. Build the automation from this instead of steps; a blank path steps.<index> means the action at that position in steps",
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "maxItems": 100,
+            "type": "array"
           },
           "trigger": {
             "$ref": "#/components/schemas/WorkflowTrigger",
@@ -174539,6 +175035,11 @@
             "minLength": 1,
             "type": "string"
           },
+          "timeZone": {
+            "description": "The device's own time zone, such as America/Edmonton, for notifications sent at a time of day; send it again when it changes. Without it the account's time zone is used",
+            "maxLength": 64,
+            "type": "string"
+          },
           "unifiedPushAuth": {
             "description": "The Web Push authentication secret (`auth`): 16 bytes, base64url (RFC 8291)",
             "maxLength": 64,
@@ -174736,6 +175237,11 @@
             "description": "A rotated APNs or FCM token",
             "maxLength": 4096,
             "minLength": 1,
+            "type": "string"
+          },
+          "timeZone": {
+            "description": "The device's own time zone, such as America/Edmonton, for notifications sent at a time of day; send it again when it changes. Without it the account's time zone is used",
+            "maxLength": 64,
             "type": "string"
           },
           "unifiedPushAuth": {
@@ -191539,6 +192045,11 @@
           "source": {
             "$ref": "#/components/schemas/StudioMediaFactsSource"
           },
+          "sourceTimecode": {
+            "description": "The file's own start timecode as the camera wrote it (HH:MM:SS:FF, `;` before the frames for drop-frame); null when it carries none",
+            "nullable": true,
+            "type": "string"
+          },
           "type": {
             "$ref": "#/components/schemas/AssetTypeEnum"
           },
@@ -193478,6 +193989,13 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "sourceTimecodes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Each placed library video's own start timecode (HH:MM:SS:FF, `;` before the frames for drop-frame), by asset id. Videos without one, and sources that did not resolve for the acting account, are left out",
+            "type": "object"
           },
           "unsupportedSources": {
             "description": "Placed videos this server cannot decode, refused as 'unsupported-source' when admitted. The owner's only; empty for a reviewer",
@@ -203145,6 +203663,9 @@
           "removeFolderAlbums": {
             "description": "When folderAlbums is turned off: true deletes the folder albums (their photos stay in the library); left out or false keeps them as ordinary albums.",
             "type": "boolean"
+          },
+          "thumbnailMode": {
+            "$ref": "#/components/schemas/LibraryThumbnailMode"
           }
         },
         "type": "object"
@@ -203263,11 +203784,24 @@
             "nullable": true,
             "type": "integer"
           },
+          "checked": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UpgradeCheckedDto"
+              }
+            ],
+            "description": "What the check found here; null before the first one",
+            "nullable": true
+          },
           "checkedAt": {
             "description": "When the check ran",
             "format": "date-time",
             "nullable": true,
             "type": "string"
+          },
+          "checking": {
+            "description": "The check after the upgrade to this version has not finished yet; the rest is the check before it",
+            "type": "boolean"
           },
           "counts": {
             "description": "Row counts of the key tables, before and after",
@@ -203309,7 +203843,9 @@
         "required": [
           "assetsAfter",
           "assetsBefore",
+          "checked",
           "checkedAt",
+          "checking",
           "counts",
           "findings",
           "fromVersion",
@@ -203336,6 +203872,10 @@
             "nullable": true,
             "type": "string"
           },
+          "checking": {
+            "description": "The check after the upgrade to this version has not finished yet; the rest is the check before it",
+            "type": "boolean"
+          },
           "fromVersion": {
             "description": "The version before the upgrade",
             "nullable": true,
@@ -203361,10 +203901,47 @@
         },
         "required": [
           "checkedAt",
+          "checking",
           "fromVersion",
           "reason",
           "state",
           "toVersion"
+        ],
+        "type": "object"
+      },
+      "UpgradeCheckedDto": {
+        "properties": {
+          "folders": {
+            "description": "The external libraries whose folders were looked at",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "newestAt": {
+            "description": "When the newest photo or video was added",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "photos": {
+            "description": "Photos now",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "videos": {
+            "description": "Videos now",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "folders",
+          "newestAt",
+          "photos",
+          "videos"
         ],
         "type": "object"
       },
@@ -208423,6 +209000,39 @@
           "id",
           "method",
           "storedSecrets"
+        ],
+        "type": "object"
+      },
+      "WorkflowSuggestionDismissDto": {
+        "properties": {
+          "templateKey": {
+            "description": "The template not to suggest again",
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "templateKey"
+        ],
+        "type": "object"
+      },
+      "WorkflowSuggestionResponseDto": {
+        "properties": {
+          "count": {
+            "description": "How many photos in your library it would help with",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "templateKey": {
+            "description": "The suggested template",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "templateKey"
         ],
         "type": "object"
       },

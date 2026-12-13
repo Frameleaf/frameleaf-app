@@ -3,6 +3,7 @@ import { toastManager } from '@frameleaf/ui';
 import { t } from 'svelte-i18n';
 import { get } from 'svelte/store';
 import { pausedRefusalMessage } from '$lib/frameleaf/cloud-paused';
+import { refusedByLibraryMove } from '$lib/frameleaf/library-move-refusal';
 import { handledLockedKeyError } from '$lib/frameleaf/locked-key-prompt';
 import { withBase } from '$lib/utils/base-path';
 import { revokeSessionView } from '$lib/utils/session-privacy';
@@ -117,7 +118,14 @@ const notifyError = (error: unknown, localizedMessage: string, notify: boolean) 
   try {
     // FC-62: Frameleaf Cloud paused new work of this kind; its own message is shown whole
     const paused = pausedRefusalMessage(error);
-    const reason = paused ?? customerReason(error);
+    // FL-2031: refused because the library is being moved; the bar says so too, at once
+    const moving = refusedByLibraryMove(error);
+    if (moving) {
+      void import('$lib/frameleaf/library-move.svelte').then(({ libraryMove }) => libraryMove.refresh());
+    }
+    const reason = moving
+      ? get(t)(moving === 'upload' ? 'frameleaf_libmove_refused_upload' : 'frameleaf_libmove_refused')
+      : (paused ?? customerReason(error));
     const errorMessage = reason ? `${localizedMessage}\n${reason}` : localizedMessage;
 
     if (notify) {

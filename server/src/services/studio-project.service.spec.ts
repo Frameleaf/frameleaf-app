@@ -247,10 +247,13 @@ describe(StudioProjectService.name, () => {
 
     it('withholds the graph and the digest from a reviewer when any source is unavailable to them', async () => {
       resources.resolveProjectResources.mockResolvedValue(manifest(false));
+      resources.hdrLibrarySources.mockResolvedValue({ hdr: [], pq: [], hlg: [], timecodes: { placed: '01:00:00:00' } });
 
       const seen = await sut.get(reviewer, project.id);
 
       expect(seen).toMatchObject({ withheld: true, envelope: null, digest: null });
+      // FL-1930: nothing names the videos placed in what was withheld
+      expect(seen.resources?.sourceTimecodes).toEqual({});
       expect(seen.resources).toMatchObject({ complete: false, refusedCount: 2 });
       expect(resources.resolveProjectResources).toHaveBeenCalledWith(
         reviewer,

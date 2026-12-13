@@ -674,6 +674,43 @@ describe(MemoryService.name, () => {
       });
     });
 
+    it("goes by each phone's own clock, and by the account's for a phone that has not said (FL-2019)", async () => {
+      const [userId, offId, phoenix, berlin, unknown] = newUuids();
+      mocks.database.tryLock.mockResolvedValue(true);
+      mocks.database.holdsLock.mockResolvedValue(true);
+      let state: object | null = null;
+      mocks.systemMetadata.get.mockImplementation((key) =>
+        Promise.resolve(
+          ((key as string) === 'push-device-zones'
+            ? { zones: { [phoenix]: 'America/Phoenix', [berlin]: 'Europe/Berlin' } }
+            : state) as never,
+        ),
+      );
+      mocks.systemMetadata.set.mockImplementation((_key, value) => {
+        state = value;
+        return Promise.resolve();
+      });
+      mocks.user.getList.mockResolvedValue([{ id: userId }, { id: offId }] as never);
+      mocks.user.getMetadata.mockImplementation((id) =>
+        Promise.resolve(preferences({ pushTime: '08:30', pushTimeZone: 'Asia/Tokyo', onThisDayPush: id !== offId })),
+      );
+      const getByUser = vi.fn().mockResolvedValue([{ id: phoenix }, { id: berlin }, { id: unknown }]);
+      Object.assign(sut, { pushDevices: { getByUser } });
+      mocks.memory.getOnThisDayItems.mockResolvedValue([
+        { id: 'best', localDateTime: new Date('2025-12-10T12:00:00.000Z'), city: null, yearCount: 1 },
+      ]);
+      const sentTo = () =>
+        mocks.event.emit.mock.calls.map(([, notice]) => (notice as { deviceIds?: string[] }).deviceIds);
+
+      await sut.announceOnThisDay(new Date('2026-12-10T07:30:20.000Z'));
+      expect(sentTo()).toEqual([[berlin]]);
+      await sut.announceOnThisDay(NOW);
+      expect(sentTo()).toEqual([[berlin], [phoenix]]);
+      await sut.announceOnThisDay(new Date('2026-12-10T23:30:20.000Z'));
+      expect(sentTo()).toEqual([[berlin], [phoenix], [unknown]]);
+      expect(getByUser).not.toHaveBeenCalledWith(offId);
+    });
+
     it('sends one a day, even when the time is moved later after it went out', async () => {
       const [userId] = newUuids();
       mocks.database.tryLock.mockResolvedValue(true);

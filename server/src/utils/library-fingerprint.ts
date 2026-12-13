@@ -110,7 +110,12 @@ export type UpgradeFingerprintState = {
   /** The roots and their sentinel ids, kept from the last start that found them in place. */
   roots?: SentinelRecord[];
   /** Taken before the migrations of `toVersion` ran; compared and removed once that version has started. */
-  pending?: { toVersion: string; before: LibraryFingerprint };
+  pending?: {
+    toVersion: string;
+    before: LibraryFingerprint;
+    /** The comparison broke off; the next start tries it again. */
+    failed?: boolean;
+  };
   /** The latest check, with both fingerprints for a rollback to read. */
   latest?: UpgradeCheckResult & { before: LibraryFingerprint; after: LibraryFingerprint };
 };

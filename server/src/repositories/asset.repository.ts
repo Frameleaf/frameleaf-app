@@ -39,6 +39,7 @@ import {
   CalendarHeatmapType,
   ImageEnrichmentFilter,
   LibraryScope,
+  LibraryThumbnailMode,
   LibraryViewScope,
   MediaHealthCategory,
   MediaHealthStatus,
@@ -66,6 +67,7 @@ import { AssetMetadataTable } from 'src/schema/tables/asset-metadata.table.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { type AlbumFolderView, albumFolderPredicate, albumVersionCount } from 'src/utils/album-folders.js';
 import { assetInAlbums, sharedAlbumIds } from 'src/utils/album-subtree.js';
+import { companionFileName } from 'src/utils/asset-companion.js';
 import { getLivePhotoMotion } from 'src/utils/asset.util.js';
 import { releaseLockedCoverReferences } from 'src/utils/cover-references.js';
 import {
@@ -673,6 +675,7 @@ export class AssetRepository {
               formatName: ref('excluded.formatName'),
               formatLongName: ref('excluded.formatLongName'),
               pixelFormat: ref('excluded.pixelFormat'),
+              sourceTimecode: ref('excluded.sourceTimecode'),
             })),
           ),
       );
@@ -1407,7 +1410,15 @@ export class AssetRepository {
   getVideoStreamsForDecode(ids: string[]) {
     return this.db
       .selectFrom('asset_video')
-      .select(['assetId', 'codecName', 'pixelFormat', 'colorTransfer', 'dvProfile', 'dvBlSignalCompatibilityId'])
+      .select([
+        'assetId',
+        'codecName',
+        'pixelFormat',
+        'colorTransfer',
+        'dvProfile',
+        'dvBlSignalCompatibilityId',
+        'sourceTimecode',
+      ])
       .where('assetId', '=', anyUuid(ids))
       .execute();
   }
@@ -1419,7 +1430,7 @@ export class AssetRepository {
   getVideoColor(id: string) {
     return this.db
       .selectFrom('asset_video')
-      .select(['colorTransfer', 'colorPrimaries', 'colorMatrix', 'pixelFormat', 'dvProfile'])
+      .select(['colorTransfer', 'colorPrimaries', 'colorMatrix', 'pixelFormat', 'dvProfile', 'sourceTimecode'])
       .where('assetId', '=', id)
       .executeTakeFirst();
   }
@@ -1773,6 +1784,23 @@ export class AssetRepository {
       )
       .execute();
   }
+  @GenerateSql({ params: [DummyValue.UUID] })
+  /** FL-1036: the iPhone companions of an owner's assets; they live in the shared upload folder, not the owner's. */
+  async getCompanionFilesByOwner(ownerId: string) {
+    const { rows } = await sql<{
+      assetId: string;
+      kind: string;
+      path: string;
+      checksum: Buffer;
+      size: number;
+      assetFileName: string;
+    }>`
+      SELECT c."assetId", c.kind, c.path, c.checksum, c.size::float8 AS size, a."originalFileName" AS "assetFileName"
+      FROM public.asset_companion_file c JOIN public.asset a ON a.id = c."assetId"
+      WHERE a."ownerId" = ${ownerId}::uuid`.execute(this.db);
+    return rows;
+  }
+
   @GenerateSql({ params: [DummyValue.UUID] })
   async deleteAll(
     ownerId: string,
@@ -2639,6 +2667,22 @@ export class AssetRepository {
       .select(['previewBeforePath', 'previewAfterPath', 'resultPath', 'resultPreviewPath'])
       .where('assetId', '=', asUuid(id))
       .execute();
+    // FL-1036: iPhone companions go with the asset (ON DELETE CASCADE), so their files are read here too. The
+    // unedited original is an original: it goes to the file trash; the AAE is deleted with the derived files.
+    const companions = await sql<{ kind: string; path: string; checksum: Buffer; size: number; assetFileName: string }>`
+      SELECT c.kind, c.path, c.checksum, c.size::float8 AS size, a."originalFileName" AS "assetFileName"
+      FROM asset_companion_file c JOIN asset a ON a.id = c."assetId"
+      WHERE c."assetId" = ${asUuid(id)}`.execute(tx);
+    for (const companion of companions.rows) {
+      if (companion.kind === 'ios-unadjusted') {
+        additionalOriginals.push({
+          path: companion.path,
+          checksum: companion.checksum,
+          sizeInBytes: Number(companion.size),
+          originalFileName: companionFileName(companion.assetFileName, companion.kind, companion.path),
+        });
+      }
+    }
     const developPaths = await this.getReleasableDevelopPaths(id, tx);
     const videoEditPaths = await this.getReleasableVideoEditPaths([id], tx);
     const studioHdrPaths = await this.getStudioHdrIntermediatePaths([id], tx);
@@ -2664,6 +2708,7 @@ export class AssetRepository {
         restoration.resultPreviewPath,
       ]),
       ...posters.flatMap(({ posterPath, captions }) => [posterPath, ...captions.map(({ path }) => path)]),
+      ...companions.rows.filter(({ kind }) => kind !== 'ios-unadjusted').map(({ path }) => path),
     ].filter((path): path is string => !!path);
     return {
       ...row,
@@ -4573,6 +4618,22 @@ export class AssetRepository {
       )
       .execute();
   }
+  /** FL-980: saves a file the asset lacks, and never replaces one made meanwhile. Returns the path that is kept. */
+  async addMissingFile(file: UpsertAssetFile): Promise<string> {
+    await this.db
+      .insertInto('asset_file')
+      .values(file)
+      .onConflict((oc) => oc.columns(['assetId', 'type', 'isEdited']).doNothing())
+      .execute();
+    const { path } = await this.db
+      .selectFrom('asset_file')
+      .select('path')
+      .where('assetId', '=', file.assetId)
+      .where('type', '=', file.type)
+      .where('isEdited', '=', file.isEdited ?? false)
+      .executeTakeFirstOrThrow();
+    return path;
+  }
   async upsertFiles(files: UpsertAssetFile[]): Promise<void> {
     if (files.length === 0) {
       return;
@@ -4750,6 +4811,20 @@ export class AssetRepository {
       ])
       .orderBy('asset_file.isEdited', isEdited ? 'desc' : 'asc')
       .executeTakeFirstOrThrow();
+  }
+  /**
+   * FL-980: what a first view needs to make a missing thumbnail of a photo in an on-demand library. Nothing for a
+   * photo of any other library, so it is read only once a thumbnail was found missing.
+   */
+  getForOnDemandThumbnail(id: string) {
+    return this.db
+      .selectFrom('asset')
+      .innerJoin('library', 'library.id', 'asset.libraryId')
+      .where('asset.id', '=', id)
+      .where('library.thumbnailMode', '=', LibraryThumbnailMode.OnDemand)
+      .select(['asset.id', 'asset.ownerId', 'asset.type', 'asset.isEdited', 'asset.originalPath'])
+      .select(isLocked('asset').as('isLocked'))
+      .executeTakeFirst();
   }
   /** The owner's current rendered develop version, separate from legacy asset_file edits. */
   async getCurrentDevelop(id: string) {
