@@ -83,6 +83,7 @@
     "/photography/sign/[token]",
     "/photos/[[assetId=id]]",
     "/places",
+    "/prints",
     "/pro/[[photos=photos]]/[[assetId=id]]",
     "/raw-support",
     "/recently-added/[[assetId=id]]",
