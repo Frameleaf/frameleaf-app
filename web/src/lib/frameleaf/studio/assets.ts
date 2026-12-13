@@ -89,7 +89,10 @@ export const withSourceTimecodes = (
   assets: readonly StudioAssetRef[],
   timecodes: Record<string, string> | null | undefined,
 ): StudioAssetRef[] =>
-  assets.map((asset) => (timecodes?.[asset.id] ? { ...asset, sourceTimecode: timecodes[asset.id] } : asset));
+  assets.map((asset) => {
+    const sourceTimecode = timecodes?.[asset.id];
+    return sourceTimecode ? { ...asset, sourceTimecode } : asset;
+  });
 
 /**
  * Project a list, keeping the caller's order. A "make a movie" handoff arrives in the order
