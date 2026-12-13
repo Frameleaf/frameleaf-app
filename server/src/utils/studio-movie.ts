@@ -539,7 +539,7 @@ const kenBurnsValues = (base: { x: number; y: number; width: number; height: num
 };
 
 /** The Serif title style at a 1080-pixel canvas (14.3.2, preset `quote`) with the Rise animation (14.3.3). */
-const TITLE_STYLE = {
+export const TITLE_STYLE = {
   color: '#f8fafc',
   fontSize: 76,
   fontFamily: 'Playfair Display',

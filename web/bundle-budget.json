@@ -112,7 +112,7 @@
     "messages/core": 199748,
     "messages/rest": 45509,
     "messages/settings": 270313,
-    "messages/studio": 13692
+    "messages/studio": 14464
   },
   "raises": [
     {
@@ -821,6 +821,17 @@
       "removed": 0,
       "routes": {
         "/(user)/feed": 13260
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 772,
+      "date": "2026-12-12",
+      "raised": 1,
+      "reason": "FL-1026: the Through the years dialog strings in the Studio messages, in eleven languages",
+      "removed": 0,
+      "routes": {
+        "messages/studio": 772
       }
     },
     {
