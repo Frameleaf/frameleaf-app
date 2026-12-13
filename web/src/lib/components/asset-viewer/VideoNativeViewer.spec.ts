@@ -3,6 +3,7 @@ import '@testing-library/jest-dom';
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import Hls from 'hls.js';
 import type { Component, ComponentProps } from 'svelte';
+import { tick } from 'svelte';
 import { get } from 'svelte/store';
 import { getResizeObserverMock } from '$lib/__mocks__/resize-observer.mock';
 import TestWrapper from '$lib/components/TestWrapper.svelte';
@@ -85,7 +86,7 @@ vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
   featureFlagsManager: {
     init: vi.fn(),
     loadFeatureFlags: vi.fn(),
-    value: { realtimeTranscoding: false },
+    value: { realtimeTranscoding: false, videoUnderstanding: true },
   } as never,
 }));
 
@@ -127,6 +128,7 @@ describe('VideoNativeViewer component', () => {
     authManager.reset();
     vi.clearAllMocks();
     featureFlagsManager.value.realtimeTranscoding = false;
+    featureFlagsManager.value.videoUnderstanding = true;
     hlsMocks.instances.length = 0;
     videoQuality.set('auto');
   });
@@ -342,6 +344,13 @@ describe('VideoNativeViewer component', () => {
         URL.createObjectURL = createObjectURL;
         URL.revokeObjectURL = revokeObjectURL;
       }
+    });
+
+    it.each([true, false])('asks what was read in the video only while reading videos is on (%s)', async (on) => {
+      featureFlagsManager.value.videoUnderstanding = on;
+      renderViewer({ ...videoProps(), playOriginalVideo: true });
+      await tick();
+      expect(loadUnderstanding).toHaveBeenCalledTimes(on ? 1 : 0);
     });
   });
 

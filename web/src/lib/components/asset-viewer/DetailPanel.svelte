@@ -111,7 +111,10 @@
 
   // FL-1051 / FL-1054: what Frameleaf found reading a video; the player loads it too.
   const readsVideo = $derived(
-    asset.type === AssetTypeEnum.Video && authManager.authenticated && !authManager.isSharedLink,
+    featureFlagsManager.value.videoUnderstanding &&
+      asset.type === AssetTypeEnum.Video &&
+      authManager.authenticated &&
+      !authManager.isSharedLink,
   );
   $effect(() => {
     if (readsVideo) {

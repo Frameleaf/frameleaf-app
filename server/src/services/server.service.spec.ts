@@ -494,6 +494,7 @@ describe(ServerService.name, () => {
         ocr: true,
         imageDescription: true,
         nsfwDetection: false,
+        videoUnderstanding: false,
         nsfwHiding: false,
         passwordLogin: true,
         physicalDeduplication: true,

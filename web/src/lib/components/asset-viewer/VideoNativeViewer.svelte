@@ -799,7 +799,11 @@
    * the viewer; a video with no chapters keeps the bar exactly as it was.
    */
   const readsVideo = $derived(
-    extendedControls && assetId === asset.id && authManager.authenticated && !authManager.isSharedLink,
+    featureFlagsManager.value.videoUnderstanding &&
+      extendedControls &&
+      assetId === asset.id &&
+      authManager.authenticated &&
+      !authManager.isSharedLink,
   );
   $effect(() => {
     if (readsVideo) {

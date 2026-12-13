@@ -1161,7 +1161,7 @@
           onFound={(count) => (momentsFound = count)}
         />
       {/if}
-      {#if videoHitsPersonId || (typeof terms.query === 'string' && terms.query.trim())}
+      {#if featureFlagsManager.value.videoUnderstanding && (videoHitsPersonId || (typeof terms.query === 'string' && terms.query.trim()))}
         <!-- FL-1054: a person in your videos, or scenes whose chapter matches the words. -->
         <SearchVideoHits query={typeof terms.query === 'string' ? terms.query : ''} personId={videoHitsPersonId} />
       {/if}

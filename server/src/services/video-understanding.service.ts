@@ -54,8 +54,8 @@ import { ThumbnailConfig } from 'src/utils/media.js';
 import {
   isFacialRecognitionEnabled,
   isImageDescriptionEnabled,
-  isMachineLearningEnabled,
   isSmartSearchEnabled,
+  isVideoUnderstandingEnabled,
 } from 'src/utils/misc.js';
 import {
   FILMSTRIP_SINGLE_PASS_MAX_MS,
@@ -111,7 +111,7 @@ const isEligible = (source: Pick<VideoMomentSourceRow, 'status' | 'deletedAt' | 
   source.status === AssetStatus.Active && source.deletedAt === null && source.visibility !== AssetVisibility.Hidden;
 
 const isEnabled = (config: Pick<SystemConfig, 'machineLearning'>) =>
-  isMachineLearningEnabled(config.machineLearning) && config.machineLearning.videoUnderstanding.enabled;
+  isVideoUnderstandingEnabled(config.machineLearning);
 
 /** Where faces were looked for: chapter frames when the video has chapters, else every 10 seconds. */
 const faceSampleTimesFor = (durationMs: number, chapters: Pick<VideoChapter, 'frameMs'>[]) =>

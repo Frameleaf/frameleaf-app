@@ -15,6 +15,7 @@
   import { namedArchiveName } from '$lib/frameleaf/archive-name';
   import { librarySession } from '$lib/frameleaf/library-session.svelte';
   import { personTimelineOptions } from '$lib/frameleaf/person-timeline';
+  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { handleError } from '$lib/utils/handle-error';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
@@ -182,7 +183,9 @@
       />
       <PersonAbout {person} onPersonChange={(updated) => (person = updated)} />
       <!-- FL-1054: the videos this person is in, with the times they appear. -->
-      <PersonInVideos {person} />
+      {#if featureFlagsManager.value.videoUnderstanding}
+        <PersonInVideos {person} />
+      {/if}
       <FamilySection {person} />
 
       {#snippet viewer()}
