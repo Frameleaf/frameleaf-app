@@ -121,12 +121,19 @@ export class UpgradeCheckService extends BaseService {
     if (!after) {
       throw new ServiceUnavailableException('The library could not be counted just now');
     }
-    await this.update((state) =>
+    await this.update((state) => {
       // a start that checked a newer upgrade in the meantime has the say
-      state.latest?.before.capturedAt === before.capturedAt
-        ? { ...state, latest: { ...compareLibraryFingerprints(before, after), before, after } }
-        : state,
-    );
+      if (state.latest?.before.capturedAt !== before.capturedAt) {
+        return state;
+      }
+      const { pending, ...rest } = state;
+      return {
+        ...rest,
+        // this looked at the library as it is now, so it stands in for a check that broke off
+        ...(pending && !pending.failed && { pending }),
+        latest: { ...compareLibraryFingerprints(before, after), before, after },
+      };
+    });
     return this.getUpgradeCheck();
   }
 
@@ -141,7 +148,12 @@ export class UpgradeCheckService extends BaseService {
     if (state.pending?.toVersion === toVersion) {
       const { before } = state.pending;
       if (state.pending.failed) {
-        await this.update((stored) => ({ ...stored, pending: { toVersion, before } }));
+        await this.update((stored) =>
+          // another worker may have finished it since
+          stored.pending?.failed && stored.pending.toVersion === toVersion
+            ? { ...stored, pending: { toVersion, before } }
+            : stored,
+        );
       }
       const after = await this.capture(toVersion, before.roots, current);
       if (after) {

@@ -188,6 +188,9 @@ describe('Overview (FL-363)', () => {
       sdk.getAttention.mockResolvedValue({ ...healthy, upgradeCheck, dismissed: ['after-update:1-3-12'] });
       render(Overview);
       expect(await screen.findByRole('heading', { name: 'Everything is working' })).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'See the report' })).not.toBeInTheDocument();
+      // what was dismissed stays in "What was checked"
+      expect(screen.getByText('A drive can’t be reached')).toBeInTheDocument();
     });
   });
 

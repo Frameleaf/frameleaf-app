@@ -424,6 +424,15 @@ describe(UpgradeCheckService.name, () => {
       expect(mocks.storage.createFile).not.toHaveBeenCalledWith(`${LIBRARY}/.frameleaf-sentinel`, expect.anything());
     });
 
+    it('shows its answer when the check after a newer update had broken off', async () => {
+      await upgradeWithDriveAway();
+      stored = { ...stored, pending: { toVersion: CURRENT, before: before(), failed: true } };
+      mount(SENTINEL);
+
+      await expect(sut.checkAgain()).resolves.toMatchObject({ state: 'ok', checking: false, toVersion: CURRENT });
+      expect(stored?.pending).toBeUndefined();
+    });
+
     it('still reports the drive while it is away', async () => {
       await upgradeWithDriveAway();
       await expect(sut.checkAgain()).resolves.toMatchObject({
