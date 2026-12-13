@@ -144948,12 +144948,16 @@
             "description": "Whether to make Mother's Day and Father's Day memories",
             "type": "boolean"
           },
+          "onThisDayPush": {
+            "description": "Whether to send one photo from this day in past years, at most once a day; on by default",
+            "type": "boolean"
+          },
           "pushTime": {
-            "description": "When the On this day notification arrives, as HH:mm on your clock",
+            "description": "When the On this day notification arrives, as HH:mm on each device's own clock",
             "type": "string"
           },
           "pushTimeZone": {
-            "description": "Your time zone for pushTime; empty follows the server",
+            "description": "The time zone for pushTime on a device that has not registered its own; empty follows the server",
             "type": "string"
           },
           "sidebarWeb": {
@@ -144970,6 +144974,7 @@
           "enabled",
           "occasionRegion",
           "occasions",
+          "onThisDayPush",
           "pushTime",
           "pushTimeZone",
           "sidebarWeb",
@@ -145008,13 +145013,17 @@
             "description": "Whether to make Mother's Day and Father's Day memories",
             "type": "boolean"
           },
+          "onThisDayPush": {
+            "description": "Whether to send one photo from this day in past years, at most once a day; on by default",
+            "type": "boolean"
+          },
           "pushTime": {
-            "description": "When the On this day notification arrives, as HH:mm on your clock",
+            "description": "When the On this day notification arrives, as HH:mm on each device's own clock",
             "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
             "type": "string"
           },
           "pushTimeZone": {
-            "description": "Your time zone for pushTime, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too",
+            "description": "The time zone for pushTime on a device that has not registered its own, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too",
             "maxLength": 64,
             "type": "string"
           },
@@ -174482,6 +174491,11 @@
             "minLength": 1,
             "type": "string"
           },
+          "timeZone": {
+            "description": "The device's own time zone, such as America/Edmonton, for notifications sent at a time of day; send it again when it changes. Without it the account's time zone is used",
+            "maxLength": 64,
+            "type": "string"
+          },
           "unifiedPushAuth": {
             "description": "The Web Push authentication secret (`auth`): 16 bytes, base64url (RFC 8291)",
             "maxLength": 64,
@@ -174679,6 +174693,11 @@
             "description": "A rotated APNs or FCM token",
             "maxLength": 4096,
             "minLength": 1,
+            "type": "string"
+          },
+          "timeZone": {
+            "description": "The device's own time zone, such as America/Edmonton, for notifications sent at a time of day; send it again when it changes. Without it the account's time zone is used",
+            "maxLength": 64,
             "type": "string"
           },
           "unifiedPushAuth": {

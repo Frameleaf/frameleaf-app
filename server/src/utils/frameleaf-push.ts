@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import z from 'zod';
 import type { FrameleafDiscoveryDocument } from 'src/utils/frameleaf-cloud.js';
-import { PushEventType } from 'src/enum.js';
+import { PushEventType, SystemMetadataKey } from 'src/enum.js';
 import { type SystemNotificationTemplate, renderSystemNotification } from 'src/utils/notification-locale.js';
 
 /**
@@ -281,6 +281,15 @@ export const pushTtlSec = (notice: Pick<PushNotice, 'background'>, live: boolean
   live ? 3600 : notice.background ? 4 * 3600 : 86_400;
 
 /** Plain values only; identifiers, counts and names, never file paths or credentials. */
+/**
+ * FL-2019: the time zone each push device registered, as `{ zones: { [push device id]: zone } }`.
+ * ponytail: a plain system metadata key, so it needs no schema change (as `on-this-day-push`); an entry outlives
+ * its device (a random id and a zone name). Move it to a `push_device` column with the next change to that table.
+ */
+export const PUSH_DEVICE_ZONES = 'push-device-zones' as SystemMetadataKey;
+export const pushDeviceZonesOf = (value: unknown): Record<string, string> =>
+  (value as { zones?: Record<string, string> } | null | undefined)?.zones ?? {};
+
 export type PushNoticeData = Record<string, string | number | boolean | null>;
 
 /**
@@ -336,6 +345,8 @@ export type PushNotice = {
   assetIds?: string[];
   /** Only the push devices linked to this phone backup device (`backup_device.deviceKey`). */
   backupDeviceKey?: string;
+  /** FL-2019: only these push devices (`push_device.id`) of the recipients. */
+  deviceIds?: string[];
   /** A silent wake-up instead of a visible notification. */
   background?: boolean;
   /** The activation chain's state, for the Live Activity. */

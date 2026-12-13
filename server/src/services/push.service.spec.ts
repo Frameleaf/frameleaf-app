@@ -15,6 +15,7 @@ import {
   SystemMetadataKey,
   UserMetadataKey,
 } from 'src/enum.js';
+import { PushDeviceUpdateSchema } from 'src/dtos/push.dto.js';
 import { FrameleafCloudPushRepository } from 'src/repositories/frameleaf-cloud-push.repository.js';
 import { FrameleafCloudRepository } from 'src/repositories/frameleaf-cloud.repository.js';
 import { InstanceIdentityRepository } from 'src/repositories/instance-identity.repository.js';
@@ -151,6 +152,11 @@ const newHarness = (
       get: vi.fn((key: string) => Promise.resolve(metadata.get(key) ?? null)),
       set: vi.fn((key: string, value: unknown) => {
         metadata.set(key, value);
+        return Promise.resolve();
+      }),
+      setEntry: vi.fn((key: string, field: string, entry: string, value: unknown) => {
+        const held = (metadata.get(key) ?? {}) as Record<string, object>;
+        metadata.set(key, { ...held, [field]: { ...held[field], [entry]: value } });
         return Promise.resolve();
       }),
     } as never,
@@ -314,6 +320,27 @@ describe(PushService.name, () => {
       expect(result).toMatchObject({ current: true, hasPushToStartToken: true, preferences: { memories: false } });
       expect(JSON.stringify(result)).not.toContain('apns-1-0123456789abcdef0123456789abcdef');
       expect(JSON.stringify(result)).not.toContain('start-1-0123456789abcdef0123456789abcdef');
+    });
+
+    it("keeps each device's own time zone, and can deliver to some devices only (FL-2019)", async () => {
+      const { sut, devices, metadata, sent } = newHarness();
+      const [travelling, home] = [
+        device(newDeviceKey(), { userId: 'user-1' }),
+        device(newDeviceKey(), { userId: 'user-1' }),
+      ];
+      const auth = factory.auth({ session: {} });
+      devices.getBySession.mockResolvedValue(travelling);
+      devices.update.mockResolvedValue(travelling);
+      await sut.update(auth, { timeZone: 'America/Edmonton' });
+      await sut.update(auth, { timeZone: 'Europe/Berlin' });
+      await sut.update(auth, { preferences: { memories: true } });
+      expect(metadata.get('push-device-zones')).toEqual({ zones: { [travelling.id]: 'Europe/Berlin' } });
+      expect(PushDeviceUpdateSchema.safeParse({ timeZone: 'Nowhere/Else' }).success).toBe(false);
+
+      devices.getDeliveryTargets.mockResolvedValue([travelling, home]);
+      await sut.handleDeliver({ notice: notice({ deviceIds: [home.id] }) });
+      expect(sent).toHaveLength(1);
+      expect(sent[0].token).toBe(home.pushToken);
     });
 
     it('records the APNs environment of a development build, for iOS only (FL-302)', async () => {

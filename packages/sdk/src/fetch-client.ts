@@ -4706,9 +4706,11 @@ export type MemoriesResponse = {
     occasionRegion: string;
     /** Whether to make Mother's Day and Father's Day memories */
     occasions: boolean;
-    /** When the On this day notification arrives, as HH:mm on your clock */
+    /** Whether to send one photo from this day in past years, at most once a day; on by default */
+    onThisDayPush: boolean;
+    /** When the On this day notification arrives, as HH:mm on each device's own clock */
     pushTime: string;
-    /** Your time zone for pushTime; empty follows the server */
+    /** The time zone for pushTime on a device that has not registered its own; empty follows the server */
     pushTimeZone: string;
     /** Whether memories appear in web sidebar */
     sidebarWeb: boolean;
@@ -5015,9 +5017,11 @@ export type MemoriesUpdate = {
     occasionRegion?: OccasionRegion;
     /** Whether to make Mother's Day and Father's Day memories */
     occasions?: boolean;
-    /** When the On this day notification arrives, as HH:mm on your clock */
+    /** Whether to send one photo from this day in past years, at most once a day; on by default */
+    onThisDayPush?: boolean;
+    /** When the On this day notification arrives, as HH:mm on each device's own clock */
     pushTime?: string;
-    /** Your time zone for pushTime, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too */
+    /** The time zone for pushTime on a device that has not registered its own, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too */
     pushTimeZone?: string;
     /** Whether memories appear in web sidebar */
     sidebarWeb?: boolean;
@@ -19816,6 +19820,8 @@ export type PushDeviceUpdateDto = {
     pushToStartToken?: string | null;
     /** A rotated APNs or FCM token */
     pushToken?: string;
+    /** The device's own time zone, such as America/Edmonton, for notifications sent at a time of day; send it again when it changes. Without it the account's time zone is used */
+    timeZone?: string;
     /** The Web Push authentication secret (`auth`): 16 bytes, base64url (RFC 8291) */
     unifiedPushAuth?: string | null;
     /** A new UnifiedPush endpoint (with its keys), or null to stop using UnifiedPush and go back to the Cloud gateway */
@@ -19835,6 +19841,8 @@ export type PushDeviceRegisterDto = {
     pushToStartToken?: string | null;
     /** The APNs device token or FCM registration token. Optional only for an Android device that registers a UnifiedPush endpoint. */
     pushToken?: string;
+    /** The device's own time zone, such as America/Edmonton, for notifications sent at a time of day; send it again when it changes. Without it the account's time zone is used */
+    timeZone?: string;
     /** The Web Push authentication secret (`auth`): 16 bytes, base64url (RFC 8291) */
     unifiedPushAuth?: string | null;
     /** Android only: the device's UnifiedPush endpoint (the distributor's push address, such as an ntfy topic URL). When set, pushes go there instead of through the Frameleaf Cloud gateway, and the server need not be linked. Needs unifiedPushPublicKey and unifiedPushAuth. */
