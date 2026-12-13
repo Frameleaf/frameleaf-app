@@ -41,6 +41,12 @@ const MemorySearchSchema = z
     size: z.coerce.number().int().min(1).optional().describe('Number of memories to return'),
     page: z.coerce.number().int().min(1).optional().describe('Page number'),
     order: AssetOrderWithRandomSchema.optional(),
+    includeSpaces: stringToBool
+      .optional()
+      .describe(
+        'Also list memories made from shared spaces (`sourceSpace`), which hold other members’ items; left out otherwise',
+      )
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
     slim: stringToBool
       .optional()
       .describe('Leave `assets` empty and list each item in `slimAssets` instead, for lists that only draw covers')

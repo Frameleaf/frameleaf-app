@@ -270,7 +270,11 @@ export class MemoryService extends BaseService {
     await this.databaseRepository.withLock(DatabaseLock.MemoryCreation, async () => {
       // FL-829: memories from a space their owner has left go; reads hid them the moment they left
       try {
-        await this.memoryRepository.removeLeftSpaceMemories();
+        const left = await this.memoryRepository.getLeftSpaceMemories();
+        for (const { id, ownerId } of left) {
+          await this.highlights.removeForMemory(ownerId, id);
+        }
+        await this.memoryRepository.removeLeftSpaceMemories(left.map(({ id }) => id));
       } catch (error) {
         this.logger.error(`Failed to remove memories from spaces their owners left: ${error}`);
       }
@@ -302,7 +306,12 @@ export class MemoryService extends BaseService {
             owners.map(async (owner) => {
               const rules = await this.memoryRepository.getShowLess(owner.id);
               await this.createOnThisDayMemories(owner.id, target, rules);
-              await this.createSpaceOnThisDayMemories(owner.id, target, rules);
+              try {
+                await this.createSpaceOnThisDayMemories(owner.id, target, rules);
+              } catch (error) {
+                // the owner's own birthdays and occasions below must not depend on it
+                this.logger.error(`Failed to create shared space memories for ${owner.id}: ${error}`);
+              }
               await this.createBirthdayMemories(owner.id, target, rules);
               await this.createOccasionMemories(owner.id, target, rules);
             }),
@@ -1576,12 +1585,17 @@ export class MemoryService extends BaseService {
       this.storageCore.ensureFolders(partial);
 
       // The worker has no `AuthDto`. Owner scoping is therefore enforced against the row's
-      // own `ownerId`: an asset that is not the owner's, is trashed, or is no longer on the
+      // own `ownerId`: an asset that is neither the owner's nor shared with them, is trashed, or is no longer on the
       // timeline is skipped rather than written into the archive. The owner's Locked items stay
       // in (FL-195 follow-up): only a session that saw them could ask for this export, and the
       // export is hidden from every session that may not see them (`withoutHiddenExports`).
+      // FL-829: a shared space's memory holds other members' items; those go in while the owner can still open them.
       const assets = await this.assetRepository.getByIds(assetIds);
       const byId = new Map(assets.map((asset) => [asset.id, asset]));
+      const shared = await this.accessRepository.asset.checkAlbumAccess(
+        claimed.ownerId,
+        new Set(assets.filter(({ ownerId }) => ownerId !== claimed.ownerId).map(({ id }) => id)),
+      );
 
       let sealed = false;
       for (const asset of assets) {
@@ -1627,7 +1641,7 @@ export class MemoryService extends BaseService {
 
         if (
           !asset ||
-          asset.ownerId !== claimed.ownerId ||
+          (asset.ownerId !== claimed.ownerId && !shared.has(asset.id)) ||
           asset.deletedAt !== null ||
           asset.visibility !== AssetVisibility.Timeline
         ) {

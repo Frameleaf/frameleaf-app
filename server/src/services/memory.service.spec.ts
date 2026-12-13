@@ -71,6 +71,7 @@ describe(MemoryService.name, () => {
     mocks.memory.getHiddenItemIds.mockResolvedValue(new Set());
     // FL-829: no shared space memories unless a test sets some up
     mocks.memory.removeLeftSpaceMemories.mockResolvedValue();
+    mocks.memory.getLeftSpaceMemories.mockResolvedValue([]);
     mocks.memory.getSpaceOnThisDayCandidates.mockResolvedValue([]);
     mocks.memory.getSpaceYearInReviewCandidates.mockResolvedValue([]);
     mocks.memory.getSpaceMemorySources.mockResolvedValue(new Set());
@@ -1722,6 +1723,22 @@ describe(MemoryService.name, () => {
       );
     });
 
+    it("writes another member's item of a shared space's memory while the owner can open it (FL-829)", async () => {
+      const ownerId = newUuid();
+      const [theirs, left] = [AssetFactory.create({ ownerId: newUuid() }), AssetFactory.create({ ownerId: newUuid() })];
+      const run = exportRun({ ownerId, assetIds: [theirs.id, left.id], assetCount: 2 });
+      mocks.memory.claimExport.mockResolvedValue({ ...run, status: MemoryExportStatus.Running } as never);
+      mocks.memory.getExportForJob.mockResolvedValue({ ...run, cancelRequestedAt: null } as never);
+      mocks.asset.getByIds.mockResolvedValue([theirs, left] as never);
+      mocks.access.asset.checkAlbumAccess.mockResolvedValue(new Set([theirs.id]));
+      mocks.storage.stat.mockResolvedValue({ size: 42 } as never);
+      const { addFile } = givenZip();
+
+      await expect(sut.handleMemoryExport({ id: run.id })).resolves.toBe(JobStatus.Success);
+      expect(mocks.access.asset.checkAlbumAccess).toHaveBeenCalledWith(ownerId, new Set([theirs.id, left.id]));
+      expect(addFile).toHaveBeenCalledExactlyOnceWith(theirs.originalPath, expect.any(String));
+    });
+
     it("writes the owner's revealed Locked items too: only a session that saw them could ask (FL-195)", async () => {
       const ownerId = newUuid();
       const locked = { ...AssetFactory.create({ ownerId }), isLocked: true };
@@ -2189,6 +2206,14 @@ describe(MemoryService.name, () => {
 
     afterEach(() => {
       vi.useRealTimers();
+    });
+
+    it('removes the highlight videos of a left space before its memories', async () => {
+      const removeForMemory = vi.spyOn(sut['highlights'], 'removeForMemory').mockResolvedValue();
+      mocks.memory.getLeftSpaceMemories.mockResolvedValue([{ id: 'left', ownerId: userId }]);
+      await sut.onMemoriesCreate();
+      expect(removeForMemory).toHaveBeenCalledWith(userId, 'left');
+      expect(mocks.memory.removeLeftSpaceMemories).toHaveBeenCalledWith(['left']);
     });
 
     const onlyOn25 = (items: ReturnType<typeof item>[]) =>

@@ -615,7 +615,13 @@ class MemoryManager {
   /** The owner's hidden memories, for the index's "Hidden memories" section. */
   async loadHidden() {
     const isCurrent = this.#captureState();
-    const items = await searchMemories({ isHidden: true, order: MemorySearchOrder.Desc, size: 250, slim: true });
+    const items = await searchMemories({
+      isHidden: true,
+      includeSpaces: true,
+      order: MemorySearchOrder.Desc,
+      size: 250,
+      slim: true,
+    });
     if (!isCurrent()) {
       return;
     }
@@ -758,12 +764,13 @@ class MemoryManager {
     while (this.#hasNextPage) {
       this.#queued = false;
       // FL-1793: the list only draws covers, so it never asks for whole assets
-      const items = await searchMemories({ ...this.#filters, slim: true, page: this.#page });
+      const items = await searchMemories({ ...this.#filters, includeSpaces: true, slim: true, page: this.#page });
       if (generation !== this.#generation) {
         return;
       }
 
-      const statistics = this.#total === undefined ? await memoriesStatistics(this.#filters) : undefined;
+      const statistics =
+        this.#total === undefined ? await memoriesStatistics({ ...this.#filters, includeSpaces: true }) : undefined;
       if (generation !== this.#generation) {
         return;
       }
