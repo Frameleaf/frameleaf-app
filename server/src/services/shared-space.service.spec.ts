@@ -30,6 +30,8 @@ describe(SharedSpaceService.name, () => {
     // The album-user repository mock is strict. These are the plain writes and lookups every
     // comment path makes; a test that cares about one sets or asserts it itself.
     mocks.albumUser.createMentions.mockResolvedValue();
+    mocks.albumUser.getIncludeInMemories.mockResolvedValue(true);
+    mocks.albumUser.setIncludeInMemories.mockResolvedValue();
     mocks.albumUser.deleteMentions.mockResolvedValue();
     mocks.albumUser.getMentions.mockResolvedValue([]);
     mocks.albumUser.createSpaceEvent.mockResolvedValue();
