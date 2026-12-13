@@ -147,7 +147,8 @@
   .boxes span {
     display: grid;
     place-items: center;
-    width: clamp(26px, 7.5cqh, 64px);
+    /* six boxes and their gaps inside the message, on a narrow screen too */
+    width: clamp(26px, min(7.5cqh, 12cqw), 64px);
     height: clamp(34px, 10cqh, 80px);
     border: 2px solid color-mix(in srgb, white 28%, transparent);
     border-radius: var(--fl-radius-control);

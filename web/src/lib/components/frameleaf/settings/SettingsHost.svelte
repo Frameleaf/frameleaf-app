@@ -1045,7 +1045,7 @@
               {#if !ownHeading}
                 <header class="cc-page-heading">
                   <SettingsOverline>
-                    {#if titled && breadcrumb && areaOverline}
+                    {#if framesPage || (titled && breadcrumb && areaOverline)}
                       {areaCopy[area].title}
                     {:else if titled && breadcrumb && backToArea}
                       <!-- The way back is the link under the heading, as in the prototype. -->
