@@ -1138,7 +1138,7 @@ describe('AutomationEditor', () => {
       await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       unmount();
       counted({ count: 0 });
-      await new Promise((resolve) => setTimeout(resolve));
+      await new Promise((resolve) => setTimeout(resolve, 0));
       expect(sdkMock.updateWorkflow).not.toHaveBeenCalled();
     });
 
