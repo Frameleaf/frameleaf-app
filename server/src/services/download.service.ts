@@ -288,9 +288,15 @@ export class DownloadService extends BaseService {
           );
         }
         // FL-1036: an iPhone photo's edit history and unedited original, for its owner only
-        if (!auth.sharedLink) {
+        // (a portable library export holds only what its manifest lists)
+        if (!auth.sharedLink && !dto.includeLibraryMetadata) {
           const ids = assetMap.keys().toArray();
           for (const companion of await this.downloadRepository.getCompanionFiles(ids, auth.user.id)) {
+            // one missing from disk never costs the person the photos
+            if (!(await this.storageRepository.checkFileExists(companion.path))) {
+              this.logger.warn(`Companion file of ${companion.assetId} is missing: ${companion.path}`);
+              continue;
+            }
             const name = companionFileName(archiveNames.get(companion.assetId) ?? '', companion.kind, companion.path);
             zip.addFile(await lockedArchiveInput(companion.path, lockedViewerOf(auth)), nextArchiveName(paths, name));
           }

@@ -716,7 +716,7 @@ export class UserService extends BaseService {
 
     // FL-1036: iPhone companions live under the shared upload folder, which the sweep below never walks, so they
     // are read before their rows cascade away and queued once the assets are gone. ponytail: a purge interrupted
-    // between the two leaves them for Library Care's integrity check.
+    // between the two leaves them for the upload folder's own sweep, which does not use the file trash.
     const companions = (await this.assetRepository.getCompanionFilesByOwner(user.id)) ?? [];
 
     const removedAssets =

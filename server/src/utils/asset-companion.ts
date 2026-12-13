@@ -1,5 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
-import { extname, parse } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { createWriteStream, unlink } from 'node:fs';
+import { extname, join, parse } from 'node:path';
+import { pipeline } from 'node:stream';
 
 /**
  * FL-1036: files an iPhone sends with a photo, kept beside it (`asset_companion_file`): the Photos adjustment
@@ -9,49 +12,50 @@ export const ASSET_COMPANION_KINDS = ['ios-adjustment', 'ios-unadjusted'] as con
 export type AssetCompanionKind = (typeof ASSET_COMPANION_KINDS)[number];
 
 export const MAX_ADJUSTMENT_DATA_BYTES = 1024 * 1024;
-/**
- * ponytail: the unedited original is buffered in memory like the XMP sidecar, so it is capped; a disk-backed
- * upload is needed if long edited videos send their unedited original too.
- */
 export const MAX_UNADJUSTED_ORIGINAL_BYTES = 512 * 1024 * 1024;
 
 /**
- * Multer storage that buffers each companion in memory and refuses one past its own cap as it arrives, so an
- * oversize adjustment data part is never buffered whole (multer's `fileSize` limit is one for every field).
+ * Multer storage that streams each companion to a scratch file in the upload's own folder and refuses one past its
+ * own cap as it arrives (multer's `fileSize` limit is one for every field). The folder's sweep clears what a stopped
+ * request leaves.
  */
-export const companionUploadStorage = {
+export const companionUploadStorage = (folder: string) => ({
   _handleFile(
     _request: unknown,
     file: Express.Multer.File,
     callback: (error: Error | null, info?: Partial<Express.Multer.File>) => void,
   ) {
     const limit = file.fieldname === 'adjustmentData' ? MAX_ADJUSTMENT_DATA_BYTES : MAX_UNADJUSTED_ORIGINAL_BYTES;
-    const chunks: Buffer[] = [];
+    const path = join(folder, `${randomUUID()}.partial`);
     let size = 0;
-    let done = false;
-    const finish = (error: Error | null) => {
-      if (done) return;
-      done = true;
-      callback(error, error ? undefined : { buffer: Buffer.concat(chunks), size });
-    };
-    file.stream.on('data', (chunk: Buffer) => {
-      size += chunk.length;
-      if (size > limit) {
-        chunks.length = 0;
-        file.stream.resume();
-        finish(new BadRequestException(`${file.fieldname} is larger than ${limit / 1024 / 1024} MB`));
-      } else if (!done) {
-        chunks.push(chunk);
-      }
-    });
-    file.stream.once('error', finish);
-    file.stream.once('end', () => finish(null));
+    pipeline(
+      file.stream,
+      async function* (source: AsyncIterable<Buffer>) {
+        for await (const chunk of source) {
+          size += chunk.length;
+          if (size > limit) {
+            throw new BadRequestException(`${file.fieldname} is larger than ${limit / 1024 / 1024} MB`);
+          }
+          yield chunk;
+        }
+      },
+      createWriteStream(path, { flags: 'wx', mode: 0o600, flush: true }),
+      (error) => {
+        if (error) {
+          unlink(path, () => callback(error));
+        } else {
+          callback(null, { path, size });
+        }
+      },
+    );
   },
   _removeFile(_request: unknown, file: Express.Multer.File, callback: (error: Error | null) => void) {
-    (file as { buffer?: Buffer }).buffer = undefined;
-    callback(null);
+    unlink(file.path, (error) => callback(error?.code === 'ENOENT' ? null : error));
   },
-};
+});
+
+/** One companion as received: a scratch file the upload takes over or removes. */
+export type ReceivedCompanion = { path: string; size: number; originalname?: string };
 
 export type AssetCompanionFile = { kind: AssetCompanionKind; path: string; checksum: Buffer; size: number };
 

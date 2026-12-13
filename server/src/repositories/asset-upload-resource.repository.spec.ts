@@ -111,7 +111,7 @@ describe('iPhone companions on a duplicate upload (FL-1036)', () => {
   it('attaches them to the owner’s existing asset and charges the unedited original', async () => {
     const { db, queries } = scriptedKysely((query) => {
       if (query.sql.startsWith('select "id" from "asset"')) return { rows: [{ id: 'existing' }] };
-      if (query.sql.includes('INSERT INTO asset_companion_file')) return { rows: [{ previous: null }] };
+      if (query.sql.startsWith('update "user"')) return { rows: [{ id: ownerId }] };
       if (query.sql.startsWith('update "asset_upload_resource"')) return { rows: [{ id: 'upload' }] };
       return { rows: [] };
     });
@@ -151,7 +151,7 @@ describe('iPhone companions on a duplicate upload (FL-1036)', () => {
 
   it('attaches them to a photo put back too', async () => {
     const { db, queries } = scriptedKysely((query) =>
-      query.sql.includes('INSERT INTO asset_companion_file') ? { rows: [{ previous: 1024 }] } : { rows: [{}] },
+      query.sql.includes('FROM asset_companion_file') ? { rows: [{ size: 1024 }] } : { rows: [{}] },
     );
     await new AssetUploadResourceRepository(db).publishRestored(
       db,

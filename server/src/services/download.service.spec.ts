@@ -154,6 +154,7 @@ describe(DownloadService.name, () => {
       ] as never);
       mocks.storage.realpath.mockImplementation((value) => Promise.resolve(value));
       mocks.storage.createZipStream.mockReturnValue(archive);
+      mocks.storage.checkFileExists.mockResolvedValue(true);
 
       await sut.downloadArchive(authStub.admin, { assetIds: [asset.id], includeSidecar: false });
 

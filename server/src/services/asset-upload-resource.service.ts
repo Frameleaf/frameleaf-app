@@ -48,7 +48,7 @@ import {
   ASSET_COMPANION_KINDS,
   type AssetCompanionFile,
   type AssetCompanionKind,
-  MAX_ADJUSTMENT_DATA_BYTES,
+  type ReceivedCompanion,
 } from 'src/utils/asset-companion.js';
 import {
   ASSET_UPLOAD_LIMITS,
@@ -246,39 +246,55 @@ export class AssetUploadResourceService {
   async attachUploadCompanions(
     auth: AuthDto,
     id: string,
-    files: Partial<Record<AssetCompanionKind, { buffer: Buffer; originalname?: string }>>,
+    files: Partial<Record<AssetCompanionKind, ReceivedCompanion>>,
   ): Promise<void> {
-    const owner = await this.owner(auth);
     const attached = ASSET_COMPANION_KINDS.flatMap((kind) => (files[kind] ? [{ kind, ...files[kind] }] : []));
-    if (attached.length === 0) throw new BadRequestException('No companion file was sent');
-    if (attached.some((file) => file.buffer.length === 0)) throw new BadRequestException('A companion file is empty');
-    if ((files['ios-adjustment']?.buffer.length ?? 0) > MAX_ADJUSTMENT_DATA_BYTES)
-      throw new BadRequestException('Adjustment data is larger than 1 MB');
-    await this.withStreamAdmission(auth, id, async (check) => {
-      await this.uploads.locked(id, owner, async (tx, resource) => {
-        await check(tx);
-        if (resource.state !== 'receiving' || resource.offset !== 0 || resource.metadata.publication) {
-          throw new ConflictException('Attach companion files before sending the photo parts');
-        }
-        const directory = this.folder(id);
-        await mkdir(directory, { recursive: true, mode: 0o700 });
-        const existing = await readdir(directory);
-        for (const file of attached) {
-          const name = this.companionName(file.kind, file.originalname);
-          const temporary = join(directory, `${randomUUID()}.partial`);
-          try {
-            await writeFile(temporary, file.buffer, { flag: 'wx', mode: 0o600 });
+    try {
+      const owner = await this.owner(auth);
+      if (attached.length === 0) throw new BadRequestException('No companion file was sent');
+      if (attached.some((file) => file.size === 0)) throw new BadRequestException('A companion file is empty');
+      await this.withStreamAdmission(auth, id, async (check) => {
+        await this.uploads.locked(id, owner, async (tx, resource) => {
+          await check(tx);
+          this.requireCompanionsAccepted(resource);
+          const { quotaSizeInBytes, quotaUsageInBytes } = auth.user;
+          const size = Number(resource.expectedSize ?? 0) + (files['ios-unadjusted']?.size ?? 0);
+          if (files['ios-unadjusted'] && quotaSizeInBytes !== null && quotaUsageInBytes + size > quotaSizeInBytes) {
+            throw new BadRequestException('Quota has been exceeded!');
+          }
+          const directory = this.folder(id);
+          const existing = await readdir(directory);
+          for (const file of attached) {
+            const name = this.companionName(file.kind, file.originalname);
             // a second attach replaces the first, whatever extension it had
             for (const old of existing) {
               if (old !== name && this.isCompanionName(file.kind, old)) await rm(join(directory, old), { force: true });
             }
-            await rename(temporary, join(directory, name));
-          } finally {
-            await rm(temporary, { force: true });
+            await rename(file.path, join(directory, name));
           }
-        }
+        });
       });
-    });
+    } finally {
+      for (const { path } of attached) await rm(path, { force: true });
+    }
+  }
+
+  /** FL-1036: where an upload's companions are received, once it is the caller's and still takes them. */
+  async companionFolder(auth: AuthDto, id: string, length: number): Promise<string> {
+    this.requireCompanionsAccepted(await this.head(auth, id));
+    const { available } = await this.storage.checkDiskUsage(StorageCore.getBaseFolder(StorageFolder.Upload));
+    if (length > available) throw new HttpException('Insufficient upload storage', 507);
+    const folder = this.folder(id);
+    await mkdir(folder, { recursive: true, mode: 0o700 });
+    return folder;
+  }
+
+  private requireCompanionsAccepted({ state, offset, metadata }: AssetUploadResource) {
+    // either half of a Live Photo takes its own
+    const live = metadata.publication === 'live-photo';
+    if (state !== (live ? 'pair-receiving' : 'receiving') || offset !== 0 || (metadata.publication && !live)) {
+      throw new ConflictException('Attach companion files before sending the photo parts');
+    }
   }
 
   private companionName(kind: AssetCompanionKind, originalName?: string) {
@@ -1051,6 +1067,9 @@ export class AssetUploadResourceService {
                 : undefined,
             );
       });
+      // FL-1036: a photo already here may be Locked and encrypted, which its new companions are not yet
+      if (companions.length > 0 && row.resultAssetId && (restored || row.resultStatus === AssetMediaStatus.DUPLICATE))
+        await this.media.sealCompanions(row.resultAssetId);
     }
     if (
       row.state === 'published' &&
@@ -1322,8 +1341,14 @@ export class AssetUploadResourceService {
           await this.refuseDeleted(auth, [still, video]);
           await this.refuseUnlockable(auth, [still, video]);
           prepared = {
-            still: await this.media.prepareUploadAsset(auth, this.metadata(still), this.file(still)),
-            video: await this.media.prepareUploadAsset(auth, this.metadata(video), this.file(video)),
+            still: {
+              ...(await this.media.prepareUploadAsset(auth, this.metadata(still), this.file(still))),
+              companions: await this.companionFiles(stillResourceId),
+            },
+            video: {
+              ...(await this.media.prepareUploadAsset(auth, this.metadata(video), this.file(video))),
+              companions: await this.companionFiles(videoResourceId),
+            },
           };
         }
         await check();

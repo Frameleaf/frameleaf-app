@@ -28,6 +28,7 @@ import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { BUDDY_CAPTURE_LOCK, lockFilePath } from 'src/repositories/physical-file.repository.js';
 import { DatabaseBackupService } from 'src/services/database-backup.service.js';
+import { companionFileName } from 'src/utils/asset-companion.js';
 import {
   BUDDY_BLOCK_BYTES,
   type BuddyKeyring,
@@ -589,10 +590,24 @@ export class BuddyBackupCaptureService {
                 ])
                 .where('asset.status', 'in', [AssetStatus.Active, AssetStatus.Trashed])
                 .execute();
+              // FL-1036: the unedited original of an iPhone edit goes to the file trash like an original
+              const { rows: unadjusted } = await sql<{
+                id: string;
+                ownerId: string;
+                originalFileName: string;
+                kind: string;
+                path: string;
+                checksum: Buffer;
+                size: string;
+              }>`SELECT a.id, a."ownerId", a."originalFileName", c.kind, c.path, c.checksum, c.size::text AS size
+                FROM public.asset_companion_file c JOIN public.asset a ON a.id = c."assetId"
+                WHERE c.kind = 'ios-unadjusted' AND a.status IN (${AssetStatus.Active}, ${AssetStatus.Trashed})`.execute(
+                trx,
+              );
               await writeBuddyFile(
                 this.originalsPath(options.runId),
-                JSON.stringify(
-                  originals
+                JSON.stringify([
+                  ...originals
                     .filter((row) => pinnedPaths.has(row.originalPath))
                     .map((row): PinnedOriginal => ({
                       path: row.originalPath,
@@ -602,7 +617,17 @@ export class BuddyBackupCaptureService {
                       checksum: Buffer.from(row.checksum).toString('hex'),
                       sizeInBytes: row.fileSizeInByte ?? 0,
                     })),
-                ),
+                  ...unadjusted
+                    .filter((row) => pinnedPaths.has(row.path))
+                    .map((row): PinnedOriginal => ({
+                      path: row.path,
+                      ownerId: row.ownerId,
+                      assetId: row.id,
+                      originalFileName: companionFileName(row.originalFileName, row.kind, row.path),
+                      checksum: row.checksum.toString('hex'),
+                      sizeInBytes: Number(row.size),
+                    })),
+                ]),
               );
               const index = new CloudBackupIndexRepository(trx);
               const fidelity = new BuddyBackupFidelityRepository(trx);
