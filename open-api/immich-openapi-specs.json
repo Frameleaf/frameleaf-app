@@ -125770,6 +125770,10 @@
             "minimum": 0,
             "type": "integer"
           },
+          "isFavorite": {
+            "description": "Whether the person the feed is for gave it their own heart",
+            "type": "boolean"
+          },
           "isPortrait": {
             "description": "Taller than wide",
             "type": "boolean"

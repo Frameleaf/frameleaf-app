@@ -166,6 +166,7 @@ import {
   type TextStylePresetId,
 } from '@/shared/typography/text-style-preset-ids'
 import { applyTextStylePresetToItem } from '@/shared/typography/text-style-presets'
+import { MAX_MORE_TITLE_PAINT } from '@/shared/typography/text-paint'
 import { FONT_CATALOG } from '@/shared/typography/font-catalog'
 import { buildTextItemLabelFromText } from '@/shared/utils/text-item-spans'
 import { createDefaultShapeItem } from '@/features/timeline/utils/generated-layer-items'
@@ -730,11 +731,21 @@ export const TITLE_STYLE_RULES: Readonly<Record<string, StyleFieldRule>> = {
   textPadding: numberRule(0, 160),
   backgroundColor: colourRule(),
   backgroundRadius: numberRule(0, 999),
+  // FL-1629: a two-colour gradient in place of `color`; the fields are a shape's.
+  fillType: choiceRule(['solid', 'linear']),
+  gradientStartColor: colourRule(),
+  gradientEndColor: colourRule(),
+  gradientAngle: numberRule(-180, 180),
 }
 /** `textShadow` and `stroke` are written whole: every field of the object is required. */
 export const TITLE_STYLE_OBJECT_RULES: Readonly<Record<string, Readonly<Record<string, StyleFieldRule>>>> = {
   textShadow: { offsetX: numberRule(-100, 100), offsetY: numberRule(-100, 100), blur: numberRule(0, 160), color: colourRule() },
   stroke: { width: numberRule(0, 24), color: colourRule() },
+}
+/** FL-1629: the strokes and shadows after the first, as lists of the same whole objects. */
+export const TITLE_STYLE_LIST_RULES: Readonly<Record<string, Readonly<Record<string, StyleFieldRule>>>> = {
+  moreStrokes: TITLE_STYLE_OBJECT_RULES.stroke!,
+  moreShadows: TITLE_STYLE_OBJECT_RULES.textShadow!,
 }
 /** The style a span may carry over the title's own; an absent field inherits. */
 export const TITLE_SPAN_RULES: Readonly<Record<string, StyleFieldRule>> = {
@@ -756,7 +767,10 @@ const titleStyleFieldsOf = (item: TextItem, value: unknown): Record<string, unkn
   const command = 'title.setStyle'
   const style = value as Record<string, unknown>
   for (const key of Object.keys(style)) {
-    if (key !== 'textStyleScale' && !Object.hasOwn(TITLE_STYLE_RULES, key) && !Object.hasOwn(TITLE_STYLE_OBJECT_RULES, key))
+    if (
+      key !== 'textStyleScale' &&
+      ![TITLE_STYLE_RULES, TITLE_STYLE_OBJECT_RULES, TITLE_STYLE_LIST_RULES].some((rules) => Object.hasOwn(rules, key))
+    )
       invalid(`${command}: unknown style field "${key}"`)
   }
   const updates: Record<string, unknown> = {}
@@ -786,14 +800,8 @@ const titleStyleFieldsOf = (item: TextItem, value: unknown): Record<string, unkn
   }
   // FL-1644: a weight name written without a number replaces the number (14.3.4)
   if (style.fontWeight !== undefined && style.fontWeightValue === undefined) updates.fontWeightValue = undefined
-  for (const [name, rules] of Object.entries(TITLE_STYLE_OBJECT_RULES)) {
-    const given = style[name]
-    if (given === undefined) continue
-    if (given === null) {
-      updates[name] = undefined
-      continue
-    }
-    if (!isPlainRecord(given)) invalid(`${command}: style.${name} must be an object or null`)
+  const wholeObject = (name: string, rules: Readonly<Record<string, StyleFieldRule>>, given: unknown) => {
+    if (!isPlainRecord(given)) invalid(`${command}: style.${name} must be an object`)
     const fields = given as Record<string, unknown>
     for (const key of Object.keys(fields)) {
       if (!Object.hasOwn(rules, key)) invalid(`${command}: unknown style.${name} field "${key}"`)
@@ -803,7 +811,23 @@ const titleStyleFieldsOf = (item: TextItem, value: unknown): Record<string, unkn
       if (!rule.ok(fields[field])) invalid(`${command}: style.${name}.${field} must be ${rule.expects}`)
       written[field] = fields[field]
     }
-    updates[name] = written
+    return written
+  }
+  for (const [name, rules] of Object.entries(TITLE_STYLE_OBJECT_RULES)) {
+    const given = style[name]
+    if (given === undefined) continue
+    updates[name] = given === null ? undefined : wholeObject(name, rules, given)
+  }
+  for (const [name, rules] of Object.entries(TITLE_STYLE_LIST_RULES)) {
+    const given = style[name]
+    if (given === undefined) continue
+    if (given === null) {
+      updates[name] = undefined
+      continue
+    }
+    if (!Array.isArray(given) || given.length < 1 || given.length > MAX_MORE_TITLE_PAINT)
+      invalid(`${command}: style.${name} must be null or 1 to ${MAX_MORE_TITLE_PAINT} entries`)
+    updates[name] = (given as unknown[]).map((entry, index) => wholeObject(`${name}[${index}]`, rules, entry))
   }
   return updates
 }

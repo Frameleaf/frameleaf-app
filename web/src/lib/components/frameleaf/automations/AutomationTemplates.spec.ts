@@ -114,6 +114,19 @@ describe('AutomationTemplates', () => {
     expect(screen.queryByRole('button', { name: /^Show all/ })).not.toBeInTheDocument();
   });
 
+  it('labels only a template that carries a tree as Advanced (FL-1978)', () => {
+    const branching = { ...template({ key: 'x#split', title: 'Split' }), tree: [{ kind: 'split', paths: [] }] };
+    render(AutomationTemplates, {
+      templates: [template(), template({ key: 'x#empty', title: 'Empty tree' }), branching],
+      onChoose: vi.fn(),
+    });
+
+    const [plain, empty, advanced] = cards();
+    expect(within(plain).queryByText('Advanced')).not.toBeInTheDocument();
+    expect(within(empty).queryByText('Advanced')).not.toBeInTheDocument();
+    expect(within(advanced).getByText('Advanced')).toBeInTheDocument();
+  });
+
   it('filters by category tab and by search, and says the selected tab', async () => {
     render(AutomationTemplates, { templates: many(40), onChoose: vi.fn() });
     const tabs = screen.getByRole('tablist', { name: en.automation_template_categories });
