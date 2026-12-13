@@ -499,7 +499,7 @@ export class PrintService extends BaseService {
     }
     const lines = await this.priceLines(auth, dto.items, dto.address.country);
     const inProjects = await this.printableFacts(auth, [...new Set(lines.flatMap((line) => line.photoIds))]);
-    if ([...inProjects.values()].some((photo) => photo.isVideo)) {
+    if (inProjects.values().some((photo) => photo.isVideo)) {
       throw new ConflictException({ message: 'A book or calendar has a video in it', code: 'unprintable' });
     }
     this.requireOrderable(
