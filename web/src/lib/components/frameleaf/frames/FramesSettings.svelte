@@ -938,5 +938,17 @@
     .actions {
       grid-column: 2;
     }
+    .none {
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+    .none > :global(button) {
+      grid-column: 2;
+      justify-self: start;
+    }
+    .source-pick {
+      position: relative;
+      justify-content: flex-start;
+      width: 100%;
+    }
   }
 </style>

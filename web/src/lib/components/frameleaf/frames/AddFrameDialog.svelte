@@ -346,7 +346,13 @@
 <style>
   .add {
     display: grid;
+    /* the text wraps on a phone instead of pushing the column wider than the dialog */
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--fl-space-4);
+  }
+  .add > :global(button.kit-link) {
+    justify-self: start;
+    text-align: start;
   }
   .lead,
   .result p {
@@ -370,6 +376,10 @@
     color: var(--fl-muted);
     font-size: var(--fl-font-callout);
   }
+  /* the code's box gives way, so that six letters fit a phone */
+  .code-card > div {
+    min-width: 0;
+  }
   .code {
     display: flex;
     gap: var(--fl-space-2);
@@ -380,6 +390,7 @@
     display: grid;
     place-items: center;
     width: 44px;
+    min-width: 0;
     height: 56px;
     font-size: 28px;
     font-weight: 600;
@@ -405,7 +416,7 @@
     font-size: var(--fl-font-callout);
   }
   .error {
-    color: var(--fl-danger-text);
+    color: var(--fl-danger);
   }
   .spinner {
     width: 16px;
