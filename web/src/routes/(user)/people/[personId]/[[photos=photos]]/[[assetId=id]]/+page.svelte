@@ -7,7 +7,6 @@
   import FamilySection from '$lib/components/frameleaf/people/FamilySection.svelte';
   import PersonHero from '$lib/components/frameleaf/people/PersonHero.svelte';
   import PersonAbout from '$lib/components/frameleaf/people/PersonAbout.svelte';
-  import PersonInVideos from '$lib/components/frameleaf/video-understanding/PersonInVideos.svelte';
   import UserPageLayout from '$lib/components/layouts/UserPageLayout.svelte';
   import TimelineAssetViewer from '$lib/components/timeline/TimelineAssetViewer.svelte';
   import { OpenQueryParam, QueryParameter } from '$lib/constants';
@@ -184,7 +183,9 @@
       <PersonAbout {person} onPersonChange={(updated) => (person = updated)} />
       <!-- FL-1054: the videos this person is in, with the times they appear. -->
       {#if featureFlagsManager.value.videoUnderstanding}
-        <PersonInVideos {person} />
+        {#await import('$lib/components/frameleaf/video-understanding/PersonInVideos.svelte') then { default: PersonInVideos }}
+          <PersonInVideos {person} />
+        {/await}
       {/if}
       <FamilySection {person} />
 
