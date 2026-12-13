@@ -536,7 +536,7 @@ export class ImportConnectorService {
         folder,
         name: path.posix.basename(folder),
         count: total,
-        selected: isTakeoutAlbumSelected(folder, options),
+        selected: isTakeoutAlbumSelected(folder, options, true),
         year: false,
       })),
     };

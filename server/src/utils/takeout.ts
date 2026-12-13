@@ -265,6 +265,7 @@ export const isTakeoutLockedFolder = (folder: string) => !!folder && lockedFolde
 export const isTakeoutAlbumSelected = (
   folder: string,
   options: Pick<TakeoutOptions, 'albums' | 'selectedAlbums' | 'format' | 'albumPerChat'>,
+  connected = false,
 ) => {
   if (isTakeoutChatFormat(options.format)) {
     // FL-1048: a chat's album is made unless the owner turned albums per chat off.
@@ -274,8 +275,9 @@ export const isTakeoutAlbumSelected = (
       (options.selectedAlbums ? options.selectedAlbums.includes(folder) : true)
     );
   }
-  if (options.format) {
-    // FL-1045: another source's albums are named by their titles; "2019" or "Locked Folder" is an album there.
+  if (options.format || connected) {
+    // FL-1045, FL-1016: another source's albums and a drive's folders are the owner's own names; "2019" or
+    // "Locked Folder" is an album there.
     return options.albums && !!folder && (options.selectedAlbums ? options.selectedAlbums.includes(folder) : true);
   }
   if (!options.albums || !folder || isTakeoutLockedFolder(folder)) {

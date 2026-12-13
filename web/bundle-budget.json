@@ -114,7 +114,7 @@
     "messages/core": 213122,
     "messages/prints": 6861,
     "messages/rest": 45509,
-    "messages/settings": 276344,
+    "messages/settings": 285034,
     "messages/studio": 14464
   },
   "raises": [
@@ -892,6 +892,17 @@
         "/photography/pay/[slug]": 10406,
         "/photography/sign/[token]": 10412,
         "messages/automations": 4826
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 8690,
+      "date": "2026-12-12",
+      "raised": 1,
+      "reason": "FL-1016: cloud-drive import screens and their strings",
+      "removed": 0,
+      "routes": {
+        "messages/settings": 8690
       }
     },
     {
