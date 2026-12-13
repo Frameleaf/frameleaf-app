@@ -28,6 +28,7 @@ import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { BUDDY_CAPTURE_LOCK, lockFilePath } from 'src/repositories/physical-file.repository.js';
 import { DatabaseBackupService } from 'src/services/database-backup.service.js';
+import { companionFileName } from 'src/utils/asset-companion.js';
 import {
   BUDDY_BLOCK_BYTES,
   type BuddyKeyring,
@@ -162,6 +163,8 @@ const inside = (directory: string, path: string) => {
   return !child || (!child.startsWith(`..${sep}`) && child !== '..' && !child.startsWith(sep));
 };
 
+// FL-1036: iPhone companions are the owner's own edit history and unedited original, so never behind includeDerived.
+// ponytail: captured as dependencies only; Buddy restore does not put them back yet.
 const dependencyPaths = sql<{ path: string }>`SELECT path FROM public.studio_project_import
   UNION SELECT path FROM public.studio_generated_resource
   UNION SELECT path FROM public.asset_develop_artifact
@@ -174,7 +177,8 @@ const dependencyPaths = sql<{ path: string }>`SELECT path FROM public.studio_pro
   UNION SELECT f->>'path' AS path FROM public.video_edit_version, jsonb_array_elements(files) f
   UNION SELECT "outputPath" AS path FROM public.studio_export_version WHERE "outputPath" IS NOT NULL AND "outputRemovedAt" IS NULL
   UNION SELECT "resultPath" AS path FROM public.asset_restoration WHERE "resultPath" IS NOT NULL
-  UNION SELECT "resultPreviewPath" AS path FROM public.asset_restoration WHERE "resultPreviewPath" IS NOT NULL`;
+  UNION SELECT "resultPreviewPath" AS path FROM public.asset_restoration WHERE "resultPreviewPath" IS NOT NULL
+  UNION SELECT path FROM public.asset_companion_file`;
 
 @Injectable()
 export class BuddyBackupCaptureService {
@@ -586,10 +590,24 @@ export class BuddyBackupCaptureService {
                 ])
                 .where('asset.status', 'in', [AssetStatus.Active, AssetStatus.Trashed])
                 .execute();
+              // FL-1036: the unedited original of an iPhone edit goes to the file trash like an original
+              const { rows: unadjusted } = await sql<{
+                id: string;
+                ownerId: string;
+                originalFileName: string;
+                kind: string;
+                path: string;
+                checksum: Buffer;
+                size: string;
+              }>`SELECT a.id, a."ownerId", a."originalFileName", c.kind, c.path, c.checksum, c.size::text AS size
+                FROM public.asset_companion_file c JOIN public.asset a ON a.id = c."assetId"
+                WHERE c.kind = 'ios-unadjusted' AND a.status IN (${AssetStatus.Active}, ${AssetStatus.Trashed})`.execute(
+                trx,
+              );
               await writeBuddyFile(
                 this.originalsPath(options.runId),
-                JSON.stringify(
-                  originals
+                JSON.stringify([
+                  ...originals
                     .filter((row) => pinnedPaths.has(row.originalPath))
                     .map((row): PinnedOriginal => ({
                       path: row.originalPath,
@@ -599,7 +617,17 @@ export class BuddyBackupCaptureService {
                       checksum: Buffer.from(row.checksum).toString('hex'),
                       sizeInBytes: row.fileSizeInByte ?? 0,
                     })),
-                ),
+                  ...unadjusted
+                    .filter((row) => pinnedPaths.has(row.path))
+                    .map((row): PinnedOriginal => ({
+                      path: row.path,
+                      ownerId: row.ownerId,
+                      assetId: row.id,
+                      originalFileName: companionFileName(row.originalFileName, row.kind, row.path),
+                      checksum: row.checksum.toString('hex'),
+                      sizeInBytes: Number(row.size),
+                    })),
+                ]),
               );
               const index = new CloudBackupIndexRepository(trx);
               const fidelity = new BuddyBackupFidelityRepository(trx);

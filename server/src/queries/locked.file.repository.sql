@@ -159,6 +159,18 @@ from
   public.video_moment_frame frame
 where
   frame."assetId" = $10::uuid
+union all
+select
+  companion.path,
+  'other',
+  'asset_companion_file',
+  null,
+  false,
+  null
+from
+  public.asset_companion_file companion
+where
+  companion."assetId" = $11::uuid
 
 -- LockedFileRepository.recordedKeptPaths
 select distinct
