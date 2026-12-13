@@ -184,7 +184,7 @@
     if (items.length === 0 || !cache) {
       return;
     }
-    // ponytail: a photo the server refused stays skipped until the frame reloads (daily); no saved
+    // ponytail: a photo the server refused stays skipped until the frame reloads (daily) or the feed starts over; no saved
     // copy or held URL stands in for it
     if (items.some((item) => refusedIds.has(item.assetId))) {
       throw Object.assign(new Error('Refused earlier'), { status: 403 });
@@ -300,13 +300,19 @@
       return;
     }
     // After a refusal the feed starts over: its cursor may be what was refused.
-    if (status === 'error') {
+    const refused = status === 'error';
+    if (refused) {
       queue.restart();
     }
     // a feed read for the first time (saved photos may be showing) starts at its first photo
     const fresh = !queue.started;
     try {
       await (fresh ? queue.fill(PRELOAD_SLIDES * 2) : queue.probe());
+      if (refused) {
+        // photos refused along with the feed are asked for again, and the first one gets a whole turn
+        refusedIds.clear();
+        turnAt = Date.now();
+      }
       online();
       if (fresh || status === 'loading') {
         await begin();

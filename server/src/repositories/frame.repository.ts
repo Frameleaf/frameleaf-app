@@ -7,6 +7,7 @@ import type { HiddenContentFilter } from 'src/utils/hidden-content.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetStatus, AssetType, AssetVisibility, LibraryScope } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
+import { accessHasEnded } from 'src/utils/account-kind.js';
 import { anyUuid, asUuid, isScreenshotAsset, withHiddenContentFilter } from 'src/utils/database.js';
 import { favoriteFor } from 'src/utils/favorite.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
@@ -336,7 +337,7 @@ export class FrameRepository {
 
   /**
    * The frame a token belongs to, revoked or not (a removed frame is told so). Notes that a frame still
-   * paired was seen, at most every five minutes.
+   * paired and let in was seen, at most every four minutes (a running frame asks every five).
    */
   async getDeviceByToken(tokenHash: Buffer) {
     const device = await this.devices
@@ -356,6 +357,7 @@ export class FrameRepository {
     if (
       device &&
       !device.revokedAt &&
+      !accessHasEnded(device) &&
       (!device.lastSeenAt || Date.now() - new Date(device.lastSeenAt).getTime() > 4 * 60 * 1000)
     ) {
       await this.devices

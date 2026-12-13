@@ -261,6 +261,23 @@ describe('FrameMode', () => {
       expect(onGone).not.toHaveBeenCalled();
     });
 
+    it('shows the photos refused with the feed once the server lets it in again', async () => {
+      sdkMock.getPairedFrameLook.mockRejectedValue(refused(403));
+      sdkMock.getPairedFrameFeed.mockRejectedValue(refused(403));
+      answers.set('image?size=preview', 403);
+      sdkMock.getPairedFrameFeed.mockResolvedValueOnce({ items: [item('a')], nextCursor: null });
+      const { container } = render(FrameMode, { paired: { token: 'secret', onGone: vi.fn() } });
+      await settle();
+      expect(container.querySelector('img.fr-photo')).toBeNull();
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+      expect(screen.getByText('frameleaf_frame_away_title')).toBeInTheDocument();
+
+      answers.clear();
+      sdkMock.getPairedFrameFeed.mockResolvedValue({ items: [item('a')], nextCursor: null });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(container.querySelectorAll('img.fr-photo')).toHaveLength(1);
+    });
+
     it('says it is away from home when the server lets it in only there', async () => {
       sdkMock.getPairedFrameFeed.mockRejectedValue(refused(403));
       render(FrameMode, { paired: { token: 'secret', onGone: vi.fn() } });
