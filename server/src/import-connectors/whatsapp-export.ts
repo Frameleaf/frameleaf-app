@@ -189,8 +189,9 @@ const captionOf = (message: Message, sender: string | undefined, attachments: st
     .replaceAll(/<[^<>:\n]{1,40}:\s[^<>\n]+\.[A-Za-z0-9]{2,5}>/gu, '')
     .split('\n');
   // Android: IMG-20240131-WA0001.jpg (file attached), the whole of the first line
-  const head =
-    first.trim() === attachments[0] || /^\s*[^:\n]+\.[A-Za-z0-9]{2,5}\s\([^()\n]+\)\s*$/u.test(first) ? '' : first;
+  // Trimmed before it is tested: a run of spaces the pattern could also match is slow to rule out.
+  const line = first.trim();
+  const head = line === attachments[0] || /^[^:\n]+\.[A-Za-z0-9]{2,5}\s\([^()\n]+\)$/u.test(line) ? '' : first;
   return chatCaption([head, ...rest].join('\n'));
 };
 

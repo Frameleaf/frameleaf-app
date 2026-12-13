@@ -53,13 +53,21 @@ export const countSkipped = (skipped: ChatSkipped, kind: Exclude<ChatMediaKind, 
 /** What a chat says about one photo or video: when it was sent, by whom, and the text sent with it. */
 export type ChatMedia = { takenAt?: string; sender?: string; caption?: string };
 
+/** Text as the database can hold it: at most `max` long, without NUL or half an emoji (where one was cut). */
+export const chatText = (value: string, max: number) =>
+  value
+    .replaceAll('\0', '')
+    .slice(0, max)
+    .toWellFormed()
+    .replace(/\u{FFFD}$/u, '');
+
 /** The longest caption kept as a description. */
 export const CHAT_CAPTION_MAX_LENGTH = 2000;
 
 /** A caption as it is kept: trimmed, at most `CHAT_CAPTION_MAX_LENGTH` long; undefined when empty. */
 export const chatCaption = (value: string | undefined): string | undefined => {
   const trimmed = value?.trim();
-  return trimmed ? trimmed.slice(0, CHAT_CAPTION_MAX_LENGTH).trim() : undefined;
+  return trimmed ? chatText(trimmed, CHAT_CAPTION_MAX_LENGTH).trim() || undefined : undefined;
 };
 
 /** One chat: its name when the export gives one, and its photos and videos by their path beside the chat's file. */
@@ -75,11 +83,17 @@ const record = (value: unknown): Record<string, unknown> | undefined =>
 
 /** Paths and names compare in one Unicode form, without the direction marks chat apps add. */
 export const chatKey = (value: string) =>
-  value.normalize('NFC').replaceAll(/[\u{200E}\u{200F}\u{202A}-\u{202E}\u{FEFF}]/gu, '');
+  value
+    .toWellFormed()
+    .normalize('NFC')
+    .replaceAll('\0', '')
+    .replaceAll(/[\u{200E}\u{200F}\u{202A}-\u{202E}\u{FEFF}]/gu, '');
 
 export type ChatJoinFile = {
   id: string;
   sourceId: string;
+  /** The entry in its source; `Anna.zip!/_chat.txt` for one of an archive inside a server folder. */
+  entryName: string;
   name: string;
   relativePath: string;
   folder: string;
@@ -117,10 +131,16 @@ export type ChatJoinOptions = {
 
 /** A chat's name from the archive or folder it came in: `WhatsApp Chat - Anna.zip` is "Anna". */
 export const chatNameFromSource = (name: string): string | undefined => {
-  const base = name.replace(/\.zip$/iu, '').trim();
+  const base = name.replace(/\.(?:zip|tgz|tar\.gz)$/iu, '').trim();
   const titled = base.match(/^WhatsApp Chat\s*(?:-|–|with)\s*(.+)$/iu)?.[1]?.trim();
   return titled || base || undefined;
 };
+
+/** The archive inside a server folder that holds a file, by its path there; '' for any other file. */
+const archiveOf = (file: ChatJoinFile) => /^(.+?\.(?:zip|tgz|tar\.gz))!\//iu.exec(file.entryName)?.[1] ?? '';
+
+/** What a chat file can speak for: one upload, one server folder, or one archive inside a folder. */
+const containerOf = (file: ChatJoinFile) => `${file.sourceId}\n${archiveOf(file)}`;
 
 /**
  * Join the photos and videos staged for an import to the chats that sent them. `files` is everything
@@ -144,18 +164,18 @@ export function joinChatExport(
         manifests.push({ file, staged: staged as unknown as ChatStaged['chat'] });
       }
     } else {
-      media.set(`${file.sourceId}\n${chatKey(file.relativePath)}`, file);
+      media.set(`${containerOf(file)}\n${chatKey(file.relativePath)}`, file);
     }
   }
   // Deepest chat files first, so a chat inside a folder of chats claims its own files.
   manifests.sort((a, b) => b.file.folder.length - a.file.folder.length || a.file.id.localeCompare(b.file.id));
 
-  const sourceChat = (sourceId: string, folder: string) =>
+  const sourceChat = (file: ChatJoinFile, folder: string) =>
     (folder && path.posix.basename(folder)) ||
-    chatNameFromSource(options.sourceNames.get(sourceId) ?? '') ||
+    chatNameFromSource(path.posix.basename(archiveOf(file)) || (options.sourceNames.get(file.sourceId) ?? '')) ||
     options.fallbackName;
   const chatName = (manifest: ChatManifest, file: ChatJoinFile) =>
-    (manifest.name?.trim() || sourceChat(file.sourceId, file.folder)).slice(0, 255);
+    chatText(manifest.name?.trim() || sourceChat(file, file.folder), 255);
 
   const items: ChatJoinedItem[] = [];
   const claimed = new Set<string>();
@@ -164,7 +184,7 @@ export function joinChatExport(
       const name = chatName(chat, manifest);
       for (const [key, details] of Object.entries(record(chat.media) ?? {})) {
         const relative = chatKey(manifest.folder ? `${manifest.folder}/${key}` : key);
-        const file = media.get(`${manifest.sourceId}\n${relative}`);
+        const file = media.get(`${containerOf(manifest)}\n${relative}`);
         if (!file || claimed.has(file.id)) {
           continue;
         }
@@ -178,7 +198,7 @@ export function joinChatExport(
             title: file.name,
             ...(typeof caption === 'string' && caption !== '' && { description: caption }),
             ...(typeof takenAt === 'string' && { takenAt }),
-            ...(typeof sender === 'string' && sender !== '' && { sender: sender.slice(0, 255) }),
+            ...(typeof sender === 'string' && sender !== '' && { sender: chatText(sender, 255) }),
           },
           sidecarId: manifest.id,
           missing: false,
@@ -194,7 +214,7 @@ export function joinChatExport(
     }
     const covering = manifests.find(
       ({ file: manifest }) =>
-        manifest.sourceId === file.sourceId &&
+        containerOf(manifest) === containerOf(file) &&
         (manifest.folder === '' || file.folder === manifest.folder || file.folder.startsWith(`${manifest.folder}/`)),
     );
     if (!options.importsUnlisted(file, !!covering)) {
@@ -206,10 +226,13 @@ export function joinChatExport(
     items.push({
       fileId: file.id,
       name: file.name,
-      chat: (named && covering
-        ? chatName(named, covering.file)
-        : sourceChat(file.sourceId, covering ? covering.file.folder : (options.chatFolder?.(file) ?? file.folder))
-      ).slice(0, 255),
+      chat:
+        named && covering
+          ? chatName(named, covering.file)
+          : chatText(
+              sourceChat(file, covering ? covering.file.folder : (options.chatFolder?.(file) ?? file.folder)),
+              255,
+            ),
       metadata: { title: file.name, ...(takenAt && { takenAt }) },
       sidecarId: null,
       missing: true,

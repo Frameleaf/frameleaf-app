@@ -229,14 +229,18 @@ describe(`${TakeoutWorkerService.name} (chat exports, FL-1048)`, () => {
     const fileId = (part: Part, entry: string) => takeoutStableId(`${part.source.id}:${entry}`);
 
     /** Scan the parts; an entry with text is a chat's own file, any other entry is a file of the export. */
-    const scan = async (format: 'whatsapp' | 'telegram', parts: Part[]) => {
+    const scan = async (
+      format: 'whatsapp' | 'telegram',
+      parts: Part[],
+      sizeOf: (name: string) => number = () => 10,
+    ) => {
       const texts = new Map<string, string>();
       repository.getById.mockResolvedValue(rowOf('scanning', format));
       repository.sources.mockResolvedValue(parts.map((part) => part.source));
       for (const part of parts) {
         staging.openArchive.mockResolvedValueOnce({ source: { size: 100, read: vi.fn() }, close: vi.fn() });
         staging.readArchiveDirectory.mockResolvedValueOnce(
-          Object.keys(part.entries).map((name) => ({ name, uncompressedSize: 10, modifiedAt: new Date(0) })),
+          Object.keys(part.entries).map((name) => ({ name, uncompressedSize: sizeOf(name), modifiedAt: new Date(0) })),
         );
         for (const [name, content] of Object.entries(part.entries)) {
           if (content !== null) {
@@ -393,6 +397,18 @@ describe(`${TakeoutWorkerService.name} (chat exports, FL-1048)`, () => {
           albums: ['Book Club'],
           warnings: ['no_sidecar'],
         });
+      });
+
+      it('counts a chat file too large to read as refused, and still imports its photos', async () => {
+        const part: Part = {
+          source: sourceOf(3, 'WhatsApp Chat - Anna.zip'),
+          entries: { '_chat.txt': '', 'IMG-20240131-WA0001.jpg': null },
+        };
+        const items = await scan('whatsapp', [part], (name) => (name === '_chat.txt' ? 64 * 1024 * 1024 + 1 : 10));
+
+        expect(recorded.map((file) => file.name)).toEqual(['IMG-20240131-WA0001.jpg']);
+        expect(items.size).toBe(1);
+        expect(repository.markSourceScanned).toHaveBeenCalledWith(part.source.id, 1);
       });
 
       it('imports the photos of an archive whose chat file is not a chat', async () => {

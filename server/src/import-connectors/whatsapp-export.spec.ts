@@ -258,6 +258,15 @@ describe('WhatsApp chat export', () => {
       expect(chat.media['00000003-PHOTO-2024-01-31-21-07-00.jpg']).not.toHaveProperty('caption');
     });
 
+    it('reads a caption line with a very long run of spaces quickly', () => {
+      const started = performance.now();
+      const chat = parseWhatsAppChat(
+        `31/01/2024, 21:05 - Anna: <attached: 00000001-PHOTO-2024-01-31-21-05-00.jpg>${' '.repeat(200_000)}x`,
+      );
+      expect(chat.media['00000001-PHOTO-2024-01-31-21-05-00.jpg'].caption).toBe('x');
+      expect(performance.now() - started).toBeLessThan(2000);
+    });
+
     it('keeps a caption no longer than 2000 characters', () => {
       const chat = parseWhatsAppChat(
         lines('31/01/2024, 21:05 - Anna: IMG-20240131-WA0001.jpg (file attached)', 'a'.repeat(2500)),

@@ -1,9 +1,11 @@
+import { DateTime, FixedOffsetZone } from 'luxon';
 import {
   ChatManifest,
   ChatMediaKind,
   ChatSkipped,
   chatCaption,
   chatKey,
+  chatText,
   countSkipped,
   emptyChatSkipped,
 } from 'src/import-connectors/chat-export.js';
@@ -22,8 +24,8 @@ import {
  *   GIFs) come in as the short videos they are, as the approved mock has it.
  * - **A file the export left out** has a note in place of its path ("(File not included. Change data
  *   exporting settings to download.)"). It is counted, and nothing fails.
- * - **The date** is the message's: `date_unixtime` when present, otherwise `date`, which is the
- *   exporting computer's wall time and is kept as that time in UTC.
+ * - **The date** is the message's: `date_unixtime` when present, with the offset `date` (the exporting
+ *   computer's wall time) shows, so an evening photo stays on its day; `date` alone is kept as UTC.
  * - **Only a photo's or video's own caption is kept.** The `text` of the message that sent the file is
  *   its caption; the text of every other message never leaves this module.
  *
@@ -40,8 +42,7 @@ const text = (value: unknown): string | undefined => {
   if (typeof value !== 'string') {
     return;
   }
-  const trimmed = value.trim();
-  return trimmed === '' ? undefined : trimmed;
+  return chatText(value.trim(), 1000) || undefined;
 };
 
 /**
@@ -79,15 +80,26 @@ export const isTelegramMediaPath = (relativePath: string) =>
 export const telegramExportFolder = (folder: string) =>
   folder.replace(/(?:^|\/)(?:photos|video_files|round_video_messages|files)$/iu, '');
 
-/** A message's time: `date_unixtime`, or `date` read as UTC wall time. */
+/** A message's time: `date_unixtime` at the offset `date` shows, or `date` read as UTC wall time. */
 export function parseTelegramDate(message: Record<string, unknown>): string | undefined {
+  const wall = wallTime(message);
   const unix = text(message.date_unixtime);
   if (unix && /^\d{1,11}$/u.test(unix)) {
     const date = new Date(Number(unix) * 1000);
     if (!Number.isNaN(date.getTime())) {
-      return date.toISOString();
+      // Offsets are whole quarter hours, at most 14 hours; `date` may leave the seconds out.
+      const offset = wall ? Math.round((wall.getTime() - date.getTime()) / 900_000) * 15 : 0;
+      const stated = wall && Math.abs(wall.getTime() - date.getTime() - offset * 60_000) < 60_000;
+      return stated && Math.abs(offset) <= 14 * 60
+        ? DateTime.fromJSDate(date, { zone: FixedOffsetZone.instance(offset) }).toISO()!
+        : date.toISOString();
     }
   }
+  return wall?.toISOString();
+}
+
+/** `date`, the exporting computer's wall time, read as if it were UTC. */
+function wallTime(message: Record<string, unknown>): Date | undefined {
   const match = text(message.date)?.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/u);
   if (!match) {
     return;
@@ -97,7 +109,7 @@ export function parseTelegramDate(message: Record<string, unknown>): string | un
     return;
   }
   const date = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
-  return date.getUTCMonth() === month - 1 ? date.toISOString() : undefined;
+  return date.getUTCMonth() === month - 1 ? date : undefined;
 }
 
 /** What a message's `file` is, by its `media_type` and then its `mime_type`. */

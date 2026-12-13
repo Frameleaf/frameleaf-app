@@ -27,10 +27,14 @@ const message = (overrides: Record<string, unknown> = {}) => ({
 
 describe('Telegram Desktop export', () => {
   describe('dates', () => {
-    it('prefers the unix time', () => {
-      expect(parseTelegramDate({ date: '2024-01-31T23:05:12', date_unixtime: '1706735112' })).toBe(
-        '2024-01-31T21:05:12.000Z',
-      );
+    it('prefers the unix time, at the offset the wall time shows', () => {
+      const at = (date: string) => parseTelegramDate({ date, date_unixtime: '1706735112' });
+      expect(at('2024-01-31T23:05:12')).toBe('2024-01-31T23:05:12.000+02:00');
+      expect(at('2024-01-31T14:05:12')).toBe('2024-01-31T14:05:12.000-07:00');
+      expect(at('2024-02-01T02:50')).toBe('2024-02-01T02:50:12.000+05:45');
+      // Two times that cannot be one moment: the unix time alone.
+      expect(at('2024-01-25T21:05:12')).toBe('2024-01-31T21:05:12.000Z');
+      expect(at('2024-01-31T21:12:12')).toBe('2024-01-31T21:05:12.000Z');
       expect(parseTelegramDate({ date_unixtime: 1_706_735_112 })).toBe('2024-01-31T21:05:12.000Z');
     });
 

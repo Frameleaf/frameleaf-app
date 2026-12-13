@@ -723,12 +723,13 @@ export class TakeoutWorkerService {
     }
     const flickrDetails = kind === 'sidecar' && run.format === 'flickr' && isFlickrDetailsJson(boundary.name);
     if (kind === 'sidecar' && entry.size > this.sidecarMaxBytes(run, boundary.name)) {
-      if (!flickrDetails) {
+      if (!flickrDetails && !isTakeoutChatFormat(run.format)) {
         return 'ignored';
       }
-      // FL-1045: a photo's details or the album lists, too large even so: counted as refused, so the
-      // import says something was left out. The photo itself still imports (into Locked when asked).
-      this.logger.warn(`Flickr import ${run.row.id}: ${boundary.relativePath} is too large to read`);
+      // FL-1045, FL-1048: a photo's details, the album lists or a chat's own file, too large even so:
+      // counted as refused, so the import says something was left out. The photos themselves still
+      // import (a Flickr one into Locked when asked), without what the file said about them.
+      this.logger.warn(`Import ${run.row.id} (${run.format}): ${boundary.relativePath} is too large to read`);
       return 'rejected';
     }
     if (entry.refused) {

@@ -4,6 +4,7 @@ import {
   ChatManifest,
   chatKey,
   chatNameFromSource,
+  chatText,
   countSkipped,
   emptyChatSkipped,
   joinChatExport,
@@ -14,11 +15,12 @@ import {
  */
 
 let next = 0;
-const media = (relativePath: string, sourceId = 'source-1'): ChatJoinFile => {
+const media = (relativePath: string, sourceId = 'source-1', archive = ''): ChatJoinFile => {
   const slash = relativePath.lastIndexOf('/');
   return {
     id: `file-${++next}`,
     sourceId,
+    entryName: archive ? `${archive}!/${relativePath}` : relativePath,
     relativePath,
     folder: slash === -1 ? '' : relativePath.slice(0, slash),
     name: relativePath.slice(slash + 1),
@@ -26,8 +28,8 @@ const media = (relativePath: string, sourceId = 'source-1'): ChatJoinFile => {
     metadata: null,
   };
 };
-const chatFile = (relativePath: string, chats: ChatManifest[], sourceId = 'source-1'): ChatJoinFile => ({
-  ...media(relativePath, sourceId),
+const chatFile = (relativePath: string, chats: ChatManifest[], sourceId = 'source-1', archive = ''): ChatJoinFile => ({
+  ...media(relativePath, sourceId, archive),
   kind: 'sidecar',
   metadata: { chat: { format: 'whatsapp', chats, skipped: emptyChatSkipped() } } as never,
 });
@@ -66,6 +68,13 @@ describe('chat exports', () => {
 
   it('compares names in one Unicode form, without direction marks', () => {
     expect(chatKey('‎café.jpg')).toBe('café.jpg');
+  });
+
+  it('keeps text the database can hold: no NUL, and no half of an emoji where it is cut', () => {
+    expect(chatText('a\0b', 10)).toBe('ab');
+    expect(chatText('abc😀', 4)).toBe('abc');
+    expect(chatText('a\u{D83D}b', 10)).toBe('a\u{FFFD}b');
+    expect(chatKey('photos/\0a.jpg')).toBe('photos/a.jpg');
   });
 
   it('names a chat after the archive it came in', () => {
@@ -158,6 +167,34 @@ describe('chat exports', () => {
       [club.id]: ['Book Club', 'Ben'],
       [nested.id]: ['Family', 'Mum'],
     });
+  });
+
+  it('keeps the archives of one server folder apart, and names each chat after its own', () => {
+    const name = 'IMG-20240131-WA0001.jpg';
+    const [annaZip, benZip] = ['2024/WhatsApp Chat - Anna.zip', '2024/WhatsApp Chat - Ben.zip'];
+    const anna = media(name, 'folder', annaZip);
+    const ben = media(name, 'folder', benZip);
+    const loose = media(name, 'folder');
+    const unlisted = media('IMG-20240131-WA0002.jpg', 'folder', benZip);
+    const { items, unused } = joinChatExport(
+      [
+        anna,
+        ben,
+        loose,
+        unlisted,
+        chatFile('_chat.txt', [{ media: { [name]: { sender: 'Anna' } } }], 'folder', annaZip),
+        chatFile('_chat.txt', [{ media: { [name]: { sender: 'Ben' } } }], 'folder', benZip),
+      ],
+      options({ sourceNames: new Map([['folder', 'Exports']]) }),
+    );
+
+    expect(Object.fromEntries(items.map((item) => [item.fileId, [item.chat, item.metadata.sender]]))).toEqual({
+      [anna.id]: ['Anna', 'Anna'],
+      [ben.id]: ['Ben', 'Ben'],
+      [loose.id]: ['Exports', undefined],
+      [unlisted.id]: ['Ben', undefined],
+    });
+    expect(unused).toEqual([]);
   });
 
   it('gives a file in two chats of one export to the first that names it', () => {
