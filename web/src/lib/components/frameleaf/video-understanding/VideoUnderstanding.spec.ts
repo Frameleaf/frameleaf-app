@@ -189,6 +189,16 @@ describe('VideoUnderstandingInfo', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 
+  it('keeps showing what an earlier read found when another go fails', () => {
+    render(VideoUnderstandingInfo, {
+      assetId: ASSET_ID,
+      data: understood({ state: VideoUnderstandingState.Failed }),
+      canEdit: true,
+    });
+    expect(screen.getByText('Couldn’t read this video')).toBeInTheDocument();
+    expect(screen.getByText('Lunch on the dock')).toBeInTheDocument();
+  });
+
   it('renames a chapter and puts Frameleaf’s title back', async () => {
     sdkMock.updateVideoChapter.mockResolvedValue({ ...chapters[1], title: 'Picnic', renamed: true });
     render(VideoUnderstandingInfo, { assetId: ASSET_ID, data: understood(), canEdit: true });

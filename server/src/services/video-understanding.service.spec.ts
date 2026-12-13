@@ -10,11 +10,12 @@ import {
   VideoUnderstandingState,
 } from 'src/enum.js';
 import { JobDependencyUnavailable } from 'src/queue/dependency.js';
+import { AssetOriginField } from 'src/repositories/partner-origin.repository.js';
 import { VideoMomentRepository } from 'src/repositories/video-moment.repository.js';
 import { VideoUnderstandingRepository } from 'src/repositories/video-understanding.repository.js';
 import { VideoUnderstandingService } from 'src/services/video-understanding.service.js';
 import { sourceFingerprint } from 'src/utils/enrichment-plan.js';
-import { VIDEO_UNDERSTANDING_VERSION, uuidV7Floor } from 'src/utils/video-understanding.js';
+import { readVersion, uuidV7Floor } from 'src/utils/video-understanding.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import { probeStub } from 'test/fixtures/media.stub.js';
 import { newUuid } from 'test/small.factory.js';
@@ -42,6 +43,7 @@ const source = (durationMs: number) => ({
   format: { ...probeStub.videoStream2160p.format, duration: durationMs },
 });
 
+const everything = { chapters: true, captions: true, faces: true };
 const enabled = { machineLearning: { videoUnderstanding: { enabled: true } } };
 
 describe(VideoUnderstandingService.name, () => {
@@ -94,7 +96,7 @@ describe(VideoUnderstandingService.name, () => {
         readUpToMs: 24_000,
         durationMs: 24_000,
         sourceFingerprint: 'x',
-        version: VIDEO_UNDERSTANDING_VERSION,
+        version: readVersion(everything),
         failureReason: null,
         readAt: new Date(),
         updatedAt: new Date(),
@@ -153,7 +155,7 @@ describe(VideoUnderstandingService.name, () => {
         readUpToMs: 115_000,
         durationMs: 288_000,
         sourceFingerprint: 'x',
-        version: VIDEO_UNDERSTANDING_VERSION,
+        version: readVersion(everything),
         failureReason: null,
         readAt: new Date('2026-12-10T12:00:00.123Z'),
         updatedAt: new Date(),
@@ -235,7 +237,7 @@ describe(VideoUnderstandingService.name, () => {
       repo.getState.mockResolvedValue({
         state: VideoUnderstandingState.Short,
         sourceFingerprint: sourceFingerprint(video),
-        version: VIDEO_UNDERSTANDING_VERSION,
+        version: readVersion(everything),
       } as never);
       await expect(sut.handleVideoUnderstanding({ id: assetId })).resolves.toBe(JobStatus.Skipped);
       expect(repo.startRead).not.toHaveBeenCalled();
@@ -257,6 +259,7 @@ describe(VideoUnderstandingService.name, () => {
         assetId,
         since,
         expect.objectContaining({ state: VideoUnderstandingState.Short, progress: 1, readUpToMs: 24_000 }),
+        { chapters: false, faces: false },
       );
       expect(repo.dropRead).not.toHaveBeenCalled();
     });
@@ -288,6 +291,54 @@ describe(VideoUnderstandingService.name, () => {
         progress: 0,
       });
       expect(repo.finishRead).not.toHaveBeenCalled();
+    });
+
+    it('reads again for a part switched on since, and keeps the faces found before while faces are off', async () => {
+      const video = source(24_000);
+      moments.getVideoSource.mockResolvedValue(video as never);
+      repo.getState.mockResolvedValue({
+        state: VideoUnderstandingState.Short,
+        sourceFingerprint: sourceFingerprint(video),
+        version: readVersion({ ...everything, faces: false }),
+      } as never);
+
+      mocks.systemMetadata.get.mockResolvedValue({
+        machineLearning: { videoUnderstanding: { enabled: true }, facialRecognition: { enabled: false } },
+      });
+      await expect(sut.handleVideoUnderstanding({ id: assetId })).resolves.toBe(JobStatus.Skipped);
+      await expect(sut.handleVideoUnderstanding({ id: assetId, force: true })).resolves.toBe(JobStatus.Success);
+      expect(repo.finishRead).toHaveBeenCalledWith(assetId, since, expect.anything(), { chapters: false, faces: true });
+    });
+
+    it('reads again for faces once they are switched on', async () => {
+      mocks.systemMetadata.get.mockResolvedValue(enabled);
+      const video = source(24_000);
+      moments.getVideoSource.mockResolvedValue(video as never);
+      repo.getState.mockResolvedValue({
+        state: VideoUnderstandingState.Short,
+        sourceFingerprint: sourceFingerprint(video),
+        version: readVersion({ ...everything, faces: false }),
+      } as never);
+      await expect(sut.handleVideoUnderstanding({ id: assetId })).resolves.toBe(JobStatus.Success);
+      expect(repo.startRead).toHaveBeenCalledWith(
+        assetId,
+        expect.objectContaining({ version: readVersion(everything) }),
+      );
+    });
+
+    it('has the partner copies take the lock again after a read, which may have found someone Locked', async () => {
+      mocks.systemMetadata.get.mockResolvedValue(enabled);
+      moments.getVideoSource.mockResolvedValue(source(24_000) as never);
+      repo.getState.mockResolvedValue(undefined);
+      mocks.partnerOrigin.getIdsWithFollowers.mockResolvedValue([assetId]);
+
+      await sut.handleVideoUnderstanding({ id: assetId });
+      expect(mocks.job.queueOutsideRun).toHaveBeenCalledWith([
+        {
+          name: JobName.PartnerPropagate,
+          data: { kind: 'asset', sourceId: assetId, fields: [AssetOriginField.Visibility] },
+        },
+      ]);
     });
 
     it('keeps a face the owner has no person for unnamed', async () => {
@@ -398,6 +449,10 @@ describe(VideoUnderstandingService.name, () => {
       const caption = await sut['captioner'](ownerId, assetId, config);
       await expect(caption!('/frame.jpeg')).resolves.toBe('Two people at a lake.');
       expect(build).toHaveBeenCalledWith(expect.objectContaining({ knownPersons: [] }));
+
+      // a model that is only away for now stops the read, so it is not finished without captions
+      mocks.machineLearning.describeImage.mockRejectedValue(new JobDependencyUnavailable('ml' as never));
+      await expect(caption!('/frame.jpeg')).rejects.toBeInstanceOf(JobDependencyUnavailable);
     });
   });
 
@@ -447,12 +502,45 @@ describe(VideoUnderstandingService.name, () => {
         name: JobName.VideoUnderstandingRematch,
         data: { id: assetId, personGroupId: group },
       });
+      expect(mocks.person.forgetSummaries).toHaveBeenCalledWith(ownerId);
+    });
+
+    it('leaves nobody behind when the face was named or read again in between', async () => {
+      repo.hasCluster.mockResolvedValue(true);
+      repo.assignCluster.mockResolvedValue(0);
+      const group = newUuid();
+      mocks.person.createGroup.mockResolvedValue({ id: group } as never);
+      mocks.person.create.mockResolvedValue({} as never);
+
+      await expect(sut.nameFace(auth, assetId, { clusterKey: 'u2', name: 'Taylor' })).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(mocks.person.delete).toHaveBeenCalledWith([group], ownerId);
+      expect(mocks.job.queue).not.toHaveBeenCalled();
+    });
+
+    it('looks for a person named elsewhere by their faces in photos, and locks the copies of what it finds', async () => {
+      mocks.systemMetadata.get.mockResolvedValue(enabled);
+      const group = newUuid();
+      await sut.onPersonNamed({ ownerId, personGroupId: group });
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.VideoUnderstandingRematch,
+        data: { ownerId, personGroupId: group },
+      });
+
+      mocks.person.getByGroupId.mockResolvedValue({ personGroupId: group } as never);
+      repo.getPhotoCentre.mockResolvedValue('[1,0]');
+      repo.matchUnmatchedBatch.mockResolvedValue([assetId, assetId]);
+      await expect(sut.handleRematch({ ownerId, personGroupId: group })).resolves.toBe(JobStatus.Success);
+      expect(repo.matchUnmatchedBatch).toHaveBeenCalledWith(ownerId, group, '[1,0]', expect.any(Number), 500);
+      expect(mocks.partnerOrigin.getIdsWithFollowers).toHaveBeenCalledWith('asset', [assetId]);
     });
 
     it('matches the owner’s other video faces near the person’s centre in capped batches', async () => {
       const group = newUuid();
       repo.getPersonEmbeddings.mockResolvedValue(['[1,0]', '[0,1]']);
-      repo.matchUnmatchedBatch.mockResolvedValue(500);
+      repo.matchUnmatchedBatch.mockResolvedValue(Array.from({ length: 500 }, () => assetId));
+      mocks.person.getByGroupId.mockResolvedValue({ personGroupId: group } as never);
 
       await expect(sut.handleRematch({ id: assetId, personGroupId: group })).resolves.toBe(JobStatus.Success);
       expect(repo.matchUnmatchedBatch).toHaveBeenCalledTimes(20);

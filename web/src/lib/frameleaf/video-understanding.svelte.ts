@@ -77,11 +77,15 @@ export const personKey = (person: Pick<VideoPersonDto, 'personId' | 'clusterKey'
 export const shownState = (data: VideoUnderstandingResponseDto) =>
   data.enabled ? data.state : VideoUnderstandingState.Waiting;
 
-/** Read far enough to show people (and chapters, if any): ready, short, or part way. */
+/**
+ * Read far enough to show people (and chapters, if any): ready, short, part way, or waiting for or failed at
+ * another go with what an earlier read found still there.
+ */
 export const isRead = (data: VideoUnderstandingResponseDto) =>
   [VideoUnderstandingState.Ready, VideoUnderstandingState.Short, VideoUnderstandingState.Reading].includes(
     shownState(data),
-  );
+  ) ||
+  (data.enabled && (data.people.length > 0 || data.chapters.length > 0));
 
 /** Reading is done with: nothing more will arrive unless asked to read it again. */
 const isSettled = (data: VideoUnderstandingResponseDto) =>

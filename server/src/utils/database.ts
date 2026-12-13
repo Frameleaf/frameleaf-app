@@ -2200,6 +2200,14 @@ export function withoutHiddenContent<QDB, TB extends keyof QDB, O>(
   }
   return next;
 }
+/**
+ * FL-1022: what the `timeline_change_log` trigger does, for a write to `video_face` (which has no such trigger):
+ * timelines read it through Locked people, so their summaries must see the change. Run it in the same
+ * transaction, or as a `with` part of the same statement.
+ */
+export const noteTimelineChange = sql`insert into timeline_change (xid)
+  values (pg_current_xact_id()::text::bigint) on conflict do nothing`;
+
 export function withHiddenContentFilter<QDB, TB extends keyof QDB, O>(
   qb: SelectQueryBuilder<QDB, TB, O>,
   options?: HiddenContentQueryOptions,

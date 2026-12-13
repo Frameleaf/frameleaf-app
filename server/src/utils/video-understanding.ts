@@ -5,6 +5,27 @@
 /** Changing any rule below reads every video again. */
 export const VIDEO_UNDERSTANDING_VERSION = '1';
 
+/** What a read looked for: `c` scene chapters, `d` their captions, `f` faces. */
+export type ReadCoverage = { chapters: boolean; captions: boolean; faces: boolean };
+
+const coverageLetters = ({ chapters, captions, faces }: ReadCoverage) =>
+  [chapters && 'c', captions && 'd', faces && 'f'].filter(Boolean).join('');
+
+/** The rules a video was read by and what was looked for (`1:cdf`), so a part switched on later is read too. */
+export const readVersion = (coverage: ReadCoverage) => `${VIDEO_UNDERSTANDING_VERSION}:${coverageLetters(coverage)}`;
+
+/** `like` patterns a read's version must all match to be up to date with what is wanted now. */
+export const readVersionPatterns = (wanted: ReadCoverage) =>
+  ['', ...coverageLetters(wanted)].map((letter) => `${VIDEO_UNDERSTANDING_VERSION}:%${letter}%`);
+
+/** Whether a read already looked for everything wanted now, by today's rules. */
+export const isReadCurrent = (version: string | null, wanted: ReadCoverage) => {
+  const [rules, covered = ''] = (version ?? '').split(':');
+  return (
+    rules === VIDEO_UNDERSTANDING_VERSION && [...coverageLetters(wanted)].every((letter) => covered.includes(letter))
+  );
+};
+
 /** Owner decision 1: chapters are made for videos of 2 minutes or more. */
 export const CHAPTER_MIN_VIDEO_MS = 2 * 60 * 1000;
 /** About one scene frame this often, capped at `SCENE_MAX_FRAMES`. */

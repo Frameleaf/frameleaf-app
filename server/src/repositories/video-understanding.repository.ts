@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Insertable, Kysely, Selectable, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
-import { AssetStatus, AssetType, AssetVisibility, VideoUnderstandingState } from 'src/enum.js';
+import { AssetStatus, AssetType, AssetVisibility, LibraryScope, VideoUnderstandingState } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import {
   VideoChapterTable,
@@ -10,9 +10,10 @@ import {
   VideoUnderstandingTable,
   VideoUnderstandingTables,
 } from 'src/schema/tables/video-understanding.table.js';
-import { anyUuid, asUuid, withHiddenContentFilter } from 'src/utils/database.js';
+import { anyUuid, asUuid, noteTimelineChange, withHiddenContentFilter } from 'src/utils/database.js';
+import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { notLockedOrOwnedBy } from 'src/utils/locked.js';
-import { VIDEO_UNDERSTANDING_VERSION, uuidV7Floor } from 'src/utils/video-understanding.js';
+import { ReadCoverage, readVersionPatterns, uuidV7Floor } from 'src/utils/video-understanding.js';
 
 /**
  * FL-1022 / FL-1044: typed on their own. ponytail: kept out of `DB`, because one more table there takes the
@@ -40,6 +41,25 @@ type StatePatch = Partial<Omit<Insertable<VideoUnderstandingTable>, 'assetId' | 
 
 /** States that count as read: the video is not waiting for Frameleaf any more. */
 const DONE_STATES = [VideoUnderstandingState.Ready, VideoUnderstandingState.Short, VideoUnderstandingState.Failed];
+
+/** A face the video's owner has nobody for: never matched, or matched to someone who is not theirs any more. */
+const unnamedFace = sql<boolean>`(video_face."personGroupId" is null or not exists (
+    select 1 from person
+    inner join asset on asset."ownerId" = person."ownerId"
+    where asset.id = video_face."assetId" and person."personGroupId" = video_face."personGroupId"
+  ))`;
+
+/** Lists show an earlier read's chapters until the read under way finishes, never both. */
+const settledChapter = sql<boolean>`not exists (
+    select 1 from video_understanding reading
+    where reading."assetId" = video_chapter."assetId"
+      and reading.state = ${sql.lit(VideoUnderstandingState.Reading)}
+      and video_chapter."createdAt" >= reading."readAt"
+      and exists (
+        select 1 from video_chapter earlier
+        where earlier."assetId" = reading."assetId" and earlier."createdAt" < reading."readAt"
+      )
+  )`;
 
 @Injectable()
 export class VideoUnderstandingRepository {
@@ -75,7 +95,7 @@ export class VideoUnderstandingRepository {
    */
   startRead(
     assetId: string,
-    state: { sourceFingerprint: string; durationMs: number },
+    state: { sourceFingerprint: string; durationMs: number; version: string },
   ): Promise<{ since: string; renamed: Array<Pick<VideoChapter, 'startMs' | 'endMs'> & { title: string }> }> {
     return this.db.transaction().execute(async (trx) => {
       const renamed = await trx
@@ -90,7 +110,7 @@ export class VideoUnderstandingRepository {
         readUpToMs: 0,
         durationMs: state.durationMs,
         sourceFingerprint: state.sourceFingerprint,
-        version: VIDEO_UNDERSTANDING_VERSION,
+        version: state.version,
         failureReason: null,
         readAt: sql<Date>`now()`,
       };
@@ -104,9 +124,17 @@ export class VideoUnderstandingRepository {
     });
   }
 
-  /** A read that finished: what earlier reads wrote goes, in the same transaction as the new state. */
-  finishRead(assetId: string, since: string, patch: StatePatch): Promise<void> {
-    return this.replaceRows(assetId, '<', since, patch);
+  /**
+   * A read that finished: what earlier reads wrote goes, in the same transaction as the new state. `keep` names
+   * what this read did not look for (that part is switched off), so the names and titles given before stay.
+   */
+  finishRead(
+    assetId: string,
+    since: string,
+    patch: StatePatch,
+    keep: { chapters: boolean; faces: boolean } = { chapters: false, faces: false },
+  ): Promise<void> {
+    return this.replaceRows(assetId, '<', since, patch, keep);
   }
 
   /** A read that failed or stopped: what it wrote goes, what earlier reads wrote stays. */
@@ -114,10 +142,21 @@ export class VideoUnderstandingRepository {
     return this.replaceRows(assetId, '>=', since, patch);
   }
 
-  private replaceRows(assetId: string, op: '<' | '>=', since: string, patch: StatePatch): Promise<void> {
+  private replaceRows(
+    assetId: string,
+    op: '<' | '>=',
+    since: string,
+    patch: StatePatch,
+    keep = { chapters: false, faces: false },
+  ): Promise<void> {
     return this.db.transaction().execute(async (trx) => {
-      await trx.deleteFrom('video_chapter').where('assetId', '=', asUuid(assetId)).where('id', op, since).execute();
-      await trx.deleteFrom('video_face').where('assetId', '=', asUuid(assetId)).where('id', op, since).execute();
+      if (!keep.chapters) {
+        await trx.deleteFrom('video_chapter').where('assetId', '=', asUuid(assetId)).where('id', op, since).execute();
+      }
+      if (!keep.faces) {
+        await trx.deleteFrom('video_face').where('assetId', '=', asUuid(assetId)).where('id', op, since).execute();
+        await noteTimelineChange.execute(trx);
+      }
       await trx
         .updateTable('video_understanding')
         .set({ ...patch, updatedAt: sql`now()` })
@@ -147,9 +186,15 @@ export class VideoUnderstandingRepository {
   }
 
   async insertFaces(faces: VideoFaceInsert[]): Promise<void> {
-    if (faces.length > 0) {
-      await this.db.insertInto('video_face').values(faces).execute();
+    if (faces.length === 0) {
+      return;
     }
+    await this.db.transaction().execute(async (trx) => {
+      await trx.insertInto('video_face').values(faces).execute();
+      if (faces.some(({ personGroupId }) => personGroupId)) {
+        await noteTimelineChange.execute(trx);
+      }
+    });
   }
 
   /** `since`: only the rows of the read under way. */
@@ -225,17 +270,20 @@ export class VideoUnderstandingRepository {
       .executeTakeFirst();
   }
 
-  /** Names an unknown face for the whole video. */
-  async assignCluster(assetId: string, clusterKey: string, personGroupId: string, since?: string): Promise<number> {
-    const result = await this.db
-      .updateTable('video_face')
-      .set({ personGroupId, matchedAt: sql`now()` })
-      .where('assetId', '=', asUuid(assetId))
-      .where('clusterKey', '=', clusterKey)
-      .$if(!!since, (qb) => qb.where('id', '>=', since!))
-      .where('personGroupId', 'is', null)
-      .executeTakeFirst();
-    return Number(result.numUpdatedRows);
+  /** Names an unknown face for the whole video; 0 when there was no such face left to name. */
+  assignCluster(assetId: string, clusterKey: string, personGroupId: string, since?: string): Promise<number> {
+    return this.db.transaction().execute(async (trx) => {
+      const result = await trx
+        .updateTable('video_face')
+        .set({ personGroupId, matchedAt: sql`now()` })
+        .where('assetId', '=', asUuid(assetId))
+        .where('clusterKey', '=', clusterKey)
+        .$if(!!since, (qb) => qb.where('id', '>=', since!))
+        .where(unnamedFace)
+        .executeTakeFirst();
+      await noteTimelineChange.execute(trx);
+      return Number(result.numUpdatedRows);
+    });
   }
 
   /** The chapter frame times of each video, where its faces were looked for. */
@@ -248,6 +296,7 @@ export class VideoUnderstandingRepository {
       .selectFrom('video_chapter')
       .select(['assetId', 'frameMs'])
       .where('assetId', '=', anyUuid(assetIds))
+      .where(settledChapter)
       .orderBy('startMs')
       .execute();
     for (const { assetId, frameMs } of rows) {
@@ -264,8 +313,26 @@ export class VideoUnderstandingRepository {
     return rows.map(({ embedding }) => embedding);
   }
 
+  /** The centre of a person's faces in the owner's photos, read from 500 of them, or undefined without any. */
+  async getPhotoCentre(ownerId: string, personGroupId: string): Promise<string | undefined> {
+    const { rows } = await sql<{ centre: string | null }>`
+      select avg(sample.embedding)::text as centre from (
+        select face_search.embedding from asset_face
+        inner join asset on asset.id = asset_face."assetId"
+        inner join face_search on face_search."faceId" = asset_face.id
+        where asset."ownerId" = ${asUuid(ownerId)}
+          and asset_face."personGroupId" = ${asUuid(personGroupId)}
+          and asset_face."deletedAt" is null
+          and asset_face."isVisible" is true
+        order by asset_face.id
+        limit 500
+      ) as sample`.execute(this.db);
+    return rows[0]?.centre ?? undefined;
+  }
+
   /**
    * One batch of the owner's faces in videos that nobody matched yet, near `centroid`, become that person.
+   * Returns the video of each face matched.
    * ponytail: each batch scans the owner's unmatched video faces (video_face has no vector index); add an HNSW
    * index when libraries outgrow it.
    */
@@ -275,8 +342,9 @@ export class VideoUnderstandingRepository {
     centroid: string,
     maxDistance: number,
     batchSize: number,
-  ): Promise<number> {
-    const result = await sql`
+  ): Promise<string[]> {
+    const { rows } = await sql<{ assetId: string }>`
+      with noted as (${noteTimelineChange})
       update video_face set "personGroupId" = ${asUuid(personGroupId)}, "matchedAt" = now()
       where id in (
         select vf.id from video_face vf
@@ -286,10 +354,12 @@ export class VideoUnderstandingRepository {
           and vf."personGroupId" is null
           and (vf.embedding <=> ${centroid}::vector) <= ${maxDistance}
         limit ${batchSize}
-      )`.execute(this.db);
-    return Number(result.numAffectedRows ?? 0);
+      )
+      returning "assetId"`.execute(this.db);
+    return rows.map(({ assetId }) => assetId);
   }
 
+  /** Whether the video has such a face that still needs a name. */
   hasCluster(assetId: string, clusterKey: string, since?: string): Promise<boolean> {
     return this.db
       .selectFrom('video_face')
@@ -297,6 +367,7 @@ export class VideoUnderstandingRepository {
       .where('assetId', '=', asUuid(assetId))
       .where('clusterKey', '=', clusterKey)
       .$if(!!since, (qb) => qb.where('id', '>=', since!))
+      .where(unnamedFace)
       .limit(1)
       .executeTakeFirst()
       .then(Boolean);
@@ -310,6 +381,7 @@ export class VideoUnderstandingRepository {
       .where('asset.status', '=', sql.lit(AssetStatus.Active))
       .where('asset.deletedAt', 'is', null)
       .where('asset.visibility', 'in', [sql.lit(AssetVisibility.Timeline), sql.lit(AssetVisibility.Archive)])
+      .where(libraryScopePredicate(LibraryScope.Personal))
       .where(notLockedOrOwnedBy(scope.lockedOwnerId))
       .$call((qb) => withHiddenContentFilter(qb, scope.privacy));
   }
@@ -383,6 +455,7 @@ export class VideoUnderstandingRepository {
           eb('video_chapter.caption', 'ilike', pattern),
         ]),
       )
+      .where(settledChapter)
       .orderBy(
         (eb) =>
           eb
@@ -399,8 +472,11 @@ export class VideoUnderstandingRepository {
       .execute();
   }
 
-  /** Videos still to be read: never read, interrupted, read by older rules, or stopped by an unreachable model. */
-  selectionForQueueAll(force?: boolean) {
+  /**
+   * Videos still to be read: never read, interrupted, read by older rules or without a part that is `wanted` now,
+   * changed since they were read, or stopped by an unreachable model.
+   */
+  selectionForQueueAll(force?: boolean, wanted: ReadCoverage = { chapters: false, captions: false, faces: false }) {
     return this.db
       .selectFrom('asset')
       .leftJoin('video_understanding', 'video_understanding.assetId', 'asset.id')
@@ -413,7 +489,10 @@ export class VideoUnderstandingRepository {
         qb.where((eb) =>
           eb.or([
             eb('video_understanding.assetId', 'is', null),
-            eb('video_understanding.version', 'is distinct from', VIDEO_UNDERSTANDING_VERSION),
+            eb('video_understanding.version', 'is', null),
+            ...readVersionPatterns(wanted).map((pattern) => eb('video_understanding.version', 'not like', pattern)),
+            // the original may have been replaced while reading videos was off; the job compares it
+            sql<boolean>`asset."updatedAt" > video_understanding."readAt"`,
             eb('video_understanding.state', '=', VideoUnderstandingState.Waiting),
             // a read under way is left alone unless it stopped writing long ago (its worker went away)
             eb.and([

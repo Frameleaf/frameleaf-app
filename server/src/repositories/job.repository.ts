@@ -1621,8 +1621,9 @@ export class JobRepository {
         return { deduplication: { id: `${JobName.VideoUnderstanding}:${item.data.id}` } };
       }
       case JobName.VideoUnderstandingRematch: {
+        const { id, ownerId, personGroupId } = item.data;
         return {
-          deduplication: { id: `${JobName.VideoUnderstandingRematch}:${item.data.id}:${item.data.personGroupId}` },
+          deduplication: { id: `${JobName.VideoUnderstandingRematch}:${id ?? ownerId}:${personGroupId}` },
         };
       }
       case JobName.PlaceNameBackfill: {

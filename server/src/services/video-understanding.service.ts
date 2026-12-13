@@ -34,6 +34,7 @@ import {
 } from 'src/enum.js';
 import { advanceJobProgress, jobSignal, queueExecution } from 'src/queue/context.js';
 import { JobDependencyUnavailable } from 'src/queue/dependency.js';
+import { AssetOriginField } from 'src/repositories/partner-origin.repository.js';
 import { VideoMomentRepository } from 'src/repositories/video-moment.repository.js';
 import {
   VideoChapter,
@@ -65,9 +66,9 @@ import {
 } from 'src/utils/studio-media.js';
 import {
   CHAPTER_MIN_VIDEO_MS,
+  ReadCoverage,
   SCENE_FRAME_HEIGHT,
   TimeRange,
-  VIDEO_UNDERSTANDING_VERSION,
   carryRenamedTitles,
   centroid,
   collapseAppearances,
@@ -75,8 +76,10 @@ import {
   createFaceClusterer,
   evenTimes,
   faceSampleTimes,
+  isReadCurrent,
   parseEmbedding,
   planChapters,
+  readVersion,
   sceneFrameCount,
   titleFromCaption,
   uuidV7Floor,
@@ -112,6 +115,13 @@ const isEligible = (source: Pick<VideoMomentSourceRow, 'status' | 'deletedAt' | 
 
 const isEnabled = (config: Pick<SystemConfig, 'machineLearning'>) =>
   isVideoUnderstandingEnabled(config.machineLearning);
+
+/** What reading a video looks for with these settings. */
+const coverageOf = ({ machineLearning }: Pick<SystemConfig, 'machineLearning'>): ReadCoverage => ({
+  chapters: isSmartSearchEnabled(machineLearning),
+  captions: isSmartSearchEnabled(machineLearning) && isImageDescriptionEnabled(machineLearning),
+  faces: isFacialRecognitionEnabled(machineLearning),
+});
 
 /** Where faces were looked for: chapter frames when the video has chapters, else every 10 seconds. */
 const faceSampleTimesFor = (durationMs: number, chapters: Pick<VideoChapter, 'frameMs'>[]) =>
@@ -153,22 +163,33 @@ export class VideoUnderstandingService extends BaseService {
     }
   }
 
-  /** Switching it on starts reading the library (under quiet hours, like the other heavy work). */
+  /**
+   * Switching it on starts reading the library (under quiet hours, like the other heavy work), and so does
+   * switching on a part it uses: faces, scenes or captions.
+   */
   @OnEvent({ name: 'ConfigUpdate', workers: [FrameleafWorker.Microservices], server: true })
   async onConfigUpdate({ oldConfig, newConfig }: ArgOf<'ConfigUpdate'>) {
-    if (isEnabled(newConfig) && !isEnabled(oldConfig)) {
+    if (!isEnabled(newConfig)) {
+      return;
+    }
+    const [before, after] = [coverageOf(oldConfig), coverageOf(newConfig)];
+    if (
+      !isEnabled(oldConfig) ||
+      (['chapters', 'captions', 'faces'] as const).some((part) => after[part] && !before[part])
+    ) {
       await this.jobRepository.queue({ name: JobName.VideoUnderstandingQueueAll, data: {} });
     }
   }
 
   @OnJob({ name: JobName.VideoUnderstandingQueueAll, queue: QueueName.VideoDuplicateDetection })
   async handleQueueAll({ force }: JobOf<JobName.VideoUnderstandingQueueAll> = {}): Promise<JobStatus> {
-    if (!isEnabled(await this.getConfig({ withCache: false }))) {
+    const config = await this.getConfig({ withCache: false });
+    if (!isEnabled(config)) {
       return JobStatus.Skipped;
     }
     await this.jobRepository.queueSelection(
       JobName.VideoUnderstanding,
-      this.videoUnderstandingRepository.selectionForQueueAll(force),
+      this.videoUnderstandingRepository.selectionForQueueAll(force, coverageOf(config)),
       force ? { force } : {},
     );
     return JobStatus.Success;
@@ -192,33 +213,43 @@ export class VideoUnderstandingService extends BaseService {
     const durationMs = Math.round(Number(source.format.duration ?? source.duration ?? 0));
     const fingerprint = sourceFingerprint(source);
     const existing = await this.videoUnderstandingRepository.getState(id);
-    if (
-      !force &&
-      existing &&
-      DONE.has(existing.state) &&
-      existing.sourceFingerprint === fingerprint &&
-      existing.version === VIDEO_UNDERSTANDING_VERSION
-    ) {
+    const sameSource = existing?.sourceFingerprint === fingerprint;
+    const long = durationMs >= CHAPTER_MIN_VIDEO_MS;
+    const wanted = coverageOf(config);
+    if (!force && existing && DONE.has(existing.state) && sameSource && isReadCurrent(existing.version, wanted)) {
+      // checked against the original as it is now, so the nightly selection leaves it alone until it changes again
+      await this.videoUnderstandingRepository.setState(id, { readAt: new Date() });
       return JobStatus.Skipped;
     }
 
     const { since, renamed } = await this.videoUnderstandingRepository.startRead(id, {
       sourceFingerprint: fingerprint,
       durationMs,
+      // a short video gets no chapters whatever is switched on
+      version: readVersion({ ...wanted, chapters: wanted.chapters || !long, captions: wanted.captions || !long }),
     });
+    // a part that is switched off is not looked for, so what an earlier read (and the owner) left of it stays
+    const keep = { chapters: sameSource && long && !wanted.chapters, faces: sameSource && !wanted.faces };
     try {
       if (!Number.isFinite(durationMs) || durationMs <= 0) {
         throw new ReadFailure('unreadable', 'The video has no length');
       }
       const state = await withPlainCopy(source.originalPath, (path) =>
-        this.read({ ...source, originalPath: path }, durationMs, config, { since, renamed }),
+        this.read({ ...source, originalPath: path }, durationMs, config, { since, renamed, keep }),
       );
-      await this.videoUnderstandingRepository.finishRead(id, since, {
-        state,
-        progress: 1,
-        readUpToMs: durationMs,
-        readAt: new Date(),
-      });
+      const unavailable = queueExecution.getStore()?.dependencyReason;
+      if (unavailable) {
+        // part of it was refused for now; the whole video is read again when the job comes back
+        throw new JobDependencyUnavailable(unavailable);
+      }
+      // asked before the read counts as done, so a failure here reads the video again rather than leave a copy open
+      await this.mirrorLocks([id]);
+      await this.videoUnderstandingRepository.finishRead(
+        id,
+        since,
+        { state, progress: 1, readUpToMs: durationMs, readAt: new Date() },
+        keep,
+      );
       return JobStatus.Success;
     } catch (error) {
       deferForLockedKey(error);
@@ -248,7 +279,11 @@ export class VideoUnderstandingService extends BaseService {
     source: VideoMomentSourceRow,
     durationMs: number,
     config: SystemConfig,
-    earlier: { since: string; renamed: Array<TimeRange & { title: string }> },
+    earlier: {
+      since: string;
+      renamed: Array<TimeRange & { title: string }>;
+      keep: { chapters: boolean; faces: boolean };
+    },
   ): Promise<VideoUnderstandingState> {
     const { machineLearning } = config;
     const work = await makeWorkDirFor(source.originalPath, 'video-understanding');
@@ -260,10 +295,11 @@ export class VideoUnderstandingService extends BaseService {
         await this.videoUnderstandingRepository.setState(source.id, { progress: base });
       }
 
+      const kept = earlier.keep.chapters ? await this.videoUnderstandingRepository.getChapters(source.id) : [];
       const frameTimes =
         chapters.length > 0
           ? chapters.map(({ startMs, endMs }) => Math.round((startMs + endMs) / 2))
-          : faceSampleTimes(durationMs);
+          : faceSampleTimesFor(durationMs, kept);
       const faces = isFacialRecognitionEnabled(machineLearning)
         ? await this.faceReader(source.ownerId, source.id, config, earlier.since)
         : undefined;
@@ -537,8 +573,9 @@ export class VideoUnderstandingService extends BaseService {
 
   /**
    * One short caption per chapter frame through the saved description model. It never names anyone: everyone
-   * who may open the video reads it, and names are only shown to each viewer from their own people. Frameleaf Cloud describes only in batches, so chapters routed there keep a plain title. A caption
-   * that fails leaves the chapter without one; it does not fail the video.
+   * who may open the video reads it, and names are only shown to each viewer from their own people. Frameleaf Cloud describes only in
+   * batches, so chapters routed there keep a plain title. A caption that fails leaves the chapter without one;
+   * it does not fail the video, unless the model is only away for now.
    */
   private async captioner(ownerId: string, assetId: string, config: SystemConfig) {
     const { imageDescription } = config.machineLearning;
@@ -581,6 +618,9 @@ export class VideoUnderstandingService extends BaseService {
         return result.description?.trim() || null;
       } catch (error) {
         jobSignal()?.throwIfAborted();
+        if (error instanceof JobDependencyUnavailable || queueExecution.getStore()?.dependencyReason) {
+          throw error;
+        }
         this.logger.warn(`Could not caption a chapter of video ${assetId}: ${errorMessage(error)}`);
         return null;
       }
@@ -664,7 +704,16 @@ export class VideoUnderstandingService extends BaseService {
       created = true;
     }
 
-    await this.videoUnderstandingRepository.assignCluster(assetId, dto.clusterKey, personGroupId, since);
+    const named = await this.videoUnderstandingRepository.assignCluster(assetId, dto.clusterKey, personGroupId, since);
+    if (named === 0) {
+      // the read under way finished, or someone else named it, in between
+      if (created) {
+        await this.personRepository.delete([personGroupId], asset.ownerId);
+      }
+      throw new NotFoundException('Face not found');
+    }
+    await this.personRepository.forgetSummaries(asset.ownerId);
+    await this.mirrorLocks([assetId]);
     await this.jobRepository.queue({
       name: JobName.VideoUnderstandingRematch,
       data: { id: assetId, personGroupId },
@@ -672,31 +721,78 @@ export class VideoUnderstandingService extends BaseService {
     return { personId: personGroupId, name, created };
   }
 
-  /** The owner's faces in other videos that nobody matched yet, near the named person's faces here, become them. */
+  /** A person who gets their first name is looked for in the videos read before, as a person named there is. */
+  @OnEvent({ name: 'PersonNamed' })
+  async onPersonNamed({ ownerId, personGroupId }: ArgOf<'PersonNamed'>) {
+    if (isEnabled(await this.getConfig({ withCache: true }))) {
+      await this.jobRepository.queue({ name: JobName.VideoUnderstandingRematch, data: { ownerId, personGroupId } });
+    }
+  }
+
+  /**
+   * The owner's faces in videos that nobody matched yet, near the named person's faces in this video (or in the
+   * owner's photos), become them.
+   */
   @OnJob({ name: JobName.VideoUnderstandingRematch, queue: QueueName.VideoDuplicateDetection })
-  async handleRematch({ id, personGroupId }: JobOf<JobName.VideoUnderstandingRematch>): Promise<JobStatus> {
-    const asset = await this.videoUnderstandingRepository.getAsset(id);
-    const embeddings = await this.videoUnderstandingRepository.getPersonEmbeddings(id, personGroupId);
-    if (!asset || embeddings.length === 0) {
+  async handleRematch({ id, ownerId, personGroupId }: JobOf<JobName.VideoUnderstandingRematch>): Promise<JobStatus> {
+    const owner = id ? (await this.videoUnderstandingRepository.getAsset(id))?.ownerId : ownerId;
+    if (!owner) {
+      return JobStatus.Skipped;
+    }
+    const center = id
+      ? await this.centreInVideo(id, personGroupId)
+      : await this.videoUnderstandingRepository.getPhotoCentre(owner, personGroupId);
+    // the person may have been merged or removed since
+    if (!center || !(await this.personRepository.getByGroupId({ ownerId: owner, personGroupId }))) {
       return JobStatus.Skipped;
     }
     const { machineLearning } = await this.getConfig({ withCache: true });
-    const center = `[${centroid(embeddings.map((value) => parseEmbedding(value))).join(',')}]`;
+    const videos = new Set<string>();
     for (let batch = 0; batch < REMATCH_MAX_BATCHES; batch++) {
       jobSignal()?.throwIfAborted();
       const matched = await this.videoUnderstandingRepository.matchUnmatchedBatch(
-        asset.ownerId,
+        owner,
         personGroupId,
         center,
         machineLearning.facialRecognition.maxDistance,
         REMATCH_BATCH,
       );
+      for (const assetId of matched) {
+        videos.add(assetId);
+      }
       advanceJobProgress(1);
-      if (matched < REMATCH_BATCH) {
+      if (matched.length < REMATCH_BATCH) {
         break;
       }
     }
+    if (videos.size > 0) {
+      await this.personRepository.forgetSummaries(owner);
+      await this.mirrorLocks([...videos]);
+    }
     return JobStatus.Success;
+  }
+
+  private async centreInVideo(assetId: string, personGroupId: string): Promise<string | undefined> {
+    const embeddings = await this.videoUnderstandingRepository.getPersonEmbeddings(assetId, personGroupId);
+    if (embeddings.length > 0) {
+      return `[${centroid(embeddings.map((value) => parseEmbedding(value))).join(',')}]`;
+    }
+  }
+
+  /**
+   * Who is in a video can bring it under the owner's Locked rules, so its partner copies take the lock from it
+   * again. Outside any run: a run keeps only the first request per item.
+   */
+  private async mirrorLocks(assetIds: string[]) {
+    const sources = await this.partnerOriginRepository.getIdsWithFollowers('asset', assetIds);
+    if (sources.length > 0) {
+      await this.jobRepository.queueOutsideRun(
+        sources.map((sourceId) => ({
+          name: JobName.PartnerPropagate as const,
+          data: { kind: 'asset' as const, sourceId, fields: [AssetOriginField.Visibility] },
+        })),
+      );
+    }
   }
 
   /** The first row id of the read under way, so a new read's rows are told apart from an earlier read's. */
@@ -812,11 +908,12 @@ export class VideoUnderstandingService extends BaseService {
       people: [],
       chapters: [],
     };
-    if (state === VideoUnderstandingState.Waiting || state === VideoUnderstandingState.Failed) {
+    if (!row) {
       return response;
     }
 
-    // while a video is read again, what this read found so far shows; the earlier read stays until it finishes
+    // while a video is read again, what this read found so far shows; the earlier read stays until it finishes.
+    // Waiting for another go, or after one that failed, what an earlier read found still shows.
     const since = sinceOf(row);
     const [chapters, faces] = await Promise.all([
       this.videoUnderstandingRepository.getChapters(assetId, since),

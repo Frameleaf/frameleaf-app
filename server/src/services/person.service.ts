@@ -2545,6 +2545,11 @@ export class PersonService extends BaseService {
         // FL-57: the merge is kept in the correction history, and generated text naming either person is
         // brought up to date; neither undoes the merge when it fails
         try {
+          // FL-1022: a video the merge brings under (or out of) the owner's Locked rules takes its copies along
+          await this.propagateFaces(
+            await this.personRepository.getVideoIdsForPerson(targetPerson.ownerId, targetPerson.personGroupId),
+            AssetOriginField.Visibility,
+          );
           await this.recordFaceCorrections([
             {
               ownerId: targetPerson.ownerId,
@@ -2871,13 +2876,13 @@ export class PersonService extends BaseService {
    * Copy the faces of `assetIds` into every partner copy that follows them (one waiting job per photo). Outside
    * any run: detection and each later recognition ask again, and a run keeps only the first request per item.
    */
-  private async propagateFaces(assetIds: string[]) {
+  private async propagateFaces(assetIds: string[], field = AssetOriginField.Faces) {
     const sources = await this.partnerOriginRepository.getIdsWithFollowers('asset', [...new Set(assetIds)]);
     if (sources.length > 0) {
       await this.jobRepository.queueOutsideRun(
         sources.map((sourceId) => ({
           name: JobName.PartnerPropagate as const,
-          data: { kind: 'asset' as const, sourceId, fields: [AssetOriginField.Faces] },
+          data: { kind: 'asset' as const, sourceId, fields: [field] },
         })),
       );
     }

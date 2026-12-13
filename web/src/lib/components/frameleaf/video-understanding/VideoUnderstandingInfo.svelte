@@ -14,6 +14,7 @@
   import {
     chapterAt,
     INFO_TIME_CHIPS,
+    isRead,
     MIN_CHAPTER_MS,
     personKey,
     shownState,
@@ -94,7 +95,8 @@
       </div>
     </div>
   </section>
-{:else}
+{/if}
+{#if isRead(data)}
   {#if reading}
     <section aria-label={$t('frameleaf_video_reading_this')}>
       <div class="reading" role="status">
