@@ -60,7 +60,7 @@
   } from '@mdi/js';
   import { DateTime } from 'luxon';
   import { onMount } from 'svelte';
-  import { locale, t } from 'svelte-i18n';
+  import { locale, t, type Translations } from 'svelte-i18n';
 
   /** A frame that asked for photos this recently is showing them now; within the hour it is On. */
   const SHOWING_MINUTES = 10;
@@ -73,14 +73,14 @@
     androidtv: mdiTelevisionPlay,
     frame: mdiImageFrame,
   };
-  const KIND_NAMES: Record<FrameKind, string> = {
+  const KIND_NAMES: Record<FrameKind, Translations> = {
     tablet: 'frameleaf_frames_kind_tablet',
     browser: 'frameleaf_frames_kind_browser',
     appletv: 'frameleaf_frames_kind_appletv',
     androidtv: 'frameleaf_frames_kind_androidtv',
     frame: 'frameleaf_frames_kind_frame',
   };
-  const INTERVAL_NAMES: Record<number, string> = {
+  const INTERVAL_NAMES: Record<number, Translations> = {
     15: 'frameleaf_frames_pace_15s',
     30: 'frameleaf_frames_pace_30s',
     60: 'frameleaf_frames_pace_1m',
@@ -91,7 +91,7 @@
   };
   type SkipKey = keyof FrameSettings['skips'];
   /** `fixed`: the feed always does this for now, so the switch shows it and can't be turned off. */
-  const SKIPS: { key: SkipKey; label: string; help?: string; fixed?: boolean }[] = [
+  const SKIPS: { key: SkipKey; label: Translations; help?: Translations; fixed?: boolean }[] = [
     {
       key: 'videos',
       label: 'frameleaf_frames_skip_videos',
