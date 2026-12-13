@@ -82,6 +82,7 @@ describe(StudioCatalogService.name, () => {
       hasAudio: true,
       audioCodec: 'aac',
       videoCodec: 'h264',
+      sourceTimecode: null,
       colorTransfer: 'sdr',
       colorTransferCode: 1,
       colorPrimariesCode: 1,

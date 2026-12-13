@@ -250,6 +250,12 @@
   data-theme={appTheme}
 >
   <SkipLink text={$t('skip_to_content')} />
+  <!-- FL-2031: while the library is being moved, everyone is told why uploads and changes are refused. -->
+  {#if authManager.authenticated}
+    {#await import('$lib/components/frameleaf/LibraryMoveBar.svelte') then { default: LibraryMoveBar }}
+      <LibraryMoveBar />
+    {/await}
+  {/if}
   <!-- FL-1146: after an Immich import, the setup bar sits above the bar's row and adds to its height. Only
        administrators see it, so only they load it. -->
   {#if authManager.user?.isAdmin}
@@ -467,7 +473,9 @@
     display: flex;
     align-items: center;
     column-gap: 1.125rem;
-    height: calc(100% - var(--fl-setup-bar-height, 0px) - var(--fl-import-bar-height, 0px));
+    height: calc(
+      100% - var(--fl-setup-bar-height, 0px) - var(--fl-import-bar-height, 0px) - var(--fl-move-bar-height, 0px)
+    );
     padding: 0 max(1.5rem, var(--fl-safe-right)) 0 max(1.125rem, var(--fl-safe-left));
   }
   .fl-topbar-start {

@@ -320,6 +320,8 @@ export function createLibraryMediaSeeder(options: {
   const seeded = new Set<string>()
   /** Assets already recorded as HDR originals (FL-97). */
   const hdrMarked = new Set<string>()
+  /** The source timecode already recorded on each asset (FL-1930). */
+  const timecodeMarked = new Map<string, string>()
   /** Seeds run one at a time, each over what is still unseeded once the previous one settles. */
   let seeding: Promise<void> = Promise.resolve()
   /** Removed from the bin by the person; never carried to another mount. */
@@ -422,6 +424,18 @@ export function createLibraryMediaSeeder(options: {
         hdrMarked.add(asset.id)
         marked = true
       }
+    }
+    // FL-1930: likewise a video's own timecode, also on a record the saved project already held.
+    for (const asset of assets) {
+      const { id, sourceTimecode } = asset
+      if (!sourceTimecode || !seeded.has(id) || timecodeMarked.get(id) === sourceTimecode) continue
+      const record = await getMedia(id)
+      if (!record) continue
+      if (record.sourceTimecode !== sourceTimecode) {
+        await updateMedia(id, { sourceTimecode, updatedAt: now })
+        marked = true
+      }
+      timecodeMarked.set(id, sourceTimecode)
     }
     if (marked) onChange()
     // Probe in the background, a few at a time, started in handoff order: it is the starting cut.
@@ -536,8 +550,9 @@ export function createLibraryMediaSeeder(options: {
       for (const asset of assets) {
         if (removed.delete(asset.id)) options.onAvailabilityChange?.(asset.id, true)
         seeded.delete(asset.id)
-        // A restored record starts afresh, so a later HDR report marks it again.
+        // A restored record starts afresh, so a later HDR or timecode report marks it again.
         hdrMarked.delete(asset.id)
+        timecodeMarked.delete(asset.id)
       }
       return this.seed(assets)
     },

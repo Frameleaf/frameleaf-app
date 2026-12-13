@@ -14,6 +14,7 @@ import {
 import { AssetVisibility, Permission } from 'src/enum.js';
 import { ReadStreamResponse } from 'src/repositories/storage.repository.js';
 import { BaseService } from 'src/services/base.service.js';
+import { companionFileName } from 'src/utils/asset-companion.js';
 import { AssetDetails, assetDetailsXmp } from 'src/utils/asset-details-xmp.js';
 import { DecimalSize } from 'src/utils/bytes.js';
 import { hasPublishedDevelopRendition } from 'src/utils/develop-envelope.js';
@@ -210,6 +211,7 @@ export class DownloadService extends BaseService {
       : new Map<string, AssetDetails>();
     const paths = new Map<string, number>();
     const manifestNames = new Map<string, string>();
+    const archiveNames = new Map<string, string>();
     if (dto.includeLibraryMetadata) {
       nextArchiveName(paths, 'frameleaf-library.json');
       for (const id of dto.assetIds) {
@@ -243,6 +245,7 @@ export class DownloadService extends BaseService {
             paths,
             conversion ? convertedFileName(archiveFileName(asset, dto)) : archiveFileName(asset, dto),
           );
+        archiveNames.set(assetId, name);
         if (conversion) {
           const source = sources.get(assetId)!;
           const shownEditedPath = usesEditedFile(asset, dto) ? asset.editedPath : null;
@@ -283,6 +286,20 @@ export class DownloadService extends BaseService {
             await lockedArchiveInput(await this.resolveArchivePath(original, dto), lockedViewerOf(auth)),
             nextArchiveName(paths, original.originalFileName),
           );
+        }
+        // FL-1036: an iPhone photo's edit history and unedited original, for its owner only
+        // (a portable library export holds only what its manifest lists)
+        if (!auth.sharedLink && !dto.includeLibraryMetadata) {
+          const ids = assetMap.keys().toArray();
+          for (const companion of await this.downloadRepository.getCompanionFiles(ids, auth.user.id)) {
+            // one missing from disk never costs the person the photos
+            if (!(await this.storageRepository.checkFileExists(companion.path))) {
+              this.logger.warn(`Companion file of ${companion.assetId} is missing: ${companion.path}`);
+              continue;
+            }
+            const name = companionFileName(archiveNames.get(companion.assetId) ?? '', companion.kind, companion.path);
+            zip.addFile(await lockedArchiveInput(companion.path, lockedViewerOf(auth)), nextArchiveName(paths, name));
+          }
         }
       }
 

@@ -247,7 +247,8 @@ select
   "pixelFormat",
   "colorTransfer",
   "dvProfile",
-  "dvBlSignalCompatibilityId"
+  "dvBlSignalCompatibilityId",
+  "sourceTimecode"
 from
   "asset_video"
 where
@@ -259,7 +260,8 @@ select
   "colorPrimaries",
   "colorMatrix",
   "pixelFormat",
-  "dvProfile"
+  "dvProfile",
+  "sourceTimecode"
 from
   "asset_video"
 where
@@ -358,6 +360,20 @@ from
   left join "asset_exif" on "asset"."id" = "asset_exif"."assetId"
 where
   "asset"."id" = any ($1::uuid[])
+
+-- AssetRepository.getCompanionFilesByOwner
+SELECT
+  c."assetId",
+  c.kind,
+  c.path,
+  c.checksum,
+  c.size::float8 AS size,
+  a."originalFileName" AS "assetFileName"
+FROM
+  public.asset_companion_file c
+  JOIN public.asset a ON a.id = c."assetId"
+WHERE
+  a."ownerId" = $1::uuid
 
 -- AssetRepository.deleteAll
 begin

@@ -257,6 +257,8 @@ export interface VideoPacketInfo {
 export interface VideoFormat {
   formatName?: string;
   formatLongName?: string;
+  /** FL-1930: the file's own start timecode (`HH:MM:SS:FF`, `;` before drop-frame frames); null when none. */
+  timecode?: string | null;
   duration: number;
   bitrate: number;
 }
@@ -1102,6 +1104,8 @@ export type LibraryMovePauseState = {
   pausedAt: string;
   leaseExpiresAt: string;
   queues: string[];
+  /** FL-2031: when the Manager last paused or renewed, or the server last started; absent on older pauses. */
+  lastContactAt?: string;
 };
 export type MemoriesState = {
   /** memories have already been created through this date */
