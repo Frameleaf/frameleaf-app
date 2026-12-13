@@ -13454,6 +13454,7 @@ export type LibraryResponseDto = {
     refreshedAt: string | null;
     /** The latest scan, or null if the library was never scanned */
     scan: (LibraryScanResponseDto) | null;
+    thumbnailMode?: LibraryThumbnailMode;
     /** Last update date */
     updatedAt: string;
 };
@@ -13472,6 +13473,7 @@ export type CreateLibraryDto = {
     ownerId: string;
     /** Keep source originals and sidecars read-only. Fixed once created. */
     readOnly?: boolean;
+    thumbnailMode?: LibraryThumbnailMode;
 };
 export type FolderAlbumSuggestionDto = {
     /** Albums and collections made from its folders so far */
@@ -13518,6 +13520,7 @@ export type UpdateLibraryDto = {
     name?: string;
     /** When folderAlbums is turned off: true deletes the folder albums (their photos stay in the library); left out or false keeps them as ordinary albums. */
     removeFolderAlbums?: boolean;
+    thumbnailMode?: LibraryThumbnailMode;
 };
 export type LibraryRemovalReviewDto = {
     /** Albums that lose items */
@@ -52639,6 +52642,10 @@ export enum LibraryScanStopReason {
     PathsChanged = "paths_changed",
     LibraryRemoved = "library_removed",
     OwnerDeleted = "owner_deleted"
+}
+export enum LibraryThumbnailMode {
+    Ahead = "ahead",
+    OnDemand = "on-demand"
 }
 export enum FolderAlbumExisting {
     Match = "match",
