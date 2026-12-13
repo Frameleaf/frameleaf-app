@@ -1212,7 +1212,7 @@ export class TakeoutWorkerService {
     }
 
     for (const folder of skipAlbums ? [] : item.albums) {
-      if (!isTakeoutAlbumSelected(folder, options)) {
+      if (!isTakeoutAlbumSelected(folder, options, !!run.row.connectionId)) {
         continue;
       }
       const albumId = await this.albumFor(run, folder);
