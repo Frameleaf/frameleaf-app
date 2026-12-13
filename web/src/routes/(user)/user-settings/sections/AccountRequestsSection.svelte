@@ -114,6 +114,7 @@
   let spaces = $state<AlbumResponseDto[]>([]);
   let joining = $state<string[]>([]);
   let approvingBusy = $state(false);
+  let approveBody = $state<HTMLElement>();
 
   const openApprove = (request: AccountRequestResponseDto) => {
     approving = request;
@@ -144,6 +145,12 @@
   const approve = async () => {
     const request = approving;
     if (!request || approvingBusy) {
+      return;
+    }
+    // an amount that isn't accepted is never replaced by the last good one behind the administrator's back
+    const wrong = approveBody?.querySelector<HTMLInputElement>('input[aria-invalid="true"]');
+    if (wrong) {
+      wrong.focus();
       return;
     }
     approvingBusy = true;
@@ -273,7 +280,7 @@
     stay={approvingBusy}
     onClosed={() => (approving = undefined)}
   >
-    <div class="approve">
+    <div class="approve" bind:this={approveBody}>
       <p class="who">
         {request.email}{#if request.message}
           · {$t('frameleaf_account_request_quoted', { values: { message: request.message } })}{/if}

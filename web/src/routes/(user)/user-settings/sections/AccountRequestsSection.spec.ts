@@ -144,6 +144,21 @@ describe('Account requests on Settings › Users (FL-876)', () => {
     );
   });
 
+  it('does not approve while the storage amount is not one it accepts', async () => {
+    sdkMock.getAccountRequests.mockResolvedValue([sam]);
+    show();
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'Approve Sam Rivera' }));
+    const sheet = within(await screen.findByRole('dialog', { name: 'Approve Sam Rivera' }));
+    await fireEvent.change(sheet.getByRole('combobox', { name: 'Storage' }), { target: { value: 'other' } });
+    const amount = sheet.getByRole('spinbutton');
+    await fireEvent.input(amount, { target: { value: '0' } });
+    await fireEvent.click(sheet.getByRole('button', { name: 'Approve and email Sam' }));
+
+    expect(amount).toHaveFocus();
+    expect(sdkMock.approveAccountRequest).not.toHaveBeenCalled();
+  });
+
   it('declines after asking, and sends nothing', async () => {
     sdkMock.getAccountRequests.mockResolvedValue([sam]);
     sdkMock.declineAccountRequest.mockResolvedValue(undefined as never);
