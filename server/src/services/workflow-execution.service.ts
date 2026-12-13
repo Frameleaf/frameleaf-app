@@ -43,7 +43,7 @@ import { normalizePresetSettings } from 'src/services/photo-tools.service.js';
 import { StackService } from 'src/services/stack.service.js';
 import { TagService } from 'src/services/tag.service.js';
 import { WorkflowService } from 'src/services/workflow.service.js';
-import { isSmartSearchEnabled } from 'src/utils/misc.js';
+import { isSensitiveAnalysisEnabled, isSmartSearchEnabled } from 'src/utils/misc.js';
 import { fetchAutomationHop, readAutomationAnswer, sendWebhook } from 'src/utils/public-fetch.js';
 import { inheritWorkflowCausation, workflowCausation, workflowOwnership } from 'src/utils/workflow-context.js';
 import {
@@ -917,7 +917,7 @@ export class WorkflowExecutionService extends BaseService {
     // EITHER is enabled, require the asset to be enriched so the workflow gate
     // never fires before the NSFW signal lands.
     const { machineLearning } = await this.getConfig({ withCache: true });
-    const requireEnrichment = machineLearning.nsfwDetection.enabled || machineLearning.imageDescription.enabled;
+    const requireEnrichment = isSensitiveAnalysisEnabled(machineLearning);
     if (!(await this.workflowRepository.isWorkflowEligible(assetId, { requireEnrichment }))) {
       return;
     }
@@ -1490,7 +1490,7 @@ export class WorkflowExecutionService extends BaseService {
 
     const { machineLearning } = await this.getConfig({ withCache: true });
     // Match `onAssetMetadataExtracted` — either NSFW OR description can flag NSFW.
-    const requireEnrichment = machineLearning.nsfwDetection.enabled || machineLearning.imageDescription.enabled;
+    const requireEnrichment = isSensitiveAnalysisEnabled(machineLearning);
     for (const id of assetIds) {
       if (!(await this.workflowRepository.isWorkflowEligible(id, { requireEnrichment }))) {
         return JobStatus.Skipped;

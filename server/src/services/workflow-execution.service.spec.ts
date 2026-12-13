@@ -25,6 +25,15 @@ vitest.mock('src/utils/public-fetch.js', async (importOriginal) => {
   return { ...actual, sendWebhook: vitest.fn(actual.sendWebhook), fetchAutomationHop: vitest.fn() };
 });
 
+// FL-2078: analysis only holds a photo back while machine learning as a whole is on
+const analysisCases = [
+  { enabled: false, nsfw: false, description: true, runs: true },
+  { enabled: false, nsfw: true, description: false, runs: true },
+  { enabled: true, nsfw: false, description: true, runs: false },
+  { enabled: true, nsfw: true, description: false, runs: false },
+  { enabled: true, nsfw: false, description: false, runs: true },
+];
+
 describe(WorkflowExecutionService.name, () => {
   let sut: WorkflowExecutionService;
   let mocks: ServiceMocks;
@@ -449,6 +458,28 @@ describe(WorkflowExecutionService.name, () => {
       await sut.handleAssetTrigger({ workflowId, assetId });
       expect(update).not.toHaveBeenCalled();
     });
+
+    it.each(analysisCases)(
+      'with machine learning $enabled, sensitive check $nsfw and descriptions $description, a photo not analysed yet runs: $runs',
+      async ({ enabled, nsfw, description, runs }) => {
+        setup();
+        (sut as unknown as { getConfig: () => Promise<unknown> }).getConfig = vitest.fn().mockResolvedValue({
+          machineLearning: {
+            enabled,
+            nsfwDetection: { enabled: nsfw },
+            imageDescription: { enabled: description },
+          },
+        });
+        mocks.workflow.isWorkflowEligible.mockImplementation((_id, { requireEnrichment }) =>
+          Promise.resolve(!requireEnrichment),
+        );
+        mocks.plugin.callMethod.mockResolvedValue({});
+
+        await sut.handleAssetTrigger({ workflowId, assetId });
+
+        expect(mocks.plugin.callMethod.mock.calls.length > 0).toBe(runs);
+      },
+    );
 
     it('freezes the prepared source in an automatic retry', async () => {
       setup();
@@ -2432,6 +2463,28 @@ describe('photo-contents conditions on photos that were just added (FL-1970)', (
     const added = () => sut.onAssetMetadataExtracted({ userId, assetId, source: 'upload' } as never);
     return { sut, mocks, assetId, looksLike, extracted, plain, changed, runsOf, lookedAt, added, held };
   };
+
+  it.each(analysisCases)(
+    'with machine learning $enabled, sensitive check $nsfw and descriptions $description, an added photo not analysed yet is queued: $runs',
+    async ({ enabled, nsfw, description, runs }) => {
+      const { sut, mocks, plain, runsOf, added } = setup();
+      (sut as unknown as { getConfig: () => Promise<unknown> }).getConfig = vitest.fn().mockResolvedValue({
+        machineLearning: {
+          enabled,
+          clip: { enabled: false },
+          nsfwDetection: { enabled: nsfw },
+          imageDescription: { enabled: description },
+        },
+      });
+      mocks.workflow.isWorkflowEligible.mockImplementation((_id, { requireEnrichment }) =>
+        Promise.resolve(!requireEnrichment),
+      );
+
+      await added();
+
+      expect(runsOf(plain.id)).toHaveLength(runs ? 1 : 0);
+    },
+  );
 
   it('runs it when the photo is looked at while it is being held, and leaves no hold behind', async () => {
     const { mocks, looksLike, extracted, runsOf, added, held } = setup();

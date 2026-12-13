@@ -1168,6 +1168,28 @@ describe('Frameleaf event workflows (FL-819)', () => {
   });
 });
 
+describe('photos not analysed yet in a preview (FL-2078)', () => {
+  it.each([
+    { enabled: false, nsfw: false, description: true, waits: false },
+    { enabled: false, nsfw: true, description: false, waits: false },
+    { enabled: true, nsfw: false, description: true, waits: true },
+    { enabled: true, nsfw: true, description: false, waits: true },
+    { enabled: true, nsfw: false, description: false, waits: false },
+  ])(
+    'with machine learning $enabled, sensitive check $nsfw and descriptions $description, they are left out: $waits',
+    async ({ enabled, nsfw, description, waits }) => {
+      const { sut } = newTestService(WorkflowService);
+      (sut as unknown as { getConfig: () => Promise<unknown> }).getConfig = vi.fn().mockResolvedValue({
+        machineLearning: { enabled, nsfwDetection: { enabled: nsfw }, imageDescription: { enabled: description } },
+      });
+
+      await expect(sut.prepareSource({ filter: {} }, new Date(), newUuid())).resolves.toMatchObject({
+        requireEnrichment: waits,
+      });
+    },
+  );
+});
+
 describe('the closeness suggested for typed words (FL-1970)', () => {
   const setup = () => {
     const { sut, mocks } = newTestService(WorkflowService);
