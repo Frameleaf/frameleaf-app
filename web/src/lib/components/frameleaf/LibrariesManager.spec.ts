@@ -9,6 +9,9 @@ import en from '../../../../../i18n/en.json';
 
 const navigation = vi.hoisted(() => ({ goto: vi.fn() }));
 vi.mock('$app/navigation', () => navigation);
+vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
+  featureFlagsManager: { value: { smartSearch: false, facialRecognition: false } },
+}));
 
 const owner = {
   id: 'owner-1',
@@ -177,6 +180,26 @@ describe('LibrariesManager (FL-78)', () => {
     // "Change…" opens the edit form, "Remove from Frameleaf…" the removal review
     await fireEvent.click(screen.getAllByRole('button', { name: en.frameleaf_library_page_change })[0]);
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('turns on making previews when first viewed in the folder’s Previews section, and says so (FL-980)', async () => {
+    sdkMock.updateLibrary.mockResolvedValue({} as never);
+    setup(scanOf({ status: MediaOperationStatus.Completed, finishedAt: '2026-09-23T10:05:00.000Z' }));
+
+    // Its own section, directly above removing the folder.
+    const previews = screen.getByRole('region', { name: en.frameleaf_library_page_previews });
+    expect(previews).toHaveTextContent(en.frameleaf_library_page_previews_description);
+    expect(previews.nextElementSibling).toHaveTextContent(en.frameleaf_library_page_remove_title);
+    await fireEvent.click(screen.getByText(en.frameleaf_library_on_demand_advanced));
+    const onDemand = screen.getByRole('switch', { name: en.frameleaf_library_on_demand_label });
+    expect(onDemand).toHaveAttribute('aria-checked', 'false');
+    await fireEvent.click(onDemand);
+
+    expect(sdkMock.updateLibrary).toHaveBeenCalledWith({
+      id: 'lib-1',
+      updateLibraryDto: { thumbnailMode: 'on-demand' },
+    });
+    expect(await screen.findByText(en.frameleaf_library_on_demand_done_on)).toBeInTheDocument();
   });
 
   it("lists the folders and each person's uploads as the prototype does, with Manage ›", async () => {

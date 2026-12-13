@@ -7,7 +7,7 @@ import { AssetMediaController } from 'src/controllers/asset-media.controller.js'
 import { AssetMediaStatus } from 'src/dtos/asset-media-response.dto.js';
 import { AssetMetadataKey, CacheControl, Permission } from 'src/enum.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
-import { AssetMediaService } from 'src/services/asset-media.service.js';
+import { AssetMediaService, ThumbnailPendingResponse } from 'src/services/asset-media.service.js';
 import { AssetRestorationService } from 'src/services/asset-restoration.service.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
 import { factory } from 'test/small.factory.js';
@@ -342,6 +342,36 @@ describe(AssetMediaController.name, () => {
           await rm(folder, { recursive: true, force: true });
         }
       });
+
+      it('answers a browser with an uncached placeholder while a first-view thumbnail is made (FL-980)', async () => {
+        service.viewThumbnail.mockResolvedValue(new ThumbnailPendingResponse());
+
+        const response = await request(ctx.getHttpServer()).get(`/assets/${factory.uuid()}/thumbnail`);
+
+        expect(response.status).toBe(202);
+        expect(response.headers['cache-control']).toBe('no-store');
+        expect(response.headers['retry-after']).toBeDefined();
+        // the web tells it from a picture by its size: 3×7
+        const png = response.body as Buffer;
+        expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([3, 7]);
+      });
+
+      it.each(['thumbnail', 'fullsize'])(
+        'answers a native app "not found" while its %s is made, never a placeholder or a redirect (FL-980)',
+        async (size) => {
+          if (size === 'fullsize') {
+            service.viewThumbnail.mockResolvedValueOnce({ targetSize: 'preview' } as never);
+          }
+          service.viewThumbnail.mockResolvedValue(new ThumbnailPendingResponse());
+
+          const response = await request(ctx.getHttpServer())
+            .get(`/assets/${factory.uuid()}/thumbnail?size=${size}`)
+            .set('Authorization', 'Bearer token');
+
+          expect(response.status).toBe(404);
+          expect(response.headers['cache-control']).toBe('no-store');
+        },
+      );
 
       it('rejects inline original fallback with 403 when a scoped key lacks AssetDownload', async () => {
         const id = factory.uuid();

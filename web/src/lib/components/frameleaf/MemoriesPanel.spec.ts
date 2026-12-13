@@ -112,6 +112,53 @@ describe('MemoriesPanel', () => {
     });
   });
 
+  describe('memories from shared spaces (FL-829)', () => {
+    const today = () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(2026, 8, 24, 12));
+    };
+    const fromSpace = (name: string) =>
+      ({
+        ...memory('memory-space', [{ id: 'asset-1', visibility: 'timeline' }]),
+        showAt: '2026-09-24T00:00:00.000Z',
+        hideAt: '2026-09-24T23:59:59.999Z',
+        sourceSpace: { id: 'space-1', name },
+      }) as MemoryResponseDto;
+
+    it('labels a memory from a shared space with the space, in place of its kind', () => {
+      today();
+      memoryManager.memories = [fromSpace('Family Space')];
+
+      render(MemoriesPanel);
+
+      expect(screen.getByText('In Family Space')).toBeInTheDocument();
+    });
+
+    it("labels the owner's own memories with their kind only", () => {
+      today();
+      memoryManager.memories = [
+        {
+          ...memory('memory-own', [{ id: 'asset-1', visibility: 'timeline' }]),
+          showAt: '2026-09-24T00:00:00.000Z',
+        } as MemoryResponseDto,
+      ];
+
+      render(MemoriesPanel);
+
+      expect(screen.queryByText(/^In /)).toBeNull();
+    });
+
+    it('says in Memory settings where memories from shared spaces are turned on or off', async () => {
+      render(MemoriesPanel);
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Memory settings' }));
+
+      expect(
+        screen.getByText('Memories from shared spaces are turned on or off in each space’s settings.'),
+      ).toBeInTheDocument();
+    });
+  });
+
   // FL-83: an emptied memory is deleted when its Undo closes, but one the server still returns (a
   // reload inside the window) must not break the index.
   it('renders the index without throwing when a memory has no items', () => {

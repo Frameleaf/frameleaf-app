@@ -1038,7 +1038,9 @@ export class JobRepository {
       // A Boards download is a new arrival, as an upload is. It saves its file from inside its own job, so the file's
       // work (metadata, then thumbnails) joins this job's run instead of an upload run; from the front, each next
       // step keeps that place (`enqueueFollowups`) and does not wait behind a library-wide backlog.
-      ...(item.name === JobName.MediaImport && { front: true }),
+      // FL-980: someone is waiting for a first-view thumbnail, so it doesn't wait behind a library's import either.
+      ...((item.name === JobName.MediaImport ||
+        (item.name === JobName.AssetGenerateThumbnails && item.data.onDemand)) && { front: true }),
     };
   }
 
@@ -1602,6 +1604,12 @@ export class JobRepository {
     switch (item.name) {
       case JobName.LandmarkInfer: {
         return item.data?.id ? null : { deduplication: { id: JobName.LandmarkInfer, keepLastIfActive: true } };
+      }
+      case JobName.AssetGenerateThumbnails: {
+        // FL-980: a tile waiting for its first-view thumbnail asks again and again; one job per photo is enough
+        return item.data.onDemand
+          ? { deduplication: { id: `${JobName.AssetGenerateThumbnails}:onDemand:${item.data.id}` } }
+          : null;
       }
       case JobName.LegacyClaimRelease: {
         // FL-833: one daily check at a time; asking again while one waits asks for nothing new

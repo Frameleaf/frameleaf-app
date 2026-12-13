@@ -12788,24 +12788,40 @@ export type TakeoutCountsDto = {
     unresolvedPairs: number;
 };
 export type TakeoutOptionsResponseDto = {
+    /** Present and false when albums per chat were turned off */
+    albumPerChat?: boolean;
     albums: boolean;
     archive: boolean;
     dates: boolean;
     descriptions: boolean;
     favorites: boolean;
-    /** The kind of export the import reads, when it is not a Google Photos Takeout: `flickr` */
+    /** The kind of export the import reads, when it is not a Google Photos Takeout: `flickr`, `whatsapp` or `telegram` */
     format?: string;
     includeTrashed: boolean;
     locations: boolean;
     /** Photos the source marked as not public go into Locked */
     lockPrivate?: boolean;
     selectedAlbums?: string[];
+    /** The sender’s name is written to each photo’s description */
+    senderInDescription?: boolean;
     sidecarReview: boolean;
     updateMatchedMetadata: boolean;
 };
 export type TakeoutReportDto = {
     /** Photos and videos imported without the details the source kept for them */
     missingMetadata: number;
+    /** Chat exports: photos and videos a chat mentions that the export does not contain */
+    notIncluded?: number;
+    /** Chat exports: audio files left out */
+    skippedAudio?: number;
+    /** Chat exports: documents left out */
+    skippedDocuments?: number;
+    /** Chat exports: other attachments left out */
+    skippedOther?: number;
+    /** Chat exports: stickers left out */
+    skippedStickers?: number;
+    /** Chat exports: voice notes left out */
+    skippedVoiceNotes?: number;
 };
 export type TakeoutSourceResponseDto = {
     id: string;
@@ -12849,6 +12865,8 @@ export type TakeoutControlDto = {
     action: TakeoutControlAction;
 };
 export type TakeoutOptionsDto = {
+    /** Chat exports: make an album for each chat, named after it; omitted means true */
+    albumPerChat?: boolean;
     /** Recreate album memberships, including for photos already in the library */
     albums?: boolean;
     /** Bring over archived photos as archived */
@@ -12867,6 +12885,8 @@ export type TakeoutOptionsDto = {
     lockPrivate?: boolean;
     /** Album folders to recreate; omitted means every folder that is not a year folder */
     selectedAlbums?: string[];
+    /** Chat exports: start the description of each photo with who sent it (“Sent by Morgan”); omitted means false */
+    senderInDescription?: boolean;
     /** Let the owner choose for items whose metadata sidecars disagree; they wait while everything else imports. Off imports them with the most likely sidecar */
     sidecarReview?: boolean;
     /** Fill metadata missing from photos already in the library; values already there are never replaced */
@@ -12889,6 +12909,8 @@ export type TakeoutMetadataDto = {
     longitude?: number;
     /** The source said the photo was not public; it goes into Locked only when `lockPrivate` is chosen */
     "private"?: boolean;
+    /** Who sent the photo in a chat; written in front of the description only when `senderInDescription` is chosen */
+    sender?: string;
     /** Tags the source recorded */
     tags?: string[];
     /** When the photo was taken (ISO 8601) */
@@ -13518,6 +13540,7 @@ export type LibraryResponseDto = {
     refreshedAt: string | null;
     /** The latest scan, or null if the library was never scanned */
     scan: (LibraryScanResponseDto) | null;
+    thumbnailMode?: LibraryThumbnailMode;
     /** Last update date */
     updatedAt: string;
 };
@@ -13536,6 +13559,7 @@ export type CreateLibraryDto = {
     ownerId: string;
     /** Keep source originals and sidecars read-only. Fixed once created. */
     readOnly?: boolean;
+    thumbnailMode?: LibraryThumbnailMode;
 };
 export type FolderAlbumSuggestionDto = {
     /** Albums and collections made from its folders so far */
@@ -13582,6 +13606,7 @@ export type UpdateLibraryDto = {
     name?: string;
     /** When folderAlbums is turned off: true deletes the folder albums (their photos stay in the library); left out or false keeps them as ordinary albums. */
     removeFolderAlbums?: boolean;
+    thumbnailMode?: LibraryThumbnailMode;
 };
 export type LibraryRemovalReviewDto = {
     /** Albums that lose items */
@@ -14911,6 +14936,12 @@ export type MemorySlimAssetDto = {
     /** Asset width */
     width: number | null;
 };
+export type MemorySourceSpaceDto = {
+    /** Shared space ID */
+    id: string;
+    /** The shared space name */
+    name: string;
+};
 export type MemoryResponseDto = {
     /** The items; empty when the search asked for `slim` */
     assets: AssetResponseDto[];
@@ -14941,6 +14972,8 @@ export type MemoryResponseDto = {
     showAt?: string;
     /** The items in the same order, when the search asked for `slim` */
     slimAssets?: MemorySlimAssetDto[];
+    /** The shared space this memory's items come from; absent for the owner's own memories */
+    sourceSpace?: MemorySourceSpaceDto;
     /** The owner's own title, when they set one */
     title: string | null;
     "type": MemoryType;
@@ -21962,6 +21995,8 @@ export type SharedSpaceMembersResponseDto = {
     canEditDetails?: boolean;
     /** The owner's switch: editors may name people and change the date, place and description of items in the space */
     editorsCanEditDetails?: boolean;
+    /** The caller's own switch: items from this space may appear in their memories */
+    includeInMemories?: boolean;
     /** Members and pending invitations, owner first */
     members: SharedSpaceMemberResponseDto[];
 };
@@ -22006,8 +22041,10 @@ export type SharedSpacePersonRenameDto = {
     name: string;
 };
 export type SharedSpaceSettingsDto = {
-    /** Editors may name people and change the date, place and description of items in the space. Each change is listed and can be undone. */
-    editorsCanEditDetails: boolean;
+    /** Editors may name people and change the date, place and description of items in the space. Each change is listed and can be undone. Only the owner may change it. */
+    editorsCanEditDetails?: boolean;
+    /** The caller's own switch: items from this space may appear in their memories. Any member may change it. */
+    includeInMemories?: boolean;
 };
 export type MySmartAlbumDto = {
     albumId: string;
@@ -26619,6 +26656,8 @@ export type MemorySearchDto = {
     "for"?: string;
     /** Memory ID */
     id?: string;
+    /** Also list memories made from shared spaces (`sourceSpace`), which hold other members’ items; left out otherwise */
+    includeSpaces?: boolean;
     /** Only the memories the owner hid (true); hidden memories are left out otherwise */
     isHidden?: boolean;
     /** Filter by saved status */
@@ -39543,9 +39582,10 @@ export function updateMediaWatch({ assetId, mediaWatchUpdateDto }: {
 /**
  * Retrieve memories
  */
-export function searchMemories({ $for, id, isHidden, isSaved, isTrashed, isUpcoming, order, page, size, slim, $type }: {
+export function searchMemories({ $for, id, includeSpaces, isHidden, isSaved, isTrashed, isUpcoming, order, page, size, slim, $type }: {
     $for?: string;
     id?: string;
+    includeSpaces?: boolean;
     isHidden?: boolean;
     isSaved?: boolean;
     isTrashed?: boolean;
@@ -39562,6 +39602,7 @@ export function searchMemories({ $for, id, isHidden, isSaved, isTrashed, isUpcom
     }>(`/memories${QS.query(QS.explode({
         "for": $for,
         id,
+        includeSpaces,
         isHidden,
         isSaved,
         isTrashed,
@@ -39725,9 +39766,10 @@ export function addMemoryShowLess({ memoryShowLessDto }: {
 /**
  * Retrieve memories statistics
  */
-export function memoriesStatistics({ $for, id, isHidden, isSaved, isTrashed, isUpcoming, order, page, size, slim, $type }: {
+export function memoriesStatistics({ $for, id, includeSpaces, isHidden, isSaved, isTrashed, isUpcoming, order, page, size, slim, $type }: {
     $for?: string;
     id?: string;
+    includeSpaces?: boolean;
     isHidden?: boolean;
     isSaved?: boolean;
     isTrashed?: boolean;
@@ -39744,6 +39786,7 @@ export function memoriesStatistics({ $for, id, isHidden, isSaved, isTrashed, isU
     }>(`/memories/statistics${QS.query(QS.explode({
         "for": $for,
         id,
+        includeSpaces,
         isHidden,
         isSaved,
         isTrashed,
@@ -52886,6 +52929,10 @@ export enum LibraryScanStopReason {
     LibraryRemoved = "library_removed",
     OwnerDeleted = "owner_deleted"
 }
+export enum LibraryThumbnailMode {
+    Ahead = "ahead",
+    OnDemand = "on-demand"
+}
 export enum FolderAlbumExisting {
     Match = "match",
     NewOnly = "newOnly"
@@ -55083,7 +55130,9 @@ export enum FrameleafSetupTheme {
 }
 export enum TakeoutFormat {
     Google = "google",
-    Flickr = "flickr"
+    Flickr = "flickr",
+    Whatsapp = "whatsapp",
+    Telegram = "telegram"
 }
 export enum TakeoutPairState {
     Suggested = "suggested",

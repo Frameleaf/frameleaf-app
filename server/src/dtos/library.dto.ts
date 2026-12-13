@@ -1,7 +1,12 @@
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
 import { Library } from 'src/database.js';
-import { LibraryImportPathReasonSchema, MediaOperationStatusSchema } from 'src/enum.js';
+import {
+  LibraryImportPathReasonSchema,
+  LibraryThumbnailMode,
+  LibraryThumbnailModeSchema,
+  MediaOperationStatusSchema,
+} from 'src/enum.js';
 import { resolveFolderAlbumOptions } from 'src/utils/folder-albums.js';
 import { isoDatetimeToDate, stringToBool } from 'src/validation.js';
 
@@ -54,6 +59,7 @@ const CreateLibrarySchema = z
     folderAlbumOptions: FolderAlbumOptionsSchema.optional().describe(
       'Which folders become albums. Left out: an album for every folder.',
     ),
+    thumbnailMode: LibraryThumbnailModeSchema.optional(),
   })
   .meta({ id: 'CreateLibraryDto' });
 
@@ -82,6 +88,7 @@ const UpdateLibrarySchema = z
       .describe(
         'When folderAlbumOptions changes: match (the default) changes the albums made so far to match, keeping those the owner renamed, added photos to or shared, moved inside their new album; newOnly leaves them as they are. Photos are never deleted.',
       ),
+    thumbnailMode: LibraryThumbnailModeSchema.optional(),
   })
   .meta({ id: 'UpdateLibraryDto' });
 
@@ -171,6 +178,7 @@ const LibraryResponseSchema = z
     readOnly: z.boolean().describe('Source originals and sidecars are read-only; generated metadata is managed.'),
     folderAlbums: z.boolean().describe('The library keeps an album for each of its folders, in sync after every scan'),
     folderAlbumOptions: FolderAlbumOptionsSchema.describe('Which folders become albums'),
+    thumbnailMode: LibraryThumbnailModeSchema.optional(),
     name: z.string().describe('Library name'),
     assetCount: z.int().describe('Number of assets'),
     importPaths: z.array(z.string()).describe('Import paths'),
@@ -272,6 +280,7 @@ export function mapLibrary(entity: Library, scan: LibraryScanResponseDto | null 
     readOnly: entity.readOnly,
     folderAlbums: entity.folderAlbums ?? false,
     folderAlbumOptions: resolveFolderAlbumOptions(entity.folderAlbumOptions),
+    thumbnailMode: entity.thumbnailMode ?? LibraryThumbnailMode.Ahead,
     name: entity.name,
     createdAt: entity.createdAt,
     updatedAt: entity.updatedAt,
