@@ -27,7 +27,7 @@ describe('Connect a drive by signing in (FL-1016)', () => {
       'open',
       vi.fn(() => popup),
     );
-    sdkMock.getImportSignIn.mockResolvedValue({ available: true, reason: null, picks: false });
+    sdkMock.getImportSignIn.mockResolvedValue({ available: true, reason: null, picks: false, picker: null });
     sdkMock.startImportSignIn.mockResolvedValue(started);
     sdkMock.completeImportSignIn.mockResolvedValue({ state: 'pending', connectionId: null });
   });
@@ -56,7 +56,7 @@ describe('Connect a drive by signing in (FL-1016)', () => {
   });
 
   it('asks an unlinked server to be linked to a Frameleaf account first', async () => {
-    sdkMock.getImportSignIn.mockResolvedValue({ available: false, reason: 'not-linked', picks: false });
+    sdkMock.getImportSignIn.mockResolvedValue({ available: false, reason: 'not-linked', picks: false, picker: null });
     render(DriveSignIn, { source: DRIVE_SOURCES.dropbox, onConnected });
     expect(await screen.findByText('Link this server to a Frameleaf account first')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sign in with Dropbox' })).toBeDisabled();

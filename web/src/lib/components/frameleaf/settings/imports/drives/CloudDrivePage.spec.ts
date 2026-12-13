@@ -37,7 +37,7 @@ describe('One cloud drive’s page (FL-1016)', () => {
     sdkMock.getImportConnection.mockResolvedValue(driveConnection());
     sdkMock.getImportConnectionRuns.mockResolvedValue([]);
     sdkMock.getImportConnectionFolders.mockResolvedValue({ folders: [{ path: 'Photos', name: 'Photos' }] });
-    sdkMock.getImportSignIn.mockResolvedValue({ available: true, reason: null, picks: false });
+    sdkMock.getImportSignIn.mockResolvedValue({ available: true, reason: null, picks: false, picker: null });
     sdkMock.getImportConnectionRunItems.mockResolvedValue({ items: [], total: 0, hiddenLocked: 0 });
   });
 

@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { driveConnection } from '@test-data/frameleaf/cloud-drives';
@@ -12,11 +12,13 @@ describe('Import: cloud drives on the hub (FL-1016)', () => {
   beforeEach(() => {
     sdkMock.getImportConnectionProviders.mockResolvedValue({ providers: ALL });
     sdkMock.getImportConnections.mockResolvedValue([]);
+    sdkMock.getImportSignIn.mockResolvedValue({ available: true, reason: null, picks: false, picker: null });
   });
 
   it('offers a Beta tile for each kind of drive, each saying nothing is deleted at the source', async () => {
     render(ImportConnectorTiles);
     const drives = await screen.findByRole('region', { name: 'From a cloud drive' });
+    await waitFor(() => expect(within(drives).getAllByRole('link')).toHaveLength(4));
     const tiles = within(drives).getAllByRole('link');
     expect(tiles.map((tile) => tile.querySelector('strong')?.textContent)).toEqual([
       'Nextcloud or WebDAV',
@@ -42,6 +44,21 @@ describe('Import: cloud drives on the hub (FL-1016)', () => {
     const drives = await screen.findByRole('region', { name: 'From a cloud drive' });
     expect(within(drives).getAllByRole('link')).toHaveLength(1);
     expect(within(drives).queryByText('Dropbox')).not.toBeInTheDocument();
+  });
+
+  it('hides a drive whose sign-in this server cannot use', async () => {
+    sdkMock.getImportSignIn.mockImplementation(({ provider }) =>
+      Promise.resolve(
+        provider === 'dropbox'
+          ? { available: true, reason: null, picks: false, picker: null }
+          : { available: false, reason: 'not-offered', picks: false, picker: null },
+      ),
+    );
+    render(ImportConnectorTiles);
+    const drives = await screen.findByRole('region', { name: 'From a cloud drive' });
+    expect(await within(drives).findByText('Dropbox')).toBeInTheDocument();
+    expect(within(drives).getAllByRole('link')).toHaveLength(2);
+    expect(within(drives).queryByText('OneDrive')).not.toBeInTheDocument();
   });
 
   it('shows what is planned for later, dashed and not clickable', () => {
@@ -99,6 +116,6 @@ describe('Import: cloud drives on the hub (FL-1016)', () => {
     sdkMock.getImportConnections.mockRejectedValue(new Error('offline'));
     render(ImportConnectorTiles);
     const drives = await screen.findByRole('region', { name: 'From a cloud drive' });
-    expect(within(drives).getAllByRole('link')).toHaveLength(4);
+    await waitFor(() => expect(within(drives).getAllByRole('link')).toHaveLength(4));
   });
 });

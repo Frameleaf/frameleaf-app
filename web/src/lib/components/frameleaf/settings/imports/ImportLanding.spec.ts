@@ -10,6 +10,7 @@ const sdk = vi.hoisted(() => ({
   listBackupDevices: vi.fn(),
   getImportConnectionProviders: vi.fn(),
   getImportConnections: vi.fn(),
+  getImportSignIn: vi.fn(),
 }));
 const goto = vi.hoisted(() => vi.fn());
 vi.mock('$app/navigation', () => ({ goto }));
@@ -27,6 +28,7 @@ describe('Import (FL-365, FL-1808)', () => {
       providers: ['webdav', 'dropbox', 'onedrive', 'google-drive'],
     });
     sdk.getImportConnections.mockResolvedValue([]);
+    sdk.getImportSignIn.mockResolvedValue({ available: true, reason: null, picks: false, picker: null });
   });
 
   it('offers cloud drives and what is planned for later, between the ways in and the way out (FL-1016)', async () => {
@@ -38,7 +40,7 @@ describe('Import (FL-365, FL-1808)', () => {
         .map((region) => region.querySelector('[id$="-title"]')?.textContent?.trim())
         .filter(Boolean),
     ).toEqual(['Bring photos in from…', 'From a cloud drive', 'From another photo app', 'Take a copy out']);
-    expect(screen.getByRole('link', { name: /Dropbox/ })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: /Dropbox/ })).toHaveAttribute(
       'href',
       '/user-settings?area=backup&section=cloud-drive&source=dropbox&step=connect',
     );

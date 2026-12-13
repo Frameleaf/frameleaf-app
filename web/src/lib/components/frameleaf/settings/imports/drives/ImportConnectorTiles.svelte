@@ -5,7 +5,8 @@
    * the server offers, and "From another photo app" with what is planned for later.
    *
    * Every reading is this account's own (`GET /import-connections`); nobody sees another person's
-   * drives. A kind of drive the server does not list (`GET /import-connections/providers`) has no tile.
+   * drives. A kind of drive the server does not list (`GET /import-connections/providers`) has no tile,
+   * and neither has one whose sign-in Frameleaf Cloud cannot offer this server yet.
    */
   import DriveLabel from '$lib/components/frameleaf/settings/imports/drives/DriveLabel.svelte';
   import Item from '$lib/components/frameleaf/settings/kit/Item.svelte';
@@ -20,17 +21,26 @@
     isDriveId,
     LATER_SOURCES,
     SIGN_IN_REQUIRED,
+    type DriveId,
     type DriveSource,
   } from '$lib/frameleaf/cloud-drives';
   import { formatDate } from '$lib/frameleaf/date-format';
   import { locale } from '$lib/stores/preferences.store';
-  import { getImportConnectionProviders, getImportConnections, type ImportConnectionResponseDto } from '@frameleaf/sdk';
+  import {
+    getImportConnectionProviders,
+    getImportConnections,
+    getImportSignIn,
+    type ImportConnectionResponseDto,
+  } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiCheck, mdiChevronRight, mdiShieldCheckOutline } from '@mdi/js';
   import { onMount } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import { t } from 'svelte-i18n';
 
   let providers = $state<string[]>([]);
+  /** The drives whose sign-in works from this server (`GET /import-connections/{provider}/sign-in`). */
+  const canSignIn = new SvelteSet<DriveId>();
   let connections = $state<ImportConnectionResponseDto[]>([]);
 
   onMount(async () => {
@@ -41,6 +51,14 @@
     } catch {
       providers = [];
     }
+    // ponytail: also hides them on a server not linked to a Frameleaf account, which cannot tell whether
+    // Cloud offers them; show `not-linked` too once the provider apps are registered (FL-1747).
+    const signIns = DRIVE_IDS.filter((id) => DRIVE_SOURCES[id].signIn && providers.includes(id));
+    for (const id of signIns) {
+      void getImportSignIn({ provider: id })
+        .then((answer) => answer?.available && canSignIn.add(id))
+        .catch(() => {});
+    }
     try {
       connections = (await getImportConnections()) ?? [];
     } catch {
@@ -48,7 +66,11 @@
     }
   });
 
-  const offered = $derived(DRIVE_IDS.filter((id) => providers.includes(id)).map((id) => DRIVE_SOURCES[id]));
+  const offered = $derived(
+    DRIVE_IDS.filter((id) => providers.includes(id) && (!DRIVE_SOURCES[id].signIn || canSignIn.has(id))).map(
+      (id) => DRIVE_SOURCES[id],
+    ),
+  );
   const drives = $derived(connections.filter((connection) => isDriveId(connection.provider)));
 
   const day = (value: string) => formatDate(new Date(value), { day: 'numeric', month: 'long' }, $locale);
