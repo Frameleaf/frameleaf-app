@@ -648,6 +648,8 @@ export class StudioMovieService {
           shots: shots.map((shot) => ({ assetId: shot.moment.asset.id, start: shot.start, end: shot.end })),
         };
       }
+      // The music can take longer than a lease lasts.
+      await this.studio.acquireLease(auth, projectId, { clientId });
       const head = await this.studio.get(auth, projectId, clientId);
       const saved = await this.studio.save(auth, projectId, {
         envelope: {
@@ -734,8 +736,9 @@ export class StudioMovieService {
       return;
     }
     try {
-      const { revision } = await this.studio.get(auth, projectId, clientId);
-      if (revision === 0) {
+      // Opened in the editor meanwhile: the person is using it, so it stays.
+      const { revision, lease } = await this.studio.get(auth, projectId, clientId);
+      if (revision === 0 && !lease.heldByAnother) {
         await this.studio.remove(auth, projectId);
       }
     } catch (error) {

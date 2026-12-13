@@ -197,7 +197,7 @@ const setup = (snapshot: Record<string, unknown> = snapshotOf()) => {
     acquireLease: vi.fn().mockResolvedValue({}),
     releaseLease: vi.fn().mockResolvedValue(undefined),
     remove: vi.fn().mockResolvedValue(undefined),
-    get: vi.fn().mockResolvedValue({ id: projectId, revision: 0 }),
+    get: vi.fn().mockResolvedValue({ id: projectId, revision: 0, lease: { heldByAnother: false } }),
     save: vi.fn().mockResolvedValue({ revision: 1 }),
   };
   const imports = { upload: vi.fn().mockResolvedValue({ id: 'import' }) };
@@ -446,6 +446,25 @@ describe(StudioMovieService.name, () => {
       );
       // nothing was saved, so the project made for it does not stay behind
       expect(context.studio.remove).toHaveBeenCalledWith(expect.anything(), projectId);
+    });
+
+    it('leaves the project alone when the person opened it while the music was being made', async () => {
+      const context = setup();
+      context.mlDestinations.resolveRoute.mockResolvedValue([]);
+      context.studio.get.mockResolvedValue({ id: projectId, revision: 0, lease: { heldByAnother: true } });
+      await run(context);
+      expect(context.operations.fail).toHaveBeenCalled();
+      expect(context.studio.remove).not.toHaveBeenCalled();
+    });
+
+    it('takes the project again before saving, as the music can outlast the lease', async () => {
+      const context = setup();
+      await run(context);
+      const [made] = context.machineLearning.generateMusic.mock.invocationCallOrder;
+      const [saved] = context.studio.save.mock.invocationCallOrder;
+      const taken = context.studio.acquireLease.mock.invocationCallOrder.at(-1)!;
+      expect(taken).toBeGreaterThan(made);
+      expect(taken).toBeLessThan(saved);
     });
 
     it('uses a home computer when this server is not available', async () => {
