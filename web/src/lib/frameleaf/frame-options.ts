@@ -1,4 +1,4 @@
-import { getFrameSettings } from '@frameleaf/sdk';
+import { FrameClockStyle, FrameNightMode, getFrameSettings } from '@frameleaf/sdk';
 import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
 
 /** FL-848: how frame mode looks, from the household's Frames settings (FL-2021). */
@@ -36,19 +36,25 @@ export const DEFAULT_FRAME_OPTIONS: FrameOptions = {
 /** The household's Frames settings page (FL-2021). */
 export const FRAME_SETTINGS_URL: string | undefined = commandCenterUrl('sharing', 'frames');
 
+const CLOCKS: Record<FrameClockStyle, FrameClock> = {
+  [FrameClockStyle.Off]: 'off',
+  [FrameClockStyle.Time]: 'time',
+  [FrameClockStyle.TimeAndDate]: 'date',
+};
+
 /** How the household set its frames to look; the defaults when the server can't say. */
 export const loadFrameOptions = async (): Promise<FrameOptions> => {
   try {
     const { look } = await getFrameSettings();
     return {
       intervalSeconds: look.intervalSeconds,
-      clock: look.clock === 'timeAndDate' ? 'date' : look.clock,
+      clock: CLOCKS[look.clock],
       captions: look.captions,
       twoUp: look.twoUp,
       night: look.night.enabled,
       nightFrom: look.night.from,
       nightTo: look.night.until,
-      nightStyle: look.night.mode === 'dim' ? 'dim' : 'sleep',
+      nightStyle: look.night.mode === FrameNightMode.Dim ? 'dim' : 'sleep',
       depth: look.depthMotion,
     };
   } catch {

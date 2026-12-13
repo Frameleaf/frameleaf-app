@@ -37713,14 +37713,9 @@
             "name": "size",
             "required": false,
             "in": "query",
-            "description": "`preview` fills a screen; `thumbnail` is small",
             "schema": {
               "default": "preview",
-              "type": "string",
-              "enum": [
-                "preview",
-                "thumbnail"
-              ]
+              "$ref": "#/components/schemas/FrameImageSize"
             }
           },
           {
@@ -126333,6 +126328,15 @@
         ],
         "type": "object"
       },
+      "FrameClockStyle": {
+        "description": "A small clock on the photo",
+        "enum": [
+          "off",
+          "time",
+          "timeAndDate"
+        ],
+        "type": "string"
+      },
       "FrameDeviceDto": {
         "properties": {
           "id": {
@@ -126456,16 +126460,19 @@
       "FrameImageQueryDto": {
         "properties": {
           "size": {
-            "default": "preview",
-            "description": "`preview` fills a screen; `thumbnail` is small",
-            "enum": [
-              "preview",
-              "thumbnail"
-            ],
-            "type": "string"
+            "$ref": "#/components/schemas/FrameImageSize",
+            "default": "preview"
           }
         },
         "type": "object"
+      },
+      "FrameImageSize": {
+        "description": "`preview` fills a screen; `thumbnail` is small",
+        "enum": [
+          "preview",
+          "thumbnail"
+        ],
+        "type": "string"
       },
       "FrameItemDto": {
         "properties": {
@@ -126519,6 +126526,14 @@
           "width"
         ],
         "type": "object"
+      },
+      "FrameNightMode": {
+        "description": "`off`: the screen sleeps with a faint clock; `dim`: much darker",
+        "enum": [
+          "off",
+          "dim"
+        ],
+        "type": "string"
       },
       "FramePairClaimDto": {
         "properties": {
@@ -126718,13 +126733,7 @@
             "type": "boolean"
           },
           "clock": {
-            "description": "A small clock on the photo",
-            "enum": [
-              "off",
-              "time",
-              "timeAndDate"
-            ],
-            "type": "string"
+            "$ref": "#/components/schemas/FrameClockStyle"
           },
           "depthMotion": {
             "description": "Gentle depth motion, where the device does not ask for reduced motion",
@@ -126766,12 +126775,7 @@
             "type": "string"
           },
           "mode": {
-            "description": "`off`: the screen sleeps with a faint clock; `dim`: much darker",
-            "enum": [
-              "off",
-              "dim"
-            ],
-            "type": "string"
+            "$ref": "#/components/schemas/FrameNightMode"
           },
           "until": {
             "description": "A time of day, `HH:MM` on a 24-hour clock",

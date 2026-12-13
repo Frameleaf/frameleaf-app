@@ -198,8 +198,9 @@ const FrameImageQuerySchema = z
   .object({
     size: z
       .enum(['preview', 'thumbnail'])
-      .default('preview')
-      .describe('`preview` fills a screen; `thumbnail` is small'),
+      .describe('`preview` fills a screen; `thumbnail` is small')
+      .meta({ id: 'FrameImageSize' })
+      .default('preview'),
   })
   .meta({ id: 'FrameImageQueryDto' });
 
@@ -238,7 +239,10 @@ const FrameSettingsSchema = z
             message: `One of ${FRAME_INTERVALS.join(', ')}`,
           })
           .describe(`Seconds between photos: one of ${FRAME_INTERVALS.join(', ')}`),
-        clock: z.enum(['off', 'time', 'timeAndDate']).describe('A small clock on the photo'),
+        clock: z
+          .enum(['off', 'time', 'timeAndDate'])
+          .describe('A small clock on the photo')
+          .meta({ id: 'FrameClockStyle' }),
         captions: z.boolean().describe('The place and the year under the photo'),
         twoUp: z.boolean().describe('Two upright photos side by side on a wide screen'),
         night: z
@@ -246,7 +250,10 @@ const FrameSettingsSchema = z
             enabled: z.boolean(),
             from: timeOfDay,
             until: timeOfDay,
-            mode: z.enum(['off', 'dim']).describe('`off`: the screen sleeps with a faint clock; `dim`: much darker'),
+            mode: z
+              .enum(['off', 'dim'])
+              .describe('`off`: the screen sleeps with a faint clock; `dim`: much darker')
+              .meta({ id: 'FrameNightMode' }),
           })
           .meta({ id: 'FrameSettingsNightDto' })
           .describe('Night hours, by each frame’s own clock'),

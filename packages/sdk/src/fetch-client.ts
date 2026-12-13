@@ -12093,16 +12093,14 @@ export type FrameSettingsNightDto = {
     enabled: boolean;
     /** A time of day, `HH:MM` on a 24-hour clock */
     "from": string;
-    /** `off`: the screen sleeps with a faint clock; `dim`: much darker */
-    mode: Mode2;
+    mode: FrameNightMode;
     /** A time of day, `HH:MM` on a 24-hour clock */
     until: string;
 };
 export type FrameSettingsLookDto = {
     /** The place and the year under the photo */
     captions: boolean;
-    /** A small clock on the photo */
-    clock: Clock;
+    clock: FrameClockStyle;
     /** Gentle depth motion, where the device does not ask for reduced motion */
     depthMotion: boolean;
     /** Seconds between photos: one of 15, 30, 60, 300, 900, 3600, 86400 */
@@ -16736,7 +16734,7 @@ export type PhotographyGalleryDto = {
     choices: string[];
     /** The shoot's date (YYYY-MM-DD), or null when the shoot is not found */
     date: string | null;
-    mode: Mode3;
+    mode: Mode2;
     notes: {
         annotations?: {
             height: number;
@@ -17262,7 +17260,7 @@ export type PhotographyStudioPresetsDto = {
             includedCount: number;
             /** The most photographs a client may choose; null or absent for no limit */
             maxSelections?: number | null;
-            mode: Mode3;
+            mode: Mode2;
             paymentTiming: PaymentTiming;
             presentation: {
                 blocks?: {
@@ -17408,7 +17406,7 @@ export type PhotographyPresetSaveDto = {
         includedCount: number;
         /** The most photographs a client may choose; null or absent for no limit */
         maxSelections?: number | null;
-        mode: Mode3;
+        mode: Mode2;
         paymentTiming: PaymentTiming;
         presentation: {
             blocks?: {
@@ -18148,7 +18146,7 @@ export type PhotographyWorkflowDto = {
         includedCount: number;
         /** The most photographs a client may choose; null or absent for no limit */
         maxSelections?: number | null;
-        mode: Mode3;
+        mode: Mode2;
         paymentTiming: PaymentTiming;
         presentation: {
             blocks?: {
@@ -18348,7 +18346,7 @@ export type PhotographyWorkflowDto = {
             includedCount: number;
             /** The most photographs a client may choose; null or absent for no limit */
             maxSelections?: number | null;
-            mode: Mode3;
+            mode: Mode2;
             paymentTiming: PaymentTiming;
             presentation: {
                 blocks?: {
@@ -18553,7 +18551,7 @@ export type PhotographyWorkflowDto = {
                 includedCount: number;
                 /** The most photographs a client may choose; null or absent for no limit */
                 maxSelections?: number | null;
-                mode: Mode3;
+                mode: Mode2;
                 paymentTiming: PaymentTiming;
                 presentation: {
                     blocks?: {
@@ -18727,7 +18725,7 @@ export type PhotographyWorkflowConfigDto = {
         includedCount: number;
         /** The most photographs a client may choose; null or absent for no limit */
         maxSelections?: number | null;
-        mode: Mode3;
+        mode: Mode2;
         paymentTiming: PaymentTiming;
         presentation: {
             blocks?: {
@@ -18991,7 +18989,7 @@ export type PhotographyInvitationDto = {
             includedCount: number;
             /** The most photographs a client may choose; null or absent for no limit */
             maxSelections?: number | null;
-            mode: Mode3;
+            mode: Mode2;
             paymentTiming: PaymentTiming;
             presentation: {
                 blocks?: {
@@ -19191,7 +19189,7 @@ export type PhotographyInvitationDto = {
                 includedCount: number;
                 /** The most photographs a client may choose; null or absent for no limit */
                 maxSelections?: number | null;
-                mode: Mode3;
+                mode: Mode2;
                 paymentTiming: PaymentTiming;
                 presentation: {
                     blocks?: {
@@ -19396,7 +19394,7 @@ export type PhotographyInvitationDto = {
                     includedCount: number;
                     /** The most photographs a client may choose; null or absent for no limit */
                     maxSelections?: number | null;
-                    mode: Mode3;
+                    mode: Mode2;
                     paymentTiming: PaymentTiming;
                     presentation: {
                         blocks?: {
@@ -25954,8 +25952,7 @@ export type FrameFeedQueryDto = {
     sources?: string;
 };
 export type FrameImageQueryDto = {
-    /** `preview` fills a screen; `thumbnail` is small */
-    size?: Size;
+    size?: FrameImageSize;
 };
 export type GetAlbumInfoDto = {
     /** Return album metadata for suppressed content only */
@@ -37322,7 +37319,7 @@ export function updateFrameSettings({ frameSettingsDto }: {
  */
 export function getPairedFrameImage({ id, size, xFrameleafFrameToken }: {
     id: string;
-    size?: "preview" | "thumbnail";
+    size?: FrameImageSize;
     xFrameleafFrameToken: string;
 }, opts?: Oazapfts.RequestOpts) {
     return oazapfts.ok(oazapfts.fetchBlob<{
@@ -52652,14 +52649,18 @@ export enum SourceType {
     Exif = "exif",
     Manual = "manual"
 }
-export enum Clock {
+export enum FrameClockStyle {
     Off = "off",
     Time = "time",
     TimeAndDate = "timeAndDate"
 }
-export enum Mode2 {
+export enum FrameNightMode {
     Off = "off",
     Dim = "dim"
+}
+export enum FrameImageSize {
+    Preview = "preview",
+    Thumbnail = "thumbnail"
 }
 export enum HelpAskRole {
     User = "user",
@@ -53571,7 +53572,7 @@ export enum PhotographyContractStatus {
     Signed = "signed",
     Void = "void"
 }
-export enum Mode3 {
+export enum Mode2 {
     EditedDelivery = "edited-delivery",
     SelectBeforeEditing = "select-before-editing",
     SellByPhoto = "sell-by-photo"
@@ -55432,10 +55433,6 @@ export enum Format3 {
     Original = "original",
     Jpeg = "jpeg",
     Web = "web"
-}
-export enum Size {
-    Preview = "preview",
-    Thumbnail = "thumbnail"
 }
 export enum Intent {
     Preserve = "preserve"

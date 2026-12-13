@@ -1,4 +1,4 @@
-import { AccountKind } from '@frameleaf/sdk';
+import { AccountKind, FrameClockStyle, FrameNightMode } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
@@ -33,10 +33,10 @@ const defaults = (): FrameSettings => ({
   skips: { videos: true, blurryAndNearCopies: true, archived: true, sharedWithYou: false, unnamedPeople: false },
   look: {
     intervalSeconds: 60,
-    clock: 'time',
+    clock: FrameClockStyle.Time,
     captions: true,
     twoUp: true,
-    night: { enabled: true, from: '23:00', until: '07:00', mode: 'off' },
+    night: { enabled: true, from: '23:00', until: '07:00', mode: FrameNightMode.Off },
     depthMotion: true,
   },
 });
