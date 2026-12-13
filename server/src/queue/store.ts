@@ -656,7 +656,7 @@ export class SqlQueueStore {
       );
       // FL-2080: a step that goes on in a job of its own (a photo's HDR copies) has not succeeded yet. Its failures
       // are kept, or one that always fails there would never reach the third failure that sets it aside.
-      if (!followups.some(({ name, data }) => name === claim.name && data.id === claim.data.id)) {
+      if (followups.every(({ name, data }) => name !== claim.name || data.id !== claim.data.id)) {
         await clearProcessingFailure(tx, claim.name, claim.data.id);
       }
       await this.enqueueFollowups(claim, followups, tx);
