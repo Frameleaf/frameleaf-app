@@ -126,6 +126,7 @@ const mapFrameItem = (candidate: FrameCandidate): FrameItemDto => {
     takenAt: taken.toISOString(),
     caption: place ? `${place}, ${year}` : year,
     isPortrait: height > width,
+    isFavorite: candidate.isFavorite,
   };
 };
 

@@ -313,6 +313,36 @@ test('FL-1644: writing a weight name, a style or a scale removes a numeric weigh
     assert.equal(Object.hasOwn(titleOf(run(graph, 'clip.update', { clipId, patch: { style } })), 'fontWeightValue'), false, style);
 });
 
+test('title.setStyle writes a gradient and further strokes and shadows, and a preset takes them away (FL-1629)', () => {
+  let key = 0;
+  const apply = (graph, id, payload) =>
+    applyBatch(graph, [{ id, payload, revision: 1, idempotencyKey: `fl1629:${key++}`, issuedAt: 1758800000000 }]);
+  const run = (graph, id, payload) => {
+    const outcome = apply(graph, id, payload);
+    assert.equal(outcome.status, 'applied', JSON.stringify(outcome));
+    return outcome.graph;
+  };
+  const titleOf = (graph) => graph.timeline.items.find((item) => item.type === 'text');
+  const paint = {
+    moreStrokes: [{ width: 8, color: '#1b2a38' }, { width: 2, color: '#ffffff' }],
+    moreShadows: [{ offsetX: 6, offsetY: 6, blur: 0, color: '#ff0000' }],
+    fillType: 'linear', gradientStartColor: '#ffcc00', gradientEndColor: '#ff0066', gradientAngle: 90,
+  };
+  let graph = run(structuredClone(fixtures.bases['empty-30'].graph), 'title.add', {
+    text: 'Paint', at: { num: 0, den: 1 }, duration: { num: 2, den: 1 }, style: 'clean-title',
+  });
+  const clipId = titleOf(graph).id;
+  graph = run(graph, 'title.setStyle', { clipId, style: paint });
+  for (const [name, value] of Object.entries(paint)) assert.deepEqual(titleOf(graph)[name], value, name);
+  const cleared = titleOf(run(graph, 'title.setStyle', { clipId, style: { moreStrokes: null, moreShadows: null, fillType: null } }));
+  const scaled = titleOf(run(graph, 'title.setStyle', { clipId, style: { textStyleScale: 2 } }));
+  const restyled = titleOf(run(graph, 'clip.update', { clipId, patch: { style: 'clean-title' } }));
+  for (const title of [cleared, scaled, restyled])
+    for (const name of ['moreStrokes', 'moreShadows', 'fillType']) assert.equal(Object.hasOwn(title, name), false, name);
+  for (const style of [{ moreStrokes: [] }, { moreStrokes: Array.from({ length: 9 }, () => paint.moreStrokes[0]) }, { moreShadows: [{ blur: 2 }] }])
+    assert.notEqual(apply(graph, 'title.setStyle', { clipId, style }).status, 'applied', JSON.stringify(style));
+});
+
 test('a case is outside normal form exactly when it is marked so', () => {
   for (const entry of fixtures.cases) {
     if (!applied(entry)) {

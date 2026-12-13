@@ -36,8 +36,9 @@ const providerState = async (): Promise<ProviderState> => {
   return response.json() as Promise<ProviderState>;
 };
 
-// The ML health check pings the gateway on its own schedule; only account-scoped calls show spend.
-const accountScoped = ({ requests }: ProviderState) => requests.filter((line) => line !== 'GET /ping');
+// The ML health check reads these from the gateway on its own schedule; only account-scoped calls show spend.
+const HEALTH_READS = new Set(['GET /ping', 'GET /capabilities', 'GET /hardware', 'GET /v2/catalog']);
+const accountScoped = ({ requests }: ProviderState) => requests.filter((line) => !HEALTH_READS.has(line));
 
 describe('FL-159 approved description job → App accounting', () => {
   let admin: LoginResponseDto;

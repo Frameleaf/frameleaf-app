@@ -103,6 +103,16 @@ describe(WorkflowRepository.name, () => {
     ]);
     await expect(sut.log({ ...entry, workflowStepId: randomUUID() })).rejects.toThrow();
     expect(await sut.getLogs(workflowId, { limit: 10 })).toHaveLength(1);
+    // FL-2008: the path reads back as it was given, and so does one stored as a JSON string (up to 1.3.12)
+    const path = [{ blockId: 'if', pathId: 'yes' }];
+    const runId = randomUUID();
+    const logged = await sut.log({ ...entry, runId, path });
+    await expect(sut.getLatestRunAttempt(workflowId, runId)).resolves.toMatchObject({ path });
+    await sql`UPDATE workflow_log_detail SET path=to_jsonb(path::text) WHERE "logId"=${logged}::uuid`.execute(
+      ctx.database,
+    );
+    await expect(sut.getLatestRunAttempt(workflowId, runId)).resolves.toMatchObject({ path });
+    expect((await sut.getLogs(workflowId, { limit: 10 })).map((log) => log.path)).toContainEqual(path);
     await ctx.database.deleteFrom('workflow').where('id', '=', workflowId).execute();
     expect(await sut.getLogs(workflowId, { limit: 10 })).toEqual([]);
     expect(await ctx.database.selectFrom('workflow_log_detail').selectAll().where('logId', '=', id).execute()).toEqual(

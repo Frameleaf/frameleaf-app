@@ -44,12 +44,14 @@ import {
   SystemMetadataKey,
 } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
+import { PushDeviceRepository } from 'src/repositories/push-device.repository.js';
 import { ReadStreamResponse, ZipDownloadStream } from 'src/repositories/storage.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
 import { MemoryHighlightService } from 'src/services/memory-highlight.service.js';
 import { addAssets, removeAssets } from 'src/utils/asset.util.js';
 import { nextArchiveName } from 'src/utils/file.js';
+import { PUSH_DEVICE_ZONES, pushDeviceZonesOf } from 'src/utils/frameleaf-push.js';
 import {
   type HiddenContentQueryOptions,
   getHiddenContentQueryOptions,
@@ -252,6 +254,9 @@ export class MemoryService extends BaseService {
   @Inject(LockedEncryptionService)
   private lockedEncryption!: LockedEncryptionService;
 
+  @Inject(PushDeviceRepository)
+  private pushDevices!: PushDeviceRepository;
+
   private onThisDayTimer?: NodeJS.Timeout;
   private onThisDayLock = false;
   private onThisDayRunning = false;
@@ -334,6 +339,27 @@ export class MemoryService extends BaseService {
   }
 
   /**
+   * FL-2019: the clocks one person's On this day notification goes by: every phone that said its time zone
+   * on its own, and whatever else they have on the account's (`zone` empty).
+   */
+  private async onThisDayClocks(ownerId: string, zones: Record<string, string>) {
+    const account = { zone: '', key: ownerId, deviceIds: undefined as string[] | undefined };
+    if (Object.keys(zones).length === 0) {
+      return [account];
+    }
+    const devices = await this.pushDevices.getByUser(ownerId);
+    const own = devices.filter(({ id }) => zones[id]);
+    if (own.length === 0) {
+      return [account];
+    }
+    const others = devices.filter(({ id }) => !zones[id]).map(({ id }) => id);
+    return [
+      ...own.map(({ id }) => ({ zone: zones[id], key: id, deviceIds: [id] as string[] | undefined })),
+      ...(others.length > 0 ? [{ ...account, deviceIds: others }] : []),
+    ];
+  }
+
+  /**
    * FL-873: one On this day push per owner a day, at the time they chose on their own clock, with the day's
    * best photo offered as the preview (the push service drops the ones their Locked rules hide). It replaces
    * the "new memories are ready" push after the nightly run. A day with no On this day memory sends nothing.
@@ -364,7 +390,10 @@ export class MemoryService extends BaseService {
     // (the server was off or asleep) only the last few minutes count: a morning push never arrives at night.
     const state = (await this.systemMetadataRepository.get(ON_THIS_DAY_STATE)) as {
       through?: string;
-      /** the day each person was last notified, so a time changed after today's push doesn't send a second */
+      /**
+       * the day each person (or a phone with its own zone, by its push device id) was last notified, so a time
+       * changed after today's push doesn't send a second
+       */
       sent?: Record<string, string>;
     } | null;
     const sent = { ...state?.sent };
@@ -376,56 +405,63 @@ export class MemoryService extends BaseService {
       return;
     }
     const serverZone = serverTimeZone((await this.getConfig({ withCache: true })).server);
+    const zones = pushDeviceZonesOf(await this.systemMetadataRepository.get(PUSH_DEVICE_ZONES));
     // ponytail: every person's preferences are read each minute; fine for a household, one query for
     // "whose time is due" if a server ever holds thousands of people
     let failed = false;
     for (const { id: ownerId } of await this.userRepository.getList({ withDeleted: false })) {
       try {
         const { memories, privacy } = getPreferences(await this.userRepository.getMetadata(ownerId));
-        const day =
-          memories.enabled && onThisDayPushDay(memories.pushTime, memories.pushTimeZone || serverZone, since, now);
-        if (!day || sent[ownerId] === day) {
+        if (!memories.enabled || !memories.onThisDayPush) {
           continue;
         }
-        // what the owner's memories list shows them, with sensitive items counted as hidden: a notification
-        // shows on a lock screen, whatever a session would show
-        const curation = await this.curationFilter(ownerId, {});
-        const items = curation
-          ? await this.memoryRepository.getOnThisDayItems(ownerId, day, {
-              ...curation,
-              hiddenContent: { userId: ownerId, ...privacy.suppression, includeNsfw: true },
-            })
-          : [];
-        const years =
-          items.length > 0 ? Number(day.slice(0, 4)) - new Date(items[0].localDateTime).getUTCFullYear() : 0;
-        if (years < 1) {
-          continue;
+        // FL-2019: each phone by its own clock; one that has not said its zone goes by the account's
+        for (const { zone, key: sentKey, deviceIds } of await this.onThisDayClocks(ownerId, zones)) {
+          const day = onThisDayPushDay(memories.pushTime, zone || memories.pushTimeZone || serverZone, since, now);
+          if (!day || sent[sentKey] === day) {
+            continue;
+          }
+          // what the owner's memories list shows them, with sensitive items counted as hidden: a notification
+          // shows on a lock screen, whatever a session would show
+          const curation = await this.curationFilter(ownerId, {});
+          const items = curation
+            ? await this.memoryRepository.getOnThisDayItems(ownerId, day, {
+                ...curation,
+                hiddenContent: { userId: ownerId, ...privacy.suppression, includeNsfw: true },
+              })
+            : [];
+          const years =
+            items.length > 0 ? Number(day.slice(0, 4)) - new Date(items[0].localDateTime).getUTCFullYear() : 0;
+          if (years < 1) {
+            continue;
+          }
+          const [best] = items;
+          const place = best.city?.trim() || undefined;
+          const count = best.yearCount;
+          const key = `memories-on-this-day${years === 1 ? '-one' : ''}${place ? '' : '-unnamed'}${count === 1 ? '-photo' : ''}`;
+          const args = {
+            ...(years === 1 ? {} : { years }),
+            ...(place ? { place } : {}),
+            ...(count === 1 ? {} : { count }),
+          };
+          const ago = years === 1 ? '1 year ago' : `${years} years ago`;
+          const photos = count === 1 ? '1 photo' : `${count} photos`;
+          // saved before the push, in one statement, and kept even when queueing reports an error (the job may
+          // exist anyway): a stop or a failure from here on can lose today's push but never send it twice
+          await this.systemMetadataRepository.setEntry(ON_THIS_DAY_STATE, 'sent', sentKey, day);
+          sent[sentKey] = day;
+          await this.eventRepository.emit('PushNotify', {
+            type: PushEventType.Memories,
+            userIds: [ownerId],
+            title: `On this day, ${ago}`,
+            body: place ? `${place} · ${photos}` : photos,
+            systemTemplate: { version: 1, key, args } as SystemNotificationTemplate,
+            data: { kind: 'on-this-day', years },
+            assetIds: items.map(({ id }) => id),
+            dedupeKey: `memories/${sentKey}/${day}`,
+            ...(deviceIds && { deviceIds }),
+          });
         }
-        const [best] = items;
-        const place = best.city?.trim() || undefined;
-        const count = best.yearCount;
-        const key = `memories-on-this-day${years === 1 ? '-one' : ''}${place ? '' : '-unnamed'}${count === 1 ? '-photo' : ''}`;
-        const args = {
-          ...(years === 1 ? {} : { years }),
-          ...(place ? { place } : {}),
-          ...(count === 1 ? {} : { count }),
-        };
-        const ago = years === 1 ? '1 year ago' : `${years} years ago`;
-        const photos = count === 1 ? '1 photo' : `${count} photos`;
-        // saved before the push, in one statement, and kept even when queueing reports an error (the job may
-        // exist anyway): a stop or a failure from here on can lose today's push but never send it twice
-        await this.systemMetadataRepository.setEntry(ON_THIS_DAY_STATE, 'sent', ownerId, day);
-        sent[ownerId] = day;
-        await this.eventRepository.emit('PushNotify', {
-          type: PushEventType.Memories,
-          userIds: [ownerId],
-          title: `On this day, ${ago}`,
-          body: place ? `${place} · ${photos}` : photos,
-          systemTemplate: { version: 1, key, args } as SystemNotificationTemplate,
-          data: { kind: 'on-this-day', years },
-          assetIds: items.map(({ id }) => id),
-          dedupeKey: `memories/${ownerId}/${day}`,
-        });
       } catch (error) {
         // one person's trouble never costs the others their notification
         this.logger.warn(`Could not send an On this day notification to ${ownerId}: ${error}`);

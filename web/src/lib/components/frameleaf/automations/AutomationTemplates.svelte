@@ -1,4 +1,4 @@
-<script lang="ts">
+<script lang="ts" module>
   /**
    * The template library (FL-1970, prototype Automations.jsx `Home`, "Templates"): how many match, a
    * search, the category tabs, and a card per template with its icon, title and description. The first
@@ -6,6 +6,47 @@
    * template to the page, which asks for its blanks (if any) and opens it unsaved.
    */
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import {
+    mdiAccountStarOutline,
+    mdiBriefcaseOutline,
+    mdiBriefcaseVariantOutline,
+    mdiCalculatorVariantOutline,
+    mdiCalendarHeart,
+    mdiCalendarStar,
+    mdiCameraMeteringMatrix,
+    mdiCardAccountDetailsOutline,
+    mdiCardAccountMailOutline,
+    mdiChefHat,
+    mdiClockEditOutline,
+    mdiCloudArrowUpOutline,
+    mdiCloudCheckVariantOutline,
+    mdiCopyright,
+    mdiDeleteAlertOutline,
+    mdiDogSide,
+    mdiDraw,
+    mdiEmoticonOutline,
+    mdiFileDocumentAlertOutline,
+    mdiHalloween,
+    mdiHeartMultipleOutline,
+    mdiHeartPulse,
+    mdiImageSizeSelectSmall,
+    mdiMapClockOutline,
+    mdiMapMarkerQuestionOutline,
+    mdiPalette,
+    mdiPlaySpeed,
+    mdiQuadcopter,
+    mdiRecordRec,
+    mdiStarCheckOutline,
+    mdiStarCircleOutline,
+    mdiStarHalfFull,
+    mdiTagRemoveOutline,
+    mdiTruckDeliveryOutline,
+    mdiTruckFastOutline,
+    mdiVideo4kBox,
+    mdiWallpaper,
+    mdiWeatherSunset,
+    mdiWebhook,
+  } from '$lib/frameleaf/automation-template-icons';
   import {
     filterTemplates,
     TEMPLATE_CATEGORIES,
@@ -15,51 +56,184 @@
   import type { PluginTemplateResponseDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
+    mdiAccountBoxOutline,
+    mdiAccountCheckOutline,
+    mdiAccountGroupOutline,
     mdiAccountMultipleOutline,
     mdiAccountOffOutline,
-    mdiBriefcaseOutline,
-    mdiBriefcaseVariantOutline,
+    mdiAccountQuestionOutline,
+    mdiAirplane,
+    mdiAlertOutline,
+    mdiBank,
+    mdiBeach,
+    mdiBlur,
+    mdiCakeVariantOutline,
+    mdiCalendarRange,
+    mdiCallSplit,
     mdiCameraFrontVariant,
     mdiCameraIris,
+    mdiCellphoneArrowDown,
     mdiCellphoneScreenshot,
-    mdiClockEditOutline,
+    mdiCheckCircleOutline,
+    mdiCityVariantOutline,
     mdiCloudAlertOutline,
     mdiCloudCheckOutline,
-    mdiCopyright,
+    mdiCloudUploadOutline,
+    mdiCodeBraces,
     mdiDownloadOutline,
+    mdiEarth,
     mdiFileImageOutline,
+    mdiFilmstrip,
     mdiHeartOutline,
+    mdiHiking,
+    mdiHistory,
     mdiHomeHeart,
     mdiHomeOutline,
+    mdiHumanCane,
+    mdiImageMultipleOutline,
+    mdiLayersOutline,
+    mdiLeaf,
+    mdiLockOutline,
+    mdiMagnify,
+    mdiMapMarkerOffOutline,
+    mdiMapMarkerRadiusOutline,
+    mdiMessageImageOutline,
+    mdiMotionPlayOutline,
+    mdiMovieOpenCheckOutline,
+    mdiPanorama,
+    mdiPartyPopper,
+    mdiPaw,
+    mdiPawOutline,
+    mdiPineTree,
+    mdiPlayBoxMultipleOutline,
+    mdiPlayBoxOutline,
+    mdiReceiptTextOutline,
+    mdiRing,
+    mdiRobotOutline,
+    mdiShieldAccountOutline,
+    mdiShieldCheckOutline,
+    mdiSilverwareForkKnife,
+    mdiSnowflake,
+    mdiSourceBranch,
+    mdiSpeedometerSlow,
+    mdiStarOutline,
+    mdiTextRecognition,
+    mdiTimerOutline,
+    mdiTimerSandEmpty,
+    mdiViewDashboardOutline,
+    mdiWeatherNight,
+  } from '@mdi/js';
+  /** The icons the shipped templates name (their `icon` is an @mdi/js export name); any other gets the automation icon. */
+  const ICONS: Record<string, string> = {
+    mdiAccountBoxOutline,
+    mdiAccountCheckOutline,
+    mdiAccountGroupOutline,
+    mdiAccountMultipleOutline,
+    mdiAccountOffOutline,
+    mdiAccountQuestionOutline,
+    mdiAccountStarOutline,
+    mdiAirplane,
+    mdiAlertOutline,
+    mdiBank,
+    mdiBeach,
+    mdiBlur,
+    mdiBriefcaseOutline,
+    mdiBriefcaseVariantOutline,
+    mdiCakeVariantOutline,
+    mdiCalculatorVariantOutline,
+    mdiCalendarHeart,
+    mdiCalendarRange,
+    mdiCalendarStar,
+    mdiCallSplit,
+    mdiCameraFrontVariant,
+    mdiCameraIris,
+    mdiCameraMeteringMatrix,
+    mdiCardAccountDetailsOutline,
+    mdiCardAccountMailOutline,
+    mdiCellphoneArrowDown,
+    mdiCellphoneScreenshot,
+    mdiCheckCircleOutline,
+    mdiChefHat,
+    mdiCityVariantOutline,
+    mdiClockEditOutline,
+    mdiCloudAlertOutline,
+    mdiCloudArrowUpOutline,
+    mdiCloudCheckOutline,
+    mdiCloudCheckVariantOutline,
+    mdiCloudUploadOutline,
+    mdiCodeBraces,
+    mdiCopyright,
+    mdiDeleteAlertOutline,
+    mdiDogSide,
+    mdiDownloadOutline,
+    mdiDraw,
+    mdiEarth,
+    mdiEmoticonOutline,
+    mdiFileDocumentAlertOutline,
+    mdiFileImageOutline,
+    mdiFilmstrip,
+    mdiHalloween,
+    mdiHeartMultipleOutline,
+    mdiHeartOutline,
+    mdiHeartPulse,
+    mdiHiking,
+    mdiHistory,
+    mdiHomeHeart,
+    mdiHomeOutline,
+    mdiHumanCane,
     mdiImageMultipleOutline,
     mdiImageSizeSelectSmall,
     mdiLayersOutline,
-    mdiMagnify,
+    mdiLeaf,
+    mdiLockOutline,
     mdiMapClockOutline,
     mdiMapMarkerOffOutline,
     mdiMapMarkerQuestionOutline,
     mdiMapMarkerRadiusOutline,
     mdiMessageImageOutline,
     mdiMotionPlayOutline,
+    mdiMovieOpenCheckOutline,
+    mdiPalette,
     mdiPanorama,
+    mdiPartyPopper,
+    mdiPaw,
+    mdiPawOutline,
+    mdiPineTree,
+    mdiPlayBoxMultipleOutline,
     mdiPlayBoxOutline,
     mdiPlaySpeed,
     mdiQuadcopter,
+    mdiReceiptTextOutline,
+    mdiRecordRec,
     mdiRing,
-    mdiRobotOutline,
     mdiShieldAccountOutline,
+    mdiShieldCheckOutline,
+    mdiSilverwareForkKnife,
+    mdiSnowflake,
+    mdiSourceBranch,
+    mdiSpeedometerSlow,
+    mdiStarCheckOutline,
+    mdiStarCircleOutline,
     mdiStarHalfFull,
     mdiStarOutline,
     mdiTagRemoveOutline,
     mdiTextRecognition,
     mdiTimerOutline,
+    mdiTimerSandEmpty,
     mdiTruckDeliveryOutline,
+    mdiTruckFastOutline,
     mdiVideo4kBox,
     mdiViewDashboardOutline,
     mdiWallpaper,
     mdiWeatherNight,
+    mdiWeatherSunset,
     mdiWebhook,
-  } from '@mdi/js';
+  };
+  export const templateIcon = (name: string | undefined) =>
+    name && Object.hasOwn(ICONS, name) ? ICONS[name] : mdiRobotOutline;
+</script>
+
+<script lang="ts">
   import { t } from 'svelte-i18n';
 
   let {
@@ -74,52 +248,8 @@
   /** Cards shown before "Show all", as in the prototype. */
   const PAGE = 24;
 
-  /** The icons the shipped templates name (their `icon` is an @mdi/js export name); any other gets the automation icon. */
-  const ICONS: Record<string, string> = {
-    mdiAccountMultipleOutline,
-    mdiAccountOffOutline,
-    mdiBriefcaseOutline,
-    mdiBriefcaseVariantOutline,
-    mdiCameraFrontVariant,
-    mdiCameraIris,
-    mdiCellphoneScreenshot,
-    mdiClockEditOutline,
-    mdiCloudAlertOutline,
-    mdiCloudCheckOutline,
-    mdiCopyright,
-    mdiDownloadOutline,
-    mdiFileImageOutline,
-    mdiHeartOutline,
-    mdiHomeHeart,
-    mdiHomeOutline,
-    mdiImageMultipleOutline,
-    mdiImageSizeSelectSmall,
-    mdiLayersOutline,
-    mdiMapClockOutline,
-    mdiMapMarkerOffOutline,
-    mdiMapMarkerQuestionOutline,
-    mdiMapMarkerRadiusOutline,
-    mdiMessageImageOutline,
-    mdiMotionPlayOutline,
-    mdiPanorama,
-    mdiPlayBoxOutline,
-    mdiPlaySpeed,
-    mdiQuadcopter,
-    mdiRing,
-    mdiShieldAccountOutline,
-    mdiStarHalfFull,
-    mdiStarOutline,
-    mdiTagRemoveOutline,
-    mdiTextRecognition,
-    mdiTimerOutline,
-    mdiTruckDeliveryOutline,
-    mdiVideo4kBox,
-    mdiViewDashboardOutline,
-    mdiWallpaper,
-    mdiWeatherNight,
-    mdiWebhook,
-  };
-  const iconFor = (name: string | undefined) => (name && Object.hasOwn(ICONS, name) ? ICONS[name] : mdiRobotOutline);
+  /** FL-1978: a template with blocks only Advanced can show carries them as a `tree`. */
+  const isAdvanced = (template: PluginTemplateResponseDto) => !!template.tree?.length;
 
   const id = $props.id();
   let category = $state<TemplateCategory>('all');
@@ -198,7 +328,10 @@
           {@const text = textOf(template)}
           <li>
             <button type="button" class="card" onclick={() => onChoose(template)}>
-              <span class="icon" aria-hidden="true"><Icon icon={iconFor(template.icon)} size="22" /></span>
+              <span class="top">
+                <span class="icon" aria-hidden="true"><Icon icon={templateIcon(template.icon)} size="22" /></span>
+                {#if isAdvanced(template)}<span class="pill">{$t('automation_mode_advanced')}</span>{/if}
+              </span>
               <strong>{text.title}</strong>
               <span class="description">{text.description}</span>
             </button>
@@ -336,6 +469,21 @@
   .card strong {
     font-weight: 600;
     overflow-wrap: anywhere;
+  }
+  .top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--fl-space-2);
+  }
+  /* prototype automations.css `.au-pill.ai`: a template only Advanced can show */
+  .pill {
+    padding: var(--fl-space-half) var(--fl-space-2);
+    border-radius: var(--fl-radius-pill);
+    background: var(--fl-ai-soft);
+    color: var(--fl-ai);
+    font-size: var(--fl-font-micro);
+    font-weight: 600;
   }
   .icon {
     display: grid;

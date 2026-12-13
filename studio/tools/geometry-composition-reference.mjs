@@ -128,7 +128,9 @@ export function compositionSourcesFor(sourceSha256) {
     // FL-1629 title strikethrough, all caps and small caps change text style and its painters only, no composition or raster producer.
     sourceSha256 === 'ca11897d8a9deadd24086a1c4917ffc2869a957bc1777f51f45b5fcb1c045fb1' ||
     // FL-2064 the clip menu's Cloud caption count changes the menu only, no composition or raster producer.
-    sourceSha256 === 'bb250376b4b1d9681e792d61ed6867065032bebe4107827239665c77b80df379'
+    sourceSha256 === 'bb250376b4b1d9681e792d61ed6867065032bebe4107827239665c77b80df379' ||
+    // FL-1629 title strokes, shadows and gradient change text style and its painters only, no composition or raster producer.
+    sourceSha256 === 'b7260140903f8b881c20680d97bcfed90a0da19d85fb0e46baa1ee12692938e2'
   )
     return {
       ...COMPOSITION_SOURCES,

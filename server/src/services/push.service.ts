@@ -49,6 +49,7 @@ import { loadInstanceIdentity, readCloudLink } from 'src/utils/frameleaf-cloud-g
 import { FrameleafCloudError } from 'src/utils/frameleaf-cloud.js';
 import { entitlementFlags, isLicensed } from 'src/utils/frameleaf-license.js';
 import {
+  PUSH_DEVICE_ZONES,
   PUSH_GATEWAY_CONCURRENCY,
   PUSH_GATEWAY_MAX_ATTEMPTS,
   PushNotice,
@@ -59,6 +60,7 @@ import {
   collapseIdOf,
   isGatewayToken,
   liveActivityPlanOf,
+  pushDeviceZonesOf,
   pushTtlSec,
   unifiedPushPlaintextOf,
 } from 'src/utils/frameleaf-push.js';
@@ -277,6 +279,7 @@ export class PushService {
       unifiedPushPublicKey: unifiedPush?.p256dh ?? null,
       unifiedPushAuth: unifiedPush?.auth ?? null,
     });
+    await this.saveTimeZone(device.id, dto.timeZone);
     this.logger.log(
       `Push device ${device.id} (${device.platform}${unifiedPush ? ', UnifiedPush' : ''}) registered for user ${auth.user.id}`,
     );
@@ -284,6 +287,17 @@ export class PushService {
       available: true,
       reason: null,
     });
+  }
+
+  /** FL-2019: a notification sent at a time of day goes by the device's own clock. */
+  private async saveTimeZone(deviceId: string, timeZone?: string) {
+    if (!timeZone) {
+      return;
+    }
+    const zones = pushDeviceZonesOf(await this.systemMetadataRepository.get(PUSH_DEVICE_ZONES));
+    if (zones[deviceId] !== timeZone) {
+      await this.systemMetadataRepository.setEntry(PUSH_DEVICE_ZONES, 'zones', deviceId, timeZone);
+    }
   }
 
   async update(auth: AuthDto, dto: PushDeviceUpdateDto): Promise<PushDeviceResponseDto> {
@@ -336,6 +350,9 @@ export class PushService {
           : unifiedPushChanges.unifiedPushEndpoint,
     });
     const device = await this.devices.update(sessionId, changes);
+    if (device) {
+      await this.saveTimeZone(device.id, dto.timeZone);
+    }
     if (!device) {
       // the conditional write kept the endpoint: the token it relied on has gone since it was read
       if (unifiedPushChanges.unifiedPushEndpoint === null && (await this.devices.getBySession(sessionId))) {
@@ -637,7 +654,9 @@ export class PushService {
       }
     }
     let devices = (await this.devices.getDeliveryTargets([...recipients])).filter(
-      (device) => !device.disabledEvents.includes(notice.type) || !!(notice.render && liveActivityPlanOf(notice)?.end),
+      (device) =>
+        (!notice.deviceIds || notice.deviceIds.includes(device.id)) &&
+        (!device.disabledEvents.includes(notice.type) || !!(notice.render && liveActivityPlanOf(notice)?.end)),
     );
     if (notice.backupDeviceKey) {
       const linked = devices.filter((device) => device.backupDeviceKey === notice.backupDeviceKey);

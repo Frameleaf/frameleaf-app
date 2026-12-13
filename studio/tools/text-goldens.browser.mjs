@@ -32,6 +32,7 @@ const goldensPath = path.join(studio, 'spec/goldens/text.json');
 const SOURCE_ROOTS = [
   'src/shared/typography', 'src/features/export/utils/canvas-item-renderer/text.ts', 'src/features/keyframes/utils/animated-text-item.ts',
   'src/runtime/composition-runtime/utils/text-layout.ts', 'src/shared/utils/text-item-spans.ts',
+  'src/shared/graphics/shapes/linear-gradient.ts',
 ];
 async function sourceDigest() {
   const files = [];
@@ -179,7 +180,7 @@ async function collect(origin, args, fonts, lists) {
         let state = {
           globalAlpha: 1, filter: 'none', fillStyle: '#000000', strokeStyle: '#000000', lineWidth: 1, lineJoin: 'miter', font: '10px sans-serif',
           letterSpacing: '0px', fontKerning: 'auto', textBaseline: 'alphabetic', textAlign: 'start',
-          shadowColor: null, shadowBlur: 0, shadowOffsetX: 0, shadowOffsetY: 0, transforms: [],
+          shadowColor: null, shadowBlur: 0, shadowOffsetX: 0, shadowOffsetY: 0, transforms: [], aside: 0,
         };
         const drawn = () => {
           const t = state.transforms;
@@ -196,8 +197,10 @@ async function collect(origin, args, fonts, lists) {
             motion = { dx: t[0][1], dy: t[0][2], pivotX: t[1][1], pivotY: t[1][2], rotation: rotate ? rotate[1] : 0, scale: scale ? scale[1] : 1 };
           }
           const blur = state.filter === 'none' ? 0 : Number(/^blur\((.+)px\)$/.exec(state.filter)[1]);
-          const shadow = state.shadowColor === null ? null : { color: state.shadowColor, blur: state.shadowBlur, offsetX: state.shadowOffsetX, offsetY: state.shadowOffsetY };
-          return { shadow, alpha: state.globalAlpha, blur, motion };
+          const shadow = state.shadowColor === null ? null : { color: state.shadowColor, blur: state.shadowBlur, offsetX: state.shadowOffsetX + state.aside, offsetY: state.shadowOffsetY };
+          // FL-1629: letters moved far aside leave only their shadow in the frame.
+          if (state.aside !== 0 && Math.abs(state.aside) < 16384) throw new Error(`letters drawn ${state.aside} px aside may reach the frame`);
+          return { shadow, alpha: state.globalAlpha, blur, motion, ...(state.aside === 0 ? {} : { shadowOnly: true }) };
         };
         const text = (op, string, x, y, extra) => {
           if (state.textBaseline !== 'alphabetic' || state.textAlign !== 'left') throw new Error('text must be drawn left-aligned on the alphabetic baseline');
@@ -227,6 +230,18 @@ async function collect(origin, args, fonts, lists) {
           },
           fillText(string, x, y) { text('fill', string, x, y, { color: state.fillStyle }); },
           strokeText(string, x, y) { text('stroke', string, x, y, { color: state.strokeStyle, lineWidth: state.lineWidth, join: state.lineJoin }); },
+          getTransform() {
+            if (state.transforms.length > 0) throw new Error('unexpected getTransform');
+            return { a: 1, b: 0, c: 0, d: 1, e: state.aside, f: 0 };
+          },
+          setTransform(a, b, c, d, e, f) {
+            if (a !== 1 || b !== 0 || c !== 0 || d !== 1 || f !== 0 || state.transforms.length > 0) throw new Error('unexpected setTransform');
+            state.aside = e;
+          },
+          createLinearGradient(x1, y1, x2, y2) {
+            const stops = [];
+            return Object.defineProperty({ gradient: { x1, y1, x2, y2, stops } }, 'addColorStop', { value: (at, color) => { stops.push([at, color]); } });
+          },
           translate(x, y) { state.transforms.push(['translate', x, y]); },
           rotate(angle) { state.transforms.push(['rotate', angle]); },
           scale(x, y) { state.transforms.push(['scale', x, y]); },

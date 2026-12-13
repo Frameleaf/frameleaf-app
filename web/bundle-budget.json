@@ -6,7 +6,7 @@
     "/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 1085856,
     "/(user)/albums/cleanup": 705429,
     "/(user)/archive/[[photos=photos]]/[[assetId=id]]": 933459,
-    "/(user)/automations": 713549,
+    "/(user)/automations": 733029,
     "/(user)/best-photos/[[photos=photos]]/[[assetId=id]]": 937852,
     "/(user)/buy": 669668,
     "/(user)/create": 685934,
@@ -106,13 +106,13 @@
     "/photography/pay/[slug]": 470267,
     "/photography/sign/[token]": 471129,
     "/studio/[id]": 487004,
-    "messages/automations": 7251,
+    "messages/automations": 14331,
     "messages/boards": 4653,
     "messages/clients": 22643,
     "messages/core": 199748,
     "messages/rest": 45509,
     "messages/settings": 270313,
-    "messages/studio": 13692
+    "messages/studio": 14464
   },
   "raises": [
     {
@@ -821,6 +821,74 @@
       "removed": 0,
       "routes": {
         "/(user)/feed": 13260
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 772,
+      "date": "2026-12-12",
+      "raised": 1,
+      "reason": "FL-1026: the Through the years dialog strings in the Studio messages, in eleven languages",
+      "removed": 0,
+      "routes": {
+        "messages/studio": 772
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 21734,
+      "date": "2026-12-12",
+      "raised": 2,
+      "reason": "FL-1978: Advanced canvas for automations, and photos waiting for an answer",
+      "removed": 0,
+      "routes": {
+        "/(user)/automations": 19480,
+        "messages/automations": 2254
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 340968,
+      "date": "2026-12-12",
+      "raised": 35,
+      "reason": "FL-1979: icons for the new automation templates, which every page loads with the other icons, and the template text in messages/automations",
+      "removed": 0,
+      "routes": {
+        "/": 9482,
+        "/admin": 9479,
+        "/admin/jobs-status": 9478,
+        "/admin/library-management/(list)": 9476,
+        "/admin/library-management/(list)/new": 9477,
+        "/admin/library-management/[id]": 9476,
+        "/admin/library-management/[id]/edit": 9476,
+        "/admin/maintenance": 9479,
+        "/admin/maintenance/integrity-report/[type]": 9480,
+        "/admin/physical-deduplication": 9478,
+        "/admin/processing-destinations": 9478,
+        "/admin/queues": 9477,
+        "/admin/queues/[name]": 9477,
+        "/admin/render-workers": 9478,
+        "/admin/server-status": 9480,
+        "/admin/system-settings": 9483,
+        "/admin/user-management": 9478,
+        "/admin/users/(list)": 9477,
+        "/admin/users/(list)/new": 9478,
+        "/admin/users/[id]": 9478,
+        "/admin/users/[id]/edit": 9478,
+        "/auth/allow-app": 10406,
+        "/auth/allow-extension": 10398,
+        "/auth/change-password": 10436,
+        "/auth/choose-password": 10408,
+        "/auth/login": 10197,
+        "/auth/logout": 10408,
+        "/auth/pin-prompt": 10414,
+        "/link": 9490,
+        "/maintenance": 11789,
+        "/photography/gallery/[id]": 11906,
+        "/photography/invoice/[token]": 10429,
+        "/photography/pay/[slug]": 10406,
+        "/photography/sign/[token]": 10412,
+        "messages/automations": 4826
       }
     }
   ]

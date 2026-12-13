@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { defaults } from 'src/dtos/config.dto.js';
 import { SearchFacetField } from 'src/dtos/search.dto.js';
-import { AssetType, AssetVisibility } from 'src/enum.js';
+import { AssetType, AssetVisibility, MemoryType } from 'src/enum.js';
 import { LIBRARY_TEXT_NOTICE, McpService } from 'src/services/mcp.service.js';
-import { GRID_URI } from 'src/utils/mcp-app-grid.js';
+import { GRID_URI, RECAP_URI } from 'src/utils/mcp-app-grid.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import { newTestService } from 'test/utils.js';
 
@@ -31,6 +31,7 @@ describe(McpService.name, () => {
   const tagAssets = vi.fn();
   const searchMetadata = vi.fn();
   const searchFacets = vi.fn();
+  const searchMemories = vi.fn();
   const previewUrl = vi.fn((id: string) => Promise.resolve(`https://example.test/preview/${id}`));
   let hiddenContent: AuthDto['hiddenContent'];
   let resource: string | null;
@@ -60,6 +61,7 @@ describe(McpService.name, () => {
       assets: { get: getAsset },
       assistant: { ask: askAssistant },
       albums: { get: getAlbum, getAll: getAllAlbums, create: createAlbum, addAssets },
+      memories: { search: searchMemories },
       search: { searchMetadata, searchFacets },
       tags: { addAssets: tagAssets },
     });
@@ -453,6 +455,7 @@ describe(McpService.name, () => {
       'list_people',
       'list_places',
       'get_memories',
+      'get_recap',
     ];
     for (const name of readTools) {
       expect(tools.find((tool) => tool.name === name)?.description).toContain(LIBRARY_TEXT_NOTICE);
@@ -575,24 +578,25 @@ describe(McpService.name, () => {
   describe('the grid card in chat apps (FL-1015)', () => {
     const lockedId = '6f1b8e0a-2c3d-4e5f-8a9b-0c1d2e3f4a5b';
 
-    it('lists the grid resource and audits each fetch of it', async () => {
+    it.each([GRID_URI, RECAP_URI])('lists %s and audits each fetch of it', async (uri) => {
       resource = 'https://photos.example.test/api/mcp';
       await connect('library:read');
 
       const { resources } = await client.listResources();
-      expect(resources).toEqual([expect.objectContaining({ uri: GRID_URI, mimeType: 'text/html;profile=mcp-app' })]);
+      expect(resources.map((resource) => resource.uri)).toEqual([GRID_URI, RECAP_URI]);
+      expect(resources).toContainEqual(expect.objectContaining({ uri, mimeType: 'text/html;profile=mcp-app' }));
 
-      const { contents } = await client.readResource({ uri: GRID_URI });
+      const { contents } = await client.readResource({ uri });
       expect(contents).toHaveLength(1);
       expect(contents[0]).toMatchObject({
-        uri: GRID_URI,
+        uri,
         mimeType: 'text/html;profile=mcp-app',
         _meta: { ui: { csp: { resourceDomains: ['https://photos.example.test'] } } },
       });
       expect('text' in contents[0] && contents[0].text).toContain('ui/initialize');
       const [event] = mocks.accountEvent.create.mock.calls.at(-1)!;
       expect(event).toMatchObject({ action: 'mcp-ui-fetched', subject: 'Test app' });
-      expect(JSON.parse(event.detail!)).toEqual({ clientId: 'client', grantId: 'grant', resource: GRID_URI });
+      expect(JSON.parse(event.detail!)).toEqual({ clientId: 'client', grantId: 'grant', resource: uri });
 
       await expect(client.readResource({ uri: 'ui://frameleaf/other' })).rejects.toThrow();
       expect(mocks.accountEvent.create).toHaveBeenCalledTimes(1);
@@ -654,6 +658,75 @@ describe(McpService.name, () => {
       });
       // the signed URLs reach the card only, never the model's text
       expect(content[0].text).not.toContain('preview');
+    });
+
+    it('links get_recap to the recap card, with the newest week and only its visible photos', async () => {
+      resource = 'https://photos.example.test/api/mcp';
+      await connect('library:read');
+      vi.spyOn(sut, 'getConfig').mockResolvedValue({
+        ...defaults,
+        server: { ...defaults.server, name: 'Home archive' },
+      });
+      const recapId = '2f0c3b9e-6f1d-4c55-9c0e-7a4d1b2c3d4e';
+      const photo = (id: string, visibility = AssetVisibility.Timeline) => ({ id, visibility });
+      const data = { title: 'Your week: Banff', assetCount: 212 };
+      searchMemories.mockResolvedValue([
+        { id: 'story', data: { title: 'A trip' }, assets: [photo(assetId)] },
+        { id: 'empty', data, recap: { week: '2026-11-09' }, assets: [photo(lockedId, AssetVisibility.Locked)] },
+        {
+          id: recapId,
+          data,
+          recap: { week: '2026-11-02' },
+          assets: [photo(assetId), photo(lockedId, AssetVisibility.Locked), photo(otherAssetId)],
+        },
+        { id: 'older', data, recap: { week: '2026-10-26' }, assets: [photo(assetId)] },
+      ]);
+      mocks.asset.isCastable.mockImplementation((id: string) => Promise.resolve(id === assetId));
+
+      const { tools } = await client.listTools();
+      expect(tools.find(({ name }) => name === 'get_recap')?._meta).toEqual({
+        ui: { resourceUri: RECAP_URI },
+        'ui/resourceUri': RECAP_URI,
+      });
+
+      const result = await client.callTool({ name: 'get_recap', arguments: {} });
+
+      expect(searchMemories).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ type: MemoryType.EventStory, isTrashed: false }),
+      );
+      expect(result.structuredContent).toEqual({
+        data: {
+          recap: {
+            id: recapId,
+            title: 'Your week: Banff',
+            weekOf: '2026-11-02',
+            newCount: 212,
+            assets: [{ id: assetId }, { id: otherAssetId }],
+          },
+        },
+      });
+      expect(JSON.stringify(result)).not.toContain(lockedId);
+      expect(previewUrl.mock.calls).toEqual([[assetId]]);
+      expect(result._meta).toEqual({
+        'frameleaf/grid': {
+          serverName: 'Home archive',
+          total: 212,
+          week: '2026-11-02',
+          items: [{ url: `https://example.test/preview/${assetId}`, alt: '' }],
+          openUrl: `https://photos.example.test/memories/${recapId}`,
+        },
+      });
+    });
+
+    it('answers get_recap with null and no card before the first recap', async () => {
+      await connect('library:read');
+      searchMemories.mockResolvedValue([{ id: 'story', data: { title: 'A trip' }, assets: [] }]);
+
+      const result = await client.callTool({ name: 'get_recap', arguments: {} });
+
+      expect(result.structuredContent).toEqual({ data: { recap: null } });
+      expect(result._meta).toBeUndefined();
     });
 
     it('keeps search results when signing preview URLs for the grid card fails', async () => {

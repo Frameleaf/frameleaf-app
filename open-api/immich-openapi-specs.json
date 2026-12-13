@@ -71843,7 +71843,7 @@
     },
     "/studio/movies": {
       "post": {
-        "description": "Queues a movie made from one album, memory or set of photos and videos you can read: the best moments, cut on the bars of music made for it (a mood) or of a song from your library (an audio file, or a video whose soundtrack is used), with a title at the start. It is saved as a Studio project; nothing reaches the library until it is exported. With `previousId` the new cut is saved as the next revision of the earlier version’s project, so the earlier cut stays in its history. Follow the job here or in Activity (`/media-operations/{id}`).",
+        "description": "Queues a movie made from one album, memory or set of photos and videos you can read: the best moments, cut on the bars of music made for it (a mood) or of a song from your library (an audio file, or a video whose soundtrack is used), with a title at the start. It is saved as a Studio project; nothing reaches the library until it is exported. With `previousId` the new cut is saved as the next revision of the earlier version’s project, so the earlier cut stays in its history. Follow the job here or in Activity (`/media-operations/{id}`). With `personId` and `template: through-the-years` it is instead one photo of that person for each year of their life (each month while under three), every face lined up, with the year on each and music only if asked for; fewer than 8 periods is refused with a message that says so.",
         "operationId": "createStudioMovie",
         "parameters": [],
         "requestBody": {
@@ -71939,6 +71939,63 @@
           }
         ],
         "summary": "List songs for a movie",
+        "tags": [
+          "Studio projects"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.3.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.3.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/studio/movies/through-the-years": {
+      "get": {
+        "description": "The photo that would be picked for each year of one of your people (each month while they are under three, when their date of birth is known), oldest first, with where the face is in it. Only photos this session shows of your own library are used, which includes what partners share with you; Locked photos and photos your Locked rules hide are never picked. Make the movie with `POST /studio/movies` (`personId` and `template`); it needs at least `minimumPeriods` periods.",
+        "operationId": "getStudioMovieYears",
+        "parameters": [
+          {
+            "name": "personId",
+            "required": true,
+            "in": "query",
+            "description": "One of your people",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioMovieYearsDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Preview a Through the years movie",
         "tags": [
           "Studio projects"
         ],
@@ -87883,6 +87940,94 @@
           "Workflows"
         ],
         "x-immich-permission": "workflow.read"
+      }
+    },
+    "/workflows/suggestions": {
+      "get": {
+        "description": "Up to three templates with the most photos in your library they would help with, leaving out ones you set up or dismissed. Counted in the background: the first answer can be empty.",
+        "operationId": "getWorkflowSuggestions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WorkflowSuggestionResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Suggested templates",
+        "tags": [
+          "Workflows"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.0.0",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "workflow.read"
+      }
+    },
+    "/workflows/suggestions/dismiss": {
+      "post": {
+        "description": "Stop suggesting this template.",
+        "operationId": "dismissWorkflowSuggestion",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowSuggestionDismissDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Dismiss a suggestion",
+        "tags": [
+          "Workflows"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.0.0",
+            "state": "Added"
+          }
+        ],
+        "x-immich-permission": "workflow.update"
       }
     },
     "/workflows/test-run": {
@@ -125713,6 +125858,10 @@
             "minimum": 0,
             "type": "integer"
           },
+          "isFavorite": {
+            "description": "Whether the person the feed is for gave it their own heart",
+            "type": "boolean"
+          },
           "isPortrait": {
             "description": "Taller than wide",
             "type": "boolean"
@@ -135909,7 +136058,7 @@
             "type": "array"
           },
           "categories": {
-            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value",
+            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety, advanced; ignore any other value",
             "items": {
               "type": "string"
             },
@@ -135951,6 +136100,15 @@
           "title": {
             "description": "Template title",
             "type": "string"
+          },
+          "tree": {
+            "description": "For a template that needs Advanced: its actions and blocks, as a workflow tree. Build the automation from this instead of steps; a blank path steps.<index> means the action at that position in steps",
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "maxItems": 100,
+            "type": "array"
           },
           "trigger": {
             "enum": [
@@ -144948,12 +145106,16 @@
             "description": "Whether to make Mother's Day and Father's Day memories",
             "type": "boolean"
           },
+          "onThisDayPush": {
+            "description": "Whether to send one photo from this day in past years, at most once a day; on by default",
+            "type": "boolean"
+          },
           "pushTime": {
-            "description": "When the On this day notification arrives, as HH:mm on your clock",
+            "description": "When the On this day notification arrives, as HH:mm on each device's own clock",
             "type": "string"
           },
           "pushTimeZone": {
-            "description": "Your time zone for pushTime; empty follows the server",
+            "description": "The time zone for pushTime on a device that has not registered its own; empty follows the server",
             "type": "string"
           },
           "sidebarWeb": {
@@ -144970,6 +145132,7 @@
           "enabled",
           "occasionRegion",
           "occasions",
+          "onThisDayPush",
           "pushTime",
           "pushTimeZone",
           "sidebarWeb",
@@ -145008,13 +145171,17 @@
             "description": "Whether to make Mother's Day and Father's Day memories",
             "type": "boolean"
           },
+          "onThisDayPush": {
+            "description": "Whether to send one photo from this day in past years, at most once a day; on by default",
+            "type": "boolean"
+          },
           "pushTime": {
-            "description": "When the On this day notification arrives, as HH:mm on your clock",
+            "description": "When the On this day notification arrives, as HH:mm on each device's own clock",
             "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
             "type": "string"
           },
           "pushTimeZone": {
-            "description": "Your time zone for pushTime, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too",
+            "description": "The time zone for pushTime on a device that has not registered its own, such as America/Edmonton; empty follows the server, so a client that sets pushTime sends this too",
             "maxLength": 64,
             "type": "string"
           },
@@ -172391,7 +172558,7 @@
             "type": "array"
           },
           "categories": {
-            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value",
+            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety, advanced; ignore any other value",
             "items": {
               "type": "string"
             },
@@ -172433,6 +172600,15 @@
           "title": {
             "description": "Template title",
             "type": "string"
+          },
+          "tree": {
+            "description": "For a template that needs Advanced: its actions and blocks, as a workflow tree. Build the automation from this instead of steps; a blank path steps.<index> means the action at that position in steps",
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "maxItems": 100,
+            "type": "array"
           },
           "trigger": {
             "description": "Trigger to store on a workflow, for example CloudBackupFailed",
@@ -172581,7 +172757,7 @@
             "type": "array"
           },
           "categories": {
-            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety; ignore any other value",
+            "description": "Gallery categories, such as tidy, people, sharing, documents, travel, video, memories, work, safety, advanced; ignore any other value",
             "items": {
               "type": "string"
             },
@@ -172623,6 +172799,15 @@
           "title": {
             "description": "Template title",
             "type": "string"
+          },
+          "tree": {
+            "description": "For a template that needs Advanced: its actions and blocks, as a workflow tree. Build the automation from this instead of steps; a blank path steps.<index> means the action at that position in steps",
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "maxItems": 100,
+            "type": "array"
           },
           "trigger": {
             "$ref": "#/components/schemas/WorkflowTrigger",
@@ -174482,6 +174667,11 @@
             "minLength": 1,
             "type": "string"
           },
+          "timeZone": {
+            "description": "The device's own time zone, such as America/Edmonton, for notifications sent at a time of day; send it again when it changes. Without it the account's time zone is used",
+            "maxLength": 64,
+            "type": "string"
+          },
           "unifiedPushAuth": {
             "description": "The Web Push authentication secret (`auth`): 16 bytes, base64url (RFC 8291)",
             "maxLength": 64,
@@ -174679,6 +174869,11 @@
             "description": "A rotated APNs or FCM token",
             "maxLength": 4096,
             "minLength": 1,
+            "type": "string"
+          },
+          "timeZone": {
+            "description": "The device's own time zone, such as America/Edmonton, for notifications sent at a time of day; send it again when it changes. Without it the account's time zone is used",
+            "maxLength": 64,
             "type": "string"
           },
           "unifiedPushAuth": {
@@ -191568,7 +191763,7 @@
                 ]
               }
             ],
-            "description": "30, 60 or 180 seconds; a song shorter than this sets the length"
+            "description": "30, 60 or 180 seconds; a song shorter than this sets the length. Needed unless `template` is set"
           },
           "memoryId": {
             "description": "Make the movie from this memory",
@@ -191581,7 +191776,14 @@
             "description": "For `generated` music"
           },
           "music": {
-            "$ref": "#/components/schemas/StudioMovieMusicKind"
+            "$ref": "#/components/schemas/StudioMovieMusicKind",
+            "description": "Needed unless `template` is set"
+          },
+          "personId": {
+            "description": "Make the movie from photos of this person, one of your people; needs `template`",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
           },
           "previousId": {
             "description": "Try another version: the earlier job. Its project gets the new cut as a new revision, so the current one stays in its history.",
@@ -191600,16 +191802,20 @@
             "maxLength": 120,
             "type": "string"
           },
+          "template": {
+            "$ref": "#/components/schemas/StudioMovieTemplate",
+            "description": "With `personId`. The number of photos sets the length, so `lengthSeconds` is not used, and `music` may be left out for a movie without music"
+          },
           "title": {
             "description": "The title at the start; defaults to the source name",
             "maxLength": 80,
             "type": "string"
+          },
+          "yearLabels": {
+            "description": "For `through-the-years`: show the year on each photo. On when left out",
+            "type": "boolean"
           }
         },
-        "required": [
-          "lengthSeconds",
-          "music"
-        ],
         "type": "object"
       },
       "StudioMovieDto": {
@@ -191734,11 +191940,18 @@
             "nullable": true
           },
           "music": {
-            "$ref": "#/components/schemas/StudioMovieMusicKind"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StudioMovieMusicKind"
+              }
+            ],
+            "description": "Null for a movie without music",
+            "nullable": true
           },
           "musicImportId": {
-            "description": "The music, kept with the project",
+            "description": "The music, kept with the project; null for a movie without music",
             "format": "uuid",
+            "nullable": true,
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
             "type": "string"
           },
@@ -191872,6 +192085,106 @@
           "done"
         ],
         "type": "string"
+      },
+      "StudioMovieTemplate": {
+        "description": "`through-the-years`: one photo of a person for each year of their life, faces lined up",
+        "enum": [
+          "through-the-years"
+        ],
+        "type": "string"
+      },
+      "StudioMovieYearsDto": {
+        "properties": {
+          "lengthSeconds": {
+            "description": "How long the movie would run",
+            "format": "double",
+            "minimum": 0,
+            "type": "number"
+          },
+          "minimumPeriods": {
+            "description": "A movie needs at least this many periods",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "periods": {
+            "description": "The photo picked for each period, oldest first",
+            "items": {
+              "$ref": "#/components/schemas/StudioMovieYearsPeriod"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "lengthSeconds",
+          "minimumPeriods",
+          "periods"
+        ],
+        "type": "object"
+      },
+      "StudioMovieYearsFace": {
+        "properties": {
+          "height": {
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "width": {
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "x": {
+            "description": "Left edge, as a share of the photo’s width",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "y": {
+            "description": "Top edge, as a share of the photo’s height",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "height",
+          "width",
+          "x",
+          "y"
+        ],
+        "type": "object"
+      },
+      "StudioMovieYearsPeriod": {
+        "properties": {
+          "assetId": {
+            "description": "The photo picked for the period",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "face": {
+            "$ref": "#/components/schemas/StudioMovieYearsFace"
+          },
+          "key": {
+            "description": "`YYYY` for a year; `YYYY-MM` for a month, while the person is under three",
+            "type": "string"
+          },
+          "monthly": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "assetId",
+          "face",
+          "key",
+          "monthly"
+        ],
+        "type": "object"
       },
       "StudioPreviewDto": {
         "properties": {
@@ -208306,6 +208619,39 @@
           "id",
           "method",
           "storedSecrets"
+        ],
+        "type": "object"
+      },
+      "WorkflowSuggestionDismissDto": {
+        "properties": {
+          "templateKey": {
+            "description": "The template not to suggest again",
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "templateKey"
+        ],
+        "type": "object"
+      },
+      "WorkflowSuggestionResponseDto": {
+        "properties": {
+          "count": {
+            "description": "How many photos in your library it would help with",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "templateKey": {
+            "description": "The suggested template",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "templateKey"
         ],
         "type": "object"
       },
