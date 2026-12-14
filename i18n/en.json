@@ -25112,7 +25112,7 @@
   "frameleaf_userpage_turned_on_description": "{name}’s own choices, shown so you can help. Each person changes these in their own settings.",
   "frameleaf_userpage_undo": "Undo",
   "frameleaf_userpage_username": "Username",
-  "frameleaf_userpage_username_help": "They sign in with this and a password. Up to 64 characters: spaces and symbols are fine, except @. Capital letters don’t matter.",
+  "frameleaf_userpage_username_help": "They sign in with this and a password. Up to 64 characters: spaces and symbols are fine, except @. Capital letters in the username don’t matter.",
   "frameleaf_userpage_username_invalid": "Use up to 64 characters without @.",
   "frameleaf_userpage_username_taken": "Someone on this server already uses “{name}”. Try another.",
   "frameleaf_users_accounts_label": "Accounts",

@@ -146,7 +146,9 @@ describe('Users as People (FL-516)', () => {
 
     await fireEvent.input(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Sam Test' } });
     const box = screen.getByRole('textbox', { name: 'Username' });
-    await fireEvent.input(box, { target: { value: 'bad name!' } });
+    // leaving the box drops the spaces around the name, as saving does
+    await fireEvent.input(box, { target: { value: 'bad name! ' } });
+    await fireEvent.blur(box);
     expect(box).toHaveValue('bad name!');
     await fireEvent.click(screen.getByRole('button', { name: 'Add person' }));
 

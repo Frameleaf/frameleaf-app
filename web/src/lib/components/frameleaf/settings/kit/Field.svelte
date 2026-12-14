@@ -13,6 +13,7 @@
     describedBy,
     autocomplete = 'off',
     onChange,
+    onBlur,
   }: {
     label: string;
     value: string;
@@ -24,6 +25,7 @@
     describedBy?: string;
     autocomplete?: HTMLInputAttributes['autocomplete'];
     onChange?: (value: string) => void;
+    onBlur?: () => void;
   } = $props();
 </script>
 
@@ -39,6 +41,7 @@
   {disabled}
   {autocomplete}
   oninput={(event) => onChange?.(event.currentTarget.value)}
+  onblur={onBlur}
 />
 
 <style>

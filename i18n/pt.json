@@ -25210,7 +25210,7 @@
   "frameleaf_userpage_turned_on_description": "As escolhas próprias de {name}, mostradas para que possa ajudar. Cada pessoa altera-as nas suas próprias definições.",
   "frameleaf_userpage_undo": "Anular",
   "frameleaf_userpage_username": "Nome de utilizador",
-  "frameleaf_userpage_username_help": "A pessoa inicia sessão com este nome e uma palavra-passe. Até 64 caracteres: pode ter espaços e símbolos, exceto @. As maiúsculas não contam.",
+  "frameleaf_userpage_username_help": "A pessoa inicia sessão com este nome e uma palavra-passe. Até 64 caracteres: pode ter espaços e símbolos, exceto @. Neste nome, maiúsculas e minúsculas são equivalentes.",
   "frameleaf_userpage_username_invalid": "Use até 64 caracteres sem @.",
   "frameleaf_userpage_username_taken": "Alguém neste servidor já usa “{name}”. Experimente outro.",
   "frameleaf_users_accounts_label": "Contas",

@@ -25205,7 +25205,7 @@
   "frameleaf_userpage_turned_on_description": "{name}s egna val, visade så att du kan hjälpa till. Var och en ändrar dem i sina egna inställningar.",
   "frameleaf_userpage_undo": "Ångra",
   "frameleaf_userpage_username": "Användarnamn",
-  "frameleaf_userpage_username_help": "De loggar in med detta och ett lösenord. Högst 64 tecken: mellanslag och symboler går bra, utom @. Stora bokstäver spelar ingen roll.",
+  "frameleaf_userpage_username_help": "De loggar in med detta och ett lösenord. Högst 64 tecken: mellanslag och symboler går bra, utom @. Stora bokstäver i användarnamnet spelar ingen roll.",
   "frameleaf_userpage_username_invalid": "Använd högst 64 tecken utan @.",
   "frameleaf_userpage_username_taken": "Någon på den här servern använder redan ”{name}”. Prova ett annat.",
   "frameleaf_users_accounts_label": "Konton",

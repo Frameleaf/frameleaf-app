@@ -54,7 +54,8 @@
   let photoError = $state('');
   let fileInput: HTMLInputElement | undefined = $state();
 
-  const dirty = $derived(name.trim() !== user.name || email.trim() !== user.email);
+  // trimmed on both sides: a name stored with a space at its end is not a change, and undoing clears every change
+  const dirty = $derived(name.trim() !== user.name.trim() || email.trim() !== user.email.trim());
   const hasUsername = $derived(!!user.username);
   const valid = $derived(name.trim().length > 0 && (email.trim().length > 0 || (hasUsername && !user.email)));
   const hasPhoto = $derived(!!user.profileImagePath);

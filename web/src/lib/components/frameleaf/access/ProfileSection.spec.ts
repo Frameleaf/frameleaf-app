@@ -152,6 +152,20 @@ describe('ProfileSection avatar (FL-67)', () => {
     expect(name).toHaveValue('Taylor');
   });
 
+  it('does not hold someone whose stored name ends in a space (FL-2122)', async () => {
+    authManager.setUser(userAdminFactory.build({ name: 'Taylor ', email: 'taylor@example.com' }));
+    renderWithTooltips(ProfileSection, {});
+    const cancel = vi.fn();
+    navigation.guard!({
+      cancel,
+      from: { url: new URL('http://localhost/user-settings?area=preferences&section=account') },
+      to: { url: new URL('http://localhost/photos') },
+      type: 'link',
+    });
+    expect(cancel).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'save' })).toBeDisabled();
+  });
+
   it('does not show a previous account upload failure', async () => {
     let fail!: (error: Error) => void;
     sdkMock.createProfileImage.mockReturnValueOnce(

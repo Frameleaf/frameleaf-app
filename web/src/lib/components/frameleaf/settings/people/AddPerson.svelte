@@ -344,6 +344,7 @@
                 username = value;
                 usernameTaken = false;
               }}
+              onBlur={() => (username = trimmedUsername)}
             />
             {#if usernameTaken}
               <p id="add-person-username-error" class="error" role="alert">

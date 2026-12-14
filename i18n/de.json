@@ -25209,7 +25209,7 @@
   "frameleaf_userpage_turned_on_description": "Die eigenen Einstellungen von {name}, angezeigt, damit du helfen kannst. Jede Person ändert sie in den eigenen Einstellungen.",
   "frameleaf_userpage_undo": "Rückgängig",
   "frameleaf_userpage_username": "Benutzername",
-  "frameleaf_userpage_username_help": "Damit und mit einem Passwort meldet sich die Person an. Bis zu 64 Zeichen: Leerzeichen und Sonderzeichen sind erlaubt, nur @ nicht. Groß- und Kleinschreibung spielt keine Rolle.",
+  "frameleaf_userpage_username_help": "Damit und mit einem Passwort meldet sich die Person an. Bis zu 64 Zeichen: Leerzeichen und Sonderzeichen sind erlaubt, nur @ nicht. Beim Benutzernamen spielt Groß- und Kleinschreibung keine Rolle.",
   "frameleaf_userpage_username_invalid": "Höchstens 64 Zeichen ohne @ verwenden.",
   "frameleaf_userpage_username_taken": "Jemand auf diesem Server verwendet „{name}“ bereits. Versuche einen anderen.",
   "frameleaf_users_accounts_label": "Konten",

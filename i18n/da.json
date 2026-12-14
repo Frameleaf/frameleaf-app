@@ -25203,7 +25203,7 @@
   "frameleaf_userpage_turned_on_description": "{name}s egne valg, vist så du kan hjælpe. Hver person ændrer disse i sine egne indstillinger.",
   "frameleaf_userpage_undo": "Fortryd",
   "frameleaf_userpage_username": "Brugernavn",
-  "frameleaf_userpage_username_help": "De logger ind med dette og en adgangskode. Op til 64 tegn: mellemrum og symboler er i orden, undtagen @. Store bogstaver er uden betydning.",
+  "frameleaf_userpage_username_help": "De logger ind med dette og en adgangskode. Op til 64 tegn: mellemrum og symboler er i orden, undtagen @. Store bogstaver i brugernavnet er uden betydning.",
   "frameleaf_userpage_username_invalid": "Brug op til 64 tegn uden @.",
   "frameleaf_userpage_username_taken": "Nogen på denne server bruger allerede “{name}”. Prøv et andet.",
   "frameleaf_users_accounts_label": "Konti",

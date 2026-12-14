@@ -25209,7 +25209,7 @@
   "frameleaf_userpage_turned_on_description": "De eigen keuzes van {name}, getoond zodat je kunt helpen. Elke persoon wijzigt deze in de eigen instellingen.",
   "frameleaf_userpage_undo": "Ongedaan maken",
   "frameleaf_userpage_username": "Gebruikersnaam",
-  "frameleaf_userpage_username_help": "Hiermee en met een wachtwoord logt de persoon in. Maximaal 64 tekens: spaties en symbolen mogen, behalve @. Hoofdletters maken niet uit.",
+  "frameleaf_userpage_username_help": "Hiermee en met een wachtwoord logt de persoon in. Maximaal 64 tekens: spaties en symbolen mogen, behalve @. Hoofdletters in de gebruikersnaam maken niet uit.",
   "frameleaf_userpage_username_invalid": "Gebruik maximaal 64 tekens zonder @.",
   "frameleaf_userpage_username_taken": "Iemand op deze server gebruikt “{name}” al. Probeer een andere.",
   "frameleaf_users_accounts_label": "Accounts",

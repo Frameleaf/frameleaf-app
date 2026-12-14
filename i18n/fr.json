@@ -25207,7 +25207,7 @@
   "frameleaf_userpage_turned_on_description": "Les choix personnels de {name}, affichés pour que vous puissiez l’aider. Chaque personne les modifie dans ses propres paramètres.",
   "frameleaf_userpage_undo": "Annuler",
   "frameleaf_userpage_username": "Nom d’utilisateur",
-  "frameleaf_userpage_username_help": "La personne se connecte avec ce nom et un mot de passe. Jusqu’à 64 caractères : espaces et symboles acceptés, sauf @. Les majuscules ne comptent pas.",
+  "frameleaf_userpage_username_help": "La personne se connecte avec ce nom et un mot de passe. Jusqu’à 64 caractères : espaces et symboles acceptés, sauf @. Majuscules et minuscules sont équivalentes dans ce nom.",
   "frameleaf_userpage_username_invalid": "Utilisez jusqu’à 64 caractères sans @.",
   "frameleaf_userpage_username_taken": "Quelqu’un sur ce serveur utilise déjà « {name} ». Essayez-en un autre.",
   "frameleaf_users_accounts_label": "Comptes",

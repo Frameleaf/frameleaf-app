@@ -25209,7 +25209,7 @@
   "frameleaf_userpage_turned_on_description": "{name} sine egne valg, vist slik at du kan hjelpe. Hver person endrer disse i sine egne innstillinger.",
   "frameleaf_userpage_undo": "Angre",
   "frameleaf_userpage_username": "Brukernavn",
-  "frameleaf_userpage_username_help": "De logger inn med dette og et passord. Opptil 64 tegn: mellomrom og symboler er greit, unntatt @. Store bokstaver spiller ingen rolle.",
+  "frameleaf_userpage_username_help": "De logger inn med dette og et passord. Opptil 64 tegn: mellomrom og symboler er greit, unntatt @. Store bokstaver i brukernavnet spiller ingen rolle.",
   "frameleaf_userpage_username_invalid": "Bruk opptil 64 tegn uten @.",
   "frameleaf_userpage_username_taken": "Noen på denne serveren bruker allerede «{name}». Prøv et annet.",
   "frameleaf_users_accounts_label": "Kontoer",
