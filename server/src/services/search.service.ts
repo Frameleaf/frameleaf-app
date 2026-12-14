@@ -53,7 +53,11 @@ import {
   takeAskType,
 } from 'src/utils/ask-search.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
-import { getHiddenContentQueryOptions, getPrivacyQueryOptions } from 'src/utils/hidden-content.js';
+import {
+  getHiddenContentQueryOptions,
+  getPrivacyQueryOptions,
+  requireSuppressedOnlyAccess,
+} from 'src/utils/hidden-content.js';
 import { getLockedOwnerId, getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
 import { isSmartSearchEnabled } from 'src/utils/misc.js';
 import { placeNameSpellings } from 'src/utils/place-names.js';
@@ -67,7 +71,6 @@ import {
 } from 'src/utils/search-filter.js';
 import {
   NONSENSE_SEARCH_TEXTS,
-  type SearchLine,
   type SearchReach,
   countCloseMatches,
   hasSearchWords,
@@ -367,26 +370,38 @@ export class SearchService extends BaseService {
     if (dto.queryAssetId) {
       await this.requireAccess({ auth, permission: Permission.AssetRead, ids: [dto.queryAssetId] });
     }
+    requireSuppressedOnlyAccess(auth, dto.suppressedOnly);
     if (dto.query && !hasSearchWords(dto.query)) {
+      // checked as the search itself is
+      if (isNewShapeRequest(dto)) {
+        await this.resolveSearchScopeV3(auth, dto);
+      } else if (dto.visibility === AssetVisibility.Locked) {
+        requireElevatedPermission(auth);
+      }
       return { total: 0, capped: false };
     }
 
+    const read = await this.machineLearningRepository.captureClipRead();
     if (isNewShapeRequest(dto)) {
       const { filter, scope } = await this.resolveSearchScopeV3(auth, dto);
       const embedding = await this.resolveEmbedding(auth, dto, machineLearning);
-      return this.searchRepository.searchSmartCountV3(
+      const { rank } = await this.smartRank(auth, dto, embedding, scope.userIds, machineLearning, filter.libraryScope);
+      const count = await this.searchRepository.searchSmartCountV3(
         { filter, ...getPrivacyQueryOptions(auth, dto.suppressedOnly), imageEnrichment: dto.imageEnrichment },
         scope,
-        await this.smartRank(auth, dto, embedding, scope.userIds, machineLearning, filter.libraryScope),
+        rank,
       );
+      await read.assertCurrent();
+      return count;
     }
 
     const { query: _query, queryAssetId: _queryAssetId, language: _language, page: _page, size: _size, ...rest } = dto;
     const embedding = await this.resolveEmbedding(auth, dto, machineLearning);
-    return this.searchRepository.searchSmartCount(
-      this.getLegacyStatisticsOptions(auth, rest),
-      await this.smartRank(auth, dto, embedding, this.getUserIdsToSearch(auth), machineLearning, dto.libraryScope),
-    );
+    const userIds = this.getUserIdsToSearch(auth);
+    const { rank } = await this.smartRank(auth, dto, embedding, userIds, machineLearning, dto.libraryScope);
+    const count = await this.searchRepository.searchSmartCount(this.getLegacyStatisticsOptions(auth, rest), rank);
+    await read.assertCurrent();
+    return count;
   }
 
   /** The options a legacy (flat) statistics body resolves to; shared with facets, histogram and smart counts. */
@@ -475,6 +490,7 @@ export class SearchService extends BaseService {
       throw new BadRequestException('Smart search is not enabled');
     }
 
+    requireSuppressedOnlyAccess(auth, dto.suppressedOnly);
     if (dto.query && !hasSearchWords(dto.query)) {
       return this.mapResponse([], { auth }, { nextPage: null });
     }
@@ -482,7 +498,7 @@ export class SearchService extends BaseService {
     const userIds = this.getUserIdsToSearch(auth);
     const read = await this.machineLearningRepository.captureClipRead();
     const embedding = await this.resolveEmbedding(auth, dto, machineLearning);
-    const rank = await this.smartRank(auth, dto, embedding, userIds, machineLearning, dto.libraryScope);
+    const { rank, unrelated } = await this.smartRank(auth, dto, embedding, userIds, machineLearning, dto.libraryScope);
     const page = dto.page ?? 1;
     const size = dto.size || 100;
     const { hasNextPage, items } = await this.searchRepository.searchSmart(
@@ -502,7 +518,7 @@ export class SearchService extends BaseService {
 
     await read.assertCurrent();
     // only a first page starts at the best result
-    const closeMatches = page === 1 ? this.closeMatches(dto, items, rank.line) : undefined;
+    const closeMatches = page === 1 ? this.closeMatches(dto, items, unrelated) : undefined;
     return this.mapResponse(
       items,
       { auth },
@@ -688,8 +704,11 @@ export class SearchService extends BaseService {
       throw new BadRequestException('Smart search is not enabled');
     }
 
+    // FL-1655: the ranking is over a fixed set of candidates, so a page is an offset into it
+    const { offset } = decodeSearchCursor(dto.cursor);
+    requireSuppressedOnlyAccess(auth, dto.suppressedOnly);
     if (dto.query && !hasSearchWords(dto.query)) {
-      // the scope is still checked, so a search that is not allowed says so whatever its words
+      // the request is still checked, so a search that is not allowed says so whatever its words
       await this.resolveSearchScopeV3(auth, dto);
       return this.mapResponse([], { auth }, { nextCursor: null });
     }
@@ -699,10 +718,15 @@ export class SearchService extends BaseService {
       this.resolveSearchScopeV3(auth, dto),
       this.resolveEmbedding(auth, dto, machineLearning),
     ]);
-    const rank = await this.smartRank(auth, dto, embedding, scope.userIds, machineLearning, filter.libraryScope);
+    const { rank, unrelated } = await this.smartRank(
+      auth,
+      dto,
+      embedding,
+      scope.userIds,
+      machineLearning,
+      filter.libraryScope,
+    );
 
-    // FL-1655: the ranking is over a fixed set of candidates, so a page is an offset into it
-    const { offset } = decodeSearchCursor(dto.cursor);
     const size = dto.size ?? 100;
     const { hasNextPage, items } = await this.searchRepository.searchSmartV3(
       { take: size, skip: offset },
@@ -719,7 +743,7 @@ export class SearchService extends BaseService {
 
     await read.assertCurrent();
     // only a first page starts at the best result
-    const closeMatches = offset === 0 ? this.closeMatches(dto, items, rank.line) : undefined;
+    const closeMatches = offset === 0 ? this.closeMatches(dto, items, unrelated) : undefined;
     return this.mapResponse(
       items,
       { auth },
@@ -738,7 +762,7 @@ export class SearchService extends BaseService {
   private closeMatches(
     dto: SmartSearchDto,
     items: { searchDistance: number; visualDistance: number }[],
-    line: SearchLine | undefined,
+    unrelated: number | null,
   ): number | undefined {
     if (!dto.query || items.length === 0) {
       return undefined;
@@ -748,7 +772,7 @@ export class SearchService extends BaseService {
         searchDistance: Number(searchDistance),
         visualDistance: Number(visualDistance),
       })),
-      line?.unrelated ?? null,
+      unrelated,
     );
   }
 
@@ -764,14 +788,21 @@ export class SearchService extends BaseService {
     machineLearning: SystemConfig['machineLearning'],
     libraryScope?: LibraryViewScope,
   ) {
-    const measured = await this.searchRepository.getUnrelatedSearchDistance(embedding, userIds, libraryScope);
-    const unrelated = measured ?? null;
+    const hidden = getHiddenContentQueryOptions(auth);
+    let unrelated: number | null = null;
+    try {
+      unrelated =
+        (await this.searchRepository.getUnrelatedSearchDistance(embedding, userIds, libraryScope, hidden)) ?? null;
+    } catch (error) {
+      // the search itself can still be answered, as in a library too small to measure
+      this.logger.warn(`Could not measure what an unrelated photo scores: ${error}`);
+    }
     if (!dto.query) {
-      return { embedding, queryAssetId: dto.queryAssetId, line: similarSearchLine(unrelated) };
+      return { rank: { embedding, queryAssetId: dto.queryAssetId, line: similarSearchLine(unrelated) }, unrelated };
     }
     const nonsense =
       unrelated === null ? [] : await this.getNonsenseReach(auth, userIds, machineLearning, libraryScope);
-    return { embedding, query: dto.query, line: textSearchLine(unrelated, nonsense) };
+    return { rank: { embedding, query: dto.query, line: textSearchLine(unrelated, nonsense) }, unrelated };
   }
 
   private async getNonsenseReach(
@@ -794,7 +825,7 @@ export class SearchService extends BaseService {
           const embedding = await this.encodeQuery(text, machineLearning);
           const [nearest, unrelated] = await Promise.all([
             this.searchRepository.getNearestSearchDistance(embedding, userIds, libraryScope, hidden),
-            this.searchRepository.getUnrelatedSearchDistance(embedding, userIds, libraryScope),
+            this.searchRepository.getUnrelatedSearchDistance(embedding, userIds, libraryScope, hidden),
           ]);
           return { nearest, unrelated };
         }),

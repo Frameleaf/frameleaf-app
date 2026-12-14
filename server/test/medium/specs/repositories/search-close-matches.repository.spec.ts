@@ -1,4 +1,6 @@
 import { Kysely } from 'kysely';
+import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
+import { SMART_SEARCH_COUNT_CAP } from 'src/dtos/search.dto.js';
 import { AssetVisibility, LibraryScope } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
@@ -181,6 +183,17 @@ describe('close matches of a search by meaning (FL-1393)', () => {
     await expect(repository.getUnrelatedSearchDistance(query, [userId])).resolves.toBeCloseTo(1, 4);
   });
 
+  it('never counts photos the person hides from themselves (FL-2114)', async () => {
+    const { repository, userId, ctx } = await library(Array.from({ length: 29 }, () => 1));
+    const { asset } = await ctx.newAsset({ ownerId: userId, is_nsfw: true });
+    await repository.upsert(asset.id, atDistance(1, 700));
+
+    const measure = (hidden?: HiddenContentQueryOptions) =>
+      repository.getUnrelatedSearchDistance(query, [userId], LibraryScope.Personal, hidden);
+    await expect(measure()).resolves.toBeCloseTo(1, 4);
+    await expect(measure({ excludeNsfw: true })).resolves.toBeNull();
+  });
+
   describe('where results end (FL-2114)', () => {
     // what nonsense scores here: no nearer than 0.955, and standing out no more than 0.955 does from 1
     const line = { unrelated: 1.04, atLeast: 0.955, bestUnder: 0.96 };
@@ -221,6 +234,22 @@ describe('close matches of a search by meaning (FL-1393)', () => {
       await photos.repository.upsert(other.id, atDistance(1.1, 701));
       await expect(found(photos, { query: 'zzzzqqq', line })).resolves.toEqual([asset.id]);
     });
+
+    it('counts only what the results can page to', async () => {
+      const photos = await library([0.9]);
+      const add = async (distance: number, description?: string) => {
+        const { asset } = await photos.ctx.newAsset({ ownerId: photos.userId });
+        await photos.ctx.newExif({ assetId: asset.id, description: description ?? '' });
+        await photos.repository.upsert(asset.id, atDistance(distance, 2));
+      };
+      for (let index = 1; index < SMART_SEARCH_COUNT_CAP; index++) {
+        await add(1.1);
+      }
+      // its words name the search, but it looks too little like it to be one of the candidates
+      await add(1.2, 'lake house');
+
+      await expect(found(photos, { query: 'lake house', line })).resolves.toHaveLength(1);
+    }, 60_000);
 
     it('keeps the photo itself and those like it in a search for similar photos', async () => {
       const photos = await library([0.1, 0.15, 0.3, ...Array.from({ length: 30 }, () => 0.4)]);

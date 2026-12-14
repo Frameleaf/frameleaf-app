@@ -40,6 +40,7 @@ import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
 import { type ClipEmbedding, clipEmbeddingForStorage } from 'src/utils/clip-embedding.js';
 import {
   anyUuid,
+  hiddenContentOrOthersRules,
   searchAssetBuilder,
   searchAssetBuilderLegacy,
   searchMetadataV3Examples,
@@ -622,16 +623,20 @@ export class SearchRepository {
    * sample of the person's library are within. Null when too few of them have an embedding. The
    * ninetieth percentile rather than the middle, so a library that is mostly the thing searched
    * for (a holiday of lakes, searched for "lake") still has unrelated photos to measure against.
+   * `hidden` leaves out what the person hides from themselves before the sample is taken (FL-2114).
    */
   @GenerateSql({ params: [DummyValue.VECTOR, [DummyValue.UUID]] })
   async getUnrelatedSearchDistance(
     embedding: string,
     userIds: string[],
     libraryScope: LibraryViewScope = LibraryScope.Personal,
+    hidden: HiddenContentQueryOptions = {},
   ): Promise<number | null> {
     if (userIds.length === 0) {
       return null;
     }
+    const hiddenPhoto = hiddenContentOrOthersRules(hidden);
+    const shown = hiddenPhoto ? sql`and not ${hiddenPhoto}` : sql``;
     const { rows } = await sql<{ unrelated: number | null; count: string }>`
       -- Materialized, so only the sampled photos' embeddings are read. Split by libraryId nullability so
       -- each branch uses its partial (ownerId, [libraryId,] checksum) index instead of sorting the library.
@@ -649,6 +654,7 @@ export class SearchRepository {
                 and asset."deletedAt" is null
                 and ${isTimelineVisible('asset')}
                 and ${libraryScopePredicate(libraryScope)}
+                ${shown}
               order by asset.checksum
               limit ${sql.lit(UNRELATED_DISTANCE_SAMPLE)}
             ) sampled
@@ -667,6 +673,7 @@ export class SearchRepository {
                 and asset."deletedAt" is null
                 and ${isTimelineVisible('asset')}
                 and ${libraryScopePredicate(libraryScope)}
+                ${shown}
               order by asset.checksum
               limit ${sql.lit(UNRELATED_DISTANCE_SAMPLE)}
             ) sampled
@@ -1497,9 +1504,14 @@ export class SearchRepository {
   }
 
   private async countSmartMatches(trx: Kysely<DB>, matched: SelectQueryBuilder<DB, any, any>, rank: SmartRankOptions) {
-    const matches = await this.smartMatches(trx, matched.select('asset.id'), rank, SMART_SEARCH_COUNT_CAP + 1);
-    const { total } = await matches.select((eb) => eb.fn.countAll<string>().as('total')).executeTakeFirstOrThrow();
-    return { total: Math.min(Number(total), SMART_SEARCH_COUNT_CAP), capped: Number(total) > SMART_SEARCH_COUNT_CAP };
+    const count = async (candidates: number) => {
+      const matches = await this.smartMatches(trx, matched.select('asset.id'), rank, candidates);
+      const { total } = await matches.select((eb) => eb.fn.countAll<string>().as('total')).executeTakeFirstOrThrow();
+      return Number(total);
+    };
+    // the candidates the results are paged from; only when all of them match can there be more
+    const total = await count(SMART_SEARCH_COUNT_CAP);
+    return { total, capped: total === SMART_SEARCH_COUNT_CAP && (await count(SMART_SEARCH_COUNT_CAP + 1)) > total };
   }
 
   private async histogramOf(matched: MatchedAssets, granularity: SearchHistogramGranularity) {

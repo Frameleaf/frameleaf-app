@@ -623,6 +623,7 @@ describe(SearchService.name, () => {
           '[1, 2, 3]',
           [authStub.user1.user.id],
           undefined,
+          {},
         );
 
         // a search of the design library is measured against the design library
@@ -631,6 +632,7 @@ describe(SearchService.name, () => {
           '[1, 2, 3]',
           [authStub.user1.user.id],
           LibraryScope.Design,
+          {},
         );
       });
 
@@ -754,6 +756,63 @@ describe(SearchService.name, () => {
         }
         expect(mocks.machineLearning.encodeText).not.toHaveBeenCalled();
         expect(mocks.search.searchSmart).not.toHaveBeenCalled();
+      });
+
+      it('still refuses a request that is not allowed, whatever its words', async () => {
+        for (const dto of [
+          { query: '"', suppressedOnly: true },
+          { query: '"', suppressedOnly: true, filter: {} },
+        ]) {
+          await expect(sut.searchSmart(authStub.user1, dto)).rejects.toBeInstanceOf(BadRequestException);
+          await expect(sut.searchSmartStatistics(authStub.user1, dto)).rejects.toBeInstanceOf(BadRequestException);
+        }
+        const album = { query: '"', filter: { albumIds: { any: [newUuid()] } } };
+        await expect(sut.searchSmart(authStub.user1, album)).rejects.toBeInstanceOf(BadRequestException);
+        await expect(sut.searchSmartStatistics(authStub.user1, album)).rejects.toBeInstanceOf(BadRequestException);
+        const locked = { query: '"', visibility: AssetVisibility.Locked };
+        await expect(sut.searchSmartStatistics(authStub.user1, locked)).rejects.toBeInstanceOf(UnauthorizedException);
+        await expect(sut.searchSmart(authStub.user1, { query: '"', filter: {}, cursor: 'nonsense' })).rejects.toThrow(
+          'Invalid cursor',
+        );
+      });
+
+      it('never measures with photos the person hides from themselves', async () => {
+        await sut.searchSmart({ ...authStub.user1, hideNsfwAssets: true }, { filter: {}, query: 'lake' });
+
+        expect(mocks.search.getUnrelatedSearchDistance).toHaveBeenCalledTimes(1 + nonsense);
+        for (const call of mocks.search.getUnrelatedSearchDistance.mock.calls) {
+          expect(call[3]).toEqual(expect.objectContaining({ excludeNsfw: true }));
+        }
+      });
+
+      it('still searches when an unrelated photo cannot be measured', async () => {
+        mocks.search.getUnrelatedSearchDistance.mockRejectedValue(new Error('timeout'));
+        await sut.searchSmart(authStub.user1, { filter: {}, query: 'lake' });
+        expect(mocks.search.searchSmartV3.mock.calls[0][1].line).toBeUndefined();
+      });
+
+      it('still marks the close matches when nonsense cannot be measured', async () => {
+        mocks.search.getNearestSearchDistance.mockRejectedValue(new Error('offline'));
+        mocks.search.searchSmartV3.mockResolvedValue({
+          hasNextPage: false,
+          items: [0.9, 0.99].map((distance) => ({
+            ...getForAsset(AssetFactory.create()),
+            searchDistance: distance,
+            visualDistance: distance,
+          })),
+        } as never);
+        const { assets } = await sut.searchSmart(authStub.user1, { filter: {}, query: 'lake' });
+        expect(assets.closeMatches).toBe(1);
+      });
+
+      it('counts nothing from an index that was rebuilt meanwhile', async () => {
+        const stale = new Error('stale');
+        mocks.machineLearning.captureClipRead.mockResolvedValue({
+          assertCurrent: () => Promise.reject(stale),
+          publish: (write) => write(),
+        });
+        await expect(sut.searchSmartStatistics(authStub.user1, { query: 'lake' })).rejects.toBe(stale);
+        await expect(sut.searchSmartStatistics(authStub.user1, { query: 'lake', filter: {} })).rejects.toBe(stale);
       });
 
       it('ends similar photos halfway to an unrelated one', async () => {

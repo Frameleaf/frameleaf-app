@@ -256,6 +256,15 @@ describe(AssistantService.name, () => {
     expect(response.results.assets.items).toHaveLength(1);
   });
 
+  it('searches the rest of a plan whose look is only punctuation (FL-2114)', async () => {
+    const { sut, search, machineLearning } = setup({ planner: true });
+    machineLearning.planAssistantSearch.mockResolvedValue(plannerAnswer({ visual: '!!!', favorite: true }));
+    const response = await sut.ask(auth, { query: 'my favorites!!!' });
+    expect(response.plan).toEqual({ favorite: true });
+    expect(search.searchMetadata).toHaveBeenCalled();
+    expect(search.searchSmart).not.toHaveBeenCalled();
+  });
+
   it('falls back to the rules when the planner plans only a visual search and visual search is off', async () => {
     const { sut, search, machineLearning } = setup({ planner: true });
     search.getConfig.mockResolvedValue({
