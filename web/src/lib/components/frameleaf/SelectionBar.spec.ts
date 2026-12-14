@@ -7,6 +7,8 @@ import { dockLift } from '$lib/frameleaf/panel-dock.svelte';
 import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
 import { handleCreateSharedLink } from '$lib/services/shared-link.service';
 import en from '../../../../../i18n/en.json';
+// loaded when it opens; loaded here first so a slow run does not outlast findByRole
+import './PreservationExportDialog.svelte';
 import SelectionBar from './SelectionBar.svelte';
 
 vi.mock('$lib/services/shared-link.service', () => ({

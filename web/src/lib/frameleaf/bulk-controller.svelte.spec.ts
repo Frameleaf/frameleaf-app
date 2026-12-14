@@ -128,6 +128,19 @@ describe('the bulk controller', () => {
     expect(api.createBulkMediaOperation).not.toHaveBeenCalled();
   });
 
+  it('waits for the PIN before it locks: the prompt loads only when it is needed', async () => {
+    let answer!: (hasPin: boolean) => void;
+    vi.mocked(ensureLockedPin).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    api.lockAssets = vi.fn().mockResolvedValue(undefined);
+    const run = controller.run('mark-sensitive', ['a']);
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(ensureLockedPin).toHaveBeenCalled();
+    expect(api.lockAssets).not.toHaveBeenCalled();
+    answer(true);
+    await run;
+    expect(api.lockAssets).toHaveBeenCalled();
+  });
+
   it('adds nothing to a locked album when the person will not set a PIN', async () => {
     vi.mocked(mayAddToAlbums).mockResolvedValueOnce(false);
     api.addAssetsToAlbum = vi.fn();
