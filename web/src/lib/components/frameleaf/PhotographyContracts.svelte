@@ -8,6 +8,7 @@
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
   import { locale } from '$lib/stores/preferences.store';
   import {
+    isHttpError,
     photographyContracts,
     photographyContractTemplates,
     photographyCreateContract,
@@ -195,7 +196,14 @@
     });
     if (confirmed && current === generation) {
       await run(async () => {
-        await photographyDeleteContractTemplate({ id: template.id });
+        try {
+          await photographyDeleteContractTemplate({ id: template.id });
+        } catch (error_) {
+          // 404: already deleted from another tab or device.
+          if (!isHttpError(error_) || error_.status !== 404) {
+            throw error_;
+          }
+        }
         await reload();
       });
     }

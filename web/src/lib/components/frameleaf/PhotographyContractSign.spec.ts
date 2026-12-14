@@ -110,7 +110,13 @@ it('sends a contract from a template, asking only for the fields it uses', async
 });
 
 it('asks before deleting a template, and says the contracts made from it are kept (FL-2115)', async () => {
-  const made = { ...contract, id: 'made', templateId: template.id, clientName: 'Morgan', clientEmail: 'm@example.test' };
+  const made = {
+    ...contract,
+    id: 'made',
+    templateId: template.id,
+    clientName: 'Morgan',
+    clientEmail: 'm@example.test',
+  };
   sdkMock.photographyContractTemplates.mockResolvedValue({ items: [template], fields: [] });
   sdkMock.photographyContracts.mockResolvedValue({ items: [{ ...made, status: 'sent' }], mailReady: true } as never);
   vi.mocked(confirmFrameleaf).mockReset().mockResolvedValueOnce(false).mockResolvedValue(true);

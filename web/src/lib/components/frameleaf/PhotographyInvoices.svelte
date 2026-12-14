@@ -223,7 +223,8 @@
       try {
         await photographyDeleteInvoice({ id: invoice.id });
       } catch (error) {
-        if (!isHttpError(error) || error.status !== 409) {
+        // 404: already deleted from another tab or device.
+        if (!isHttpError(error) || ![404, 409].includes(error.status)) {
           throw error;
         }
         // Sent from another tab or device since this list was read.

@@ -28,8 +28,8 @@ export function renderInvoicePdf(input: {
   locale: string;
   money: (amount: number) => string;
   date: (value: string) => string;
-  /** When it was first sent; for one never sent from Frameleaf, when it was made. */
-  issued: string;
+  /** When it was first sent; nothing for a draft. */
+  issued?: string;
 }) {
   const { row, studio, money, date, locale } = input;
   const t = (key: Parameters<typeof emailText>[1], values?: Record<string, string>) => emailText(locale, key, values);
@@ -54,8 +54,10 @@ export function renderInvoicePdf(input: {
     .moveDown(0.3)
     .font('serif')
     .fontSize(11)
-    .text(t('invoice_pdf_prepared_for', { name: row.clientName }))
-    .text(t('invoice_pdf_issued', { date: input.issued }));
+    .text(t('invoice_pdf_prepared_for', { name: row.clientName }));
+  if (input.issued) {
+    doc.text(t('invoice_pdf_issued', { date: input.issued }));
+  }
   doc.moveDown();
   for (const line of row.lines) {
     const y = doc.y;

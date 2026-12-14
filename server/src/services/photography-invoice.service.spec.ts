@@ -194,7 +194,7 @@ describe(PhotographyInvoiceService.name, () => {
     expect(buffer.subarray(0, 5).toString()).toBe('%PDF-');
   });
 
-  it('prints the issue date on every PDF, and VOID on each page of a voided one (FL-2115)', async () => {
+  it('prints the issue date once issued, and VOID on each page of a voided one (FL-2115)', async () => {
     const text = vi.spyOn(PDFDocument.prototype, 'text');
     const printed = async (row: Partial<Omit<typeof invoice, 'sentAt'>> & { sentAt: Date | null }) => {
       text.mockClear();
@@ -206,6 +206,8 @@ describe(PhotographyInvoiceService.name, () => {
     const live = await printed({ createdAt, sentAt: new Date('2027-03-04T12:00:00Z') });
     expect(live).toContain('Issued March 4, 2027');
     expect(live).not.toContain('VOID');
+    const draft = await printed({ createdAt, sentAt: null, status: 'draft' });
+    expect(draft.filter((value) => String(value).startsWith('Issued'))).toEqual([]);
     const voided = await printed({
       createdAt,
       sentAt: null,

@@ -152,7 +152,10 @@
     } catch (error) {
       // The server refuses while someone has asked for this session or has it booked.
       booked = isHttpError(error) && error.status === 409;
-      if (!booked) {
+      if (isHttpError(error) && error.status === 404) {
+        // Already deleted from another tab or device.
+        types = types?.filter((t) => t.id !== type.id);
+      } else if (!booked) {
         handleError(error, $t('frameleaf_clients_booking_delete_failed'));
       }
     } finally {

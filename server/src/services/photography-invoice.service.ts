@@ -355,7 +355,11 @@ export class PhotographyInvoiceService extends BaseService implements OnModuleIn
       money: (amount) => this.money(amount, row.currency, studio.locale),
       date: (value) => this.date(value, studio.locale),
       // A moment rather than a calendar date, so it takes the server's time zone (TZ), not UTC.
-      issued: new Intl.DateTimeFormat(studio.locale, { dateStyle: 'long' }).format(new Date(row.sentAt ?? row.createdAt)),
+      // A draft hasn't been issued; one settled without being emailed counts from when it was made.
+      issued:
+        row.status === 'draft'
+          ? undefined
+          : new Intl.DateTimeFormat(studio.locale, { dateStyle: 'long' }).format(new Date(row.sentAt ?? row.createdAt)),
     });
   }
   private async studio(ownerId: string) {

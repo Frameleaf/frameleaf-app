@@ -74,11 +74,16 @@ export class PhotographyBookingRepository {
     return rows[0];
   }
   /** Refused (false) while a client is waiting on this type or has a confirmed booking for it (FL-2115). */
-  async deleteType(id: string, ownerId: string) {
-    const { numAffectedRows } = await sql`DELETE FROM photography_booking_type
+  deleteType(id: string, ownerId: string) {
+    return this.db.transaction().execute(async (trx) => {
+      // Waits for a request being made now, so the next statement sees it.
+      await sql`SELECT id FROM photography_booking_type
+        WHERE id=${id}::uuid AND "ownerId"=${ownerId}::uuid FOR UPDATE`.execute(trx);
+      const { numAffectedRows } = await sql`DELETE FROM photography_booking_type
       WHERE id=${id}::uuid AND "ownerId"=${ownerId}::uuid AND NOT EXISTS (SELECT 1 FROM photography_booking b
-        WHERE b."bookingTypeId"=photography_booking_type.id AND b.status IN ('requested','confirmed'))`.execute(this.db);
-    return Number(numAffectedRows ?? 0) > 0;
+        WHERE b."bookingTypeId"=photography_booking_type.id AND b.status IN ('requested','confirmed'))`.execute(trx);
+      return Number(numAffectedRows ?? 0) > 0;
+    });
   }
   async bookings(ownerId: string) {
     const { rows } = await sql<BookingRow>`SELECT b.*, p.status AS "depositStatus" FROM photography_booking b

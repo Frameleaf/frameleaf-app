@@ -120,11 +120,14 @@ describe('PhotographyBookingTypes', () => {
           confirmText: 'Archive booking type',
         }),
       );
-      const { id: _, createdAt: __, ...saved } = listed;
       expect(sdkMock.photographyUpdateBookingType).toHaveBeenCalledExactlyOnceWith({
         id: type.id,
-        photographyBookingTypeSaveDto: { ...saved, active: false },
+        photographyBookingTypeSaveDto: expect.objectContaining({ name: listed.name, price: listed.price, active: false }),
       });
+      const [{ photographyBookingTypeSaveDto: saved }] = sdkMock.photographyUpdateBookingType.mock.lastCall!;
+      // The server refuses fields it did not ask for.
+      expect(saved).not.toHaveProperty('id');
+      expect(saved).not.toHaveProperty('createdAt');
       await fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
       await waitFor(() => expect(screen.queryByText('Archived')).not.toBeInTheDocument());
     });

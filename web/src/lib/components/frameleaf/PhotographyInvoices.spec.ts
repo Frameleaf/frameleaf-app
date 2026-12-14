@@ -156,4 +156,16 @@ describe('voiding and deleting (FL-2115)', () => {
     );
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
+
+  it('drops a draft already deleted elsewhere without an error', async () => {
+    sdkMock.photographyInvoices
+      .mockResolvedValueOnce({ items: [draft], mailReady: true, paymentsReady: true } as never)
+      .mockResolvedValue({ items: [], mailReady: true, paymentsReady: true } as never);
+    sdkMock.photographyDeleteInvoice.mockRejectedValueOnce({ status: 404 });
+    vi.mocked(confirmFrameleaf).mockResolvedValue(true);
+    render(PhotographyInvoices);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(screen.queryByText(draft.clientName)).not.toBeInTheDocument());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
 });
