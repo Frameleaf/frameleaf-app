@@ -208,7 +208,7 @@ describe('authManager.refreshPreferences', () => {
     expect(emit).not.toHaveBeenCalledWith('AuthUserLoaded', expect.anything());
   });
 
-  it('discards a late supporter response and user-loaded event after reset', async () => {
+  it('discards a late supporter response after reset, and announces the account only once', async () => {
     let finish!: (value: never) => void;
     let requested!: () => void;
     const started = new Promise<void>((resolve) => {
@@ -227,6 +227,7 @@ describe('authManager.refreshPreferences', () => {
     const pending = authManager.refresh();
     await started;
     authManager.reset();
+    emit.mockClear();
     finish({ supporter: true } as never);
     await pending;
     expect(authManager.isPurchased).toBe(false);
@@ -259,6 +260,29 @@ describe('authManager.load', () => {
     expect(authManager.authenticated).toBe(true);
     await authManager.load();
     expect(sdkMock.getMyUser).toHaveBeenCalledTimes(1);
+  });
+
+  it('announces the account before a page can act on it', async () => {
+    // Without a licence the read goes on to the server's features; `authenticated` is already true then,
+    // so a later announcement would cancel what a page had started to load.
+    sdkMock.getMyUser.mockResolvedValue({ ...user, license: null } as never);
+    let finish!: (value: never) => void;
+    sdkMock.getServerFeatures.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const emit = vi.spyOn(eventManager, 'emit');
+    const pending = authManager.load();
+    await vi.waitFor(() => expect(sdkMock.getServerFeatures).toHaveBeenCalled());
+
+    expect(authManager.authenticated).toBe(true);
+    expect(emit).toHaveBeenCalledWith('AuthUserLoaded', expect.objectContaining({ id: user.id }));
+    emit.mockClear();
+    finish({ supporter: true } as never);
+    await pending;
+    expect(emit).not.toHaveBeenCalledWith('AuthUserLoaded', expect.anything());
+    expect(authManager.isPurchased).toBe(true);
   });
 
   it('asks again after a failed read', async () => {

@@ -24,8 +24,21 @@ export const isAssetViewerRoute = (
   target?: { route?: { id?: RouteId | null }; params?: Record<string, string> | null } | null,
 ) => !!(target?.route?.id?.endsWith('/[[assetId=id]]') && 'assetId' in (target?.params || {}));
 
-export function getAssetInfoFromParam({ assetId, slug, key }: { assetId?: string; key?: string; slug?: string }) {
-  return assetId ? assetCacheManager.getAsset({ id: assetId, slug, key }, false) : undefined;
+export async function getAssetInfoFromParam(params: { assetId?: string; key?: string; slug?: string }) {
+  const { assetId, slug, key } = params;
+  if (!assetId) {
+    return;
+  }
+  try {
+    return await assetCacheManager.getAsset({ id: assetId, slug, key }, false);
+  } catch (error) {
+    // FL-2098: access or the item changed while it loaded, so that answer was dropped. Ask again: the
+    // server decides under the access there is now, and the page opens instead of its error page.
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      return getAssetInfoFromParam(params);
+    }
+    throw error;
+  }
 }
 
 /**
