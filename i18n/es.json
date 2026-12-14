@@ -2164,6 +2164,7 @@
   "campaign_delivery_uncertain": "Comprueba tu correo",
   "campaign_delivery_unsubscribed": "Suscripción cancelada",
   "campaign_empty": "Elige una plantilla y los destinatarios.",
+  "campaign_empty_title": "Aún no hay campañas",
   "campaign_error": "No se pudo actualizar la campaña. Actualiza y vuelve a intentarlo.",
   "campaign_leads": "Clientes potenciales",
   "campaign_message": "Mensaje",

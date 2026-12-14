@@ -2164,6 +2164,7 @@
   "campaign_delivery_uncertain": "Controlla il tuo account email",
   "campaign_delivery_unsubscribed": "Iscrizione annullata",
   "campaign_empty": "Inizia da un modello e scegli i destinatari.",
+  "campaign_empty_title": "Ancora nessuna campagna",
   "campaign_error": "Impossibile aggiornare la campagna. Aggiorna e riprova.",
   "campaign_leads": "Potenziali clienti",
   "campaign_message": "Messaggio",

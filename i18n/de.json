@@ -2164,6 +2164,7 @@
   "campaign_delivery_uncertain": "E-Mail-Konto prüfen",
   "campaign_delivery_unsubscribed": "Abgemeldet",
   "campaign_empty": "Mit einer Vorlage beginnen und Empfänger auswählen.",
+  "campaign_empty_title": "Noch keine Kampagnen",
   "campaign_error": "Kampagne konnte nicht aktualisiert werden. Neu laden und erneut versuchen.",
   "campaign_leads": "Interessenten",
   "campaign_message": "Nachricht",

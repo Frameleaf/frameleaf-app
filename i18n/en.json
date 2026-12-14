@@ -2112,6 +2112,7 @@
   "campaign_delivery_uncertain": "Check your mail account",
   "campaign_delivery_unsubscribed": "Unsubscribed",
   "campaign_empty": "Start with a template and choose who should receive it.",
+  "campaign_empty_title": "No campaigns yet",
   "campaign_error": "Campaign couldn’t be updated. Refresh and try again.",
   "campaign_leads": "Leads",
   "campaign_message": "Message",

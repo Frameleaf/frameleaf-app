@@ -2164,6 +2164,7 @@
   "campaign_delivery_uncertain": "Sprawdź konto pocztowe",
   "campaign_delivery_unsubscribed": "Wypisano",
   "campaign_empty": "Wybierz szablon i odbiorców.",
+  "campaign_empty_title": "Brak kampanii",
   "campaign_error": "Nie udało się zaktualizować kampanii. Odśwież i spróbuj ponownie.",
   "campaign_leads": "Potencjalni klienci",
   "campaign_message": "Wiadomość",

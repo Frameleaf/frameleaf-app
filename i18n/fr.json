@@ -2164,6 +2164,7 @@
   "campaign_delivery_uncertain": "Vérifiez votre compte mail",
   "campaign_delivery_unsubscribed": "Désabonné",
   "campaign_empty": "Commencez par un modèle et choisissez ses destinataires.",
+  "campaign_empty_title": "Aucune campagne pour le moment",
   "campaign_error": "La campagne n’a pas pu être mise à jour. Actualisez et réessayez.",
   "campaign_leads": "Prospects",
   "campaign_message": "Message",
