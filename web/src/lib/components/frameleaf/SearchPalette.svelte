@@ -27,7 +27,7 @@
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { isMacPlatform } from '$lib/frameleaf/library-shortcuts';
   import { leave, pop, prefersReducedMotion } from '$lib/frameleaf/motion';
-  import { describeFilterChips } from '$lib/frameleaf/search-filters';
+  import { describeFilterChips } from '$lib/frameleaf/search-filter-chips';
   import {
     emptyFilterPanelOptions,
     loadEnrichmentCounts,

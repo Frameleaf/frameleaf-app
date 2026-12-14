@@ -63,7 +63,7 @@
     withoutFilterField,
     type SearchContextKey,
   } from '$lib/frameleaf/search-chips';
-  import { describeFilterChips } from '$lib/frameleaf/search-filters';
+  import { describeFilterChips } from '$lib/frameleaf/search-filter-chips';
   import { searchSplit } from '$lib/frameleaf/search-results';
   import { readAllText, withArchivePreference } from '$lib/frameleaf/search-palette';
   import { requestFilterPanel, SEARCH_SHORTCUT_EVENT } from '$lib/frameleaf/search-shortcuts';

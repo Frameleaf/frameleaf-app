@@ -16,7 +16,7 @@
     FILTER_ENTITY_FIELDS,
     filterEntityIds,
   } from '$lib/frameleaf/search-chips';
-  import { describeFilterChips } from '$lib/frameleaf/search-filters';
+  import { describeFilterChips } from '$lib/frameleaf/search-filter-chips';
   import { cloneJson, emptyDraft, isWorkflowSourceShape, type WorkflowDraft } from '$lib/frameleaf/workflows';
   import { Field, type WorkflowSourceDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';

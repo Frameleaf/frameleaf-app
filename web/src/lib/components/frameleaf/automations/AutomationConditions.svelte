@@ -21,7 +21,7 @@
     FILTER_ENTITY_FIELDS,
     filterEntityIds,
   } from '$lib/frameleaf/search-chips';
-  import { describeFilterChips } from '$lib/frameleaf/search-filters';
+  import { describeFilterChips } from '$lib/frameleaf/search-filter-chips';
   import { LOOKS_LIKE_FALLBACK_DISTANCE } from '$lib/frameleaf/workflow-source';
   import {
     cloneJson,

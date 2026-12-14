@@ -1,13 +1,13 @@
 import { AssetTypeEnum, ImageEnrichmentFilter } from '@frameleaf/sdk';
 import type { MessageFormatter } from 'svelte-i18n';
 import { emptyDiscoveryQuery, type DiscoveryQuery } from '$lib/components/discovery/query';
+import { describeFilterChips } from '$lib/frameleaf/search-filter-chips';
 import {
   albumCountAtLeast,
   albumCountConditionForValue,
   captureDateControlValue,
   captureDateHasCustomCondition,
   CUSTOM_CONDITION,
-  describeFilterChips,
   ENRICHMENT_OPTIONS,
   ENRICHMENT_QUICK_FILTERS,
   equalityControlValue,
