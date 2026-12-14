@@ -322,7 +322,9 @@ describe('SearchService facets, histogram and smart counts (FL-49)', () => {
     const { sut, ctx } = setup();
     const { user } = await ctx.newUser();
     const searchRepository = ctx.get(SearchRepository);
-    ctx.getMock(MachineLearningRepository).encodeText.mockResolvedValue(newEmbedding(768));
+    const machineLearning = ctx.getMock(MachineLearningRepository);
+    machineLearning.clipCacheKey.mockResolvedValue('legacy');
+    machineLearning.encodeText.mockResolvedValue(newEmbedding(768));
     for (const visibility of [undefined, undefined, AssetVisibility.Locked]) {
       const asset = await newItem(ctx, user.id, {}, { visibility });
       await searchRepository.upsert(asset.id, newEmbedding(768));
