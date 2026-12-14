@@ -39,6 +39,7 @@
     overviewLevel,
     roomLeft,
     sentence,
+    spaceLow,
     statusPhrases,
     type NeedLevel,
   } from '$lib/components/frameleaf/settings/overview/overview';
@@ -49,6 +50,7 @@
     afterUpdateState,
     checkedRecently,
   } from '$lib/components/frameleaf/settings/server-settings/after-update';
+  import { updateState } from '$lib/components/frameleaf/settings/server-settings/update-status';
   import { attentionView, type AttentionSayings, type Words } from '$lib/frameleaf/attention';
   import { CloudCheckin, checkinKey, lastHeard } from '$lib/frameleaf/cloud-checkin.svelte';
   import { libraryMove } from '$lib/frameleaf/library-move.svelte';
@@ -75,6 +77,7 @@
     getRenderWorkerCompatibility,
     getStorage,
     getUpgradeCheck,
+    getVersionCheck,
     listAllBackupDevices,
     listMlDestinations,
     ManualJobName,
@@ -93,6 +96,7 @@
     type ServerAboutResponseDto,
     type ServerStorageResponseDto,
     type UpgradeCheckResponseDto,
+    type VersionCheckStateResponseDto,
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
@@ -125,6 +129,8 @@
   let report = $state<AnalyticsReportResponseDto | null>(null);
   let storage = $state<ServerStorageResponseDto | null>(null);
   let about = $state<ServerAboutResponseDto | null>(null);
+  /** FL-2125: when this server last looked for a newer version; null when that could not be read. */
+  let versionCheck = $state<VersionCheckStateResponseDto | null>(null);
   let restore = $state<BackupRestoreVerificationResponseDto | null>(null);
   // FL-900: the restore drill (FL-879) is read first; the manual record (FL-71) stays the fallback
   let cloudBackup = $state<CloudBackupStatusResponseDto | null>(null);
@@ -179,6 +185,7 @@
       listAllBackupDevices({ limit: 200 }),
       getCloudBackupStatus(),
       getIntegrityOverview(),
+      getVersionCheck(),
     ]);
     // an older load that answers late never replaces a newer one's readings
     if (read !== loadRead) {
@@ -196,6 +203,7 @@
     phones = settled(results[8])?.devices ?? null;
     cloudBackup = settled(results[9]);
     integrity = settled(results[10]);
+    versionCheck = settled(results[11]);
     failed = !attention && !storage;
     upgrade =
       attention?.upgradeCheck?.state === 'attention' && !attention.upgradeCheck.checking
@@ -258,6 +266,19 @@
    * "Turned off", and "not answering" is kept for switched on and not reached.
    */
   const settings = getSystemConfigDraft();
+  /** FL-2125: "Up to date" is said only when this server has looked and found nothing newer. */
+  const updates = $derived(
+    versionCheck
+      ? updateState({
+          looking: settings?.baseline?.newVersionCheck?.enabled !== false,
+          installed: about?.version,
+          newest: versionCheck.releaseVersion,
+          checkedAt: versionCheck.checkedAt,
+        })
+      : null,
+  );
+  /** FL-2125: too little room to say how long it lasts. */
+  const low = $derived(!!storage && spaceLow(storage.diskUsagePercentage, settings?.baseline?.storageWarning?.percent));
   const aiOff = $derived(settings?.baseline?.machineLearning?.enabled === false);
   const aiState = $derived(aiOff ? 'off' : ml ? mlEndpointState(ml.destinations, ml.routes) : null);
   const studioReady = $derived(compatibility ? gpuStudioState(compatibility) : null);
@@ -565,16 +586,14 @@
       );
     }
     const disk = itemOf('storage');
-    phrases.push(
-      disk
-        ? {
-            wrong: true,
-            text: $t(
-              disk.level === 'now' ? 'frameleaf_overview_says_out_of_space' : 'frameleaf_overview_says_nearly_full',
-            ),
-          }
-        : { wrong: false, text: $t('frameleaf_overview_says_room') },
-    );
+    if (disk) {
+      phrases.push({
+        wrong: true,
+        text: $t(disk.level === 'now' ? 'frameleaf_overview_says_out_of_space' : 'frameleaf_overview_says_nearly_full'),
+      });
+    } else if (!low) {
+      phrases.push({ wrong: false, text: $t('frameleaf_overview_says_room') });
+    }
     if (aiState === 'unreachable') {
       phrases.push({ wrong: true, text: $t('frameleaf_overview_says_ai_down') });
     } else if (aiState === 'reachable') {
@@ -590,11 +609,11 @@
         : { wrong: false, text: $t('frameleaf_overview_says_work_ok') },
     );
     const version = itemOf('version');
-    phrases.push(
-      version
-        ? { wrong: true, text: $t('frameleaf_overview_says_update') }
-        : { wrong: false, text: $t('frameleaf_overview_says_up_to_date') },
-    );
+    if (version) {
+      phrases.push({ wrong: true, text: $t('frameleaf_overview_says_update') });
+    } else if (updates === 'current') {
+      phrases.push({ wrong: false, text: $t('frameleaf_overview_says_up_to_date') });
+    }
     if (moveStalled) {
       phrases.push({ wrong: true, text: $t('frameleaf_libmove_says') });
     }
@@ -654,6 +673,8 @@
     status: string;
     note?: string;
     href: string;
+    /** What the row's button says when it is more than "Open". */
+    action?: string;
   };
   const unread = $derived($t('frameleaf_overview_unread'));
   /** Said for a library figure until the report arrives; `unread` only once it could not be read. */
@@ -773,7 +794,21 @@
             ? $t(`frameleaf_overview_after_${afterFound}` as Translations)
             : versionItem
               ? $t('frameleaf_overview_update_ready', { values: { version: versionItem.version?.available ?? '' } })
-              : $t('frameleaf_overview_up_to_date'),
+              : updates === 'current'
+                ? $t('frameleaf_overview_up_to_date')
+                : updates === 'available'
+                  ? $t('frameleaf_overview_update_ready', {
+                      values: { version: (versionCheck?.releaseVersion ?? '').replace(/^v/, '') },
+                    })
+                  : updates === 'waiting'
+                    ? $t('frameleaf_overview_updates_unchecked')
+                    : updates === 'off'
+                      ? $t('frameleaf_overview_updates_off')
+                      : undefined,
+        action:
+          afterFound === 'none' && !versionItem && (updates === 'waiting' || updates === 'off')
+            ? $t('frameleaf_overview_updates_check')
+            : undefined,
         href:
           afterFound === 'none' || (versionItem && !afterDifferent)
             ? commandCenterUrl('server', 'version-check')
@@ -1041,8 +1076,12 @@
               <a
                 class="fl-control button"
                 href={check.href}
-                aria-label={$t('frameleaf_overview_open_named', { values: { name: check.name } })}
-                >{$t('frameleaf_overview_open')}<Icon icon={mdiChevronRight} size="1em" aria-hidden /></a
+                aria-label={check.action ?? $t('frameleaf_overview_open_named', { values: { name: check.name } })}
+                >{check.action ?? $t('frameleaf_overview_open')}<Icon
+                  icon={mdiChevronRight}
+                  size="1em"
+                  aria-hidden
+                /></a
               >
             {/snippet}
           </Item>
@@ -1053,11 +1092,13 @@
     {#if storage}
       <Section
         title={$t('frameleaf_overview_storage_title')}
-        description={room
-          ? $t(`frameleaf_overview_room_${room.unit}` as Translations, { values: { count: room.count } })
-          : reportLoading
-            ? ''
-            : $t('frameleaf_overview_room_unknown')}
+        description={low
+          ? $t('frameleaf_storage_hero_tight', { values: { free: size(storage.diskAvailableRaw) } })
+          : room
+            ? $t(`frameleaf_overview_room_${room.unit}` as Translations, { values: { count: room.count } })
+            : reportLoading
+              ? ''
+              : $t('frameleaf_overview_room_unknown')}
       >
         {#snippet action()}
           <a class="fl-control button" href={commandCenterUrl('storage')}>{$t('frameleaf_overview_manage_storage')}</a>

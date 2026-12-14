@@ -7,7 +7,7 @@ import DeletedItems from './DeletedItems.svelte';
 import FolderLayout from './FolderLayout.svelte';
 import MoveOrExport from './MoveOrExport.svelte';
 import StorageLanding from './StorageLanding.svelte';
-import { growthPerDay, keepChoice, layoutOf, placeSample, roomLeft } from './storage';
+import { growthPerDay, keepChoice, layoutOf, placeSample, roomLeft, spaceLow } from './storage';
 
 const draft = vi.hoisted(() => ({ store: undefined as unknown }));
 const auth = vi.hoisted(() => ({
@@ -108,6 +108,18 @@ describe('Storage & originals (FL-365)', () => {
     expect((draft.store as { draft: Config }).draft.storageWarning.percent).toBe(95);
   });
 
+  it('gives no forecast beside a drive that is nearly full (FL-2125)', async () => {
+    sdk.getStorage.mockResolvedValue({
+      diskSizeRaw: 100e12,
+      diskUseRaw: 97e12,
+      diskAvailableRaw: 3e12,
+      diskUsagePercentage: 97,
+    });
+    render(StorageLanding);
+    expect(await screen.findByText('This drive is nearly full: 3 TB is left')).toBeInTheDocument();
+    expect(screen.queryByText(/At the rate you add photos/)).toBeNull();
+  });
+
   it('offers no “delete straight away”, and warns what a shorter time removes tonight', async () => {
     sdk.getTrashEveryone.mockImplementation(({ days }: { days?: number }) =>
       Promise.resolve(everyone(days ? { days, removedTonight: 12 } : {})),
@@ -176,6 +188,13 @@ describe('storage rules', () => {
     ]);
     expect(roomLeft(120e9, perDay)).toEqual({ unit: 'months', count: 4 });
     expect(roomLeft(120e9, null)).toBeNull();
+  });
+
+  it('calls space low where the person is warned, and at 90% at the latest', () => {
+    expect([84, 85].map((used) => spaceLow(used, 85))).toEqual([false, true]);
+    for (const warnAt of [95, 0, undefined]) {
+      expect([89, 90].map((used) => spaceLow(used, warnAt))).toEqual([false, true]);
+    }
   });
 
   it('places the sample photo and names unknown placeholders', () => {

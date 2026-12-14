@@ -23,6 +23,7 @@ const sdk = vi.hoisted(() => ({
   getCloudBackupStatus: vi.fn(),
   getIntegrityOverview: vi.fn(),
   getUpgradeCheck: vi.fn(),
+  getVersionCheck: vi.fn(),
   getLibraryMoveNotice: vi.fn(),
   resumeLibraryMovePause: vi.fn(),
   createJob: vi.fn(),
@@ -74,6 +75,9 @@ describe('Overview (FL-363)', () => {
       diskUsagePercentage: 60,
     });
     sdk.getAboutInfo.mockResolvedValue({ version: '3.2.0' });
+    sdk.getVersionCheck
+      .mockReset()
+      .mockResolvedValue({ checkedAt: '2026-10-01T00:00:00.000Z', releaseVersion: 'v3.2.0' });
     sdk.getBackupRestoreVerification.mockResolvedValue({ metadataVerifiedAt: '2026-10-01T00:00:00.000Z' });
     sdk.getRenderWorkerCompatibility.mockResolvedValue({ unavailable: [] });
     sdk.listMlDestinations.mockResolvedValue([]);
@@ -81,6 +85,46 @@ describe('Overview (FL-363)', () => {
     sdk.getOvernight.mockResolvedValue({ timezone: 'UTC', nextRunAt: null, steps: [], run: null, nights: [] });
     sdk.listAllBackupDevices.mockReset().mockResolvedValue({ devices: [], nextOffset: null });
     sdk.getCloudBackupStatus.mockReset().mockResolvedValue({ drillNeedsAttention: false, lastDrill: null });
+  });
+
+  describe('claims the page can stand behind (FL-2125)', () => {
+    it('says "Up to date" only once this server has looked for updates', async () => {
+      const checked = render(Overview);
+      expect(await screen.findByText('Up to date')).toBeInTheDocument();
+      expect(screen.getByText(/Frameleaf is up to date/)).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Check now for updates' })).toBeNull();
+      checked.unmount();
+
+      sdk.getVersionCheck.mockResolvedValue({ checkedAt: null, releaseVersion: null });
+      render(Overview);
+      expect(await screen.findByText('Not checked for updates yet')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Check now for updates' })).toHaveAttribute(
+        'href',
+        expect.stringContaining('section=version-check'),
+      );
+      expect(screen.queryByText(/up to date/i)).toBeNull();
+    });
+
+    it('claims nothing about updates when the last check could not be read', async () => {
+      sdk.getVersionCheck.mockRejectedValue(new Error('offline'));
+      render(Overview);
+      expect(await screen.findByRole('heading', { name: 'Everything is working' })).toBeInTheDocument();
+      expect(screen.queryByText(/up to date/i)).toBeNull();
+    });
+
+    it('gives no forecast for a drive that is nearly full', async () => {
+      sdk.getStorage.mockResolvedValue({
+        diskUseRaw: 97e12,
+        diskSizeRaw: 100e12,
+        diskAvailableRaw: 3e12,
+        diskUsagePercentage: 97,
+      });
+      render(Overview);
+      expect(await screen.findByText('This drive is nearly full: 3 TB is left')).toBeInTheDocument();
+      await waitFor(() => expect(sdk.getAnalyticsReport).toHaveBeenCalled());
+      expect(screen.queryByText(/at the pace you add them/)).toBeNull();
+      expect(screen.queryByText(/this drive has room/i)).toBeNull();
+    });
   });
 
   describe('the notices (FL-2030, FL-2031, FL-2032)', () => {

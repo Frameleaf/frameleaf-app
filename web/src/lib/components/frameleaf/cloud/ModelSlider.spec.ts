@@ -105,6 +105,21 @@ describe('ModelSlider (FL-159 §3.3)', () => {
     expect(within(group).getByText(/Frameleaf Cloud only/)).toBeInTheDocument();
   });
 
+  it.each([
+    ['search', 'per 1,000 photos', null],
+    ['faces', 'per 1,000 photos', null],
+    ['descriptions', 'per 100 photos', rtx4090],
+  ] as const)('quotes every stop of the %s slider in one unit (FL-2125)', (workload, unit, gpu) => {
+    render(ModelSlider, { workload, value: null, gpu, route: 'both', label: 'Quality' });
+
+    const quotes = within(screen.getByRole('group', { name: 'Quality' }))
+      .getAllByRole('radio')
+      .map((radio) => radio.closest('label')!.title)
+      .filter((title) => title.includes(' per '));
+    expect(quotes.length).toBeGreaterThan(1);
+    expect(quotes.filter((title) => !title.endsWith(unit))).toEqual([]);
+  });
+
   it('with tiers, shows the word above each stop, and starts the readout with it', () => {
     render(ModelSlider, {
       workload: 'search',

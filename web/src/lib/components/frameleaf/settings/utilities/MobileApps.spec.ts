@@ -1,17 +1,48 @@
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import MobileApps from '$lib/components/frameleaf/settings/utilities/MobileApps.svelte';
 import en from '../../../../../../../i18n/en.json';
 
-vi.mock('$lib/managers/server-config-manager.svelte', () => ({
-  serverConfigManager: { value: { externalDomain: 'https://photos.example.test' } },
-}));
+const server = vi.hoisted(() => ({ value: { externalDomain: 'https://photos.example.test' } }));
+const account = vi.hoisted(() => ({ authenticated: true, user: { isAdmin: true } }));
+const goto = vi.hoisted(() => vi.fn());
+vi.mock('$app/navigation', () => ({ goto }));
+vi.mock('$lib/managers/server-config-manager.svelte', () => ({ serverConfigManager: server }));
+vi.mock('$lib/managers/auth-manager.svelte', () => ({ authManager: account }));
 vi.mock('$lib/components/frameleaf/ApplicationSetup.svelte', () => ({ default: () => {} }));
 
 describe('Mobile apps, first screen (FL-539)', () => {
   beforeAll(() => addMessages('dev', en));
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    server.value.externalDomain = 'https://photos.example.test';
+    account.user.isAdmin = true;
+  });
+
+  // the test page itself is open at http://localhost
+  it.each(['', 'http://localhost:2283', 'http://127.0.0.1:2283', 'http://[::1]:2283'])(
+    'never gives phones an address only this computer can use ("%s"), and opens the setting (FL-2125)',
+    async (externalDomain) => {
+      server.value.externalDomain = externalDomain;
+      render(MobileApps);
+
+      expect(await screen.findByText('Phones can’t use the address this page is open at')).toBeInTheDocument();
+      expect(screen.queryByText(/localhost|127\.0|::1/)).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Copy address' })).toBeNull();
+      await fireEvent.click(screen.getByRole('button', { name: 'Set the server’s address' }));
+      expect(goto).toHaveBeenCalledWith('/user-settings?area=server&section=server');
+    },
+  );
+
+  it('sends a member to whoever looks after the server for the address', async () => {
+    server.value.externalDomain = '';
+    account.user.isAdmin = false;
+    render(MobileApps);
+
+    expect(await screen.findByText(/Ask the person who looks after this server/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Set the server’s address' })).toBeNull();
+  });
 
   it('offers the stores, a code with this server’s address, and the phones of this account', async () => {
     sdkMock.getAppReleases.mockResolvedValue({

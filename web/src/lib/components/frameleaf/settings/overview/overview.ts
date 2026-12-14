@@ -68,6 +68,13 @@ export const roomLeft = (
   return { unit: 'days', count: Math.max(1, Math.floor(days)) };
 };
 
+/**
+ * Whether too little is left to say how long it lasts (FL-2125): "nearly full" and "room for many more
+ * years" never stand side by side. Low is where the person asked to be warned, and 90% at the latest, so
+ * a warning that is off or set later changes nothing here.
+ */
+export const spaceLow = (usedPercent: number, warnAt?: number | null) => usedPercent >= Math.min(warnAt || 90, 90);
+
 /** A sentence's first letter in capitals, for a sentence built from phrases. */
 export const sentence = (words: string) => (words ? `${words.charAt(0).toLocaleUpperCase()}${words.slice(1)}.` : '');
 

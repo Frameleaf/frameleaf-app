@@ -134,11 +134,12 @@
 
   const unit = (count: number) => $t(workloadUnitKey(workload) as Translations, { values: { count } });
 
-  /** "Your GPU · ~3 s per photo", "CPU · slow · ~20 s per photo", "Cloud · 122B · about $0.013 per 100 photos". */
+  /** "Your GPU · ~5 min per 100 photos", "Processor · slow · ~33 min per 100 photos", "Cloud · 122B · about $0.013 per 100 photos". */
   const stopLabel = (entry: PositionState) => {
     if (entry.band === 'gpu' || entry.band === 'cpu') {
-      // Under a second a photo reads as "0 sec", so these are quoted per batch.
-      const per = (entry.seconds ?? 1) < 0.5 ? workloadUnits[workload].per : 1;
+      // FL-2125: every stop of a slider, Cloud prices included, is quoted for the same number of photos,
+      // so the stops can be compared (and a tenth of a second a photo doesn't read as "0 sec").
+      const { per } = workloadUnits[workload];
       return $t(entry.band === 'gpu' ? 'frameleaf_model_label_gpu' : 'frameleaf_model_label_cpu', {
         values: {
           slow: entry.speedClass === 'slow' ? 'yes' : 'no',
