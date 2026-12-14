@@ -23,6 +23,7 @@ import { SearchService } from 'src/services/search.service.js';
 import { SpeechService } from 'src/services/speech.service.js';
 import { TagService } from 'src/services/tag.service.js';
 import { isGranted } from 'src/utils/access.js';
+import { describeSearch } from 'src/utils/ask-search.js';
 import { readAssistantRequest } from 'src/utils/assistant-request.js';
 import { isSmartSearchEnabled } from 'src/utils/misc.js';
 import { clipTextDestinationId, selectMlDestination } from 'src/utils/ml-destination.js';
@@ -57,8 +58,11 @@ type ResolvedPlan = {
   pets: NamedId[];
   albums: NamedId[];
   tags: NamedId[];
-  /** Rule-planner only: a file name the rules search for ("Screenshot") */
+  /** Rule-planner only: what the rules search for and the planner's tool has no argument for */
   fileName?: string;
+  rating?: number;
+  state?: string;
+  country?: string;
 };
 
 type SpeechHits = Map<string, string>;
@@ -341,8 +345,12 @@ export class AssistantService {
     warnings.push(...rules.warnings);
     const raw = rules.filters;
     const name = (items: NamedId[], id: string) => items.find((item) => item.id === id)?.name;
-    const people = (raw.personIds ?? []).map((id) => ({ id, name: name(catalog.people, id) ?? '' }));
-    const pets = (raw.petIds ?? []).map((id) => ({ id, name: name(catalog.pets, id) ?? '' }));
+    // the rules read every name; the catalogue is capped
+    const people = (raw.personIds ?? []).map((id) => ({
+      id,
+      name: name([...rules.people, ...catalog.people], id) ?? '',
+    }));
+    const pets = (raw.petIds ?? []).map((id) => ({ id, name: name([...rules.pets, ...catalog.pets], id) ?? '' }));
     const filters: AssistantPlanFilters = {
       ...(people.length > 0 && { people: people.map(({ name }) => name).filter(Boolean) }),
       ...(pets.length > 0 && { pets: pets.map(({ name }) => name).filter(Boolean) }),
@@ -352,11 +360,22 @@ export class AssistantService {
       ...((raw.type === AssetType.Image || raw.type === AssetType.Video) && { type: raw.type }),
       ...(raw.isFavorite !== undefined && { favorite: raw.isFavorite }),
       ...(raw.ocr && { ocr: raw.ocr }),
-      ...(rules.mode === 'smart' && { visual: rules.normalizedQuery.slice(0, 200) }),
+      ...(rules.albums.length > 0 && { albums: rules.albums.map(({ name }) => name) }),
+      ...(rules.visual && { visual: rules.visual.slice(0, 200) }),
     };
     if (filters.people?.length === 0) delete filters.people;
     if (filters.pets?.length === 0) delete filters.pets;
-    return { filters, people, pets, albums: [], tags: [], fileName: raw.originalFileName };
+    return {
+      filters,
+      people,
+      pets,
+      albums: rules.albums,
+      tags: [],
+      fileName: raw.originalFileName,
+      rating: raw.rating ?? undefined,
+      state: raw.state ?? undefined,
+      country: raw.country ?? undefined,
+    };
   }
 
   /** The structured filter the plan searches. Locked and trashed items never take part, even in an unlocked session. */
@@ -370,6 +389,9 @@ export class AssistantService {
       ...(plan.albums.length > 0 && { albumIds: { any: plan.albums.map(({ id }) => id) } }),
       ...(plan.tags.length > 0 && { tagIds: { all: plan.tags.map(({ id }) => id) } }),
       ...(filters.city && { city: { eq: filters.city } }),
+      ...(plan.state && { state: { eq: plan.state } }),
+      ...(plan.country && { country: { eq: plan.country } }),
+      ...(plan.rating && { rating: { eq: plan.rating } }),
       ...((filters.takenAfter || filters.takenBefore) && {
         takenAt: {
           ...(filters.takenAfter && { gte: new Date(filters.takenAfter) }),
@@ -391,7 +413,12 @@ export class AssistantService {
 
   private hasStructuredFilter(plan: ResolvedPlan) {
     const { visual: _visual, ...rest } = plan.filters;
-    return Object.keys(rest).length > 0 || !!plan.fileName || plan.people.length > 0 || plan.pets.length > 0;
+    return (
+      Object.keys(rest).length > 0 ||
+      plan.people.length > 0 ||
+      plan.pets.length > 0 ||
+      !!(plan.fileName || plan.rating || plan.state || plan.country)
+    );
   }
 
   /** Run the plan with the same scope as search: the person's own library, never a partner's rows. */
@@ -428,6 +455,11 @@ export class AssistantService {
         withExif: true,
         language,
       });
+      // FL-2113: a search by looks alone ranks the whole library; past its close matches nothing matched
+      const { closeMatches } = response.assets;
+      if (closeMatches !== undefined && !this.hasStructuredFilter(plan)) {
+        return { assets: response.assets.items.slice(0, closeMatches), hits };
+      }
     } else if (this.hasStructuredFilter(plan)) {
       response = await this.search.searchMetadata(auth, { filter, size, withExif: true, withPeople: true });
     } else {
@@ -460,6 +492,13 @@ export class AssistantService {
     const city = asset.exifInfo?.city;
     if (filters.city && city && fold(city) === fold(filters.city)) {
       items.push({ kind: 'place', text: `Taken in ${city}`, value: city });
+    }
+    const region = plan.state ?? plan.country;
+    if (region) {
+      items.push({ kind: 'place', text: `Taken in ${region}`, value: region });
+    }
+    if (plan.rating) {
+      items.push({ kind: 'rating', text: `Rated ${plan.rating} ${plan.rating === 1 ? 'star' : 'stars'}` });
     }
     if (filters.takenAfter || filters.takenBefore) {
       const taken = Date.parse(asset.fileCreatedAt);
@@ -521,32 +560,11 @@ export class AssistantService {
 
   /** One line describing the search that ran, e.g. "Videos of Mara in Lisbon, from Jun 1, 2024". */
   private describe(plan: ResolvedPlan, count: number): string {
-    const { filters } = plan;
-    const subject = filters.type === 'VIDEO' ? 'videos' : filters.type === 'IMAGE' ? 'photos' : 'items';
-    const parts = [filters.favorite ? `Favorite ${subject}` : subject.charAt(0).toUpperCase() + subject.slice(1)];
-    const names = [...(filters.people ?? []), ...(filters.pets ?? [])];
-    if (names.length > 0) {
-      parts.push(`of ${names.join(' and ')}`);
-    }
-    if (filters.city) {
-      parts.push(`in ${filters.city}`);
-    }
-    const after = filters.takenAfter ? dateFormat.format(new Date(filters.takenAfter)) : undefined;
-    const before = filters.takenBefore ? dateFormat.format(new Date(filters.takenBefore)) : undefined;
-    if (after && before) {
-      parts.push(`from ${after} to ${before}`);
-    } else if (after) {
-      parts.push(`since ${after}`);
-    } else if (before) {
-      parts.push(`before ${before}`);
-    }
-    if (filters.albums?.length) parts.push(`in the album ${filters.albums.join(' or ')}`);
-    if (filters.tags?.length) parts.push(`tagged ${filters.tags.join(' and ')}`);
-    if (filters.ocr) parts.push(`with the text “${filters.ocr}”`);
-    if (filters.spoken) parts.push(`where someone says “${filters.spoken}”`);
-    if (filters.description) parts.push(`described as “${filters.description}”`);
-    if (filters.visual) parts.push(`that look like “${filters.visual}”`);
     const found = count === 0 ? 'nothing found' : count === 1 ? '1 found' : `${count} found`;
-    return `${parts.join(' ')} · ${found}`;
+    const { filters, fileName, rating, state, country } = plan;
+    if (!this.hasStructuredFilter(plan) && !filters.visual) {
+      return 'Nothing was searched';
+    }
+    return `${describeSearch({ ...filters, fileName, rating, state, country })} · ${found}`;
   }
 }

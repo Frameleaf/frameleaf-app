@@ -6,6 +6,7 @@ import { AssistantController } from 'src/controllers/assistant.controller.js';
 import { AssistantAskResponseDto } from 'src/dtos/assistant.dto.js';
 import { SearchFilter } from 'src/dtos/search.dto.js';
 import { AssetType, AssetVisibility } from 'src/enum.js';
+import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
@@ -59,6 +60,7 @@ export async function run(database: Kysely<DB>, options: Mode) {
   const { sut, ctx } = newMediumService(SearchService, {
     database,
     real: [
+      AlbumRepository,
       AssetRepository,
       ConfigRepository,
       DatabaseRepository,

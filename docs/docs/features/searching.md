@@ -51,7 +51,7 @@ Ask Search accepts normal phrases such as:
 
 The server turns these phrases into existing Frameleaf search filters. Smart Search-style prompts can be combined with filters for dates, named months, relative time ranges, favorites, media type, places, and matched people. Receipt, document, and screenshot prompts use metadata/OCR-oriented search instead.
 
-When a named person can be resolved to one of your Frameleaf people, Ask Search uses the real person filter. If a person name looks like a person reference but cannot be matched, the search still runs semantically and explains that the person match is approximate.
+Names of people, pets, albums and places in your library are looked up exactly, as are dates, months, seasons, favorites and star ratings. This works without a machine-learning model. Only the words that are left, such as “lake”, are searched by how your photos look. The answer lists what was searched, and says when a name or place was not matched. “Last summer” means the most recent summer that has ended.
 
 Ask Search runs against your local Frameleaf server and your configured machine-learning setup. It is meant for discovery, not as a Google Photos account sync. For importing full Google Photos exports, use Google Takeout with [Import Google Photos](/features/google-photos-import).
 

@@ -40,10 +40,18 @@ import {
   isNewShapeRequest,
   mapPlaces,
 } from 'src/dtos/search.dto.js';
-import { AssetOrder, AssetType, AssetVisibility, CacheControl, Permission } from 'src/enum.js';
+import { AssetOrder, AssetType, AssetVisibility, CacheControl, LibraryScope, Permission } from 'src/enum.js';
 import { costReusedRead } from 'src/queue/coalesced-task.js';
 import { BaseService } from 'src/services/base.service.js';
 import { isGranted, requireElevatedPermission } from 'src/utils/access.js';
+import {
+  AskWords,
+  describeSearch,
+  takeAskDates,
+  takeAskFavorite,
+  takeAskRating,
+  takeAskType,
+} from 'src/utils/ask-search.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
 import { getHiddenContentQueryOptions, getPrivacyQueryOptions } from 'src/utils/hidden-content.js';
 import { getLockedOwnerId, getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
@@ -59,12 +67,15 @@ import {
 } from 'src/utils/search-filter.js';
 import { countCloseMatches } from 'src/utils/search-relevance.js';
 
+type AskName = { id: string; name: string };
+const PLACE_PREPOSITIONS = new Set(['in', 'near', 'around', 'at', 'from', 'to']);
+
 @Injectable()
 export class SearchService extends BaseService {
   private embeddingCache = new LRUMap<string, string>(100);
 
   async askSearch(auth: AuthDto, dto: AskSearchDto): Promise<AskSearchResponseDto> {
-    const { localFeatures } = await this.getConfig({ withCache: false });
+    const { localFeatures, machineLearning } = await this.getConfig({ withCache: false });
     if (!localFeatures.askSearch.enabled) {
       throw new BadRequestException('Ask Search is not enabled');
     }
@@ -73,10 +84,24 @@ export class SearchService extends BaseService {
       page: dto.page,
       size: Math.min(dto.size ?? localFeatures.askSearch.maxResults, localFeatures.askSearch.maxResults),
     });
-    const results =
-      plan.mode === 'smart'
-        ? await this.searchSmart(auth, { ...plan.filters, query: plan.normalizedQuery, language: dto.language })
-        : await this.searchMetadata(auth, plan.filters);
+    const smart = plan.mode === 'smart' && isSmartSearchEnabled(machineLearning);
+    if (plan.mode === 'smart' && !smart) {
+      plan.mode = 'metadata';
+      plan.warnings.push(`Visual search is off, so “${plan.visual}” was not searched.`);
+      plan.visual = undefined;
+    }
+    const results = smart
+      ? await this.searchSmart(auth, { ...plan.filters, query: plan.visual, language: dto.language })
+      : plan.hasFilters
+        ? await this.searchMetadata(auth, plan.filters)
+        : // nothing to search by is not the whole library
+          await this.mapResponse([], { auth });
+    if (smart && !plan.hasFilters && results.assets.closeMatches !== undefined) {
+      // FL-2113: a search by looks alone ranks the whole library; past its close matches nothing matched
+      results.assets.items = results.assets.items.slice(0, results.assets.closeMatches);
+      results.assets.total = results.assets.items.length;
+      results.assets.nextPage = null;
+    }
 
     // FL-31: "Most answers shown" caps the whole answer, not each page: the page that reaches the
     // limit is trimmed and ends the answer, and nothing past it is ever returned.
@@ -808,239 +833,166 @@ export class SearchService extends BaseService {
     access: { petsNeedPersonRead?: boolean } = {},
   ) {
     const normalizedQuery = query.trim().replaceAll(/\s+/g, ' ');
-    const lower = normalizedQuery.toLowerCase();
     const filters: MetadataSearchDto = { page: pagination.page ?? 1, size: pagination.size, withExif: true };
     const warnings: string[] = [];
-    let mode: 'smart' | 'metadata' = 'smart';
+    // ponytail: only the first 500 characters are read for names, places and dates
+    const words = new AskWords(normalizedQuery.slice(0, 500));
+    const lower = normalizedQuery.toLowerCase();
 
-    const relativeDateRange = this.getAskSearchRelativeDateRange(lower);
-    if (relativeDateRange) {
-      filters.takenAfter = relativeDateRange.after;
-      filters.takenBefore = relativeDateRange.before;
+    const dates = takeAskDates(words);
+    if (dates) {
+      filters.takenAfter = dates.after;
+      filters.takenBefore = dates.before;
     }
-
-    const year = lower.match(/\b(19\d{2}|20\d{2})\b/)?.[1];
-    if (year && !relativeDateRange) {
-      filters.takenAfter = new Date(`${year}-01-01T00:00:00.000Z`);
-      filters.takenBefore = new Date(`${year}-12-31T23:59:59.999Z`);
+    const rating = takeAskRating(words);
+    if (rating) {
+      filters.rating = rating;
     }
-
-    if (/\blast summer\b/.test(lower) && !relativeDateRange) {
-      const lastYear = new Date().getUTCFullYear() - 1;
-      filters.takenAfter = new Date(`${lastYear}-06-01T00:00:00.000Z`);
-      filters.takenBefore = new Date(`${lastYear}-08-31T23:59:59.999Z`);
-    }
-
-    const monthRange = this.getAskSearchMonthRange(lower);
-    const openEndedMonthRange = this.getAskSearchOpenEndedMonthRange(lower);
-    if (openEndedMonthRange && !relativeDateRange) {
-      filters.takenAfter = openEndedMonthRange.after;
-      filters.takenBefore = openEndedMonthRange.before;
-    } else if (monthRange && !relativeDateRange) {
-      filters.takenAfter = monthRange.after;
-      filters.takenBefore = monthRange.before;
-    }
-
-    const afterYear = lower.match(/\b(?:after|since)\s+(19\d{2}|20\d{2})\b/)?.[1];
-    if (afterYear) {
-      filters.takenAfter = new Date(`${afterYear}-01-01T00:00:00.000Z`);
-      filters.takenBefore = undefined;
-    }
-
-    const beforeYear = lower.match(/\bbefore\s+(19\d{2}|20\d{2})\b/)?.[1];
-    if (beforeYear) {
-      filters.takenAfter = undefined;
-      filters.takenBefore = new Date(`${beforeYear}-01-01T00:00:00.000Z`);
-    }
-
-    if (/\b(favorites?|starred)\b/.test(lower)) {
+    if (takeAskFavorite(words)) {
       filters.isFavorite = true;
     }
-
-    if (/\b(videos?|movies?)\b/.test(lower)) {
-      filters.type = AssetType.Video;
-    } else if (/\b(photos?|pictures?|images?)\b/.test(lower)) {
-      filters.type = AssetType.Image;
+    const type = takeAskType(words);
+    if (type) {
+      filters.type = type;
     }
 
-    const locationMatch = lower.match(
-      /\b(?:in|near|around|at)\s+([a-z][a-z\s.'-]{2,}?)(?=\s+(?:last|this|from|during|with|of|in)\b|$)/,
-    );
-    if (locationMatch?.[1]) {
-      const phrase = locationMatch[1].trim();
-      // Possessive / generic referents ("my hometown", "the beach", "our place")
-      // are not real city names. Forcing them through a strict city filter just
-      // returns zero results with no signal to the user. Skip and warn instead.
-      const firstWord = phrase.split(/\s+/, 1)[0];
-      const LOCATION_STOP_WORDS = new Set(['my', 'the', 'our', 'a', 'an', 'this', 'that', 'some', 'any']);
-      if (LOCATION_STOP_WORDS.has(firstWord)) {
-        warnings.push(`Couldn't resolve "${phrase}" to a known location — showing results without a location filter.`);
-      } else {
-        filters.city = this.toTitleCase(phrase);
-      }
-    }
-
-    if (/\b(receipts?|invoices?)\b/.test(lower)) {
-      mode = 'metadata';
+    let exact = false;
+    if (words.take(/\b(receipts?|invoices?)\b/)) {
+      exact = true;
       filters.ocr = 'receipt invoice total tax';
-    } else if (/\bscreenshots?\b/.test(lower)) {
-      mode = 'metadata';
+    } else if (words.take(/\bscreenshots?\b/)) {
+      exact = true;
       filters.originalFileName = 'Screenshot';
-    } else if (/\b(documents?|paperwork|forms?)\b/.test(lower)) {
-      mode = 'metadata';
+    } else if (words.take(/\b(documents?|paperwork|forms?)\b/)) {
+      exact = true;
       filters.ocr = 'document form';
-    } else if (/\b(ids?|passports?|license|medical|legal)\b/.test(lower)) {
-      mode = 'metadata';
+    } else if (words.take(/\b(ids?|passports?|license|medical|legal)\b/)) {
+      exact = true;
       filters.ocr = lower;
       warnings.push('Document categories are approximated with OCR until Document Intelligence is enabled.');
     }
 
-    const { personIds, petIds } = await this.resolveAskSearchNames(auth, normalizedQuery, access);
-    if (personIds.length > 0) {
-      filters.personIds = personIds;
+    const { people, pets, unknown } = await this.resolveAskSearchNames(auth, normalizedQuery, words, access);
+    const places = await this.loadAskSearchPlaces(auth, words);
+    const place = this.takeAskSearchPlace(words, places, ({ before }) => !!before && PLACE_PREPOSITIONS.has(before));
+    const albums = await this.takeAskSearchAlbum(auth, words);
+    await this.takeAskSearchOtherNames(auth, words, access, people, pets);
+    const anyPlace =
+      place ??
+      // "nice beach" is not the city of Nice: without "in", a place is written as a name or is all that was asked
+      this.takeAskSearchPlace(words, places, ({ text }) => /^\p{Lu}/u.test(text) || words.content.length === 1);
+
+    if (people.length > 0) {
+      filters.personIds = people.map(({ id }) => id);
     }
-    if (petIds.length > 0) {
-      filters.petIds = petIds;
+    if (pets.length > 0) {
+      filters.petIds = pets.map(({ id }) => id);
     }
-    if (personIds.length === 0 && petIds.length === 0 && this.hasAskSearchPeoplePhrase(normalizedQuery)) {
-      warnings.push('People names are searched semantically until Ask Search can resolve names to person IDs.');
+    if (albums.length > 0) {
+      filters.albumIds = albums.map(({ id }) => id);
+    }
+    if (anyPlace) {
+      filters[anyPlace.kind] = anyPlace.name;
+    }
+    for (const name of unknown) {
+      // a word after "of" is as often a thing ("photos of sunsets"); a name is written as one
+      if (/^\p{Lu}/u.test(name)) {
+        warnings.push(`“${name}” was not matched to a person or pet.`);
+      }
+    }
+    const elsewhere = normalizedQuery.match(/\b(?:in|near|around|at)\s+((?:my|our)\s+\p{L}+|\p{Lu}[\p{L}'’-]+)/u)?.[1];
+    if (!anyPlace && elsewhere && !exact && words.content.includes(elsewhere.split(' ').at(-1)!)) {
+      warnings.push(`“${elsewhere}” was not matched to a place in your library.`);
     }
 
-    return { mode, normalizedQuery, filters, warnings };
+    // what nothing above explained is searched by how photos look
+    const visual = exact ? undefined : words.phrase || undefined;
+    const { page: _page, size: _size, withExif: _withExif, ...asked } = filters;
+    const hasFilters = Object.values(asked).some((value) => value !== undefined);
+    if (!visual && !hasFilters) {
+      warnings.push(
+        'Nothing in that question could be searched for. Try a person, a place, a date or what is in the photo.',
+      );
+    }
+    const mode: 'smart' | 'metadata' = visual ? 'smart' : 'metadata';
+    return { mode, normalizedQuery, visual, hasFilters, filters, people, pets, albums, warnings };
   }
 
   private describeAskSearchPlan(plan: Awaited<ReturnType<SearchService['buildAskSearchPlan']>>): string {
-    const filters = Object.keys(plan.filters).filter((key) => !['page', 'size', 'withExif'].includes(key));
-    const filterText = filters.length > 0 ? ` with ${filters.join(', ')} filters` : '';
-    return plan.mode === 'smart'
-      ? `Used local smart search${filterText}.`
-      : `Used metadata and OCR search${filterText}.`;
+    if (!plan.hasFilters && !plan.visual) {
+      return 'Nothing was searched.';
+    }
+    const { filters } = plan;
+    const names = (items: { name: string }[]) => (items.length > 0 ? items.map(({ name }) => name) : undefined);
+    return describeSearch({
+      people: names(plan.people),
+      pets: names(plan.pets),
+      albums: names(plan.albums),
+      city: filters.city ?? undefined,
+      state: filters.state ?? undefined,
+      country: filters.country ?? undefined,
+      takenAfter: filters.takenAfter && new Date(filters.takenAfter).toISOString(),
+      takenBefore: filters.takenBefore && new Date(filters.takenBefore).toISOString(),
+      type: filters.type === AssetType.Video ? 'VIDEO' : filters.type === AssetType.Image ? 'IMAGE' : undefined,
+      favorite: filters.isFavorite,
+      rating: filters.rating ?? undefined,
+      fileName: filters.originalFileName,
+      ocr: filters.ocr,
+      visual: plan.visual,
+    });
   }
 
-  private toTitleCase(value: string): string {
-    return value
-      .split(/\s+/)
-      .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-      .join(' ');
+  /** The cities, states and countries of the person's own photos, longest name first. */
+  private async loadAskSearchPlaces(auth: AuthDto, words: AskWords) {
+    if (words.content.length === 0) {
+      return [];
+    }
+    const kinds = [
+      ['city', SearchSuggestionType.CITY],
+      ['state', SearchSuggestionType.STATE],
+      ['country', SearchSuggestionType.COUNTRY],
+    ] as const;
+    const lists = await Promise.all(
+      kinds.map(async ([kind, type]) =>
+        ((await this.getSuggestions(this.getUserIdsToSearch(auth), { type }, auth)) ?? []).flatMap((name) =>
+          name ? [{ kind, name }] : [],
+        ),
+      ),
+    );
+    return lists.flat().toSorted((a, b) => b.name.length - a.name.length);
   }
 
-  private getAskSearchRelativeDateRange(query: string): { after: Date; before: Date } | null {
-    const now = new Date();
-    const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-    const endOfDay = (date: Date) =>
-      new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 23, 59, 59, 999));
-
-    if (/\btoday\b/.test(query)) {
-      return { after: today, before: endOfDay(today) };
-    }
-
-    if (/\byesterday\b/.test(query)) {
-      const yesterday = new Date(today);
-      yesterday.setUTCDate(yesterday.getUTCDate() - 1);
-      return { after: yesterday, before: endOfDay(yesterday) };
-    }
-
-    if (/\bthis week\b/.test(query)) {
-      const start = new Date(today);
-      start.setUTCDate(start.getUTCDate() - start.getUTCDay());
-      return { after: start, before: endOfDay(today) };
-    }
-
-    if (/\blast week\b/.test(query)) {
-      const start = new Date(today);
-      start.setUTCDate(start.getUTCDate() - start.getUTCDay() - 7);
-      const end = new Date(start);
-      end.setUTCDate(end.getUTCDate() + 6);
-      return { after: start, before: endOfDay(end) };
-    }
-
-    if (/\bthis month\b/.test(query)) {
-      const start = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1));
-      return { after: start, before: endOfDay(today) };
-    }
-
-    if (/\blast month\b/.test(query)) {
-      const start = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1));
-      const end = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 0));
-      return { after: start, before: endOfDay(end) };
-    }
-
-    if (/\bthis year\b/.test(query)) {
-      const start = new Date(Date.UTC(today.getUTCFullYear(), 0, 1));
-      return { after: start, before: endOfDay(today) };
-    }
-
-    if (/\blast year\b/.test(query)) {
-      const year = today.getUTCFullYear() - 1;
-      return {
-        after: new Date(`${year}-01-01T00:00:00.000Z`),
-        before: new Date(`${year}-12-31T23:59:59.999Z`),
-      };
-    }
-
-    return null;
+  private takeAskSearchPlace(
+    words: AskWords,
+    places: { kind: 'city' | 'state' | 'country'; name: string }[],
+    accept: (found: { before?: string; text: string }) => boolean,
+  ) {
+    return places.find(({ name }) => words.takeName(name, accept));
   }
 
-  private getAskSearchMonthRange(query: string): { after: Date; before: Date } | null {
-    const monthNames = [
-      'january',
-      'february',
-      'march',
-      'april',
-      'may',
-      'june',
-      'july',
-      'august',
-      'september',
-      'october',
-      'november',
-      'december',
-    ];
-    const monthPattern = monthNames.join('|');
-    const match = query.match(new RegExp(String.raw`\b(${monthPattern})\b(?:\s+(19\d{2}|20\d{2}))?`));
-    if (!match) {
-      return null;
+  /**
+   * An album, by its name: after or before the word "album", or when the name is several words or all that
+   * is left of the question. A one-word name in a longer question ("beach at sunset") stays a word.
+   */
+  private async takeAskSearchAlbum(auth: AuthDto, words: AskWords): Promise<{ id: string; name: string }[]> {
+    const mayRead =
+      !auth.sharedLink &&
+      (!auth.apiKey || isGranted({ requested: [Permission.AlbumRead], current: auth.apiKey.permissions }));
+    if (!mayRead || words.content.length === 0) {
+      return [];
     }
-
-    const now = new Date();
-    const month = monthNames.indexOf(match[1]);
-    const year = match[2] ? Number(match[2]) : now.getUTCFullYear();
-    const after = new Date(Date.UTC(year, month, 1));
-    const before = new Date(Date.UTC(year, month + 1, 0, 23, 59, 59, 999));
-
-    return { after, before };
-  }
-
-  private getAskSearchOpenEndedMonthRange(query: string): { after?: Date; before?: Date } | null {
-    const monthNames = [
-      'january',
-      'february',
-      'march',
-      'april',
-      'may',
-      'june',
-      'july',
-      'august',
-      'september',
-      'october',
-      'november',
-      'december',
-    ];
-    const monthPattern = monthNames.join('|');
-    const match = query.match(new RegExp(String.raw`\b(before|after|since)\s+(${monthPattern})\s+(19\d{2}|20\d{2})\b`));
-    if (!match) {
-      return null;
-    }
-
-    const month = monthNames.indexOf(match[2]);
-    const year = Number(match[3]);
-    const startOfMonth = new Date(Date.UTC(year, month, 1));
-
-    return match[1] === 'before' ? { before: startOfMonth } : { after: startOfMonth };
-  }
-
-  private hasAskSearchPeoplePhrase(query: string) {
-    return /\b(?:with|of)\s+[A-Za-z][\w'-]*/.test(query);
+    const albums = (await this.albumRepository.getRail(auth.user.id, { libraryScope: LibraryScope.Personal })) ?? [];
+    const named = albums
+      .filter(({ isLocked }) => !isLocked)
+      .toSorted((a, b) => b.albumName.length - a.albumName.length)
+      .find(({ albumName }) =>
+        words.takeName(
+          albumName,
+          ({ before }) =>
+            before === 'album' || /\S\s+\S/.test(albumName.trim()) || words.content.length === 1 || words.asksForAlbum,
+        ),
+      );
+    return named ? [{ id: named.id, name: named.albumName }] : [];
   }
 
   private canResolveAskSearchPeople(auth: AuthDto) {
@@ -1060,61 +1012,111 @@ export class SearchService extends BaseService {
    * own pets. Both lookups use the same fuzzy rule and the same session privacy (hidden people and
    * pets never match, and in a session that is not unlocked neither do suppressed ones). For each
    * name an exact, case-insensitive name wins, a person before a pet; otherwise the closest person,
-   * then the closest pet.
+   * then the closest pet. The words of a resolved name are taken out of `words`.
    */
   private async resolveAskSearchNames(
     auth: AuthDto,
     query: string,
-    access: { petsNeedPersonRead?: boolean } = {},
-  ): Promise<{ personIds: string[]; petIds: string[] }> {
-    const canResolvePeople = this.canResolveAskSearchPeople(auth);
-    const canResolvePets = this.canResolveAskSearchPets(auth) && (!access.petsNeedPersonRead || canResolvePeople);
-    if (!canResolvePeople && !canResolvePets) {
-      return { personIds: [], petIds: [] };
-    }
-
+    words: AskWords,
+    access: { petsNeedPersonRead?: boolean },
+  ): Promise<{ people: AskName[]; pets: AskName[]; unknown: string[] }> {
     // ponytail: names are only read from the first 500 characters; the regex is still quadratic on long word runs
     const match = query.slice(0, 500).match(
       // one word per step (a joining "and" is itself a word), so the pattern cannot backtrack exponentially
-      /\b(?:with|of)\s+([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*)*?)(?=\s+(?:in|near|around|at|last|this|from|during|before|after|since)\b|$)/,
+      /\b(?:with|of)\s+([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*)*?)(?=\s+(?:in|near|around|at|by|on|last|this|from|during|before|after|since)\b|$)/,
     );
-    if (!match?.[1]) {
-      return { personIds: [], petIds: [] };
-    }
-
-    const names = match[1]
+    const names = (match?.[1] ?? '')
       // the query's whitespace is already collapsed to single spaces
       .split(/\s(?:and|&)\s|,\s*/)
       .map((name) => name.trim())
       .filter(Boolean);
-    const privacy = getHiddenContentQueryOptions(auth);
     const resolved = await Promise.all(
-      names.map(async (name): Promise<{ personId?: string; petId?: string }> => {
-        const [people, pets] = await Promise.all([
-          canResolvePeople
-            ? this.personRepository.getByName(auth.user.id, name, { ...privacy, withHidden: false })
-            : Promise.resolve([]),
-          canResolvePets ? this.searchRepository.searchPetsByName(auth.user.id, name, privacy) : Promise.resolve([]),
-        ]);
-        const isExact = (candidate: { name: string }) => candidate.name.toLowerCase() === name.toLowerCase();
-        const exactPerson = people.find((person) => isExact(person));
-        const exactPet = pets.find((pet) => isExact(pet));
-        if (exactPerson) {
-          return { personId: exactPerson.personGroupId };
-        }
-        if (exactPet) {
-          return { petId: exactPet.id };
-        }
-        if (people[0]) {
-          return { personId: people[0].personGroupId };
-        }
-        return pets[0] ? { petId: pets[0].id } : {};
-      }),
+      names.map(async (name) => ({ name, ...(await this.findAskSearchName(auth, name, access)) })),
     );
+    const people: AskName[] = [];
+    const pets: AskName[] = [];
+    const unknown: string[] = [];
+    for (const { name, person, pet } of resolved) {
+      if (person) {
+        people.push(person);
+      } else if (pet) {
+        if (pets.every(({ id }) => id !== pet.id)) {
+          pets.push(pet);
+        }
+      } else {
+        unknown.push(name);
+        continue;
+      }
+      words.takeName(name);
+    }
+    return { people, pets, unknown };
+  }
 
+  private async lookUpAskSearchName(auth: AuthDto, name: string, access: { petsNeedPersonRead?: boolean }) {
+    const canResolvePeople = this.canResolveAskSearchPeople(auth);
+    const canResolvePets = this.canResolveAskSearchPets(auth) && (!access.petsNeedPersonRead || canResolvePeople);
+    const privacy = getHiddenContentQueryOptions(auth);
+    const [people, pets] = await Promise.all([
+      canResolvePeople
+        ? this.personRepository.getByName(auth.user.id, name, { ...privacy, withHidden: false })
+        : Promise.resolve([]),
+      canResolvePets ? this.searchRepository.searchPetsByName(auth.user.id, name, privacy) : Promise.resolve([]),
+    ]);
     return {
-      personIds: resolved.flatMap(({ personId }) => (personId ? [personId] : [])),
-      petIds: [...new Set(resolved.flatMap(({ petId }) => (petId ? [petId] : [])))],
+      people: people.map((person): AskName => ({ id: person.personGroupId, name: person.name })),
+      pets: pets.map(({ id, name }): AskName => ({ id, name })),
     };
+  }
+
+  private async findAskSearchName(
+    auth: AuthDto,
+    name: string,
+    access: { petsNeedPersonRead?: boolean },
+  ): Promise<{ person?: AskName; pet?: AskName }> {
+    const { people, pets } = await this.lookUpAskSearchName(auth, name, access);
+    const isExact = (candidate: AskName) => candidate.name.toLowerCase() === name.toLowerCase();
+    const person = people.find((person) => isExact(person));
+    const pet = pets.find((pet) => isExact(pet));
+    if (person || pet) {
+      return person ? { person } : { pet };
+    }
+    return people[0] ? { person: people[0] } : { pet: pets[0] };
+  }
+
+  /**
+   * FL-2113: names anywhere else in the question ("Emma by the lake"). Only a whole name or a first name
+   * counts here, never a near spelling: without "of" or "with" the word may be anything.
+   */
+  private async takeAskSearchOtherNames(
+    auth: AuthDto,
+    words: AskWords,
+    access: { petsNeedPersonRead?: boolean },
+    people: AskName[],
+    pets: AskName[],
+  ) {
+    // ponytail: two look-ups a word, so only the first dozen words; one query over all words if that shows up
+    const found = await Promise.all(
+      words.content.slice(0, 12).map((word) => this.lookUpAskSearchName(auth, word, access)),
+    );
+    const add = (list: AskName[], item: AskName) => {
+      if (list.every(({ id }) => id !== item.id)) {
+        list.push(item);
+      }
+    };
+    const candidates = [
+      ...found.flatMap((item) => item.people.map((name) => ({ list: people, name }))),
+      ...found.flatMap((item) => item.pets.map((name) => ({ list: pets, name }))),
+    ];
+    for (const { list, name } of candidates.toSorted((a, b) => b.name.name.length - a.name.name.length)) {
+      if (words.takeName(name.name)) {
+        add(list, name);
+      }
+    }
+    for (const { list, name } of candidates) {
+      const [first, ...rest] = name.name.trim().split(/\s+/);
+      if (rest.length > 0 && words.takeName(first)) {
+        add(list, name);
+      }
+    }
   }
 }

@@ -895,6 +895,10 @@ describe(SearchService.name, () => {
       mocks.machineLearning.encodeText.mockResolvedValue('[1, 2, 3]');
       mocks.person.getByName.mockResolvedValue([]);
       mocks.search.searchPetsByName.mockResolvedValue([]);
+      mocks.search.getCities.mockResolvedValue(['Banff']);
+      mocks.search.getStates.mockResolvedValue(['Alberta']);
+      mocks.search.getCountries.mockResolvedValue(['Canada']);
+      mocks.album.getRail.mockResolvedValue([]);
     });
 
     it('should answer natural language searches with smart search and structured filters', async () => {
@@ -908,15 +912,13 @@ describe(SearchService.name, () => {
           withExif: true,
         }),
       );
-      expect(result.warnings).toEqual([
-        'People names are searched semantically until Ask Search can resolve names to person IDs.',
-      ]);
+      expect(result.warnings).toEqual(['“Alice” was not matched to a person or pet.']);
       expect(mocks.search.searchSmart).toHaveBeenCalledWith(
         { page: 1, size: 100 },
         expect.objectContaining({
           city: 'Banff',
           embedding: '[1, 2, 3]',
-          query: 'photos of Alice in Banff last summer',
+          query: 'Alice',
           userIds: [authStub.user1.user.id],
         }),
       );
@@ -962,7 +964,7 @@ describe(SearchService.name, () => {
           takenBefore: new Date('2026-04-30T23:59:59.999Z'),
         }),
       );
-      expect(mocks.search.searchSmart).toHaveBeenCalledWith(
+      expect(mocks.search.searchMetadata).toHaveBeenCalledWith(
         { page: 1, size: 100 },
         expect.objectContaining({
           takenAfter: new Date('2026-04-01T00:00:00.000Z'),
@@ -981,7 +983,7 @@ describe(SearchService.name, () => {
           type: 'VIDEO',
         }),
       );
-      expect(mocks.search.searchSmart).toHaveBeenCalledWith(
+      expect(mocks.search.searchMetadata).toHaveBeenCalledWith(
         { page: 1, size: 100 },
         expect.objectContaining({
           takenAfter: new Date('2020-01-01T00:00:00.000Z'),
@@ -1000,7 +1002,7 @@ describe(SearchService.name, () => {
           takenBefore: new Date('2024-04-30T23:59:59.999Z'),
         }),
       );
-      expect(mocks.search.searchSmart).toHaveBeenCalledWith(
+      expect(mocks.search.searchMetadata).toHaveBeenCalledWith(
         { page: 1, size: 100 },
         expect.objectContaining({
           takenAfter: new Date('2024-04-01T00:00:00.000Z'),
@@ -1018,7 +1020,7 @@ describe(SearchService.name, () => {
           takenBefore: new Date('2024-04-01T00:00:00.000Z'),
         }),
       );
-      expect(mocks.search.searchSmart).toHaveBeenLastCalledWith(
+      expect(mocks.search.searchMetadata).toHaveBeenLastCalledWith(
         { page: 1, size: 100 },
         expect.objectContaining({
           takenAfter: undefined,
@@ -1034,7 +1036,7 @@ describe(SearchService.name, () => {
           takenBefore: undefined,
         }),
       );
-      expect(mocks.search.searchSmart).toHaveBeenLastCalledWith(
+      expect(mocks.search.searchMetadata).toHaveBeenLastCalledWith(
         { page: 1, size: 100 },
         expect.objectContaining({
           takenAfter: new Date('2024-04-01T00:00:00.000Z'),
@@ -1067,7 +1069,7 @@ describe(SearchService.name, () => {
       expect(result.warnings).toEqual([]);
       expect(result.plan.filters).toEqual(expect.objectContaining({ personIds: ['person-1'], city: 'Banff' }));
       expect(mocks.person.getByName).toHaveBeenCalledWith(authStub.user1.user.id, 'Alice', { withHidden: false });
-      expect(mocks.search.searchSmart).toHaveBeenCalledWith(
+      expect(mocks.search.searchMetadata).toHaveBeenCalledWith(
         { page: 1, size: 100 },
         expect.objectContaining({
           personIds: ['person-1'],
@@ -1099,9 +1101,7 @@ describe(SearchService.name, () => {
       const result = await sut.askSearch(auth, { query: 'photos of Alice in Banff' });
 
       expect(result.plan.filters).toEqual(expect.not.objectContaining({ personIds: expect.anything() }));
-      expect(result.warnings).toEqual([
-        'People names are searched semantically until Ask Search can resolve names to person IDs.',
-      ]);
+      expect(result.warnings).toEqual(['“Alice” was not matched to a person or pet.']);
       expect(mocks.person.getByName).not.toHaveBeenCalled();
       expect(mocks.search.searchSmart).toHaveBeenCalledWith(
         { page: 1, size: 100 },
@@ -1132,9 +1132,8 @@ describe(SearchService.name, () => {
       const fallbackResult = await sut.askSearch(authStub.user1, { query: 'photos of alice in Banff' });
 
       expect(fallbackResult.plan.filters).toEqual(expect.not.objectContaining({ personIds: expect.anything() }));
-      expect(fallbackResult.warnings).toEqual([
-        'People names are searched semantically until Ask Search can resolve names to person IDs.',
-      ]);
+      expect(fallbackResult.warnings).toEqual([]);
+      expect(fallbackResult.plan.mode).toBe('smart');
     });
 
     it('FL-885: the assistant rules resolve no pet for an API key without person read, as its catalogue', async () => {
@@ -1162,7 +1161,7 @@ describe(SearchService.name, () => {
       expect(result.plan.filters).toEqual(expect.objectContaining({ petIds: [petId], city: 'Banff' }));
       expect(result.plan.filters).toEqual(expect.not.objectContaining({ personIds: expect.anything() }));
       expect(mocks.search.searchPetsByName).toHaveBeenCalledWith(authStub.user1.user.id, 'biscuit', {});
-      expect(mocks.search.searchSmart).toHaveBeenCalledWith(
+      expect(mocks.search.searchMetadata).toHaveBeenCalledWith(
         { page: 1, size: 100 },
         expect.objectContaining({ petIds: [petId], viewingUserId: authStub.user1.user.id }),
       );
@@ -1243,9 +1242,7 @@ describe(SearchService.name, () => {
         hiddenContent,
         withHidden: false,
       });
-      expect(result.warnings).toEqual([
-        'People names are searched semantically until Ask Search can resolve names to person IDs.',
-      ]);
+      expect(result.warnings).toEqual(['“Biscuit” was not matched to a person or pet.']);
     });
 
     it('should still resolve pets for an API key without person read permission', async () => {
@@ -1301,6 +1298,137 @@ describe(SearchService.name, () => {
         }),
       );
       expect(mocks.machineLearning.encodeText).not.toHaveBeenCalled();
+    });
+
+    describe('FL-2113: without a model', () => {
+      const ownerId = authStub.user1.user.id;
+      const emma = {
+        ...PersonFactory.create({ personGroupId: 'person-emma', name: 'Emma Hart', ownerId }),
+        deathDate: null,
+        notes: null,
+        birthDatePrecision: null,
+        deathDatePrecision: null,
+      };
+      const album = (id: string, albumName: string, isLocked = false) => ({ id, albumName, isLocked }) as never;
+
+      beforeEach(() => {
+        vitest.setSystemTime(new Date('2026-12-14T12:00:00.000Z'));
+        mocks.person.getByName.mockImplementation((_id, name) =>
+          Promise.resolve(name.toLowerCase().startsWith('emma') ? [emma] : []),
+        );
+      });
+
+      it.each([
+        ['Emma', { personIds: ['person-emma'] }, 'Items of Emma Hart'],
+        ['emma hart', { personIds: ['person-emma'] }, 'Items of Emma Hart'],
+        ['favourite photos', { isFavorite: true, type: 'IMAGE' }, 'Favorite photos'],
+        ['favorite photos', { isFavorite: true, type: 'IMAGE' }, 'Favorite photos'],
+        ['5 star', { rating: 5 }, 'Items rated 5 stars'],
+        [
+          'photos from Banff in July 2026',
+          {
+            type: 'IMAGE',
+            city: 'Banff',
+            takenAfter: new Date('2026-07-01T00:00:00.000Z'),
+            takenBefore: new Date('2026-07-31T23:59:59.999Z'),
+          },
+          'Photos in Banff from Jul 1, 2026 to Jul 31, 2026',
+        ],
+        ['videos in canada', { type: 'VIDEO', country: 'Canada' }, 'Videos in Canada'],
+      ])('answers "%s" by exact look-ups only', async (query, filters, explanation) => {
+        const result = await sut.askSearch(authStub.user1, { query });
+
+        expect(result.plan).toMatchObject({ mode: 'metadata', filters });
+        expect(result.explanation).toBe(explanation);
+        expect(result.warnings).toEqual([]);
+        expect(mocks.search.searchMetadata).toHaveBeenCalledWith(expect.anything(), expect.objectContaining(filters));
+        expect(mocks.search.searchSmart).not.toHaveBeenCalled();
+      });
+
+      it('ranks by looks only what the look-ups left', async () => {
+        const result = await sut.askSearch(authStub.user1, { query: 'Emma by the lake last summer' });
+
+        expect(mocks.search.searchSmart).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({
+            query: 'lake',
+            personIds: ['person-emma'],
+            takenAfter: new Date('2026-06-01T00:00:00.000Z'),
+            takenBefore: new Date('2026-08-31T23:59:59.999Z'),
+          }),
+        );
+        expect(result.explanation).toBe('Items of Emma Hart from Jun 1, 2026 to Aug 31, 2026 that look like “lake”');
+      });
+
+      it('finds an album by its name, but not a word that happens to be one, nor a Locked album', async () => {
+        mocks.access.album.checkOwnerAccess.mockImplementation((_id, ids) => Promise.resolve(new Set(ids)));
+        mocks.album.getRail.mockResolvedValue([
+          album('trip', 'Iceland Road Trip'),
+          album('beach', 'Beach'),
+          album('secret', 'Secret Party', true),
+        ]);
+        const albumIds = async (query: string) =>
+          (await sut.askSearch(authStub.user1, { query })).plan.filters.albumIds;
+
+        await expect(albumIds('photos from the iceland road trip')).resolves.toEqual(['trip']);
+        await expect(albumIds('videos in the album Beach')).resolves.toEqual(['beach']);
+        await expect(albumIds('beach at sunset')).resolves.toBeUndefined();
+        await expect(albumIds('secret party')).resolves.toBeUndefined();
+      });
+
+      it('reads a place without "in" only when it is written as a name', async () => {
+        mocks.search.getCities.mockResolvedValue(['Nice']);
+        const city = async (query: string) => (await sut.askSearch(authStub.user1, { query })).plan.filters.city;
+
+        await expect(city('nice beach')).resolves.toBeUndefined();
+        await expect(city('beach in nice')).resolves.toBe('Nice');
+        await expect(city('Nice beach')).resolves.toBe('Nice');
+      });
+
+      it('says a place the library does not have was not used, rather than filtering by it', async () => {
+        const result = await sut.askSearch(authStub.user1, { query: 'boats in Lisbon' });
+        expect(result.plan.filters.city).toBeUndefined();
+        expect(result.warnings).toEqual(['“Lisbon” was not matched to a place in your library.']);
+      });
+
+      it('answers nothing, and says so, when nothing was understood', async () => {
+        const result = await sut.askSearch(authStub.user1, { query: 'show me all of it please' });
+
+        expect(result.results.assets.items).toEqual([]);
+        expect(result.explanation).toBe('Nothing was searched.');
+        expect(result.warnings[0]).toContain('Nothing in that question could be searched for');
+        expect(mocks.search.searchMetadata).not.toHaveBeenCalled();
+        expect(mocks.search.searchSmart).not.toHaveBeenCalled();
+      });
+
+      it('keeps the exact look-ups when visual search is off', async () => {
+        mocks.systemMetadata.get.mockResolvedValue({ machineLearning: { enabled: false } });
+        const result = await sut.askSearch(authStub.user1, { query: 'Emma by the lake' });
+
+        expect(mocks.search.searchMetadata).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ personIds: ['person-emma'] }),
+        );
+        expect(result.warnings).toEqual(['Visual search is off, so “lake” was not searched.']);
+        await expect(sut.askSearch(authStub.user1, { query: 'lake' })).resolves.toMatchObject({
+          results: { assets: { items: [] } },
+        });
+      });
+
+      it('ends a search by looks alone at its close matches', async () => {
+        const items = [0.1, 0.12, 0.5].map((distance) => ({
+          ...AssetFactory.create(),
+          searchDistance: distance,
+          visualDistance: distance,
+        }));
+        mocks.search.searchSmart.mockResolvedValue({ hasNextPage: true, items: items as never[] });
+        mocks.search.getUnrelatedSearchDistance.mockResolvedValue(0.6);
+
+        const result = await sut.askSearch(authStub.user1, { query: 'lake' });
+
+        expect(result.results.assets.items).toHaveLength(2);
+        expect(result.results.assets.nextPage).toBeNull();
+      });
     });
 
     it('should reject when Ask Search is disabled', async () => {

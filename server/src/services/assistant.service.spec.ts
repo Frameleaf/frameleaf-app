@@ -43,6 +43,10 @@ const page = (items: AssetResponseDto[]) => ({
 const rulesPlan = (filters: Record<string, unknown> = {}, mode: 'smart' | 'metadata' = 'smart') => ({
   mode,
   normalizedQuery: 'beach photos of Mara Quill',
+  visual: mode === 'smart' ? 'beach' : undefined,
+  people: [],
+  pets: [],
+  albums: [],
   filters: { page: 1, size: 100, withExif: true, ...filters },
   warnings: [],
 });
@@ -140,11 +144,11 @@ describe(AssistantService.name, () => {
 
     expect(machineLearning.planAssistantSearch).not.toHaveBeenCalled();
     expect(response.answeredBy).toBe('rules');
-    expect(response.plan).toEqual({ people: ['Mara Quill'], visual: 'beach photos of Mara Quill' });
+    expect(response.plan).toEqual({ people: ['Mara Quill'], visual: 'beach' });
     expect(search.searchSmart).toHaveBeenCalledWith(
       auth,
       expect.objectContaining({
-        query: 'beach photos of Mara Quill',
+        query: 'beach',
         filter: expect.objectContaining({
           visibility: { ne: AssetVisibility.Locked },
           trashedAt: { eq: null },
@@ -387,6 +391,31 @@ describe(AssistantService.name, () => {
     expect(search.searchMetadata).not.toHaveBeenCalled();
     expect(response.results.assets.items).toEqual([]);
     expect(response.warnings[0]).toContain('Visual search is off');
+  });
+
+  it('searches and names the star rating and country the rules read (FL-2113)', async () => {
+    const { sut, search } = setup();
+    search.planAskSearch.mockResolvedValue(rulesPlan({ rating: 5, country: 'Portugal' }, 'metadata'));
+    const response = await sut.ask(auth, { query: '5 star photos in Portugal' });
+    expect(search.searchMetadata).toHaveBeenCalledWith(
+      auth,
+      expect.objectContaining({
+        filter: expect.objectContaining({ rating: { eq: 5 }, country: { eq: 'Portugal' } }),
+      }),
+    );
+    expect(response.summary).toBe('Items rated 5 stars in Portugal · 1 found');
+    expect(response.reasons[0].items.map(({ text }) => text)).toEqual(['Taken in Portugal', 'Rated 5 stars']);
+  });
+
+  it('ends a search by looks alone at its close matches (FL-2113)', async () => {
+    const { sut, search } = setup();
+    const answer = page([asset(), asset({ id: 'far' })]);
+    search.searchSmart.mockResolvedValue({ ...answer, assets: { ...answer.assets, closeMatches: 1 } });
+    search.planAskSearch.mockResolvedValue(rulesPlan());
+    await expect(sut.ask(auth, { query: 'beach' })).resolves.toMatchObject({ results: { assets: { count: 1 } } });
+    // with a filter, every result matched something that was asked
+    search.planAskSearch.mockResolvedValue(rulesPlan({ personIds: [mara.id] }));
+    await expect(sut.ask(auth, { query: 'Mara' })).resolves.toMatchObject({ results: { assets: { count: 2 } } });
   });
 
   it('never logs the question above debug', async () => {
