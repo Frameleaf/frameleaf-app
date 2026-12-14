@@ -359,11 +359,12 @@ export class AssistantService {
     return { filters, people, pets, albums: [], tags: [], fileName: raw.originalFileName };
   }
 
-  /** The structured filter the plan searches. Locked items never take part, even in an unlocked session. */
+  /** The structured filter the plan searches. Locked and trashed items never take part, even in an unlocked session. */
   private toFilter(plan: ResolvedPlan): SearchFilter {
     const { filters } = plan;
     return {
       visibility: { ne: AssetVisibility.Locked },
+      trashedAt: { eq: null },
       ...(plan.people.length > 0 && { personIds: { all: plan.people.map(({ id }) => id) } }),
       ...(plan.pets.length > 0 && { petIds: { all: plan.pets.map(({ id }) => id) } }),
       ...(plan.albums.length > 0 && { albumIds: { any: plan.albums.map(({ id }) => id) } }),
@@ -403,7 +404,6 @@ export class AssistantService {
     const filter = this.toFilter(plan);
     if (auth.oauthApp) {
       filter.visibility = { in: [AssetVisibility.Timeline, AssetVisibility.Archive] };
-      filter.trashedAt = { eq: null };
     }
     const hits: SpeechHits = new Map();
     if (plan.filters.spoken) {

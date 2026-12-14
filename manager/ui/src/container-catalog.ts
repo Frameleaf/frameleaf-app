@@ -46,24 +46,29 @@ export const CATALOG: Entry[] = [
   { name: 'FRAMELEAF_LOG_LEVEL', legacy: 'IMMICH_LOG_LEVEL', label: 'How much goes in the log', group: 'logs', in: [...SERVER, ...ML], type: 'choice', options: ['verbose', 'debug', 'log', 'warn', 'error', 'fatal'], default: 'log', about: 'Turn up to debug when support asks; turn back down after, it fills the log quickly.' },
   { name: 'FRAMELEAF_LOG_FORMAT', legacy: 'IMMICH_LOG_FORMAT', label: 'Log format', group: 'logs', in: SERVER, type: 'choice', options: ['console', 'json'], default: 'console', about: 'JSON is for log collectors such as Loki or Graylog.' },
   { name: 'FRAMELEAF_LOG_REQUESTS', label: 'Log every request', group: 'logs', in: SERVER, type: 'switch', default: 'true', about: 'Off moves request lines to debug. Server errors are always logged.' },
-  { name: 'FRAMELEAF_LOG_RETENTION_DAYS', label: 'Keep logs for', group: 'logs', in: SERVER, type: 'number', min: 1, max: 30, suffix: 'days', default: 'Automatic', about: 'Between 1 and 30 days.' },
+  { name: 'FRAMELEAF_LOG_RETENTION_DAYS', label: 'Keep logs for', group: 'logs', in: SERVER, type: 'number', min: 1, max: 30, suffix: 'days', default: '7', about: 'Between 1 and 30 days.' },
   { name: 'FRAMELEAF_JOB_CAPACITY', label: 'Jobs at once', group: 'speed', in: SERVER, type: 'number', min: 1, max: 32, default: 'Automatic', about: 'How many background jobs run together, up to 32. Wins over the setting in Frameleaf.' },
-  { name: 'FRAMELEAF_SHARP_WORKERS', label: 'Thumbnail workers', group: 'speed', in: SERVER, type: 'number', min: 1, max: 8, default: '2', about: 'More makes thumbnails faster on a server with spare cores and memory.' },
+  { name: 'FRAMELEAF_SHARP_WORKERS', label: 'Thumbnail workers', group: 'speed', in: SERVER, type: 'number', min: 1, max: 8, default: 'Automatic', about: 'Frameleaf picks 2 to 8 from the cores and memory it has. More makes thumbnails faster on a server with spare cores and memory.' },
+  { name: 'FRAMELEAF_SHARP_MAX_BUFFER_BYTES', label: 'Memory for each thumbnail worker', group: 'speed', in: SERVER, type: 'number', min: 64, max: 8192, unit: 1024 ** 2, suffix: 'MB', default: 'Automatic', about: 'Manager sets 3072 MB, or 1024 MB on a server with less than 8 GB. Very large HDR photos need more.' },
   { name: 'FRAMELEAF_SHARP_MAX_PIXELS', label: 'Largest image to open', group: 'speed', in: SERVER, type: 'number', min: 1, max: 1000, unit: 1_000_000, suffix: 'megapixels', default: '200', about: 'Panoramas and scans over this are skipped instead of using all the memory.' },
   { name: 'FRAMELEAF_IMPORT_ROOTS', label: 'Folders imports can read', group: 'folders', in: SERVER, type: 'folders', placeholder: '/imports/takeout', default: 'None', about: 'Google Photos, iCloud and other imports from a folder on this server look here. Folders below marked “Imports” are added for you.' },
-  { name: 'FRAMELEAF_RECOVERY_ROOTS', label: 'Folders to recover missing files from', group: 'folders', in: SERVER, type: 'folders', placeholder: '/old-library', default: 'None', about: 'Library care looks here for a good copy of a file that went missing or was damaged.' },
+  { name: 'FRAMELEAF_RECOVERY_ROOTS', label: 'Folders to recover missing files from', group: 'folders', in: SERVER, type: 'folders', placeholder: '/old-library', default: 'None', about: 'Library care looks here for a good copy of a file that went missing or was damaged. Separate folders with a semicolon.' },
   { name: 'FRAMELEAF_ICLOUD_STAGING_PATH', legacy: 'IMMICH_ICLOUD_STAGING_PATH', label: 'iCloud download folder', group: 'icloud', in: SERVER, type: 'text', default: 'With your photos', about: 'Where iCloud files wait before they join the library. A fast drive helps.' },
-  { name: 'FRAMELEAF_ICLOUD_MAX_CONCURRENCY', legacy: 'IMMICH_ICLOUD_MAX_CONCURRENCY', label: 'iCloud downloads at once', group: 'icloud', in: SERVER, type: 'number', min: 1, max: 16, default: '4', about: 'Lower it if iCloud slows your home internet.' },
+  { name: 'FRAMELEAF_ICLOUD_MAX_CONCURRENCY', legacy: 'IMMICH_ICLOUD_MAX_CONCURRENCY', label: 'iCloud downloads at once', group: 'icloud', in: SERVER, type: 'number', min: 1, max: 100, default: '100', about: 'The most for all iCloud connections together. Connections start at 10 each, and one set higher than this can’t be saved.' },
   { name: 'FRAMELEAF_ICLOUD_MAX_STAGING_BYTES', legacy: 'IMMICH_ICLOUD_MAX_STAGING_BYTES', label: 'iCloud download space', group: 'icloud', in: SERVER, type: 'number', min: 1, max: 4096, unit: 1024 ** 3, suffix: 'GB', default: '100', about: 'Downloads wait when this much is waiting to join the library.' },
+  { name: 'FRAMELEAF_ICLOUD_FREE_SPACE_BYTES', legacy: 'IMMICH_ICLOUD_FREE_SPACE_BYTES', label: 'Space iCloud always leaves free', group: 'icloud', in: SERVER, type: 'number', min: 1, max: 4096, unit: 1024 ** 3, suffix: 'GB', default: '1', about: 'Downloads wait when the drive has less than this left.' },
   { name: 'FRAMELEAF_PROCESS_INVALID_IMAGES', legacy: 'IMMICH_PROCESS_INVALID_IMAGES', label: 'Try damaged images anyway', group: 'photos', in: SERVER, type: 'switch', default: 'false', about: 'Makes thumbnails from images that are partly damaged instead of skipping them.' },
-  { name: 'FRAMELEAF_MEDIA_VALIDATION_TIMEOUT_MS', legacy: 'IMMICH_MEDIA_VALIDATION_TIMEOUT_MS', label: 'Time to check a file', group: 'photos', in: SERVER, type: 'number', min: 10, max: 3600, unit: 1000, suffix: 'seconds', default: '120', about: 'Raise it for very large videos on a slow drive.' },
+  { name: 'FRAMELEAF_MEDIA_VALIDATION_TIMEOUT_MS', legacy: 'IMMICH_MEDIA_VALIDATION_TIMEOUT_MS', label: 'Time to check a file', group: 'photos', in: SERVER, type: 'number', min: 10, max: 3600, unit: 1000, suffix: 'seconds', default: '120', about: 'How long a check may go without making progress. Raise it for a drive that is slow to respond.' },
   { name: 'FRAMELEAF_RAW_RENDER_TIMEOUT_MS', label: 'Time to open a RAW photo', group: 'photos', in: SERVER, type: 'number', min: 10, max: 3600, unit: 1000, suffix: 'seconds', default: '120', about: 'Raise it for very large RAW files on a slow server.' },
   { name: 'FRAMELEAF_TRUSTED_PROXIES', legacy: 'IMMICH_TRUSTED_PROXIES', label: 'Reverse proxies to trust', group: 'network', in: SERVER, type: 'text', placeholder: '172.18.0.0/16', default: 'Private networks', about: 'Addresses of Nginx Proxy Manager, Caddy or Traefik, separated by commas.' },
   { name: 'FRAMELEAF_BASE_PATH', label: 'Address path behind a proxy', group: 'network', in: SERVER, type: 'text', placeholder: '/frameleaf', default: 'None', about: 'Only for a reverse proxy that serves Frameleaf under a path, such as example.com/frameleaf. Starts with a slash, no slash at the end.' },
-  { name: 'FRAMELEAF_TRUSTED_LAN_CIDRS', label: 'Home networks', group: 'network', in: SERVER, type: 'text', placeholder: '192.168.1.0/24', default: 'Detected', about: 'Networks treated as at home, separated by commas. Remote access never is.' },
+  { name: 'FRAMELEAF_TRUSTED_LAN_CIDRS', label: 'Extra home networks', group: 'network', in: SERVER, type: 'text', placeholder: '100.64.0.0/10', default: 'None', about: 'Networks that count as at home besides private addresses, which always do. Separated by commas.' },
+  { name: 'FRAMELEAF_LOCAL_URL', label: 'Address at home', group: 'network', in: SERVER, type: 'text', placeholder: 'http://192.168.1.10:2283', default: 'None', about: 'This server’s address on your home network, offered to people using remote access while they’re at home.' },
   { name: 'FRAMELEAF_METRICS_ENABLED', label: 'Prometheus metrics', group: 'monitoring', in: SERVER, type: 'switch', default: 'false', about: 'For Grafana and other dashboards.' },
   { name: 'FRAMELEAF_METRICS_PORT', label: 'Metrics port', group: 'monitoring', in: SERVER, type: 'number', min: 1, max: 65534, default: '8081', about: 'Inside the container. Only used while metrics are on.' },
-  { name: 'FRAMELEAF_SHUTDOWN_GRACE_SECONDS', label: 'Time to finish work when stopping', group: 'recovery', in: SERVER, type: 'number', min: 5, max: 600, suffix: 'seconds', default: 'Automatic', about: 'How long running jobs get to finish before the container stops.' },
+  { name: 'FRAMELEAF_SHUTDOWN_GRACE_SECONDS', label: 'Time to finish work when stopping', group: 'recovery', in: SERVER, type: 'number', min: 1, max: 54, suffix: 'seconds', default: '5', about: 'How long running jobs get to finish. Must be less than “Stop no later than”.' },
+  { name: 'FRAMELEAF_SHUTDOWN_DEADLINE_SECONDS', label: 'Stop no later than', group: 'recovery', in: SERVER, type: 'number', min: 2, max: 55, suffix: 'seconds', default: '9', about: 'Whatever is still running then is stopped. Docker ends the container after 60 seconds.' },
+  { name: 'FRAMELEAF_CLOUD_BACKUP_JXL', label: 'Smaller JPEGs in Cloud Backup', group: 'photos', in: SERVER, type: 'switch', default: 'false', about: 'Stores JPEGs about a fifth smaller, each checked to turn back into the exact original. Changing this sends your JPEGs again.' },
   { name: 'FRAMELEAF_IGNORE_MOUNT_CHECK_ERRORS', legacy: 'IMMICH_IGNORE_MOUNT_CHECK_ERRORS', label: 'Start even if folders look wrong', group: 'recovery', in: SERVER, type: 'switch', default: 'false', warn: 'Only while recovering a library. Frameleaf could start without your photos and think they were deleted.', about: 'Skips the check that your photo folders are there.' },
   { name: 'MACHINE_LEARNING_MODEL_TTL', label: 'Unload models after', group: 'models', in: ML, type: 'number', min: 0, max: 86400, suffix: 'seconds idle', default: '300', about: '0 keeps them loaded. Higher is faster, but keeps the memory in use.' },
   { name: 'MACHINE_LEARNING_MODEL_CACHE_MAX_ENTRIES', label: 'Models kept loaded', group: 'models', in: ML, type: 'number', min: 1, max: 128, default: '32', about: 'Lower it on a server with little memory.' },
@@ -71,13 +76,26 @@ export const CATALOG: Entry[] = [
   { name: 'MACHINE_LEARNING_REQUEST_THREADS', label: 'Requests at once', group: 'speed', in: ML, type: 'number', min: 1, max: 64, default: 'Number of cores', about: '' },
   { name: 'MACHINE_LEARNING_MODEL_INTRA_OP_THREADS', label: 'Threads per model', group: 'speed', in: ML, type: 'number', min: 0, max: 64, default: '0 (automatic)', about: '' },
   { name: 'MACHINE_LEARNING_TRANSCRIPTION_MAX_MEMORY_MB', label: 'Memory for video speech', group: 'speed', in: ML, type: 'number', min: 256, max: 65536, suffix: 'MB', default: '1536', about: 'Speech to text for video search.' },
-  { name: 'MACHINE_LEARNING_DEVICE_IDS', label: 'Graphics cards to use', group: 'hardware', in: ML, type: 'text', placeholder: '0,1', default: 'All', about: 'Card numbers, separated by commas, when the server has more than one.' },
+  { name: 'MACHINE_LEARNING_TRANSCRIPTION_MODEL', label: 'Speech to text model', group: 'models', in: ML, type: 'choice', options: ['whisper-small', 'whisper-large-v3-turbo'], default: 'Automatic', about: 'For Studio captions. Automatic uses the large one on an NVIDIA card and the small one otherwise.' },
+  { name: 'MACHINE_LEARNING_DEVICE_IDS', label: 'Graphics cards to use', group: 'hardware', in: ML, type: 'text', placeholder: '0,1', default: '0', about: 'Card numbers, separated by commas. Each worker uses one card, so raise Workers to match.' },
+  { name: 'MACHINE_LEARNING_OPENVINO_DEVICE', label: 'Intel device to use', group: 'hardware', in: ML, type: 'choice', options: ['AUTO', 'NPU', 'GPU', 'CPU'], default: 'AUTO', about: 'AUTO uses an Intel NPU when there is one, then Intel graphics, then the processor.' },
   { name: 'MACHINE_LEARNING_OPENVINO_PRECISION', label: 'Intel graphics precision', group: 'hardware', in: ML, type: 'choice', options: ['FP32', 'FP16'], default: 'FP32', about: 'FP16 is faster on Intel graphics, very slightly less exact.' },
+  { name: 'MACHINE_LEARNING_ROCM_PRECISION', label: 'AMD graphics precision', group: 'hardware', in: ML, type: 'choice', options: ['FP32', 'FP16'], default: 'FP32', about: 'FP16 is faster on AMD graphics, very slightly less exact.' },
   { name: 'MACHINE_LEARNING_SEMANTIC_MASK_DEVICE', label: 'Run Studio masks on', group: 'hardware', in: ML, type: 'choice', options: ['cpu', 'cuda', 'auto'], default: 'cpu', about: 'cuda needs an NVIDIA card.' },
   { name: 'MACHINE_LEARNING_MODEL_DOWNLOADS', label: 'Download models when needed', group: 'models', in: ML, type: 'switch', default: 'true', about: 'Off only if models are already in the model folder.' },
 ];
 const BY_NAME = new Map(CATALOG.map((entry) => [entry.name, entry]));
 const BY_LEGACY = new Map(CATALOG.filter((entry) => entry.legacy).map((entry) => [entry.legacy!, entry]));
+/**
+ * What other Compose installs set as variables and Manager sets on one of its own pages. These never reach a
+ * container (Compose fills in its file with them), so they are pointed to instead of added.
+ */
+export const ON_ANOTHER_PAGE: { names: string[]; label: string; about: string; page: 'storage' | 'updates' | 'settings'; in: ContainerId }[] = [
+  { names: ['UPLOAD_LOCATION', 'THUMB_LOCATION', 'ENCODED_VIDEO_LOCATION', 'PROFILE_LOCATION', 'BACKUP_LOCATION'], label: 'Where photos and videos are kept', about: 'Manager moves the files and checks them, so nothing is left behind.', page: 'storage', in: 'frameleaf-server' },
+  { names: ['DB_DATA_LOCATION'], label: 'Where the database is kept', about: 'Manager moves the database with Frameleaf stopped.', page: 'storage', in: 'database' },
+  { names: ['FRAMELEAF_PORT', 'IMMICH_PORT'], label: 'Port', about: 'The port Frameleaf answers on.', page: 'settings', in: 'frameleaf-server' },
+  { names: ['FRAMELEAF_VERSION', 'IMMICH_VERSION'], label: 'Version', about: 'Which release this server runs.', page: 'updates', in: 'frameleaf-server' },
+];
 export const catalogEntry = (name: string) => BY_NAME.get(name);
 
 /** Manager writes these; they're shown locked. Mirrors RESERVED_ENVIRONMENT, plus the FRAMELEAF_ forms it misses today. */
@@ -102,11 +120,13 @@ export const MANAGED_ENVIRONMENT: Record<ContainerId, [string, string, string][]
   ],
 };
 
-export type NameStatus = { status: 'empty' | 'invalid' | 'reserved' | 'known' | 'elsewhere' | 'legacy' | 'unknown'; message?: string; entry?: Entry; suggestion?: Entry };
+export type NameStatus = { status: 'empty' | 'invalid' | 'reserved' | 'known' | 'elsewhere' | 'legacy' | 'unknown'; message?: string; entry?: Entry; suggestion?: Entry; page?: 'storage' | 'updates' | 'settings' };
 /** What Manager knows about a variable name: a Frameleaf setting, an old name, one of Manager's own, or unknown. */
 export function nameStatus(name: string, container: ContainerId): NameStatus {
   if (!name) return { status: 'empty', message: 'Give the variable a name.' };
   if (!/^[A-Z][A-Z0-9_]*$/.test(name)) return { status: 'invalid', message: 'Capital letters, numbers and _ only, starting with a letter.' };
+  const other = ON_ANOTHER_PAGE.find(({ names }) => names.includes(name));
+  if (other) return { status: 'elsewhere', page: other.page, message: `${other.label}: change this on its own page. ${name} does nothing inside a container.` };
   if (RESERVED.test(name)) return { status: 'reserved', message: `Manager sets ${name} itself, so the stack keeps working after updates.` };
   const known = BY_NAME.get(name);
   if (known)
@@ -116,8 +136,8 @@ export function nameStatus(name: string, container: ContainerId): NameStatus {
   const renamed = BY_LEGACY.get(name);
   if (renamed) return { status: 'legacy', entry: renamed, message: `Frameleaf now reads ${renamed.name}. The old name still works for now.` };
   const near = closest(name, container);
-  if (near) return { status: 'unknown', suggestion: near, message: `Frameleaf doesn’t read ${name}. Did you mean ${near.name}?` };
-  return { status: 'unknown', message: `Frameleaf doesn’t read ${name}. It’s passed to the container as it is.` };
+  if (near) return { status: 'unknown', suggestion: near, message: `Manager doesn’t know ${name}. Did you mean ${near.name}?` };
+  return { status: 'unknown', message: `Manager doesn’t know ${name}, so it can’t check it. It’s passed to the container as it is.` };
 }
 function distance(a: string, b: string) {
   const row = Array.from({ length: b.length + 1 }, (_, i) => i);
@@ -132,7 +152,7 @@ function distance(a: string, b: string) {
   }
   return row[b.length];
 }
-// ponytail: edit distance over ~35 names; fine at this size.
+// ponytail: edit distance over ~45 names; fine at this size.
 function closest(name: string, container: ContainerId) {
   let best: { d: number; entry: Entry } | null = null;
   for (const entry of CATALOG.filter((e) => e.in.includes(container))) {
@@ -142,8 +162,11 @@ function closest(name: string, container: ContainerId) {
   return best?.entry ?? null;
 }
 
-/** A value its control can't hold: out of range, not a number, or a folder list with a relative path. */
-export function valueIssue(name: string, value: string): string | null {
+/**
+ * A value its control can't hold, or that stops the server from starting: out of range, not a whole number, a folder
+ * list with a relative path, or a stop time that isn't after the time jobs get to finish.
+ */
+export function valueIssue(name: string, value: string, environment: [string, string][] = []): string | null {
   const entry = BY_NAME.get(name);
   if (value.length > 4096) return 'Too long.';
   if (!entry) return null;
@@ -151,8 +174,29 @@ export function valueIssue(name: string, value: string): string | null {
     if (!/^\d+(\.\d+)?$/.test(value)) return 'A number.';
     const shown = Number(value) / (entry.unit ?? 1);
     if (shown < entry.min! || shown > entry.max!) return `Between ${entry.min} and ${entry.max}${entry.suffix ? ` ${entry.suffix}` : ''}.`;
+    // Only the shutdown times may be fractions; the server or machine learning refuses one elsewhere.
+    if (!name.startsWith('FRAMELEAF_SHUTDOWN_') && !Number.isInteger(Number(value))) return 'A whole number.';
   }
-  if (entry.type === 'folders' && value && value.split(/[,;]/).some((path) => !path.startsWith('/'))) return 'Folders inside the container, such as /imports/takeout.';
+  if (name === 'FRAMELEAF_SHUTDOWN_GRACE_SECONDS' || name === 'FRAMELEAF_SHUTDOWN_DEADLINE_SECONDS') {
+    const seconds = (other: string) => Number(other === name ? value : (environment.find(([n]) => n === other)?.[1] ?? BY_NAME.get(other)!.default));
+    const grace = seconds('FRAMELEAF_SHUTDOWN_GRACE_SECONDS');
+    const deadline = seconds('FRAMELEAF_SHUTDOWN_DEADLINE_SECONDS');
+    if (grace >= deadline)
+      return name === 'FRAMELEAF_SHUTDOWN_GRACE_SECONDS'
+        ? `Less than “Stop no later than”, which is ${deadline} seconds. Raise that first.`
+        : `More than “Time to finish work when stopping”, which is ${grace} seconds.`;
+  }
+  if (name === 'FRAMELEAF_LOCAL_URL' && !(/^https?:\/\/[^\s/]/.test(value) && URL.canParse(value))) return 'An address such as http://192.168.1.10:2283.';
+  if (name === 'FRAMELEAF_RECOVERY_ROOTS') {
+    const entries = value.split(/[;\n]/).filter((entry) => entry.trim());
+    const roots = entries.map((entry) => entry.slice(entry.indexOf('=') + 1).trim());
+    if (roots.some((root) => /,\s*\//.test(root))) return 'Separate folders with a semicolon (;).';
+    if (roots.some((root) => !root.startsWith('/'))) return 'Folders inside the container, such as /old-library.';
+    const paths = entries.map((entry) => rootPath(entry, ';'));
+    if (paths.includes('/')) return 'A folder, not the whole container (/).';
+    const twice = paths.find((path, i) => paths.indexOf(path) !== i);
+    if (twice) return `${twice} is listed twice.`;
+  } else if (entry.type === 'folders' && value && value.split(',').some((path) => !path.trim().startsWith('/'))) return 'Folders inside the container, such as /imports/takeout.';
   return null;
 }
 
@@ -181,6 +225,16 @@ export function mountIssue({ source, target }: { source: string; target: string 
 
 /** A folder's purpose that Frameleaf needs telling about: the variable it joins and that variable's separator. */
 export const PURPOSE_VARIABLE: Partial<Record<Purpose, [string, string]>> = { imports: ['FRAMELEAF_IMPORT_ROOTS', ','], recovery: ['FRAMELEAF_RECOVERY_ROOTS', ';'] };
+const labelled = (entry: string, separator: string) => separator === ';' && entry.includes('=');
+/** The folder an entry names, as the server compares them. A recovery folder can be Label=/path. */
+function rootPath(entry: string, separator: string) {
+  const parts: string[] = [];
+  for (const part of (labelled(entry, separator) ? entry.slice(entry.indexOf('=') + 1) : entry).trim().split('/')) {
+    if (part === '..') parts.pop();
+    else if (part && part !== '.') parts.push(part);
+  }
+  return `/${parts.join('/')}`;
+}
 export const PURPOSES: Record<Purpose, string> = { library: 'Show in the library', imports: 'Imports', recovery: 'Recovering missing files', other: 'Something else' };
 
 /** Stored settings → what the page edits. A folder listed in an import or recovery variable gets that purpose. */
@@ -188,17 +242,17 @@ export function fromApi(override: ApiOverride | undefined): Draft {
   const env = Object.entries(override?.environment ?? {}) as [string, string][];
   const mounts: Mount[] = (override?.mounts ?? []).map((m) => {
     const purpose = (Object.entries(PURPOSE_VARIABLE) as [Purpose, [string, string]][]).find(([, [variable, sep]]) =>
-      (override?.environment?.[variable] ?? '').split(sep).includes(m.target),
+      (override?.environment?.[variable] ?? '').split(sep).some((entry) => entry.trim() && rootPath(entry, sep) === rootPath(m.target, sep)),
     )?.[0];
     return { ...m, purpose: purpose ?? 'library' };
   });
-  // The folder-derived part of a roots variable is shown on the folder, not typed in the variable.
+  // The folder-derived part of a roots variable is shown on the folder, not typed in the variable. A label stays typed.
   const environment = env
     .map(([name, value]): [string, string] => {
       const purpose = (Object.entries(PURPOSE_VARIABLE) as [Purpose, [string, string]][]).find(([, [variable]]) => variable === name);
       if (!purpose) return [name, value];
       const [p, [, sep]] = purpose;
-      return [name, value.split(sep).filter((path) => path && !mounts.some((m) => m.purpose === p && m.target === path)).join(sep)];
+      return [name, value.split(sep).filter((entry) => entry && (labelled(entry, sep) || !mounts.some((m) => m.purpose === p && rootPath(m.target, sep) === rootPath(entry, sep)))).join(sep)];
     })
     .filter(([name, value]) => value !== '' || !Object.values(PURPOSE_VARIABLE).some(([variable]) => variable === name));
   return { environment, mounts, memory: override?.memory ?? '', cpus: override?.cpus ? String(override.cpus) : '' };
@@ -211,7 +265,9 @@ export function effectiveEnvironment(draft: Draft): [string, string][] {
     const targets = draft.mounts.filter((m) => m.purpose === purpose).map((m) => m.target);
     if (!targets.length) continue;
     const own = environment.find(([name]) => name === variable)?.[1];
-    const roots = [...new Set([...(own ? own.split(separator) : []), ...targets])].join(separator);
+    const typed = own ? own.split(separator).filter((entry) => entry.trim()) : [];
+    const paths = typed.map((entry) => rootPath(entry, separator));
+    const roots = [...new Set([...typed, ...targets.filter((target) => !paths.includes(rootPath(target, separator)))])].join(separator);
     environment = [...environment.filter(([name]) => name !== variable), [variable, roots]];
   }
   return environment;
@@ -282,7 +338,6 @@ export function hostOf(host: { processors?: number; memory?: number; acceleratio
   const gpu = host.acceleration === 'openvino' ? 'intel' : host.acceleration === 'cuda' ? 'nvidia' : null;
   return { cores: host.processors, memoryGb: Math.round(host.memory / 1024 ** 3), gpu };
 }
-const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
 export type Suggestion = { name: string; shown: string; value: string; reason: string };
 /**
  * What Manager would set for this server, per setting, and why. Only where the default doesn't fit the hardware.
@@ -290,14 +345,11 @@ export type Suggestion = { name: string; shown: string; value: string; reason: s
  */
 export function suggestionsFor(host: Host, container: ContainerId): Suggestion[] {
   const list: Suggestion[] = [];
-  const hostText = `${host.cores} cores and ${host.memoryGb} GB`;
   const add = (name: string, shown: string | number, reason: string) => {
     const entry = BY_NAME.get(name)!;
     if (!entry.in.includes(container) || String(shown) === entry.default) return;
     list.push({ name, shown: String(shown), value: String(entry.unit ? Number(shown) * entry.unit : shown), reason });
   };
-  // About one thumbnail worker per 2 cores and per 4 GB, between 1 and 8.
-  add('FRAMELEAF_SHARP_WORKERS', clamp(Math.min(Math.floor(host.cores / 2), Math.floor(host.memoryGb / 4)), 1, 8), `${hostText}: about one worker for every 2 cores and 4 GB.`);
   if (host.memoryGb <= 8) {
     add('FRAMELEAF_SHARP_MAX_PIXELS', 100, `${host.memoryGb} GB of memory: very large panoramas could use all of it.`);
     add('MACHINE_LEARNING_MODEL_CACHE_MAX_ENTRIES', 8, `${host.memoryGb} GB of memory: keep fewer models loaded at once.`);
@@ -362,6 +414,7 @@ const ENV_WHY: Record<string, [string, ManagedChange?]> = {
   FRAMELEAF_MANAGER_ML_ENABLED: ['Whether machine learning was on when the library was set up.'],
   IMMICH_CONFIG_FILE: ['Frameleaf’s settings, in a file Manager writes.'],
   IMMICH_MEDIA_LOCATION: ['Where photos and videos are inside the container.', { page: 'storage' }],
+  FRAMELEAF_SHARP_MAX_BUFFER_BYTES: ['Sized for this server’s memory.', { override: 'FRAMELEAF_SHARP_MAX_BUFFER_BYTES' }],
   TZ: ['Chosen at setup.', { override: 'TZ' }],
   IMMICH_LOG_LEVEL: ['Chosen at setup.', { override: 'FRAMELEAF_LOG_LEVEL' }],
 };
