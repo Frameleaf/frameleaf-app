@@ -4,7 +4,7 @@ import { addMessages } from 'svelte-i18n';
 import en from '$i18n/en.json';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { loadPhotos, loadWorkspace, ratePhoto, type Photo, type Shoot } from '$lib/frameleaf/photography/api';
-import { loadWorkflowSummaries } from '$lib/frameleaf/photography/workflow-api';
+import { loadWorkflowSummaries, siteRequest } from '$lib/frameleaf/photography/workflow-api';
 import PhotographyWorkspace from './PhotographyWorkspace.svelte';
 
 vi.mock('$lib/frameleaf/photography/api', async (original) => ({
@@ -19,6 +19,7 @@ vi.mock('$lib/frameleaf/photography/api', async (original) => ({
 vi.mock('$lib/frameleaf/photography/workflow-api', async (original) => ({
   ...(await original<typeof import('$lib/frameleaf/photography/workflow-api')>()),
   loadWorkflowSummaries: vi.fn(),
+  siteRequest: vi.fn(() => new Promise(() => {})),
   workflowRequest: vi.fn(() => new Promise(() => {})),
 }));
 vi.mock('@frameleaf/ui', async () => ({
@@ -130,6 +131,44 @@ describe('PhotographyWorkspace', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Gallery' })).toBeInTheDocument();
     expect(within(rail).getByRole('button', { name: 'Gallery' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('combobox', { name: 'Current shoot' })).toHaveValue('shoot');
+  });
+
+  it('lists Inquiries in the rail and opens it there or from a notification (FL-2116)', async () => {
+    vi.mocked(siteRequest).mockResolvedValue({ inquiries: [] } as never);
+    const { unmount } = render(PhotographyWorkspace);
+    const rail = await screen.findByRole('navigation', { name: 'Clients' });
+    await fireEvent.click(within(rail).getByRole('button', { name: 'Inquiries' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Inquiries' })).toBeInTheDocument();
+    expect(await screen.findByText('No inquiries yet')).toBeInTheDocument();
+    unmount();
+
+    render(PhotographyWorkspace, { initialSection: 'inquiries' });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Inquiries' })).toBeInTheDocument();
+  });
+
+  it("moves a shoot's stage and the counters when its gallery was published on another page (FL-2116)", async () => {
+    render(PhotographyWorkspace);
+    await fireEvent.click(await card());
+    const tabs = await screen.findByRole('navigation', { name: 'Shoot sections' });
+    expect(screen.getByRole('combobox', { name: /^Stage/ })).toHaveValue('Imported');
+    await fireEvent.click(within(tabs).getByRole('button', { name: 'Gallery' }));
+
+    // published and a client invited, while the Gallery page was open
+    const gallery = { shootId: 'shoot', published: true, submittedRounds: 0, invited: 1 };
+    vi.mocked(loadWorkspace).mockResolvedValue({ revision: 'r1', shoots: [{ ...shoot, stage: 'Proofing' }] });
+    vi.mocked(loadWorkflowSummaries).mockResolvedValue({ galleries: [gallery as never] });
+    await fireEvent.click(
+      within(screen.getByRole('navigation', { name: 'Shoot sections' })).getByRole('button', { name: 'Photographs' }),
+    );
+    const stage = screen.getByRole('combobox', { name: /^Stage/ });
+    await waitFor(() => expect(stage).toHaveValue('Proofing'));
+    // the gallery is out: the stage cannot go back before it
+    expect(within(stage).getByRole('option', { name: 'Selected' })).toBeDisabled();
+    expect(within(stage).getByRole('option', { name: 'Delivered' })).toBeEnabled();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'All shoots' }));
+    expect(await screen.findByRole('button', { name: /^Proofing Harbour portraits/ })).toBeInTheDocument();
+    expect(screen.getByText('Awaiting selections').closest('div')).toHaveTextContent('1');
   });
 
   it('opens a shoot page from the rail for the shoot it names, without one open', async () => {

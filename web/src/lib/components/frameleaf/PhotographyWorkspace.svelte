@@ -56,6 +56,7 @@
     mdiImport,
     mdiEmailOutline,
     mdiFileDocumentOutline,
+    mdiMessageTextOutline,
     mdiReceiptTextOutline,
     mdiFolderDownloadOutline,
     mdiHeartOutline,
@@ -150,6 +151,7 @@
     | 'payments'
     | 'print-store'
     | 'shoots'
+    | 'inquiries'
     | 'branding'
     | 'watermarks'
     | 'website'
@@ -197,8 +199,8 @@
   }: {
     /** A shoot to open first: the RAW develop editor's way back (FL-420). */
     initialShoot?: string;
-    /** `galleries`: the editor's Proof opens the shoot's galleries; `website`: an inquiry email's link (FL-702). */
-    initialSection?: 'galleries' | 'website' | 'payments' | 'booking-types';
+    /** `galleries`: the editor's Proof opens the shoot's galleries; `inquiries`: an inquiry notice's link (FL-2116). */
+    initialSection?: 'galleries' | 'inquiries' | 'payments' | 'booking-types';
     /** Stop using Clients (the page shows its introduction again); omitted, the rail offers no such action. */
     onRemoveFromTopBar?: () => void;
     /** Removing is being saved. */
@@ -487,7 +489,9 @@
                 ? $t('frameleaf_clients_payment_links')
                 : section === 'booking-types'
                   ? $t('frameleaf_clients_bookings')
-                  : section === 'settings'
+                  : section === 'inquiries'
+                    ? $t('frameleaf_studio_site_inquiries')
+                    : section === 'settings'
                     ? $t('settings')
                     : section === 'branding'
                       ? $t('frameleaf_photography_branding')
@@ -506,6 +510,8 @@
       ? ''
       : section === 'booking-types'
         ? $t('frameleaf_clients_bookings_lead')
+        : section === 'inquiries'
+        ? $t('frameleaf_clients_inquiries_lead')
         : section === 'print-store'
           ? $t('frameleaf_clients_print_store_lead')
           : section === 'branding'
@@ -597,9 +603,15 @@
       .slice(0, 3),
   );
   const activeShoots = $derived(workspace.shoots.filter((shoot) => shoot.stage !== 'Delivered').length);
-  /** Galleries a client has been invited to and has not sent selections from yet. */
+  /** Galleries a client has been invited to and has not sent selections from yet; a delivered one waits for nothing. */
   const awaitingSelections = $derived(
-    workflowSummaries.filter((row) => row.published && row.submittedRounds === 0 && row.invited !== 0).length,
+    workflowSummaries.filter(
+      (row) =>
+        row.published &&
+        row.submittedRounds === 0 &&
+        row.invited !== 0 &&
+        workspace.shoots.find(({ id }) => id === row.shootId)?.stage !== 'Delivered',
+    ).length,
   );
   const editingQueue = $derived(workflowSummaries.reduce((total, row) => total + (row.pendingEdits ?? 0), 0));
   /** Unpaid order totals by currency, or null while the server does not report amounts. */
@@ -661,6 +673,30 @@
       if (current === generation) {
         loading = false;
       }
+    }
+  }
+
+  /**
+   * FL-2116: publishing, inviting and delivering on a shoot's pages move its stage and the counters above the
+   * shoots. Reads them again behind what is on screen; anything newer (a save, a full reload) wins.
+   */
+  async function refreshProgress() {
+    const current = generation;
+    const save = persistRequest;
+    try {
+      const [stored, summaries] = await Promise.all([loadWorkspace(), loadWorkflowSummaries()]);
+      if (disposed || busy || current !== generation || save !== persistRequest) {
+        return;
+      }
+      const before = active?.stage;
+      workspace = stored;
+      workflowSummaries = summaries.galleries;
+      summaryFailed = false;
+      if (active && details.stage === before) {
+        details.stage = active.stage;
+      }
+    } catch {
+      // What is on screen stays; opening Clients again reads it all.
     }
   }
 
@@ -776,11 +812,15 @@
     activeId = null;
     detailGeneration++;
     resetRatings();
+    void refreshProgress();
   }
 
   /** A tab under the shoot strip: Photographs is the open shoot itself, the rest are sections. */
   function openTab(tab: ShootTab) {
     section = tab === 'photos' ? 'shoots' : tab;
+    if (tab === 'photos') {
+      void refreshProgress();
+    }
   }
 
   /** Opens a shoot straight into one of its sections (a next step, a card's action). */
@@ -822,8 +862,12 @@
 
   async function saveDetails(event: SubmitEvent) {
     event.preventDefault();
-    if (active) {
-      await persist(workspace.shoots.map((shoot) => (shoot.id === activeId ? { ...shoot, ...details } : shoot)));
+    if (
+      active &&
+      (await persist(workspace.shoots.map((shoot) => (shoot.id === activeId ? { ...shoot, ...details } : shoot))))
+    ) {
+      // The server never shows a stage behind the shoot's gallery (FL-2116).
+      details.stage = active.stage;
     }
   }
 
@@ -1122,13 +1166,7 @@
         type="button"
         aria-current={section === 'shoots' ? 'page' : undefined}
         disabled={busy}
-        onclick={() => {
-          const returning = section !== 'shoots';
-          closeShoot();
-          if (returning) {
-            void reload();
-          }
-        }}><Icon icon={mdiCameraOutline} size="1.2rem" aria-hidden={true} />{$t('frameleaf_photography_shoots')}</button
+        onclick={closeShoot}><Icon icon={mdiCameraOutline} size="1.2rem" aria-hidden={true} />{$t('frameleaf_photography_shoots')}</button
       >
       {#if railShoot}
         <p class="phw-rail-heading" title={$t('frameleaf_photography_pages_for', { values: { name: railShoot.name } })}>
@@ -1145,7 +1183,7 @@
         {/each}
       {/if}
       <p class="phw-rail-heading">{$t('frameleaf_photography_studio_heading')}</p>
-      {#each [['contracts', $t('frameleaf_clients_contract_title'), mdiFileDocumentOutline], ['invoices', $t('frameleaf_clients_invoice_title'), mdiReceiptTextOutline], ['campaigns', $t('campaign_title'), mdiEmailOutline], ['booking-types', $t('frameleaf_clients_bookings'), mdiCalendarOutline], ['payment-links', $t('frameleaf_clients_payment_links'), mdiLinkVariant], ['payments', $t('frameleaf_clients_payments'), mdiCreditCardOutline], ...(featureFlagsManager.value.prints ? ([['print-store', $t('frameleaf_clients_print_store_title'), mdiPrinterOutline]] as const) : []), ['website', $t('frameleaf_photography_website'), mdiWeb], ['watermarks', $t('frameleaf_photography_watermarks'), mdiBrushOutline], ['branding', $t('frameleaf_photography_branding'), mdiPaletteOutline], ['publishing', $t('frameleaf_photography_publishing'), mdiCloudUploadOutline], ['settings', $t('settings'), mdiTune]] as const as [id, label, icon] (id)}
+      {#each [['contracts', $t('frameleaf_clients_contract_title'), mdiFileDocumentOutline], ['invoices', $t('frameleaf_clients_invoice_title'), mdiReceiptTextOutline], ['campaigns', $t('campaign_title'), mdiEmailOutline], ['inquiries', $t('frameleaf_studio_site_inquiries'), mdiMessageTextOutline], ['booking-types', $t('frameleaf_clients_bookings'), mdiCalendarOutline], ['payment-links', $t('frameleaf_clients_payment_links'), mdiLinkVariant], ['payments', $t('frameleaf_clients_payments'), mdiCreditCardOutline], ...(featureFlagsManager.value.prints ? ([['print-store', $t('frameleaf_clients_print_store_title'), mdiPrinterOutline]] as const) : []), ['website', $t('frameleaf_photography_website'), mdiWeb], ['watermarks', $t('frameleaf_photography_watermarks'), mdiBrushOutline], ['branding', $t('frameleaf_photography_branding'), mdiPaletteOutline], ['publishing', $t('frameleaf_photography_publishing'), mdiCloudUploadOutline], ['settings', $t('settings'), mdiTune]] as const as [id, label, icon] (id)}
         <button
           type="button"
           aria-current={section === id ? 'page' : undefined}
@@ -1248,6 +1286,11 @@
         <!-- FL-1070: loaded when opened, like Bookings (bundle budget). -->
         {#await import('$lib/components/frameleaf/prints/PrintStore.svelte') then { default: PrintStore }}
           <PrintStore />
+        {/await}
+      {:else if section === 'inquiries'}
+        <!-- FL-2116: loaded when opened, like Bookings (bundle budget). -->
+        {#await import('$lib/components/frameleaf/PhotographyInquiries.svelte') then { default: PhotographyInquiries }}
+          <PhotographyInquiries />
         {/await}
       {:else if section === 'booking-types'}
         <!-- FL-1606: loaded when opened, so it isn't part of what /photography loads up front (bundle budget). -->
@@ -1551,9 +1594,12 @@
                     /></label
                   ><label class="phw-field"
                     ><span>{$t('frameleaf_photography_stage')}</span><select bind:value={details.stage} disabled={busy}
-                      >{#each shootStages as stage (stage)}<option value={stage}>{$t(shootStageKeys[stage])}</option
+                      >{#each shootStages as stage, index (stage)}<option
+                          value={stage}
+                          disabled={index < shootStages.indexOf('Proofing') && !!summaryFor(active.id)?.published}
+                          >{$t(shootStageKeys[stage])}</option
                         >{/each}</select
-                    ></label
+                    ><small>{$t('frameleaf_photography_stage_hint')}</small></label
                   ><Button type="submit" disabled={busy || !!error}>{$t('frameleaf_photography_save_details')}</Button>
                 </form>
                 <dl class="phw-stats">
