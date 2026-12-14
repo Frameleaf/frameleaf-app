@@ -154,12 +154,39 @@ def test_specialization_proves_a_derived_model_against_its_source_again(coreml, 
     assert coreml.observer.loaded == [approved]
 
 
+@pytest.mark.parametrize(
+    ("shape", "static_hw", "sessions"),
+    [
+        (["batch", 3, "height", "width"], None, 1),  # text detection
+        (["batch", 3, 48, "width"], None, 1),  # text recognition
+        (["batch", 3, "height", "width"], 640, 4),  # face detection: one size, named by the caller
+        (["batch", 3, 112, 112], None, 4),  # face recognition: only the number of faces varies
+    ],
+)
+def test_production_coreml_loads_a_model_for_any_image_size_once(coreml, monkeypatch, shape, static_hw, sessions):
+    coreml.policy.observer = None
+    original = coreml.factory.__init__
+
+    def declared(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        self.inputs[0].shape = list(shape)
+
+    monkeypatch.setattr(coreml.factory, "__init__", declared)
+    monkeypatch.setattr(coreml.factory, "run", lambda self, names, feed, options: [feed["input"]])
+    session = OrtSession(coreml.model, static_hw=static_hw)
+    for batch in (1, 2, 3):
+        size = [batch if i == 0 else d if isinstance(d, int) else 32 * batch for i, d in enumerate(shape)]
+        sample = np.zeros(size, dtype=np.float32)
+        assert session.run(None, {"input": sample})[0] is sample
+    assert len(coreml.made) == sessions
+
+
 def test_production_coreml_runs_concurrent_inferences_for_same_shape(coreml):
     import threading
     from concurrent.futures import ThreadPoolExecutor
 
     coreml.policy.observer = None
-    session = OrtSession(coreml.model)
+    session = OrtSession(coreml.model, static_hw=640)
     workers = 4
     barrier = threading.Barrier(workers, timeout=5)
     active = 0
@@ -195,7 +222,7 @@ def test_production_coreml_waits_for_active_readers_before_respecializing(coreml
     from concurrent.futures import ThreadPoolExecutor
 
     coreml.policy.observer = None
-    session = OrtSession(coreml.model)
+    session = OrtSession(coreml.model, static_hw=640)
     first = np.zeros((1, 3, 2, 4), dtype=np.float32)
     second = np.zeros((1, 3, 4, 6), dtype=np.float32)
 
