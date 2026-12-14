@@ -75,7 +75,14 @@ import {
   SystemMetadataKey,
   VectorIndex,
 } from 'src/enum.js';
-import { advanceJobProgress, afterJobCommit, deferJobAdoption, publishJobResult } from 'src/queue/context.js';
+import {
+  PHOTO_NOT_READY,
+  advanceJobProgress,
+  afterJobCommit,
+  deferJobAdoption,
+  jobFailed,
+  publishJobResult,
+} from 'src/queue/context.js';
 import { deferJobUntilDependency } from 'src/queue/dependency.js';
 import { processingSetAsideOverride } from 'src/queue/processing-failure.js';
 import { assertPublicationSource, publicationTransaction } from 'src/queue/transaction.js';
@@ -1797,7 +1804,7 @@ export class PersonService extends BaseService {
     await this.jobRepository.guardAssetSource(id);
     const asset = await this.assetJobRepository.getForDetectFacesJob(id);
     if (!asset) {
-      return (await this.assetJobRepository.isGone(id)) ? JobStatus.Skipped : JobStatus.Failed;
+      return (await this.assetJobRepository.isGone(id)) ? JobStatus.Skipped : jobFailed(PHOTO_NOT_READY);
     }
 
     // Before the preview: a hidden asset (a Live Photo's motion part) never gets one.
@@ -2389,7 +2396,7 @@ export class PersonService extends BaseService {
   async handlePersonMigration({ ownerId, personGroupId }: JobOf<JobName.PersonFileMigration>): Promise<JobStatus> {
     const person = await this.personRepository.getByGroupId({ ownerId, personGroupId });
     if (!person) {
-      return JobStatus.Failed;
+      return jobFailed('This person was removed before their files were moved');
     }
 
     await this.storageCore.movePersonFile(person, PersonPathType.Face);

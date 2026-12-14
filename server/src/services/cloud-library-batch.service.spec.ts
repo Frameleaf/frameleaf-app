@@ -10,6 +10,7 @@ import {
 } from 'src/utils/cloud-library-batch.js';
 import { localPinnedIdentity, localPinnedProfile } from 'src/utils/cloud-model-identity.js';
 import { mlDestinationStub } from 'test/fixtures/ml-destination.stub.js';
+import { mockEnvData } from 'test/repositories/config.repository.mock.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
 const SIGLIP = 'ViT-B-16-SigLIP-384__webli';
@@ -65,6 +66,44 @@ describe(CloudLibraryBatchService.name, () => {
     mocks.mediaOperation.createCloudDescriptionBatches.mockResolvedValue([]);
     mocks.mediaOperation.getOpenCloudLibraryAssetIds.mockResolvedValue(new Set());
     mocks.mediaOperation.fail.mockResolvedValue('failed');
+  });
+
+  describe('the timer (FL-2109)', () => {
+    const url = 'https://cloud.example.test';
+    const tick = async (link: object | null, unfinished: string[] = []) => {
+      mocks.config.getEnv.mockReturnValue(mockEnvData({ frameleafCloud: { ...mockEnvData({}).frameleafCloud, url } }));
+      mocks.systemMetadata.get.mockImplementation(
+        (key) => Promise.resolve(key === SystemMetadataKey.FrameleafCloudLink ? link : null) as never,
+      );
+      mocks.mediaOperation.listUnfinishedOfKinds.mockResolvedValue(unfinished.map((id) => ({ id })) as never);
+      mocks.cron.create.mockReturnValue();
+      mocks.job.queue.mockResolvedValue();
+      mocks.job.clearRepeatedFailures.mockResolvedValue(0);
+      sut.onBootstrap();
+      const { onTick } = mocks.cron.create.mock.calls[0][0];
+      await (onTick as () => unknown)();
+      await new Promise((resolve) => setImmediate(resolve));
+    };
+    const pass = { name: JobName.CloudMlLibraryBatch, data: {} };
+
+    it('queues a pass while linked', async () => {
+      await tick({ status: 'linked', cloudUrl: url, instanceId: 'x' });
+      expect(mocks.job.queue).toHaveBeenCalledWith(pass);
+    });
+
+    it.each([null, { status: 'revoked', cloudUrl: url }])(
+      'queues none without a link, and clears old failures',
+      async (link) => {
+        await tick(link);
+        expect(mocks.job.queue).not.toHaveBeenCalled();
+        expect(mocks.job.clearRepeatedFailures).toHaveBeenCalledWith(JobName.CloudMlLibraryBatch);
+      },
+    );
+
+    it('keeps going after an unlink until the batches left behind are settled', async () => {
+      await tick({ status: 'revoked', cloudUrl: url }, ['batch']);
+      expect(mocks.job.queue).toHaveBeenCalledWith(pass);
+    });
   });
 
   describe('making batches', () => {

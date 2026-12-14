@@ -63,7 +63,7 @@ import {
   QueueName,
   StorageFolder,
 } from 'src/enum.js';
-import { attemptOutputPath, jobSignal, publishJobResult } from 'src/queue/context.js';
+import { attemptOutputPath, jobFailed, jobSignal, publishJobResult } from 'src/queue/context.js';
 import { SharpResourceLimitError } from 'src/queue/sharp-protocol.js';
 import { assertPublicationMotionSource, assertPublicationSource } from 'src/queue/transaction.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
@@ -735,7 +735,7 @@ export class AssetDevelopService {
         error: 'The original image is no longer available',
       });
       await run?.fail('The original image is no longer available', 'source_missing', { retry: false });
-      return JobStatus.Failed;
+      return jobFailed('The original image is no longer available');
     }
 
     // FL-721: wait for the Locked key before the attempt starts (a deferral, never a failed version)
@@ -762,7 +762,7 @@ export class AssetDevelopService {
         const message = error instanceof Error ? error.message : 'This recipe cannot be rendered for an HDR photo';
         if (!(await this.assetDevelopRepository.failUnlessCancelled(id, message))) return JobStatus.Skipped;
         await run?.fail(message, 'hdr_recipe_refused', { retry: false });
-        return JobStatus.Failed;
+        return jobFailed(message);
       }
       if (carried !== existing.recipe) {
         await this.assetDevelopRepository.updateRecipe(id, carried, carried.version);

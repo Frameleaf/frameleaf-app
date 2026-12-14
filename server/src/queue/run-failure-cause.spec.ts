@@ -117,6 +117,23 @@ describe('queueProblemCause (FL-1486)', () => {
     expect(of('Timed out after 120 s')).toBe('other');
   });
 
+  it('a job whose worker went away was interrupted, even past its deadline (FL-2109)', () => {
+    for (const error of [
+      'Executor stop could not be confirmed',
+      'Worker lease expired after confirmed executor stop',
+      'Restore revoked the previous execution claim',
+    ]) {
+      expect(of(error)).toBe('interrupted');
+      expect(of(error, { asset: false, deadline: true })).toBe('interrupted');
+    }
+  });
+
+  it('a service that could not be reached is a connection problem (FL-2109)', () => {
+    expect(of('connect ECONNREFUSED 10.0.0.2:443', { asset: false })).toBe('connection');
+    expect(of('getaddrinfo EAI_AGAIN frameleaf.cloud', { asset: false })).toBe('connection');
+    expect(of('Frameleaf Cloud check-in failed (1 in a row): fetch failed', { asset: false })).toBe('connection');
+  });
+
   it('a refused write is a folder problem; a refused read is not', () => {
     expect(of("EACCES: permission denied, mkdir '/library/library/admin/2019'")).toBe('writeDenied');
     expect(of("EPERM: operation not permitted, rename '/a' -> '/b'")).toBe('writeDenied');

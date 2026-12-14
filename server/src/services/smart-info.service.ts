@@ -3,7 +3,7 @@ import type { ArgOf } from 'src/repositories/event.repository.js';
 import { OnEvent, OnJob } from 'src/decorators.js';
 import { SystemConfig } from 'src/dtos/config.dto.js';
 import { AssetVisibility, DatabaseLock, FrameleafWorker, JobName, JobStatus, MlWorkload, QueueName } from 'src/enum.js';
-import { deferJobAdoption } from 'src/queue/context.js';
+import { PHOTO_NOT_READY, deferJobAdoption, jobFailed } from 'src/queue/context.js';
 import { deferJobUntilDependency } from 'src/queue/dependency.js';
 import { processingSetAsideOverride } from 'src/queue/processing-failure.js';
 import { CustomClipModelRefusedError } from 'src/repositories/machine-learning.repository.js';
@@ -250,7 +250,7 @@ export class SmartInfoService extends BaseService {
     await this.jobRepository.guardAssetSource(id);
     const asset = await this.assetJobRepository.getForClipEncoding(id);
     if (!asset) {
-      return (await this.assetJobRepository.isGone(id)) ? JobStatus.Skipped : JobStatus.Failed;
+      return (await this.assetJobRepository.isGone(id)) ? JobStatus.Skipped : jobFailed(PHOTO_NOT_READY);
     }
 
     // Before the preview: a hidden asset (a Live Photo's motion part) never gets one.

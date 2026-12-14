@@ -39,9 +39,11 @@ import {
   StorageFolder,
 } from 'src/enum.js';
 import {
+  PHOTO_NOT_READY,
   advanceJobProgress,
   afterJobCommit,
   attemptOutputPath,
+  jobFailed,
   jobSignal,
   publishJobResult,
   queueExecution,
@@ -1045,7 +1047,9 @@ export class MetadataService extends BaseService {
     const asset = await this.assetJobRepository.getForSidecarWriteJob(id, kysely);
     if (!asset) {
       // An absent join result can mean a deleted asset or missing EXIF on an existing row.
-      return (await this.assetJobRepository.getForSidecarCheckJob(id, kysely)) ? JobStatus.Failed : JobStatus.Skipped;
+      return (await this.assetJobRepository.getForSidecarCheckJob(id, kysely))
+        ? jobFailed(PHOTO_NOT_READY)
+        : JobStatus.Skipped;
     }
 
     const faceData = job.facesOnly ? await this.assetJobRepository.getForSidecarFaces(id, kysely) : undefined;

@@ -6,6 +6,7 @@ import type { RunFailureCause } from 'src/queue/run-failure-cause.js';
 import type { DB } from 'src/schema/index.js';
 import { JobName, MediaOperationKind, QueueName } from 'src/enum.js';
 import { costReusedRead } from 'src/queue/coalesced-task.js';
+import { queueExecution } from 'src/queue/context.js';
 import { QUEUE_CHANNEL } from 'src/queue/notifications.js';
 import {
   clearProcessingFailure,
@@ -44,6 +45,15 @@ import { NIGHT_DATA_KEY } from 'src/utils/night-work.js';
 import { canonicalJson } from 'src/utils/object.js';
 
 type Executor = Kysely<DB>;
+
+/** What a job's data says about its own progress or who asked, not about what it was asked to do. */
+const BOOKKEEPING_KEYS = [NIGHT_DATA_KEY, '_producerCheckpoints', '_selectionCursor', 'attempt', 'causation'];
+/** Work about nothing in particular (no photo, person or account named in its data): a timer queues it again. */
+const isRepeatingJob = ({ data, rootItemKey }: Pick<QueueClaim, 'data' | 'rootItemKey'>) =>
+  !rootItemKey &&
+  Object.entries(data).every(
+    ([key, value]) => BOOKKEEPING_KEYS.includes(key) || (typeof value !== 'string' && typeof value !== 'object'),
+  );
 
 // An unclaimed row no longer carries its token. Retained attempts, not its state, prove it stopped.
 const stoppedJobAttempts = sql`((j.attempt = 0 or exists (
@@ -662,10 +672,36 @@ export class SqlQueueStore {
       if (followups.every(({ name, data }) => name !== claim.name || data.id !== claim.data.id)) {
         await clearProcessingFailure(tx, claim.name, claim.data.id);
       }
+      if (!queueExecution.getStore()?.skipped && isRepeatingJob(claim)) {
+        await this.clearRepeatedFailures(claim.queue, claim.name, claim.id, tx);
+      }
       await this.enqueueFollowups(claim, followups, tx);
       await this.scheduleLatest(claim.id, job.latestPending, tx);
       return true;
     });
+  }
+
+  /**
+   * FL-2109: system work that runs again and again (a check-in, a nightly cleanup) makes its earlier failures history
+   * once it succeeds: they are cancelled, so nothing counts them as needing attention and retention removes them
+   * (it never removes `needs_attention`). With `doneId`, only older jobs that asked for the same thing.
+   */
+  async clearRepeatedFailures(queue: string, name: string, doneId?: string, db: Executor = this.db) {
+    const { rows } = await sql<{ runId: string | null }>`update job set state = 'cancelled'
+      where id in (select old.id from job old ${
+        doneId ? sql`join job done on done.id = ${doneId}::uuid` : sql``
+      } where old.queue = ${queue} and old.name = ${name} and old.state in ('failed','needs_attention')
+        and not old.data ? 'operationId'
+        ${
+          doneId
+            ? sql`and old.id <> done.id and old."createdAt" <= done."createdAt" and not old.sensitive
+              and (old.data - ${BOOKKEEPING_KEYS}::text[]) = (done.data - ${BOOKKEEPING_KEYS}::text[])`
+            : sql``
+        } for update of old skip locked)
+      returning "runId"`.execute(db);
+    const runIds = [...new Set(rows.flatMap(({ runId }) => (runId ? [runId] : [])))];
+    if (runIds.length > 0) await markRunCountsStale(db, runIds);
+    return rows.length;
   }
 
   /** A follow-up without a run of its own joins the claim's run and root (`JobRepository.intent` already does). */

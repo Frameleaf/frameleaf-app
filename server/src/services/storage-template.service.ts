@@ -20,7 +20,7 @@ import {
   QueueName,
   StorageFolder,
 } from 'src/enum.js';
-import { advanceJobProgress } from 'src/queue/context.js';
+import { advanceJobProgress, jobFailed } from 'src/queue/context.js';
 import { BaseService } from 'src/services/base.service.js';
 import { getAssetFile } from 'src/utils/asset.util.js';
 import { getFilenameExtension, getLivePhotoMotionFilename } from 'src/utils/file.js';
@@ -216,7 +216,7 @@ export class StorageTemplateService extends BaseService {
         includeHidden: true,
       });
       if (!livePhotoVideo) {
-        return JobStatus.Failed;
+        return jobFailed('The video part of this Live Photo was not found, so it was not moved');
       }
       const motionFilename = getLivePhotoMotionFilename(filename, livePhotoVideo.originalPath);
       await this.moveAsset(livePhotoVideo, { storageLabel, filename: motionFilename }, asset);

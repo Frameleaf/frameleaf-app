@@ -38,10 +38,12 @@
     mdiHarddiskRemove,
     mdiImageBrokenVariant,
     mdiImageSearchOutline,
+    mdiLanDisconnect,
     mdiMagnify,
     mdiPause,
     mdiPlay,
     mdiPlus,
+    mdiRestartAlert,
     mdiServerNetworkOff,
     mdiShieldCheckOutline,
     mdiTimerSandComplete,
@@ -133,6 +135,8 @@
     [QueueProblemCause.WriteDenied]: { icon: mdiFolderLockOutline, fix: 'retry' },
     [QueueProblemCause.MlUnavailable]: { icon: mdiServerNetworkOff, fix: 'retry' },
     [QueueProblemCause.TooLong]: { icon: mdiTimerSandComplete, fix: 'retry' },
+    [QueueProblemCause.Interrupted]: { icon: mdiRestartAlert, fix: 'retry' },
+    [QueueProblemCause.Connection]: { icon: mdiLanDisconnect, fix: 'retry' },
     // FL-1785: no longer a dead end; the jobs and the server's words are a click away
     [QueueProblemCause.Other]: { icon: mdiAlertCircleOutline, fix: 'retry' },
   };
