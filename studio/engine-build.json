@@ -1059,7 +1059,12 @@
       "path": "patches/0232-title-strokes-shadows-gradient.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "70fe20cabe542a61976295bc908c1606bc89de49306d92a7d50e5b7e4a7bb19f"
+    },
+    {
+      "path": "patches/0233-studio-captions-tab-restore-and-times.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "44385424fb577573b537242d3c437ff0f0fbc072d50c6741adf9a9779eb53da4"
     }
   ],
-  "sourceSha256": "b7260140903f8b881c20680d97bcfed90a0da19d85fb0e46baa1ee12692938e2"
+  "sourceSha256": "57cc9b3929f7b6fdf3abb57e087f3c208b5b6da6a55a942fdec0257862338fa9"
 }

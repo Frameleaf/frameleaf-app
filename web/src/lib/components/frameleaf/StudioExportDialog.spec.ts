@@ -130,6 +130,73 @@ describe('Studio export dialog', () => {
     });
   });
 
+  it("opens at the project's own size with the matching preset highlighted (FL-2117)", async () => {
+    const onExport = vi.fn();
+    render(StudioExportDialog, {
+      open: true,
+      sequenceName: 'Lake trip',
+      projectSize: { width: 1920, height: 1080 },
+      renderEvidence: [evidence()],
+      onExport,
+    });
+
+    const resolution = screen.getByLabelText('frameleaf_studio_export_resolution');
+    expect(resolution).toHaveValue(StudioExportResolution.$1080P);
+    expect(screen.getByRole('radio', { name: 'frameleaf_studio_export_preset_best' })).toBeChecked();
+    // A larger size is still there to pick.
+    await fireEvent.change(resolution, { target: { value: StudioExportResolution.$2160P } });
+    expect(resolution).toHaveValue(StudioExportResolution.$2160P);
+    await fireEvent.click(screen.getByRole('radio', { name: 'frameleaf_studio_export_preset_best' }));
+    await fireEvent.click(exportButton());
+    expect(onExport).toHaveBeenCalledWith(expect.objectContaining({ resolution: StudioExportResolution.$1080P }));
+  });
+
+  it.each([
+    ['a vertical 1080p project', { width: 1080, height: 1920 }, StudioExportResolution.$1080P],
+    ['a small project', { width: 640, height: 480 }, StudioExportResolution.$720P],
+    ['a project between two sizes', { width: 2000, height: 1200 }, StudioExportResolution.$1440P],
+    ['an 8K project', { width: 7680, height: 4320 }, StudioExportResolution.$2160P],
+  ])('opens %s at the size that holds it (FL-2117)', (_, projectSize, expected) => {
+    const onExport = vi.fn();
+    render(StudioExportDialog, {
+      open: true,
+      sequenceName: 'Lake trip',
+      projectSize,
+      renderEvidence: [evidence()],
+      onExport,
+    });
+    expect(screen.getByLabelText('frameleaf_studio_export_resolution')).toHaveValue(expected);
+  });
+
+  it('says a still needs more memory where a worker can write one, without offering a smaller size (FL-2117)', () => {
+    const row = evidence({ gpuMemoryBytes: 4 * 1024 ** 3 });
+    row.candidates![0].outputFormats.push(StudioExportFormat.SdrJpeg);
+    render(StudioExportDialog, {
+      open: true,
+      sequenceName: 'Lake trip',
+      renderEvidence: [row],
+      onExport: vi.fn(),
+    });
+    const format = screen.getByLabelText('frameleaf_studio_export_format');
+    const title = (name: string) => within(format).getByRole('option', { name }).getAttribute('title');
+    expect(title('frameleaf_studio_export_format_sdr_jpeg')).toBe('frameleaf_studio_render_refusal_still_memory');
+    // some stills can be written here, so this one is an ordinary missing format
+    expect(title('frameleaf_studio_export_format_hdr_heic')).toBe('frameleaf_studio_render_refusal_codec_unavailable');
+  });
+
+  it('says a still needs a render worker that writes one, not a bigger graphics card (FL-2117)', () => {
+    render(StudioExportDialog, {
+      open: true,
+      sequenceName: 'Lake trip',
+      renderEvidence: [evidence({ gpuMemoryBytes: 4 * 1024 ** 3 })],
+      onExport: vi.fn(),
+    });
+    const format = screen.getByLabelText('frameleaf_studio_export_format');
+    const still = within(format).getByRole('option', { name: 'frameleaf_studio_export_format_sdr_jpeg' });
+    expect(still).toBeDisabled();
+    expect(still).toHaveAttribute('title', 'frameleaf_studio_render_refusal_still');
+  });
+
   it('lists video formats first, keeps stills in their own group, and never offers a video its "original" size', () => {
     render(StudioExportDialog, {
       open: true,

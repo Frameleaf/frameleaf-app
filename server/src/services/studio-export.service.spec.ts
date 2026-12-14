@@ -796,7 +796,8 @@ describe(StudioExportService.name, () => {
       }
       await expect(
         sut.create(auth(), PROJECT, { ...dto, format: 'sdr-jpeg', resolution: 'original' } as never),
-      ).rejects.toMatchObject({ response: { reason: 'insufficient-memory' } });
+        // FL-2117: no worker here writes stills at any size, so it is not the size that is refused.
+      ).rejects.toMatchObject({ response: { reason: 'codec-unavailable' } });
       const value = liveSession();
       value.worker.gpuMemoryBytes = '1073741824';
       mockRenderSessions([value]);
@@ -841,7 +842,7 @@ describe(StudioExportService.name, () => {
       ]);
 
       await expect(sut.create(auth(), PROJECT, dto)).rejects.toMatchObject({
-        response: { code: 'studio_export_unsupported', reason: 'codec-unavailable' },
+        response: { code: 'studio_export_unsupported', reason: 'insufficient-memory' },
       });
       expect(repository.createWithRender).not.toHaveBeenCalled();
     });
@@ -1690,6 +1691,14 @@ describe(StudioExportService.name, () => {
     it('refuses an empty timeline before a job is queued (FL-677)', async () => {
       const empty = { ...clipGraph(), timeline: { ...clipGraph().timeline, items: [] } };
       await expect(snapshotOf(empty, { format: 'mp4-h264' }, [])).rejects.toMatchObject({
+        response: { code: 'studio_export_empty' },
+      });
+      expect(repository.createWithRender).not.toHaveBeenCalled();
+    });
+
+    it('refuses a new project that has no timeline yet (FL-2117)', async () => {
+      const { timeline: _, ...untouched } = clipGraph();
+      await expect(snapshotOf(untouched, { format: 'mp4-h264' }, [])).rejects.toMatchObject({
         response: { code: 'studio_export_empty' },
       });
       expect(repository.createWithRender).not.toHaveBeenCalled();

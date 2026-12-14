@@ -42,6 +42,7 @@ const harness = vi.hoisted(() => ({
           startCloudCaptions: (request: object) => Promise<{ id: string; clipId: string } | null>;
         };
         onExport?: () => void;
+        banner?: unknown;
       }
     | undefined,
   /** The Cloud price dialog on show. */
@@ -118,6 +119,7 @@ vi.mock('$lib/frameleaf/studio/import-retention', () => ({
 vi.mock('$lib/frameleaf/studio/project-session', () => ({
   STUDIO_DRAFT_PROJECT_ID: 'draft',
   isEmptyStudioExport: () => false,
+  studioProjectSize: () => null,
   createStudioProjectSession: (options: { onChange: (state: object) => void }) => {
     const state = {
       project: {
@@ -204,6 +206,18 @@ it('stops following an export once the page is gone, even with a status read in 
   inFlight.resolve(running);
   await vi.advanceTimersByTimeAsync(60_000);
   expect(getMediaOperation).toHaveBeenCalledTimes(1);
+});
+
+it('asks for import notes only when the project came from another editor (FL-2118)', async () => {
+  authManager.setUser(userAdminFactory.build());
+  render(StudioPage, { data });
+  await vi.waitFor(() => expect(harness.session).toBeDefined());
+  await tick();
+  expect(harness.host!.banner).toBeUndefined();
+
+  harness.session!.onChange({ ...harness.session!.state, importedFromEditor: true });
+  await tick();
+  expect(harness.host!.banner).toBeDefined();
 });
 
 describe('opening the export dialog (FL-674)', () => {

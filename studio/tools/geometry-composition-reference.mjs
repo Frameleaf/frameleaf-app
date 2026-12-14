@@ -130,7 +130,9 @@ export function compositionSourcesFor(sourceSha256) {
     // FL-2064 the clip menu's Cloud caption count changes the menu only, no composition or raster producer.
     sourceSha256 === 'bb250376b4b1d9681e792d61ed6867065032bebe4107827239665c77b80df379' ||
     // FL-1629 title strokes, shadows and gradient change text style and its painters only, no composition or raster producer.
-    sourceSha256 === 'b7260140903f8b881c20680d97bcfed90a0da19d85fb0e46baa1ee12692938e2'
+    sourceSha256 === 'b7260140903f8b881c20680d97bcfed90a0da19d85fb0e46baa1ee12692938e2' ||
+    // FL-2117 FL-2118 panels, tabs and time read-outs of the editor only, no composition or raster producer.
+    sourceSha256 === '57cc9b3929f7b6fdf3abb57e087f3c208b5b6da6a55a942fdec0257862338fa9'
   )
     return {
       ...COMPOSITION_SOURCES,
