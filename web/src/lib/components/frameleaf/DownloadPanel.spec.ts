@@ -41,6 +41,15 @@ describe('DownloadPanel', () => {
     expect(screen.queryByText('Prepared Archives')).toBeNull();
   });
 
+  it('talks about archives only while a ZIP is being made (FL-2112)', async () => {
+    downloadManager.start({ name: 'IMG_1.jpg' }, never);
+    render(DownloadPanel);
+    expect(screen.getByText('IMG_1.jpg')).toBeInTheDocument();
+    expect(screen.queryByText(en.frameleaf_transfer_downloads_hint)).toBeNull();
+    downloadManager.start({ name: 'trip.zip' }, never);
+    expect(await screen.findByText(en.frameleaf_transfer_downloads_hint)).toBeInTheDocument();
+  });
+
   it('hides Close while a download is being prepared (D-5)', () => {
     downloadManager.start({ name: 'a.zip' }, never);
 

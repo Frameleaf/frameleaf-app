@@ -252,7 +252,8 @@
       id: asset.id,
       edited: false,
       format,
-      filename: `${asset.originalFileName.replace(/\.[^.]+$/, '')}_still_${format}.${format === 'hdr-heic' ? 'heic' : 'jpg'}`,
+      // FL-2112: only an HDR copy says what it is, so it never clashes with the original or the JPEG copy
+      filename: `${asset.originalFileName.replace(/\.[^.]+$/, '')}${format === 'sdr-jpeg' ? '' : '-HDR'}.${format === 'hdr-heic' ? 'heic' : 'jpg'}`,
     });
   };
 

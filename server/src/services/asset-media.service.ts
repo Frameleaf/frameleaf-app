@@ -1329,7 +1329,7 @@ export class AssetMediaService extends BaseService {
           path: output,
           release,
           contentType: heic ? 'image/heic' : 'image/jpeg',
-          fileName: `${getFileNameWithoutExtension(originalFileName)}_still_${format}.${heic ? 'heic' : 'jpg'}`,
+          fileName: `${getFileNameWithoutExtension(originalFileName)}${format === 'sdr-jpeg' ? '' : '-HDR'}.${heic ? 'heic' : 'jpg'}`,
           cacheControl: CacheControl.PrivateWithoutCache,
         });
       } catch (error) {

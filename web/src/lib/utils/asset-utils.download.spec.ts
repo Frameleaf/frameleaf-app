@@ -52,11 +52,13 @@ const plan = (...sizes: number[]) => ({
 
 let downloadUrl: ReturnType<typeof vi.spyOn>;
 let downloadUrlPost: ReturnType<typeof vi.spyOn>;
+let downloadBlob: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   vi.clearAllMocks();
   // Spied rather than module-mocked: `$lib/utils` and `asset-utils` import each other.
   downloadUrl = vi.spyOn(utils, 'downloadUrl').mockImplementation(() => {});
+  downloadBlob = vi.spyOn(utils, 'downloadBlob').mockImplementation(() => {});
   downloadUrlPost = vi.spyOn(utils, 'downloadUrlPost').mockImplementation(() => {});
   downloadManager.clearAll();
   Object.assign(auth, { authenticated: false, isSharedLink: false, params: {} });
@@ -393,7 +395,9 @@ describe('the held cap across concurrent downloads (review)', () => {
     expect(downloadManager.reservedBytes()).toBe(size);
     expect(downloadManager.reservedBytes()).toBeLessThanOrEqual(bufferLimit());
     expect(downloadManager.assets.get(first)?.status).toBe('preparing');
-    expect(downloadManager.assets.get(second)).toMatchObject({ status: 'ready', buffered: false });
+    // the second does not fit beside it: the browser downloads it itself
+    expect(downloadManager.assets.has(second)).toBe(false);
+    expect(downloadUrl).toHaveBeenCalledWith(expect.stringContaining('/assets/asset-2/original'), 'b.mov');
     expect(requestAsset).toHaveBeenCalledTimes(1);
   });
 
@@ -417,7 +421,11 @@ describe('the held cap across concurrent downloads (review)', () => {
     await flush();
 
     expect(downloadManager.reservedBytes()).toBe(0);
-    expect(downloadManager.heldBytes()).toBe(6);
+    // the first is saved at once, the second waits a moment for Safari
+    expect(downloadBlob).toHaveBeenCalledTimes(1);
+    expect(downloadManager.heldBytes()).toBe(3);
+    await vi.waitFor(() => expect(downloadBlob).toHaveBeenCalledTimes(2));
+    expect(downloadManager.heldBytes()).toBe(0);
   });
 
   it('releases the reservation when a download is cancelled', async () => {
@@ -454,16 +462,17 @@ describe('downloadAssetFile, files of unknown size (review B1)', () => {
   });
 
   it.each(['3', String(bufferLimit() + 1)])(
-    'names an edited HEIC download from its actual MIME type before buffering: %s',
+    'names an edited HEIC download from its actual MIME type: %s',
     async (length) => {
       throughSdk();
       serve({ 'content-length': length, 'content-type': 'image/jpeg' });
       const key = downloadAssetFile({ id: 'asset-1', filename: 'IMG_1.HEIC', edited: true });
       await flush();
-      expect(downloadManager.assets.get(key)).toMatchObject({ name: 'IMG_1.jpeg', status: 'ready' });
-      downloadManager.save(key, vi.fn());
+      expect(downloadManager.assets.has(key)).toBe(false);
       if (Number(length) > bufferLimit()) {
-        expect(downloadUrl).toHaveBeenCalledWith(expect.any(String), 'IMG_1.jpeg');
+        expect(downloadUrl).toHaveBeenCalledWith(expect.any(String), 'IMG_1.jpg');
+      } else {
+        expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), 'IMG_1.jpg');
       }
     },
   );
@@ -489,13 +498,14 @@ describe('downloadAssetFile, files of unknown size (review B1)', () => {
         expect.objectContaining({ signal: expect.any(AbortSignal) }),
       );
       expect(requestAsset).not.toHaveBeenCalled();
-      expect(downloadManager.assets.get(key)).toMatchObject({ name: 'IMG_1.webp', status: 'ready' });
-      downloadManager.save(key, vi.fn());
+      expect(downloadManager.assets.has(key)).toBe(false);
       if (Number(length) > bufferLimit()) {
         expect(downloadUrl).toHaveBeenCalledWith(
           expect.stringMatching(/\/assets\/asset-1\/develop\/revisions\/revision-2\/file\?kind=master$/),
           'IMG_1.webp',
         );
+      } else {
+        expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), 'IMG_1.webp');
       }
     },
   );
@@ -504,11 +514,10 @@ describe('downloadAssetFile, files of unknown size (review B1)', () => {
     throughSdk();
     serve({});
 
-    const key = downloadAssetFile({ id: 'asset-1', filename: 'a.jpg', edited: false });
+    downloadAssetFile({ id: 'asset-1', filename: 'a.jpg', edited: false });
     await flush();
 
-    expect(downloadManager.assets.get(key)).toMatchObject({ status: 'ready', buffered: false });
-    downloadManager.save(key, vi.fn());
+    expect(downloadBlob).not.toHaveBeenCalled();
     expect(downloadUrl).toHaveBeenCalledWith(expect.stringContaining('/assets/asset-1/original'), 'a.jpg');
   });
 
@@ -516,20 +525,21 @@ describe('downloadAssetFile, files of unknown size (review B1)', () => {
     throughSdk();
     serve({ 'content-length': '3' });
 
-    const key = downloadAssetFile({ id: 'asset-1', filename: 'a.jpg', edited: false });
+    downloadAssetFile({ id: 'asset-1', filename: 'a.jpg', edited: false });
     await flush();
 
-    expect(downloadManager.assets.get(key)).toMatchObject({ status: 'ready', buffered: true, received: 3 });
+    expect(downloadBlob).toHaveBeenCalledWith(expect.objectContaining({ size: 3 }), 'a.jpg');
+    expect(downloadUrl).not.toHaveBeenCalled();
   });
 
   it('streams a file whose Content-Length is over the limit', async () => {
     throughSdk();
     serve({ 'content-length': String(bufferLimit() + 1) });
 
-    const key = downloadAssetFile({ id: 'asset-1', filename: 'a.jpg', edited: false });
+    downloadAssetFile({ id: 'asset-1', filename: 'a.jpg', edited: false });
     await flush();
 
-    expect(downloadManager.assets.get(key)).toMatchObject({ status: 'ready', buffered: false });
+    expect(downloadUrl).toHaveBeenCalledWith(expect.stringContaining('/assets/asset-1/original'), 'a.jpg');
   });
 
   it('streams a body that outgrows what the tab can still hold part-way through', async () => {
@@ -543,12 +553,10 @@ describe('downloadAssetFile, files of unknown size (review B1)', () => {
     throughSdk();
     serve({});
 
-    const key = downloadAssetFile({ id: 'asset-1', filename: 'a.jpg', edited: false, size: 1 });
+    downloadAssetFile({ id: 'asset-1', filename: 'a.jpg', edited: false, size: 1 });
     await flush();
 
-    expect(downloadManager.assets.get(key)).toMatchObject({ status: 'ready', buffered: false });
     expect(downloadManager.reservedBytes()).toBe(0);
-    downloadManager.save(key, vi.fn());
     expect(downloadUrl).toHaveBeenCalledWith(expect.stringContaining('/assets/asset-1/original'), 'a.jpg');
   });
 
@@ -556,15 +564,15 @@ describe('downloadAssetFile, files of unknown size (review B1)', () => {
     throughSdk();
     serve({ 'content-length': String(bufferLimit() + 1) });
 
-    const key = downloadAssetFile({ id: 'asset-1', filename: 'a.jpg', edited: true, size: 3 });
+    downloadAssetFile({ id: 'asset-1', filename: 'a.jpg', edited: true, size: 3 });
     await flush();
 
-    expect(downloadManager.assets.get(key)).toMatchObject({ status: 'ready', buffered: false });
+    expect(downloadUrl).toHaveBeenCalledWith(expect.stringContaining('/assets/asset-1/original'), 'a.jpg');
   });
 });
 
 describe('downloadAssetFile', () => {
-  it('fetches a small original through the panel under its file name', async () => {
+  it('saves one file under its own name after the one click, and leaves no row (FL-2112)', async () => {
     vi.mocked(requestAsset).mockResolvedValue(new Blob(['jpg']));
 
     downloadAssetFile({ id: 'asset-1', filename: 'IMG_1.jpg', edited: false, size: 3 });
@@ -574,7 +582,8 @@ describe('downloadAssetFile', () => {
       { id: 'asset-1', edited: false },
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
-    expect(rows()[0][1]).toMatchObject({ name: 'IMG_1.jpg', count: 1, status: 'ready', buffered: true });
+    expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), 'IMG_1.jpg');
+    expect(rows()).toEqual([]);
   });
 
   it.each(['sdr-jpeg', 'hdr-jpeg', 'hdr-heic'] as const)(
@@ -587,19 +596,41 @@ describe('downloadAssetFile', () => {
         { id: 'asset-1', edited: false, format },
         expect.objectContaining({ signal: expect.any(AbortSignal), fetch: expect.any(Function) }),
       );
-      expect(rows()[0][1]).toMatchObject({ status: 'ready', buffered: true });
+      expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), 'IMG_still.jpg');
       expect(utils.getAssetMediaUrl({ id: 'asset-1', size: AssetMediaSize.Original, edited: false, format })).toContain(
         `format=${format}`,
       );
     },
   );
 
-  it('streams a large original on Save instead of fetching it', async () => {
-    const key = downloadAssetFile({ id: 'asset-1', filename: 'movie.mov', edited: false, size: bufferLimit() + 1 });
+  it('streams a large original through the browser instead of fetching it', async () => {
+    downloadAssetFile({ id: 'asset-1', filename: 'movie.mov', edited: false, size: bufferLimit() + 1 });
     await flush();
 
     expect(requestAsset).not.toHaveBeenCalled();
-    downloadManager.save(key, vi.fn());
     expect(downloadUrl).toHaveBeenCalledWith(expect.stringContaining('/assets/asset-1/original'), 'movie.mov');
+  });
+
+  it.each(['IMG_1.JPG', 'IMG_1.jpeg'])('keeps the own name of %s', async (filename) => {
+    vi.stubGlobal('fetch', () =>
+      Promise.resolve(new Response('jpg', { headers: { 'content-type': 'image/jpeg', 'content-length': '3' } })),
+    );
+    vi.mocked(requestAsset).mockImplementation(async (_args, options) => (await options!.fetch!('/original')).blob());
+    downloadAssetFile({ id: 'asset-1', filename, edited: true });
+    await flush();
+    expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), filename);
+    vi.unstubAllGlobals();
+  });
+
+  it('saves the file by itself after a Retry too', async () => {
+    vi.mocked(requestAsset)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(new Blob(['jpg']));
+    const key = downloadAssetFile({ id: 'asset-1', filename: 'IMG_1.jpg', edited: false, size: 3 });
+    await flush();
+    expect(downloadManager.assets.get(key)?.status).toBe('error');
+    downloadManager.retry(key);
+    await flush();
+    expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), 'IMG_1.jpg');
   });
 });

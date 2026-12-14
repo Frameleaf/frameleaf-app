@@ -61,7 +61,7 @@ it('exports an unedited Live Photo as a separate still through the download mana
   await fireEvent.click(screen.getByText('frameleaf_editor_export_sdr_jpeg'));
   expect(downloadAssetFile).toHaveBeenCalledWith({
     id: asset.id,
-    filename: 'IMG_still_sdr-jpeg.jpg',
+    filename: 'IMG.jpg',
     edited: false,
     format: 'sdr-jpeg',
   });
