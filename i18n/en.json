@@ -7390,7 +7390,7 @@
   "frameleaf_clients_contract_void_body": "{client} won’t be able to open or sign it. It stays in your list, marked as voided. This can’t be undone.",
   "frameleaf_clients_contract_void_confirm": "Void contract",
   "frameleaf_clients_contract_void_title": "Void “{name}” for {client}?",
-  "frameleaf_clients_inquiries_gallery_link_hint": "To send it, invite them from Gallery in their shoot.",
+  "frameleaf_clients_inquiries_gallery_link_hint": "To send the link, invite this person from Gallery in their shoot.",
   "frameleaf_clients_intro_delivery": "Delivery",
   "frameleaf_clients_intro_delivery_text": "Deliver the approved photos, with your branding and watermark.",
   "frameleaf_clients_intro_lead": "For photographers who work for clients: shoots, proofing and delivery in one place, on your own server.",
