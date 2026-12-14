@@ -1,5 +1,6 @@
 import { Kysely, sql } from 'kysely';
 import { randomUUID } from 'node:crypto';
+import type { QueueClaim, QueueExecution } from 'src/queue/types.js';
 import {
   AssetType,
   AssetVisibility,
@@ -24,7 +25,6 @@ import {
   queueProblemRank,
 } from 'src/queue/run-failure-cause.js';
 import { SqlQueueStore } from 'src/queue/store.js';
-import type { QueueClaim, QueueExecution } from 'src/queue/types.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { DB } from 'src/schema/index.js';
@@ -192,6 +192,8 @@ describe('listQueueProblems', () => {
       'ENOENT',
       'Executor stop could not be confirmed',
       'connect ECONNREFUSED 10.0.0.2:443',
+      'Producer lost its claim',
+      'the database system is shutting down',
       'x',
       null,
     ]) {
@@ -460,11 +462,11 @@ describe('repeating work that failed', () => {
     const person = { id: randomUUID() };
     await store.fail(await start(JobName.VersionCheck), 'boom');
     await store.fail(await start(JobName.PersonCleanup, { force: true }), 'boom');
-    await store.fail(await start(JobName.UserDelete, person), 'boom');
+    await store.fail(await start(JobName.PersonGenerateThumbnail, person), 'boom');
     expect(await failures()).toBe(3);
 
     await succeed(await start(JobName.PersonCleanup));
-    await succeed(await start(JobName.UserDelete, person));
+    await succeed(await start(JobName.PersonGenerateThumbnail, person));
     expect(await failures()).toBe(3);
   });
 
@@ -485,6 +487,12 @@ describe('repeating work that failed', () => {
     await store.fail(await start(JobName.ICloudSync, first), 'boom');
     await store.fail(await start(JobName.ICloudSync, second), 'boom');
     await succeed(await start(JobName.ICloudSync, first));
+    expect(await failures()).toBe(1);
+
+    const owner = { userId: randomUUID() };
+    await store.fail(await start(JobName.AutoStack, owner), 'boom');
+    expect(await failures()).toBe(2);
+    await succeed(await start(JobName.AutoStack, owner));
     expect(await failures()).toBe(1);
   });
 

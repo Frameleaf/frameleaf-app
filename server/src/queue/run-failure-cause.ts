@@ -116,9 +116,9 @@ export const PROBLEM_PATTERNS = {
   tooLong: 'job deadline',
   // the queue's own words for a job whose worker went away (`SqlQueueStore.fail`, `resetQueueAfterRestore`)
   interrupted:
-    'executor stop could not be confirmed|worker lease expired|publication lease expired|interrupted before it finished|previous execution (claim|did not settle)|^worker stopped$',
+    'executor stop could not be confirmed|worker lease expired|publication lease expired|interrupted before it finished|previous execution (claim|did not settle)|^worker stopped$|lost its claim',
   connection:
-    'ECONNREFUSED|ECONNRESET|ECONNABORTED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|fetch failed|socket hang up|connect timeout|connection_(closed|ended)|connect_timeout|aborted due to timeout|frameleaf cloud( storage)? did not answer',
+    'ECONNREFUSED|ECONNRESET|ECONNABORTED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|EPIPE|fetch failed|socket hang up|connect timeout|connection_(closed|ended|destroyed)|terminating connection|database system is (starting up|shutting down)|connect_timeout|aborted due to timeout|frameleaf cloud( storage)? did not answer',
 } as const satisfies Record<'writeDenied' | 'mlUnavailable' | 'tooLong' | 'interrupted' | 'connection', string>;
 
 export type QueueProblemInput = RunFailureInput & { deadline: boolean };

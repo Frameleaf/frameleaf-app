@@ -122,6 +122,7 @@ describe('queueProblemCause (FL-1486)', () => {
       'Executor stop could not be confirmed',
       'Worker lease expired after confirmed executor stop',
       'Restore revoked the previous execution claim',
+      'Producer checkpoint lost its claim',
     ]) {
       expect(of(error)).toBe('interrupted');
       expect(of(error, { asset: false, deadline: true })).toBe('interrupted');
@@ -137,6 +138,9 @@ describe('queueProblemCause (FL-1486)', () => {
       'The operation was aborted due to timeout',
       'write CONNECTION_CLOSED localhost:5432',
       'write CONNECT_TIMEOUT localhost:5432',
+      'write CONNECTION_DESTROYED localhost:5432',
+      'terminating connection due to administrator command',
+      'the database system is starting up',
     ]) {
       expect(of(error, { asset: false })).toBe('connection');
     }

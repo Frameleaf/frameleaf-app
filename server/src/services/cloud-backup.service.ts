@@ -1508,6 +1508,8 @@ export class CloudBackupService {
     const { frameleafCloud } = await this.readSettings();
     const settings = frameleafCloud.cloudBackup;
     if (!metadata || !settings.enabled || settings.target === 'off') {
+      // FL-2109: turned off, so an earlier failure needs no attention
+      await this.jobRepository.clearRepeatedFailures(JobName.CloudBackupSchedule);
       return JobStatus.Skipped;
     }
     const owner = await this.userRepository.getAdmin();
@@ -1579,6 +1581,8 @@ export class CloudBackupService {
     const { frameleafCloud, server } = await this.readSettings();
     const settings = frameleafCloud.cloudBackup;
     if (!metadata || !settings.enabled || settings.target === 'off') {
+      // FL-2109: turned off, so an earlier failure needs no attention
+      await this.jobRepository.clearRepeatedFailures(JobName.CloudBackupVerify);
       return JobStatus.Skipped;
     }
     await this.resumeAfterUploadHours(metadata, settings.uploadHours, serverTimeZone(server));

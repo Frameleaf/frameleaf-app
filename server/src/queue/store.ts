@@ -58,9 +58,14 @@ const WHO_ASKED_KEYS: Partial<Record<string, string[]>> = {
 };
 /** Work that names its target, and is queued for the same target again and again. */
 const REPEATING_TARGET_JOBS = new Set<string>([
+  JobName.AlbumCleanupScan,
+  JobName.AssetDelete,
+  JobName.AutoStack,
   JobName.DateDoctorScan,
   JobName.ICloudSync,
+  JobName.LibraryDelete,
   JobName.LibraryFolderAlbumSync,
+  JobName.UserDelete,
 ]);
 /** Work about nothing in particular (no photo, person or account named in its data): a timer queues it again. */
 const isRepeatingJob = ({ name, data, rootItemKey }: Pick<QueueClaim, 'name' | 'data' | 'rootItemKey'>) =>
