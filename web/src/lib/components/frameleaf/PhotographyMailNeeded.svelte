@@ -16,7 +16,8 @@
   {#if authManager.authenticated && authManager.user.isAdmin}
     <a href={commandCenterUrl('notifications', 'notifications')} target="_blank" rel="noopener"
       >{$t('frameleaf_cc_section_email')}</a
-    > ·
+    >
+    ·
     <a href={commandCenterUrl('server', 'server')} target="_blank" rel="noopener"
       >{$t('frameleaf_remote_public_url_title')}</a
     >

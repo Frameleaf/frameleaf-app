@@ -182,42 +182,43 @@
 {#snippet portfolio()}
   <!-- Visitors never see an empty section (FL-2116); the editor's preview says what goes here. -->
   {#if showWork}<section class="ss-portfolio" id="ss-portfolio">
-    <div class="ss-section-head">
-      <h2>{$t('frameleaf_studio_site_selected_work')}</h2>
-      {#if collections.length > 1}
-        <div class="ss-collections" role="tablist" aria-label={$t('frameleaf_studio_site_collections')}>
-          {#each collections as collection (collection.id)}
-            <button
-              type="button"
-              role="tab"
-              aria-selected={collection.id === current?.id}
-              tabindex={tabIndex}
-              onclick={() => (chosen = collection.id)}
-            >
-              {#if site.template === 'commercial' || site.template === 'cinematic'}
-                <img src={collection.photos[0].url} alt="" loading="lazy" />
-              {/if}
-              <span>{collection.name}</span>
-              {#if site.template === 'commercial'}
-                <small>{$t('frameleaf_studio_site_photo_count', { values: { count: collection.photos.length } })}</small
-                >
-              {/if}
-            </button>
-          {/each}
-        </div>
-      {/if}
-    </div>
-    <div class="ss-work">
-      {#each current?.photos ?? [] as photo (photo.key)}
-        <figure>
-          {@render image(photo, '(max-width: 640px) 100vw, 50vw')}
-          <figcaption>{photo.alt}</figcaption>
-        </figure>
-      {:else}
-        {#if emptyWork}<p class="ss-work-empty">{emptyWork}</p>{/if}
-      {/each}
-    </div>
-  </section>{/if}
+      <div class="ss-section-head">
+        <h2>{$t('frameleaf_studio_site_selected_work')}</h2>
+        {#if collections.length > 1}
+          <div class="ss-collections" role="tablist" aria-label={$t('frameleaf_studio_site_collections')}>
+            {#each collections as collection (collection.id)}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={collection.id === current?.id}
+                tabindex={tabIndex}
+                onclick={() => (chosen = collection.id)}
+              >
+                {#if site.template === 'commercial' || site.template === 'cinematic'}
+                  <img src={collection.photos[0].url} alt="" loading="lazy" />
+                {/if}
+                <span>{collection.name}</span>
+                {#if site.template === 'commercial'}
+                  <small
+                    >{$t('frameleaf_studio_site_photo_count', { values: { count: collection.photos.length } })}</small
+                  >
+                {/if}
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+      <div class="ss-work">
+        {#each current?.photos ?? [] as photo (photo.key)}
+          <figure>
+            {@render image(photo, '(max-width: 640px) 100vw, 50vw')}
+            <figcaption>{photo.alt}</figcaption>
+          </figure>
+        {:else}
+          {#if emptyWork}<p class="ss-work-empty">{emptyWork}</p>{/if}
+        {/each}
+      </div>
+    </section>{/if}
 {/snippet}
 
 {#snippet about()}
