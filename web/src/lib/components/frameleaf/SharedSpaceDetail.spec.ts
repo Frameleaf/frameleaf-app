@@ -10,6 +10,7 @@ import { init, register, waitLocale } from 'svelte-i18n';
 import { get } from 'svelte/store';
 import { goto, replaceState } from '$app/navigation';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { addToAlbumTarget } from '$lib/frameleaf/add-to-album-target.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { SlideshowState, slideshowStore } from '$lib/stores/slideshow.store';
 import { openFileUploadDialog } from '$lib/utils/file-uploader';
@@ -179,6 +180,9 @@ describe('SharedSpaceDetail header (FL-83 AL-42)', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Add photos' }));
     await fireEvent.click(screen.getByRole('menuitem', { name: 'Select from library' }));
     expect(goto).toHaveBeenCalledWith('/photos');
+    // The Library's selection bar adds straight to this space (FL-2121).
+    await waitFor(() => expect(addToAlbumTarget.current?.id).toBe('space-1'));
+    addToAlbumTarget.clear();
   });
 
   it('creates the first link, and lists them once there are some', async () => {

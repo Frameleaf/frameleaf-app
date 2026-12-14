@@ -696,6 +696,21 @@ export const directoryAlbums = (tree: AlbumTreeResponseDto): AlbumResponseDto[] 
   ...tree.spaces,
 ];
 
+/**
+ * The albums other people share with this person, newest change first (FL-2121). Shared spaces have their own list,
+ * and an album inside another that is listed here is reached through it.
+ */
+export const albumsSharedWith = (tree: AlbumTreeResponseDto, userId: string): AlbumResponseDto[] => {
+  const shared = directoryAlbums(tree).filter((album) => {
+    const role = roleOf(album, userId);
+    return album.kind !== AlbumKind.Space && role !== null && role !== AlbumUserRole.Owner;
+  });
+  const ids = new Set(shared.map(({ id }) => id));
+  return shared
+    .filter(({ parentId }) => !parentId || !ids.has(parentId))
+    .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+};
+
 /** Every album of a directory by id. Build it once when asking about many albums (`albumAncestorsIn`). */
 export const albumsById = (tree: AlbumTreeResponseDto) => new Map(directoryAlbums(tree).map((item) => [item.id, item]));
 

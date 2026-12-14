@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { addToAlbumTarget } from '$lib/frameleaf/add-to-album-target.svelte';
   import { refreshAlbumTrees } from '$lib/frameleaf/album-tree-cache';
   import { browser } from '$app/env';
   import { afterNavigate, beforeNavigate, goto, onNavigate } from '$app/navigation';
@@ -455,12 +456,10 @@
 
   /**
    * The prototype's "Select from library" (App.jsx `onAddPhotos`): the Library is where photos are
-   * picked, and its selection bar's "Add to album" adds them, so the album keeps no picking mode.
+   * picked, and its selection bar's "Add to (this album)" adds them, so the album keeps no picking mode.
    */
-  const addPhotosFromLibrary = async () => {
-    await goto(Route.photos());
-    toastManager.primary($t('frameleaf_album_add_photos_hint'));
-  };
+  const addPhotosFromLibrary = () =>
+    addToAlbumTarget.pick({ id: album.id, name: album.albumName || $t('unnamed_album') });
 
   const handleEscape = async () => {
     if (timelineManager) {

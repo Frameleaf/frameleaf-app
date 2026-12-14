@@ -1,9 +1,11 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
+  import AlbumTile from '$lib/components/frameleaf/AlbumTile.svelte';
   import EmptyRow from '$lib/components/frameleaf/EmptyRow.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import Portal from '$lib/elements/Portal.svelte';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { websocketEvents } from '$lib/stores/websocket';
   import { getAssetMediaUrl, handlePromiseError } from '$lib/utils';
@@ -14,6 +16,7 @@
     AssetTypeEnum,
     getReceivedItemShares,
     NotificationType,
+    type AlbumResponseDto,
     type AssetResponseDto,
     type ItemShareReceivedDto,
   } from '@frameleaf/sdk';
@@ -33,6 +36,9 @@
    * drops the item here at once (`on_asset_hidden`). Share notifications link here with
    * `?section=shared-with-you`.
    */
+  /** Albums people shared with this person (FL-2121); the route loads them with the shared spaces. */
+  let { albums = [] }: { albums?: AlbumResponseDto[] } = $props();
+
   let items = $state<ItemShareReceivedDto[]>([]);
   let loaded = $state(false);
   let loading = $state(false);
@@ -155,8 +161,16 @@
         retrying={loading}
       />
     </div>
-  {:else if loaded && items.length === 0}
+  {:else if loaded && items.length === 0 && albums.length === 0}
     <div class="swy-empty"><EmptyRow title={$t('frameleaf_sharing.shared_with_you_empty')} /></div>
+  {/if}
+
+  {#if albums.length > 0}
+    <ul class="swy-albums" aria-label={$t('albums')}>
+      {#each albums as album (album.id)}
+        <li><AlbumTile {album} currentUserId={authManager.user.id} /></li>
+      {/each}
+    </ul>
   {/if}
 
   {#each groups as group (group.owner.id)}
@@ -253,6 +267,23 @@
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+  .swy-albums {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(164px, 1fr));
+    gap: var(--fl-space-5) var(--fl-space-3);
+    align-items: start;
+    margin: var(--fl-space-4) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .swy-albums li {
+    min-width: 0;
+  }
+  @media (max-width: 700px) {
+    .swy-albums {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
   .swy-tile {
     position: relative;

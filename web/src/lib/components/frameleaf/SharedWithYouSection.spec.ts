@@ -1,10 +1,14 @@
 import { NotificationType } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { addMessages } from 'svelte-i18n';
 import { goto } from '$app/navigation';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
+import { authManager } from '$lib/managers/auth-manager.svelte';
+import { albumFactory } from '@test-data/factories/album-factory';
 import { assetFactory } from '@test-data/factories/asset-factory';
+import { userAdminFactory } from '@test-data/factories/user-factory';
 import en from '../../../../../i18n/en.json';
 import SharedWithYouSection from './SharedWithYouSection.svelte';
 
@@ -88,6 +92,20 @@ describe('SharedWithYouSection', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'beach.jpg' })).toBeNull());
     expect(close).toHaveBeenCalledWith(false);
     expect(goto).toHaveBeenCalledWith('/sharing', { reset: false });
+  });
+
+  it('shows the albums shared with you, so it never says nothing was (FL-2121)', async () => {
+    authManager.setUser(userAdminFactory.build({ id: 'me' }));
+    sdkMock.getReceivedItemShares.mockResolvedValue({ link: null, items: [] });
+    const album = albumFactory.build({ id: 'trip', albumName: 'Weekend trip', assetCount: 3 });
+    render(SharedWithYouSection, { albums: [album] });
+
+    await waitFor(() => expect(sdkMock.getReceivedItemShares).toHaveBeenCalled());
+    await tick();
+    const list = within(screen.getByRole('list', { name: 'Albums' }));
+    expect(list.getByRole('link', { name: /Weekend trip/ })).toHaveAttribute('href', '/albums/trip');
+    expect(screen.queryByText(en.frameleaf_sharing.shared_with_you_empty)).toBeNull();
+    authManager.reset();
   });
 
   it('says so when nothing was shared with you', async () => {

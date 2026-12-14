@@ -4,6 +4,7 @@
   import SharedWithYouSection from '$lib/components/frameleaf/SharedWithYouSection.svelte';
   import Theme from '$lib/components/frameleaf/Theme.svelte';
   import UserPageLayout from '$lib/components/layouts/UserPageLayout.svelte';
+  import { pollAlbumStats } from '$lib/frameleaf/album-stats-poll.svelte';
   import { Theme as AppTheme, themeManager } from '@frameleaf/ui';
   import type { PageData } from './$types';
 
@@ -14,9 +15,12 @@
   let { data }: Props = $props();
 
   // The Shared spaces workspace (FL-55): every top-level shared space plus the
-  // account's partners, then the items shared with you one by one (FL-83 AL-30b). Mutations go through the album service and re-run this
+  // account's partners, then the albums and single items shared with you (FL-83 AL-30b, FL-2121). Mutations go through the album service and re-run this
   // route's loader, the same pattern the Albums page (FL-52) uses.
   const refresh = () => invalidate('spaces:data');
+
+  // A space just joined gets its count and dates in the background, and shows them when they arrive (FL-2121).
+  pollAlbumStats(() => [...data.spaces, ...data.sharedAlbums], refresh);
 </script>
 
 <UserPageLayout>
@@ -30,8 +34,8 @@
         invitations={data.invitations}
         onRefresh={refresh}
       />
-      <!-- FL-83 (AL-30b): items people shared with you one by one; share notifications link here. -->
-      <SharedWithYouSection />
+      <!-- FL-83 (AL-30b): albums and single items people shared with you; share notifications link here. -->
+      <SharedWithYouSection albums={data.sharedAlbums} />
     </div>
   </Theme>
 </UserPageLayout>

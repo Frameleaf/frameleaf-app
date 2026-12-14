@@ -7,6 +7,7 @@ import {
 } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
+import { eventManager } from '$lib/managers/event-manager.svelte';
 import en from '../../../../../i18n/en.json';
 import SharedSpaceInvitations from './SharedSpaceInvitations.svelte';
 
@@ -67,7 +68,9 @@ describe('SharedSpaceInvitations', () => {
     expect(screen.getByText(en.frameleaf_spaces_preview_safety)).toBeInTheDocument();
   });
 
-  it('joins through the accept endpoint and re-reads the page', async () => {
+  it('joins through the accept endpoint, re-reads the page and tells the sidebar (FL-2121)', async () => {
+    const shared = vi.fn();
+    const stop = eventManager.on({ AlbumShare: shared });
     const onAnswered = vi.fn();
     render(SharedSpaceInvitations, { invitations: [invitation()], onAnswered });
 
@@ -75,7 +78,9 @@ describe('SharedSpaceInvitations', () => {
 
     await waitFor(() => expect(acceptSharedSpaceInvitation).toHaveBeenCalledWith({ id: 'space-1' }));
     expect(declineSharedSpaceInvitation).not.toHaveBeenCalled();
-    await waitFor(() => expect(onAnswered).toHaveBeenCalled());
+    await waitFor(() => expect(shared).toHaveBeenCalledOnce());
+    expect(onAnswered).toHaveBeenCalledOnce();
+    stop();
   });
 
   it('declines without touching anything else', async () => {
