@@ -434,6 +434,25 @@ describe(JobService.name, () => {
     expect(mocks.job.queueAll).not.toHaveBeenCalled();
   });
 
+  it('tells open pages about a saved version once its render is committed, when it is current (FL-2104)', async () => {
+    const asset = getForAsset(AssetFactory.create({ type: AssetType.Image }));
+    mocks.job.run.mockResolvedValue(JobStatus.Success);
+    mocks.asset.getByIdsWithAllRelationsButStacks.mockResolvedValue([{ ...asset, faces: [] }]);
+    const revision = { assetId: asset.id, ownerId: asset.ownerId };
+    const execution = { signal: new AbortController().signal, adoptions: [] } as unknown as QueueExecution;
+    const job = { name: JobName.AssetDevelopRender, data: { id: newUuid() } } as const;
+    mocks.assetDevelop.get.mockResolvedValue({ ...revision, isCurrent: false } as never);
+    await queueExecution.run(execution, () => sut.onJobRun(QueueName.Editor, job));
+    expect(mocks.websocket.clientSend).not.toHaveBeenCalled();
+
+    // the render makes it the current version as the job commits
+    mocks.assetDevelop.get.mockResolvedValue({ ...revision, isCurrent: true } as never);
+    for (const notify of execution.afterCommit ?? []) {
+      await notify();
+    }
+    expect(mocks.websocket.clientSend).toHaveBeenCalledWith('on_asset_update', asset.ownerId, mapAsset(asset));
+  });
+
   describe('a skipped thumbnail job', () => {
     const attempt = () => ({ signal: new AbortController().signal, adoptions: [] }) as unknown as QueueExecution;
     /** Runs one attempt as the queue does, and accepts it: its adoptions, then what waits for the commit. */

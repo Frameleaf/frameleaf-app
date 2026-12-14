@@ -468,10 +468,13 @@ export class JobService extends BaseService {
       }
 
       case JobName.AssetDevelopRender: {
-        const revision = await this.assetDevelopRepository.get(item.data.id);
-        if (revision?.isCurrent) {
-          await afterJobCommit(() => this.notifyAssetsUpdated([revision.assetId], revision.ownerId));
-        }
+        // the version becomes the current one as the job commits, so it is read after that
+        await afterJobCommit(async () => {
+          const revision = await this.assetDevelopRepository.get(item.data.id);
+          if (revision?.isCurrent) {
+            await this.notifyAssetsUpdated([revision.assetId], revision.ownerId);
+          }
+        });
         break;
       }
 
