@@ -41,6 +41,9 @@ export async function getAssetInfoFromParam(params: { assetId?: string; key?: st
   }
 }
 
+/** FL-2129: a link led to an item that is gone; the (user) layout says so after the navigation. */
+export const missingItemNotice = { due: false };
+
 /**
  * FL-33: the page a deep link to `assetId` opens over, without the item (`/photos/<id>` → `/photos`,
  * `/albums/<a>/photos/<id>` → `/albums/<a>`), keeping the page's own query. Used when the linked

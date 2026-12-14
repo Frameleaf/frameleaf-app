@@ -151,7 +151,7 @@
 {#snippet head(withFreed: boolean)}
   <header class="head">
     <div>
-      <h1>{$t('tidy_title')}</h1>
+      <h1 class="fl-type-display">{$t('tidy_title')}</h1>
       {#if featureFlagsManager.value.trash}
         <p>{$t('tidy_lead', { values: { days: serverConfigManager.value.trashDays } })}</p>
       {/if}
@@ -346,7 +346,6 @@
   }
   .head h1 {
     margin-bottom: var(--fl-space-2);
-    font-size: var(--fl-font-display);
   }
   .head p {
     max-width: 62ch;
@@ -496,6 +495,9 @@
     background: var(--fl-panel);
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-card);
+  }
+  .no-rewind > :global(svg) {
+    flex: none;
   }
   .section-head {
     margin-bottom: var(--fl-space-4);

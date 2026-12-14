@@ -2640,7 +2640,6 @@
     position: relative;
     isolation: isolate;
     align-self: stretch;
-    border-top: 1px solid var(--fl-viewer-border);
   }
 
   .fl-viewer-strip::before {
@@ -2648,6 +2647,8 @@
     position: absolute;
     inset: 0;
     z-index: -1;
+    /* The line is drawn on the frost: as a border it lies outside it, and the photo shows through (FL-2129). */
+    box-shadow: inset 0 1px var(--fl-viewer-border);
     /* The same material as the header and footer it sits between. */
     background: color-mix(in srgb, var(--fl-viewer-panel) 60%, transparent);
     backdrop-filter: var(--fl-material-blur);
@@ -2807,18 +2808,18 @@
 
   @media (max-width: 700px) {
     #immich-asset-viewer {
-      --fl-viewer-toolbar-offset: calc(var(--fl-viewer-footer-height) + 53px);
+      --fl-viewer-toolbar-offset: calc(var(--fl-viewer-footer-height) + 48px);
     }
 
     /*
      * FL-1392 (review-1110.css B6): a photo has one bottom bar on phones. Its footer is not drawn
      * (`phoneOneBar`; the filmstrip and the stack strip, which fade with the footer, stay), and the
      * actions toolbar sits on the bottom edge with the safe area under
-     * it (AssetViewerNavBar: 6px, the 40px tools, then 8px or the safe area, under a 1px rule).
+     * it (AssetViewerNavBar: 8px, the 40px tools, then 8px or the safe area).
      */
     #immich-asset-viewer.phone-one-bar {
       --fl-viewer-footer-height: 0px;
-      --fl-viewer-toolbar-offset: calc(47px + max(8px, env(safe-area-inset-bottom)));
+      --fl-viewer-toolbar-offset: calc(48px + max(8px, env(safe-area-inset-bottom)));
     }
 
     .phone-one-bar [data-viewer-footer] {

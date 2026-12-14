@@ -31,11 +31,9 @@
   import { handleError } from '$lib/utils/handle-error';
   import { normalizeSearchString } from '$lib/utils/string-utils';
   import {
-    AssetVisibility,
     deleteMergeVerdict,
     deleteSplitVerdict,
     getAllPeople,
-    getAssetStatistics,
     getMergeSuggestions,
     getSplitSuggestions,
     mergePeople,
@@ -156,7 +154,6 @@
   let appliedSort: PeopleGridSort = $state('name');
   let showHidden = $state(false);
   let editingId: string | undefined = $state();
-  let librarySize: number | undefined = $state();
   let dialog: { type: 'merge' | 'birthday'; person: PeopleListItemDto } | undefined = $state();
   let dialogOpen = $state(false);
 
@@ -232,7 +229,6 @@
   const summary = $derived(
     [
       $t('frameleaf_people_count', { values: { count: visible.length } }),
-      librarySize === undefined ? '' : $t('frameleaf_people_library_size', { values: { count: librarySize } }),
       hiddenCount > 0 && !showHidden ? $t('frameleaf_people_hidden_count', { values: { count: hiddenCount } }) : '',
     ]
       .filter(Boolean)
@@ -466,23 +462,11 @@
     loadRequest?.abort();
   });
 
-  const loadLibrarySize = async () => {
-    try {
-      const { images, videos } = await getAssetStatistics({ visibility: AssetVisibility.Timeline });
-      if (isCurrentView()) {
-        librarySize = images + videos;
-      }
-    } catch {
-      // The summary reads fine without the library size.
-    }
-  };
-
   onMount(() => {
     if (!facesOff) {
       handlePromiseError(loadMergeSuggestions());
       handlePromiseError(loadSplitSuggestions());
     }
-    handlePromiseError(loadLibrarySize());
     // FL-874: the chips wait for the categories; a page without them still works
     refreshPersonCategories().catch(() => {});
 
