@@ -108,6 +108,7 @@
   } from '@mdi/js';
   import type { BulkActionContext } from '$lib/frameleaf/bulk-actions';
   import type { BulkPayload } from '$lib/frameleaf/bulk-operations';
+  import { mayAddToAlbums } from '$lib/frameleaf/locked-access';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
   import { libraryGridPreferences, designLibraryGridPreferences } from '$lib/frameleaf/library-grid-preferences.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -774,8 +775,14 @@
     }
   };
   const collectionName = $derived(album?.albumName || $t('unnamed_album'));
-  const organize = (payload: BulkPayload, operation: 'add' | 'remove' = 'add') => {
+  const organize = async (payload: BulkPayload, operation: 'add' | 'remove' = 'add') => {
     const name = collectionName;
+    const targets = operation === 'add' ? (payload.albumIds ?? (payload.albumId ? [payload.albumId] : [])) : [];
+    const current = authManager.captureSession();
+    // FL-2107: a locked album locks what is added to it
+    if (targets.length > 0 && (!(await mayAddToAlbums(targets)) || !current())) {
+      return;
+    }
     return runSelection(
       async (keys, owner, current) => {
         if (!payload.albumIds) {

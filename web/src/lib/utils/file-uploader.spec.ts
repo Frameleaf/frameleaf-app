@@ -10,6 +10,7 @@ import { addMessages } from 'svelte-i18n';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import * as lockedAccess from '$lib/frameleaf/locked-access';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { uploadManager } from '$lib/managers/upload-manager.svelte';
 import * as albumService from '$lib/services/album.service';
@@ -507,6 +508,23 @@ describe('fileUploader error handling', () => {
     const retried = uploadRequestSpy.mock.calls[1][0].data as FormData;
     expect(retried.get('visibility')).toBe('locked');
     expect(get(uploadAssetsStore)[0].state).toBe(UploadState.DONE);
+  });
+
+  it('asks once for a PIN before retrying into a locked album, and keeps the files when it is declined (FL-2107)', async () => {
+    authManager.setUser(mockUserObject);
+    const mayAdd = vi.spyOn(lockedAccess, 'mayAddToAlbums').mockResolvedValue(true);
+    const upload = vi.spyOn(utils, 'uploadRequest').mockRejectedValue(mockError);
+    const second = new File(['content-2'], 'test-2.jpg', { type: 'image/jpeg' });
+    await fileUploadHandler({ files: [mockFile, second], albumId: 'locked' });
+    upload.mockClear();
+    mayAdd.mockClear().mockResolvedValue(false);
+
+    await retryFailedUploads();
+
+    expect(mayAdd).toHaveBeenCalledExactlyOnceWith(['locked']);
+    expect(upload).not.toHaveBeenCalled();
+    expect(get(uploadAssetsStore).map(({ state }) => state)).toEqual([UploadState.ERROR, UploadState.ERROR]);
+    mayAdd.mockRestore();
   });
 
   it('retries every failed upload through the queue together, each into its own album', async () => {

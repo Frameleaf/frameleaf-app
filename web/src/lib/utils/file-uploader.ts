@@ -149,13 +149,6 @@ export const fileUploadHandler = async ({
   checksums,
   onResult,
 }: FileUploadHandlerParams): Promise<string[]> => {
-  // FL-2107: a locked album locks what is uploaded into it
-  if (albumId && authManager.authenticated && !authManager.isSharedLink) {
-    const { mayAddToAlbums } = await import('$lib/frameleaf/locked-access');
-    if (!(await mayAddToAlbums([albumId]))) {
-      return [];
-    }
-  }
   const extensions = uploadExtensions(libraryScope);
   const context: UploadContext = {
     current: authManager.captureSession(),
@@ -163,6 +156,13 @@ export const fileUploadHandler = async ({
     sharedLink: authManager.isSharedLink,
     query: asQueryString(authManager.params),
   };
+  // FL-2107: a locked album locks what is uploaded into it
+  if (albumId && authManager.authenticated && !authManager.isSharedLink) {
+    const { mayAddToAlbums } = await import('$lib/frameleaf/locked-access');
+    if (!(await mayAddToAlbums([albumId])) || !context.current()) {
+      return [];
+    }
+  }
   const accepts = (file: File) =>
     extensions.includes('*') || extensions.some((extension) => file.name.toLowerCase().endsWith(extension));
   const { pairs, unmatched, originals } = pairXmpSidecars(files, accepts);
@@ -217,7 +217,19 @@ export const fileUploadHandler = async ({
  * files join the shared queue together, so the panel's parallel uploads setting applies.
  */
 export const retryFailedUploads = async () => {
-  const failed = get(uploadAssetsStore).filter((item) => item.state === UploadState.ERROR);
+  const readFailed = () => get(uploadAssetsStore).filter((item) => item.state === UploadState.ERROR);
+  const albumIds = [...new Set(readFailed().flatMap(({ albumId }) => albumId ?? []))];
+  let mayAdd = true;
+  // FL-2107: asked once for all of them, while a declined file can still stay in the panel
+  if (albumIds.length > 0 && authManager.authenticated && !authManager.isSharedLink) {
+    const current = authManager.captureSession();
+    const { mayAddToAlbums } = await import('$lib/frameleaf/locked-access');
+    mayAdd = await mayAddToAlbums(albumIds);
+    if (!current()) {
+      return;
+    }
+  }
+  const failed = readFailed().filter(({ albumId }) => mayAdd || !albumId);
   await Promise.all(
     failed.map(({ id, file, sidecarFile, albumId, isLockedAssets, libraryScope }) => {
       uploadAssetsStore.removeItem(id);

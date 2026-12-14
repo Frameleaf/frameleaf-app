@@ -1,4 +1,4 @@
-import { AssetVisibility } from '@frameleaf/sdk';
+import { AlbumUserRole, AssetVisibility } from '@frameleaf/sdk';
 import { modalManager } from '@frameleaf/ui';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import {
@@ -65,8 +65,16 @@ describe('locked access (FL-2107)', () => {
     await expect(mayAddToAlbums(['open'])).resolves.toBe(true);
     expect(show).not.toHaveBeenCalled();
 
-    sdkMock.getAlbumInfo.mockResolvedValueOnce(albumFactory.build({ isLocked: true }));
-    await expect(mayAddToAlbums(['locked', 'open'])).resolves.toBe(false);
+    const locked = (user: typeof me) =>
+      albumFactory.build({ isLocked: true, albumUsers: [{ user, role: AlbumUserRole.Owner }] });
+    // another person's locked album leaves this account's photos as they are
+    sdkMock.getAlbumInfo.mockResolvedValueOnce(locked(userAdminFactory.build()));
+    await expect(mayAddToAlbums(['theirs'])).resolves.toBe(true);
+    expect(show).not.toHaveBeenCalled();
+
+    // an album that cannot be read does not hide a locked one
+    sdkMock.getAlbumInfo.mockRejectedValueOnce(new Error('gone')).mockResolvedValueOnce(locked(me));
+    await expect(mayAddToAlbums(['gone', 'locked'])).resolves.toBe(false);
     expect(show).toHaveBeenCalledTimes(1);
 
     sdkMock.getAuthStatus.mockRejectedValue(new Error('offline'));

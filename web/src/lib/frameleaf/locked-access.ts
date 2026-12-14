@@ -45,8 +45,8 @@ export const ensureLockedPin = async (): Promise<boolean> => {
 
 /**
  * Whether photos may go into these albums: what is added to a locked album is locked with it, so that asks for a
- * PIN too. An account with a PIN is asked nothing, and nothing more is read. A read that fails decides nothing:
- * the add itself then says what is wrong.
+ * PIN too. Only the album's owner's photos are locked, so nobody else is asked. An account with a PIN is asked
+ * nothing, and nothing more is read. A read that fails decides nothing: the add itself then says what is wrong.
  */
 export const mayAddToAlbums = async (albumIds: string[]): Promise<boolean> => {
   try {
@@ -54,8 +54,13 @@ export const mayAddToAlbums = async (albumIds: string[]): Promise<boolean> => {
     if (pinCode) {
       return true;
     }
-    const albums = await Promise.all(albumIds.map((id) => getAlbumInfo({ id })));
-    if (albums.every(({ isLocked }) => !isLocked)) {
+    const albums = await Promise.allSettled(albumIds.map((id) => getAlbumInfo({ id })));
+    // the first of albumUsers is always the owner
+    const locks = albums.some(
+      (read) =>
+        read.status === 'fulfilled' && read.value.isLocked && read.value.albumUsers[0]?.user.id === authManager.user.id,
+    );
+    if (!locks) {
       return true;
     }
   } catch {
