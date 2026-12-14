@@ -42,6 +42,7 @@ export const serverEvents = [
   'LockedEncryptionOff',
   'LockedKeyChanged',
   'LegacyClaimReleased',
+  'WorkflowRunRequested',
 ] as const;
 export type ServerEvents = (typeof serverEvents)[number];
 

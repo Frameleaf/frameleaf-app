@@ -3,6 +3,7 @@ import type { MessageFormatter, Translations } from 'svelte-i18n';
 import { activeFilterFields, ENRICHMENT_FIELD, type DiscoveryQuery } from '$lib/components/discovery/query';
 import { formatDate } from '$lib/frameleaf/date-format';
 import { mediaKindInfo } from '$lib/frameleaf/media-kinds';
+import { getByteUnitString } from '$lib/utils/byte-units';
 
 /**
  * Filter-panel control state for the Frameleaf search dialog (FL-49).
@@ -313,6 +314,11 @@ const FIELD_LABEL_KEYS: Record<string, Translations> = {
   albumCount: 'albums',
   hasTags: 'tags',
   fileSizeInBytes: 'file_size',
+  width: 'width',
+  height: 'height',
+  aspectRatio: 'frameleaf_filter_aspect_ratio',
+  durationMs: 'duration',
+  technicalScore: 'frameleaf_search_field_technical_score',
   checksum: 'checksum',
   libraryId: 'library',
   [ENRICHMENT_FIELD]: 'image_enrichment',
@@ -326,6 +332,47 @@ const BOOLEAN_LABEL_KEYS: Record<string, [Translations, Translations]> = {
   isMotion: ['frameleaf_search_not_motion', 'motion'],
   isOffline: ['frameleaf_search_online', 'offline'],
   isEncoded: ['frameleaf_search_not_encoded', 'frameleaf_search_field_encoded'],
+};
+
+/** FL-2119: a measured field reads as a sentence, "Height is less than 400 px", never with a date's words. */
+const MEASURED_FIELDS = new Set([
+  'width',
+  'height',
+  'aspectRatio',
+  'durationMs',
+  'technicalScore',
+  'fileSizeInBytes',
+  'rating',
+  'albumCount',
+]);
+const MEASURE_KEYS: Record<string, Translations> = {
+  eq: 'frameleaf_search_measure_is',
+  ne: 'frameleaf_search_measure_is_not',
+  lt: 'frameleaf_search_measure_less',
+  lte: 'frameleaf_search_measure_at_most',
+  gt: 'frameleaf_search_measure_more',
+  gte: 'frameleaf_search_measure_at_least',
+};
+
+const measureLabel = (field: string, value: number, locale?: string): string => {
+  const unit = (amount: number, name: 'second' | 'minute') =>
+    new Intl.NumberFormat(locale, { style: 'unit', unit: name, maximumFractionDigits: 3 }).format(amount);
+  switch (field) {
+    case 'width':
+    case 'height': {
+      return `${new Intl.NumberFormat(locale).format(value)} px`;
+    }
+    case 'fileSizeInBytes': {
+      return getByteUnitString(value, locale);
+    }
+    case 'durationMs': {
+      // minutes only when a tenth of a minute says it exactly
+      return value >= 60_000 && value % 6000 === 0 ? unit(value / 60_000, 'minute') : unit(value / 1000, 'second');
+    }
+    default: {
+      return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value);
+    }
+  }
 };
 
 export interface FilterChipDescriptor {
@@ -364,6 +411,9 @@ export interface ChipLabelOptions {
 }
 
 const valueLabel = ($t: MessageFormatter, field: string, value: unknown, options: ChipLabelOptions): string => {
+  if (value === null && field !== 'rating') {
+    return $t('frameleaf_search_not_set');
+  }
   if (SET_FIELDS.has(field) && typeof value === 'string') {
     return options.nameFor?.(field, value) ?? value;
   }
@@ -407,7 +457,7 @@ const valueLabel = ($t: MessageFormatter, field: string, value: unknown, options
   if (DATE_FIELDS.has(field)) {
     return formatDay(value, options.locale ?? 'en');
   }
-  return value === null ? $t('frameleaf_search_not_set') : String(value);
+  return String(value);
 };
 
 const operatorLabel = ($t: MessageFormatter, field: string, operator: string, formatted: string): string => {
@@ -502,7 +552,34 @@ export const describeFilterChips = (
       return { field, personIds: [], label: $t(text.key, { values: text.values }) };
     }
 
+    // FL-2119: an empty "moved to trash" is a photo that is not in the Trash; a value that is there is in it
+    if (field === 'trashedAt' && condition.eq === null && isOnly(condition, 'eq')) {
+      return { field, personIds: [], label: $t('frameleaf_search_not_in_trash') };
+    }
+    if (field === 'trashedAt' && condition.ne === null && isOnly(condition, 'ne')) {
+      return { field, personIds: [], label: $t('asset_skipped_in_trash') };
+    }
+
+    // "Rating: 4 or more" is how a rating has always read; only the bounds it had no words for are a sentence
+    const plainRating =
+      field === 'rating' && Object.keys(condition).every((operator) => ['eq', 'ne', 'gte'].includes(operator));
+    if (
+      MEASURED_FIELDS.has(field) &&
+      !plainRating &&
+      Object.entries(condition).every(([operator, value]) => Object.keys(MEASURE_KEYS).includes(operator) && typeof value === 'number')
+    ) {
+      const sentences = Object.entries(condition).map(([operator, value]) =>
+        $t(MEASURE_KEYS[operator], {
+          values: { field: label, value: measureLabel(field, value as number, options.locale) },
+        }),
+      );
+      return { field, personIds: [], label: sentences.join('; ') };
+    }
+
     const parts = Object.entries(condition).map(([operator, value]) => {
+      if (operator === 'ne' && value === null) {
+        return $t('frameleaf_search_has_value');
+      }
       const format = (item: unknown) => valueLabel($t, field, item, options);
       const joiner = operator === 'all' ? $t('frameleaf_search_join_and') : $t('frameleaf_search_join_or');
       const formatted = Array.isArray(value) ? value.map((item) => format(item)).join(joiner) : format(value);

@@ -438,6 +438,7 @@ export class WorkflowService extends BaseService {
       reason,
       snapshotAt,
     });
+    if (reason === 'manual') this.websocketRepository.serverSend('WorkflowRunRequested', { workflowId: id });
     return this.mapBatch(batch);
   }
   async getBatches(auth: AuthDto, id: string): Promise<WorkflowBatchResponseDto[]> {

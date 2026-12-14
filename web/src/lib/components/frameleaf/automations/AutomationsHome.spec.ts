@@ -351,6 +351,58 @@ describe('AutomationsHome', () => {
     expect(confirmFrameleaf).not.toHaveBeenCalled();
   });
 
+  it('deletes an automation from its menu once confirmed, and keeps it when declined (FL-2119)', async () => {
+    sdkMock.searchWorkflows.mockResolvedValue([workflow(), paused]);
+    sdkMock.deleteWorkflow.mockResolvedValue(undefined as never);
+    renderWithTooltips(AutomationsHome, {});
+    const remove = async () => {
+      await fireEvent.click(await screen.findByRole('button', { name: 'More for Receipts' }));
+      await fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    };
+
+    vi.mocked(confirmFrameleaf).mockResolvedValueOnce(false);
+    await remove();
+    expect(sdkMock.deleteWorkflow).not.toHaveBeenCalled();
+    expect(opener('Receipts')).toBeInTheDocument();
+
+    vi.mocked(confirmFrameleaf).mockResolvedValueOnce(true);
+    await remove();
+    expect(await screen.findByText(en.automation_deleted)).toBeInTheDocument();
+    expect(sdkMock.deleteWorkflow).toHaveBeenCalledWith({ id: workflow().id });
+    expect(screen.queryByRole('button', { name: /^Receipts/ })).not.toBeInTheDocument();
+    expect(opener('Old screenshots')).toBeInTheDocument();
+  });
+
+  it('duplicates an automation as a copy that is off and not stored until it is saved (FL-2119)', async () => {
+    const warn = vi.spyOn(toastManager, 'warning');
+    const stored = { ...workflow().steps[0], storedSecrets: ['headerValue'] };
+    sdkMock.searchWorkflows.mockResolvedValue([workflow({ steps: [stored] })]);
+    sdkMock.createWorkflow.mockResolvedValue(workflow({ id: '00000000-0000-4000-8000-000000000071' }));
+    sdkMock.getWorkflowForShare.mockResolvedValue({
+      name: 'Receipts',
+      description: null,
+      trigger: WorkflowTrigger.AssetCreate,
+      extra: {},
+      steps: [{ method: 'core#assetArchive', config: {}, enabled: true, extra: {} }],
+    } as never);
+    renderWithTooltips(AutomationsHome, {});
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'More for Receipts' }));
+    await fireEvent.click(await screen.findByRole('menuitem', { name: 'Duplicate' }));
+
+    expect(await screen.findByLabelText(en.automation_name)).toHaveValue('Receipts (copy)');
+    expect(warn).toHaveBeenCalledWith(en.automation_duplicate_secrets);
+    expect(sdkMock.createWorkflow).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sdkMock.createWorkflow).toHaveBeenCalled());
+    expect(sdkMock.createWorkflow.mock.calls[0][0].workflowCreateDto).toMatchObject({
+      name: 'Receipts (copy)',
+      enabled: false,
+      steps: [{ method: 'core#assetArchive' }],
+    });
+    expect(sdkMock.updateWorkflow).not.toHaveBeenCalled();
+  });
+
   it('says so when an export fails', async () => {
     sdkMock.searchWorkflows.mockResolvedValue([workflow()]);
     sdkMock.getWorkflowForShare.mockRejectedValue(new Error('down'));
@@ -481,7 +533,11 @@ describe('AutomationsHome', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(sdkMock.createWorkflow).toHaveBeenCalled());
-    expect(sdkMock.createWorkflow.mock.calls[0][0].workflowCreateDto.steps).toEqual([
+    // FL-2119: it starts when a photo is added, with no conditions copied from a search that was never made
+    const dto = sdkMock.createWorkflow.mock.calls[0][0].workflowCreateDto;
+    expect(dto.trigger).toBe('AssetCreate');
+    expect(dto.source).toBeUndefined();
+    expect(dto.steps).toEqual([
       expect.objectContaining({ method: 'immich-plugin-core#assetAddToAlbums', config: { albumIds: ['album-1'] } }),
     ]);
   });

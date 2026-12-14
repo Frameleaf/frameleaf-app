@@ -21,6 +21,7 @@ import {
   updateSetGroup,
   withFilterCondition,
 } from '$lib/frameleaf/search-filters';
+import en from '../../../../i18n/en.json';
 
 /** The chip labels are assembled from keys, so a key-echoing formatter is enough to assert shape. */
 const $t = ((key: string, options?: { values?: Record<string, unknown> }) => {
@@ -210,6 +211,38 @@ describe('album count (FL-976)', () => {
 });
 
 describe('describeFilterChips', () => {
+  // the words themselves are what a person reads, so these use the English catalogue
+  const english = ((key: keyof typeof en, options?: { values?: Record<string, unknown> }) =>
+    String(en[key] ?? key).replaceAll(/{(\w+)}/g, (_, name: string) =>
+      String(options?.values?.[name]),
+    )) as unknown as MessageFormatter;
+  const reads = (filter: Record<string, unknown>) =>
+    describeFilterChips(english, query(filter), { locale: 'en' }).map(({ label }) => label);
+
+  it('writes out size conditions as sentences, with their unit (FL-2119)', () => {
+    expect(reads({ height: { lt: 400 } })).toEqual(['Height is less than 400 px']);
+    expect(reads({ width: { gte: 3840, lte: 7680 } })).toEqual([
+      'Width is at least 3,840 px; Width is at most 7,680 px',
+    ]);
+    expect(reads({ durationMs: { gt: 300_000 } })).toEqual(['Duration is more than 5 min']);
+    expect(reads({ durationMs: { lt: 3000 } })).toEqual(['Duration is less than 3 sec']);
+    expect(reads({ fileSizeInBytes: { gt: 1024 ** 3 } })).toEqual(['File size is more than 1 GiB']);
+    expect(reads({ aspectRatio: { gte: 0.95, lte: 1.05 } })).toEqual([
+      'Aspect ratio is at least 0.95; Aspect ratio is at most 1.05',
+    ]);
+    expect(reads({ rating: { lt: 3 } })).toEqual(['Star rating is less than 3']);
+    expect(reads({ rating: { gte: 4 } })).toEqual(['Star rating: 4 or more']);
+  });
+
+  it('writes out empty conditions in words, never as null (FL-2119)', () => {
+    expect(reads({ trashedAt: { eq: null } })).toEqual(['Not in the trash']);
+    expect(reads({ trashedAt: { ne: null } })).toEqual(['In trash']);
+    expect(reads({ city: { eq: null } })).toEqual(['City: Not set']);
+    expect(reads({ city: { ne: null } })).toEqual(['City: Has a value']);
+    expect(reads({ height: { eq: null } })).toEqual(['Height: Not set']);
+    expect(reads({ rating: { eq: null } })).toEqual(['Star rating: Unrated']);
+  });
+
   it('reads a boolean field in plain language rather than as "field: false"', () => {
     expect(describeFilterChips($t, query({ hasAlbums: { eq: false } }))[0].label).toBe('not_in_any_album');
     expect(describeFilterChips($t, query({ hasTags: { eq: false } }))[0].label).toBe('untagged');

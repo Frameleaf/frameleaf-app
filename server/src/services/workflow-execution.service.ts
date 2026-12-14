@@ -275,6 +275,13 @@ export class WorkflowExecutionService extends BaseService {
     });
   }
 
+  /** FL-2119: a run asked for now starts now; the pass every minute picks it up when another pass holds the lock. */
+  @OnEvent({ name: 'WorkflowRunRequested', workers: [FrameleafWorker.Microservices], server: true })
+  onWorkflowRunRequested() {
+    // not awaited: a run takes as long as the library is large
+    void this.runWorkflowPass().catch((error) => this.logger.error('Workflow run was not started', error));
+  }
+
   async runWorkflowPass() {
     await this.workflowRepository.withRuntimeLock(async (assertOwned) => {
       const service = BaseService.create(WorkflowService, this);
@@ -305,7 +312,13 @@ export class WorkflowExecutionService extends BaseService {
           this.logger.warn(`Workflow ${workflow.id} schedule deferred: ${error}`);
         }
       }
-      for (let batch of await this.workflowRepository.pendingBatches()) {
+      // FL-2119: a run asked for while others are worked through is taken in this pass too; one that At most
+      // paces is tried once a pass. One asked for in the moment the pass ends waits for the next minute.
+      const tried = new Set<string>();
+      const untried = async () => (await this.workflowRepository.pendingBatches()).find(({ id }) => !tried.has(id));
+      for (let found = await untried(); found; found = await untried()) {
+        let batch = found;
+        tried.add(batch.id);
         const preparedBranches = new Map<string, Promise<PreparedBranchSource>>();
         let item: Awaited<ReturnType<WorkflowRepository['nextBatchItem']>>;
         while ((item = await this.workflowRepository.nextBatchItem(batch.id))) {

@@ -229,6 +229,8 @@ type EventMap = {
   LockedKeyChanged: [{ userId: string }];
   /** FL-1994: a legacy release was recorded by the job worker. Identifiers only; the receiver re-reads the claim. */
   LegacyClaimReleased: [{ claimId: string; ownerId: string; contactId: string }];
+  /** FL-2119: someone asked for a run on their library; the job worker starts it without waiting for its next pass. */
+  WorkflowRunRequested: [{ workflowId: string }];
 };
 
 export type AdminNotice = {
