@@ -299,6 +299,18 @@
 
   const revisions = $derived(develop?.revisions ?? []);
   const busyRevision = $derived(revisions.find((revision) => isRevisionBusy(revision.status)));
+  /**
+   * FL-2111: Save version needs something to save: a recipe other than the one opened, or a deliberate
+   * return to it when the newest version holds something else (a saved edit this server cannot show yet).
+   */
+  const canSave = $derived.by(() => {
+    if (dirty || draft.undo.length === 0) {
+      return dirty;
+    }
+    const last = Math.max(...revisions.map(({ revision }) => revision));
+    const newest = revisions.find(({ revision }) => revision === last);
+    return !!newest && !sameRecipe(recipe, normalizeRecipe(newest.recipe));
+  });
   const currentRevision = $derived(revisions.find((revision) => revision.id === develop?.currentRevisionId));
 
   /** The editor has closed: an answer still on its way must not start a poller nothing would stop. */
@@ -1649,7 +1661,7 @@
               !!developError ||
               !!studioAfter ||
               generate.phase === 'working' ||
-              (!dirty && !generateResult)}
+              (!canSave && !generateResult)}
             onclick={() => (generateResult ? saveGenerated() : saveVersion())}
             title={$t('frameleaf_editor_save_version_title')}
           >
