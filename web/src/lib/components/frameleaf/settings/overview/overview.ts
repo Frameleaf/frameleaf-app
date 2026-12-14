@@ -70,10 +70,16 @@ export const roomLeft = (
 
 /**
  * Whether too little is left to say how long it lasts (FL-2125): "nearly full" and "room for many more
- * years" never stand side by side. Low is where the person asked to be warned, and 90% at the latest, so
- * a warning that is off or set later changes nothing here.
+ * years" never stand side by side. Low is where the person asked to be warned, 90% at the latest, or
+ * under 10 GB left, where the server calls the drive out of space whatever its size.
  */
-export const spaceLow = (usedPercent: number, warnAt?: number | null) => usedPercent >= Math.min(warnAt || 90, 90);
+export const spaceLow = (
+  disk: { diskUsagePercentage: number; diskAvailableRaw: number },
+  warnAt?: number | null,
+): boolean => disk.diskUsagePercentage >= Math.min(warnAt || 90, 90) || outOfSpace(disk);
+
+/** The server's own limit (`OUT_OF_SPACE_BYTES`): under this the drive needs the person now. */
+export const outOfSpace = (disk: { diskAvailableRaw: number }) => disk.diskAvailableRaw < 10e9;
 
 /** A sentence's first letter in capitals, for a sentence built from phrases. */
 export const sentence = (words: string) => (words ? `${words.charAt(0).toLocaleUpperCase()}${words.slice(1)}.` : '');

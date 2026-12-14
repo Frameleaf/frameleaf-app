@@ -108,7 +108,21 @@ describe('Storage & originals (FL-365)', () => {
     expect((draft.store as { draft: Config }).draft.storageWarning.percent).toBe(95);
   });
 
-  it('gives no forecast beside a drive that is nearly full (FL-2125)', async () => {
+  it('gives a forecast while there is room, and none once the drive is nearly full (FL-2125)', async () => {
+    const report = analyticsReportFixture();
+    const measured = report.series.at(-1)!;
+    sdk.getAnalyticsReport.mockResolvedValue({
+      ...report,
+      series: [
+        { ...measured, through: '2026-01-01', physicalBytes: 1e12 },
+        { ...measured, through: '2026-09-19', physicalBytes: 1.01e12 },
+      ],
+    });
+    const forecast = 'At the rate you add photos, this drive has room for many more years.';
+    const roomy = render(StorageLanding);
+    expect(await screen.findByText(forecast)).toBeInTheDocument();
+    roomy.unmount();
+
     sdk.getStorage.mockResolvedValue({
       diskSizeRaw: 100e12,
       diskUseRaw: 97e12,
@@ -117,7 +131,7 @@ describe('Storage & originals (FL-365)', () => {
     });
     render(StorageLanding);
     expect(await screen.findByText('This drive is nearly full: 3 TB is left')).toBeInTheDocument();
-    expect(screen.queryByText(/At the rate you add photos/)).toBeNull();
+    expect(screen.queryByText(new RegExp(forecast))).toBeNull();
   });
 
   it('offers no “delete straight away”, and warns what a shorter time removes tonight', async () => {
@@ -190,11 +204,14 @@ describe('storage rules', () => {
     expect(roomLeft(120e9, null)).toBeNull();
   });
 
-  it('calls space low where the person is warned, and at 90% at the latest', () => {
-    expect([84, 85].map((used) => spaceLow(used, 85))).toEqual([false, true]);
+  it('calls space low where the person is warned, at 90% at the latest, and under 10 GB left', () => {
+    const disk = (diskUsagePercentage: number, diskAvailableRaw = 1e12) => ({ diskUsagePercentage, diskAvailableRaw });
+    expect([84, 85].map((used) => spaceLow(disk(used), 85))).toEqual([false, true]);
     for (const warnAt of [95, 0, undefined]) {
-      expect([89, 90].map((used) => spaceLow(used, warnAt))).toEqual([false, true]);
+      expect([89, 90].map((used) => spaceLow(disk(used), warnAt))).toEqual([false, true]);
     }
+    // a 60 GB drive at 84% has 9.6 GB left: the server says it is out of space
+    expect(spaceLow(disk(84, 9.6e9), 0)).toBe(true);
   });
 
   it('places the sample photo and names unknown placeholders', () => {

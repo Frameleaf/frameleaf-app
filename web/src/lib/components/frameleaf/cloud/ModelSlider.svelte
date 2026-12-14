@@ -137,8 +137,9 @@
   /** "Your GPU · ~5 min per 100 photos", "Processor · slow · ~33 min per 100 photos", "Cloud · 122B · about $0.013 per 100 photos". */
   const stopLabel = (entry: PositionState) => {
     if (entry.band === 'gpu' || entry.band === 'cpu') {
-      // FL-2125: every stop of a slider, Cloud prices included, is quoted for the same number of photos,
-      // so the stops can be compared (and a tenth of a second a photo doesn't read as "0 sec").
+      // FL-2125: every stop of a slider is quoted for the same number of photos, so they can be compared
+      // (and a tenth of a second a photo doesn't read as "0 sec"). A Cloud run of a search or faces model
+      // has a price by the minute only, which its detail line gives.
       const { per } = workloadUnits[workload];
       return $t(entry.band === 'gpu' ? 'frameleaf_model_label_gpu' : 'frameleaf_model_label_cpu', {
         values: {
@@ -149,9 +150,7 @@
       });
     }
     if (entry.twin) {
-      return entry.twin.priceUsd === null
-        ? $t('frameleaf_model_label_cloud_twin')
-        : $t('frameleaf_model_label_cloud_twin_rate', { values: { rate: formatRatePerMinute(entry.twin.priceUsd) } });
+      return $t('frameleaf_model_label_cloud_twin');
     }
     if (entry.band === 'cloud' && entry.quote) {
       return $t(entry.item.params ? 'frameleaf_model_label_cloud_params' : 'frameleaf_model_label_cloud', {
@@ -166,7 +165,17 @@
       return $t(entry.measured ? 'frameleaf_model_detail_measured' : 'frameleaf_model_detail_estimated');
     }
     if (entry.twin) {
-      return entry.twin.label ? `${entry.twin.label}.` : '';
+      return [
+        entry.twin.label,
+        entry.twin.priceUsd === null
+          ? ''
+          : $t('admin.frameleaf_cloud_model_price_minute', {
+              values: { rate: formatRatePerMinute(entry.twin.priceUsd) },
+            }),
+      ]
+        .filter(Boolean)
+        .map((part) => `${part}.`)
+        .join(' ');
     }
     if (entry.band === 'cloud' && entry.item.cloud) {
       return $t('frameleaf_model_detail_cloud', {

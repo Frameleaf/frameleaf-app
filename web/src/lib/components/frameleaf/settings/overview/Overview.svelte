@@ -278,7 +278,7 @@
       : null,
   );
   /** FL-2125: too little room to say how long it lasts. */
-  const low = $derived(!!storage && spaceLow(storage.diskUsagePercentage, settings?.baseline?.storageWarning?.percent));
+  const low = $derived(!!storage && spaceLow(storage, settings?.baseline?.storageWarning?.percent));
   const aiOff = $derived(settings?.baseline?.machineLearning?.enabled === false);
   const aiState = $derived(aiOff ? 'off' : ml ? mlEndpointState(ml.destinations, ml.routes) : null);
   const studioReady = $derived(compatibility ? gpuStudioState(compatibility) : null);
@@ -1093,7 +1093,9 @@
       <Section
         title={$t('frameleaf_overview_storage_title')}
         description={low
-          ? $t('frameleaf_storage_hero_tight', { values: { free: size(storage.diskAvailableRaw) } })
+          ? $t(itemOf('storage') ? 'frameleaf_storage_hero_tight' : 'frameleaf_storage_hero_free', {
+              values: { free: size(storage.diskAvailableRaw) },
+            })
           : room
             ? $t(`frameleaf_overview_room_${room.unit}` as Translations, { values: { count: room.count } })
             : reportLoading

@@ -113,7 +113,7 @@
               values: { name: newest.displayName, ago: ago(newest.lastSuccessfulBackupAt) },
             })
           : $t('frameleaf_mobile_backing_up_body_unknown')
-        : $t('frameleaf_mobile_none_body')}
+        : $t(address ? 'frameleaf_mobile_none_body' : 'frameleaf_mobile_none_body_no_code')}
     />
   {/if}
 
@@ -132,7 +132,10 @@
     {/each}
   </div>
 
-  <Section title={$t('frameleaf_mobile_scan_title')} description={$t('frameleaf_mobile_scan_description')}>
+  <Section
+    title={$t('frameleaf_mobile_scan_title')}
+    description={address ? $t('frameleaf_mobile_scan_description') : undefined}
+  >
     {#if address}
       <div class="scan">
         <QrCode

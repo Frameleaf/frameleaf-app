@@ -112,17 +112,33 @@ describe('Overview (FL-363)', () => {
       expect(screen.queryByText(/up to date/i)).toBeNull();
     });
 
-    it('gives no forecast for a drive that is nearly full', async () => {
-      sdk.getStorage.mockResolvedValue({
-        diskUseRaw: 97e12,
-        diskSizeRaw: 100e12,
-        diskAvailableRaw: 3e12,
-        diskUsagePercentage: 97,
+    it('gives a forecast while there is room, and none once the drive is nearly full', async () => {
+      const report = analyticsReportFixture();
+      const measured = report.series.at(-1)!;
+      sdk.getAnalyticsReport.mockResolvedValue({
+        ...report,
+        series: [
+          { ...measured, through: '2026-01-01', physicalBytes: 1e12 },
+          { ...measured, through: '2026-09-19', physicalBytes: 1.01e12 },
+        ],
       });
+      const forecast = 'Room for many more years of photos at the pace you add them.';
+      const disk = (usedPercent: number, totalBytes: number) => ({
+        diskUseRaw: (totalBytes * usedPercent) / 100,
+        diskSizeRaw: totalBytes,
+        diskAvailableRaw: (totalBytes * (100 - usedPercent)) / 100,
+        diskUsagePercentage: usedPercent,
+      });
+      sdk.getStorage.mockResolvedValue(disk(60, 100e12));
+      const roomy = render(Overview);
+      expect(await screen.findByText(forecast)).toBeInTheDocument();
+      roomy.unmount();
+
+      sdk.getStorage.mockResolvedValue(disk(97, 100e12));
       render(Overview);
-      expect(await screen.findByText('This drive is nearly full: 3 TB is left')).toBeInTheDocument();
-      await waitFor(() => expect(sdk.getAnalyticsReport).toHaveBeenCalled());
-      expect(screen.queryByText(/at the pace you add them/)).toBeNull();
+      expect(await screen.findByText('3 TB is free on this drive')).toBeInTheDocument();
+      await screen.findByText('8 KB');
+      expect(screen.queryByText(forecast)).toBeNull();
       expect(screen.queryByText(/this drive has room/i)).toBeNull();
     });
   });

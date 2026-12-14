@@ -21,7 +21,9 @@
   import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';
   import DriveEmpty from '$lib/components/frameleaf/settings/imports/drives/DriveEmpty.svelte';
   import Advanced from '$lib/components/frameleaf/settings/kit/Advanced.svelte';
+  import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
   import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
+  import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import {
@@ -409,22 +411,34 @@
   {/if}
 
   {#if !enabled}
-    <div role="status">
-      <DriveEmpty
-        icon={mdiCloudOutline}
-        title={$t('frameleaf_icloud_disabled_title')}
-        body={$t('frameleaf_icloud_disabled')}
-      />
-    </div>
+    <KitPage>
+      <Section title={$t('frameleaf_icloud_connection')}>
+        <div role="status">
+          <DriveEmpty
+            icon={mdiCloudOutline}
+            title={$t('frameleaf_icloud_disabled_title')}
+            body={$t('frameleaf_icloud_disabled')}
+          />
+        </div>
+      </Section>
+    </KitPage>
   {:else if !selected}
     <!-- FL-2125: the same empty state as the other import pages, icon over its text and button -->
-    <DriveEmpty icon={mdiCloudOutline} title={$t('frameleaf_icloud_empty_title')} body={$t('frameleaf_icloud_empty')}>
-      {#snippet actions()}
-        <Button variant="primary" disabled={busy} onclick={() => void addConnection()}>
-          {$t('frameleaf_icloud_add_connection')}
-        </Button>
-      {/snippet}
-    </DriveEmpty>
+    <KitPage>
+      <Section title={$t('frameleaf_icloud_connection')}>
+        <DriveEmpty
+          icon={mdiCloudOutline}
+          title={$t('frameleaf_icloud_empty_title')}
+          body={$t('frameleaf_icloud_empty')}
+        >
+          {#snippet actions()}
+            <Button variant="primary" disabled={busy} onclick={() => void addConnection()}>
+              {$t('frameleaf_icloud_add_connection')}
+            </Button>
+          {/snippet}
+        </DriveEmpty>
+      </Section>
+    </KitPage>
   {:else}
     <div class="ic-toolbar">
       <label>
