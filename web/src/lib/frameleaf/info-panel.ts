@@ -19,6 +19,7 @@ import {
 } from '@frameleaf/sdk';
 import {
   cameraLabel,
+  assetDimensions,
   dimensionsLabel,
   exposureParts,
   formatDuration,
@@ -228,9 +229,10 @@ export const FILE_DETAIL_ROWS: ReadonlySet<InfoDetailRowId> = new Set<InfoDetail
 export function infoDetailRows(asset: AssetResponseDto, { isOwner }: { isOwner: boolean }): InfoDetailRow[] {
   const exif = asset.exifInfo;
   const isVideo = asset.type === AssetTypeEnum.Video;
+  const { width, height } = assetDimensions(asset);
   const image = [
     dimensionsLabel(asset),
-    isVideo ? null : megapixels(exif?.exifImageWidth ?? asset.width, exif?.exifImageHeight ?? asset.height),
+    isVideo ? null : megapixels(width, height),
     formatFileSize(exif?.fileSizeInByte),
   ]
     .filter(Boolean)

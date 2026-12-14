@@ -1274,7 +1274,9 @@ export class AssetMediaService extends BaseService {
     }
 
     // Downloaded as shown (owner, 2026-10-16): the owner's viewer shows their current develop version.
-    const developedPath = dto.edited && !format ? await this.getShownDevelopMaster(auth, id, ownerId) : undefined;
+    // Everyone else is given the saved version whatever they ask for: the original stays the owner's (FL-2099).
+    const asShown = dto.edited || !!auth.sharedLink || auth.user.id !== ownerId;
+    const developedPath = asShown && !format ? await this.getShownDevelopMaster(auth, id, ownerId) : undefined;
     const filePath = developedPath ?? editedPath ?? originalPath!;
     if (format) {
       const source = await this.assetRepository.getById(id);
@@ -1381,7 +1383,9 @@ export class AssetMediaService extends BaseService {
   ): Promise<FileDownloadResponse | undefined> {
     const [source] = await this.downloadRepository.getConversionSources([asset.id]);
     const shownEditedPath =
-      (edited ? await this.getShownDevelopMaster(auth, asset.id, asset.ownerId) : undefined) ??
+      (edited || !!auth.sharedLink || auth.user.id !== asset.ownerId
+        ? await this.getShownDevelopMaster(auth, asset.id, asset.ownerId)
+        : undefined) ??
       asset.editedPath ??
       null;
     const conversion = source && downloadConversionFor(source, shownEditedPath ?? asset.originalPath, format);
@@ -1408,14 +1412,13 @@ export class AssetMediaService extends BaseService {
   /**
    * The rendered master of the owner's current develop version: the picture their viewer shows
    * (`viewThumbnail` serves it for an edited preview or full-size request), so a download of the asset
-   * as it is shown is that file. Nobody else sees the working version; they are given the edited file
-   * or the original as before.
+   * as it is shown is that file. Everyone else is given the saved version, as they are shown it (FL-2099).
    */
   private async getShownDevelopMaster(auth: AuthDto, id: string, ownerId: string): Promise<string | undefined> {
-    if (auth.sharedLink || auth.user.id !== ownerId) {
-      return;
-    }
-    const current = await this.assetRepository.getCurrentDevelop(id);
+    const current =
+      !auth.sharedLink && auth.user.id === ownerId
+        ? await this.assetRepository.getCurrentDevelop(id)
+        : (await this.assetRepository.getSavedDevelops([id]))[0];
     if (!current || current.ownerId !== ownerId || !current.masterPath || !hasPublishedDevelopRendition(current)) {
       return;
     }
@@ -1563,16 +1566,20 @@ export class AssetMediaService extends BaseService {
     let path = file.path;
 
     // Develop revisions keep their own files; legacy asset_file edits do not point at them.
-    // Only the owner sees this working version. The face-source request remains on legacy pixels,
-    // and getFaceSource refuses drawing while a develop revision is current.
+    // FL-2099: the owner sees their working version, everyone else its saved one. The face-source request remains on
+    // legacy pixels, and getFaceSource refuses drawing while a develop revision is current.
+    const isOwner = !auth.sharedLink && auth.user.id === ownerId;
+    if (!isOwner && !dto.edited && !dto.faceSource && size === AssetFileType.Thumbnail) {
+      path = (await this.assetRepository.getForThumbnail(id, size, true)).path ?? path;
+    }
     if (
-      !auth.sharedLink &&
-      auth.user.id === ownerId &&
-      dto.edited === true &&
+      (dto.edited === true || !isOwner) &&
       !dto.faceSource &&
       (size === AssetFileType.Preview || size === AssetFileType.FullSize)
     ) {
-      const current = await this.assetRepository.getCurrentDevelop(id);
+      const current = isOwner
+        ? await this.assetRepository.getCurrentDevelop(id)
+        : (await this.assetRepository.getSavedDevelops([id]))[0];
       if (current && current.ownerId === ownerId) {
         if (!hasPublishedDevelopRendition(current)) {
           throw new NotFoundException('Current developed preview is unavailable');
@@ -1592,7 +1599,7 @@ export class AssetMediaService extends BaseService {
           throw new NotFoundException('Current developed preview is unavailable');
         }
         return new FileDownloadResponse({
-          fileName: `${getFileNameWithoutExtension(originalFileName)}_develop_${size}${getFilenameExtension(developedPath)}`,
+          fileName: `${auth.sharedLink && !auth.sharedLink.showExif ? id : getFileNameWithoutExtension(originalFileName)}_develop_${size}${getFilenameExtension(developedPath)}`,
           path: developedPath,
           contentType: mimeTypes.lookup(developedPath),
           cacheControl: CacheControl.PrivateWithoutCache,

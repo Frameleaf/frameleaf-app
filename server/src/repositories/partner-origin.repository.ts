@@ -23,6 +23,7 @@ import { isInOwnerFolder, ownLibraryPath } from 'src/utils/library-path.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { onStacksJoined } from 'src/utils/locked-stacks.js';
 import { activeScopes, inScope, partnerScopePredicate } from 'src/utils/partner-scope.js';
+import { savedDevelopId } from 'src/utils/saved-develop.js';
 /** What kind of copy an origin row describes (FL-326, spec §4.2). */
 export type OriginKind = 'asset' | 'album';
 /**
@@ -829,9 +830,18 @@ export class PartnerOriginRepository {
       const revisions =
         source.type === AssetType.Image
           ? (
-              await sql<{ id: string; masterPath: string | null; previewPath: string | null }>`
-            SELECT id, "masterPath", "previewPath"
-            FROM public.asset_develop_revision revision WHERE "assetId" = ${source.id}::uuid FOR SHARE
+              await sql<{
+                id: string;
+                masterPath: string | null;
+                previewPath: string | null;
+                thumbnailPath: string | null;
+              }>`
+            SELECT id, "masterPath", "previewPath", "thumbnailPath"
+            FROM public.asset_develop_revision revision WHERE "assetId" = ${source.id}::uuid
+              -- FL-2099: a generative try its owner has not saved stays theirs
+              AND NOT EXISTS (SELECT 1 FROM public.asset_generative_edit try
+                WHERE try."revisionId" = revision.id AND try."unsavedAt" IS NOT NULL)
+            FOR SHARE
           `.execute(trx)
             ).rows
           : [];
@@ -847,7 +857,7 @@ export class PartnerOriginRepository {
       const paths = [
         input.original.path,
         ...files.map((file) => file.path),
-        ...revisions.flatMap((revision) => [revision.masterPath, revision.previewPath]),
+        ...revisions.flatMap((revision) => [revision.masterPath, revision.previewPath, revision.thumbnailPath]),
         ...artifacts.map((artifact) => artifact.path),
       ].filter((path): path is string => !!path);
       for (const path of [...new Set(paths)].toSorted()) {
@@ -977,6 +987,7 @@ export class PartnerOriginRepository {
             to_jsonb(snapshot) || jsonb_build_object('id', gen_random_uuid(),
               'assetId', ${copy.id}::uuid, 'ownerId', ${input.ownerId}::uuid, 'exportId', NULL,
               'cancelRequested', false, 'attempts', 0, 'error', NULL,
+              'isCurrent', snapshot.id IS NOT DISTINCT FROM ${savedDevelopId(sql`${source.id}::uuid`)},
               'status', CASE WHEN snapshot.status = 'rendered' THEN 'rendered' ELSE 'saved' END,
               'progress', CASE WHEN snapshot.status = 'rendered' THEN 100 ELSE 0 END))).*
           FROM public.asset_develop_revision snapshot

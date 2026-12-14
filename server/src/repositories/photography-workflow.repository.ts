@@ -27,6 +27,7 @@ import { PHOTOGRAPHY_INTAKE_CREDITS_KEY } from 'src/utils/capture-details.js';
 import { hiddenByOwnerRules } from 'src/utils/database.js';
 import { displayPathSql } from 'src/utils/library-path.js';
 import { isNotLocked, lockedAssetIdExists } from 'src/utils/locked.js';
+import { savedDevelopId } from 'src/utils/saved-develop.js';
 
 /** One site-owned copy of a portfolio photograph at each width (FL-702). */
 export type StudioSiteMedia = {
@@ -346,14 +347,22 @@ export class PhotographyWorkflowRepository {
     return new Set(rows.map((r) => r.id));
   }
   async proofSource(assetId: string) {
-    return this.db
-      .selectFrom('asset_file')
-      .select('path')
-      .where('assetId', '=', assetId)
-      .where('type', '=', AssetFileType.Preview)
-      .where('isEdited', '=', false)
-      .where(sql<boolean>`not ${lockedAssetIdExists(sql.ref('asset_file.assetId'))}`)
-      .executeTakeFirst();
+    return (
+      this.db
+        .selectFrom('asset_file')
+        // FL-2099: a client is shown the owner's saved version, like everyone else the photo is shared with
+        .select(
+          sql<string>`coalesce((
+          SELECT saved."previewPath" FROM public.asset_develop_revision saved
+          WHERE saved.id = ${savedDevelopId(sql`${assetId}::uuid`)} AND saved.status = 'rendered'
+        ), asset_file.path)`.as('path'),
+        )
+        .where('assetId', '=', assetId)
+        .where('type', '=', AssetFileType.Preview)
+        .where('isEdited', '=', false)
+        .where(sql<boolean>`not ${lockedAssetIdExists(sql.ref('asset_file.assetId'))}`)
+        .executeTakeFirst()
+    );
   }
   async live(row: WorkflowRow) {
     const owner = await this.db

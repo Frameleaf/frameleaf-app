@@ -147,6 +147,9 @@ describe(AssetDevelopService.name, () => {
           Promise.resolve(revisionStub({ id, ...patch })),
         ),
       setCurrent: vi.fn().mockResolvedValue(true),
+      applySavedVersion: vi.fn(),
+      keepVersionThumbnail: vi.fn().mockResolvedValue(true),
+      getAssetsMissingVersionThumbnail: vi.fn().mockResolvedValue([]),
       recoverBatchImports: vi.fn(),
       failBatchRender: vi.fn(),
       reserveBatchMaster: vi.fn(),
@@ -1686,7 +1689,7 @@ describe(AssetDevelopService.name, () => {
       await expect(sut.handleRender({ id: revision.id })).resolves.toBe(JobStatus.Skipped);
 
       expect(mocks.storage.rename).not.toHaveBeenCalled();
-      expect(mocks.storage.unlink).toHaveBeenCalledTimes(4);
+      expect(mocks.storage.unlink).toHaveBeenCalledTimes(5);
       expect(developRepository.update).toHaveBeenCalledWith(revision.id, {
         status: AssetDevelopRevisionStatus.Cancelled,
         progress: 0,

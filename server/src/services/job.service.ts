@@ -18,6 +18,7 @@ import { JobCreateDto } from 'src/dtos/job.dto.js';
 import {
   AssetType,
   AssetVisibility,
+  FrameleafWorker,
   IntegrityReport,
   JobName,
   JobStatus,
@@ -32,7 +33,7 @@ import {
   publishJobResult,
   queueExecution,
 } from 'src/queue/context.js';
-import { ArgsOf } from 'src/repositories/event.repository.js';
+import { type ArgOf, ArgsOf } from 'src/repositories/event.repository.js';
 import { workerMetrics } from 'src/repositories/metrics.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { hexOrBufferToBase64 } from 'src/utils/bytes.js';
@@ -249,6 +250,19 @@ export class JobService extends BaseService {
     await this.jobRepository.queue(asJobItem(dto));
   }
 
+  /** FL-2104: after `AssetDevelopService` gave the photo its version's size and thumbhash, open pages load the new picture. */
+  @OnEvent({
+    name: 'AssetDevelopCurrentChanged',
+    priority: 100,
+    workers: [FrameleafWorker.Api, FrameleafWorker.Microservices],
+  })
+  async onDevelopCurrentChanged({ assetId }: ArgOf<'AssetDevelopCurrentChanged'>) {
+    const asset = await this.assetRepository.getById(assetId);
+    if (asset) {
+      await this.notifyAssetsUpdated([assetId], asset.ownerId);
+    }
+  }
+
   @OnEvent({ name: 'JobRun' })
   async onJobRun(...[queueName, job]: ArgsOf<'JobRun'>) {
     try {
@@ -450,6 +464,17 @@ export class JobService extends BaseService {
           }
         }
 
+        break;
+      }
+
+      case JobName.AssetDevelopRender: {
+        // the version becomes the current one as the job commits, so it is read after that
+        await afterJobCommit(async () => {
+          const revision = await this.assetDevelopRepository.get(item.data.id);
+          if (revision?.isCurrent) {
+            await this.notifyAssetsUpdated([revision.assetId], revision.ownerId);
+          }
+        });
         break;
       }
 

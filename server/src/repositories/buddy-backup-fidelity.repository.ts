@@ -16,6 +16,7 @@ import {
 } from 'src/utils/buddy-backup-fidelity.js';
 import { getEditedMasterLineagePath } from 'src/utils/media-policy.js';
 import { canonicalJson } from 'src/utils/object.js';
+import { applySavedDevelop } from 'src/utils/saved-develop.js';
 
 type Row = Record<string, unknown>;
 const tables = {
@@ -341,6 +342,7 @@ export class BuddyBackupFidelityRepository {
       if (current)
         await sql`UPDATE public.asset_develop_revision SET "isCurrent"=true
         WHERE id=${current.id}::uuid AND "assetId"=${asset.id}::uuid AND "ownerId"=${ownerId}::uuid`.execute(trx);
+      await applySavedDevelop(trx, asset.id);
     }
     if (mode === 'replace' || previousRestorations.length === 0) {
       const current = state.restorations.find(

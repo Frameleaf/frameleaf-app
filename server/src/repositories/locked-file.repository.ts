@@ -175,7 +175,9 @@ export class LockedFileRepository {
       union all
       select p.path, 'other', 'asset_develop_revision', null, false, null
       from public.asset_develop_revision r
-      cross join lateral (values (r."masterPath"), (r."previewPath"), (r."hdrMasterPath"), (r."hdrPreviewPath")) as p(path)
+      cross join lateral (
+        values (r."masterPath"), (r."previewPath"), (r."hdrMasterPath"), (r."hdrPreviewPath"), (r."thumbnailPath")
+      ) as p(path)
       where r."assetId" = ${id} and p.path is not null
       union all
       select artifact.path, 'other', 'asset_develop_artifact', null, false, null

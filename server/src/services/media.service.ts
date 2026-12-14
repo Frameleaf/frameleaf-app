@@ -516,6 +516,11 @@ export class MediaService extends BaseService {
       generated?.files ?? [],
     );
 
+    // FL-2102: while a saved version is shown, the photo keeps that version's size and thumbhash
+    if ((await this.assetRepository.getSavedDevelops([asset.id]))?.length) {
+      return JobStatus.Success;
+    }
+
     let thumbhash: Buffer | undefined = generated?.thumbhash;
     if (!thumbhash) {
       thumbhash = (
@@ -868,7 +873,11 @@ export class MediaService extends BaseService {
     );
     const thumbhash = editedGenerated?.thumbhash || generated.thumbhash;
 
-    if (!asset.thumbhash || Buffer.compare(asset.thumbhash, thumbhash) !== 0) {
+    if (
+      (!asset.thumbhash || Buffer.compare(asset.thumbhash, thumbhash) !== 0) &&
+      // FL-2104: while a saved version is shown, the photo keeps that version's thumbhash
+      !(asset.thumbhash && (await this.assetRepository.getSavedDevelops([asset.id]))?.length)
+    ) {
       await publishJobResult(async () => {
         await this.assetRepository.update({ id: asset.id, thumbhash });
       });

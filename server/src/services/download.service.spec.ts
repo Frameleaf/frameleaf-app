@@ -637,6 +637,24 @@ describe(DownloadService.name, () => {
         expect(archive.addFile.mock.calls).toEqual([['/original.HEIC', 'IMG_1.HEIC']]);
       });
 
+      it.each([undefined, true, false])(
+        'gives everyone else the version its owner saved, whatever the request asks for (FL-2099, edited: %s)',
+        async (edited) => {
+          const ownerId = authStub.user1.user.id;
+          const { archive, asset } = setup(ownerId);
+          mocks.access.asset.checkSharedLinkAccess.mockResolvedValue(new Set([asset.id]));
+          mocks.asset.getSavedDevelops.mockResolvedValue([
+            { id: 'version-1', ...developed(asset.id, ownerId) },
+          ] as never);
+
+          for (const auth of [authStub.admin, authStub.adminSharedLink]) {
+            archive.addFile.mockClear();
+            await sut.downloadArchive(auth, { assetIds: [asset.id], edited, includeSidecar: false });
+            expect(archive.addFile.mock.calls).toEqual([['/develop/master.webp', 'IMG_1.webp']]);
+          }
+        },
+      );
+
       it.each([undefined, false])(
         "gives a shared link's visitor the published file, never the owner's original (edited: %s)",
         async (edited) => {

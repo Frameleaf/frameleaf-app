@@ -50,10 +50,11 @@ export const formatDuration = (milliseconds: number | null | undefined): string 
   return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`;
 };
 
-const assetDimensions = (asset: AssetResponseDto): { width: number | null; height: number | null } => ({
-  width: asset.exifInfo?.exifImageWidth ?? asset.width ?? null,
-  height: asset.exifInfo?.exifImageHeight ?? asset.height ?? null,
-});
+/** The size of the picture as shown: a saved version's own (FL-2102), never the original's beside it. */
+export const assetDimensions = (asset: AssetResponseDto): { width: number | null; height: number | null } =>
+  asset.width && asset.height
+    ? { width: asset.width, height: asset.height }
+    : { width: asset.exifInfo?.exifImageWidth ?? null, height: asset.exifInfo?.exifImageHeight ?? null };
 
 export const dimensionsLabel = (asset: AssetResponseDto): string | null => {
   const { width, height } = assetDimensions(asset);

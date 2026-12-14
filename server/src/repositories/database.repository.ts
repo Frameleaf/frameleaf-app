@@ -58,7 +58,7 @@ const MEDIA_PATH_COLUMNS: ReadonlyArray<readonly [string, readonly string[]]> = 
   ['move_history', ['oldPath', 'newPath']],
   ['video_moment_frame', ['path']],
   ['video_edit_version', ['masterPath', 'proxyPath', 'sourcePath']],
-  ['asset_develop_revision', ['masterPath', 'previewPath', 'hdrMasterPath', 'hdrPreviewPath']],
+  ['asset_develop_revision', ['masterPath', 'previewPath', 'hdrMasterPath', 'hdrPreviewPath', 'thumbnailPath']],
   ['asset_develop_artifact', ['path']],
   ['asset_restoration', ['previewBeforePath', 'previewAfterPath', 'resultPath', 'resultPreviewPath']],
   ['asset_health', ['originalPath']],
