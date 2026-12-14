@@ -50,7 +50,8 @@ type EventMap = {
   ConfigValidate: [{ newConfig: SystemConfig; oldConfig: SystemConfig }];
 
   // album events
-  AlbumUpdate: [{ id: string; userIds: string[]; recipientIds: string[] }];
+  /** `senderName`: who added the items `recipientIds` are told about, when a member did. */
+  AlbumUpdate: [{ id: string; userIds: string[]; recipientIds: string[]; senderName?: string }];
   AlbumInvite: [{ id: string; userId: string; senderName: string }];
   /** FL-83 (AL-30b): `count` more of `ownerId`'s items were shared with `userId`. */
   ItemShare: [

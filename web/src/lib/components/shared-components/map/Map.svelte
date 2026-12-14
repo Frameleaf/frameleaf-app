@@ -50,6 +50,8 @@
   interface Props {
     mapMarkers?: MapMarkerResponseDto[];
     zoom?: number | undefined;
+    /** A new `center` moves the map without taking it back to `zoom`, which is then only where it opens. */
+    keepZoom?: boolean;
     center?: LngLatLike | undefined;
     simplified?: boolean;
     clickable?: boolean;
@@ -68,6 +70,7 @@
   let {
     mapMarkers = [],
     zoom = undefined,
+    keepZoom = false,
     center = $bindable(undefined),
     simplified = false,
     clickable = false,
@@ -129,8 +132,8 @@
     map?.zoomOut();
   }
 
-  export function centerOn(lng: number, lat: number) {
-    map?.easeTo({ center: [lng, lat] });
+  export function centerOn(lng: number, lat: number, zoom?: number) {
+    map?.easeTo({ center: [lng, lat], ...(zoom !== undefined && { zoom }) });
   }
 
   export function getCenter(): { lng: number; lat: number } | undefined {
@@ -272,7 +275,7 @@
       return;
     }
 
-    untrack(() => map?.jumpTo({ center, zoom }));
+    untrack(() => map?.jumpTo(keepZoom ? { center } : { center, zoom }));
   });
 </script>
 
