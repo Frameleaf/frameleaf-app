@@ -13,7 +13,7 @@ describe('CLOUD_GATES (FL-544: one rule table for Frameleaf Cloud gate copy)', (
 
   it('says what Buddy Backup needs without naming a plan', () => {
     expect(CLOUD_GATES.buddyNeedsLicence).toBe(
-      'Buddy Backup needs a Server licence on both servers. Frameleaf Cloud includes one.',
+      'Buddy Backup needs a Server license on both servers. An Individual license does not cover it.',
     );
   });
 
