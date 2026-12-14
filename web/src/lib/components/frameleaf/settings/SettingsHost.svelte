@@ -882,7 +882,7 @@
       }
       await new Promise((done) => setTimeout(done, 100));
       // A page still fetching its code or data has not had its chance to draw the setting.
-      if (!main?.querySelector('.cc-page [role="status"][aria-busy="true"]')) {
+      if (!main?.querySelector(':scope .cc-page [role="status"][aria-busy="true"]')) {
         tries++;
       }
     }

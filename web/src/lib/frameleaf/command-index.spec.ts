@@ -154,7 +154,8 @@ describe('settings areas', () => {
       buildSettingsCommands($t, context({ isAdmin }), SETTINGS_SEARCH_WORDS).find(({ id }) => id === `user:${key}`)
         ?.keywords;
     expect(keywords('two-step', false)).toContain('frameleaf_cc_words_two_step');
-    expect(keywords('files', false)).not.toContain('frameleaf_files_auto_phones_name');
+    expect(keywords('sharing', true)).toContain('frameleaf_link_expiry_everyone_label');
+    expect(keywords('sharing', false)).not.toContain('frameleaf_link_expiry_everyone_label');
   });
 
   it('lands the Public server URL on Server & updates, which every server has (OPS-14)', () => {
