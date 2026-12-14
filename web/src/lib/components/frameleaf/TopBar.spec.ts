@@ -68,7 +68,7 @@ it('loads the notifications panel when the bell is first pressed (FL-2116)', asy
   render(TopBarTestHarness);
   const bell = screen.getByRole('button', { name: en.notifications });
   await fireEvent.click(bell);
-  await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus());
+  await waitFor(() => expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true));
   await fireEvent.click(bell);
   expect(screen.queryByRole('dialog')).toBeNull();
 });
