@@ -31,7 +31,8 @@ describe('Mobile apps, first screen (FL-539)', () => {
       expect(screen.queryByText(/localhost|127\.0|::1/)).toBeNull();
       expect(screen.queryByRole('button', { name: 'Copy address' })).toBeNull();
       // nothing sends people to a code that is not there
-      expect(screen.queryByText(/scan the code|point it at this code/)).toBeNull();
+      expect(await screen.findByText('No phone is connected yet')).toBeInTheDocument();
+      expect(screen.queryByText(/scan the code|scan to connect|point it at this code/)).toBeNull();
       await fireEvent.click(screen.getByRole('button', { name: 'Set the server’s address' }));
       expect(goto).toHaveBeenCalledWith('/user-settings?area=server&section=server');
     },

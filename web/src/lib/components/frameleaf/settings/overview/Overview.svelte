@@ -40,6 +40,7 @@
     roomLeft,
     sentence,
     spaceLow,
+    spaceTight,
     statusPhrases,
     type NeedLevel,
   } from '$lib/components/frameleaf/settings/overview/overview';
@@ -278,7 +279,8 @@
       : null,
   );
   /** FL-2125: too little room to say how long it lasts. */
-  const low = $derived(!!storage && spaceLow(storage, settings?.baseline?.storageWarning?.percent));
+  const warnAt = $derived(settings?.baseline?.storageWarning?.percent);
+  const low = $derived(!!storage && spaceLow(storage, warnAt));
   const aiOff = $derived(settings?.baseline?.machineLearning?.enabled === false);
   const aiState = $derived(aiOff ? 'off' : ml ? mlEndpointState(ml.destinations, ml.routes) : null);
   const studioReady = $derived(compatibility ? gpuStudioState(compatibility) : null);
@@ -1093,7 +1095,7 @@
       <Section
         title={$t('frameleaf_overview_storage_title')}
         description={low
-          ? $t(itemOf('storage') ? 'frameleaf_storage_hero_tight' : 'frameleaf_storage_hero_free', {
+          ? $t(spaceTight(storage, warnAt) ? 'frameleaf_storage_hero_tight' : 'frameleaf_storage_hero_free', {
               values: { free: size(storage.diskAvailableRaw) },
             })
           : room

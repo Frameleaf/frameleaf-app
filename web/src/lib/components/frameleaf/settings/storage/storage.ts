@@ -25,7 +25,7 @@ export const keepChoice = (days: number, listed: readonly number[]) =>
 export const lastDay = (days: number, from: Date = new Date()) => new Date(from.getTime() + days * DAY_MS);
 
 /** The same pace and room-left estimates the Overview shows for the same drive. */
-export { growthPerDay, outOfSpace, roomLeft, spaceLow } from '$lib/components/frameleaf/settings/overview/overview';
+export { growthPerDay, roomLeft, spaceLow, spaceTight } from '$lib/components/frameleaf/settings/overview/overview';
 
 /** A named folder layout: the storage template it writes, offered as a choice with an example. */
 export type FolderLayout = { id: string; template: string };

@@ -133,7 +133,7 @@
   </div>
 
   <Section
-    title={$t('frameleaf_mobile_scan_title')}
+    title={$t(address ? 'frameleaf_mobile_scan_title' : 'frameleaf_drive_address_server')}
     description={address ? $t('frameleaf_mobile_scan_description') : undefined}
   >
     {#if address}

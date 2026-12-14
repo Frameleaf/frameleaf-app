@@ -136,7 +136,7 @@ describe('Overview (FL-363)', () => {
 
       sdk.getStorage.mockResolvedValue(disk(97, 100e12));
       render(Overview);
-      expect(await screen.findByText('3 TB is free on this drive')).toBeInTheDocument();
+      expect(await screen.findByText('This drive is nearly full: 3 TB is left')).toBeInTheDocument();
       await screen.findByText('8 KB');
       expect(screen.queryByText(forecast)).toBeNull();
       expect(screen.queryByText(/this drive has room/i)).toBeNull();

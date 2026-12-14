@@ -24,9 +24,9 @@
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import {
     growthPerDay,
-    outOfSpace,
     roomLeft,
     spaceLow,
+    spaceTight,
     WARN_PERCENTS,
   } from '$lib/components/frameleaf/settings/storage/storage';
   import { formatBytes } from '$lib/frameleaf/format-bytes';
@@ -88,7 +88,7 @@
   const photos = $derived(report?.summary.physicalBytes ?? null);
   const free = $derived(storage?.diskAvailableRaw ?? null);
   const usedPercent = $derived(storage ? storage.diskUsagePercentage : 0);
-  const tight = $derived(!!storage && ((warnAt > 0 && usedPercent >= warnAt) || outOfSpace(storage)));
+  const tight = $derived(!!storage && spaceTight(storage, warnAt));
   // FL-2125: no "room for many more years" beside a drive that is nearly full
   const low = $derived(!!storage && spaceLow(storage, warnAt));
   const room = $derived(free !== null && report && !low ? roomLeft(free, growthPerDay(report.series)) : null);

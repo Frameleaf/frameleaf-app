@@ -68,18 +68,26 @@ export const roomLeft = (
   return { unit: 'days', count: Math.max(1, Math.floor(days)) };
 };
 
+type DiskRoom = { diskSizeRaw: number; diskUsagePercentage: number; diskAvailableRaw: number };
+
+/**
+ * Whether the drive is nearly full, by the server's own rule (`storageSignal` in `attention.ts`): at the
+ * level the person asked to be warned (0 is off, 90% until they choose), or under 10 GB left whatever its
+ * size. A drive whose size could not be read is not.
+ */
+export const spaceTight = (disk: DiskRoom, warnAt?: number | null): boolean => {
+  const level = warnAt ?? 90;
+  return (
+    disk.diskSizeRaw > 0 && ((level > 0 && disk.diskUsagePercentage >= level) || disk.diskAvailableRaw < 10_000_000_000)
+  );
+};
+
 /**
  * Whether too little is left to say how long it lasts (FL-2125): "nearly full" and "room for many more
- * years" never stand side by side. Low is where the person asked to be warned, 90% at the latest, or
- * under 10 GB left, where the server calls the drive out of space whatever its size.
+ * years" never stand side by side. From 90% at the latest, even with the warning off or set later.
  */
-export const spaceLow = (
-  disk: { diskUsagePercentage: number; diskAvailableRaw: number },
-  warnAt?: number | null,
-): boolean => disk.diskUsagePercentage >= Math.min(warnAt || 90, 90) || outOfSpace(disk);
-
-/** The server's own limit (`OUT_OF_SPACE_BYTES`): under this the drive needs the person now. */
-export const outOfSpace = (disk: { diskAvailableRaw: number }) => disk.diskAvailableRaw < 10e9;
+export const spaceLow = (disk: DiskRoom, warnAt?: number | null): boolean =>
+  spaceTight(disk, warnAt) || spaceTight(disk, 90);
 
 /** A sentence's first letter in capitals, for a sentence built from phrases. */
 export const sentence = (words: string) => (words ? `${words.charAt(0).toLocaleUpperCase()}${words.slice(1)}.` : '');
