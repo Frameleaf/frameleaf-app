@@ -122,7 +122,12 @@ import {
   twoFactorSetupRequired,
   verificationRequired,
 } from 'src/utils/verification-required.js';
-import { allowedOrigins, requestHosts, websocketOriginAllowed } from 'src/utils/websocket-origin.js';
+import {
+  allowedOrigins,
+  cookieRequestAllowed,
+  requestHosts,
+  websocketOriginAllowed,
+} from 'src/utils/websocket-origin.js';
 import { isUsernameSignIn } from 'src/validation.js';
 
 const UUID_PATTERN = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
@@ -1511,17 +1516,7 @@ export class AuthService extends BaseService {
     }
     const origin = Array.isArray(headers.origin) ? headers.origin[0] : headers.origin;
     if (origin !== undefined && !this.configRepository.isDev()) {
-      const config = await this.getConfig({ withCache: true });
-      const { link, linked } = await readCloudLink({
-        configRepository: this.configRepository,
-        systemMetadataRepository: this.systemMetadataRepository,
-      });
-      const services: Record<string, unknown> = (linked ? link?.services : null) ?? {};
-      const origins = allowedOrigins([
-        config.server.externalDomain,
-        typeof services.relayOrigin === 'string' ? services.relayOrigin : null,
-        typeof services.publicUrl === 'string' ? services.publicUrl : null,
-      ]);
+      const origins = await this.getAllowedOrigins();
       if (!websocketOriginAllowed(origin, { hosts: requestHosts(headers), origins })) {
         this.logger.warn(`Refused a websocket from origin ${JSON.stringify(origin)}`);
         throw new ForbiddenException('This page may not connect to this server');
@@ -1533,6 +1528,34 @@ export class AuthService extends BaseService {
       metadata: { adminRoute: false, sharedLinkRoute: false, uri: '/api/socket.io', via },
     });
     return { auth, via };
+  }
+
+  /** The external domain and the published Frameleaf names of a linked server. */
+  private async getAllowedOrigins(): Promise<string[]> {
+    const config = await this.getConfig({ withCache: true });
+    const { link, linked } = await readCloudLink({
+      configRepository: this.configRepository,
+      systemMetadataRepository: this.systemMetadataRepository,
+    });
+    const services: Record<string, unknown> = (linked ? link?.services : null) ?? {};
+    return allowedOrigins([
+      config.server.externalDomain,
+      typeof services.relayOrigin === 'string' ? services.relayOrigin : null,
+      typeof services.publicUrl === 'string' ? services.publicUrl : null,
+    ]);
+  }
+
+  /** The cookie goes along whatever page sent the request, so a page of another origin may not use it. */
+  private async requireOwnPage(headers: IncomingHttpHeaders): Promise<void> {
+    if (
+      this.configRepository.isDev() ||
+      cookieRequestAllowed(headers, []) ||
+      cookieRequestAllowed(headers, await this.getAllowedOrigins())
+    ) {
+      return;
+    }
+    this.logger.warn(`Refused a signed-in request from another page: ${JSON.stringify(headers.origin ?? 'no origin')}`);
+    throw new ForbiddenException('This page may not connect to this server');
   }
 
   private async getUserSuppression(userId: string) {
@@ -1578,11 +1601,11 @@ export class AuthService extends BaseService {
   ): Promise<AuthDto> {
     const shareKey = (headers[RequestHeader.SharedLinkKey] || queryParams[RequestQuery.SharedLinkKey]) as string;
     const shareSlug = (headers[RequestHeader.SharedLinkSlug] || queryParams[RequestQuery.SharedLinkSlug]) as string;
-    const session = (headers[RequestHeader.UserToken] ||
+    const sentSession = (headers[RequestHeader.UserToken] ||
       headers[RequestHeader.SessionToken] ||
       queryParams[RequestQuery.SessionKey] ||
-      this.getBearerToken(headers) ||
-      this.getCookieToken(headers)) as string;
+      this.getBearerToken(headers)) as string;
+    const session = sentSession || this.getCookieToken(headers);
     const apiKey = (headers[RequestHeader.ApiKey] || queryParams[RequestQuery.ApiKey]) as string;
 
     if (shareKey) {
@@ -1594,6 +1617,9 @@ export class AuthService extends BaseService {
     }
 
     if (session) {
+      if (!sentSession) {
+        await this.requireOwnPage(headers);
+      }
       return this.validateSession(session, headers, refreshElevation);
     }
 

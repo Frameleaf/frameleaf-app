@@ -1,6 +1,6 @@
 import { Kysely, sql } from 'kysely';
 import { createHash, randomUUID } from 'node:crypto';
-import { AssetMetadataKey, AssetVisibility, WorkflowResult, WorkflowType } from 'src/enum.js';
+import { AssetMetadataKey, AssetType, AssetVisibility, WorkflowResult, WorkflowType } from 'src/enum.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { PluginRepository } from 'src/repositories/plugin.repository.js';
 import { WorkflowRepository } from 'src/repositories/workflow.repository.js';
@@ -260,6 +260,19 @@ describe(WorkflowRepository.name, () => {
 
       await expect(sut.isWorkflowEligible(asset.id, { requireEnrichment: true })).resolves.toBe(false);
       await expect(sut.isWorkflowEligible(asset.id, { requireEnrichment: false })).resolves.toBe(true);
+    });
+
+    it('does not ask a video for the check only photos get, in a preview either', async () => {
+      const { ctx, sut } = setup(await getKyselyDB());
+      const { user } = await ctx.newUser();
+      await ctx.newAsset({ ownerId: user.id });
+      const { asset: video } = await ctx.newAsset({ ownerId: user.id, type: AssetType.Video });
+
+      await expect(sut.isWorkflowEligible(video.id, { requireEnrichment: true })).resolves.toBe(true);
+      await expect(sut.previewSource(user.id, { filter: {} }, null, true)).resolves.toEqual({
+        count: 1,
+        exampleAssetIds: [video.id],
+      });
     });
 
     it('returns true when requireEnrichment is set and ml-enrichment metadata is present', async () => {

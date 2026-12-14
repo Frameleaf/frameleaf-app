@@ -109,6 +109,25 @@
   const semantic = $derived(draft.source?.semantic);
   /** FL-1970: a "looks like" condition on a photo just added waits until Frameleaf has looked at the photo. */
   const runsWhenAdded = $derived(['AssetCreate', 'AssetMetadataExtraction'].includes(draft.trigger));
+  /** FL-2025: so does one on what Frameleaf finds in the photo (`workflowAnalyses` on the server). */
+  const ANALYSED_FIELDS = new Set([
+    'personIds',
+    'personCategoryIds',
+    'hasPeople',
+    'ocr',
+    'text',
+    'technicalScore',
+    'petIds',
+    'landmarkIds',
+    'color',
+    'hasTransparency',
+  ]);
+  const waitsForAnalysis = $derived.by(() => {
+    const filter = draft.source?.filter;
+    return [filter ?? {}, ...(filter?.or ?? [])].some((branch) =>
+      Object.keys(branch).some((field) => ANALYSED_FIELDS.has(field)),
+    );
+  });
 
   /**
    * FL-1970: "Looks like…": the words are the condition. New or changed words start at the strict
@@ -448,6 +467,9 @@
         <Chip label={$t('automation_every_photo')} />
       {/if}
     </div>
+    {#if runsWhenAdded && waitsForAnalysis && !semantic}
+      <p class="au-muted">{$t('automation_looks_like_added_help')}</p>
+    {/if}
     <!-- FL-1970: "Looks like…" is always in view, with what it says and its closeness grouped under it -->
     <div class="au-looks-like">
       <label for="{uid}-looks-like">{$t('automation_looks_like')}</label>

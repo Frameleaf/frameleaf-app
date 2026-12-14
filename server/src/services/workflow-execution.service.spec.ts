@@ -15,7 +15,7 @@ import {
 } from 'src/services/workflow-execution.service.js';
 import { WorkflowService } from 'src/services/workflow.service.js';
 import { fetchAutomationHop, sendWebhook } from 'src/utils/public-fetch.js';
-import { workflowDefinitionHash } from 'src/utils/workflow-source.js';
+import { type WorkflowAnalysis, workflowDefinitionHash } from 'src/utils/workflow-source.js';
 import { mockEnvData } from 'test/repositories/config.repository.mock.js';
 import { newUuid } from 'test/small.factory.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
@@ -2513,15 +2513,18 @@ describe('photo-contents conditions on photos that were just added (FL-1970)', (
       machineLearning: {
         enabled: smartSearch,
         clip: { enabled: smartSearch },
+        facialRecognition: { enabled: false },
+        ocr: { enabled: false },
         nsfwDetection: { enabled: false },
         imageDescription: { enabled: false },
       },
+      reverseGeocoding: { enabled: false },
     });
     mocks.workflow.search.mockImplementation(({ trigger }) => Promise.resolve((byTrigger[trigger!] ?? []) as never));
     mocks.workflow.getAssetOwner.mockResolvedValue(userId);
     mocks.workflow.isWorkflowEligible.mockResolvedValue(true);
-    let hasEmbedding = embedding;
-    mocks.workflow.hasEmbedding.mockImplementation(() => Promise.resolve(hasEmbedding));
+    const finished = new Set<WorkflowAnalysis>(embedding ? ['search'] : []);
+    mocks.workflow.getFinishedAnalyses.mockImplementation(() => Promise.resolve([...finished]));
     // the held photos, as the table keeps them
     const held = new Map<string, Set<string>>();
     mocks.workflow.holdForContents.mockImplementation((chainId, id, workflowIds) => {
@@ -2542,11 +2545,26 @@ describe('photo-contents conditions on photos that were just added (FL-1970)', (
       );
     const runsOf = (workflowId: string) => queued().filter((job) => job.data.workflowId === workflowId);
     const lookedAt = (name: JobName = JobName.SmartSearch) => {
-      hasEmbedding = true;
+      finished.add('search');
       return sut.onWorkflowEnrichment({ job: { name, data: { id: assetId } }, response: JobStatus.Success } as never);
     };
     const added = () => sut.onAssetMetadataExtracted({ userId, assetId, source: 'upload' } as never);
-    return { sut, mocks, assetId, looksLike, extracted, plain, changed, runsOf, lookedAt, added, held };
+    return {
+      sut,
+      mocks,
+      assetId,
+      looksLike,
+      extracted,
+      plain,
+      changed,
+      runsOf,
+      lookedAt,
+      added,
+      held,
+      finished,
+      byTrigger,
+      workflow,
+    };
   };
 
   it.each(analysisCases)(
@@ -2557,9 +2575,12 @@ describe('photo-contents conditions on photos that were just added (FL-1970)', (
         machineLearning: {
           enabled,
           clip: { enabled: false },
+          facialRecognition: { enabled: false },
+          ocr: { enabled: false },
           nsfwDetection: { enabled: nsfw },
           imageDescription: { enabled: description },
         },
+        reverseGeocoding: { enabled: false },
       });
       mocks.workflow.isWorkflowEligible.mockImplementation((_id, { requireEnrichment }) =>
         Promise.resolve(!requireEnrichment),
@@ -2572,12 +2593,12 @@ describe('photo-contents conditions on photos that were just added (FL-1970)', (
   );
 
   it('runs it when the photo is looked at while it is being held, and leaves no hold behind', async () => {
-    const { mocks, looksLike, extracted, runsOf, added, held } = setup();
-    // the embedding lands between the first look and the hold
+    const { mocks, looksLike, extracted, runsOf, added, held, finished } = setup();
+    // the embedding lands while the hold is being written
     mocks.workflow.holdForContents.mockImplementation((chainId, id, workflowIds) => {
       const key = `${chainId}:${id}`;
       held.set(key, new Set([...(held.get(key) ?? []), ...workflowIds]));
-      mocks.workflow.hasEmbedding.mockResolvedValue(true);
+      finished.add('search');
       return Promise.resolve();
     });
 
@@ -2591,6 +2612,174 @@ describe('photo-contents conditions on photos that were just added (FL-1970)', (
         .flatMap((ids) => ids)
         .toArray(),
     ).toEqual([]);
+  });
+
+  // FL-2025
+  it.each<[string, Record<string, unknown>, WorkflowAnalysis, JobName]>([
+    ['people', { hasPeople: { eq: true } }, 'faces', JobName.FacialRecognition],
+    ['text', { ocr: { contains: 'total' } }, 'text', JobName.Ocr],
+    ['quality', { technicalScore: { lt: 0.2 } }, 'quality', JobName.BestPhotosScore],
+    ['pets', { petIds: { any: ['pet'] } }, 'pets', JobName.PetRecognition],
+    ['landmarks', { landmarkIds: { any: ['landmark'] } }, 'landmarks', JobName.LandmarkInfer],
+    ['colors', { color: { eq: 'red' } }, 'colors', JobName.AssetPaletteExtract],
+    ['people in an "any of" branch', { or: [{ hasPeople: { eq: true } }] }, 'faces', JobName.AssetDetectFaces],
+    [
+      'text in "any of" branches',
+      { or: [{ ocr: { contains: 'receipt' } }, { ocr: { contains: 'invoice' } }] },
+      'text',
+      JobName.Ocr,
+    ],
+  ])('holds a photo for a condition on %s until that is known', async (_, filter, analysis, name) => {
+    const { sut, mocks, assetId, byTrigger, workflow, runsOf, added, finished } = setup();
+    const byFilter = workflow('AssetCreate', { filter });
+    byTrigger.AssetCreate = [byFilter];
+    (sut as unknown as { getConfig: () => Promise<unknown> }).getConfig = vitest.fn().mockResolvedValue({
+      machineLearning: {
+        enabled: true,
+        clip: { enabled: true },
+        facialRecognition: { enabled: true },
+        ocr: { enabled: true },
+        nsfwDetection: { enabled: false },
+        imageDescription: { enabled: false },
+      },
+      reverseGeocoding: { enabled: true },
+    });
+    mocks.workflow.getAssetIdForFace.mockResolvedValue(assetId);
+    const job = { name, data: { id: name === JobName.FacialRecognition ? 'face' : assetId } };
+
+    await added();
+    await sut.onWorkflowEnrichment({ job, response: JobStatus.Success } as never);
+    expect(runsOf(byFilter.id)).toEqual([]);
+
+    finished.add(analysis);
+    await sut.onWorkflowEnrichment({ job, response: JobStatus.Failed } as never);
+    expect(runsOf(byFilter.id)).toEqual([]);
+    // a face that matched no one ends as skipped, and the photo can be judged all the same
+    await sut.onWorkflowEnrichment({ job, response: JobStatus.Skipped } as never);
+    await sut.onWorkflowEnrichment({ job, response: JobStatus.Success } as never);
+    expect(runsOf(byFilter.id)).toHaveLength(1);
+  });
+
+  describe('while photos are checked for sensitive content', () => {
+    const checked = () => {
+      const context = setup();
+      const { sut, mocks, assetId, finished } = context;
+      (sut as unknown as { getConfig: () => Promise<unknown> }).getConfig = vitest.fn().mockResolvedValue({
+        machineLearning: {
+          enabled: true,
+          clip: { enabled: true },
+          facialRecognition: { enabled: false },
+          ocr: { enabled: false },
+          nsfwDetection: { enabled: false },
+          imageDescription: { enabled: true },
+        },
+        reverseGeocoding: { enabled: false },
+      });
+      mocks.workflow.isWorkflowEligible.mockImplementation((_id, { requireEnrichment }) =>
+        Promise.resolve(!requireEnrichment || finished.has('sensitive')),
+      );
+      const end = (name: JobName) =>
+        sut.onWorkflowEnrichment({ job: { name, data: { id: assetId } }, response: JobStatus.Success } as never);
+      return { ...context, end };
+    };
+
+    it('holds every automation until the check is over, then runs each once', async () => {
+      const { plain, looksLike, changed, runsOf, added, lookedAt, finished, end } = checked();
+      await added();
+      await lookedAt();
+      expect([plain, looksLike].flatMap(({ id }) => runsOf(id))).toEqual([]);
+
+      finished.add('sensitive');
+      await end(JobName.ImageDescription);
+      await end(JobName.ImageEnrichmentPostprocess);
+      expect(runsOf(plain.id)).toHaveLength(1);
+      expect(runsOf(looksLike.id)).toHaveLength(1);
+      expect(runsOf(changed.id).length).toBeGreaterThan(0);
+    });
+
+    it('still waits for what a condition needs once the check is over', async () => {
+      const { plain, looksLike, runsOf, added, lookedAt, finished, end } = checked();
+      await added();
+      finished.add('sensitive');
+      await end(JobName.NsfwDetection);
+      expect(runsOf(plain.id)).toHaveLength(1);
+      expect(runsOf(looksLike.id)).toEqual([]);
+      await lookedAt();
+      expect(runsOf(looksLike.id)).toHaveLength(1);
+      expect(runsOf(plain.id)).toHaveLength(1);
+    });
+
+    it('runs at once for a photo already checked, or a video, which is not', async () => {
+      const { plain, runsOf, added, finished, mocks } = checked();
+      finished.add('sensitive');
+      await added();
+      expect(runsOf(plain.id)).toHaveLength(1);
+      expect(mocks.workflow.holdForContents.mock.calls.flatMap((call) => call[2])).not.toContain(plain.id);
+    });
+
+    it('holds nothing for a locked or hidden photo', async () => {
+      const { mocks, added } = checked();
+      mocks.workflow.isWorkflowEligible.mockResolvedValue(false);
+      await added();
+      expect(mocks.workflow.holdForContents).not.toHaveBeenCalled();
+      expect(mocks.job.queueAll).not.toHaveBeenCalled();
+    });
+  });
+
+  it('waits for every analysis its conditions need', async () => {
+    const { byTrigger, workflow, runsOf, added, lookedAt, finished } = setup();
+    const both = workflow('AssetCreate', {
+      filter: { technicalScore: { lt: 0.2 } },
+      semantic: { query: 'a dog', maxDistance: 0.9 },
+    });
+    byTrigger.AssetCreate = [both];
+
+    await added();
+    await lookedAt();
+    expect(runsOf(both.id)).toEqual([]);
+
+    finished.add('quality');
+    await lookedAt(JobName.BestPhotosScore);
+    expect(runsOf(both.id)).toHaveLength(1);
+  });
+
+  it('does not wait for an analysis that is switched off', async () => {
+    const { byTrigger, workflow, runsOf, added } = setup({ smartSearch: false });
+    const people = workflow('AssetCreate', { filter: { hasPeople: { eq: true } } });
+    byTrigger.AssetCreate = [people];
+
+    await added();
+    expect(runsOf(people.id)).toHaveLength(1);
+  });
+
+  it('runs a held automation when faces come from Frameleaf Cloud or from the original of a partner copy', async () => {
+    for (const source of ['cloud', 'partner']) {
+      const { sut, assetId, byTrigger, workflow, runsOf, added, finished } = setup();
+      const people = workflow('AssetCreate', { filter: { petIds: { any: ['pet'] }, hasPeople: { eq: false } } });
+      byTrigger.AssetCreate = [people];
+      await added();
+      expect(runsOf(people.id)).toEqual([]);
+      finished.add('faces').add('pets');
+      await (source === 'cloud'
+        ? sut.onAssetFacesStored({ assetId })
+        : sut.onWorkflowEnrichment({
+            job: { name: JobName.PartnerPropagate, data: { kind: 'asset', sourceId: assetId, fields: ['faces'] } },
+            response: JobStatus.Skipped,
+          } as never));
+      expect(runsOf(people.id)).toHaveLength(1);
+    }
+  });
+
+  it('runs a held automation once the owner answers a pet suggestion', async () => {
+    const { sut, assetId, byTrigger, workflow, runsOf, added, finished } = setup();
+    const pets = workflow('AssetCreate', { filter: { petIds: { any: ['pet'] } } });
+    byTrigger.AssetCreate = [pets];
+
+    await added();
+    expect(runsOf(pets.id)).toEqual([]);
+    finished.add('pets');
+    await sut.onHeldAssetChanged({ assetId });
+    expect(runsOf(pets.id)).toHaveLength(1);
   });
 
   it('skips getAssetIdForFace on FacialRecognition JobSuccess when no AssetChanged workflows are enabled', async () => {

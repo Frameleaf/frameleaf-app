@@ -381,6 +381,8 @@ export class PetService {
     });
 
     await this.petRepository.deleteCandidates(candidate.detectionId, [candidate.petId]);
+    // FL-2025: an automation may be waiting for this answer
+    await this.eventRepository.emit('AssetChanged', { assetId: candidate.assetId });
 
     return mapPetObservation(observation);
   }

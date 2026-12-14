@@ -334,6 +334,27 @@ describe('getEnv', () => {
     });
   });
 
+  describe('security headers', () => {
+    it('are on by default, and safe for a server reached over plain HTTP', () => {
+      const { config } = getEnv().helmet;
+      expect(config).toMatchObject({ strictTransportSecurity: false, crossOriginResourcePolicy: false });
+      expect(config?.contentSecurityPolicy).toMatchObject({
+        directives: { 'upgrade-insecure-requests': null, 'frame-src': ["'self'"], 'object-src': ["'none'"] },
+      });
+    });
+
+    it.each(['', 'true'])('are the built-in ones for %j', (value) => {
+      const builtIn = getEnv().helmet.config;
+      process.env.FRAMELEAF_HELMET_FILE = value;
+      expect(getEnv().helmet.config).toEqual(builtIn);
+    });
+
+    it('can be turned off', () => {
+      process.env.FRAMELEAF_HELMET_FILE = 'false';
+      expect(getEnv().helmet.config).toBeUndefined();
+    });
+  });
+
   describe('noColor', () => {
     beforeEach(() => {
       delete process.env.NO_COLOR;

@@ -200,6 +200,169 @@ order by
 limit
   $3
 
+-- WorkflowRepository.getFinishedAnalyses
+select
+  asset.type <> 'IMAGE'
+  or exists (
+    select
+      1
+    from
+      asset_metadata
+    where
+      asset_metadata."assetId" = asset.id
+      and asset_metadata.key = 'ml-enrichment'
+      and 'success' in (
+        asset_metadata.value -> 'nsfwDetection' ->> 'status',
+        asset_metadata.value -> 'description' ->> 'status'
+      )
+  ) as "sensitive",
+  exists (
+    select
+      1
+    from
+      smart_search
+    where
+      smart_search."assetId" = asset.id
+  ) as "search",
+  asset.type = 'OTHER'
+  or asset."libraryScope" = 'design'
+  or (
+    status."facesRecognizedAt" is not null
+    and not exists (
+      select
+        1
+      from
+        job
+      where
+        job.queue = 'facialRecognition'
+        and job.name = 'FacialRecognition'
+        and job.state in ('pending', 'waiting', 'active')
+        and lower(job.data ->> 'id') collate "C" = any (
+          array(
+            select
+              asset_face.id::text
+            from
+              asset_face
+            where
+              asset_face."assetId" = asset.id
+          )
+        )
+    )
+  ) as "faces",
+  asset.type = 'OTHER'
+  or status."ocrAt" is not null as "text",
+  asset.type = 'OTHER'
+  or asset."libraryScope" = 'design'
+  or exists (
+    select
+      1
+    from
+      asset_best_photo_score score
+    where
+      score."assetId" = asset.id
+  )
+  or exists (
+    select
+      1
+    from
+      user_metadata
+    where
+      user_metadata."userId" = asset."ownerId"
+      and user_metadata.key = 'preferences'
+      and user_metadata.value -> 'bestPhotos' ->> 'enabled' = 'false'
+  ) as "quality",
+  asset.type = 'OTHER'
+  or asset."libraryScope" = 'design'
+  or (
+    exists (
+      select
+        1
+      from
+        smart_search
+      where
+        smart_search."assetId" = asset.id
+    )
+    and not exists (
+      select
+        1
+      from
+        job
+      where
+        job.queue = 'smartSearch'
+        and job.name = 'SmartSearchPostprocess'
+        and job.state in ('pending', 'waiting', 'active')
+        and lower(job.data ->> 'id') collate "C" = any (array[asset.id::text])
+    )
+    and not exists (
+      select
+        1
+      from
+        job
+      where
+        job.queue = 'petRecognition'
+        and job.name = 'PetRecognition'
+        and job.state in ('pending', 'waiting', 'active')
+        and lower(job.data ->> 'id') collate "C" = any (array[asset.id::text])
+    )
+    and not exists (
+      select
+        1
+      from
+        pet_detection
+        inner join pet_candidate on pet_candidate."detectionId" = pet_detection.id
+      where
+        pet_detection."assetId" = asset.id
+    )
+  ) as "pets",
+  asset.type = 'OTHER'
+  or (
+    exists (
+      select
+        1
+      from
+        smart_search
+      where
+        smart_search."assetId" = asset.id
+    )
+    and not exists (
+      select
+        1
+      from
+        job
+      where
+        job.queue = 'smartSearch'
+        and job.name = 'SmartSearchPostprocess'
+        and job.state in ('pending', 'waiting', 'active')
+        and lower(job.data ->> 'id') collate "C" = any (array[asset.id::text])
+    )
+    and not exists (
+      select
+        1
+      from
+        job
+      where
+        job.queue = 'backgroundTask'
+        and job.name = 'LandmarkInfer'
+        and job.state in ('pending', 'waiting', 'active')
+        and lower(job.data ->> 'id') collate "C" = any (array[asset.id::text])
+    )
+  ) as "landmarks",
+  asset.type = 'OTHER'
+  or exists (
+    select
+      1
+    from
+      asset_palette
+    where
+      asset_palette."assetId" = asset.id
+      and asset_palette.status <> 'pending'
+  ) as "colors"
+from
+  "asset"
+  left join "asset_job_status" as "status" on "status"."assetId" = "asset"."id"
+where
+  "asset"."id" = $1
+
 -- WorkflowRepository.delete
 delete from "workflow"
 where

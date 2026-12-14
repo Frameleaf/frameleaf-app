@@ -185,12 +185,12 @@ export interface EnvData {
 }
 
 const resolveHelmetFile = (helmetFile: 'true' | 'false' | string | undefined) => {
-  // default is off
-  if (!helmetFile || helmetFile === 'false') {
+  if (helmetFile === 'false') {
     return;
   }
 
-  helmetFile = helmetFile === 'true' ? join(import.meta.dirname, '..', '..', 'helmet.json') : helmetFile;
+  // on unless turned off: helmet.json is written to work on a plain HTTP home server too
+  helmetFile = !helmetFile || helmetFile === 'true' ? join(import.meta.dirname, '..', '..', 'helmet.json') : helmetFile;
 
   try {
     return JSON.parse(readFileSync(helmetFile).toString()) as HelmetOptions;

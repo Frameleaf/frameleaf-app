@@ -41,7 +41,7 @@ const SharedLinkCreateSchema = z
       .describe(
         "Without expiresAt, expire after the default number of days: the creator's preference, else the server's (none: never)",
       ),
-    allowUpload: z.boolean().optional().describe('Allow uploads'),
+    allowUpload: z.boolean().optional().describe('Allow uploads. Left out: off, unless the link is upload-only'),
     allowDownload: z.boolean().default(true).optional().describe('Allow downloads'),
     showMetadata: z.boolean().default(true).optional().describe('Show metadata'),
     webSizeOnly: z

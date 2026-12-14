@@ -94,6 +94,8 @@ type EventMap = {
   AssetChanged: [{ assetId: string; causation?: string[] }];
   /** Many assets changed at once (a bulk edit or an album add); each owner's workflows are read once. */
   AssetsChanged: [{ assetIds: string[] }];
+  /** FL-2025: the faces of an asset were stored, also when none were found; each may still be matched to a person. */
+  AssetFacesStored: [{ assetId: string }];
   PersonChanged: [{ ownerId: string; personGroupId: string }];
   // FL-1974: automation triggers
   PersonNamed: [{ ownerId: string; personGroupId: string }];

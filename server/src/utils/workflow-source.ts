@@ -84,3 +84,37 @@ export const workflowDefinitionHash = (definition: unknown): string => hashDefin
 /** Whether `sha256` is this definition's hash, also one kept from before learned albums were left out of it. */
 export const isWorkflowDefinition = (definition: unknown, sha256: string): boolean =>
   sha256 === workflowDefinitionHash(definition) || sha256 === hashDefinition(definition, true);
+
+/**
+ * What a source reads that Frameleaf works out some time after a photo arrives (FL-1970, FL-2025). `sensitive` is the
+ * check for sensitive content: no condition names it, but every photo waits for it while it is on.
+ */
+export type WorkflowAnalysis = 'sensitive' | 'search' | 'faces' | 'text' | 'quality' | 'pets' | 'landmarks' | 'colors';
+
+const ANALYSIS_FIELDS: Partial<Record<keyof WorkflowSource['filter'], WorkflowAnalysis>> = {
+  personIds: 'faces',
+  personCategoryIds: 'faces',
+  hasPeople: 'faces',
+  ocr: 'text',
+  text: 'text',
+  technicalScore: 'quality',
+  petIds: 'pets',
+  landmarkIds: 'landmarks',
+  color: 'colors',
+  hasTransparency: 'colors',
+};
+
+/** The analyses the conditions of these sources wait for, "any of" branches included. */
+export const workflowAnalyses = (sources: Array<WorkflowSource | null | undefined>): Set<WorkflowAnalysis> => {
+  const analyses = new Set<WorkflowAnalysis>();
+  for (const source of sources) {
+    if (source?.semantic) analyses.add('search');
+    for (const branch of [source?.filter ?? {}, ...(source?.filter?.or ?? [])]) {
+      for (const [field, condition] of Object.entries(branch)) {
+        const analysis = ANALYSIS_FIELDS[field as keyof typeof ANALYSIS_FIELDS];
+        if (analysis && condition !== undefined) analyses.add(analysis);
+      }
+    }
+  }
+  return analyses;
+};

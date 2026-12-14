@@ -2,6 +2,7 @@ import { type LockedKeyFile, generateKeyPair, unwrapKey, wrapKey } from '@framel
 import { BadRequestException, ConflictException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { hash } from 'bcrypt';
 import { DateTime } from 'luxon';
+import type { IncomingHttpHeaders } from 'node:http';
 import type { UserMetadataItem } from 'src/types.js';
 import { SALT_ROUNDS } from 'src/constants.js';
 import { UserAdmin } from 'src/database.js';
@@ -1103,6 +1104,32 @@ describe(AuthService.name, () => {
           metadata: { adminRoute: false, sharedLinkRoute: false, uri: 'test' },
         }),
       ).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it('refuses a page of another origin that relies on the cookie, but not one that sends the session itself', async () => {
+      const session = SessionFactory.create();
+      mocks.session.getByToken.mockResolvedValue({
+        id: session.id,
+        updatedAt: session.updatedAt,
+        user: UserFactory.create(),
+        pinExpiresAt: null,
+        appVersion: null,
+      });
+      const from = (headers: IncomingHttpHeaders) =>
+        sut.authenticate({
+          headers: { host: '192.168.1.10:2283', ...headers },
+          queryParams: {},
+          metadata: { adminRoute: false, sharedLinkRoute: false, uri: 'test' },
+        });
+      const cookie = 'immich_access_token=auth_token';
+
+      await expect(from({ cookie, origin: 'http://192.168.1.10:9000' })).rejects.toBeInstanceOf(ForbiddenException);
+      expect(mocks.session.getByToken).not.toHaveBeenCalled();
+
+      await expect(from({ cookie, origin: 'http://192.168.1.10:2283' })).resolves.toBeDefined();
+      await expect(
+        from({ cookie, authorization: 'Bearer auth_token', origin: 'http://192.168.1.10:9000' }),
+      ).resolves.toBeDefined();
     });
 
     it('should return an auth dto', async () => {

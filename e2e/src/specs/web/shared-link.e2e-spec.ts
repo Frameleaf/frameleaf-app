@@ -16,7 +16,7 @@ import { test, withAssetReadySetup } from 'src/web-test.js';
 
 /** A fresh album link and a way to revoke it from the owner's side while a viewer has it open. */
 const revokeLater = async (accessToken: string, albumId: string) => {
-  const link = await utils.createSharedLink(accessToken, { type: SharedLinkType.Album, albumId });
+  const link = await utils.createSharedLink(accessToken, { type: SharedLinkType.Album, albumId, allowUpload: true });
   const revoke = () => removeSharedLink({ id: link.id }, { headers: asBearerAuth(accessToken) });
   return { link, revoke };
 };
