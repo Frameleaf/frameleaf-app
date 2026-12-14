@@ -758,19 +758,51 @@ describe(SearchService.name, () => {
         expect(mocks.search.searchSmart).not.toHaveBeenCalled();
       });
 
-      it('still refuses a request that is not allowed, whatever its words', async () => {
-        for (const dto of [
-          { query: '"', suppressedOnly: true },
-          { query: '"', suppressedOnly: true, filter: {} },
-        ]) {
-          await expect(sut.searchSmart(authStub.user1, dto)).rejects.toBeInstanceOf(BadRequestException);
-          await expect(sut.searchSmartStatistics(authStub.user1, dto)).rejects.toBeInstanceOf(BadRequestException);
+      describe('someone without access', () => {
+        const id = newUuid();
+        const lockedFilter = { visibility: { eq: AssetVisibility.Locked } };
+        const asked = { words: { query: 'lake' }, punctuation: { query: '"' }, 'a photo': { queryAssetId: id } };
+        const refused = [
+          ['Locked', { visibility: AssetVisibility.Locked }, UnauthorizedException],
+          ['a Locked filter', { filter: lockedFilter }, UnauthorizedException],
+          ['a Locked filter in a branch', { filter: { or: [lockedFilter] } }, UnauthorizedException],
+          ['suppressedOnly', { suppressedOnly: true }, BadRequestException],
+          ['suppressedOnly with a filter', { suppressedOnly: true, filter: {} }, BadRequestException],
+          ['an album they cannot read', { filter: { albumIds: { any: [id] } } }, BadRequestException],
+        ] as const;
+
+        const expectRefused = async (dto: object, error: typeof BadRequestException | typeof UnauthorizedException) => {
+          await expect(sut.searchSmart(authStub.user1, dto)).rejects.toBeInstanceOf(error);
+          await expect(sut.searchSmartStatistics(authStub.user1, dto)).rejects.toBeInstanceOf(error);
+          expect(mocks.search.searchSmart).not.toHaveBeenCalled();
+          expect(mocks.search.searchSmartV3).not.toHaveBeenCalled();
+          expect(mocks.search.searchSmartCount).not.toHaveBeenCalled();
+          expect(mocks.search.searchSmartCountV3).not.toHaveBeenCalled();
+        };
+
+        for (const [by, search] of Object.entries(asked)) {
+          it.each(refused)(`is refused %s in a search and its count, asked by ${by}`, async (_name, dto, error) => {
+            // the photo itself is theirs, so only the rest of the request is refused
+            mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([id]));
+            mocks.search.getEmbedding.mockResolvedValue({
+              assetId: id,
+              embedding: '[1, 2, 3]',
+              producerAdmissionKey: 'test',
+              producerModelKey: null,
+            });
+            await expectRefused({ ...search, ...dto }, error);
+          });
         }
-        const album = { query: '"', filter: { albumIds: { any: [newUuid()] } } };
-        await expect(sut.searchSmart(authStub.user1, album)).rejects.toBeInstanceOf(BadRequestException);
-        await expect(sut.searchSmartStatistics(authStub.user1, album)).rejects.toBeInstanceOf(BadRequestException);
-        const locked = { query: '"', visibility: AssetVisibility.Locked };
-        await expect(sut.searchSmartStatistics(authStub.user1, locked)).rejects.toBeInstanceOf(UnauthorizedException);
+
+        it('is refused photos like one they cannot read', async () => {
+          mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set());
+          await expectRefused({ queryAssetId: id }, BadRequestException);
+          await expectRefused({ queryAssetId: id, filter: {} }, BadRequestException);
+          expect(mocks.search.getEmbedding).not.toHaveBeenCalled();
+        });
+      });
+
+      it('refuses a broken cursor, whatever the words', async () => {
         await expect(sut.searchSmart(authStub.user1, { query: '"', filter: {}, cursor: 'nonsense' })).rejects.toThrow(
           'Invalid cursor',
         );

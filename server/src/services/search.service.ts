@@ -370,13 +370,14 @@ export class SearchService extends BaseService {
     if (dto.queryAssetId) {
       await this.requireAccess({ auth, permission: Permission.AssetRead, ids: [dto.queryAssetId] });
     }
+    if (dto.visibility === AssetVisibility.Locked) {
+      requireElevatedPermission(auth);
+    }
     requireSuppressedOnlyAccess(auth, dto.suppressedOnly);
     if (dto.query && !hasSearchWords(dto.query)) {
-      // checked as the search itself is
       if (isNewShapeRequest(dto)) {
+        // checked as the search itself is
         await this.resolveSearchScopeV3(auth, dto);
-      } else if (dto.visibility === AssetVisibility.Locked) {
-        requireElevatedPermission(auth);
       }
       return { total: 0, capped: false };
     }
