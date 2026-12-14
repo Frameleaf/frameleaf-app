@@ -221,8 +221,8 @@ export function locksPhotos(draft: WorkflowDraft, methods: PluginMethodResponseD
     }
     const name = findMethod(methods, step.method)?.name;
     return (
-      (name === 'assetLock' && step.config.inverse !== true) ||
-      (name === 'assetVisibility' && step.config.visibility === AssetVisibility.Locked)
+      (name === 'assetLock' && step.config?.inverse !== true) ||
+      (name === 'assetVisibility' && step.config?.visibility === AssetVisibility.Locked)
     );
   });
 }
