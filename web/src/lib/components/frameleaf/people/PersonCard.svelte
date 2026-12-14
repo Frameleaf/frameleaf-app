@@ -9,6 +9,7 @@
   import {
     mdiCakeVariantOutline,
     mdiCallMerge,
+    mdiCheck,
     mdiDotsVertical,
     mdiEyeOffOutline,
     mdiEyeOutline,
@@ -24,6 +25,9 @@
    * Frameleaf People grid card (FL-37), ported from the prototype's `pl-card` in
    * design/frameleaf/template/src/People.jsx:861-931 (menu labels 720-764). Every action calls
    * the caller's handler; this component performs no network call of its own.
+   *
+   * FL-2141: while the page is selecting people the whole card is one tick target, and renaming and
+   * the menu step aside.
    */
 
   interface Props {
@@ -38,6 +42,10 @@
     onToggleHide: () => void;
     onMerge: () => void;
     onSetBirthday: () => void;
+    /** The page is selecting people to hide: the card ticks instead of opening. */
+    selecting?: boolean;
+    selected?: boolean;
+    onToggleSelect?: (event: MouseEvent) => void;
   }
 
   let {
@@ -52,93 +60,123 @@
     onToggleHide,
     onMerge,
     onSetBirthday,
+    selecting = false,
+    selected = false,
+    onToggleSelect,
   }: Props = $props();
 
   const unnamed = $derived(isUnnamedPerson(person));
   const name = $derived(unnamed ? $t('unnamed_person') : person.name);
 </script>
 
-<article class="pl-card" class:is-hidden={person.isHidden} class:is-editing={editing}>
-  <button
-    type="button"
-    class="pl-face"
-    style:--pl-face-size="{size}px"
-    aria-label={$t('frameleaf_people_open_person', { values: { name } })}
-    onclick={onOpen}
-  >
-    <PersonAvatar {person} {size} fluid heroKey="person:{person.id}" />
-    {#if person.isFavorite}
-      <span class="pl-badge favorite" title={$t('favorite')}>
-        <Icon icon={mdiHeart} size="14" aria-hidden="true" />
+{#snippet face()}
+  <PersonAvatar {person} {size} fluid heroKey="person:{person.id}" />
+  {#if person.isFavorite}
+    <span class="pl-badge favorite" title={$t('favorite')}>
+      <Icon icon={mdiHeart} size="14" aria-hidden="true" />
+    </span>
+  {/if}
+  {#if person.isHidden}
+    <span class="pl-badge hidden-badge" title={$t('frameleaf_people_hidden_badge')}>
+      <Icon icon={mdiEyeOffOutline} size="14" aria-hidden="true" />
+    </span>
+  {/if}
+{/snippet}
+
+{#if selecting}
+  <article class="pl-card is-selecting" class:is-hidden={person.isHidden} class:is-selected={selected}>
+    <button
+      type="button"
+      class="pl-select"
+      aria-pressed={selected}
+      aria-label={$t('frameleaf_people_select_person', { values: { name } })}
+      onclick={onToggleSelect}
+    >
+      <span class="pl-check" aria-hidden="true">
+        {#if selected}<Icon icon={mdiCheck} size="16" />{/if}
       </span>
-    {/if}
-    {#if person.isHidden}
-      <span class="pl-badge hidden-badge" title={$t('frameleaf_people_hidden_badge')}>
-        <Icon icon={mdiEyeOffOutline} size="14" aria-hidden="true" />
+      <span class="pl-face" style:--pl-face-size="{size}px">{@render face()}</span>
+      <span class="pl-meta">
+        <span class="pl-name-plain" class:unnamed>{name}</span>
+        {#if person.assetCount !== undefined}
+          <span class="pl-count">{$t('frameleaf_people_items_count', { values: { count: person.assetCount } })}</span>
+        {/if}
       </span>
-    {/if}
-  </button>
-  <div class="pl-meta">
-    {#if editing}
-      <PersonNameField
-        {person}
-        placeholder={unnamed ? $t('add_a_name') : $t('name')}
-        onCommit={onCommitRename}
-        onCancel={onCancelRename}
-      />
-    {:else if unnamed}
-      <button type="button" class="pl-add-name" onclick={onStartRename}>
-        <Icon icon={mdiPlus} size="14" aria-hidden="true" />
-        {$t('add_a_name')}
-      </button>
-    {:else}
-      <button
-        type="button"
-        class="pl-name"
-        title={$t('frameleaf_people_rename')}
-        aria-label={$t('frameleaf_people_rename_person', { values: { name } })}
-        onclick={onStartRename}
-      >
-        {name}
-      </button>
-    {/if}
-    {#if person.assetCount !== undefined}
-      <span class="pl-count">{$t('frameleaf_people_items_count', { values: { count: person.assetCount } })}</span>
-    {/if}
-  </div>
-  <div class="pl-menu">
-    <Menu label={$t('frameleaf_people_more_actions_for', { values: { name } })} align="end">
-      {#snippet trigger()}
-        <Icon icon={mdiDotsVertical} size="18" aria-hidden="true" />
-      {/snippet}
-      <MenuItem onSelect={onStartRename}>
-        <Icon icon={mdiPencilOutline} size="16" aria-hidden="true" />
-        <span>{unnamed ? $t('add_a_name') : $t('frameleaf_people_rename')}</span>
-      </MenuItem>
-      <MenuItem onSelect={onToggleFavorite}>
-        <Icon icon={person.isFavorite ? mdiHeartOffOutline : mdiHeartOutline} size="16" aria-hidden="true" />
-        <span>{person.isFavorite ? $t('frameleaf_people_remove_favorite') : $t('favorite')}</span>
-      </MenuItem>
-      <MenuItem onSelect={onToggleHide}>
-        <Icon icon={person.isHidden ? mdiEyeOutline : mdiEyeOffOutline} size="16" aria-hidden="true" />
-        <span>{person.isHidden ? $t('frameleaf_people_show_on_people') : $t('frameleaf_people_hide')}</span>
-      </MenuItem>
-      <hr />
-      <MenuItem onSelect={onMerge}>
-        <Icon icon={mdiCallMerge} size="16" aria-hidden="true" />
-        <span>{$t('frameleaf_people_merge_into')}</span>
-      </MenuItem>
-      <MenuItem onSelect={onSetBirthday}>
-        <Icon icon={mdiCakeVariantOutline} size="16" aria-hidden="true" />
-        <span
-          >{person.birthDate || person.deathDate
-            ? $t('frameleaf_people_dates_change')
-            : $t('frameleaf_people_dates_add')}</span
+    </button>
+  </article>
+{:else}
+  <article class="pl-card" class:is-hidden={person.isHidden} class:is-editing={editing}>
+    <button
+      type="button"
+      class="pl-face"
+      style:--pl-face-size="{size}px"
+      aria-label={$t('frameleaf_people_open_person', { values: { name } })}
+      onclick={onOpen}
+    >
+      {@render face()}
+    </button>
+    <div class="pl-meta">
+      {#if editing}
+        <PersonNameField
+          {person}
+          placeholder={unnamed ? $t('add_a_name') : $t('name')}
+          onCommit={onCommitRename}
+          onCancel={onCancelRename}
+        />
+      {:else if unnamed}
+        <button type="button" class="pl-add-name" onclick={onStartRename}>
+          <Icon icon={mdiPlus} size="14" aria-hidden="true" />
+          {$t('add_a_name')}
+        </button>
+      {:else}
+        <button
+          type="button"
+          class="pl-name"
+          title={$t('frameleaf_people_rename')}
+          aria-label={$t('frameleaf_people_rename_person', { values: { name } })}
+          onclick={onStartRename}
         >
-      </MenuItem>
-    </Menu>
-  </div>
-</article>
+          {name}
+        </button>
+      {/if}
+      {#if person.assetCount !== undefined}
+        <span class="pl-count">{$t('frameleaf_people_items_count', { values: { count: person.assetCount } })}</span>
+      {/if}
+    </div>
+    <div class="pl-menu">
+      <Menu label={$t('frameleaf_people_more_actions_for', { values: { name } })} align="end">
+        {#snippet trigger()}
+          <Icon icon={mdiDotsVertical} size="18" aria-hidden="true" />
+        {/snippet}
+        <MenuItem onSelect={onStartRename}>
+          <Icon icon={mdiPencilOutline} size="16" aria-hidden="true" />
+          <span>{unnamed ? $t('add_a_name') : $t('frameleaf_people_rename')}</span>
+        </MenuItem>
+        <MenuItem onSelect={onToggleFavorite}>
+          <Icon icon={person.isFavorite ? mdiHeartOffOutline : mdiHeartOutline} size="16" aria-hidden="true" />
+          <span>{person.isFavorite ? $t('frameleaf_people_remove_favorite') : $t('favorite')}</span>
+        </MenuItem>
+        <MenuItem onSelect={onToggleHide}>
+          <Icon icon={person.isHidden ? mdiEyeOutline : mdiEyeOffOutline} size="16" aria-hidden="true" />
+          <span>{person.isHidden ? $t('frameleaf_people_show_on_people') : $t('frameleaf_people_hide')}</span>
+        </MenuItem>
+        <hr />
+        <MenuItem onSelect={onMerge}>
+          <Icon icon={mdiCallMerge} size="16" aria-hidden="true" />
+          <span>{$t('frameleaf_people_merge_into')}</span>
+        </MenuItem>
+        <MenuItem onSelect={onSetBirthday}>
+          <Icon icon={mdiCakeVariantOutline} size="16" aria-hidden="true" />
+          <span
+            >{person.birthDate || person.deathDate
+              ? $t('frameleaf_people_dates_change')
+              : $t('frameleaf_people_dates_add')}</span
+          >
+        </MenuItem>
+      </Menu>
+    </div>
+  </article>
+{/if}
 
 <style>
   /* template/src/people.css `.pl-card` and friends. */
@@ -158,6 +196,68 @@
   }
   .pl-card.is-hidden .pl-face {
     opacity: 0.55;
+  }
+  /* FL-2141: select mode. The whole card is the button; a tick sits at its top left. */
+  .pl-card.is-selecting {
+    padding: 0;
+  }
+  .pl-card.is-selected,
+  .pl-card.is-selected:hover {
+    background: color-mix(in srgb, var(--fl-accent), transparent 80%);
+  }
+  .pl-select {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--fl-space-3);
+    width: 100%;
+    padding: var(--fl-space-5) var(--fl-space-3) var(--fl-space-4);
+    color: inherit;
+    font: inherit;
+    background: none;
+    border: 0;
+    border-radius: inherit;
+    cursor: pointer;
+    user-select: none;
+  }
+  .pl-select:focus-visible {
+    outline: var(--fl-focus-ring);
+    outline-offset: var(--fl-focus-offset);
+  }
+  .pl-check {
+    position: absolute;
+    top: var(--fl-space-3);
+    left: var(--fl-space-3);
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    color: var(--fl-accent-text);
+    background: var(--fl-canvas);
+    border: 2px solid var(--fl-muted);
+    border-radius: 50%;
+  }
+  .is-selected .pl-check {
+    background: var(--fl-accent);
+    border-color: var(--fl-accent);
+  }
+  .pl-name-plain {
+    max-width: 100%;
+    padding: var(--fl-space-1) var(--fl-space-3);
+    overflow: hidden;
+    color: var(--fl-text);
+    font-size: 16px;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    /* the rename button's border, so a card keeps its height when select mode starts */
+    border: 1px solid transparent;
+  }
+  .pl-name-plain.unnamed {
+    color: var(--fl-muted);
+    font-weight: 400;
   }
   .pl-face {
     position: relative;

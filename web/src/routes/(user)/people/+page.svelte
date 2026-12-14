@@ -45,6 +45,7 @@
     searchPerson,
     setMergeVerdict,
     setSplitVerdict,
+    updatePeople,
     updatePerson,
     type PeopleListItemDto,
     type PersonMergeSuggestionDto,
@@ -58,6 +59,7 @@
     mdiAccountOffOutline,
     mdiAccountOutline,
     mdiAccountSearchOutline,
+    mdiCheckboxMultipleMarkedOutline,
     mdiEyeOffOutline,
     mdiEyeOutline,
     mdiFamilyTree,
@@ -772,6 +774,89 @@
   };
   const handleToggleHidden = (person: PeopleListItemDto) => setHidden(person, !person.isHidden);
 
+  /*
+   * FL-2141: select several people and hide them at once (a parade leaves dozens of strangers here).
+   * Select turns the cards into tick targets; Shift-click takes everyone between two clicks. Only the
+   * people on screen count, so nobody a search or category has filtered out is hidden unseen.
+   */
+  let selecting = $state(false);
+  let pickedIds: string[] = $state([]);
+  let anchorId: string | undefined;
+  let hidingPicked = $state(false);
+  const ticked = $derived(cards.filter(({ id }) => pickedIds.includes(id)));
+  const shownUnnamed = $derived(cards.filter((person) => isUnnamedPerson(person) && !person.isHidden));
+  const stopSelecting = () => {
+    selecting = false;
+    pickedIds = [];
+    anchorId = undefined;
+  };
+  const togglePicked = (person: PeopleListItemDto, range: boolean) => {
+    const ids = cards.map(({ id }) => id);
+    const from = anchorId === undefined ? -1 : ids.indexOf(anchorId);
+    const to = ids.indexOf(person.id);
+    if (range && from !== -1) {
+      pickedIds = [...new Set([...pickedIds, ...ids.slice(Math.min(from, to), Math.max(from, to) + 1)])];
+    } else {
+      pickedIds = pickedIds.includes(person.id)
+        ? pickedIds.filter((id) => id !== person.id)
+        : [...pickedIds, person.id];
+    }
+    anchorId = person.id;
+  };
+  /** One request for them all; the people the server could not change are counted, not lost. */
+  const setHiddenForMany = async (ids: string[], isHidden: boolean) => {
+    const results = await updatePeople({ peopleUpdateDto: { people: ids.map((id) => ({ id, isHidden })) } });
+    const done = new Set(results.filter(({ success }) => success).map(({ id }) => id));
+    if (isCurrentView()) {
+      people = people.map((person) => (done.has(person.id) ? { ...person, isHidden } : person));
+      for (const person of people) {
+        if (done.has(person.id)) {
+          changedDuringReload?.set(person.id, person);
+        }
+      }
+    }
+    return { done: [...done], failed: ids.length - done.size };
+  };
+  const hidePicked = async () => {
+    const ids = ticked.filter((person) => !person.isHidden).map(({ id }) => id);
+    if (!isCurrentSession() || hidingPicked) {
+      return;
+    }
+    if (ids.length === 0) {
+      stopSelecting();
+      return;
+    }
+    hidingPicked = true;
+    try {
+      const { done, failed } = await setHiddenForMany(ids, true);
+      if (!isCurrentSession()) {
+        return;
+      }
+      stopSelecting();
+      if (failed > 0) {
+        toastManager.warning($t('frameleaf_people_bulk_hide_failed', { values: { count: failed } }));
+      }
+      if (done.length > 0) {
+        announce($t('frameleaf_people_bulk_hidden_status', { values: { count: done.length } }), async () => {
+          try {
+            const shown = await setHiddenForMany(done, false);
+            announce($t('frameleaf_people_bulk_shown_status', { values: { count: shown.done.length } }));
+          } catch (error) {
+            if (isCurrentSession()) {
+              handleError(error, $t('errors.unable_to_change_visibility', { values: { count: done.length } }));
+            }
+          }
+        });
+      }
+    } catch (error) {
+      if (isCurrentSession()) {
+        handleError(error, $t('errors.unable_to_change_visibility', { values: { count: ids.length } }));
+      }
+    } finally {
+      hidingPicked = false;
+    }
+  };
+
   const setFavorite = async (person: PeopleListItemDto, isFavorite: boolean, undoable = true) => {
     if (!isCurrentSession()) {
       return;
@@ -879,6 +964,21 @@
             <Icon icon={showHidden ? mdiEyeOutline : mdiEyeOffOutline} size={ICON_SIZE.lg} aria-hidden="true" />
             {showHidden ? $t('frameleaf_people_hide_hidden') : $t('frameleaf_people_show_hidden')}
           </FrameleafButton>
+          <!-- FL-2141: tick several people, then hide them together from the bar at the foot of the page. -->
+          <FrameleafButton
+            pressed={selecting}
+            onclick={() => {
+              if (selecting) {
+                stopSelecting();
+              } else {
+                selecting = true;
+                editingId = undefined;
+              }
+            }}
+          >
+            <Icon icon={mdiCheckboxMultipleMarkedOutline} size={ICON_SIZE.lg} aria-hidden="true" />
+            {$t('select')}
+          </FrameleafButton>
           <!-- FL-981: the prototype's People header (6g), between Show hidden and Choose who appears. -->
           <FrameleafButton onclick={() => goto(Route.familyTree())}>
             <Icon icon={mdiFamilyTree} size={ICON_SIZE.lg} aria-hidden="true" />
@@ -961,6 +1061,9 @@
             onToggleHide={() => handleToggleHidden(person)}
             onMerge={() => openDialog('merge', person)}
             onSetBirthday={() => openDialog('birthday', person)}
+            {selecting}
+            selected={selecting && pickedIds.includes(person.id)}
+            onToggleSelect={(event) => togglePicked(person, event.shiftKey)}
           />
         {/snippet}
       </PeopleInfiniteScroll>
@@ -998,6 +1101,34 @@
         title={$t('frameleaf_people_empty_title')}
         message={$t('frameleaf_people_empty_description')}
       />
+    {/if}
+    {#if selecting}
+      <footer class="pl-select-bar" aria-label={$t('frameleaf_people_selection_label')}>
+        <span class="pl-select-status" role="status" aria-live="polite">
+          {ticked.length > 0
+            ? $t('frameleaf_people_selected_count', { values: { count: ticked.length } })
+            : $t('frameleaf_people_select_hint')}
+        </span>
+        <div class="pl-select-actions">
+          {#if shownUnnamed.length > 0}
+            <FrameleafButton
+              onclick={() => (pickedIds = [...new Set([...pickedIds, ...shownUnnamed.map(({ id }) => id)])])}
+            >
+              <Icon icon={mdiAccountOffOutline} size={ICON_SIZE.lg} aria-hidden="true" />
+              {$t('frameleaf_people_select_unnamed', { values: { count: shownUnnamed.length } })}
+            </FrameleafButton>
+          {/if}
+          <FrameleafButton onclick={stopSelecting}>{$t('cancel')}</FrameleafButton>
+          <FrameleafButton
+            variant="primary"
+            disabled={ticked.length === 0 || hidingPicked}
+            onclick={() => void hidePicked()}
+          >
+            <Icon icon={mdiEyeOffOutline} size={ICON_SIZE.lg} aria-hidden="true" />
+            {$t('frameleaf_people_hide_selected', { values: { count: ticked.length } })}
+          </FrameleafButton>
+        </div>
+      </footer>
     {/if}
   </section>
 </UserPageLayout>
@@ -1124,6 +1255,30 @@
     gap: var(--fl-space-3);
     /* The one page gutter: the page area's 8px + --fl-page-inline = 24px desktop, 16px phone. */
     padding: 0 var(--fl-page-inline) 2.5rem;
+  }
+  /* FL-2141 (people.css `.pm-footer`): the selection bar stays at the foot of the window while the grid scrolls. */
+  .pl-select-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--fl-space-3);
+    margin: 0 calc(-1 * var(--fl-page-inline)) -2.5rem;
+    padding: var(--fl-space-3) var(--fl-page-inline);
+    background: color-mix(in srgb, var(--fl-canvas), transparent 8%);
+    backdrop-filter: blur(12px);
+    border-top: 1px solid var(--fl-border);
+  }
+  .pl-select-status {
+    color: var(--fl-muted);
+  }
+  .pl-select-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--fl-space-2);
   }
   @media (max-width: 700px) {
     /* people.css:1011-1016: the controls take the row under the title, the search field its own line. */
