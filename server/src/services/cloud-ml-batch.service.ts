@@ -281,7 +281,7 @@ export class CloudMlBatchService extends BaseService {
    * behind are settled; their cloud jobs can only be released once it is linked again.
    */
   private async queuePass() {
-    const { link, linked } = await readCloudLink(this);
+    const { link, linked } = await readCloudLink(this.gatewayDeps());
     if (linked || (link && (await this.hasWorkLeft()))) {
       await this.jobRepository.queue({ name: JobName.CloudMlDescriptionBatch, data: {} });
     } else {
