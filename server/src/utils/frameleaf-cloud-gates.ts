@@ -16,7 +16,7 @@ export const CLOUD_GATES = Object.freeze({
   relayNeedsCloud:
     'Connecting through Frameleaf is part of Frameleaf Cloud. Without it, this server is reached directly.',
   backupNeedsCloud: 'Cloud Backup is part of Frameleaf Cloud.',
-  buddyNeedsLicence: 'Buddy Backup needs a Server licence on both servers. Frameleaf Cloud includes one.',
+  buddyNeedsLicence: 'Buddy Backup needs a Server license on both servers. An Individual license does not cover it.',
   creditShort: (holdUsd: number, availableUsd: number) =>
     `This job needs ${usd(holdUsd)} held and only ${usd(availableUsd)} of AI credit is available. Add AI credit first.`,
   dailyCap: (capUsd: number) =>

@@ -116,7 +116,7 @@ describe('Frameleaf Cloud landing (FL-367)', () => {
     expect(screen.getByText('Plan active')).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Needs a license, Server or Individual, then $9.99 a month per TB, or $92.91 a year (7% off with a Server license)',
+        'Needs a license, then $9.99 a month or $99.90 a year per TB, less 7% with a Server license or 5% with an Individual one',
       ),
     ).toBeInTheDocument();
   });
