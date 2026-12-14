@@ -160,7 +160,8 @@
       title: isDark ? $t('light_theme') : $t('dark_theme'),
       icon: isDark ? mdiWhiteBalanceSunny : mdiMoonWaningCrescent,
       shortcut: 'shift+t',
-      keywords: [$t('theme')],
+      // FL-2114: found by either theme's name, whichever one it switches to
+      keywords: [$t('theme'), $t('dark'), $t('light')],
       run: () => themeManager.toggle(),
     },
     ...(onToggleLocked

@@ -81,6 +81,20 @@ describe('SearchEntry', () => {
     ]);
   });
 
+  it('finds the theme switch by the name of either theme (FL-2114)', async () => {
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+      this.open = true;
+    };
+    Element.prototype.scrollIntoView ??= () => {};
+    render(SearchEntry);
+
+    await fireEvent.keyDown(document, { key: 'p', ctrlKey: true, shiftKey: true });
+    for (const value of ['>dark', '>light']) {
+      await fireEvent.input(await screen.findByRole('combobox'), { target: { value } });
+      expect(await screen.findByRole('option', { name: /dark_theme/ })).toBeInTheDocument();
+    }
+  });
+
   it('draws nothing on settings pages, and the shortcut still reaches the page’s own field', async () => {
     app.page.url = new URL('http://localhost/user-settings?area=care');
     const field = document.createElement('input');

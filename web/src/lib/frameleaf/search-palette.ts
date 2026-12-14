@@ -554,6 +554,12 @@ const resolveToken = (
         filter.mediaKinds = { ...current, [group]: [...new Set([...(current[group] ?? []), kind])] };
         return { display: value, fields: ['mediaKinds'] };
       }
+      // FL-2114: is:video and is:photo, as type: names them
+      const type = TYPE_WORDS[value.toLowerCase()];
+      if (type) {
+        filter.type = withStringValues(filter.type as StringListCondition, [type], exclude);
+        return { display: type, fields: ['type'] };
+      }
       if (!/^(fav|favou?rites?)$/i.test(value)) {
         return null;
       }
@@ -625,7 +631,10 @@ export const tokenLabel = ($t: MessageFormatter, token: Pick<PaletteToken, 'key'
     }
     case 'is': {
       const kind = mediaKindForWord(value);
-      label = kind ? $t(mediaKindInfo(kind)!.labelKey) : $t('favorites');
+      const type = TYPE_WORDS[value.toLowerCase()];
+      label = kind
+        ? $t(mediaKindInfo(kind)!.labelKey)
+        : $t(type ? (type === AssetTypeEnum.Video ? 'videos' : 'photos') : 'favorites');
       break;
     }
     case 'albums': {

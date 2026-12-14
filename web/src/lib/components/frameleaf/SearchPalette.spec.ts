@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { goto } from '$app/navigation';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { emptyDiscoveryQuery, type DiscoveryQuery } from '$lib/components/discovery/query';
+import { buildCommandIndex } from '$lib/frameleaf/command-palette';
 import { FILTER_APPLY_EVENT } from '$lib/frameleaf/search-shortcuts';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
@@ -393,6 +394,35 @@ describe('SearchPalette', () => {
         expect.anything(),
       ),
     );
+  });
+
+  it('offers an album or a pet by name, and not settings that only share its letters (FL-2114)', async () => {
+    sdkMock.getAllPets.mockResolvedValue([{ id: 'pet-1', name: 'Max' }] as never);
+    const onCommand = vi.fn();
+    const commandIndex = buildCommandIndex({
+      settings: [{ id: 'theme', title: 'Set up my theme rules', href: '/user-settings' }],
+    });
+    const { input } = setup(emptyDiscoveryQuery(), { commandIndex, onCommand });
+
+    await type(input, 'summer');
+    expect(await screen.findByRole('option', { name: /Summer trip/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Set up my theme rules/ })).toBeNull();
+
+    await type(input, 'max');
+    await fireEvent.click(await screen.findByRole('option', { name: /Max/ }));
+    expect(onCommand).toHaveBeenCalledWith(expect.objectContaining({ href: '/pets/pet-1' }));
+  });
+
+  it('offers no results to show until something is asked for (FL-2114)', async () => {
+    const { input, onClose } = setup();
+    await waitFor(() => expect(sdkMock.searchAssetStatistics).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: /^Show / })).toBeNull();
+    await fireEvent.keyDown(input, { key: 'Enter' });
+    expect(goto).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await type(input, 'beach');
+    expect(await screen.findByRole('button', { name: /^Show / })).toBeInTheDocument();
   });
 
   it('hands a leading ">" to the command palette', async () => {
