@@ -1689,7 +1689,7 @@ describe(AssetDevelopService.name, () => {
       await expect(sut.handleRender({ id: revision.id })).resolves.toBe(JobStatus.Skipped);
 
       expect(mocks.storage.rename).not.toHaveBeenCalled();
-      expect(mocks.storage.unlink).toHaveBeenCalledTimes(4);
+      expect(mocks.storage.unlink).toHaveBeenCalledTimes(5);
       expect(developRepository.update).toHaveBeenCalledWith(revision.id, {
         status: AssetDevelopRevisionStatus.Cancelled,
         progress: 0,

@@ -62,7 +62,8 @@ from
       (r."masterPath"),
       (r."previewPath"),
       (r."hdrMasterPath"),
-      (r."hdrPreviewPath")
+      (r."hdrPreviewPath"),
+      (r."thumbnailPath")
   ) as p (path)
 where
   r."assetId" = $4::uuid

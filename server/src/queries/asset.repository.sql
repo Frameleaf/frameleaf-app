@@ -1994,9 +1994,37 @@ select
   "asset"."originalPath",
   "asset"."originalFileName",
   "asset"."thumbhash",
-  "asset_file"."path" as "path",
   "asset_file"."renditionIdentity",
-  "asset_exif"."imageEncoding"
+  "asset_exif"."imageEncoding",
+  coalesce(
+    (
+      SELECT
+        saved."previewPath"
+      FROM
+        public.asset_develop_revision saved
+      WHERE
+        saved.id = (
+          SELECT
+            CASE
+              WHEN try."revisionId" IS NULL THEN working.id
+              ELSE try."baselineRevisionId"
+            END
+          FROM
+            public.asset_develop_revision working
+            LEFT JOIN public.asset_generative_edit try ON try."revisionId" = working.id
+            AND try."unsavedAt" IS NOT NULL
+          WHERE
+            working."assetId" = asset.id
+            AND working."isCurrent"
+        )
+        AND saved."ownerId" = asset."ownerId"
+        AND (
+          saved.status = 'rendered'
+          OR saved."hdrRenditionChecksum" IS NOT NULL
+        )
+    ),
+    asset_file.path
+  ) as "path"
 from
   "asset"
   left join "asset_file" on "asset"."id" = "asset_file"."assetId"
