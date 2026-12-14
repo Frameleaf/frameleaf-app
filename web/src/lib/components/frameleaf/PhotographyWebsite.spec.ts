@@ -95,6 +95,12 @@ it('keeps them on the page without a header', async () => {
 
 it('asks before a notification or another page takes unsaved edits with it (FL-2116)', async () => {
   vi.mocked(beforeNavigate).mockClear();
+  vi.mocked(siteRequest).mockResolvedValue({
+    revision: 's1',
+    site: { ...site, sections: ['cover', 'services'].map((id) => ({ id, on: true })) },
+    url: 'https://x/studio/cedar',
+    inquiries: [],
+  } as never);
   render(PhotographyWebsite, { shoots: [] });
   const to = { url: new URL('https://x/photography?section=inquiries') };
   const leave = () => {
