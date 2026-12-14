@@ -506,6 +506,33 @@ describe('a move never replaces an original or a sidecar (FL-1333)', () => {
     expect(mocks.storage.unlink.mock.calls).toEqual([[staged]]);
   });
 
+  it.each([true, false])('replaces a former sidecar across filesystems only once it has a copy (%s)', async (saved) => {
+    const { core, mocks } = prepare(AssetFileType.Sidecar);
+    const displaces = { backUp: vi.fn().mockResolvedValue(saved), restore: vi.fn().mockResolvedValue(undefined) };
+    mocks.storage.link.mockRejectedValue(error('EEXIST'));
+    mocks.storage.isOtherLinkOf.mockResolvedValue(false);
+    mocks.storage.rename.mockRejectedValueOnce(error('EXDEV'));
+    mocks.crypto.hashFile.mockResolvedValue(Buffer.alloc(32, 1));
+
+    await expect(
+      core.moveFile({ entityId: 'asset', pathType: AssetFileType.Sidecar, oldPath, newPath, displaces }),
+    ).resolves.toBe(saved);
+
+    if (saved) {
+      expect(mocks.storage.rename.mock.calls).toEqual([
+        [oldPath, newPath],
+        [staged, newPath],
+      ]);
+      // the attempt that met another filesystem changed nothing, so its copy went
+      expect(displaces.restore).toHaveBeenCalledTimes(1);
+      expect(displaces.backUp).toHaveBeenCalledTimes(2);
+      expect(mocks.storage.unlink.mock.calls).toEqual([[oldPath]]);
+    } else {
+      expect(mocks.storage.rename).not.toHaveBeenCalled();
+      expect(mocks.storage.unlink).not.toHaveBeenCalled();
+    }
+  });
+
   describe.each([
     { pathType: AssetPathType.Original, request: { entityId: 'asset', assetInfo } },
     { pathType: PersonPathType.Face, request: { entityId: 'person', ownerId: 'owner' } },
