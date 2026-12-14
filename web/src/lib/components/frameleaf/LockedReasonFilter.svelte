@@ -29,8 +29,7 @@
     gap: var(--fl-space-2);
   }
   /*
-   * Phones: the page's title bar is one row, so the choices stay on one line and scroll sideways
-   * instead of wrapping out of the bar. They take the room the title leaves, so the title is whole.
+   * Phones: the choices stay on one line and scroll sideways instead of taking several.
    */
   @media (max-width: 767px) {
     .fl-locked-filter {

@@ -17,6 +17,7 @@
   import { formatDate } from '$lib/frameleaf/date-format';
   import BulkAlbumDialog from '$lib/components/frameleaf/BulkAlbumDialog.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import { mayAddToAlbums } from '$lib/frameleaf/locked-access';
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import { mediaDate } from '$lib/components/frameleaf/media/boards-media';
@@ -105,6 +106,10 @@
     // The panel can move to another item while a request is pending.
     const { assetId } = item;
     return run(async () => {
+      // FL-2107: a locked album locks what is added to it
+      if (!(await mayAddToAlbums(albumIds))) {
+        return;
+      }
       let refused = false;
       for (const albumId of albumIds) {
         const result = await addAssetsToAlbum({ id: albumId, bulkIdsDto: { ids: [assetId] } });

@@ -35,6 +35,7 @@ import {
 } from '$lib/frameleaf/bulk-operations';
 import { durableBulkTracker, type DurableBulkTracker } from '$lib/frameleaf/durable-bulk-tracker.svelte';
 import type { BulkOperationRecord, LibrarySessionAction, LibraryViewState } from '$lib/frameleaf/library-session';
+import { ensureLockedPin, mayAddToAlbums, withUnlockedSession } from '$lib/frameleaf/locked-access';
 import { downloadArchive } from '$lib/utils/asset-utils';
 import { handleError } from '$lib/utils/handle-error';
 import { getFormatter } from '$lib/utils/i18n';
@@ -189,6 +190,11 @@ export class BulkController {
           run: async () => {
             const entry = result.undo!;
             this.undo = null;
+            if (entry.action === 'unmark-sensitive') {
+              // FL-2107: taking photos back out of Locked needs the PIN; without it they stay there
+              await withUnlockedSession(() => this.run(entry.action, entry.ids, entry.payload));
+              return;
+            }
             await this.run(entry.action, entry.ids, entry.payload);
           },
         }
@@ -233,6 +239,19 @@ export class BulkController {
   }
 
   /**
+   * FL-2107: locking asks for a PIN first when the account has none; without one nothing is locked. Adding to a
+   * locked album locks too. Undefined for an action that never locks, so it starts without waiting.
+   */
+  #pinCheck(action: BulkActionId, payload?: BulkPayload): Promise<boolean> | undefined {
+    if (action === 'mark-sensitive') {
+      return ensureLockedPin();
+    }
+    const albums = action === 'add-to-album' ? (payload?.albumIds ?? [payload?.albumId]) : [payload?.targetAlbumId];
+    const targets = albums.filter((id) => id !== undefined);
+    return targets.length > 0 ? mayAddToAlbums(targets) : undefined;
+  }
+
+  /**
    * Run an action over an explicit selection.
    *
    * Returns the result for an action run here, and null for one handed to the server: its outcome
@@ -240,6 +259,10 @@ export class BulkController {
    */
   async run(action: BulkActionId, ids: string[], payload?: BulkPayload): Promise<BulkResult | null> {
     if (ids.length === 0) {
+      return null;
+    }
+    const pinCheck = this.#pinCheck(action, payload);
+    if (pinCheck && !(await pinCheck)) {
       return null;
     }
     if (shouldRunDurably(action, ids.length, payload)) {
@@ -316,6 +339,10 @@ export class BulkController {
       requestId?: string;
     } = {},
   ): Promise<void> {
+    const pinCheck = this.#pinCheck(action, payload);
+    if (pinCheck && !(await pinCheck)) {
+      return;
+    }
     // A durable job takes one album, so several albums are one job each, shown separately in Activity.
     if (payload?.albumIds && payload.albumIds.length > 1) {
       for (const albumId of payload.albumIds) {

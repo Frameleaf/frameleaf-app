@@ -2,6 +2,8 @@ import { AssetVisibility, updateAsset, lockAssets, unlockAssets, type AssetRespo
 import { toastManager } from '@frameleaf/ui';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { AssetAction } from '$lib/constants';
+import { ensureLockedPin } from '$lib/frameleaf/locked-access';
+import { toastUndo } from '$lib/frameleaf/toast';
 import { handleError } from '$lib/utils/handle-error';
 import { toTimelineAsset } from '$lib/utils/timeline-util';
 import { assetFactory } from '@test-data/factories/asset-factory';
@@ -22,6 +24,8 @@ vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   lockAssets: lockRequest,
   unlockAssets: vi.fn(),
 }));
+vi.mock('$lib/frameleaf/locked-access', () => ({ ensureLockedPin: vi.fn(), undoLock: vi.fn() }));
+vi.mock('$lib/frameleaf/toast', () => ({ toastUndo: vi.fn() }));
 vi.mock('$lib/utils/handle-error', () => ({ handleError: vi.fn() }));
 
 beforeEach(() => {
@@ -30,6 +34,8 @@ beforeEach(() => {
   lockRequest.mockReset();
   vi.mocked(unlockAssets).mockReset();
   vi.mocked(handleError).mockClear();
+  vi.mocked(ensureLockedPin).mockReset().mockResolvedValue(true);
+  vi.mocked(toastUndo).mockReset();
   vi.spyOn(toastManager, 'primary').mockImplementation(() => {});
 });
 
@@ -93,6 +99,31 @@ it.each([false, true])('lock completion retains its target and direction (locked
     }),
   );
   expect(mutation).toHaveBeenCalledWith({ bulkIdsDto: { ids: [first.id] } });
+});
+
+it('locks nothing, and leaves the photo open, when the person will not set a PIN (FL-2107)', async () => {
+  vi.mocked(ensureLockedPin).mockResolvedValue(false);
+  const props = { onAction: vi.fn(), preAction: vi.fn() };
+  render(SetVisibilityAction, {
+    ...props,
+    asset: toTimelineAsset(assetFactory.build({ visibility: AssetVisibility.Timeline })),
+  });
+  await fireEvent.click(screen.getByRole('menuitem'));
+  await waitFor(() => expect(ensureLockedPin).toHaveBeenCalled());
+  expect(props.preAction).not.toHaveBeenCalled();
+  expect(lockAssets).not.toHaveBeenCalled();
+  expect(props.onAction).not.toHaveBeenCalled();
+});
+
+it('says the photo moved to Locked, with Undo (FL-2107)', async () => {
+  lockRequest.mockResolvedValueOnce(undefined);
+  render(SetVisibilityAction, {
+    onAction: vi.fn(),
+    preAction: vi.fn(),
+    asset: toTimelineAsset(assetFactory.build({ visibility: AssetVisibility.Timeline })),
+  });
+  await fireEvent.click(screen.getByRole('menuitem'));
+  await waitFor(() => expect(toastUndo).toHaveBeenCalledWith('frameleaf_lock_done', expect.any(Function)));
 });
 
 it('visibility direction follows a replacement asset before invocation', async () => {

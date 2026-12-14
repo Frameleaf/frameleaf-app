@@ -10,6 +10,7 @@ import {
   type LibrarySession,
   type LibrarySessionAction,
 } from '$lib/frameleaf/library-session';
+import { ensureLockedPin, mayAddToAlbums, withUnlockedSession } from '$lib/frameleaf/locked-access';
 
 // The rest of the module stays real: the date helper's stores load through it (FL-1805).
 vi.mock('$lib/utils/i18n', async (original) => ({
@@ -17,6 +18,11 @@ vi.mock('$lib/utils/i18n', async (original) => ({
   getFormatter: async () => (key: string) => key,
 }));
 vi.mock('$lib/utils/asset-utils', () => ({ downloadArchive: vi.fn() }));
+vi.mock('$lib/frameleaf/locked-access', () => ({
+  ensureLockedPin: vi.fn().mockResolvedValue(true),
+  mayAddToAlbums: vi.fn().mockResolvedValue(true),
+  withUnlockedSession: vi.fn((work: () => Promise<unknown>) => work().then(() => true)),
+}));
 vi.mock('$lib/utils/handle-error', () => ({ handleError: vi.fn() }));
 vi.mock('@frameleaf/ui', () => ({ toastManager: { primary: vi.fn(), danger: vi.fn(), warning: vi.fn() } }));
 // an HTTP refusal, as the generated SDK reports one
@@ -110,6 +116,40 @@ describe('the bulk controller', () => {
     // A favorite keeps the selection, so the next action can use it.
     await controller.run('favorite', ['c', 'other']);
     expect(session.selection).toEqual(['c', 'other']);
+  });
+
+  // FL-2107: nothing can open Locked without a PIN, so nothing goes in before there is one
+  it('locks nothing, and queues nothing, when the person will not set a PIN', async () => {
+    vi.mocked(ensureLockedPin).mockResolvedValueOnce(false).mockResolvedValueOnce(false);
+    api.lockAssets = vi.fn().mockResolvedValue(undefined);
+    await expect(controller.run('mark-sensitive', ['a'])).resolves.toBeNull();
+    await controller.runMatching('mark-sensitive', { filter: {} } as never);
+    expect(api.lockAssets).not.toHaveBeenCalled();
+    expect(api.createBulkMediaOperation).not.toHaveBeenCalled();
+  });
+
+  it('adds nothing to a locked album when the person will not set a PIN', async () => {
+    vi.mocked(mayAddToAlbums).mockResolvedValueOnce(false);
+    api.addAssetsToAlbum = vi.fn();
+    await expect(controller.run('add-to-album', ['a'], { albumId: 'locked' })).resolves.toBeNull();
+    expect(mayAddToAlbums).toHaveBeenCalledWith(['locked']);
+    expect(api.addAssetsToAlbum).not.toHaveBeenCalled();
+  });
+
+  it('offers Undo for a lock, which asks for the PIN before it takes the photos back out', async () => {
+    api.lockAssets = vi.fn().mockResolvedValue(undefined);
+    api.unlockAssets = vi.fn().mockResolvedValue(undefined);
+    const context = () => ({ stateById: { a: { isLocked: false }, b: { isLocked: true } } });
+    controller = new BulkController({ dispatch, gateway: api, queued, tracker, archive: archive as never, context });
+    await controller.run('mark-sensitive', ['a', 'b']);
+
+    vi.mocked(withUnlockedSession).mockResolvedValueOnce(false);
+    await controller.undo!.run();
+    expect(api.unlockAssets).not.toHaveBeenCalled();
+
+    await controller.run('mark-sensitive', ['a', 'b']);
+    await controller.undo!.run();
+    expect(api.unlockAssets).toHaveBeenCalledWith({ bulkIdsDto: { ids: ['a'] } });
   });
 
   it('offers restore as the undo for a trashed selection and runs it against the same ids', async () => {

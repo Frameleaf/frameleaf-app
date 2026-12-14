@@ -22,7 +22,7 @@
   import WorkflowAutomation from '$lib/components/frameleaf/WorkflowAutomation.svelte';
   import { advancedKinds, advancedReason, createBlock } from '$lib/frameleaf/automation-canvas';
   import { reconcileSavedDraftIds } from '$lib/frameleaf/automation-tree';
-  import { automationTriggerLabel, libraryRunConfirmation } from '$lib/frameleaf/automations';
+  import { automationHasPin, automationTriggerLabel, libraryRunConfirmation } from '$lib/frameleaf/automations';
   import '$lib/frameleaf/automations.css';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import {
@@ -276,6 +276,9 @@
     }
     const run = runsOnLibrary;
     try {
+      if ((draft.enabled || run) && !(await automationHasPin(draft, methods))) {
+        return;
+      }
       // a run on the library is confirmed before anything is saved or run; the count is quoted only while
       // it is the preview of this very draft (`match`)
       if (run && !(await confirmFrameleaf(libraryRunConfirmation(draft, methods, $t, match)))) {

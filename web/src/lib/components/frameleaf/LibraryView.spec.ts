@@ -1061,6 +1061,11 @@ describe('LibraryView', () => {
       expect(screen.queryByTestId('library-status-bar')).not.toBeInTheDocument();
     });
 
+    it('keeps the toolbar when the page itself is showing only part of its photos (FL-2107)', async () => {
+      await setupLibrary({ options: { visibility: AssetVisibility.Locked }, narrowed: true });
+      expect(await screen.findByTestId('frameleaf-results-toolbar')).toBeInTheDocument();
+    });
+
     it('brings the toolbar and the Thumbnail size bar back once the page has photos', async () => {
       sdkMock.getTimeBuckets.mockResolvedValue(SOME_PHOTOS);
       await setupLibrary({ options: { isFavorite: true }, destination: { kind: 'favorites' } });

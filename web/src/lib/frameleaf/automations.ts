@@ -1,4 +1,5 @@
 import {
+  AssetVisibility,
   type PluginMethodResponseDto,
   type PluginTemplateBlankDto,
   type PluginTemplateResponseDto,
@@ -8,6 +9,7 @@ import {
 } from '@frameleaf/sdk';
 import type { MessageFormatter } from 'svelte-i18n';
 import { activeFilterFields, emptyDiscoveryQuery } from '$lib/components/discovery/query';
+import { ensureLockedPin } from '$lib/frameleaf/locked-access';
 import {
   cloneJson,
   draftActions,
@@ -210,6 +212,27 @@ export function automationSummary(
   }
   return `${clauses.join(', ')}.`;
 }
+
+/** Whether a step that is on puts photos in Locked, at the top level or inside a branch. */
+export function locksPhotos(draft: WorkflowDraft, methods: PluginMethodResponseDto[]): boolean {
+  return automationParts(draft, methods).actions.some(({ step }) => {
+    if (!step.enabled) {
+      return false;
+    }
+    const name = findMethod(methods, step.method)?.name;
+    return (
+      (name === 'assetLock' && step.config.inverse !== true) ||
+      (name === 'assetVisibility' && step.config.visibility === AssetVisibility.Locked)
+    );
+  });
+}
+
+/**
+ * FL-2107: an automation that locks photos asks for a PIN before it is turned on or run, when the account has
+ * none. False when the person cancels: it must not start.
+ */
+export const automationHasPin = async (draft: WorkflowDraft, methods: PluginMethodResponseDto[]): Promise<boolean> =>
+  !locksPhotos(draft, methods) || (await ensureLockedPin());
 
 // FL-1971: moving to the Trash is a big change too (it is never a permanent delete)
 const LIBRARY_CHANGING_ACTIONS = new Set(['assetLock', 'assetVisibility', 'assetArchive', 'assetTrash']);

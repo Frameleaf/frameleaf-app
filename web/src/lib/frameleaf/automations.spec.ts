@@ -13,6 +13,7 @@ import {
   draftFromTemplate,
   filterTemplates,
   givesUpIn,
+  locksPhotos,
   templateBlankLabel,
   templateKeyName,
   templateText,
@@ -49,6 +50,20 @@ const methods = [
 const draftWith = (keys: string[], trigger = 'AssetCreate'): WorkflowDraft => ({
   ...emptyDraft(trigger),
   steps: keys.map((method) => ({ method, config: {}, enabled: true, extra: {}, storedSecrets: [] })),
+});
+
+it('knows an automation that locks photos, so it can ask for a PIN first (FL-2107)', () => {
+  const locking = [...methods, method('assetLock', 'Lock it'), method('assetVisibility', 'Set visibility')];
+  const step = (name: string, config = {}, enabled = true): WorkflowDraft => ({
+    ...emptyDraft('AssetCreate'),
+    steps: [{ method: `core#${name}`, config, enabled, extra: {}, storedSecrets: [] }],
+  });
+  expect(locksPhotos(step('assetLock'), locking)).toBe(true);
+  expect(locksPhotos(step('assetVisibility', { visibility: 'locked' }), locking)).toBe(true);
+  expect(locksPhotos(step('assetLock', { inverse: true }), locking)).toBe(false);
+  expect(locksPhotos(step('assetLock', {}, false), locking)).toBe(false);
+  expect(locksPhotos(step('assetVisibility', { visibility: 'archive' }), locking)).toBe(false);
+  expect(locksPhotos(draftWith(['core#assetArchive']), locking)).toBe(false);
 });
 
 const legacyDocument = {

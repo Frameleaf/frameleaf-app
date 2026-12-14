@@ -67,6 +67,7 @@
     destination={{ kind: 'tag', id: node.id }}
     downloadFileName={namedArchiveName(node.name, $t('frameleaf_archive_name_tag'))}
     {tagOptions}
+    narrowed={directOnly}
     {onMutated}
     onOpen={(asset) => void navigate({ targetRoute: 'current', assetId: asset.id })}
   >

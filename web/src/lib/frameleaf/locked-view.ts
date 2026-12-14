@@ -23,6 +23,7 @@ export const LOCKED_FILTERS: readonly LockedFilter[] = [
 export const DEFAULT_LOCKED_FILTER: LockedFilter = 'all';
 
 const FILTER_LABEL_KEYS: Record<LockedFilter, Translations> = {
+  // not just "All": the timeline's own grouping has an All in the same toolbar (FL-2107)
   all: 'frameleaf_lock_filter_all',
   [AssetLockReason.FrameleafLockedFolder]: 'frameleaf_lock_filter_folder',
   [AssetLockReason.Marked]: 'frameleaf_lock_filter_marked',

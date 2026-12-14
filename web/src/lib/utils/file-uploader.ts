@@ -149,6 +149,13 @@ export const fileUploadHandler = async ({
   checksums,
   onResult,
 }: FileUploadHandlerParams): Promise<string[]> => {
+  // FL-2107: a locked album locks what is uploaded into it
+  if (albumId && authManager.authenticated && !authManager.isSharedLink) {
+    const { mayAddToAlbums } = await import('$lib/frameleaf/locked-access');
+    if (!(await mayAddToAlbums([albumId]))) {
+      return [];
+    }
+  }
   const extensions = uploadExtensions(libraryScope);
   const context: UploadContext = {
     current: authManager.captureSession(),

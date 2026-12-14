@@ -822,6 +822,8 @@ describe('AlbumDirectory', () => {
   });
 
   it('locks an album from its menu only after asking (FL-1296)', async () => {
+    sdkMock.getAuthStatus.mockResolvedValue({ pinCode: true } as never);
+    sdkMock.searchAssets.mockResolvedValue({ assets: { items: [], nextCursor: null } } as never);
     sdkMock.updateAlbumInfo.mockResolvedValue({ ...rockies, isLocked: true });
     const onRefresh = vi.fn();
     renderWithTooltips(AlbumDirectory, { tree, onRefresh });
