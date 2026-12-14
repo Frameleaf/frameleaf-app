@@ -622,6 +622,40 @@ describe('downloadAssetFile', () => {
     vi.unstubAllGlobals();
   });
 
+  it('takes its own name back when a Retry answers with the original type', async () => {
+    const answer = (type: string, body: BodyInit | null) =>
+      new Response(body, { headers: { 'content-type': type, 'content-length': '3' } });
+    const broken = new ReadableStream({ start: (controller) => controller.error(new Error('cut off')) });
+    const answers = [answer('image/jpeg', broken), answer('image/png', 'png')];
+    vi.stubGlobal('fetch', () => Promise.resolve(answers.shift()));
+    vi.mocked(requestAsset).mockImplementation(async (_args, options) => (await options!.fetch!('/original')).blob());
+    const key = downloadAssetFile({ id: 'asset-1', filename: 'IMG_1.PNG', edited: true });
+    await vi.waitFor(() => expect(downloadManager.assets.get(key)?.status).toBe('error'));
+    expect(downloadManager.assets.get(key)?.name).toBe('IMG_1.jpg');
+    downloadManager.retry(key);
+    await vi.waitFor(() => expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), 'IMG_1.PNG'));
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps half a second between saves even when the page was busy', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(requestAsset).mockResolvedValue(new Blob(['jpg']));
+      for (const id of ['1', '2', '3']) {
+        downloadAssetFile({ id, filename: `${id}.jpg`, edited: false, size: 3 });
+      }
+      await vi.advanceTimersByTimeAsync(0);
+      expect(downloadBlob).toHaveBeenCalledTimes(1);
+      vi.setSystemTime(Date.now() + 5000);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(downloadBlob).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(downloadBlob).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('saves the file by itself after a Retry too', async () => {
     vi.mocked(requestAsset)
       .mockRejectedValueOnce(new Error('offline'))

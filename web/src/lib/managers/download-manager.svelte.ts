@@ -203,7 +203,7 @@ class DownloadManager {
   #tasks = new Map<string, DownloadTask>();
   /** Rows that save themselves once ready, with what saves them. */
   #savers = new Map<string, (file: Blob, name: string) => void>();
-  #nextSaveAt = 0;
+  #lastSaveAt = 0;
   #controllers = new Map<string, AbortController>();
   #files = new Map<string, Blob | StreamedDownload>();
   #waiters = new Map<string, Waiter[]>();
@@ -365,7 +365,7 @@ class DownloadManager {
     this.#controllers.clear();
     this.#tasks.clear();
     this.#savers.clear();
-    this.#nextSaveAt = 0;
+    this.#lastSaveAt = 0;
     this.#files.clear();
     this.#reserved.clear();
     this.#reservedTotal = 0;
@@ -432,12 +432,12 @@ class DownloadManager {
     if (!saveFile) {
       return;
     }
-    const wait = this.#nextSaveAt - Date.now();
-    this.#nextSaveAt = Date.now() + Math.max(0, wait) + SAVE_GAP_MS;
+    // Measured from the last real save, so a late timer looks again instead of saving beside another one.
+    const wait = this.#lastSaveAt + SAVE_GAP_MS - Date.now();
     if (wait > 0) {
-      setTimeout(() => this.save(key, saveFile), wait);
-    } else {
-      this.save(key, saveFile);
+      setTimeout(() => this.#saveWhenReady(key), wait);
+    } else if (this.save(key, saveFile)) {
+      this.#lastSaveAt = Date.now();
     }
   }
 

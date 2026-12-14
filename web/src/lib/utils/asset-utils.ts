@@ -370,8 +370,10 @@ export const downloadAssetFile = ({
               .match(/\.([^.]+)$/)?.[1]
               .toLowerCase()
               .replace('jpeg', 'jpg');
-            if (extension && extension !== own) {
-              context.describe({ name: `${filename.replace(/\.[^.]+$/, '')}.${extension}` });
+            if (extension) {
+              // also back to its own name: a Retry may follow an answer of another type
+              const fits = extension === own;
+              context.describe({ name: fits ? filename : `${filename.replace(/\.[^.]+$/, '')}.${extension}` });
             }
           }
           return response;
