@@ -12,13 +12,20 @@ While the config file does not need to include all keys from the below example, 
 
 ### Activating file changes
 
-The server records the first validated file configuration as an activated epoch. Editing the mounted file does not activate new settings in an already running process. Each worker must have the same configuration file and environment overlay as the server; a worker that cannot reproduce the activated configuration refuses to use different file contents.
+To change a setting, edit the mounted file and restart the server:
 
-An administrator session can read `GET /api/system-config/config-file/activation`, then request `POST /api/system-config/config-file/reload` with only `{ "expectedEpoch": <the returned epoch> }`. The server reads its existing configured path, validates the complete candidate, and commits a new epoch only if the expected epoch still matches. Neither endpoint accepts a filename, configuration contents, credentials, or an environment override. API keys and shared links cannot activate configuration files.
+- **If the edited file is valid:** the server starts with the new settings and logs `The config file changed since it was last used`.
+- **If the edited file is missing, unreadable or invalid:** the server still starts, on the settings from the last time the file was used, and logs an error that begins `The config file in FRAMELEAF_CONFIG_FILE cannot be used`. The settings stay read-only. Fix the file and restart the server to use it.
+
+A restart checks the file's format and values, but not whether services named in it respond. The reload below also runs the checks the web app runs when it saves settings, such as signing in to the mail server.
+
+The server records the file configuration it uses as an activated epoch. Editing the mounted file does not activate new settings in an already running process. Each worker must have the same configuration file and environment overlay as the server; a running worker that cannot reproduce the activated configuration refuses to use different file contents.
+
+To apply an edit without a restart, an administrator session can read `GET /api/system-config/config-file/activation`, then request `POST /api/system-config/config-file/reload` with only `{ "expectedEpoch": <the returned epoch> }`. The server reads its existing configured path, validates the complete candidate, and commits a new epoch only if the expected epoch still matches. Neither endpoint accepts a filename, configuration contents, credentials, or an environment override. API keys and shared links cannot activate configuration files.
 
 A stale epoch returns `409`; read the current epoch before deciding whether to submit another activation. Invalid or unavailable files leave the activated epoch unchanged. If activation commits but its notification fails, the response is `503` with `effective_config_activated_notification_pending`: the committed epoch remains authoritative. Read the activation endpoint to reconcile before retrying. Responses are private and must not be cached.
 
-Keep the activated file contents available to every worker. A process that has already captured that epoch continues using its immutable validated snapshot; a new process with different or missing contents fails closed. Every server and worker container must use the same `FRAMELEAF_CONFIG_FILE` setting.
+Keep the activated file contents available to every worker. A process that has already captured that epoch continues using its immutable validated snapshot; a process that has not captured it, such as a command-line tool, refuses different or missing contents until the server is restarted or the file is reloaded. Every server and worker container must use the same `FRAMELEAF_CONFIG_FILE` setting.
 
 ### Switching between web settings and a config file
 
@@ -28,7 +35,12 @@ The source of the settings changes only when the server starts.
 - **If the file is missing, unreadable or invalid at that startup:** the server still starts, on the settings saved in the database, and logs an error that begins `FRAMELEAF_CONFIG_FILE is set, but the server cannot switch to the config file`. The settings stay read-only while the variable is set. Fix the file and restart the server to switch, or remove the variable.
 - **Removing `FRAMELEAF_CONFIG_FILE`:** at startup the server records a new database epoch, logs `FRAMELEAF_CONFIG_FILE is no longer set`, and the settings can be edited in the web app again. They keep the values the config file had when it was last activated: every time a file is activated (at startup or with the reload above), the server copies its settings, including any passwords or keys it contains, into the database. Settings saved in the web app before the file was used are replaced. A server whose file was last activated by an older Frameleaf version, which did not copy it, returns to the settings saved before the file was used; check them in **Settings** after the switch.
 
-One switch is still refused: removing the variable while a buddy backup recovery has replaced the machine learning settings and the database copy no longer matches them. The server logs why and does not start; set the variable again and restart.
+#### After a buddy backup recovery
+
+A buddy backup recovery can replace the machine learning settings so that the recovered server does not use the old server's machine learning services. A restart never undoes that:
+
+- **Editing the machine learning settings in the file and restarting** does not use the edited file. The server starts on the settings from the last time the file was used and logs why. Put the previous machine learning settings back in the file and restart. To change them, edit the file while the server is running and use the reload above.
+- **If the database copy of the settings no longer keeps the recovered machine learning settings,** the server logs why and does not start after the variable is removed, or after the file becomes unusable. Set the variable again, or put back the file the server last used, and restart.
 
 ### Step 1 - Create a new config file
 

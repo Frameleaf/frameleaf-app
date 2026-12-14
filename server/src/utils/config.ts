@@ -163,6 +163,9 @@ const epochFor = (value: SystemConfig, sourceKind: Epoch['sourceKind'], epoch: n
  * a file epoch, the settings saved in the database become the next (database) epoch. Every file
  * activation copies the file's settings into the database (mirrorFileConfig), so they are the last
  * effective values.
+ *
+ * FL-2087: this runs before every other bootstrap handler but the database's own, because readConfig
+ * refuses an epoch whose source changed.
  */
 export async function initializeEffectiveConfig(repos: RepoDeps): Promise<void> {
   if (repos.configRepo.getEnv().configFile) {
@@ -196,47 +199,74 @@ export async function initializeEffectiveConfig(repos: RepoDeps): Promise<void> 
 const FILE_SWITCH_REFUSED = 'FRAMELEAF_CONFIG_FILE is set, but the server cannot switch to the config file';
 const FILE_SWITCH_KEEPS_DATABASE =
   'The settings saved in the database stay in effect and cannot be edited. Fix the file and restart the server, or remove FRAMELEAF_CONFIG_FILE.';
+const FILE_IN_USE_REFUSED = 'The config file in FRAMELEAF_CONFIG_FILE cannot be used';
+const FILE_IN_USE_KEEPS_LAST =
+  'The server starts on the settings from the last time the file was used, and they cannot be edited. Fix the file and restart the server, or remove FRAMELEAF_CONFIG_FILE.';
 
-/** Called inside withEffectiveConfigWrite at bootstrap with FRAMELEAF_CONFIG_FILE set. */
+/**
+ * Called inside withEffectiveConfigWrite at bootstrap with FRAMELEAF_CONFIG_FILE set.
+ *
+ * FL-2087: a valid file that changed since its activation becomes the next epoch here, as the first
+ * switch to a file does: whoever edits the file and restarts the server already controls both, and an
+ * administrator can only ask for a reload on a server that starts. While the server runs, changed
+ * contents still wait for that reload. A file that cannot be used leaves its last activated settings in
+ * effect from their database copy, under a database epoch, so the next start tries the file again.
+ */
 async function initializeFileConfig(repos: RepoDeps): Promise<void> {
   const current = await repos.metadataRepo.getEffectiveConfigEpoch();
-  if (current?.sourceKind !== 'database') {
-    // first boot publishes the file epoch; an activated one must still be reproduced by the file
+  if (!current) {
+    // first boot publishes the file epoch
     await readConfig(repos);
-    const activated = await repos.metadataRepo.getEffectiveConfigEpoch();
-    const raw = activated ? await activatedFileRaw(repos, activated) : undefined;
-    if (raw) await mirrorFileConfig(repos, raw);
+    await mirrorFileConfig(repos, await prepareFileConfig(repos));
     return;
   }
   assertEpoch(current);
   await assertRecoveryRegistry(repos, current);
+  const inUse = current.sourceKind === 'file';
+  const activated = await activatedFileRaw(repos, current);
+  if (activated) {
+    await mirrorFileConfig(repos, activated);
+    return;
+  }
+  const refuse = async (reason: string) => {
+    const kept = inUse ? await publishDatabaseEpoch(repos, current) : undefined;
+    if (inUse && !kept) {
+      // Neither source keeps the machine learning fence a recovery set, so this start is still refused.
+      repos.logger.error(
+        `${FILE_IN_USE_REFUSED}: ${reason}. The settings saved in the database do not keep the machine learning settings a buddy backup recovery set either. Put back the config file the server last used and restart the server.`,
+      );
+      throw new ConflictException('effective_config_activation_required');
+    }
+    repos.logger.error(
+      inUse
+        ? `${FILE_IN_USE_REFUSED}: ${reason}. ${FILE_IN_USE_KEEPS_LAST}`
+        : `${FILE_SWITCH_REFUSED}: ${reason}. ${FILE_SWITCH_KEEPS_DATABASE}`,
+    );
+    // an upgrade changed the defaults, or the file was last used by a version that did not copy it (before FL-1997)
+    if (kept && kept.digest !== current.digest) {
+      repos.logger.warn(
+        'The settings saved in the database are not exactly the ones the config file last had. Review them in Settings.',
+      );
+    }
+  };
   let raw: SystemConfig;
   try {
     raw = await prepareFileConfig(repos);
   } catch (error) {
     if (!(error instanceof ConflictException)) throw error;
     // the reason names no path or file contents (prepareFileConfig keeps parser details private)
-    repos.logger.error(
-      `${FILE_SWITCH_REFUSED}: it is missing, unreadable or invalid (${error.message}). ${FILE_SWITCH_KEEPS_DATABASE}`,
-    );
-    return;
+    return refuse(`it is missing, unreadable or invalid (${error.message})`);
   }
-  const overlay = carriedOverlay(current, raw);
-  if (current.recoveryMl && !overlay) {
-    repos.logger.error(
-      `${FILE_SWITCH_REFUSED}: a buddy backup recovery set the machine learning settings and the file changes them. ${FILE_SWITCH_KEEPS_DATABASE}`,
-    );
-    return;
+  const next = nextEpoch(current, raw, 'file');
+  if (!next) {
+    return refuse('a buddy backup recovery set the machine learning settings and the file changes them');
   }
-  const candidate = overlay ? applyRecoveryMlOverlay(raw, overlay) : raw;
-  const next = epochFor(candidate, 'file', current.epoch + 1);
-  if (overlay) next.recoveryMl = overlay;
-  if (current.recoveryMlBinding) next.recoveryMlBinding = current.recoveryMlBinding;
-  if (!Number.isSafeInteger(next.epoch)) throw new ConflictException('effective_config_epoch_exhausted');
   await repos.metadataRepo.set(SystemMetadataKey.EffectiveConfigEpoch, next);
   await mirrorFileConfig(repos, raw);
   repos.logger.log(
-    `Settings now come from the config file in FRAMELEAF_CONFIG_FILE instead of the database (effective config epoch ${current.epoch} -> ${next.epoch}). They cannot be edited in the web app while the variable is set.`,
+    inUse
+      ? `The config file changed since it was last used. Its settings are now in effect (effective config epoch ${current.epoch} -> ${next.epoch}).`
+      : `Settings now come from the config file in FRAMELEAF_CONFIG_FILE instead of the database (effective config epoch ${current.epoch} -> ${next.epoch}). They cannot be edited in the web app while the variable is set.`,
   );
 }
 
@@ -244,25 +274,36 @@ async function initializeFileConfig(repos: RepoDeps): Promise<void> {
 async function switchToDatabaseConfig(repos: RepoDeps, current: Epoch): Promise<void> {
   assertEpoch(current);
   await assertRecoveryRegistry(repos, current);
-  const raw = await buildConfig(repos, !!current.recoveryMl, 'database');
-  const overlay = carriedOverlay(current, raw);
-  if (current.recoveryMl && !overlay) {
+  const next = await publishDatabaseEpoch(repos, current);
+  if (!next) {
     // The file cannot be read without its variable, and dropping the recovery's machine learning
-    // fence could reach endpoints the recovery replaced, so this switch is the one still refused.
+    // fence could reach endpoints the recovery replaced, so this switch is still refused.
     repos.logger.error(
       'FRAMELEAF_CONFIG_FILE was removed, but the settings saved in the database do not keep the machine learning settings a buddy backup recovery set. Set FRAMELEAF_CONFIG_FILE again and restart the server.',
     );
     throw new ConflictException('effective_config_source_changed');
   }
-  const candidate = overlay ? applyRecoveryMlOverlay(raw, overlay) : raw;
-  const next = epochFor(candidate, 'database', current.epoch + 1);
-  if (overlay) next.recoveryMl = overlay;
-  if (current.recoveryMlBinding) next.recoveryMlBinding = current.recoveryMlBinding;
-  if (!Number.isSafeInteger(next.epoch)) throw new ConflictException('effective_config_epoch_exhausted');
-  await repos.metadataRepo.set(SystemMetadataKey.EffectiveConfigEpoch, next);
   repos.logger.log(
     `FRAMELEAF_CONFIG_FILE is no longer set: settings now come from the database (effective config epoch ${current.epoch} -> ${next.epoch}) and can be edited in the web app again. They hold the values the config file had when it was last activated (a file last activated by an older Frameleaf version leaves the settings saved before the file was used); review them in Settings.`,
   );
+}
+
+/** The database settings as the next epoch; undefined, changing nothing, when they would drop a recovery's fence. */
+async function publishDatabaseEpoch(repos: RepoDeps, current: Epoch): Promise<Epoch | undefined> {
+  const next = nextEpoch(current, await buildConfig(repos, !!current.recoveryMl, 'database'), 'database');
+  if (next) await repos.metadataRepo.set(SystemMetadataKey.EffectiveConfigEpoch, next);
+  return next;
+}
+
+/** The epoch that puts new raw settings in effect; undefined when they would drop a recovery's fence. */
+function nextEpoch(current: Epoch, raw: SystemConfig, sourceKind: Epoch['sourceKind']): Epoch | undefined {
+  const overlay = carriedOverlay(current, raw);
+  if (current.recoveryMl && !overlay) return;
+  const next = epochFor(overlay ? applyRecoveryMlOverlay(raw, overlay) : raw, sourceKind, current.epoch + 1);
+  if (overlay) next.recoveryMl = overlay;
+  if (current.recoveryMlBinding) next.recoveryMlBinding = current.recoveryMlBinding;
+  if (!Number.isSafeInteger(next.epoch)) throw new ConflictException('effective_config_epoch_exhausted');
+  return next;
 }
 
 /** A recovery's machine learning fence survives new raw settings only while they keep its authority. */

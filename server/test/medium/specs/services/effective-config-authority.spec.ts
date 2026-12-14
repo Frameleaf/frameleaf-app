@@ -409,11 +409,39 @@ describe('effective configuration transaction authority', () => {
           .execute((tx) => withEffectiveConfigRead(repos, tx, (snapshot) => Promise.resolve(snapshot.trash.days))),
       ).resolves.toBe(10);
 
+      // FL-2087: a restart after an edit uses the edited file, and after a broken edit its last settings
+      const strictDays = () =>
+        db
+          .transaction()
+          .execute((tx) => withEffectiveConfigRead(repos, tx, (snapshot) => Promise.resolve(snapshot.trash.days)));
+      await writeFile(filename, JSON.stringify({ trash: { days: 11 } }));
+      await initializeEffectiveConfig(repos);
+      expect(await repos.metadataRepo.getEffectiveConfigEpoch()).toMatchObject({
+        epoch: database.epoch + 2,
+        sourceKind: 'file',
+      });
+      expect(await strictDays()).toBe(11);
+
+      await writeFile(filename, '{ "trash": ');
+      await initializeEffectiveConfig(repos);
+      expect(await repos.metadataRepo.getEffectiveConfigEpoch()).toMatchObject({
+        epoch: database.epoch + 3,
+        sourceKind: 'database',
+      });
+      expect(await strictDays()).toBe(11);
+
+      await writeFile(filename, JSON.stringify({ trash: { days: 10 } }));
+      await initializeEffectiveConfig(repos);
+      expect(await repos.metadataRepo.getEffectiveConfigEpoch()).toMatchObject({
+        epoch: database.epoch + 4,
+        sourceKind: 'file',
+      });
+
       configRepo.getEnv.mockReturnValue(mockEnvData({}));
       clearConfigCache();
       await initializeEffectiveConfig(repos);
       expect(await repos.metadataRepo.getEffectiveConfigEpoch()).toMatchObject({
-        epoch: database.epoch + 2,
+        epoch: database.epoch + 5,
         sourceKind: 'database',
       });
       expect((await readConfig(repos)).trash.days).toBe(10);
