@@ -965,7 +965,8 @@ const personInsert = (person: Partial<Insertable<PersonTable>> & { ownerId: stri
     faceAssetId: person.faceAssetId || null,
     isFavorite: person.isFavorite || false,
     isHidden: person.isHidden || false,
-    name: person.name || 'Test Name',
+    // two people of one name are suggested as the same person (FL-2127), so each has their own
+    name: person.name ?? `Person ${person.personGroupId}`,
     ownerId: person.ownerId || newUuid(),
     thumbnailPath: person.thumbnailPath || '/path/to/thumbnail.jpg',
   };

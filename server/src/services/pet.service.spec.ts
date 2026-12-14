@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, NotFoundException } from '@nest
 import type { Mock } from 'vitest';
 import { AuthSession } from 'src/database.js';
 import {
+  AssetStatus,
   JobName,
   MlDestinationKind,
   PetObservationSource,
@@ -124,6 +125,8 @@ describe(PetService.name, () => {
       create: vi.fn(),
       update: vi.fn(),
       replaceFeaturedAsset: vi.fn(),
+      releaseTrashedCovers: vi.fn().mockResolvedValue(undefined),
+      fillCovers: vi.fn().mockResolvedValue(undefined),
       delete: vi.fn(),
       isOwnedAsset: vi.fn().mockResolvedValue(true),
       isOwnLockedAsset: vi.fn().mockResolvedValue(false),
@@ -159,6 +162,25 @@ describe(PetService.name, () => {
     );
 
     mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([assetId]));
+  });
+
+  it('moves covers off photos that go to the Trash or are deleted at once (FL-2127)', () => {
+    sut.onAssetTrash({ assetId, userId: ownerId });
+    sut.onAssetTrashAll({ assetIds: ['a', 'b'], userId: ownerId });
+    sut.onAssetDeleteAll({ assetIds: ['c'], userId: ownerId });
+    expect(vi.mocked(petRepository.releaseTrashedCovers).mock.calls).toEqual([[[assetId]], [['a', 'b']], [['c']]]);
+  });
+
+  it('follows photos that iCloud edits order, and those that come back (FL-2127)', () => {
+    sut.onAssetLocalEffects({
+      assets: [
+        { assetId: 'gone', status: AssetStatus.Trashed },
+        { assetId: 'back', status: AssetStatus.Active },
+      ],
+    } as never);
+    sut.onAssetRestoreAll({ assetIds: ['restored'], userId: ownerId });
+    expect(vi.mocked(petRepository.releaseTrashedCovers).mock.calls).toEqual([[['gone']]]);
+    expect(vi.mocked(petRepository.fillCovers).mock.calls).toEqual([[['back']], [['restored']]]);
   });
 
   describe('create', () => {

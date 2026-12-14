@@ -556,6 +556,7 @@
     void savedSearchesStore.load();
 
     return eventManager.on({
+      BookmarksChange: refreshBoardsCountsSoon,
       AlbumAddAssets: refreshBoardsCountsSoon,
       AlbumRemoveAssets: refreshBoardsCountsSoon,
       AlbumCreate: () => void refreshAlbums(),

@@ -234,6 +234,37 @@ const releasePetFeaturedPhotos = async (db: Kysely<DB>, assetIds: string[], scor
     .execute();
 };
 /**
+ * FL-2127: a pet whose featured photo went to the Trash takes another, chosen as for one that became
+ * Locked. Only a cover still on one of `assetIds` (any photo without them), and still trashed, moves.
+ */
+export const releaseTrashedPetCovers = async (db: Kysely<DB>, assetIds?: string[]): Promise<void> => {
+  const scores = await getBestPhotoScoreTable(db);
+  await db
+    .updateTable('pet')
+    .set((eb) => ({ featuredAssetId: petFeaturedReplacement(eb, scores), updatedAt: new Date() }))
+    .$if(assetIds !== undefined, (qb) => qb.where('pet.featuredAssetId', '=', anyUuid(assetIds!)))
+    .where('pet.featuredAssetId', 'in', (eb) =>
+      eb.selectFrom('asset').select('asset.id').where('asset.deletedAt', 'is not', null),
+    )
+    .execute();
+};
+/** FL-2127: a pet left without a featured photo takes one again when a photo of it comes back from the Trash. */
+export const fillPetCovers = async (db: Kysely<DB>, assetIds: string[]): Promise<void> => {
+  const scores = await getBestPhotoScoreTable(db);
+  await db
+    .updateTable('pet')
+    .set((eb) => ({ featuredAssetId: petFeaturedReplacement(eb, scores), updatedAt: new Date() }))
+    .where('pet.featuredAssetId', 'is', null)
+    .where('pet.id', 'in', (eb) =>
+      eb
+        .selectFrom('pet_observation')
+        .select('pet_observation.petId')
+        .where('pet_observation.assetId', '=', anyUuid(assetIds))
+        .where('pet_observation.state', '=', sql.lit(PetObservationState.Confirmed)),
+    )
+    .execute();
+};
+/**
  * Queues a new thumbnail for every person whose featured face `releaseLockedCoverReferences` moved off
  * `assetIds`, or off another photo of their stacks that became Locked with them (FL-53). Call it once
  * the move into the Locked folder is committed; the thumbnail job reads the new face.

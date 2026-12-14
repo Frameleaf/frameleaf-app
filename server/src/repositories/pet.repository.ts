@@ -22,6 +22,7 @@ import {
   PetObservationTable,
   PetTable,
 } from 'src/schema/tables/pet.table.js';
+import { fillPetCovers, releaseTrashedPetCovers } from 'src/utils/cover-references.js';
 import {
   anyUuid,
   getHiddenContentFilter,
@@ -318,6 +319,17 @@ export class PetRepository {
       .where('featuredAssetId', from === null ? 'is' : '=', from)
       .execute();
   }
+
+  /** Covers on photos in the Trash, among these or all, move to another photo of the pet (FL-2127). */
+  releaseTrashedCovers(assetIds?: string[]): Promise<void> {
+    return releaseTrashedPetCovers(this.db, assetIds);
+  }
+
+  /** Pets without a cover take one again once one of these photos is back from the Trash (FL-2127). */
+  fillCovers(assetIds: string[]): Promise<void> {
+    return fillPetCovers(this.db, assetIds);
+  }
+
   async delete(ownerId: string, id: string): Promise<void> {
     await this.db.deleteFrom('pet').where('id', '=', id).where('ownerId', '=', ownerId).execute();
   }

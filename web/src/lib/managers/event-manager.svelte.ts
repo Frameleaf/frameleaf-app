@@ -46,6 +46,9 @@ export type Events = {
   AssetEditsApplied: [string];
   AssetsTag: [string[]];
 
+  /** FL-2127: links were saved, or moved to or out of the Trash, here: counts of them are read again. */
+  BookmarksChange: [];
+
   AlbumAddAssets: [{ assetIds: string[]; albumIds: string[] }];
   AlbumRemoveAssets: [{ assetIds: string[]; albumIds: string[] }];
   AlbumCreate: [AlbumResponseDto];

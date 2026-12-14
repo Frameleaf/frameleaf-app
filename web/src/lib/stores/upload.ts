@@ -153,6 +153,9 @@ function createUploadStore() {
             }
 
             case UploadState.DONE: {
+              // FL-2127: the rest of the batch is counted without it
+              stats.success--;
+              stats.total--;
               break;
             }
 
