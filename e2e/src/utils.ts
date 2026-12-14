@@ -964,7 +964,11 @@ export const utils = {
   },
 
   userSetup: async (accessToken: string, dto: UserAdminCreateDto) => {
-    await createUserAdmin({ userAdminCreateDto: dto }, { headers: asBearerAuth(accessToken) });
+    // a fixture signs in at once: no password change is due unless the test asks for one (FL-2100)
+    await createUserAdmin(
+      { userAdminCreateDto: { shouldChangePassword: false, ...dto } },
+      { headers: asBearerAuth(accessToken) },
+    );
     return login({
       loginCredentialDto: { email: dto.email ?? dto.username ?? '', password: dto.password },
     });

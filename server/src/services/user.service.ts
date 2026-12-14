@@ -85,6 +85,7 @@ import {
 } from 'src/utils/preferences.js';
 import { generateProfileImage } from 'src/utils/profile-image.js';
 import { canUploadWith, getServerRole } from 'src/utils/server-role.js';
+import { passwordChangeRequired } from 'src/utils/session.js';
 
 /** FL-67: an account sees its own Locked people, pets and tags only while its session is unlocked. */
 const preferencesAudience = (auth: AuthDto): PreferencesAudience =>
@@ -193,6 +194,7 @@ export class UserService extends BaseService {
       ...mapUserAdmin({ ...user, guardianIds, lockedEncryption }),
       serverRole,
       canUpload: canUploadWith(auth.apiKey?.permissions),
+      ...(passwordChangeRequired(auth) && { passwordChangeRequired: true }),
     };
   }
 

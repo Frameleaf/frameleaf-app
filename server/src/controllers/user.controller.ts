@@ -49,7 +49,7 @@ import {
   UserUpdateMeDto,
 } from 'src/dtos/user.dto.js';
 import { ApiTag, Permission, RouteKey } from 'src/enum.js';
-import { Auth, Authenticated, FileResponse } from 'src/middleware/auth.guard.js';
+import { Auth, Authenticated, FileResponse, PasswordChangeExempt } from 'src/middleware/auth.guard.js';
 import { FileUploadInterceptor, takeUploadedFiles } from 'src/middleware/file-upload.interceptor.js';
 import { RATE_LIMITS, RateLimited } from 'src/middleware/rate-limit.guard.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
@@ -110,6 +110,7 @@ export class UserController {
   }
 
   @Get('me')
+  @PasswordChangeExempt()
   @Authenticated({ permission: Permission.UserRead })
   @Endpoint({
     summary: 'Get current user',
@@ -145,6 +146,7 @@ export class UserController {
   }
 
   @Put('me')
+  @PasswordChangeExempt()
   @Authenticated({ permission: Permission.UserUpdate })
   @Endpoint({
     summary: 'Update current user',
@@ -160,6 +162,7 @@ export class UserController {
   }
 
   @Patch('me')
+  @PasswordChangeExempt()
   @ApiExcludeEndpoint()
   @Authenticated({ permission: Permission.UserUpdate })
   updateMyUserV3(@Auth() auth: AuthDto, @Body() dto: UserUpdateMeDto): Promise<UserAdminResponseDto> {
@@ -167,6 +170,7 @@ export class UserController {
   }
 
   @Get('me/preferences')
+  @PasswordChangeExempt()
   @Authenticated({ permission: Permission.UserPreferenceRead })
   @Endpoint({
     summary: 'Get my preferences',

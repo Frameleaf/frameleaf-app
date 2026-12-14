@@ -80,6 +80,60 @@ describe('AuthService unified sign-in rule', () => {
     config();
   });
 
+  // FL-2100: until the new password an administrator asked for is chosen, a password sign-in can do nothing else
+  describe('a required password change', () => {
+    const flagged = UserFactory.create({ password: PASSWORD_HASH, shouldChangePassword: true });
+    const password = (): Record_ => ({ source: 'local', methods: ['pwd'], level: 'basic', legacy: true });
+    const exempt = () => {
+      const { metadata, ...rest } = request(null);
+      return { ...rest, metadata: { ...metadata, passwordChangeExempt: true } };
+    };
+
+    it('refuses an ordinary request and allows what the change itself takes', async () => {
+      who = flagged;
+      signIn = password();
+      await expect(refusal(sut.authenticate(request(null)))).resolves.toMatchObject({
+        statusCode: 403,
+        code: 'password_change_required',
+      });
+      await expect(sut.authenticate(exempt())).resolves.toMatchObject({ user: { id: flagged.id } });
+    });
+
+    it.each([
+      ['a provider sign-in', () => ({ ...password(), methods: [] })],
+      ['a Frameleaf sign-in', () => ({ ...password(), source: 'frameleaf' as const })],
+      ['a session older than the sign-in record', () => null],
+    ])('leaves %s alone', async (_name, record) => {
+      who = flagged;
+      signIn = record();
+      await expect(sut.authenticate(request(null))).resolves.toMatchObject({ user: { id: flagged.id } });
+    });
+
+    it('never holds an administrator back', async () => {
+      who = UserFactory.create({ isAdmin: true, password: PASSWORD_HASH, shouldChangePassword: true });
+      signIn = password();
+      await expect(sut.authenticate(request(null))).resolves.toBeDefined();
+    });
+
+    it('refuses the sign-in of a client that cannot ask for the new password', async () => {
+      mocks.user.getByEmail.mockResolvedValue(flagged);
+      const credentials = { email: 'user@nas', password: 'password' };
+      await expect(refusal(sut.login(credentials, details))).resolves.toMatchObject({
+        code: 'password_change_required',
+        message: expect.stringContaining('web browser'),
+      });
+      expect(mocks.session.create).not.toHaveBeenCalled();
+
+      await expect(sut.login({ ...credentials, capabilities: ['password_change'] }, details)).resolves.toMatchObject({
+        shouldChangePassword: true,
+      });
+      // a wrong password says nothing about the account
+      await expect(sut.login({ ...credentials, password: 'wrong' }, details)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+    });
+  });
+
   describe('away from home', () => {
     const basicFrameleaf = (): Record_ => ({
       source: 'frameleaf',

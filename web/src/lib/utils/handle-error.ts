@@ -17,6 +17,12 @@ export const isFrameleafSignInRequired = (error: unknown) =>
   error.status === 403 &&
   (error.data as { code?: unknown } | undefined)?.code === 'frameleaf_sign_in_required';
 
+/** FL-2100: an administrator asked for a new password while this page was open; nothing else is answered now. */
+const isPasswordChangeRequired = (error: unknown) =>
+  isHttpError(error) &&
+  error.status === 403 &&
+  (error.data as { code?: unknown } | undefined)?.code === 'password_change_required';
+
 export function getServerErrorMessage(error: unknown) {
   if (!isHttpError(error)) {
     return;
@@ -150,6 +156,12 @@ export function handleError(error: unknown, localizedMessage: string, options?: 
 
   if (isFrameleafSignInRequired(error)) {
     revokeSessionView(withBase('/auth/logout'));
+    return localizedMessage;
+  }
+
+  if (isPasswordChangeRequired(error)) {
+    const { pathname, search } = location;
+    revokeSessionView(withBase('/auth/change-password?') + new URLSearchParams({ continue: pathname + search }));
     return localizedMessage;
   }
 

@@ -129306,7 +129306,7 @@
       "FrameleafHandoffRedeemDto": {
         "properties": {
           "capabilities": {
-            "description": "What this client can do; \"verification\" means it can answer verification_required (default: none). Send it on every request that can create a session, including the two-step completion (POST /auth/login/two-factor), or as the X-Frameleaf-Capabilities header; without it the session is recorded as an older-app session.",
+            "description": "What this client can do; \"verification\" means it can answer verification_required; \"password_change\" means it can ask for the new password an administrator required, and without it such a password sign-in is refused with 403 password_change_required (default: none). Send it on every request that can create a session, including the two-step completion (POST /auth/login/two-factor), or as the X-Frameleaf-Capabilities header; without it the session is recorded as an older-app session.",
             "items": {
               "maxLength": 64,
               "type": "string"
@@ -129368,7 +129368,7 @@
       "FrameleafLinkDto": {
         "properties": {
           "capabilities": {
-            "description": "What this client can do; \"verification\" means it can answer verification_required (default: none). Send it on every request that can create a session, including the two-step completion (POST /auth/login/two-factor), or as the X-Frameleaf-Capabilities header; without it the session is recorded as an older-app session.",
+            "description": "What this client can do; \"verification\" means it can answer verification_required; \"password_change\" means it can ask for the new password an administrator required, and without it such a password sign-in is refused with 403 password_change_required (default: none). Send it on every request that can create a session, including the two-step completion (POST /auth/login/two-factor), or as the X-Frameleaf-Capabilities header; without it the session is recorded as an older-app session.",
             "items": {
               "maxLength": 64,
               "type": "string"
@@ -130035,7 +130035,7 @@
       "FrameleafStepUpDto": {
         "properties": {
           "capabilities": {
-            "description": "What this client can do; \"verification\" means it can answer verification_required (default: none). Send it on every request that can create a session, including the two-step completion (POST /auth/login/two-factor), or as the X-Frameleaf-Capabilities header; without it the session is recorded as an older-app session.",
+            "description": "What this client can do; \"verification\" means it can answer verification_required; \"password_change\" means it can ask for the new password an administrator required, and without it such a password sign-in is refused with 403 password_change_required (default: none). Send it on every request that can create a session, including the two-step completion (POST /auth/login/two-factor), or as the X-Frameleaf-Capabilities header; without it the session is recorded as an older-app session.",
             "items": {
               "maxLength": 64,
               "type": "string"
@@ -130077,7 +130077,7 @@
       "FrameleafTokenExchangeDto": {
         "properties": {
           "capabilities": {
-            "description": "What this client can do; \"verification\" means it can answer verification_required (default: none). Send it on every request that can create a session, including the two-step completion (POST /auth/login/two-factor), or as the X-Frameleaf-Capabilities header; without it the session is recorded as an older-app session.",
+            "description": "What this client can do; \"verification\" means it can answer verification_required; \"password_change\" means it can ask for the new password an administrator required, and without it such a password sign-in is refused with 403 password_change_required (default: none). Send it on every request that can create a session, including the two-step completion (POST /auth/login/two-factor), or as the X-Frameleaf-Capabilities header; without it the session is recorded as an older-app session.",
             "items": {
               "maxLength": 64,
               "type": "string"
@@ -143300,7 +143300,7 @@
       "LoginCredentialDto": {
         "properties": {
           "capabilities": {
-            "description": "What this client can do; \"verification\" means it can answer verification_required (default: none). Send it on every request that can create a session, including the two-step completion (POST /auth/login/two-factor), or as the X-Frameleaf-Capabilities header; without it the session is recorded as an older-app session.",
+            "description": "What this client can do; \"verification\" means it can answer verification_required; \"password_change\" means it can ask for the new password an administrator required, and without it such a password sign-in is refused with 403 password_change_required (default: none). Send it on every request that can create a session, including the two-step completion (POST /auth/login/two-factor), or as the X-Frameleaf-Capabilities header; without it the session is recorded as an older-app session.",
             "items": {
               "maxLength": 64,
               "type": "string"
@@ -143422,7 +143422,7 @@
       "LoginTwoFactorDto": {
         "properties": {
           "capabilities": {
-            "description": "What this client can do; \"verification\" means it can answer verification_required (default: none). Send it on every request that can create a session, including the two-step completion (POST /auth/login/two-factor), or as the X-Frameleaf-Capabilities header; without it the session is recorded as an older-app session.",
+            "description": "What this client can do; \"verification\" means it can answer verification_required; \"password_change\" means it can ask for the new password an administrator required, and without it such a password sign-in is refused with 403 password_change_required (default: none). Send it on every request that can create a session, including the two-step completion (POST /auth/login/two-factor), or as the X-Frameleaf-Capabilities header; without it the session is recorded as an older-app session.",
             "items": {
               "maxLength": 64,
               "type": "string"
@@ -152781,7 +152781,7 @@
       "OAuthCallbackDto": {
         "properties": {
           "capabilities": {
-            "description": "What this client can do; \"verification\" means it can answer verification_required (default: none). Send it on every request that can create a session, including the two-step completion (POST /auth/login/two-factor), or as the X-Frameleaf-Capabilities header; without it the session is recorded as an older-app session.",
+            "description": "What this client can do; \"verification\" means it can answer verification_required; \"password_change\" means it can ask for the new password an administrator required, and without it such a password sign-in is refused with 403 password_change_required (default: none). Send it on every request that can create a session, including the two-step completion (POST /auth/login/two-factor), or as the X-Frameleaf-Capabilities header; without it the session is recorded as an older-app session.",
             "items": {
               "maxLength": 64,
               "type": "string"
@@ -153922,7 +153922,7 @@
       "PasskeyLoginDto": {
         "properties": {
           "capabilities": {
-            "description": "What this client can do; \"verification\" means it can answer verification_required (default: none). Send it on every request that can create a session, including the two-step completion (POST /auth/login/two-factor), or as the X-Frameleaf-Capabilities header; without it the session is recorded as an older-app session.",
+            "description": "What this client can do; \"verification\" means it can answer verification_required; \"password_change\" means it can ask for the new password an administrator required, and without it such a password sign-in is refused with 403 password_change_required (default: none). Send it on every request that can create a session, including the two-step completion (POST /auth/login/two-factor), or as the X-Frameleaf-Capabilities header; without it the session is recorded as an older-app session.",
             "items": {
               "maxLength": 64,
               "type": "string"
@@ -211238,6 +211238,16 @@
           "oauthId": {
             "description": "OAuth ID",
             "type": "string"
+          },
+          "passwordChangeRequired": {
+            "description": "True while this password sign-in can only choose the new password an administrator required; every other request is refused (403, code password_change_required)",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
           },
           "profileChangedAt": {
             "description": "Profile change date",

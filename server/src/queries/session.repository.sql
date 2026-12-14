@@ -50,7 +50,8 @@ select
           "user"."quotaUsageInBytes",
           "user"."quotaSizeInBytes",
           "user"."uploadsPaused",
-          "user"."accountKind"
+          "user"."accountKind",
+          "user"."shouldChangePassword"
         from
           "user"
         where

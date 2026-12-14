@@ -124,6 +124,8 @@
 
   const passwordOn = $derived(featureFlagsManager.value.passwordLogin);
   const providerOn = $derived(featureFlagsManager.value.oauth);
+  // an administrator is never asked (FL-2100)
+  const changeRequired = $derived(authManager.user.shouldChangePassword && !authManager.user.isAdmin);
   const hasPassword = $derived(auth ? auth.password : true);
 
   /** The ways that work for this account today, in the prototype's order. */
@@ -202,17 +204,17 @@
         name={$t('frameleaf_access_password_title')}
         detail={$t('frameleaf_how_password_detail')}
         off={!passwordOn || !hasPassword}
-        tone={!passwordOn || !hasPassword ? 'off' : authManager.user.shouldChangePassword ? 'warn' : 'good'}
+        tone={!passwordOn || !hasPassword ? 'off' : changeRequired ? 'warn' : 'good'}
         status={!passwordOn
           ? $t('frameleaf_how_password_off')
           : !hasPassword
             ? $t('frameleaf_how_password_none')
-            : authManager.user.shouldChangePassword
+            : changeRequired
               ? $t('frameleaf_how_password_required')
               : $t('frameleaf_how_password_set')}
         note={!passwordOn
           ? $t('frameleaf_how_password_off_note')
-          : authManager.user.shouldChangePassword
+          : changeRequired
             ? $t('frameleaf_access_password_change_required')
             : undefined}
       >

@@ -100,7 +100,14 @@ import { getPreferences, relockMinutesOf } from 'src/utils/preferences.js';
 import { generateProfileImage } from 'src/utils/profile-image.js';
 import { getUserAgentDetails } from 'src/utils/request.js';
 import { checkSecret } from 'src/utils/secret-attempts.js';
-import { VERIFICATION_CAPABILITY, createSession, withCapabilities } from 'src/utils/session.js';
+import {
+  PASSWORD_CHANGE_CAPABILITY,
+  VERIFICATION_CAPABILITY,
+  createSession,
+  mustChangePassword,
+  passwordChangeRequired,
+  withCapabilities,
+} from 'src/utils/session.js';
 import { requireSharedLinkUnlocked } from 'src/utils/shared-link.js';
 import { DEFAULT_SIGN_IN_REQUIREMENT, evaluateSession } from 'src/utils/sign-in-policy.js';
 import {
@@ -205,6 +212,8 @@ export type ValidateRequest = {
     via?: FrameleafVia | null;
     /** FL-161: signing out, which any valid session may do through remote access. */
     remoteSignInExempt?: boolean;
+    /** FL-2100: reading the own account, changing the password and signing out, with a password change due. */
+    passwordChangeExempt?: boolean;
     /** FL-1421: a thumbnail or preview route, which a connected app's grant counts on its higher media ceiling. */
     media?: boolean;
   };
@@ -218,6 +227,10 @@ export const FRAMELEAF_SIGN_IN_REQUIRED_MESSAGE =
 export const TWO_FACTOR_REQUIRED = 'two_factor_required';
 export const TWO_FACTOR_REQUIRED_MESSAGE =
   'This account uses two-step sign-in. Update the Frameleaf app, or sign in with your Frameleaf account.';
+/** FL-2100: a person whose administrator asked for a new password, before they chose one. */
+export const PASSWORD_CHANGE_REQUIRED = 'password_change_required';
+export const PASSWORD_CHANGE_REQUIRED_MESSAGE =
+  'Your administrator asked you to choose a new password. Open this server in a web browser, sign in and choose one, then come back here.';
 /** FL-161: the error code of an original, archive or database backup refused over the relay. */
 export const RELAY_ORIGINALS_REFUSED = 'frameleaf_relay_originals_refused';
 export const RELAY_ORIGINALS_REFUSED_MESSAGE =
@@ -229,6 +242,14 @@ const frameleafSignInRequired = () =>
     error: 'Forbidden',
     statusCode: 403,
     code: FRAMELEAF_SIGN_IN_REQUIRED,
+  });
+
+const passwordChangeRefusal = () =>
+  new ForbiddenException({
+    message: PASSWORD_CHANGE_REQUIRED_MESSAGE,
+    error: 'Forbidden',
+    statusCode: 403,
+    code: PASSWORD_CHANGE_REQUIRED,
   });
 
 /** The state a `verification_required` transaction stands for (signed, 10 minutes). */
@@ -372,6 +393,11 @@ export class AuthService extends BaseService {
       await this.signInSecurity.succeeded(backoff);
       return { user, password: user.password };
     });
+    // FL-2100: a client that cannot ask for the new password (the phone and TV apps) gets a refusal it shows
+    // as it is, never a session every request of which is then refused
+    if (mustChangePassword(user) && !details.capabilities?.includes(PASSWORD_CHANGE_CAPABILITY)) {
+      throw passwordChangeRefusal();
+    }
     const twoFactor = await this.userRepository.getTwoFactor(user.id);
     if (isRemoteVia(details.via) && !(await this.isLegacyClient(details)) && !twoFactor?.enabledAt) {
       // away from home a capable client's password counts only together with the authenticator
@@ -1216,6 +1242,11 @@ export class AuthService extends BaseService {
 
     if (!metadata.remoteSignInExempt) {
       await this.applySessionPolicy(authDto, { via: metadata.via, adminRoute: !!adminRoute, uri });
+    }
+
+    if (!metadata.passwordChangeExempt && passwordChangeRequired(authDto)) {
+      this.logger.debug(`Denied access before the required password change: ${uri}`);
+      throw passwordChangeRefusal();
     }
 
     if (!authDto.user.isAdmin && adminRoute) {

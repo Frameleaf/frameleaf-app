@@ -57,6 +57,13 @@ describe('handleError', () => {
     expect(toastManager.danger).not.toHaveBeenCalled();
   });
 
+  it('asks for the new password an administrator required while the page was open (FL-2100)', () => {
+    handleError({ ...httpError(403, 'Forbidden'), data: { code: 'password_change_required' } }, 'Unable to load');
+    const here = encodeURIComponent(location.pathname + location.search);
+    expect(revokeSessionView).toHaveBeenCalledWith(`/auth/change-password?continue=${here}`);
+    expect(toastManager.danger).not.toHaveBeenCalled();
+  });
+
   it('shows Frameleaf Cloud’s whole message when it paused new work (FC-62), and shortens others', () => {
     const message =
       'Linking new servers is paused while we move to new hardware. Servers already linked keep working; try again this evening.';
