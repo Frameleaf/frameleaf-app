@@ -38,6 +38,7 @@ describe('ActivityWorkFeatures', () => {
     done: null,
     total: null,
     left: 0,
+    pausedLeft: 0,
     ...overrides,
   });
   const tagOf = (name: string) => screen.getByText(name).closest('li')!.querySelector('.fw3-tag')!;
@@ -50,6 +51,12 @@ describe('ActivityWorkFeatures', () => {
     expect(tagOf('Visual search')).toHaveTextContent('Turned off');
     expect(tagOf('Faces & identity')).toHaveTextContent('Turned off · 1 left');
     expect(screen.getByText('Faces & identity').closest('li')).not.toHaveClass('is-tonight');
+  });
+
+  it('says what a pause holds beside what still moves (FL-2108)', () => {
+    render(ActivityWorkFeatures, { rows: [row('upkeep', { state: 'waiting', left: 4, pausedLeft: 126 })] });
+
+    expect(tagOf('Upkeep')).toHaveTextContent('Up next · 4 left · Paused · 126 left');
   });
 
   it('says Up to date for a feature that is on', () => {

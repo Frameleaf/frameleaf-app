@@ -101,7 +101,14 @@
   };
 
   /** How far a feature has got, in the prototype's words (`stageText`). */
-  const tagOf = (row: WorkFeatureRow) => {
+  const pausedTag = (count: number) => {
+    const state = $t('frameleaf_bgwork_state_paused');
+    return count > 0 ? $t('frameleaf_bgwork_state_left', { values: { state, count } }) : state;
+  };
+  /** FL-2108: what a pause holds is said beside what is moving, never added to it. */
+  const tagOf = (row: WorkFeatureRow) =>
+    row.state !== 'paused' && row.pausedLeft > 0 ? `${stageOf(row)} · ${pausedTag(row.pausedLeft)}` : stageOf(row);
+  const stageOf = (row: WorkFeatureRow) => {
     const left = (state: string) =>
       row.left > 0 ? $t('frameleaf_bgwork_state_left', { values: { state, count: row.left } }) : state;
     if ((row.state === 'idle' || row.state === 'tonight') && turnedOff(row.feature)) {
@@ -114,7 +121,7 @@
           : $t('frameleaf_bgwork_state_running');
       }
       case 'paused': {
-        return left($t('frameleaf_bgwork_state_paused'));
+        return pausedTag(row.pausedLeft);
       }
       case 'tonight': {
         const startsAt = row.tonight?.startsAt ?? null;

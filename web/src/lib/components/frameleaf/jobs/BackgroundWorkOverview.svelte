@@ -35,6 +35,7 @@
     type WorkNumbers,
     type WorkPreset,
   } from '$lib/frameleaf/work-presets';
+  import { isAllPaused, pausedTitle, queueFacts, workStatus } from '$lib/frameleaf/work-status';
   import { locale } from '$lib/stores/preferences.store';
   import { QueueName, type ServerFeaturesDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
@@ -102,6 +103,9 @@
   const summary = $derived(summariseWork(known));
   const now = $derived(workNow(known));
   const busy = $derived([...summary.running, ...summary.waiting]);
+  /** FL-2108: the answer every page gives. */
+  const allPaused = $derived(isAllPaused(rows.map((row) => row.queue)));
+  const work = $derived(workStatus(queueFacts(known.map((row) => row.queue)), allPaused));
 
   const TONES: Record<WorkState, KitTone> = {
     running: 'good',
@@ -118,6 +122,15 @@
   };
 
   const hero = $derived.by(() => {
+    if (allPaused) {
+      return {
+        kind: 'paused' as const,
+        tone: 'warn' as const,
+        icon: mdiPauseCircleOutline,
+        title: $t('frameleaf_bgwork_all_paused'),
+        body: $t('frameleaf_bgwork_all_paused_body'),
+      };
+    }
     if (summary.failedCount > 0) {
       return {
         kind: 'failed' as const,
@@ -140,7 +153,7 @@
         kind: 'working' as const,
         tone: 'good' as const,
         icon: mdiProgressClock,
-        title: $t('frameleaf_bgwork_working', { values: { count: summary.left } }),
+        title: $t('frameleaf_bgwork_working', { values: { count: work.left } }),
         body: $t('frameleaf_bgwork_working_body', {
           values: {
             work: busy
@@ -151,17 +164,17 @@
         }),
       };
     }
-    if (summary.paused.length > 0) {
+    if (work.state === 'paused') {
+      const title = pausedTitle(
+        { paused: work.paused, allPaused },
+        { words: ({ key, values }) => $t(key, { values }), list },
+      );
       return {
         kind: 'paused' as const,
         tone: 'warn' as const,
         icon: mdiPauseCircleOutline,
-        title: $t('frameleaf_bgwork_paused', {
-          values: { count: summary.paused.length, name: name(summary.paused[0]) },
-        }),
-        body: $t('frameleaf_bgwork_paused_body', {
-          values: { count: summary.paused.reduce((total, row) => total + workLeft(row), 0) },
-        }),
+        title: $t(title.key, { values: title.values }),
+        body: $t('frameleaf_bgwork_paused_body', { values: { count: work.pausedLeft } }),
       };
     }
     return {

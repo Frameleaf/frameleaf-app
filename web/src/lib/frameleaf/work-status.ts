@@ -1,6 +1,6 @@
 import { QueueName, type QueueResponseDto } from '@frameleaf/sdk';
 import type { Translations } from 'svelte-i18n';
-import { JOB_QUEUES, jobQueue } from '$lib/frameleaf/job-queues';
+import { jobQueue } from '$lib/frameleaf/job-queues';
 
 /**
  * FL-2108: the one answer to "how is the background work going?". Activity, the top bar, Overview, Library care,
@@ -80,8 +80,8 @@ export const cardFacts = (
   }));
 
 export const isAllPaused = (queues: readonly Pick<QueueResponseDto, 'name' | 'isPaused'>[]) => {
-  const paused = new Set(queues.filter(({ isPaused }) => isPaused).map(({ name }) => name));
-  return JOB_QUEUES.every((queue) => !queue.canPause || paused.has(queue.name));
+  const pausable = queues.filter(({ name }) => jobQueue(name)?.canPause);
+  return pausable.length > 0 && pausable.every(({ isPaused }) => isPaused);
 };
 
 type Phrase = { key: Translations; values?: Record<string, string | number> };

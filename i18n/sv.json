@@ -5842,7 +5842,7 @@
   "frameleaf_bgwork_run_one_unavailable": "Den här uppgiften kan inte köras på ett enskilt objekt än.",
   "frameleaf_bgwork_see_failed": "Se vad som misslyckades",
   "frameleaf_bgwork_show_all": "{count, plural, one {Visa # typ av arbete} other {Visa alla # typer av arbete}}",
-  "frameleaf_bgwork_some_paused": "{names} är {count, plural, one {pausad} other {pausade}}",
+  "frameleaf_bgwork_some_paused": "{count, plural, one {Pausat: {names}} other {Pausat: {names}}}",
   "frameleaf_bgwork_start_now": "Starta nu",
   "frameleaf_bgwork_state_failed": "{count, plural, one {# misslyckades} other {# misslyckades}}",
   "frameleaf_bgwork_state_left": "{state} · {count, plural, one {# kvar} other {# kvar}}",

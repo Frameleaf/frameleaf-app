@@ -17,8 +17,8 @@
   import Select from '$lib/components/frameleaf/settings/kit/Select.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import type { KitTone } from '$lib/components/frameleaf/settings/kit/Pill.svelte';
-  import { summariseWork, workLeft, workState, type WorkRow } from '$lib/frameleaf/computers';
-  import { pausedTitle, queueFacts, workStatus } from '$lib/frameleaf/work-status';
+  import { summariseWork, workState, type WorkRow } from '$lib/frameleaf/computers';
+  import { isAllPaused, pausedTitle, queueFacts, workStatus } from '$lib/frameleaf/work-status';
   import type { JobTab } from '$lib/frameleaf/job-queues';
   import type { SystemConfigDraftStore } from '$lib/frameleaf/system-config-draft.svelte';
   import { applyPreset, presetOf, type WorkNumbers, type WorkPreset } from '$lib/frameleaf/work-presets';
@@ -98,9 +98,7 @@
   const summary = $derived(summariseWork(rows.filter((row) => !unknown?.has(row.definition.name))));
   const unknownOf = (feature: WorkFeature) => rowsOf(feature).some((row) => unknown?.has(row.definition.name));
   const pausedRows = $derived(rows.filter((row) => row.queue.isPaused));
-  // a task that can't be paused (the background task) never counts against "all paused"
-  const pausableRows = $derived(rows.filter((row) => row.definition.canPause));
-  const allPaused = $derived(pausableRows.length > 0 && pausableRows.every((row) => row.queue.isPaused));
+  const allPaused = $derived(isAllPaused(rows.map((row) => row.queue)));
   const work = $derived(
     workStatus(queueFacts(rows.filter((row) => !unknown?.has(row.definition.name)).map((row) => row.queue)), allPaused),
   );
@@ -232,7 +230,7 @@
     state === 'failed'
       ? $t('frameleaf_bgwork_feature_failed')
       : $t(`frameleaf_bgwork_state_${state.replaceAll('-', '_')}` as Translations);
-  const left = (feature: WorkFeature) => rowsOf(feature).reduce((total, row) => total + workLeft(row), 0);
+  const left = (feature: WorkFeature) => workStatus(queueFacts(rowsOf(feature).map((row) => row.queue)));
   const firstFailed = $derived(summary.failed[0]?.definition.name);
 
   /** Where each routed feature runs now, by the place's name (the who-does-what grid in Computers). */
@@ -345,7 +343,8 @@
     {#each WORK_FEATURES as feature (feature.id)}
       {@const own = rowsOf(feature)}
       {@const state = featureState(feature)}
-      {@const remaining = left(feature)}
+      {@const held = left(feature).pausedLeft}
+      {@const remaining = left(feature).left + (state === 'paused' ? held : 0)}
       {@const name = featureName(feature)}
       <li class="feature">
         <span class="feature-icon"><Icon icon={feature.icon} size="20" aria-hidden /></span>
@@ -366,6 +365,13 @@
           {/if}
           {#if remaining > 0 && !unknownOf(feature)}
             <small>{$t('frameleaf_bgwork_left', { values: { count: remaining } })}</small>
+          {/if}
+          {#if held > 0 && state !== 'paused' && !unknownOf(feature)}
+            <small
+              >{$t('frameleaf_bgwork_state_left', {
+                values: { state: $t('frameleaf_bgwork_state_paused'), count: held },
+              })}</small
+            >
           {/if}
         </div>
         <Menu label={$t('frameleaf_bgwork_feature_more', { values: { name } })} align="end">

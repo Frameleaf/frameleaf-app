@@ -5840,7 +5840,7 @@
   "frameleaf_bgwork_run_one_unavailable": "Denne opgave kan endnu ikke køre på ét element.",
   "frameleaf_bgwork_see_failed": "Se, hvad der mislykkedes",
   "frameleaf_bgwork_show_all": "{count, plural, one {Vis den # type arbejde} other {Vis alle # typer arbejde}}",
-  "frameleaf_bgwork_some_paused": "{count, plural, one {{names} er på pause} other {{names} er på pause}}",
+  "frameleaf_bgwork_some_paused": "{count, plural, one {På pause: {names}} other {På pause: {names}}}",
   "frameleaf_bgwork_start_now": "Start nu",
   "frameleaf_bgwork_state_failed": "{count, plural, one {# mislykkedes} other {# mislykkedes}}",
   "frameleaf_bgwork_state_left": "{state} · {count, plural, one {# tilbage} other {# tilbage}}",

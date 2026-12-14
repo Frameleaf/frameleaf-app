@@ -314,8 +314,9 @@ export type WorkFeatureRow = {
   /** Items finished and in all across its counted tasks; null when none is counted. */
   done: number | null;
   total: number | null;
-  /** Items still running or waiting, those a pause holds included. */
+  /** Items running or waiting; those a pause holds are counted apart (FL-2108). */
   left: number;
+  pausedLeft: number;
   /** FL-711: when quiet hours start its saved work again (the earliest of its tasks). */
   tonight?: { startsAt: string | null };
 };
@@ -334,7 +335,7 @@ export const buildWorkFeatureRows = (cards: readonly BackgroundWorkCard[]): Work
   WORK_FEATURES.map((feature) => {
     const own = cards.filter((card) => featureOfCard(card)?.id === feature.id);
     if (own.length === 0) {
-      return { feature, state: 'idle', statusKey: null, done: null, total: null, left: 0 };
+      return { feature, state: 'idle', statusKey: null, done: null, total: null, left: 0, pausedLeft: 0 };
     }
     const stuck = own.find((card) => card.stuck);
     const queued = own.filter((card) => card.stage === 'queued');
@@ -352,7 +353,9 @@ export const buildWorkFeatureRows = (cards: readonly BackgroundWorkCard[]): Work
     const says =
       stuck ??
       (state === 'waiting' ? waiting.find((card) => card.statusKey !== ACTIVITY_STAGE_KEYS.queued) : undefined);
-    const counted = own.filter((card) => card.total !== null);
+    const moving = own.filter((card) => card.stage !== 'paused');
+    const counted = (state === 'paused' ? own : moving).filter((card) => card.total !== null);
+    const leftOf = (cards: BackgroundWorkCard[]) => cards.reduce((sum, card) => sum + card.waiting + card.running, 0);
     const starts = queued.flatMap((card) => (card.tonight?.startsAt ? [card.tonight.startsAt] : [])).sort();
     return {
       feature,
@@ -360,7 +363,8 @@ export const buildWorkFeatureRows = (cards: readonly BackgroundWorkCard[]): Work
       statusKey: says?.statusKey ?? null,
       done: counted.length > 0 ? counted.reduce((sum, card) => sum + (card.done ?? 0), 0) : null,
       total: counted.length > 0 ? counted.reduce((sum, card) => sum + (card.total ?? 0), 0) : null,
-      left: own.reduce((sum, card) => sum + card.waiting + card.running, 0),
+      left: leftOf(moving),
+      pausedLeft: leftOf(own.filter((card) => card.stage === 'paused')),
       ...(state === 'tonight' && { tonight: { startsAt: starts[0] ?? null } }),
     };
   });

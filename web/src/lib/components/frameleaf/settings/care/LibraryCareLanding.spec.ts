@@ -185,6 +185,25 @@ describe('Library care landing (FL-366)', () => {
     },
   );
 
+  it('says paused when the task that reads photo details is, whether its photos are queued yet or not (FL-2108)', async () => {
+    const health = summary() as unknown as { queues: object };
+    vi.mocked(getSummary).mockResolvedValue({
+      ...health,
+      queues: { ...health.queues, enrichmentPending: 122 },
+    } as never);
+    vi.mocked(getQueues).mockResolvedValue([
+      {
+        name: 'metadataExtraction',
+        isPaused: true,
+        hasUnfinishedWork: false,
+        statistics: { active: 0, waiting: 0, completed: 0, failed: 0, delayed: 0, paused: 0 },
+      } as never,
+    ]);
+    render(LibraryCareLanding);
+
+    expect(await screen.findAllByText('Paused · 122 left')).toHaveLength(2);
+  });
+
   it('offers the album cleanup review with what the last scan found', async () => {
     user.isAdmin = false;
     vi.mocked(getSummary).mockResolvedValue(summary() as never);

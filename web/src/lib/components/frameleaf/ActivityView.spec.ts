@@ -734,6 +734,24 @@ describe('Frameleaf Activity page', () => {
     }
   });
 
+  it('says all of it is paused even when nothing waits, as Background work does (FL-2108)', async () => {
+    sdkMock.getRunningJobs.mockResolvedValue({
+      operations: [],
+      memoryExports: [],
+      canManageQueues: true,
+      allPaused: true,
+      queues: [],
+    });
+    try {
+      await mount([]);
+
+      expect(await screen.findByRole('heading', { name: 'Background work is paused' })).toBeInTheDocument();
+      expect(screen.queryByText('Everything is up to date')).toBeNull();
+    } finally {
+      runningJobsSession.summary = idle;
+    }
+  });
+
   it('says background work is paused, and resumes it, when all of it is (FL-1388)', async () => {
     sdkMock.getRunningJobs.mockResolvedValue({
       operations: [],

@@ -5846,7 +5846,7 @@
   "frameleaf_bgwork_run_one_unavailable": "Diese Aufgabe kann noch nicht für ein einzelnes Element ausgeführt werden.",
   "frameleaf_bgwork_see_failed": "Ansehen, was fehlgeschlagen ist",
   "frameleaf_bgwork_show_all": "{count, plural, one {Die # Arbeitsart anzeigen} other {Alle # Arbeitsarten anzeigen}}",
-  "frameleaf_bgwork_some_paused": "{names} {count, plural, one {ist} other {sind}} pausiert",
+  "frameleaf_bgwork_some_paused": "{count, plural, one {Pausiert: {names}} other {Pausiert: {names}}}",
   "frameleaf_bgwork_start_now": "Jetzt starten",
   "frameleaf_bgwork_state_failed": "{count, plural, one {# fehlgeschlagen} other {# fehlgeschlagen}}",
   "frameleaf_bgwork_state_left": "{state} · {count, plural, one {# übrig} other {# übrig}}",

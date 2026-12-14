@@ -166,7 +166,7 @@
         body: $t('frameleaf_intel_landing_paused_body', { values: { count: waiting } }),
       };
     }
-    if (work.state === 'paused') {
+    if (work.pausedLeft > 0) {
       const title = pausedTitle(
         { paused: work.paused, allPaused: false },
         {

@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
   indicator: { count: 0, progress: null as number | null, running: undefined as number | undefined },
   isAdmin: false,
   cards: 0,
+  cardStage: 'queued',
   cloudRows: [] as { operationId: string; stage: string; progress: number | null }[],
   items: [] as unknown[],
   watchRunningJobs: vi.fn(() => () => {}),
@@ -19,8 +20,8 @@ vi.mock('$lib/frameleaf/activity', async (importOriginal) => ({
     count: state.indicator.running ?? state.indicator.count,
     progress: state.indicator.progress,
   }),
-  activityInProgressCount: (items: unknown[], background: unknown[]) =>
-    state.indicator.count + items.length + background.length,
+  activityInProgressCount: (items: unknown[], background: { stage: string }[]) =>
+    state.indicator.count + items.length + background.filter((card) => card.stage !== 'paused').length,
   ACTIVITY_STAGE_KEYS: (await importOriginal<typeof import('$lib/frameleaf/activity')>()).ACTIVITY_STAGE_KEYS,
   isShownAsCloudWork: (await importOriginal<typeof import('$lib/frameleaf/activity')>()).isShownAsCloudWork,
 }));
@@ -40,7 +41,7 @@ vi.mock('$lib/frameleaf/background-work', () => ({
     Array.from({ length: state.cards }, (_, index) => ({
       id: `queue:${index}`,
       queueName: ['smartSearch', 'ocr'][index],
-      stage: 'queued',
+      stage: state.cardStage,
       progress: null,
       statusKey: 'frameleaf_activity_stage_queued',
     })),
@@ -73,6 +74,7 @@ describe('ActivityIndicator', () => {
     state.indicator = { count: 0, progress: null, running: undefined };
     state.isAdmin = false;
     state.cards = 0;
+    state.cardStage = 'queued';
     state.cloudRows = [];
     state.items = [];
     state.watchRunningJobs.mockClear();
@@ -181,6 +183,17 @@ describe('ActivityIndicator', () => {
 
     vi.advanceTimersByTime(1500);
     await tick();
+    expect(screen.queryByTestId('frameleaf-activity-indicator')).toBeNull();
+  });
+
+  it('goes away without saying the work finished when it was paused (FL-2108)', async () => {
+    state.isAdmin = true;
+    state.cards = 1;
+    render(ActivityIndicator);
+    await vi.waitFor(() => expect(screen.getByTestId('frameleaf-activity-indicator')).toBeInTheDocument());
+
+    state.cardStage = 'paused';
+    await report({ count: 0, progress: null });
     expect(screen.queryByTestId('frameleaf-activity-indicator')).toBeNull();
   });
 

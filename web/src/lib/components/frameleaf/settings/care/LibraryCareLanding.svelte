@@ -413,22 +413,29 @@
     } catch {
       // not read yet: nothing is called off
     }
-    const names = Object.values(FEATURE_WORK)
-      .flat()
-      .filter((name) => {
-        const queue = jobQueue(name);
-        return queue && !(flags && isFeatureOff(queue, flags));
-      });
+    const names = [
+      ...Object.values(FEATURE_WORK).flat(),
+      QueueName.MetadataExtraction,
+      QueueName.DuplicateDetection,
+    ].filter((name) => {
+      const queue = jobQueue(name);
+      return queue && !(flags && isFeatureOff(queue, flags));
+    });
     return workStatus(queueFacts(queueList ?? [], names));
   });
+  /** Photos whose details wait for a paused task, queued or still to be picked up by the overnight schedule. */
+  const pausedReading = $derived(
+    recognition.pausedLeft ||
+      (queueList?.some((queue) => queue.name === QueueName.MetadataExtraction && queue.isPaused) ? waiting : 0),
+  );
   const readingFact = $derived.by((): { tone: KitTone; value: string; note: string } =>
     readingOff
       ? { tone: 'off', value: $t('frameleaf_attention_state_off'), note: '' }
-      : recognition.pausedLeft > 0
+      : pausedReading > 0
         ? {
             tone: 'warn',
             value: $t('frameleaf_bgwork_state_left', {
-              values: { state: $t('frameleaf_bgwork_state_paused'), count: recognition.pausedLeft },
+              values: { state: $t('frameleaf_bgwork_state_paused'), count: pausedReading },
             }),
             note: '',
           }
@@ -445,15 +452,20 @@
             ? {
                 tone: 'good',
                 value: $t('frameleaf_carehome_reading_waiting', { values: { count: waiting } }),
-                note: $t('frameleaf_carehome_reading_waiting_note'),
+                // a member can't see whether that task is paused
+                note: isAdmin ? $t('frameleaf_carehome_reading_waiting_note') : '',
               }
-            : queueList || !isAdmin
+            : queueList
               ? {
                   tone: 'good',
                   value: $t('frameleaf_carehome_reading_done'),
                   note: $t('frameleaf_carehome_reading_none'),
                 }
-              : { tone: 'off', value: $t('frameleaf_computers_cover_unknown'), note: '' },
+              : {
+                  tone: 'off',
+                  value: $t(isAdmin ? 'frameleaf_computers_cover_unknown' : 'frameleaf_carehome_reading_none'),
+                  note: '',
+                },
   );
 
   /**

@@ -68,7 +68,8 @@
       ...own.filter((item) => item.running).map((item) => ({ ...item, ai: isAiWork(item) })),
       ...background.filter(({ stage }) => stage !== 'paused').map((card) => ({ ...card, title: '', ai: false })),
     ].slice(0, 3);
-    return { count, running, progress, shownItems };
+    const held = own.some((item) => item.paused) || background.some(({ stage }) => stage === 'paused');
+    return { count, running, progress, shownItems, held };
   });
 
   // Watching keeps the count current; it polls only while work is in flight and stops with the bar.
@@ -118,7 +119,8 @@
     if (running) {
       clearTimeout(doneTimer);
       done = false;
-    } else if (wasRunning) {
+    } else if (wasRunning && !indicator.held) {
+      // FL-2108: work somebody paused is not finished, so the pill just goes
       done = true;
       doneTimer = setTimeout(() => (done = false), DONE_MS + DURATION.fade);
     }

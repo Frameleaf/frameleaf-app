@@ -5846,7 +5846,7 @@
   "frameleaf_bgwork_run_one_unavailable": "Denne oppgaven kan ikke kjøres på ett element ennå.",
   "frameleaf_bgwork_see_failed": "Se hva som mislyktes",
   "frameleaf_bgwork_show_all": "{count, plural, one {Vis den # typen arbeid} other {Vis alle # typer arbeid}}",
-  "frameleaf_bgwork_some_paused": "{count, plural, one {{names} er satt på pause} other {{names} er satt på pause}}",
+  "frameleaf_bgwork_some_paused": "{count, plural, one {På pause: {names}} other {På pause: {names}}}",
   "frameleaf_bgwork_start_now": "Start nå",
   "frameleaf_bgwork_state_failed": "{count, plural, one {# mislyktes} other {# mislyktes}}",
   "frameleaf_bgwork_state_left": "{state} · {count, plural, one {# igjen} other {# igjen}}",
