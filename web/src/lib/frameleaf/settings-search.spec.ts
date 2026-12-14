@@ -1,4 +1,4 @@
-import { addMessages, init, locale, t, type Translations } from 'svelte-i18n';
+import { addMessages, init, t, type Translations } from 'svelte-i18n';
 import { get } from 'svelte/store';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -64,44 +64,21 @@ describe('Settings search (FL-2110)', () => {
     }
   });
 
+  // English text is not loaded beside another language, so each keeps the English words among its own.
   it.each(['da', 'de', 'es', 'fr', 'it', 'nb_NO', 'nl', 'pl', 'pt', 'sv'])(
-    'finds the same pages by the English words in %s',
-    async (language) => {
-      const code = language.replace('_', '-');
-      addMessages(code, JSON.parse(readFileSync(`../i18n/${language}.json`, 'utf8')));
-      await locale.set(code);
-      try {
-        const found = Object.fromEntries(
-          ['dark mode', 'colour', 'color', 'quota', 'timezone', 'date format', 'expire', '2fa'].map((query) => [
-            query,
-            search(query)[0]?.section,
-          ]),
-        );
-        expect(found).toEqual({
-          'dark mode': 'app-settings',
-          colour: 'account',
-          color: 'account',
-          quota: 'accounts',
-          timezone: 'server',
-          'date format': 'app-settings',
-          expire: 'shared-link-defaults',
-          '2fa': 'two-step',
+    'keeps every English search word in %s',
+    (language) => {
+      const listed = (words: string) => words.split(',').map((word) => word.trim().toLowerCase());
+      const messages = JSON.parse(readFileSync(`../i18n/${language}.json`, 'utf8')) as Record<string, string>;
+      const missing = Object.entries(en as Record<string, unknown>)
+        .filter(([key]) => key.startsWith('frameleaf_cc_words_'))
+        .flatMap(([key, words]) => {
+          const own = new Set(listed(messages[key]));
+          return listed(words as string)
+            .filter((word) => !own.has(word))
+            .map((word) => `${key}: ${word}`);
         });
-        for (const [query, section] of [
-          ['license', 'cloud-license'],
-          ['licence', 'cloud-license'],
-          ['google photos', 'takeout'],
-          ['person', 'accounts'],
-          ['trash', 'trash'],
-        ]) {
-          expect(
-            search(query).map((page) => page.section),
-            query,
-          ).toContain(section);
-        }
-      } finally {
-        await locale.set('en');
-      }
+      expect(missing).toEqual([]);
     },
   );
 

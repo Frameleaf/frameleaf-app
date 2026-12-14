@@ -6,7 +6,8 @@
  *
  * `name` is a setting's label exactly as its page draws it, because choosing the result opens the
  * page at it. `words` is one string of other words, parted by commas, in every language. "license"
- * and "licence", "color" and "colour", "2FA" and the like go there.
+ * and "licence", "color" and "colour", "2FA" and the like go there. Every language keeps the English
+ * words after its own: they are typed in all of them, and English text is not loaded beside another.
  *
  * A page is named by its section, or by `<area>/<section>` where two areas have a section of that name.
  */

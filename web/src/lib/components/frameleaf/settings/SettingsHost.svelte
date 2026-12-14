@@ -854,8 +854,11 @@
     const chosen = ++latestResult;
     await navigate(result.area, result.section);
     const address = page.url.href;
+    const focused = document.activeElement;
+    // Someone who has gone on to another field by now keeps it.
+    const undisturbed = () => document.activeElement === focused || document.activeElement === document.body;
     let tries = 0;
-    while (result.setting && tries < 30 && chosen === latestResult && page.url.href === address) {
+    while (result.setting && tries < 30 && chosen === latestResult && page.url.href === address && undisturbed()) {
       const found = settingLabelled(result.setting);
       // A control that is turned off cannot take focus, so its row does.
       const label = found?.matches(':disabled') ? found.parentElement : found;

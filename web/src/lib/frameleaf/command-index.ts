@@ -651,12 +651,11 @@ export const buildSettingsCommands = (
   context: CommandIndexContext,
   words: SettingsSearchWords = {},
 ): CommandInput[] => {
-  // in English as well, as Settings search does
   const otherWords = (area: string | undefined, key: string) =>
     (words[`${area}/${key}`] ?? words[key] ?? [])
       .filter(({ server }) => context.isAdmin || !server)
       .flatMap(({ name, words }) => [name, words])
-      .flatMap((message) => (message ? [$t(message), $t(message, { locale: 'en' })] : []));
+      .flatMap((message) => (message ? [$t(message)] : []));
   const areas: CommandInput[] = USER_SETTINGS_AREAS.map((area) => ({
     id: `user:${area.key}`,
     title: $t(area.titleKey as Translations),

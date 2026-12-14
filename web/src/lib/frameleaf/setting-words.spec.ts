@@ -282,7 +282,10 @@ describe('the page each Change history entry opens (FL-2124)', () => {
     }
     for (const list of [`${ROUTES}/UserSettingsList.svelte`, `${ROUTES}/sections/SectionBody.svelte`]) {
       for (const [, key, specifier] of read(list).matchAll(/^\s+'?([\w-]+)'?: \(\) =>\s*import\('([^']+)'\)/gm)) {
-        add(`${areaForPersonalSection(key) ?? areaForSection(key)}/${key}`, list, specifier);
+        // "cloud-processing" is a page in both: the server's is in SectionBody, the account's in the list
+        const [personal, server] = [areaForPersonalSection(key), areaForSection(key)];
+        const area = list.endsWith('SectionBody.svelte') ? (server ?? personal) : (personal ?? server);
+        add(`${area}/${key}`, list, specifier);
       }
     }
     const host = `${FRAMELEAF}/settings/SettingsHost.svelte`;

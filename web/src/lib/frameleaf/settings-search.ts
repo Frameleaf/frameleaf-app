@@ -96,12 +96,8 @@ export const searchSettings = <T extends SearchablePage>(
       consider(page.title, TITLE);
       for (const { name, words } of searchWordsFor(page.area, page.section, isAdmin)) {
         const label = name && $t(name);
-        // The English words work in every language: "license", "dark mode" and "Google Photos" are typed in all of them.
-        for (const locale of [undefined, 'en']) {
-          consider(name ? $t(name, { locale }) : '', SETTING, label);
-          for (const phrase of words ? $t(words, { locale }).split(',') : []) {
-            consider(phrase, SETTING, label);
-          }
+        for (const phrase of [label ?? '', ...(words ? $t(words).split(',') : [])]) {
+          consider(phrase, SETTING, label);
         }
       }
       consider(page.subtitle, DESCRIPTION);
