@@ -376,7 +376,7 @@
     "frameleaf_maintenance_restore_consequence_originals": "I file originali sul disco non vengono toccati.",
     "frameleaf_maintenance_restore_consequence_signed_out": "Al termine del ripristino, il server si riapre da solo. Chi ha effettuato l’accesso dopo la creazione di questo backup deve accedere di nuovo. Se il ripristino non riesce, il server resta in modalità manutenzione così puoi leggere cosa è successo.",
     "frameleaf_maintenance_restore_keep_copy": "Conserva la copia di sicurezza dopo il ripristino",
-    "frameleaf_maintenance_restore_keep_copy_help": "Frameleaf copia sempre prima il database attuale, nel caso il ripristino non riesca. Se non la conservi, la copia viene eliminata al termine del ripristino.",
+    "frameleaf_maintenance_restore_keep_copy_help": "Frameleaf copia sempre prima il database attuale, nel caso il ripristino non riesca. Se non la conservi, la copia viene eliminata una volta riuscito il ripristino.",
     "frameleaf_maintenance_restore_kind_pre_restore": "Prima del ripristino",
     "frameleaf_maintenance_restore_steps": "Il ripristino si svolge in 4 passaggi: entrare in modalità manutenzione, ripristinare il database, eseguire le migrazioni, verificare la libreria.",
     "frameleaf_maintenance_restore_summary": "Backup {kind} del {date} · {size}",

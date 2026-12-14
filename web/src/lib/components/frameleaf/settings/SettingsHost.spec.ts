@@ -507,7 +507,7 @@ describe('the Command Center (FL-71)', () => {
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search all settings' }), 'public server url');
     const result = await screen.findByRole('button', { name: /Remote access/ });
     // the result says which setting matched
-    expect(result).toHaveTextContent('Public server URL');
+    expect(result).toHaveTextContent('The address in links you share');
     await userEvent.click(result);
     expect(state.goto).toHaveBeenCalledWith('/user-settings?area=cloud&section=cloud-remote', expect.any(Object));
   });
@@ -519,10 +519,23 @@ describe('the Command Center (FL-71)', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Remote access/ }));
     // the page draws its settings a moment later
     const row = document.createElement('details');
-    row.innerHTML = '<summary>Advanced</summary><strong>Public server URL</strong>';
+    row.innerHTML = '<summary>Advanced</summary><strong>The address in links you share</strong>';
     document.querySelector('main')!.append(row);
     await waitFor(() => expect(row.querySelector('strong')).toHaveFocus());
     expect(row.open).toBe(true);
+  });
+
+  it('opens a result at a control that only its accessible name says (FL-2110)', async () => {
+    open('/user-settings?area=storage');
+    render(SettingsHost, { sections });
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search all settings' }), 'public server url');
+    await userEvent.click(await screen.findByRole('button', { name: /Remote access/ }));
+    const row = document.createElement('select');
+    row.setAttribute('aria-label', 'The address in links you share');
+    document.querySelector('main')!.append(row);
+    await waitFor(() => expect(row).toHaveFocus());
+    // it was in the Tab order already, and stays there
+    expect(row.hasAttribute('tabindex')).toBe(false);
   });
 
   it('opens the Libraries manager alone, and Folder checks as a page of its own with ‹ Libraries', () => {

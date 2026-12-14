@@ -619,7 +619,7 @@
     return [...areaPages, ...sectionPages, ...toolPages];
   });
   const results = $derived.by(() => {
-    const found = searchSettings($t, searchable, query);
+    const found = searchSettings($t, searchable, query, isAdmin);
     // An area that opens straight on its one page (Users, Trash) is that page, listed once.
     return found.filter(
       (result) =>
@@ -767,7 +767,11 @@
   const areaTitles = $derived(
     Object.fromEntries(Object.entries(areaCopy).map(([id, copy]) => [id, copy.title])) as Record<string, string>,
   );
-  const serverSections = $derived(sections.filter((section) => section.admin));
+  // Some server settings are on a page every account has (People & sharing), so the review names those pages too.
+  const savedSections = $derived([
+    ...sections.filter((section) => section.admin),
+    ...sections.filter((section) => !section.admin),
+  ]);
 
   let main = $state<HTMLElement>();
 
@@ -827,14 +831,27 @@
     }
   });
 
+  /** The setting as its page draws it: by its text, else by the name of its control or button. */
+  const settingLabelled = (setting: string) => {
+    const all = (selector: string) => [...(main?.querySelectorAll<HTMLElement>(selector) ?? [])];
+    // a label may hold its field and a hint too
+    const ownText = (element: HTMLElement) =>
+      [...element.childNodes].map((node) => (node.nodeType === Node.TEXT_NODE ? node.textContent : '')).join('');
+    return (
+      all('strong, b, h2, h3, h4, label, legend, summary').find(
+        (element) => element.textContent?.trim() === setting || ownText(element).trim() === setting,
+      ) ??
+      all('[aria-label]').find((element) => element.getAttribute('aria-label') === setting) ??
+      all('button, a').find((element) => element.textContent?.trim() === setting)
+    );
+  };
+
   /** Opens a search result at the setting that matched, once its page has drawn it (FL-2110). */
   const openResult = async (result: SearchResult) => {
     await navigate(result.area, result.section);
     const address = page.url.href;
     for (let tries = 0; result.setting && tries < 30 && page.url.href === address; tries++) {
-      const label = [
-        ...(main?.querySelectorAll<HTMLElement>('strong, b, h2, h3, h4, label, legend, summary') ?? []),
-      ].find((element) => element.textContent?.trim() === result.setting);
+      const label = settingLabelled(result.setting);
       if (label) {
         // Expert settings are behind a closed "Advanced".
         for (
@@ -844,8 +861,12 @@
         ) {
           details.open = true;
         }
-        label.tabIndex = -1;
         label.focus({ preventScroll: true });
+        // Plain text takes focus only with a tabindex; a control or a summary keeps its place in the Tab order.
+        if (document.activeElement !== label) {
+          label.tabIndex = -1;
+          label.focus({ preventScroll: true });
+        }
         label.scrollIntoView?.({ behavior: motionScrollBehavior(), block: 'center' });
         return;
       }
@@ -1208,7 +1229,7 @@
       {/if}
 
       {#if settingsDraft}
-        <SettingsSaveBar store={settingsDraft} sections={serverSections} {areaTitles} {disabled} />
+        <SettingsSaveBar store={settingsDraft} sections={savedSections} {areaTitles} {disabled} />
       {/if}
     </main>
   </div>

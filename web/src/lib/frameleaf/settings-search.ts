@@ -5,7 +5,7 @@
  */
 import type { MessageFormatter } from 'svelte-i18n';
 import { PREFERENCE_WORDS, SERVER_WORDS, settingPage } from '$lib/frameleaf/setting-words';
-import { isPlaceArea, type SettingsAreaId } from '$lib/frameleaf/settings-areas';
+import { backupPageFor, isPlaceArea, type SettingsAreaId } from '$lib/frameleaf/settings-areas';
 import { SETTINGS_SEARCH_WORDS, type SearchWords } from '$lib/frameleaf/settings-search-words';
 
 /** The labelled settings of each page, by `<area>/<section>` (`<area>/` for an area's landing page). */
@@ -19,18 +19,25 @@ const LABELLED: ReadonlyMap<string, readonly SearchWords[]> = (() => {
       const page = settingPage(kind, path);
       if (page) {
         const key = `${page.area}/${page.section ?? ''}`;
-        pages.set(key, [...(pages.get(key) ?? []), { name: words.label }]);
+        pages.set(key, [...(pages.get(key) ?? []), { name: words.label, server: kind === 'server' }]);
       }
     }
   }
   return pages;
 })();
 
-/** The settings search finds a page by. */
-export const searchWordsFor = (area: SettingsAreaId, section?: string): readonly SearchWords[] => [
-  ...(section ? (SETTINGS_SEARCH_WORDS[section] ?? []) : []),
-  ...(LABELLED.get(`${area}/${section ?? ''}`) ?? []),
-];
+/**
+ * The settings search finds a page by. A server setting on a page every account has is drawn for
+ * administrators alone, so nobody else is sent to it.
+ */
+export const searchWordsFor = (area: SettingsAreaId, section: string | undefined, isAdmin: boolean): SearchWords[] => {
+  // A backup page is listed by its old address and drawn at its place under Backup.
+  const backupPage = area === 'backups' ? undefined : backupPageFor(area, section);
+  return [
+    ...(SETTINGS_SEARCH_WORDS[`${area}/${section}`] ?? SETTINGS_SEARCH_WORDS[section ?? ''] ?? []),
+    ...(LABELLED.get(backupPage ? `backups/${backupPage}` : `${area}/${section ?? ''}`) ?? []),
+  ].filter(({ server }) => isAdmin || !server);
+};
 
 const isWordCharacter = (character: string | undefined) => character !== undefined && /[\p{L}\p{N}]/u.test(character);
 
@@ -63,6 +70,7 @@ export const searchSettings = <T extends SearchablePage>(
   $t: MessageFormatter,
   pages: readonly T[],
   query: string,
+  isAdmin: boolean,
 ): FoundPage<T>[] => {
   const needle = query.trim().toLowerCase();
   if (!needle) {
@@ -80,7 +88,7 @@ export const searchSettings = <T extends SearchablePage>(
         }
       };
       consider(page.title, TITLE);
-      for (const { name, words } of searchWordsFor(page.area, page.section)) {
+      for (const { name, words } of searchWordsFor(page.area, page.section, isAdmin)) {
         const label = name && $t(name);
         for (const phrase of [label ?? '', ...(words ? $t(words).split(',') : [])]) {
           consider(phrase, SETTING, label);

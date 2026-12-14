@@ -8,6 +8,7 @@ import { formatDateTime } from './date-format';
 import { describeChange, hasWords, PREFERENCE_WORDS, SERVER_WORDS, settingPage } from './setting-words';
 import { backupPageFor, resolveSettingsSection } from './settings-areas';
 import { PREFERENCE_LEAF_COVERAGE, SETTINGS_LEAF_COVERAGE } from './settings-coverage';
+import { SETTINGS_SEARCH_WORDS } from './settings-search-words';
 
 describe('setting words (FL-368)', () => {
   beforeAll(async () => {
@@ -42,11 +43,39 @@ describe('setting words (FL-368)', () => {
       describeChange($t(), kind, { path, before, after }).said;
     expect(said('preference', 'trash.reuploadUntil', null, '2026-12-11T23:05:42.123Z')).not.toMatch(/T23|null|Empty/);
     expect(said('server', 'sharedLinks.defaultExpiryDays', null, 30)).toBe(
-      'New links expire after, for everyone: Not set → 30 days',
+      'New links expire after, for everyone: Never → 30 days',
     );
     expect(said('server', 'user.newUserStorageQuota', 50, 200)).toMatch(/: 50 GB → 200 GB$/);
+    expect(said('server', 'user.newUserStorageQuota', null, 200)).toMatch(/: No limit → 200 GB$/);
+    expect(said('server', 'newVersionCheck.channel', 'stable', 'releaseCandidate')).toMatch(/: Off → On$/);
+    expect(said('server', 'ffmpeg.acceptedVideoCodecs', ['h264'], ['h264', 'hevc'])).toMatch(
+      /: H\.264 → H\.264, HEVC$/,
+    );
+    expect(said('server', 'nightlyTasks.weeklyDay', 0, 3)).toMatch(/: Sunday → Wednesday$/);
+    expect(said('preference', 'notifications.locale', 'en', 'fr')).toMatch(/: English → français$/);
     expect(said('preference', 'display.dateFormat', 'auto', 'dmy')).toMatch(/→ 01\/11\/2026$/);
     expect(said('preference', 'duplicates.keepRules', [], ['raw', 'newest'])).not.toMatch(/raw,|newest$/);
+  });
+
+  it('has words for every choice a setting can hold (FL-2124)', () => {
+    const contract: Record<string, { enum?: unknown[]; itemEnum?: unknown[] }> = JSON.parse(
+      readFileSync('src/lib/frameleaf/settings-coverage.contract.snap', 'utf8'),
+    );
+    // Nobody sets these: the server writes them, or keeps them fixed.
+    const unset = new Set([
+      'ffmpeg.softwareFallback',
+      'frameleafCloud.cloudMl.faces.enabled',
+      'frameleafCloud.remoteAccess.customHostname.status',
+    ]);
+    const raw = Object.entries(contract).flatMap(([name, { enum: choices, itemEnum }]) => {
+      const kind = name.startsWith('preferences.') ? 'preference' : 'server';
+      const path = name.replace(/^preferences\./, '');
+      const values = unset.has(path) ? [] : [...(choices ?? []), ...(itemEnum ?? []).map((item) => [item])];
+      return values
+        .filter((value) => describeChange($t(), kind, { path, before: null, after: value }).after === String(value))
+        .map((value) => `${name}: ${String(value)}`);
+    });
+    expect(raw).toEqual([]);
   });
 
   it('says a switch as turned on or off, under the label on its page', () => {
@@ -274,6 +303,34 @@ describe('the page each Change history entry opens (FL-2124)', () => {
     }
     return seen;
   };
+
+  // FL-2110: choosing a search result opens the page at the setting, which takes that name on the page.
+  it('draws every setting Settings search names', () => {
+    const files = pageFiles();
+    const missing: string[] = [];
+    for (const [key, list] of Object.entries(SETTINGS_SEARCH_WORDS)) {
+      const section = key.split('/').at(-1)!;
+      const backups: Record<string, string> = {
+        backup: 'backups/schedule',
+        backups: 'backups/local',
+        'cloud-backup': 'backups/cloud',
+      };
+      // A few pages are drawn by the list of sections itself, with no loader of their own.
+      const roots = files.get(backups[section] ?? section) ?? [resolve(`${ROUTES}/UserSettingsList.svelte`)];
+      const source = [...drawnBy(roots)]
+        .filter((file) => !file.endsWith('-words.ts'))
+        .map(read)
+        .join('\n');
+      for (const { name } of list) {
+        // written out, or its last word filled in: `frameleaf_prefs_tools_${tool.id}`
+        const drawn = name && (source.includes(`'${name}'`) || source.includes(`\`${name.replace(/[^_]+$/, '')}\${`));
+        if (name && !drawn) {
+          missing.push(`${key}: ${name}`);
+        }
+      }
+    }
+    expect(missing).toEqual([]);
+  });
 
   it('is the page that holds the setting, for every setting', () => {
     const drawn = new Map([...pageFiles()].map(([page, files]) => [page, drawnBy(files)]));

@@ -38,7 +38,7 @@ describe('Settings search (FL-2110)', () => {
       })),
     ];
   };
-  const search = (query: string, isAdmin = true) => searchSettings(get(t), pages(isAdmin), query);
+  const search = (query: string, isAdmin = true) => searchSettings(get(t), pages(isAdmin), query, isAdmin);
 
   it.each([
     ['dark mode', 'app-settings', 'Light or dark'],
@@ -70,6 +70,23 @@ describe('Settings search (FL-2110)', () => {
     expect(search('webhook')).toEqual([]);
   });
 
+  it('keeps a member away from server settings on a page they share with administrators', () => {
+    const found = (query: string, isAdmin: boolean) => search(query, isAdmin).map(({ section }) => section);
+    expect(found('expire', true)).toContain('sharing');
+    expect(found('expire', false)).not.toContain('sharing');
+    expect(found('ask phones', true)).toContain('files');
+    expect(found('ask phones', false)).not.toContain('files');
+  });
+
+  it('tells the two Frameleaf Cloud processing pages apart', () => {
+    expect(search('estimate').map(({ area }) => area)).not.toContain('preferences');
+    expect(search('estimate').map(({ section }) => section)).toContain('cloud-processing');
+  });
+
+  it('finds the settings on a Backup page by their labels', () => {
+    expect(search(get(t)('frameleaf_backup_schedule_upload_hours_switch'))[0]?.section).toBe('backup');
+  });
+
   it('puts a whole word before the same letters inside another one', () => {
     const page = (section: string, title: string): SearchablePage => ({
       area: 'history',
@@ -81,14 +98,21 @@ describe('Settings search (FL-2110)', () => {
       get(t),
       [page('a', 'Impersonal'), page('b', 'Personal'), page('c', 'One person')],
       'person',
+      true,
     );
     expect(found.map((item) => item.section)).toEqual(['c', 'b', 'a']);
   });
 
   it('has words for every settings page: give a new one a line in settings-search-words.ts', () => {
     const sections = SETTINGS_AREAS.flatMap((area) => [...area.sections, ...(area.personal ?? [])]);
-    expect(sections.filter((section) => !SETTINGS_SEARCH_WORDS[section]?.length)).toEqual([]);
-    expect(Object.keys(SETTINGS_SEARCH_WORDS).filter((section) => !sections.includes(section))).toEqual([]);
+    const missing = SETTINGS_AREAS.flatMap((area) =>
+      [...area.sections, ...(area.personal ?? [])].filter(
+        (section) => !(SETTINGS_SEARCH_WORDS[`${area.id}/${section}`] ?? SETTINGS_SEARCH_WORDS[section])?.length,
+      ),
+    );
+    expect(missing).toEqual([]);
+    const listed = Object.keys(SETTINGS_SEARCH_WORDS).map((key) => key.split('/').at(-1)!);
+    expect(listed.filter((section) => !sections.includes(section))).toEqual([]);
     const messages = en as Record<string, unknown>;
     const keys = Object.values(SETTINGS_SEARCH_WORDS).flatMap((list) =>
       list.flatMap(({ name, words }) => [name, words]),

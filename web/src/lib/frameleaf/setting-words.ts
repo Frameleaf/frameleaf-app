@@ -11,7 +11,9 @@
  * them so the next stories can see what is left.
  */
 import type { DuplicateKeepRule } from '@frameleaf/sdk';
-import type { MessageFormatter, Translations } from 'svelte-i18n';
+import { locale, type MessageFormatter, type Translations } from 'svelte-i18n';
+import { get } from 'svelte/store';
+import { dayName } from '$lib/frameleaf/backup-schedule';
 import { formatDateTime } from '$lib/frameleaf/date-format';
 import { KEEP_RULE_WORDS } from '$lib/frameleaf/keep-rules';
 import { presentedAreaForSection, type SettingsAreaId } from '$lib/frameleaf/settings-areas';
@@ -37,10 +39,75 @@ const count =
   ($t: MessageFormatter, value: unknown): string | undefined =>
     typeof value === 'number' ? $t(key, { values: { count: value } }) : undefined;
 
-/** A space allowance, kept as whole GB. */
+/** A space allowance, kept as whole GB; none is no limit. */
 const gigabytes = ($t: MessageFormatter, value: unknown): string | undefined =>
-  typeof value === 'number' ? $t('frameleaf_prefs_downloads_size_gb', { values: { size: value } }) : undefined;
+  typeof value === 'number'
+    ? $t('frameleaf_prefs_downloads_size_gb', { values: { size: value } })
+    : value === null
+      ? $t('frameleaf_userpage_space_none')
+      : undefined;
 const ISO_MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+
+/** The names of formats and the like, the same in every language; a list reads as its names. */
+const FORMAT_NAMES: Record<string, string> = {
+  h264: 'H.264',
+  hevc: 'HEVC',
+  vp9: 'VP9',
+  av1: 'AV1',
+  aac: 'AAC',
+  mp3: 'MP3',
+  opus: 'Opus',
+  libopus: 'Opus',
+  pcm_s16le: 'PCM 16-bit',
+  mov: 'MOV',
+  mp4: 'MP4',
+  ogg: 'Ogg',
+  webm: 'WebM',
+  jpeg: 'JPEG',
+  webp: 'WebP',
+  hable: 'Hable',
+  mobius: 'Mobius',
+  reinhard: 'Reinhard',
+  cqp: 'CQP',
+  icq: 'ICQ',
+  480: '480p',
+  720: '720p',
+  1080: '1080p',
+  1440: '1440p',
+  2160: '4K',
+};
+const formats =
+  (others: Record<string, Translations> = {}) =>
+  ($t: MessageFormatter, value: unknown): string | undefined => {
+    const said = (Array.isArray(value) ? value : [value]).map((item) =>
+      others[String(item)] ? $t(others[String(item)]) : FORMAT_NAMES[String(item)],
+    );
+    return said.length > 0 && said.every(Boolean) ? said.join(', ') : undefined;
+  };
+
+/** Where AI work runs (Computers › Where each kind of work runs). */
+const PLACES: Record<string, Translations> = {
+  local: 'frameleaf_workruns_ask_home',
+  both: 'frameleaf_workruns_choice_ask',
+  cloud: 'frameleaf_workruns_choice_cloud',
+};
+/** When a step of the night runs. */
+const TIMINGS: Record<string, Translations> = {
+  nightly: 'frameleaf_overnight_timing_nightly',
+  weekly: 'frameleaf_server_updates_look_weekly',
+  manual: 'frameleaf_overnight_timing_manual',
+};
+/** A language by its own name ("français"), as the picker lists it. */
+const languageName = (_: MessageFormatter, value: unknown): string | undefined => {
+  try {
+    const code = String(value).replaceAll('_', '-');
+    return typeof value === 'string' && value
+      ? new Intl.DisplayNames([code], { type: 'language' }).of(code)
+      : undefined;
+  } catch {
+    return undefined; // not a language tag: shown as it is
+  }
+};
 
 const LEVELS = Object.fromEntries(
   ['fatal', 'error', 'warn', 'log', 'debug', 'verbose'].map((level) => [
@@ -77,13 +144,21 @@ export const SERVER_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   // People & sharing
   // FL-865: Users › Who people can see when sharing; publicUsers is kept in step with it.
   'server.publicUsers': { label: 'frameleaf_user_visibility_title' },
-  'server.userVisibility': { label: 'frameleaf_user_visibility_title' },
+  'server.userVisibility': {
+    label: 'frameleaf_user_visibility_title',
+    values: {
+      everyone: 'frameleaf_user_visibility_everyone',
+      sharedWith: 'frameleaf_user_visibility_shared',
+      nobody: 'frameleaf_user_visibility_nobody',
+    },
+  },
   // FL-876: Users › Account requests.
   'server.accountRequests': { label: 'frameleaf_account_request_setting' },
   // FL-922: People & sharing › For everyone on this server.
   'sharedLinks.defaultExpiryDays': {
     label: 'frameleaf_link_expiry_everyone_label',
-    values: count('frameleaf_link_expiry_days'),
+    values: ($t, value) =>
+      value === null ? $t('frameleaf_link_expiry_never') : count('frameleaf_link_expiry_days')($t, value),
   },
   // Server & updates › Server name & welcome
   'server.name': { label: 'frameleaf_server_identity_name' },
@@ -110,7 +185,7 @@ export const SERVER_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   },
   'newVersionCheck.channel': {
     label: 'frameleaf_server_updates_early',
-    values: { stable: 'frameleaf_kit_off', 'release-candidate': 'frameleaf_kit_on' },
+    values: { stable: 'frameleaf_kit_off', releaseCandidate: 'frameleaf_kit_on' },
   },
   // Server & updates › Maps & places
   'map.enabled': { label: 'frameleaf_server_maps_show' },
@@ -168,7 +243,21 @@ export const SERVER_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   'trash.enabled': { label: 'trash' },
   'user.deleteDelay': { label: 'frameleaf_deleted_keep_account', values: count('frameleaf_deleted_days') },
   // Your server › Who can sign in › Require a passkey or two-step (unified sign-in)
-  'signInPolicy.require': { label: 'frameleaf_signin_require_who' },
+  'signInPolicy.require': {
+    label: 'frameleaf_signin_require_who',
+    values: {
+      'administrators-away': 'frameleaf_signin_require_administrators_away',
+      'everyone-away': 'frameleaf_signin_require_everyone_away',
+      everyone: 'frameleaf_signin_require_everyone',
+    },
+  },
+  'oauth.tokenEndpointAuthMethod': {
+    label: 'frameleaf_signin_proves',
+    values: {
+      client_secret_post: 'frameleaf_signin_proves_body',
+      client_secret_basic: 'frameleaf_signin_proves_header',
+    },
+  },
   'signInPolicy.applyToOlderApps': { label: 'frameleaf_signin_require_older_apps' },
   // Storage & originals › Folder layout
   'storageTemplate.enabled': { label: 'frameleaf_layout_sort' },
@@ -199,6 +288,112 @@ export const SERVER_WORDS: Readonly<Record<string, Words>> = Object.freeze({
     label: 'frameleaf_editing_masters_trim',
     values: { precise: 'frameleaf_editing_masters_trim_precise', fast: 'frameleaf_editing_masters_trim_fast' },
   },
+  // Editing & playback › Pictures and Video playback copies
+  'image.thumbnail.format': { label: 'frameleaf_play_thumbnail_format', values: formats() },
+  'image.preview.format': { label: 'frameleaf_play_preview_format', values: formats() },
+  'image.fullsize.format': { label: 'frameleaf_play_full_format', values: formats() },
+  'image.colorspace': {
+    label: 'frameleaf_play_colour',
+    values: { p3: 'frameleaf_play_colour_p3', srgb: 'frameleaf_play_colour_srgb' },
+  },
+  'ffmpeg.transcode': {
+    label: 'frameleaf_play_rule',
+    values: {
+      required: 'frameleaf_play_rule_required',
+      all: 'frameleaf_play_rule_all',
+      optimal: 'frameleaf_play_rule_optimal',
+      bitrate: 'frameleaf_play_rule_bitrate',
+      disabled: 'frameleaf_play_rule_disabled',
+    },
+  },
+  'ffmpeg.accel': {
+    label: 'frameleaf_play_card_kind',
+    values: {
+      nvenc: 'frameleaf_play_card_nvenc',
+      qsv: 'frameleaf_play_card_qsv',
+      vaapi: 'frameleaf_play_card_vaapi',
+      rkmpp: 'frameleaf_play_card_rkmpp',
+      disabled: 'frameleaf_play_off',
+    },
+  },
+  'ffmpeg.acceptedVideoCodecs': { label: 'frameleaf_play_accept_video', values: formats() },
+  'ffmpeg.acceptedAudioCodecs': { label: 'frameleaf_play_accept_audio', values: formats() },
+  'ffmpeg.acceptedContainers': { label: 'frameleaf_play_accept_files', values: formats() },
+  'ffmpeg.targetVideoCodec': { label: 'frameleaf_play_video_format', values: formats() },
+  'ffmpeg.targetAudioCodec': { label: 'frameleaf_play_sound', values: formats() },
+  'ffmpeg.targetResolution': {
+    label: 'frameleaf_play_target_size',
+    values: formats({ original: 'frameleaf_play_target_original' }),
+  },
+  'ffmpeg.tonemap': { label: 'frameleaf_play_tonemap', values: formats({ disabled: 'frameleaf_play_off' }) },
+  'ffmpeg.cqMode': { label: 'frameleaf_play_cq_mode', values: formats({ auto: 'frameleaf_play_cq_auto' }) },
+  'ffmpeg.realtime.videoCodecs': { label: 'frameleaf_play_stream_formats', values: formats() },
+  'ffmpeg.realtime.resolutions': { label: 'frameleaf_play_stream_steps', values: formats() },
+  // Background work › Overnight: when each step runs
+  'nightlyTasks.steps.cleanup': { label: 'frameleaf_overnight_step_cleanup', values: TIMINGS },
+  'nightlyTasks.steps.fileChecks': { label: 'frameleaf_overnight_step_fileChecks', values: TIMINGS },
+  'nightlyTasks.steps.folders': { label: 'frameleaf_overnight_step_folders', values: TIMINGS },
+  'nightlyTasks.steps.icloud': { label: 'frameleaf_overnight_step_icloud', values: TIMINGS },
+  'nightlyTasks.weeklyDay': {
+    label: 'frameleaf_overnight_weekly_day',
+    values: (_, value) => (typeof value === 'number' ? dayName(value, get(locale)) : undefined),
+  },
+  // Search & intelligence › Descriptions and Smart albums
+  'machineLearning.imageDescription.acceleration': {
+    label: 'frameleaf_intel_captions_hardware',
+    values: {
+      auto: 'frameleaf_intel_captions_hardware_auto',
+      cuda: 'frameleaf_intel_captions_hardware_cuda',
+      openvino: 'frameleaf_intel_captions_hardware_openvino',
+    },
+  },
+  'machineLearning.imageDescription.prompt.style': {
+    label: 'frameleaf_intel_captions_style',
+    values: {
+      terse: 'frameleaf_intel_captions_style_terse',
+      balanced: 'frameleaf_intel_captions_style_balanced',
+      rich: 'frameleaf_intel_captions_style_rich',
+    },
+  },
+  'machineLearning.imageDescription.prompt.advanced.placeholderValidation': {
+    label: 'frameleaf_intel_captions_schema_missing_label',
+    values: { strict: 'frameleaf_intel_captions_schema_strict', warn: 'frameleaf_intel_captions_schema_warn' },
+  },
+  'smartAlbums.rules.defaultAction': {
+    label: 'frameleaf_intel_categories_match',
+    values: { review: 'frameleaf_intel_categories_match_review', tag: 'frameleaf_intel_categories_match_tag' },
+  },
+  // Frameleaf Cloud: where each kind of work runs, Remote access and Cloud Backup
+  'frameleafCloud.cloudMl.routing.descriptions': { label: 'frameleaf_workruns_name_descriptions', values: PLACES },
+  'frameleafCloud.cloudMl.routing.interpolation': { label: 'frameleaf_workruns_name_interpolation', values: PLACES },
+  'frameleafCloud.cloudMl.routing.restoration': { label: 'frameleaf_workruns_name_restoration', values: PLACES },
+  'frameleafCloud.cloudMl.routing.studio': { label: 'frameleaf_workruns_name_studio', values: PLACES },
+  'frameleafCloud.cloudMl.routing.upscale': { label: 'frameleaf_workruns_name_upscale', values: PLACES },
+  'frameleafCloud.cloudMl.startWith': { label: 'frameleaf_workruns_ask_label', values: PLACES },
+  'frameleafCloud.remoteAccess.mode': {
+    label: 'frameleaf_ra_how',
+    values: { relay: 'frameleaf_ra_how_frameleaf', 'relay-and-direct': 'frameleaf_ra_how_direct' },
+  },
+  'frameleafCloud.remoteAccess.publicUrl': {
+    label: 'frameleaf_ra_links',
+    values: { frameleaf: 'frameleaf_ra_links_frameleaf', custom: 'frameleaf_ra_links_own' },
+  },
+  'frameleafCloud.cloudBackup.target': {
+    label: 'frameleaf_cloud_backup_where',
+    values: {
+      off: 'frameleaf_kit_off',
+      managed: 'frameleaf_backup_place_cloud_where',
+      'byo-s3': 'frameleaf_cloud_backup_byo',
+    },
+  },
+  'frameleafCloud.cloudBackup.keyMode': {
+    label: 'frameleaf_cloud_backup_key_legend',
+    values: {
+      server: 'frameleaf_cloud_backup_mode_server',
+      'own-stored': 'frameleaf_cloud_backup_mode_own_stored',
+      'own-memory': 'frameleaf_cloud_backup_mode_own_memory',
+    },
+  },
   'editing.restoration.style': {
     label: 'frameleaf_editing_restore_style',
     values: { faithful: 'frameleaf_restoration_mode_faithful', creative: 'frameleaf_restoration_mode_creative' },
@@ -216,6 +411,7 @@ const TOOLS: Record<string, string> = {
   pets: 'pets',
   bestPhotos: 'best',
 };
+const SIDEBAR_SECTIONS: Record<string, Translations> = { shared: 'shared', explore: 'explore', albums: 'albums' };
 const toolWords = Object.fromEntries(
   Object.entries(TOOLS).flatMap(([path, id]) => [
     [`${path}.enabled`, { label: `frameleaf_prefs_tools_${id}` as Translations }],
@@ -276,7 +472,14 @@ export const PREFERENCE_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   // ACCOUNT-P2, P3, P5: the account preferences added to Downloads, Look & playback and People & sharing.
   'develop.importXmpEdits': { label: 'frameleaf_develop_import_setting' },
   'download.includeSidecar': { label: 'frameleaf_prefs_downloads_details' },
-  'download.defaultFormat': { label: 'frameleaf_prefs_downloads_format' },
+  'download.defaultFormat': {
+    label: 'frameleaf_prefs_downloads_format',
+    values: {
+      original: 'frameleaf_download_format_original',
+      jpeg: 'frameleaf_download_format_jpeg',
+      web: 'frameleaf_download_format_web_short',
+    },
+  },
   'search.includeArchived': { label: 'frameleaf_prefs_look_archived' },
   // FL-918: Look & playback › Search.
   'search.classic': { label: 'frameleaf_prefs_look_classic_search' },
@@ -353,10 +556,29 @@ export const PREFERENCE_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   'emailNotifications.albumInvite': { label: 'frameleaf_notify_yours_shares' },
   'emailNotifications.albumUpdate': { label: 'frameleaf_notify_yours_updates' },
   'emailNotifications.newSignIn': { label: 'frameleaf_notify_yours_new_sign_in' },
-  'avatar.color': { label: 'frameleaf_prefs_colour' },
+  'avatar.color': {
+    label: 'frameleaf_prefs_colour',
+    values: Object.fromEntries(
+      ['primary', 'pink', 'red', 'yellow', 'blue', 'green', 'purple', 'orange', 'gray', 'amber'].map((color) => [
+        color,
+        `frameleaf_prefs_colour_${color}` as Translations,
+      ]),
+    ),
+  },
+  'sidebar.sectionOrder': {
+    label: 'frameleaf_prefs_sidebar_order',
+    values: ($t, value) =>
+      Array.isArray(value) && value.every((section) => Object.hasOwn(SIDEBAR_SECTIONS, section))
+        ? value.map((section) => $t(SIDEBAR_SECTIONS[section])).join(', ')
+        : undefined,
+  },
+  'privacy.suppression.scope': {
+    label: 'frameleaf_locked_rules_scope',
+    values: { owned: 'frameleaf_locked_rules_scope_owned', visible: 'frameleaf_locked_rules_scope_visible' },
+  },
   'purchase.showSupportBadge': { label: 'frameleaf_words_support_badge' },
   // FL-1437: the language picker saves the account's language for notifications and emails
-  'notifications.locale': { label: 'frameleaf_prefs_look_language' },
+  'notifications.locale': { label: 'frameleaf_prefs_look_language', values: languageName },
 });
 
 export type SettingPage = { area: SettingsAreaId; section?: string };
@@ -478,8 +700,8 @@ export const settingValue = ($t: MessageFormatter, kind: SettingKind, path: stri
     return value ? $t('frameleaf_words_secret_saved') : $t('frameleaf_words_not_set');
   }
   const words = wordsFor(kind, path);
-  // An empty value reads "Not set" unless the setting has words for it ("Same as this computer").
-  if (words?.values && value !== null && value !== undefined) {
+  // An empty value reads "Not set" unless the setting has words for it ("Same as this computer", "No limit").
+  if (words?.values && value !== undefined) {
     const said =
       typeof words.values === 'function'
         ? words.values($t, value)

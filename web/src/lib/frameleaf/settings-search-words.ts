@@ -7,10 +7,17 @@
  * `name` is a setting's label exactly as its page draws it, because choosing the result opens the
  * page at it. `words` is one string of other words, parted by commas, in every language. "license"
  * and "licence", "color" and "colour", "2FA" and the like go there.
+ *
+ * A page is named by its section, or by `<area>/<section>` where two areas have a section of that name.
  */
 import type { Translations } from 'svelte-i18n';
 
-export type SearchWords = { name?: Translations; words?: Translations };
+export type SearchWords = {
+  name?: Translations;
+  words?: Translations;
+  /** A server setting on a page every account has: only administrators see it there. */
+  server?: boolean;
+};
 
 const named = (...names: Translations[]): SearchWords[] => names.map((name) => ({ name }));
 
@@ -64,14 +71,14 @@ export const SETTINGS_SEARCH_WORDS: Readonly<Record<string, readonly SearchWords
   studio: named('frameleaf_editing_studio_export', 'frameleaf_editing_studio_dolby', 'frameleaf_editing_studio_where'),
   // People & sharing
   sharing: [
-    { name: 'frameleaf_link_expiry_everyone_label', words: 'frameleaf_cc_words_expiry' },
+    { name: 'frameleaf_link_expiry_everyone_label', words: 'frameleaf_cc_words_expiry', server: true },
     ...named('frameleaf_sharing_family_title'),
   ],
   // Library care
   'integrity-checks': named('frameleaf_care_fc_checks_title', 'frameleaf_care_fc_when_problem_title'),
   'found-files': named('frameleaf_found_auto_put_back_name'),
   repair: named('frameleaf_care_fix_list_title'),
-  files: named('frameleaf_files_auto_phones_name'),
+  files: [{ name: 'frameleaf_files_pledge' }, { name: 'frameleaf_files_auto_phones_name', server: true }],
   'couldnt-process': named('frameleaf_processing_failure_files'),
   dates: named('frameleaf_date_doctor_recent'),
   'tidy-up': named('frameleaf_tidy_what', 'frameleaf_tidy_how_strict'),
@@ -92,13 +99,13 @@ export const SETTINGS_SEARCH_WORDS: Readonly<Record<string, readonly SearchWords
   'cloud-account': [{ words: 'frameleaf_cloud_tour_search_keywords' }],
   'cloud-plan': named('frameleaf_yc_gives', 'frameleaf_yc_cost'),
   'cloud-license': [{ words: 'frameleaf_cc_words_license' }],
-  'cloud-remote': named(
-    'frameleaf_remote_public_url_title',
-    'frameleaf_remote_domain_title',
-    'frameleaf_remote_hostname',
-    'frameleaf_ra_links',
-  ),
-  'cloud-processing': named('frameleaf_prefs_processing_title', 'frameleaf_cp_may_use', 'frameleaf_cp_estimate'),
+  // FL-168: the Public server URL is set there as the address in shared links.
+  'cloud-remote': [
+    { name: 'frameleaf_ra_links', words: 'frameleaf_remote_public_url_title' },
+    ...named('frameleaf_remote_domain_title', 'frameleaf_remote_hostname'),
+  ],
+  'cloud/cloud-processing': named('frameleaf_cp_may_use', 'frameleaf_cp_estimate'),
+  'preferences/cloud-processing': named('frameleaf_prefs_processing_yours'),
   'cloud-backup': named('frameleaf_cloud_backup_include_thumbs'),
   // Who can sign in
   authentication: [
@@ -137,7 +144,7 @@ export const SETTINGS_SEARCH_WORDS: Readonly<Record<string, readonly SearchWords
   'app-settings': [
     { name: 'frameleaf_prefs_look_theme', words: 'frameleaf_cc_words_theme' },
     ...named(
-      'frameleaf_prefs_look_region',
+      'frameleaf_prefs_look_dates',
       'frameleaf_prefs_look_system_font',
       'frameleaf_prefs_look_motion',
       'frameleaf_prefs_look_start',
@@ -169,7 +176,7 @@ export const SETTINGS_SEARCH_WORDS: Readonly<Record<string, readonly SearchWords
   'locked-encryption': named('frameleaf_le_passphrase', 'frameleaf_le_again_label'),
   // Users, Libraries and the Trash
   accounts: [
-    { name: 'frameleaf_userpage_add_title', words: 'frameleaf_cc_words_person' },
+    { name: 'frameleaf_users_create', words: 'frameleaf_cc_words_person' },
     { name: 'frameleaf_userpage_space_for_new', words: 'frameleaf_cc_words_quota' },
   ],
   'external-library': [
