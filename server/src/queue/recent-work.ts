@@ -129,14 +129,18 @@ type KeyedHeader = Header & { night: string | null; failing: boolean };
 type ListRow = KeyedHeader & { role: 'entry' | 'member' | 'superseder'; pos: number | null; group: number | null };
 type NightGroup = { key: string; runs: KeyedHeader[] };
 
-/** The newer runs with a card of their own that may take a scope's photos over: the nearest `SUPERSEDING_RUNS`. */
+/**
+ * The newer runs with a card of their own that may take a scope's photos over: the nearest `SUPERSEDING_RUNS`.
+ * FL-2135: dates here are cut to the millisecond, so a run from the same one is kept; `runFailureTasks` compares exactly.
+ * ponytail: one that is in fact older then uses up a place, which matters only with more than `SUPERSEDING_RUNS` newer.
+ */
 const superseders = (candidates: KeyedHeader[], runs: KeyedHeader[]): FailureScope['supersede'] => {
   const ids = new Set(runs.map(({ id }) => id));
   const oldest = Math.min(...runs.map(({ createdAt }) => createdAt.getTime()));
   return candidates
-    .filter((run) => !ids.has(run.id) && run.createdAt.getTime() > oldest)
+    .filter((run) => !ids.has(run.id) && run.createdAt.getTime() >= oldest)
     .slice(0, SUPERSEDING_RUNS)
-    .map(({ id, createdAt }) => ({ id, createdAt }));
+    .map(({ id }) => ({ id }));
 };
 
 export async function listRecentWork(db: Kysely<any>, take: number, skip: number): Promise<RunRead[]> {

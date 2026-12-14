@@ -839,7 +839,7 @@ const failedTasks = (runId: string) => sql`select ${failedColumns} from job j
  */
 export type FailureScope = {
   runs: Array<{ id: string; countsPhotos: boolean; settled?: boolean }>;
-  supersede?: Array<{ id: string; createdAt: Date }>;
+  supersede?: Array<{ id: string }>;
 };
 /** How many newer runs (with failures, nearest first) are probed for a photo left over again. */
 export const SUPERSEDING_RUNS = 25;
@@ -904,8 +904,9 @@ export const runFailureTasks = (scope: string | FailureScope, countsPhotos = tru
     photoSuperseded: boolean;
   }>`with ${
     probes
-      ? sql`newer as materialized (select * from unnest(${supersede.map(({ id }) => id)}::uuid[],
-          ${supersede.map(({ createdAt }) => createdAt.toISOString())}::timestamptz[]) n(id, "createdAt")),`
+      ? // FL-2135: when each run opened is read here, to the microsecond; a JavaScript date is cut to the millisecond
+        sql`newer as materialized (select r.id, r."createdAt" from job_run r
+          where r.id = any(${supersede.map(({ id }) => id)}::uuid[])),`
       : sql``
   } failed as (${failed}), ${probes ? SUPERSEDING : sql``} tasks as (
     select f.*, a."libraryId", ${failureCauseRank({

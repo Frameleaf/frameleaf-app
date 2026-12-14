@@ -131,7 +131,7 @@ describe('summarizeRunFailures', () => {
       runs: [{ id, countsPhotos: true }],
       // the nearest newer runs, as Recent work passes them
       supersede: (
-        await sql<{ id: string; createdAt: Date }>`select id, "createdAt" from job_run where id <> ${id}::uuid
+        await sql<{ id: string }>`select id from job_run where id <> ${id}::uuid
           order by "createdAt", id limit 25`.execute(db)
       ).rows,
     })}`.execute(db);
@@ -346,6 +346,35 @@ describe('summarizeRunFailures', () => {
     expect(putBack).toEqual([{ root: otherStep.id }]);
     // the run alone, as other callers read it, keeps all its photos
     expect((await reviewRunFailures(database, first, {}))!.causes[0]).toMatchObject({ count: 2, superseded: 0 });
+  });
+
+  it('work opened later in the same millisecond takes a photo over too (FL-2135)', async () => {
+    const ctx = setup();
+    const { user } = await ctx.newUser();
+    const { asset: again } = await ctx.newAsset({ ownerId: user.id });
+    const { asset: once } = await ctx.newAsset({ ownerId: user.id });
+    const older = await run();
+    await failedJob(older, again.id, JobName.AssetExtractMetadata, 'Timed out');
+    await failedJob(older, once.id, JobName.AssetExtractMetadata, 'Timed out');
+    const newer = await run();
+    await failedJob(newer, again.id, JobName.AssetExtractMetadata, 'Timed out');
+    // one millisecond to JavaScript, 100 microseconds apart to Postgres
+    for (const [id, offset] of [
+      [older, '800 microseconds'],
+      [newer, '900 microseconds'],
+    ]) {
+      await sql`update job_run set "createdAt" = '2026-12-14T10:00:00.123Z'::timestamptz + ${offset}::interval
+        where id = ${id}::uuid`.execute(db);
+    }
+    expect(await finishRuns(db, 10)).toBe(2);
+
+    const page = await listRecentWork(db, 25, 0);
+    const card = (id: string) => page.find((read) => read.id === id)!;
+    expect(card(older)).toMatchObject({ leftOver: 1 });
+    expect(card(newer)).toMatchObject({ leftOver: 1 });
+    // the review and its actions read the same scope as the card
+    expect(await reviewRunFailures(database, older, {}, true)).toMatchObject({ superseded: 1 });
+    expect(await reviewRunFailures(database, newer, {}, true)).toMatchObject({ superseded: 0 });
   });
 
   it('acting on an older card leaves the steps newer work took over alone (FL-1430)', async () => {
