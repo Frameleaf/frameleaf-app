@@ -4245,7 +4245,7 @@ describe(MediaService.name, () => {
       const edits = [{ action: AssetEditAction.Speed, parameters: { rate: 2 } }];
       const command = editCommand(defaults.ffmpeg, edits, source, audioStream, timeline);
       expect(getFilterOption(command.outputOptions)).toContain(
-        'tpad=stop_mode=clone:stop_duration=0.2539,setpts=0.5*PTS',
+        'tpad=stop_mode=clone:stop_duration=0.2539,settb=1/90000,setpts=0.5*PTS',
       );
       expect(command.outputOptions).toEqual(
         expect.arrayContaining(['-filter:a', 'atempo=2', '-fps_mode', 'passthrough']),
@@ -4261,7 +4261,7 @@ describe(MediaService.name, () => {
         resolveEditedMasterColorPolicy(source, defaults.ffmpeg),
       );
       expect(getFilterOption(fallback.command.outputOptions)).toContain(
-        'tpad=stop_mode=clone:stop_duration=0.2539,setpts=0.5*PTS',
+        'tpad=stop_mode=clone:stop_duration=0.2539,settb=1/90000,setpts=0.5*PTS',
       );
       for (const duration of [undefined, null, NaN, Infinity, 0, 22.616236, 23]) {
         const unchanged = editCommand(defaults.ffmpeg, edits, { ...source, duration }, audioStream, timeline);
@@ -4305,6 +4305,52 @@ describe(MediaService.name, () => {
       expect(getFilterOption(command.outputOptions)).toBe('crop=1000:500:0:0,transpose=1');
     });
 
+    it('keeps every audio track of a multi-track source (FL-2136)', () => {
+      const pcm = { ...audioStream, index: 2, codecName: 'pcm_s16le', channels: 1, channelLayout: 'mono' };
+      const command = (edits: any[]) =>
+        (sut as any)
+          .getVideoEditCommand(
+            defaults.ffmpeg,
+            edits,
+            videoStream,
+            audioStream,
+            format,
+            resolveEditedMasterColorPolicy(videoStream, defaults.ffmpeg),
+            [pcm],
+          )
+          .outputOptions.join(' ');
+
+      const mirrored = command([{ action: AssetEditAction.Mirror, parameters: { axis: 'horizontal' } }]);
+      expect(mirrored).toContain('-map 0:1 -map 0:2');
+      expect(mirrored).toContain('-c:a:0 copy -c:a:1 aac -ac:a:1 1 -channel_layout:a:1 mono');
+
+      const ranged = command([{ action: AssetEditAction.Speed, parameters: { rate: 2, startMs: 0, endMs: 1000 } }]);
+      expect(ranged).toContain('[v0][a0][a0t1][v1][a1][a1t1]concat=n=2:v=1:a=2[vout][aout][aoutt1]');
+      expect(ranged).toContain('-map [vout] -map [aout] -map [aoutt1]');
+
+      const muted = command([{ action: AssetEditAction.Audio, parameters: { muted: true } }]);
+      expect(muted).not.toContain('-map 0:2');
+    });
+
+    it('works a speed change out on a clock finer than one tick per picture (FL-2136)', () => {
+      const avi = { ...videoStream, timeBase: 30, timeBaseRational: { num: 1, den: 30 } };
+      const speed = [{ action: AssetEditAction.Speed, parameters: { rate: 2 } }];
+      const faster = editCommand(defaults.ffmpeg, speed, avi, audioStream, format).outputOptions;
+      expect(getFilterOption(faster)).toContain('settb=1/90000,setpts=0.5*PTS');
+      expect(faster[faster.indexOf('-video_track_timescale') + 1]).toBe('90000');
+
+      const mirror = [{ action: AssetEditAction.Mirror, parameters: { axis: 'horizontal' } }];
+      const unchanged = editCommand(defaults.ffmpeg, mirror, avi, audioStream, format).outputOptions;
+      expect(unchanged[unchanged.indexOf('-video_track_timescale') + 1]).toBe('30');
+    });
+
+    it('brings non-square pixels to the display raster before cropping (FL-2136)', () => {
+      const anamorphic = { ...videoStream, width: 1024, height: 576, codedWidth: 720, rotation: 0 };
+      const crop = [{ action: AssetEditAction.Crop, parameters: { x: 0, y: 0, width: 800, height: 400 } }];
+      const command = editCommand(defaults.ffmpeg, crop, anamorphic, audioStream, format);
+      expect(getFilterOption(command.outputOptions)).toBe('scale=1024:576,setsar=1,crop=800:400:0:0');
+    });
+
     it('should build a complex filter graph for speed segments with audio', () => {
       const command = editCommand(
         defaults.ffmpeg,
@@ -4324,8 +4370,8 @@ describe(MediaService.name, () => {
       expect(command.outputOptions).toEqual(expect.arrayContaining(['-map', '[vout]', '-map', '[aout]']));
       expect(command.outputOptions).not.toContain('-vf');
       expect(command.outputOptions).not.toContain('-filter:a');
-      expect(filterGraph).toContain('[0:0]trim=start=0:end=1,setpts=1*(PTS-STARTPTS)[v0]');
-      expect(filterGraph).toContain('[0:0]trim=start=1:end=3,setpts=2*(PTS-STARTPTS)[v1]');
+      expect(filterGraph).toContain('[0:0]trim=start=0:end=1,settb=1/90000,setpts=1*(PTS-STARTPTS)[v0]');
+      expect(filterGraph).toContain('[0:0]trim=start=1:end=3,settb=1/90000,setpts=2*(PTS-STARTPTS)[v1]');
       expect(filterGraph).toContain('[0:1]atrim=start=1:end=3,asetpts=PTS-STARTPTS,atempo=0.5[a1]');
       expect(filterGraph).toContain('concat=n=3:v=1:a=1[vout][aconcat]');
       expect(filterGraph).not.toContain('scale=');
@@ -4340,9 +4386,9 @@ describe(MediaService.name, () => {
       const command = editCommand(defaults.ffmpeg, edits, videoStream, audioStream, format);
       const filterGraph = command.outputOptions[command.outputOptions.indexOf('-filter_complex') + 1];
 
-      expect(filterGraph).toContain('[0:0]trim=start=0:end=1,setpts=0.5*(PTS-STARTPTS)[v0]');
-      expect(filterGraph).toContain('[0:0]trim=start=1:end=3,setpts=2*(PTS-STARTPTS)[v1]');
-      expect(filterGraph).toContain('[0:0]trim=start=3:end=5,setpts=0.5*(PTS-STARTPTS)[v2]');
+      expect(filterGraph).toContain('[0:0]trim=start=0:end=1,settb=1/90000,setpts=0.5*(PTS-STARTPTS)[v0]');
+      expect(filterGraph).toContain('[0:0]trim=start=1:end=3,settb=1/90000,setpts=2*(PTS-STARTPTS)[v1]');
+      expect(filterGraph).toContain('[0:0]trim=start=3:end=5,settb=1/90000,setpts=0.5*(PTS-STARTPTS)[v2]');
       // The whole-clip rate is not applied a second time on top of the ranges.
       expect(filterGraph).not.toContain('setpts=0.5*PTS');
       expect((sut as any).getVideoEditDurationMs(edits, format)).toBe(500 + 4000 + 1000);
@@ -5539,7 +5585,7 @@ describe(MediaService.name, () => {
     });
 
     it.each(['save', 'export', 'revert'] as const)(
-      'preserves multi-audio originals through the %s path',
+      'fails only the version, not a revert, when no audio track can be read (%s)',
       async (purpose) => {
         const videoStream = probeStub.videoStreamH264.videoStream;
         const asset = {
@@ -5574,8 +5620,8 @@ describe(MediaService.name, () => {
         mocks.media.probe.mockResolvedValue({
           videoStreams: [videoStream],
           audioStreams: [
-            { ...probeStub.audioStreamAac.audioStream!, index: 1 },
-            { ...probeStub.audioStreamAac.audioStream!, index: 2 },
+            { ...probeStub.audioStreamAac.audioStream!, codecName: null, index: 1 },
+            { ...probeStub.audioStreamAac.audioStream!, codecName: null, index: 2 },
           ],
           format: asset.format,
         });
@@ -5688,7 +5734,13 @@ describe(MediaService.name, () => {
         if (accepted === 'invalid-master') {
           expect(mocks.assetEdit.publishVideoVersion).not.toHaveBeenCalled();
           expect(mocks.assetEdit.failVideoVersion).toHaveBeenCalledWith(asset.id, version.id);
-          expect(mocks.media.transcode).toHaveBeenCalledOnce();
+          // a graphics card's refused encode gets one software try; a copied picture would only fail again
+          const retried = !copy && accel !== TranscodeHardwareAcceleration.Disabled;
+          expect(mocks.media.transcode).toHaveBeenCalledTimes(retried ? 2 : 1);
+          if (retried) {
+            expect(mocks.media.transcode.mock.calls[0][2].outputOptions).toContain(codec);
+            expect(mocks.media.transcode.mock.calls[1][2].outputOptions).toContain('libx264');
+          }
           // master, its lineage sidecar and the proxy path are all released
           expect(mocks.storage.unlink).toHaveBeenCalledTimes(3);
           return;

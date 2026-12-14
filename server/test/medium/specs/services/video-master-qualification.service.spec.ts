@@ -872,17 +872,108 @@ describe('VID-100 production master qualification (FL-16)', { concurrent: false 
     120_000,
   );
 
-  it('refuses a genuine multiple-audio-track original before any transcode or publication', async () => {
-    const source = fixture(folder, 320, 240, 36, 2);
-    expect(inspect(source, '-select_streams', 'a', '-show_streams').streams).toHaveLength(2);
-    const before = digest(source);
-    const asset = await seed(source);
-    const version = await requested(asset.id, [fullCrop(320, 240)]);
-    const transcode = vi.spyOn(setup.ctx.get(MediaRepository), 'transcode');
-    expect(await render(asset.id, version.id)).toBe(JobStatus.Failed);
-    expect(transcode).not.toHaveBeenCalled();
-    expect((await selection(asset.id)).currentVersionId).toBeNull();
-    expect((await setup.ctx.get(AssetEditRepository).getVideoVersion(asset.id, version.id))!.status).toBe('failed');
-    expect(digest(source)).toBe(before);
+  /** FL-2136: the fixture as a phone writes it: turned by its display matrix, one stream ending early. */
+  const phone = (tracks: number, audioSeconds: number) => {
+    const upright = fixture(folder, 320, 240, 36, 1);
+    const output = join(folder, 'phone.mp4');
+    const maps = Array.from({ length: tracks }).flatMap(() => ['-map', '1:a']);
+    ffmpeg(
+      '-display_rotation',
+      '-90',
+      '-i',
+      upright,
+      '-f',
+      'lavfi',
+      '-i',
+      `sine=440:r=48000:d=${audioSeconds}`,
+      '-map',
+      '0:v',
+      ...maps,
+      '-c:v',
+      'copy',
+      '-c:a',
+      'aac',
+      output,
+    );
+    return output;
+  };
+  const videoPackets = (file: string) =>
+    inspect(
+      file,
+      '-select_streams',
+      'v:0',
+      '-show_packets',
+      '-show_data_hash',
+      'sha256',
+      '-show_entries',
+      'packet=data_hash',
+    ).packets.map((packet) => packet.data_hash);
+
+  it.each([
+    ['longer', 1.5],
+    ['shorter', 0.9],
+  ])(
+    'turns a portrait phone video with %s sound by its orientation flag only',
+    async (_, audioSeconds) => {
+      const source = phone(2, audioSeconds);
+      const before = digest(source);
+      const asset = await seed(source);
+      const version = await requested(asset.id, [{ action: AssetEditAction.Rotate, parameters: { angle: 90 } }]);
+      expect(await render(asset.id, version.id)).toBe(JobStatus.Success);
+      const { masterPath } = (await setup.ctx.get(AssetEditRepository).getVideoVersion(asset.id, version.id))!;
+      expect(videoPackets(masterPath!)).toEqual(videoPackets(source));
+      expect(inspect(masterPath!, '-select_streams', 'a', '-show_streams').streams).toHaveLength(2);
+      // a quarter turn on top of the phone's own: upside down, so the quadrants are swapped corner to corner
+      const picture = decoded(masterPath!);
+      expect([picture.width, picture.height]).toEqual([320, 240]);
+      expectColor(picture.sample(0, 0.15, 0.15), colors[3]);
+      expectColor(picture.sample(0, 0.85, 0.15), colors[2]);
+      expect(digest(source)).toBe(before);
+    },
+    120_000,
+  );
+
+  it.each([
+    ['mirror', { action: AssetEditAction.Mirror, parameters: { axis: 'horizontal' } }],
+    ['straighten', { action: AssetEditAction.Straighten, parameters: { angle: 3, fill: true } }],
+    ['crop', fullCrop(200, 160)],
+    ['fast trim', { action: AssetEditAction.Trim, parameters: { startMs: 0, endMs: 800, mode: 'fast' } }],
+    ['half speed', { action: AssetEditAction.Speed, parameters: { rate: 0.5 } }],
+    ['speed range', { action: AssetEditAction.Speed, parameters: { rate: 2, startMs: 200, endMs: 600 } }],
+  ] as [string, AssetEditActionItem][])(
+    'publishes a %s of a portrait phone video with uneven sound and two audio tracks',
+    async (_, edit) => {
+      const source = phone(2, 1.5);
+      const asset = await seed(source);
+      const version = await requested(asset.id, [edit]);
+      expect(await render(asset.id, version.id)).toBe(JobStatus.Success);
+      const { masterPath } = (await setup.ctx.get(AssetEditRepository).getVideoVersion(asset.id, version.id))!;
+      expect(inspect(masterPath!, '-select_streams', 'a', '-show_streams').streams).toHaveLength(2);
+    },
+    120_000,
+  );
+
+  it('turns and speeds up old formats that state no frame times or only a coarse clock', async () => {
+    const upright = fixture(folder, 320, 240, 36, 1);
+    const flv = join(folder, 'old.flv');
+    const avi = join(folder, 'old.avi');
+    ffmpeg('-i', upright, '-an', '-c:v', 'flv', flv);
+    ffmpeg('-i', upright, '-ac', '2', '-c:v', 'mpeg4', '-c:a', 'libmp3lame', avi);
+
+    const turned = await seed(flv);
+    const rotation = await requested(turned.id, [{ action: AssetEditAction.Rotate, parameters: { angle: 90 } }]);
+    expect(await render(turned.id, rotation.id)).toBe(JobStatus.Success);
+
+    const faster = await seed(avi);
+    const speed = await requested(faster.id, [{ action: AssetEditAction.Speed, parameters: { rate: 2 } }]);
+    expect(await render(faster.id, speed.id)).toBe(JobStatus.Success);
+    const { masterPath } = (await setup.ctx.get(AssetEditRepository).getVideoVersion(faster.id, speed.id))!;
+    const times = frameTimes(masterPath!);
+    const sourceTimes = frameTimes(avi);
+    expect(sourceTimes).toHaveLength(36);
+    expect(times).toHaveLength(36);
+    for (const [index, time] of times.entries()) {
+      expect(Math.abs(time - times[0] - (sourceTimes[index] - sourceTimes[0]) / 2)).toBeLessThan(0.001);
+    }
   }, 120_000);
 });
