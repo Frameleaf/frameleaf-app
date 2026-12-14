@@ -24733,6 +24733,7 @@
   "frameleaf_trash_hero_title_both": "{items} ligger i papirkurven din",
   "frameleaf_trash_hero_title_links": "{count, plural, one {# lagret lenke ligger} other {# lagrede lenker ligger}} i papirkurven din",
   "frameleaf_trash_in_your_trash": "I papirkurven din",
+  "frameleaf_trash_kind_file": "{format}-fil",
   "frameleaf_trash_kind_photo": "Bilde",
   "frameleaf_trash_kind_video": "Video",
   "frameleaf_trash_label": "Papirkurven din",

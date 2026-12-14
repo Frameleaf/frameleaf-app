@@ -42,7 +42,6 @@
     csvFileName,
     historyNotice,
     inventoryRows,
-    oneFullStop,
     rebuiltGrowthRun,
     type AnalyticsTable,
     type GrowthMetric,
@@ -106,7 +105,14 @@
   const selectedLabel = $derived(
     report.scopeKind === AnalyticsScopeKind.Host ? $t('frameleaf_analytics_scope_all') : report.scopeLabel,
   );
-  const span = $derived(`${day(report.from)} – ${day(report.through)}`);
+  /**
+   * The report runs through the moment it was read, so its last day is that moment's local day. The
+   * server's `through` is the UTC day, which is already tomorrow on an evening in the Americas (FL-2128).
+   */
+  const today = $derived(
+    formatDateTime(new Date(report.generatedAt), { month: 'short', day: 'numeric', year: 'numeric' }, $locale),
+  );
+  const span = $derived(`${day(report.from)} – ${today}`);
   const labels = $derived(report.series.map((row) => bucketLabel(row.key)));
   const notice = $derived(historyNotice(report));
   const added = $derived(report.series.reduce((sum, row) => sum + row.photos + row.videos, 0));
@@ -288,7 +294,7 @@
       {/if}
     </span>
     <p>
-      {oneFullStop($t('frameleaf_analytics_as_of', { values: { date: dateTime(report.generatedAt) } }))}
+      {$t('frameleaf_analytics_as_of', { values: { date: dateTime(report.generatedAt) } })}
       {#if notice === 'unknown'}
         {$t('frameleaf_analytics_history_unknown')}
         {#if counted}<span role="status">{counted}</span>{/if}
@@ -635,7 +641,7 @@
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div class="scroll" tabindex="0" role="region" aria-label={$t('frameleaf_analytics_under_the_hood')}>
       <table class="geek">
-        <caption>{selectedLabel} · {day(report.through)}</caption>
+        <caption>{selectedLabel} · {today}</caption>
         <thead>
           <tr>
             <th scope="col">{$t('frameleaf_analytics_col_metric')}</th>
@@ -685,7 +691,7 @@
 
   <footer class="footnote">
     <strong>{$t('frameleaf_analytics_about')}</strong>
-    <p>{$t('frameleaf_analytics_about_text', { values: { date: day(report.through) } })}</p>
+    <p>{$t('frameleaf_analytics_about_text', { values: { date: today } })}</p>
   </footer>
 </div>
 

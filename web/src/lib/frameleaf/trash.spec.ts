@@ -14,6 +14,7 @@ import {
   trashAgeLabel,
   trashGoingWithin,
   trashTimeLeft,
+  trashKind,
   trashTypeFilter,
   withoutIds,
 } from '$lib/frameleaf/trash';
@@ -26,6 +27,13 @@ describe('time left in the Trash (FL-519)', () => {
       daysLeft: 4,
       removedOn: new Date('2026-10-27T12:00:00.000Z'),
     });
+    // deleted a moment ago, or late this evening: still all 30 days (FL-2128)
+    const evening = new Date(2026, 9, 23, 23, 30).getTime();
+    expect(trashTimeLeft(new Date(2026, 9, 23, 9).toISOString(), 30, evening)?.daysLeft).toBe(30);
+    // the day the clocks change on counts once
+    expect(trashTimeLeft(new Date(2026, 9, 1, 9).toISOString(), 60, new Date(2026, 9, 1, 10).getTime())?.daysLeft).toBe(
+      60,
+    );
     // overdue items go with the next tidy-up, never "-2 days"
     expect(trashTimeLeft('2026-09-01T00:00:00.000Z', 30, now)?.daysLeft).toBe(0);
     expect(trashTimeLeft(null, 30, now)).toBeNull();
@@ -47,6 +55,17 @@ const item = (id: string, overrides: Partial<TrashItemResponseDto> = {}): TrashI
   isLocked: false,
   isOffline: false,
   ...overrides,
+});
+
+describe('what an item in the Trash is (FL-2128)', () => {
+  it('names fonts, design files and RAW, which the server keeps as images', () => {
+    const kind = (originalFileName: string, type = AssetTypeEnum.Image) => trashKind({ originalFileName, type });
+    expect(kind('lake.jpg')).toEqual({ key: 'frameleaf_trash_kind_photo' });
+    expect(kind('lake.mov', AssetTypeEnum.Video)).toEqual({ key: 'frameleaf_trash_kind_video' });
+    expect(kind('Lodge Serif.otf')).toEqual({ key: 'frameleaf_boards_font' });
+    expect(kind('poster.fig')).toEqual({ key: 'frameleaf_trash_kind_file', values: { format: 'FIG' } });
+    expect(kind('DSC_1.NEF')).toEqual({ key: 'frameleaf_trash_kind_file', values: { format: 'NEF' } });
+  });
 });
 
 const now = Date.parse('2026-09-23T12:00:00.000Z');

@@ -24731,6 +24731,7 @@
   "frameleaf_trash_hero_title_both": "{items} se trouvent dans votre corbeille",
   "frameleaf_trash_hero_title_links": "{count, plural, one {# lien sauvegardé se trouve} other {# liens sauvegardés se trouvent}} dans votre corbeille",
   "frameleaf_trash_in_your_trash": "Dans votre corbeille",
+  "frameleaf_trash_kind_file": "Fichier {format}",
   "frameleaf_trash_kind_photo": "Photo",
   "frameleaf_trash_kind_video": "Vidéo",
   "frameleaf_trash_label": "Votre corbeille",
