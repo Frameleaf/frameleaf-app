@@ -215,7 +215,8 @@ test.describe('Shared Links', () => {
 
     const chooser = page.waitForEvent('filechooser');
     await page.getByRole('button', { name: 'Add photos' }).click();
-    await (await chooser).setFiles({ name: 'visitor.png', mimeType: 'image/png', buffer: makeRandomImage() });
+    const picker = await chooser;
+    await picker.setFiles({ name: 'visitor.png', mimeType: 'image/png', buffer: makeRandomImage(32, 32) });
 
     await expect(page.getByText('1 item added to this share.')).toBeVisible();
     await expect(page.locator('[data-asset-id]')).toHaveCount(2);

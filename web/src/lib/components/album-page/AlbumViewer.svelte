@@ -13,6 +13,7 @@
   import { librarySession } from '$lib/frameleaf/library-session.svelte';
   import { sendCopiesWithFeedback } from '$lib/frameleaf/send-copy';
   import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { eventManager } from '$lib/managers/event-manager.svelte';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
   import { handleDownloadAlbum } from '$lib/services/album.service';
@@ -146,8 +147,10 @@
       handlePromiseError(announceUploads(fileUploadHandler({ files, albumId: album.id })));
     }
   });
+  const stopRetries = eventManager.on({ UploadRetry: (upload) => handlePromiseError(announceUploads(upload)) });
   onDestroy(() => {
     alive = false;
+    stopRetries();
     stopDropUploads?.();
   });
 

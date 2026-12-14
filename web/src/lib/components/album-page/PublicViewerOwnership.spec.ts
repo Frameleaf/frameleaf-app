@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { librarySession } from '$lib/frameleaf/library-session.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
+import { eventManager } from '$lib/managers/event-manager.svelte';
 import { getSharedLink } from '$lib/utils';
 import { openFileUploadDialog } from '$lib/utils/file-uploader';
 import { handleError } from '$lib/utils/handle-error';
@@ -199,6 +200,24 @@ it('shows what a visitor added to an album link without a reload (FL-2120)', asy
   expect(screen.getByTestId('public-count')).toHaveTextContent('42');
   // Opening a photo loads the route again, from this copy.
   expect(getSharedLink()).toEqual(updated);
+});
+
+it('shows what a retried upload added (FL-2120)', async () => {
+  vi.spyOn(toastManager, 'success').mockImplementation(() => 'toast');
+  const link = albumLink();
+  sdkMock.getMySharedLink.mockResolvedValue({ ...link, album: { ...link.album!, assetCount: 42 } });
+  const album = render(AlbumViewer, { sharedLink: link });
+  eventManager.emit('UploadRetry', Promise.resolve(['uploaded']));
+  await waitFor(() => expect(screen.getByTestId('public-count')).toHaveTextContent('42'));
+  album.unmount();
+
+  sdkMock.getMySharedLink.mockClear();
+  render(IndividualSharedViewer, { sharedLink: individualLink(), isOwned: false });
+  eventManager.emit('UploadRetry', Promise.resolve([undefined]));
+  await settle();
+  expect(sdkMock.getMySharedLink).not.toHaveBeenCalled();
+  eventManager.emit('UploadRetry', Promise.resolve(['uploaded']));
+  await waitFor(() => expect(sdkMock.getMySharedLink).toHaveBeenCalledOnce());
 });
 
 it('shows visitors the link’s own description beside the album’s, once when they match (FL-2120)', () => {
