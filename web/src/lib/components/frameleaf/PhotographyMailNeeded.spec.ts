@@ -3,11 +3,13 @@ import { render, screen } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import en from '$i18n/en.json';
 import { authManager } from '$lib/managers/auth-manager.svelte';
+import { preferencesFactory } from '@test-data/factories/preferences-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 import PhotographyMailNeeded from './PhotographyMailNeeded.svelte';
 
 describe('PhotographyMailNeeded (FL-2116)', () => {
   beforeAll(() => addMessages('dev', en));
+  beforeEach(() => authManager.setPreferences(preferencesFactory.build()));
   afterEach(() => authManager.reset());
 
   it('links an administrator to email delivery and the public server URL', () => {
