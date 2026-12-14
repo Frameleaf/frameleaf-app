@@ -1647,7 +1647,8 @@ export class MediaHealthService {
         this.cryptoRepository.hashFileDigests(asset.originalPath),
       ]);
       if (repaired.sha1.equals(original.sha1)) {
-        throw nothingToRepair();
+        // not `nothing_to_repair`: the check did find something, such as a file other than the one recorded
+        throw new BadRequestException('This photo already opens as it is, so a repair would change nothing');
       }
       const { metadataLost, ...outcome } = result;
       let metadataKept = true;
