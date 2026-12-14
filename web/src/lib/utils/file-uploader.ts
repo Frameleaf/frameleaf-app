@@ -211,7 +211,7 @@ export const fileUploadHandler = async ({
  */
 export const retryFailedUploads = async () => {
   const failed = get(uploadAssetsStore).filter((item) => item.state === UploadState.ERROR);
-  await Promise.all(
+  const uploads = Promise.all(
     failed.map(({ id, file, sidecarFile, albumId, isLockedAssets, libraryScope }) => {
       uploadAssetsStore.removeItem(id);
       return fileUploadHandler({
@@ -221,7 +221,10 @@ export const retryFailedUploads = async () => {
         libraryScope,
       });
     }),
-  );
+  ).then((uploaded) => uploaded.flat());
+  // A share page shows what it is told was added (FL-2120).
+  eventManager.emit('UploadRetry', uploads);
+  await uploads;
 };
 
 /**
