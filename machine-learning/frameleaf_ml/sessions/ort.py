@@ -289,6 +289,7 @@ class OrtSession:
     static_hw: int | None = None
     _npu_static_batch = False
     _exclude_npu = False
+    _coreml_any_size = False
 
     def __init__(
         self,
@@ -378,6 +379,20 @@ class OrtSession:
                     self._release_refused()
                     raise RuntimeError("native_session_limit")
                 native.sessions.append(self)
+        # FL-2097: text recognition takes images of any size, so pinning its shapes compiled the model again for
+        # nearly every photo. CoreML runs such a model as it is, for every size. The text read is the same; a score
+        # can move where two characters are nearly tied. Qualification still pins, so it does not cover this path.
+        self._coreml_any_size = (
+            self._coreml_gate is not None
+            and native is not None
+            and native.observer is None
+            and native.profile_dir is None
+            and static_hw is None
+            and any(
+                len(node.shape) == 4 and any(not isinstance(size, int) for size in node.shape[1:])
+                for node in self.get_inputs()
+            )
+        )
 
     def _release_refused(self) -> None:
         """Close and drop a session the native policy refuses, before the refusal is raised.
@@ -498,7 +513,7 @@ class OrtSession:
                 return [np.concatenate([part[j] for part in parts], axis=0) for j in range(len(parts[0]))]
         native = current_policy()
         observer = native.observer if native is not None else None
-        if self._coreml_gate is not None:
+        if self._coreml_gate is not None and not self._coreml_any_size:
             if observer is not None:
                 with self._coreml_gate.exclusive():
                     self._specialize_coreml(input_feed)
