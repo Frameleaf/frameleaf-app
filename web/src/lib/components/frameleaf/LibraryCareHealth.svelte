@@ -698,7 +698,8 @@
       <span>
         <strong>{$t('library_care_queue_duplicates')}</strong>
         <small>
-          {summary.care && !summary.care.duplicateReview
+          <!-- groups found earlier still wait after grouping is turned off, as the other pages count them -->
+          {summary.care && !summary.care.duplicateReview && !reviewGroups
             ? $t('library_care_queue_duplicates_off')
             : reviewGroups === undefined
               ? ''

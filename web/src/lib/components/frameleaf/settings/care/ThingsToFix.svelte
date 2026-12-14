@@ -112,14 +112,18 @@
     }
   };
 
-  /** FL-2130: the groups the review lists, which are this person's own. */
-  const lookAlikeGroups = async () => {
-    try {
-      return reviewGroupCount(await getDuplicateReviewSummary());
-    } catch {
-      return 0;
-    }
-  };
+  /** FL-2130: the groups the review lists, which are this person's own; the server may take a while to count them. */
+  let lookAlikes = $state<number>();
+  let lookAlikesFailed = $state(false);
+  $effect(() => {
+    void (async () => {
+      try {
+        lookAlikes = reviewGroupCount(await getDuplicateReviewSummary());
+      } catch {
+        lookAlikesFailed = true;
+      }
+    })();
+  });
 
   $effect(() => {
     const admin = isAdmin;
@@ -133,8 +137,7 @@
       totalOf(FileProblemTab.Needs),
       processingFailureCounts(),
       wrongDatesCount(),
-      lookAlikeGroups(),
-    ]).then(([health, reports, pairs, fixed, needs, failures, dates, groups]) => {
+    ]).then(([health, reports, pairs, fixed, needs, failures, dates]) => {
       if (!current) {
         return;
       }
@@ -145,7 +148,6 @@
       needsYou = needs;
       processing = failures;
       wrongDates = dates;
-      lookAlikes = groups;
       loaded = true;
     });
     return () => {
@@ -158,7 +160,6 @@
   const problemCounts = $derived(fileProblemCounts(integrity, queues));
   const { missing, damaged, unreadable } = $derived(problemCounts);
   const rawToMatch = $derived(integrity?.rawToMatch);
-  let lookAlikes = $state(0);
 
   /** Whether Frameleaf looks for each switchable kind: the setting being edited, else what the server says. */
   const lookingForLive = $derived(care ? care.livePhotoRepair : (live?.suggestionsEnabled ?? true));
@@ -179,7 +180,7 @@
   };
 
   const attention = $derived(problemCounts.total);
-  const suggestions = $derived(pairs + lookAlikes + (wrongDates ?? 0));
+  const suggestions = $derived(pairs + (lookAlikes ?? 0) + (wrongDates ?? 0));
   const unprocessed = $derived(processing?.count ?? 0);
 
   const hero = $derived.by(() => {
@@ -226,6 +227,15 @@
         icon: mdiWrenchOutline,
         title: $t('frameleaf_care_fix_hero_waiting', { values: { count: suggestions } }),
         body: $t('frameleaf_care_fix_nothing_changes'),
+      };
+    }
+    if (lookAlikes === undefined) {
+      // "Nothing to fix" only once everything was read
+      return {
+        tone: 'quiet' as const,
+        icon: mdiWrenchOutline,
+        title: $t(lookAlikesFailed ? 'frameleaf_dupes_unread' : 'frameleaf_care_fix_loading'),
+        body: undefined,
       };
     }
     return {
@@ -372,6 +382,9 @@
   const rowState = (row: Row): { tone: KitTone; status?: string; note?: string } => {
     if (row.looking && !row.looking.on) {
       return { tone: 'off', status: $t('frameleaf_care_fix_not_looking'), note: $t('frameleaf_care_fix_kept') };
+    }
+    if (row.id === 'alike' && row.count === undefined) {
+      return { tone: 'off', status: lookAlikesFailed ? $t('frameleaf_dupes_unread') : undefined };
     }
     if (row.count === undefined) {
       return { tone: 'good', status: $t('frameleaf_care_fix_looking'), note: row.note || undefined };

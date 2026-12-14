@@ -295,6 +295,16 @@ describe('Library care › Duplicates (FL-366)', () => {
     expect(hero().queryByText(en.frameleaf_dupes_fact_checked_tonight)).not.toBeInTheDocument();
   });
 
+  it('does not say nothing is waiting when the groups could not be read (FL-2130)', async () => {
+    sdkMock.getDuplicateReviewSummary.mockRejectedValue(new Error('no'));
+    makeDraft();
+    render(Duplicates);
+
+    expect(await hero().findByRole('heading', { name: en.frameleaf_dupes_hero_once })).toBeInTheDocument();
+    expect(hero().getByText(en.frameleaf_dupes_unread)).toBeInTheDocument();
+    expect(hero().queryByText(en.frameleaf_dupes_alike_none)).not.toBeInTheDocument();
+  });
+
   it('shows the same number of groups as the Tidy card (FL-2130)', async () => {
     const figures = {
       same: { groups: 1, editable: 1 },

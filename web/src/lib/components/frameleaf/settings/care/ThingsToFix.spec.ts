@@ -144,6 +144,15 @@ describe('Things to fix (FL-366)', () => {
     expect(await hero().findByRole('heading', { name: 'Nothing to fix' })).toBeInTheDocument();
   });
 
+  it('never says there is nothing to fix when the look-alike groups could not be read (FL-2130)', async () => {
+    sdkMock.getDuplicateReviewSummary.mockRejectedValue(new Error('no'));
+    newStore();
+    render(ThingsToFix);
+
+    expect(await hero().findByRole('heading', { name: 'Not known yet' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Nothing to fix' })).not.toBeInTheDocument();
+  });
+
   it('counts what is waiting, each row with its own Review', async () => {
     // FL-2130: the care summary counts everyone's groups; the row says the ones the review lists
     sdkMock.getSummary.mockResolvedValue(summary({ duplicates: 45 }));

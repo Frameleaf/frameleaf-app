@@ -301,6 +301,15 @@
           : $t('frameleaf_dupes_hero_once_groups_body', { values: { count: waiting } }),
       };
     }
+    if (looking && groups === null) {
+      // not read (yet): nothing is said about look-alikes
+      return {
+        tone: 'good' as const,
+        icon: mdiContentCopy,
+        title: $t('frameleaf_dupes_hero_once'),
+        body: $t('frameleaf_dupes_exact_description'),
+      };
+    }
     if (looking) {
       return {
         tone: 'good' as const,
@@ -375,12 +384,12 @@
           icon: mdiImageMultipleOutline,
           name: $t('frameleaf_dupes_alike'),
           detail: $t('frameleaf_dupes_alike_detail'),
-          tone: waiting > 0 || !looking ? 'off' : 'good',
+          tone: waiting > 0 || !looking || groups === null ? 'off' : 'good',
           value:
             waiting > 0
               ? $t('frameleaf_dupes_alike_groups', { values: { count: waiting } })
               : looking
-                ? $t('frameleaf_dupes_alike_none')
+                ? $t(groups === null ? 'frameleaf_dupes_unread' : 'frameleaf_dupes_alike_none')
                 : $t('frameleaf_dupes_alike_off'),
           note: looking ? $t('frameleaf_dupes_alike_you_choose') : $t('frameleaf_dupes_alike_not_looking'),
         },
@@ -409,9 +418,11 @@
           label: $t('frameleaf_dupes_fact_checked'),
           value: lastChecked,
           detail:
-            status && status.status !== 'never-run'
+            status && finishedAt
               ? $t('frameleaf_dupes_fact_checked_detail', { values: { count: status.totalOriginals } })
-              : $t('frameleaf_dupes_fact_checked_tonight'),
+              : running
+                ? undefined
+                : $t('frameleaf_dupes_fact_checked_tonight'),
         },
         {
           label: $t('frameleaf_dupes_fact_extra'),
@@ -442,7 +453,7 @@
       label={$t('frameleaf_dupes_recent')}
       help={merges > 0
         ? $t('frameleaf_dupes_recent_help', { values: { count: merges } })
-        : $t('frameleaf_dupes_recent_none')}
+        : $t(finishedAt ? 'frameleaf_dupes_recent_none' : 'frameleaf_dupes_not_checked')}
     >
       <Button onclick={openReview}>
         {$t('frameleaf_dupes_see_merges')}

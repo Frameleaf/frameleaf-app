@@ -396,6 +396,8 @@ describe('Library care landing (FL-366)', () => {
 
   it('makes no claim about identical files before a check, and counts the groups the review lists (FL-2130)', async () => {
     vi.mocked(getSummary).mockResolvedValue(summary());
+    vi.mocked(getIntegrityOverview).mockResolvedValue(reports() as never);
+    vi.mocked(getIntegrityCheckRuns).mockResolvedValue(runs(new Date().toISOString()) as never);
     vi.mocked(getIdenticalFilesStatus).mockResolvedValue(importCheck({ status: 'never-run' }));
     vi.mocked(getDuplicateReviewSummary).mockResolvedValue({ same: { groups: 1 }, alike: { groups: 1 } } as never);
     render(LibraryCareLanding);
