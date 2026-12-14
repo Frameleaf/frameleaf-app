@@ -914,7 +914,7 @@ describe(UserService.name, () => {
 
       mocks.user.get.mockResolvedValue(user);
 
-      await sut.handleUserDelete({ id: user.id });
+      await expect(sut.handleUserDelete({ id: user.id })).resolves.toBe(JobStatus.Skipped);
 
       expect(mocks.storage.unlinkDir).not.toHaveBeenCalled();
       expect(mocks.user.delete).not.toHaveBeenCalled();
@@ -924,7 +924,7 @@ describe(UserService.name, () => {
       const user = { id: 'deleted-user', deletedAt: makeDeletedAt(10) } as UserAdmin;
       mocks.user.get.mockResolvedValue(user);
       mocks.user.hasPendingImportCleanup.mockResolvedValue(true);
-      await sut.handleUserDelete({ id: user.id });
+      await expect(sut.handleUserDelete({ id: user.id })).resolves.toBe(JobStatus.Skipped);
       expect(mocks.asset.deleteAll).not.toHaveBeenCalled();
       expect(mocks.storage.unlinkDir).not.toHaveBeenCalled();
       expect(mocks.user.delete).not.toHaveBeenCalled();

@@ -495,6 +495,14 @@ describe('repeating work that failed', () => {
     expect(await failures()).toBe(1);
   });
 
+  it('clears a removal somebody asked for once the nightly one removes the same account', async () => {
+    const [first, second] = [randomUUID(), randomUUID()];
+    await store.fail(await start(JobName.UserDelete, { id: first, force: true }), 'boom');
+    await store.fail(await start(JobName.UserDelete, { id: second, force: true }), 'boom');
+    await succeed(await start(JobName.UserDelete, { id: first }));
+    expect(await failures()).toBe(1);
+  });
+
   it('clears every failure of work that no longer runs here', async () => {
     await store.fail(await start(JobName.FrameleafHeartbeat), 'connect ECONNREFUSED');
     await store.fail(await start(JobName.VersionCheck), 'boom');

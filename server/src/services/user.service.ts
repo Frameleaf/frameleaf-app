@@ -658,12 +658,12 @@ export class UserService extends BaseService {
       : this.isReadyForDeletion(user, config.user.deleteDelay);
     if (!ready) {
       this.logger.warn(`Skipped user that was not ready for deletion: id=${id}`);
-      return;
+      return JobStatus.Skipped;
     }
 
     if (await this.userRepository.hasPendingImportCleanup(user.id)) {
       this.logger.warn(`Deferred user deletion while Studio import cleanup is pending: ${user.id}`);
-      return;
+      return JobStatus.Skipped;
     }
 
     this.logger.log(`Deleting user: ${user.id}`);

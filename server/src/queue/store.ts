@@ -54,6 +54,8 @@ const WHO_ASKED_KEYS: Partial<Record<string, string[]>> = {
   [JobName.FrameleafHeartbeat]: ['force'],
   [JobName.FrameleafLicenseRefresh]: ['force'],
   [JobName.OvernightSequence]: ['manual'],
+  // a removal an administrator asked for now, and the nightly one, remove the same account
+  [JobName.UserDelete]: ['force'],
   [JobName.VersionCheck]: ['force'],
 };
 /** Work that names its target, and is queued for the same target again and again. */
@@ -722,6 +724,7 @@ export class SqlQueueStore {
             ? sql`and old.id <> done.id and not old.sensitive
               and coalesce(old."finishedAt", old."createdAt") <= (select max(a."startedAt") from job_attempt a
                 where a."jobId" = done.id)
+              and old.data->>'id' is not distinct from done.data->>'id'
               and ${asked(sql`old.data`)} = ${asked(sql`done.data`)}`
             : sql``
         } for update of old skip locked)

@@ -990,6 +990,18 @@ describe(CloudBackupService.name, () => {
         ...overrides,
       } as never);
 
+    it('clears failed hourly checks once the backup is switched off (FL-2109)', async () => {
+      metadata[SystemMetadataKey.SystemConfig] = enabledConfig();
+      const oldConfig = await savedConfig();
+      sut.onConfigUpdate({ oldConfig, newConfig: oldConfig });
+      expect(mocks.job.clearRepeatedFailures).not.toHaveBeenCalled();
+
+      const newConfig = structuredClone(oldConfig);
+      newConfig.frameleafCloud.cloudBackup.enabled = false;
+      sut.onConfigUpdate({ oldConfig, newConfig });
+      expect(mocks.job.clearRepeatedFailures).toHaveBeenCalledWith(JobName.CloudBackupVerify);
+    });
+
     it('does not install a memory key if a lock overtakes setup', async () => {
       metadata[SystemMetadataKey.FrameleafCloudBackup] = claim({ keyMode: 'own-memory' });
       metadata[SystemMetadataKey.SystemConfig] = enabledConfig('own-memory');
@@ -2476,7 +2488,10 @@ describe(CloudBackupService.name, () => {
         lastFullVerifyAt: recent,
         lastVerify: { at: recent },
       });
+      // FL-2109: an hour with nothing due is a check that worked
+      expect(mocks.job.clearRepeatedFailures).not.toHaveBeenCalled();
       await expect(sut.handleVerifyCheck()).resolves.toBe(JobStatus.Skipped);
+      expect(mocks.job.clearRepeatedFailures).toHaveBeenCalledWith(JobName.CloudBackupVerify);
       expect(operations.createExclusive).toHaveBeenCalledTimes(2);
     });
 
