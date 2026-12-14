@@ -45,6 +45,8 @@ const count =
 /** A space allowance, kept as whole GB; none is no limit. */
 const gigabytes = ($t: MessageFormatter, value: unknown): string | undefined =>
   typeof value === 'number' ? spaceWords(value) : value === null ? $t('frameleaf_userpage_space_none') : undefined;
+/** The settings that hold a moment; a name or a message that looks like one is shown as written. */
+const MOMENT_PATH = /(At|Until|\.since)$/;
 const ISO_MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 
 /** The names of formats and the like, the same in every language; a list reads as its names. */
@@ -729,7 +731,7 @@ export const settingValue = ($t: MessageFormatter, kind: SettingKind, path: stri
     }
     default: {
       // A moment is stored as 2026-12-11T23:05:42.123Z; nobody is shown that.
-      return ISO_MOMENT.test(shown.text) ? formatDateTime(shown.text) : shown.text;
+      return MOMENT_PATH.test(path) && ISO_MOMENT.test(shown.text) ? formatDateTime(shown.text) : shown.text;
     }
   }
 };

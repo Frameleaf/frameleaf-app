@@ -149,6 +149,14 @@ describe('settings areas', () => {
     );
   });
 
+  it('finds a personal page by its other words, and tells a member of no server setting (FL-2110)', () => {
+    const keywords = (key: string, isAdmin: boolean) =>
+      buildSettingsCommands($t, context({ isAdmin }), SETTINGS_SEARCH_WORDS).find(({ id }) => id === `user:${key}`)
+        ?.keywords;
+    expect(keywords('two-step', false)).toContain('frameleaf_cc_words_two_step');
+    expect(keywords('files', false)).not.toContain('frameleaf_files_auto_phones_name');
+  });
+
   it('lands the Public server URL on Server & updates, which every server has (OPS-14)', () => {
     const commands = buildSettingsCommands($t, context({ isAdmin: true }), SETTINGS_SEARCH_WORDS);
     const publicUrl = commands.find((command) => command.id === 'admin:public-server-url');

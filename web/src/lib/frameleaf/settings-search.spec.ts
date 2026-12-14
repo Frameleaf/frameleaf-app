@@ -1,6 +1,7 @@
-import { addMessages, init, t, type Translations } from 'svelte-i18n';
+import { addMessages, init, locale, t, type Translations } from 'svelte-i18n';
 import { get } from 'svelte/store';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import en from '../../../../i18n/en.json';
 import { personalSections } from '../../routes/(user)/user-settings/personal-sections';
 import { ADMIN_SETTINGS_AREAS } from './command-index';
@@ -61,6 +62,57 @@ describe('Settings search (FL-2110)', () => {
     if (setting) {
       expect(first.setting).toBe(setting);
     }
+  });
+
+  it.each(['da', 'de', 'es', 'fr', 'it', 'nb_NO', 'nl', 'pl', 'pt', 'sv'])(
+    'finds the same pages by the English words in %s',
+    async (language) => {
+      const code = language.replace('_', '-');
+      addMessages(code, JSON.parse(readFileSync(`../i18n/${language}.json`, 'utf8')));
+      await locale.set(code);
+      try {
+        const found = Object.fromEntries(
+          ['dark mode', 'colour', 'color', 'quota', 'timezone', 'date format', 'expire', '2fa'].map((query) => [
+            query,
+            search(query)[0]?.section,
+          ]),
+        );
+        expect(found).toEqual({
+          'dark mode': 'app-settings',
+          colour: 'account',
+          color: 'account',
+          quota: 'accounts',
+          timezone: 'server',
+          'date format': 'app-settings',
+          expire: 'shared-link-defaults',
+          '2fa': 'two-step',
+        });
+        for (const [query, section] of [
+          ['license', 'cloud-license'],
+          ['licence', 'cloud-license'],
+          ['google photos', 'takeout'],
+          ['person', 'accounts'],
+          ['trash', 'trash'],
+        ]) {
+          expect(
+            search(query).map((page) => page.section),
+            query,
+          ).toContain(section);
+        }
+      } finally {
+        await locale.set('en');
+      }
+    },
+  );
+
+  it('takes either apostrophe', () => {
+    const [page] = searchSettings(
+      get(t),
+      [{ area: 'history', section: 'a', title: 'File d’attente', subtitle: '' }],
+      "file d'attente",
+      true,
+    );
+    expect(page?.section).toBe('a');
   });
 
   it('answers a member with the pages they have', () => {

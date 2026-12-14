@@ -557,6 +557,33 @@ describe('the Command Center (FL-71)', () => {
     await waitFor(() => expect(row).toHaveFocus());
   });
 
+  describe('while the page is still loading (FL-2110)', () => {
+    beforeEach(() => void vi.useFakeTimers({ shouldAdvanceTime: true }));
+    afterEach(() => void vi.useRealTimers());
+
+    const choose = async () => {
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Search all settings' }), 'public server url');
+      await userEvent.click(await screen.findByRole('button', { name: /Remote access/ }));
+      return pageBody();
+    };
+
+    it('waits for a page that takes long to arrive', async () => {
+      open('/user-settings?area=storage');
+      render(SettingsHost, { sections });
+      const body = await choose();
+      const loading = document.createElement('div');
+      loading.setAttribute('role', 'status');
+      loading.setAttribute('aria-busy', 'true');
+      body.append(loading);
+      await vi.advanceTimersByTimeAsync(10_000);
+      const row = document.createElement('strong');
+      row.textContent = 'The address in links you share';
+      loading.replaceWith(row);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(row).toHaveFocus();
+    });
+  });
+
   it('names the page every account has in the review of a change to the server (FL-2124)', async () => {
     const config = () => ({ sharedLinks: { defaultExpiryDays: null } }) as unknown as AdminConfigDto;
     const store = new SystemConfigDraftStore(

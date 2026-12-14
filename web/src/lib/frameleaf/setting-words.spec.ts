@@ -6,7 +6,7 @@ import { dirname, resolve } from 'node:path';
 import en from '../../../../i18n/en.json';
 import { formatDateTime } from './date-format';
 import { describeChange, hasWords, PREFERENCE_WORDS, SERVER_WORDS, settingPage } from './setting-words';
-import { backupPageFor, resolveSettingsSection } from './settings-areas';
+import { areaForPersonalSection, areaForSection, backupPageFor, resolveSettingsSection } from './settings-areas';
 import { PREFERENCE_LEAF_COVERAGE, SETTINGS_LEAF_COVERAGE } from './settings-coverage';
 import { SETTINGS_SEARCH_WORDS } from './settings-search-words';
 
@@ -42,6 +42,8 @@ describe('setting words (FL-368)', () => {
     const said = (kind: 'server' | 'preference', path: string, before: unknown, after: unknown) =>
       describeChange($t(), kind, { path, before, after }).said;
     expect(said('preference', 'trash.reuploadUntil', null, '2026-12-11T23:05:42.123Z')).not.toMatch(/T23|null|Empty/);
+    // a name is shown as it was typed, whatever it looks like
+    expect(said('server', 'server.name', 'Home', '2026-12-11T23:05:42.123Z')).toContain('2026-12-11T23:05:42.123Z');
     expect(said('server', 'sharedLinks.defaultExpiryDays', null, 30)).toBe(
       'New links expire after, for everyone: Never → 30 days',
     );
@@ -260,7 +262,7 @@ describe('the page each Change history entry opens (FL-2124)', () => {
       ? [base, `${base}.ts`, `${base}/index.ts`].find((file) => /\.(ts|svelte)$/.test(file) && existsSync(file))
       : undefined;
   };
-  /** The file of every page, by `section`, `backups/<page>` or `<area>/` for an area's landing page. */
+  /** The file of every page, by `<area>/<section>`, or `<area>/` for an area's landing page. */
   const pageFiles = () => {
     const files = new Map<string, string[]>();
     const add = (page: string, from: string, specifier: string) => {
@@ -276,11 +278,11 @@ describe('the page each Change history entry opens (FL-2124)', () => {
       ]),
     );
     for (const [, loader, key] of read(system).matchAll(/load: (load\w+),[\S\s]*?key: '([^']+)'/g)) {
-      add(key, system, loaders.get(loader)!);
+      add(`${areaForSection(key)}/${key}`, system, loaders.get(loader)!);
     }
     for (const list of [`${ROUTES}/UserSettingsList.svelte`, `${ROUTES}/sections/SectionBody.svelte`]) {
       for (const [, key, specifier] of read(list).matchAll(/^\s+'?([\w-]+)'?: \(\) =>\s*import\('([^']+)'\)/gm)) {
-        add(key, list, specifier);
+        add(`${areaForPersonalSection(key) ?? areaForSection(key)}/${key}`, list, specifier);
       }
     }
     const host = `${FRAMELEAF}/settings/SettingsHost.svelte`;
@@ -290,8 +292,8 @@ describe('the page each Change history entry opens (FL-2124)', () => {
     add('backups/schedule', host, `$lib/components/frameleaf/backup/BackupSchedule.svelte`);
     add('backups/local', host, `$lib/components/frameleaf/backup/BackupLocalPage.svelte`);
     add('backups/cloud', host, `$lib/components/frameleaf/cloud/CloudBackupSection.svelte`);
-    add('computers', `${ROUTES}/sections/SectionBody.svelte`, './ComputersSection.svelte');
-    add('phones', host, `$lib/components/frameleaf/settings/utilities/Phones.svelte`);
+    add('utilities/computers', `${ROUTES}/sections/SectionBody.svelte`, './ComputersSection.svelte');
+    add('utilities/phones', host, `$lib/components/frameleaf/settings/utilities/Phones.svelte`);
     return files;
   };
   const drawnBy = (roots: string[]) => {
@@ -324,7 +326,12 @@ describe('the page each Change history entry opens (FL-2124)', () => {
         'cloud-backup': 'backups/cloud',
       };
       // A few pages are drawn by the list of sections itself, with no loader of their own.
-      const roots = files.get(backups[section] ?? section) ?? [resolve(`${ROUTES}/UserSettingsList.svelte`)];
+      const addresses = key.includes('/')
+        ? [key]
+        : (backups[section] ??
+          [areaForSection(section), areaForPersonalSection(section)].map((area) => `${area}/${section}`));
+      const pages = [addresses].flat().flatMap((address) => files.get(address) ?? []);
+      const roots = pages.length > 0 ? pages : [resolve(`${ROUTES}/UserSettingsList.svelte`)];
       const source = [...drawnBy(roots)]
         .filter((file) => !file.endsWith('-words.ts'))
         .map((file) => read(file))
@@ -357,7 +364,7 @@ describe('the page each Change history entry opens (FL-2124)', () => {
           none.push(`${kind}: ${row.pattern}`);
           continue;
         }
-        const key = page.area === 'backups' ? `backups/${page.section}` : page.section ? page.section : `${page.area}/`;
+        const key = `${page.area}/${page.section ?? ''}`;
         // the address opens that page, not the area's first one
         const opens =
           page.area === 'backups'

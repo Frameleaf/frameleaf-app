@@ -44,9 +44,12 @@ export const searchWordsFor = (area: SettingsAreaId, section: string | undefined
 
 const isWordCharacter = (character: string | undefined) => character !== undefined && /[\p{L}\p{N}]/u.test(character);
 
+/** Both apostrophes are the same key to whoever types one. */
+const plain = (text: string) => text.trim().toLowerCase().replaceAll('’', "'");
+
 /** How well a phrase answers the query: 0 is the phrase itself, then a whole word, the start of one, part of one. */
 const closeness = (phrase: string, needle: string): number | undefined => {
-  const text = phrase.trim().toLowerCase();
+  const text = plain(phrase);
   if (text === needle) {
     return 0;
   }
@@ -75,7 +78,7 @@ export const searchSettings = <T extends SearchablePage>(
   query: string,
   isAdmin: boolean,
 ): FoundPage<T>[] => {
-  const needle = query.trim().toLowerCase();
+  const needle = plain(query);
   if (!needle) {
     return [];
   }
@@ -93,8 +96,12 @@ export const searchSettings = <T extends SearchablePage>(
       consider(page.title, TITLE);
       for (const { name, words } of searchWordsFor(page.area, page.section, isAdmin)) {
         const label = name && $t(name);
-        for (const phrase of [label ?? '', ...(words ? $t(words).split(',') : [])]) {
-          consider(phrase, SETTING, label);
+        // The English words work in every language: "license", "dark mode" and "Google Photos" are typed in all of them.
+        for (const locale of [undefined, 'en']) {
+          consider(name ? $t(name, { locale }) : '', SETTING, label);
+          for (const phrase of words ? $t(words, { locale }).split(',') : []) {
+            consider(phrase, SETTING, label);
+          }
         }
       }
       consider(page.subtitle, DESCRIPTION);

@@ -76,7 +76,7 @@ import { buildAlbumTree, type FrameleafAlbumNode } from '$lib/frameleaf/album-tr
 import type { CommandIndexInput, CommandInput } from '$lib/frameleaf/command-palette';
 import { buildPrimaryDestinations, buildRailSections, type RailCapabilities } from '$lib/frameleaf/navigation';
 import { sharedSearchSuggestions } from '$lib/frameleaf/search-options';
-import { areaForSection, commandCenterUrl } from '$lib/frameleaf/settings-areas';
+import { areaForPersonalSection, areaForSection, commandCenterUrl } from '$lib/frameleaf/settings-areas';
 import type { SettingsSearchWords } from '$lib/frameleaf/settings-search-words';
 import { Route } from '$lib/route';
 
@@ -651,12 +651,22 @@ export const buildSettingsCommands = (
   context: CommandIndexContext,
   words: SettingsSearchWords = {},
 ): CommandInput[] => {
+  // in English as well, as Settings search does
+  const otherWords = (area: string | undefined, key: string) =>
+    (words[`${area}/${key}`] ?? words[key] ?? [])
+      .filter(({ server }) => context.isAdmin || !server)
+      .flatMap(({ name, words }) => [name, words])
+      .flatMap((message) => (message ? [$t(message), $t(message, { locale: 'en' })] : []));
   const areas: CommandInput[] = USER_SETTINGS_AREAS.map((area) => ({
     id: `user:${area.key}`,
     title: $t(area.titleKey as Translations),
     subtitle: $t('frameleaf_search_subtitle_settings'),
     icon: area.icon,
-    keywords: [$t(area.descriptionKey as Translations), $t('settings')],
+    keywords: [
+      $t(area.descriptionKey as Translations),
+      $t('settings'),
+      ...otherWords(areaForPersonalSection(area.key), area.key),
+    ],
     href: settingsHref(Route.userSettings(), area.key),
   }));
 
@@ -674,9 +684,7 @@ export const buildSettingsCommands = (
       keywords: [
         $t(area.descriptionKey as Translations),
         $t('admin.system_settings'),
-        ...(words[`${areaForSection(area.key)}/${area.key}`] ?? words[area.key] ?? []).flatMap((found) =>
-          [found.name, found.words].flatMap((key) => (key ? [$t(key)] : [])),
-        ),
+        ...otherWords(areaForSection(area.key), area.key),
       ],
       href: serverSettingsHref(area.key),
     })),

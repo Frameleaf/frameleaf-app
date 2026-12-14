@@ -846,11 +846,16 @@
     );
   };
 
+  /** Only the result chosen last takes the focus. */
+  let latestResult = 0;
+
   /** Opens a search result at the setting that matched, once its page has drawn it (FL-2110). */
   const openResult = async (result: SearchResult) => {
+    const chosen = ++latestResult;
     await navigate(result.area, result.section);
     const address = page.url.href;
-    for (let tries = 0; result.setting && tries < 30 && page.url.href === address; tries++) {
+    let tries = 0;
+    while (result.setting && tries < 30 && chosen === latestResult && page.url.href === address) {
       const found = settingLabelled(result.setting);
       // A control that is turned off cannot take focus, so its row does.
       const label = found?.matches(':disabled') ? found.parentElement : found;
@@ -873,6 +878,10 @@
         return;
       }
       await new Promise((done) => setTimeout(done, 100));
+      // A page still fetching its code or data has not had its chance to draw the setting.
+      if (!main?.querySelector('.cc-page [role="status"][aria-busy="true"]')) {
+        tries++;
+      }
     }
   };
 
