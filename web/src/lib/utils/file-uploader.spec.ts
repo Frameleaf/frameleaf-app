@@ -512,6 +512,7 @@ describe('fileUploader error handling', () => {
 
   it('asks once for a PIN before retrying into a locked album, and keeps the files when it is declined (FL-2107)', async () => {
     authManager.setUser(mockUserObject);
+    authManager.setPreferences(preferencesFactory.build());
     const mayAdd = vi.spyOn(lockedAccess, 'mayAddToAlbums').mockResolvedValue(true);
     const upload = vi.spyOn(utils, 'uploadRequest').mockRejectedValue(mockError);
     const second = new File(['content-2'], 'test-2.jpg', { type: 'image/jpeg' });

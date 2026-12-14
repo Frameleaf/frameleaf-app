@@ -747,8 +747,8 @@
   const runSelection = async (
     change: (keys: string[], owner: string, current: () => boolean) => Promise<void>,
     done?: (count: number) => void,
+    keys = [...session.selection],
   ) => {
-    const keys = [...session.selection];
     const owner = authManager.user.id;
     const current = authManager.captureSession();
     const version = accessVersion;
@@ -778,10 +778,19 @@
   const organize = async (payload: BulkPayload, operation: 'add' | 'remove' = 'add') => {
     const name = collectionName;
     const targets = operation === 'add' ? (payload.albumIds ?? (payload.albumId ? [payload.albumId] : [])) : [];
-    const current = authManager.captureSession();
+    const keys = [...session.selection];
     // FL-2107: a locked album locks what is added to it
-    if (targets.length > 0 && (!(await mayAddToAlbums(targets)) || !current())) {
-      return;
+    if (targets.length > 0) {
+      const current = authManager.captureSession();
+      organizing = true;
+      const mayAdd = await mayAddToAlbums(targets);
+      if (!current()) {
+        return;
+      }
+      organizing = false;
+      if (!mayAdd) {
+        return;
+      }
     }
     return runSelection(
       async (keys, owner, current) => {
@@ -802,6 +811,7 @@
       operation === 'remove'
         ? (count) => toastManager.primary($t('frameleaf_boards_removed_from', { values: { count, name } }))
         : undefined,
+      keys,
     );
   };
   const rate = (rating: number | null) =>
