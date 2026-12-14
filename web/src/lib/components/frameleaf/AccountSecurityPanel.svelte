@@ -262,7 +262,7 @@
 
   <Row
     label={$t('frameleaf_users_password_title')}
-    help={user.shouldChangePassword
+    help={user.shouldChangePassword && !user.isAdmin
       ? $t('frameleaf_users_password_change_required')
       : $t('frameleaf_users_password_no_change_required')}
   >

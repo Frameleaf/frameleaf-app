@@ -162,7 +162,7 @@
         avatarColor: avatarColor === '' ? null : (avatarColor as UserAvatarColor),
         storageLabel,
         quotaSizeInBytes,
-        shouldChangePassword: withPassword ? shouldChangePassword : false,
+        shouldChangePassword: withPassword && !isAdmin ? shouldChangePassword : false,
         notify: featureFlagsManager.value.email ? notify : false,
         isAdmin,
         ...(pinCode.length === 6 && { pinCode }),
@@ -286,7 +286,8 @@
       </fieldset>
     {/if}
 
-    {#if withPassword || editing}
+    <!-- FL-2100: administrators are never asked for a new password -->
+    {#if (withPassword || editing) && !isAdmin}
       <label class="check">
         <input type="checkbox" bind:checked={shouldChangePassword} disabled={working} />
         <span>{$t('frameleaf_users_require_password_change')}</span>

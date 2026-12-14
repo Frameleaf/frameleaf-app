@@ -5,6 +5,7 @@ import {
   getUserPinCodeStateAdmin,
   login,
   unlockAuthSession,
+  updateMyUser,
   updateUserAdmin,
 } from '@frameleaf/sdk';
 import { expect, test, type Page } from '@playwright/test';
@@ -69,7 +70,9 @@ test.describe('User Administration', () => {
     expect(password.length).toBeGreaterThan(7);
 
     // the temporary password signs them in, and they must choose their own
-    const session = await login({ loginCredentialDto: { email: 'user@example.com', password } });
+    const session = await login({
+      loginCredentialDto: { email: 'user@example.com', password, capabilities: ['password_change'] },
+    });
     expect(session.shouldChangePassword).toBe(true);
     await page.getByRole('button', { name: 'Back to Users' }).click();
     // the prototype's list: one row per person, "email · role"
@@ -181,7 +184,11 @@ test.describe('User Administration', () => {
       await setDialog.getByRole('button', { name: 'Set PIN', exact: true }).click();
       await expect(page.getByText('PIN is set', { exact: true })).toBeVisible();
 
-      const { accessToken } = await login({ loginCredentialDto: { email: 'pin-user@example.com', password } });
+      const { accessToken } = await login({
+        loginCredentialDto: { email: 'pin-user@example.com', password, capabilities: ['password_change'] },
+      });
+      // the temporary password comes first (FL-2100)
+      await updateMyUser({ userUpdateMeDto: { password: 'a-new-password' } }, { headers: asBearerAuth(accessToken) });
       await unlockAuthSession({ sessionUnlockDto: { pinCode: '123456' } }, { headers: asBearerAuth(accessToken) });
     });
 
@@ -296,7 +303,11 @@ test.describe('User Administration', () => {
       await expect(dialog).toHaveCount(0);
 
       const session = await login({
-        loginCredentialDto: { email: 'forgetful-user@example.com', password: temporary },
+        loginCredentialDto: {
+          email: 'forgetful-user@example.com',
+          password: temporary,
+          capabilities: ['password_change'],
+        },
       });
       expect(session.shouldChangePassword).toBe(true);
     });

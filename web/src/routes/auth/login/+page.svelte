@@ -130,7 +130,7 @@
     eventManager.emit('AuthLogin', user);
   };
 
-  const onFirstLogin = () => goto(Route.changePassword());
+  const onFirstLogin = () => goto(Route.changePassword({ continue: setupContinue() }));
   /**
    * FL-146 (FL-30): the page the person asked for, carried through the one-time setup so they land on
    * it afterwards; nothing when that is the Library anyway.
@@ -312,7 +312,16 @@
       errorField = null;
       passwordChanged = false;
       loading = true;
-      const user = await login({ loginCredentialDto: { email: address, password, rememberMe, twoFactor: true } });
+      const user = await login({
+        loginCredentialDto: {
+          email: address,
+          password,
+          rememberMe,
+          twoFactor: true,
+          // FL-2100: this page can ask for the new password an administrator required
+          capabilities: ['password_change'],
+        },
+      });
       if (!alive) {
         return;
       }

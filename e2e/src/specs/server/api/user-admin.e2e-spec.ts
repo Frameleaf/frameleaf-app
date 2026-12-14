@@ -336,7 +336,7 @@ describe('/admin/users', () => {
   describe('POST /admin/users (FL-76 create-time secrets and labels)', () => {
     // FL-76: a PIN given at creation is stored so the new account can unlock Locked content with it.
     it('creates an account whose initial PIN unlocks its session, and refuses a wrong PIN', async () => {
-      const dto = { ...createUserDto.create('fl76-create-pin'), pinCode: '123456' };
+      const dto = { ...createUserDto.create('fl76-create-pin'), shouldChangePassword: false, pinCode: '123456' };
       const created = await request(app)
         .post('/admin/users')
         .set('Authorization', `Bearer ${admin.accessToken}`)
@@ -568,7 +568,7 @@ describe('/admin/users', () => {
     });
 
     it("an administrator's PIN change ends an unlocked session's elevation, and only the new PIN unlocks", async () => {
-      const dto = { ...createUserDto.create('fl76-pin-change'), pinCode: '111111' };
+      const dto = { ...createUserDto.create('fl76-pin-change'), shouldChangePassword: false, pinCode: '111111' };
       const created = await request(app)
         .post('/admin/users')
         .set('Authorization', `Bearer ${admin.accessToken}`)

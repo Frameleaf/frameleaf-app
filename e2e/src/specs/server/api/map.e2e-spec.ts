@@ -34,7 +34,7 @@ describe('/map', () => {
       await signUpAdmin({ signUpDto: signupDto.admin }, { signal });
       admin = await login({ loginCredentialDto: loginDto.admin }, { signal });
       await createUserAdmin(
-        { userAdminCreateDto: createUserDto.user1 },
+        { userAdminCreateDto: { ...createUserDto.user1, shouldChangePassword: false } },
         { headers: asBearerAuth(admin.accessToken), signal },
       );
       partner = await login(

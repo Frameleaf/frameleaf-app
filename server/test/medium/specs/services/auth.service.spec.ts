@@ -219,7 +219,7 @@ describe(AuthService.name, () => {
       const { sut, ctx } = setup();
       const password = 'password';
       const passwordHashed = await hash(password, 10);
-      const { user } = await ctx.newUser({ password: passwordHashed });
+      const { user } = await ctx.newUser({ password: passwordHashed, shouldChangePassword: false });
       const dto = { email: user.email, password };
 
       await expect(sut.login(dto, mediumFactory.loginDetails())).resolves.toEqual({

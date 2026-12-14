@@ -349,6 +349,13 @@ const UserMeResponseSchema = UserAdminResponseSchema.extend({
       'Whether you may upload to this server, so an app shows backup ("this phone backs up here") only where it is true: false only for an API key without asset.upload',
     )
     .meta(new HistoryBuilder().added('v3').getExtensions()),
+  passwordChangeRequired: z
+    .boolean()
+    .optional()
+    .describe(
+      'True while this password sign-in can only choose the new password an administrator required. Reading the account and signing out still work; every other request is refused (403, code password_change_required)',
+    )
+    .meta(new HistoryBuilder().added('v3').getExtensions()),
 }).meta({ id: 'UserMeResponseDto' });
 
 export class UserMeResponseDto extends createZodDto(UserMeResponseSchema) {}

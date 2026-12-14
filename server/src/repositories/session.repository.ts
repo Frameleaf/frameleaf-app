@@ -144,7 +144,7 @@ export class SessionRepository {
         jsonObjectFrom(
           eb
             .selectFrom('user')
-            .select(columns.authUser)
+            .select([...columns.authUser, 'user.shouldChangePassword'])
             .whereRef('user.id', '=', 'session.userId')
             .where('user.deletedAt', 'is', null)
             .where('user.importClaimPending', '=', false)

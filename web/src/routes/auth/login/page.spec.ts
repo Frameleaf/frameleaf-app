@@ -216,7 +216,13 @@ describe('login mandatory-change routing', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     await waitFor(() => expect(goto).toHaveBeenCalledWith('/auth/change-password'));
     expect(login).toHaveBeenCalledWith({
-      loginCredentialDto: { email: 'user@example.test', password: 'temporary', rememberMe: false, twoFactor: true },
+      loginCredentialDto: {
+        email: 'user@example.test',
+        password: 'temporary',
+        rememberMe: false,
+        twoFactor: true,
+        capabilities: ['password_change'],
+      },
     });
     expect(rememberMePreference()).toBe(false);
     expect(eventManager.emit).not.toHaveBeenCalled();
@@ -244,7 +250,13 @@ describe('login mandatory-change routing', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     await waitFor(() =>
       expect(login).toHaveBeenCalledWith({
-        loginCredentialDto: { email, password: 'secret', rememberMe: true, twoFactor: true },
+        loginCredentialDto: {
+          email,
+          password: 'secret',
+          rememberMe: true,
+          twoFactor: true,
+          capabilities: ['password_change'],
+        },
       }),
     );
     expect(screen.queryByRole('alert')).toBeNull();
@@ -703,7 +715,13 @@ describe('Two-step sign-in (FL-831)', () => {
     vi.mocked(loginTwoFactor).mockResolvedValue(signedIn);
     await signIn();
     expect(login).toHaveBeenCalledWith({
-      loginCredentialDto: { email: 'taylor@example.test', password: 'secret', rememberMe: true, twoFactor: true },
+      loginCredentialDto: {
+        email: 'taylor@example.test',
+        password: 'secret',
+        rememberMe: true,
+        twoFactor: true,
+        capabilities: ['password_change'],
+      },
     });
     expect(screen.getByText('taylor@example.test')).toBeInTheDocument();
 

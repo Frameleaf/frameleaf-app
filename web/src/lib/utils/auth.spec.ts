@@ -1,5 +1,5 @@
 import { getStorage, type ServerStorageResponseDto } from '@frameleaf/sdk';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { userInteraction } from '$lib/stores/user.svelte';
 import { authenticate, requestServerInfo } from '$lib/utils/auth';
 import { deferredPromise } from '@test-data/deferred';
@@ -7,7 +7,7 @@ import { deferredPromise } from '@test-data/deferred';
 const session = vi.hoisted(() => ({ generation: 0 }));
 const auth = vi.hoisted(() => ({
   authenticated: true,
-  user: { isAdmin: true },
+  user: { isAdmin: true, passwordChangeRequired: false },
   load: vi.fn(),
   captureSession: () => {
     const generation = session.generation;
@@ -69,6 +69,30 @@ describe('authenticate: Frameleaf setup (FL-176)', () => {
 
   it('does not loop on the setup page itself', async () => {
     await expect(authenticate(at('/auth/onboarding'))).resolves.toBeUndefined();
+  });
+});
+
+describe('authenticate: a required password change (FL-2100)', () => {
+  beforeEach(() => {
+    auth.user = { isAdmin: false, passwordChangeRequired: true };
+    server.value = { isInitialized: true, isOnboarded: true };
+  });
+  afterEach(() => {
+    auth.user = { isAdmin: true, passwordChangeRequired: false };
+  });
+
+  it('sends every signed-in page to the change-password page and keeps the way back', async () => {
+    await expect(authenticate(at('/photos'))).rejects.toMatchObject({
+      status: 307,
+      location: '/auth/change-password?continue=%2Fphotos',
+    });
+    await expect(authenticate(at('/albums/1?view=grid'))).rejects.toMatchObject({
+      location: '/auth/change-password?continue=%2Falbums%2F1%3Fview%3Dgrid',
+    });
+  });
+
+  it('stays on the change-password page itself', async () => {
+    await expect(authenticate(at('/auth/change-password?continue=%2Fphotos'))).resolves.toBeUndefined();
   });
 });
 

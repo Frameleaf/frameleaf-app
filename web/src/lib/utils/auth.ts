@@ -23,6 +23,15 @@ export const authenticate = async (url: URL, options?: AuthOptions) => {
     redirect(307, Route.login({ continue: url.pathname + url.search }));
   }
 
+  // FL-2100: the server refuses everything else until the new password an administrator asked for is
+  // chosen. The path is read only then, as for the setup redirect below.
+  if (authManager.user.passwordChangeRequired) {
+    if (url.pathname !== Route.changePassword()) {
+      redirect(307, Route.changePassword({ continue: url.pathname + url.search }));
+    }
+    return;
+  }
+
   if (adminRoute && !authManager.user.isAdmin) {
     redirect(307, Route.photos());
   }

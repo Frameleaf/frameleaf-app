@@ -35,6 +35,8 @@ export type AuthUser = {
   uploadsPaused?: boolean;
   /** FL-814: `standard`, `child` or `guest` (absent on an auth built without it, which is a standard account). */
   accountKind?: string;
+  /** FL-2100: an administrator asked for a new password (present on a session's auth only). */
+  shouldChangePassword?: boolean;
 };
 
 export type AlbumUser = {

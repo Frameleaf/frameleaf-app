@@ -1,13 +1,16 @@
 import { ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AssetMediaController } from 'src/controllers/asset-media.controller.js';
+import { AuthController } from 'src/controllers/auth.controller.js';
 import { SharedLinkController } from 'src/controllers/shared-link.controller.js';
+import { UserController } from 'src/controllers/user.controller.js';
 import { AuthCookie } from 'src/enum.js';
 import {
   AuthGuard,
   Authenticated,
   HomeNetworkOnly,
   OriginalTransfer,
+  PasswordChangeExempt,
   RemoteSignInExempt,
 } from 'src/middleware/auth.guard.js';
 import { RemoteMediaCeiling } from 'src/middleware/rate-limit.guard.js';
@@ -48,6 +51,10 @@ class TestController {
   @RemoteSignInExempt()
   logoutRoute() {}
 
+  @Authenticated()
+  @PasswordChangeExempt()
+  ownAccountRoute() {}
+
   @Authenticated({ public: true })
   @OriginalTransfer()
   publicOriginalRoute() {}
@@ -85,6 +92,26 @@ describe(AuthGuard.name, () => {
         metadata: expect.objectContaining({ connect: true, connectResource: 'https://library.example/api/connect' }),
       }),
     );
+  });
+
+  it('opens only what choosing a new password takes while one is due (FL-2100)', async () => {
+    const authenticate = vi.spyOn(authService, 'authenticate').mockResolvedValue({} as never);
+    const exempt = async (handler: (...args: any[]) => unknown) => {
+      authenticate.mockClear();
+      await sut.canActivate(contextFor(handler));
+      return authenticate.mock.calls[0][0].metadata.passwordChangeExempt;
+    };
+    await expect(exempt(TestController.prototype.ownAccountRoute)).resolves.toBe(true);
+    await expect(exempt(TestController.prototype.thumbnailRoute)).resolves.toBe(false);
+    for (const handler of [
+      AuthController.prototype.logout,
+      AuthController.prototype.changePassword,
+      UserController.prototype.getMyUser,
+      UserController.prototype.updateMyUser,
+      UserController.prototype.getMyPreferences,
+    ]) {
+      await expect(exempt(handler)).resolves.toBe(true);
+    }
   });
 
   describe('protected shared links', () => {

@@ -100,7 +100,15 @@ import { getPreferences, relockMinutesOf } from 'src/utils/preferences.js';
 import { generateProfileImage } from 'src/utils/profile-image.js';
 import { getUserAgentDetails } from 'src/utils/request.js';
 import { checkSecret } from 'src/utils/secret-attempts.js';
-import { VERIFICATION_CAPABILITY, createSession, withCapabilities } from 'src/utils/session.js';
+import {
+  PASSWORD_CHANGE_CAPABILITY,
+  VERIFICATION_CAPABILITY,
+  createSession,
+  mustChangePassword,
+  passwordChangeRefusal,
+  passwordChangeRequired,
+  withCapabilities,
+} from 'src/utils/session.js';
 import { requireSharedLinkUnlocked } from 'src/utils/shared-link.js';
 import { DEFAULT_SIGN_IN_REQUIREMENT, evaluateSession } from 'src/utils/sign-in-policy.js';
 import {
@@ -205,6 +213,8 @@ export type ValidateRequest = {
     via?: FrameleafVia | null;
     /** FL-161: signing out, which any valid session may do through remote access. */
     remoteSignInExempt?: boolean;
+    /** FL-2100: reading the own account, changing the password and signing out, with a password change due. */
+    passwordChangeExempt?: boolean;
     /** FL-1421: a thumbnail or preview route, which a connected app's grant counts on its higher media ceiling. */
     media?: boolean;
   };
@@ -372,6 +382,11 @@ export class AuthService extends BaseService {
       await this.signInSecurity.succeeded(backoff);
       return { user, password: user.password };
     });
+    // FL-2100: a client that cannot ask for the new password (the phone and TV apps) gets a refusal it shows
+    // as it is, never a session every request of which is then refused
+    if (mustChangePassword(user) && !details.capabilities?.includes(PASSWORD_CHANGE_CAPABILITY)) {
+      throw passwordChangeRefusal();
+    }
     const twoFactor = await this.userRepository.getTwoFactor(user.id);
     if (isRemoteVia(details.via) && !(await this.isLegacyClient(details)) && !twoFactor?.enabledAt) {
       // away from home a capable client's password counts only together with the authenticator
@@ -1215,7 +1230,17 @@ export class AuthService extends BaseService {
     }
 
     if (!metadata.remoteSignInExempt) {
-      await this.applySessionPolicy(authDto, { via: metadata.via, adminRoute: !!adminRoute, uri });
+      await this.applySessionPolicy(authDto, {
+        via: metadata.via,
+        adminRoute: !!adminRoute,
+        uri,
+        passwordChangeExempt: metadata.passwordChangeExempt,
+      });
+    }
+
+    if (!metadata.passwordChangeExempt && passwordChangeRequired(authDto)) {
+      this.logger.debug(`Denied access before the required password change: ${uri}`);
+      throw passwordChangeRefusal();
     }
 
     if (!authDto.user.isAdmin && adminRoute) {
@@ -1353,7 +1378,12 @@ export class AuthService extends BaseService {
    */
   private async applySessionPolicy(
     auth: AuthDto,
-    { via, adminRoute, uri }: { via: FrameleafVia | null | undefined; adminRoute: boolean; uri: string },
+    {
+      via,
+      adminRoute,
+      uri,
+      passwordChangeExempt,
+    }: { via: FrameleafVia | null | undefined; adminRoute: boolean; uri: string; passwordChangeExempt?: boolean },
   ): Promise<void> {
     const away = isRemoteVia(via);
     if (auth.sharedLink) {
@@ -1414,7 +1444,8 @@ export class AuthService extends BaseService {
       throw frameleafSignInRequired();
     }
     if (decision.code === 'two_factor_setup_required') {
-      if (SETUP_ROUTES.test(uri)) {
+      // FL-2100: with both due the new password comes first, then the authenticator
+      if (SETUP_ROUTES.test(uri) || (passwordChangeExempt && passwordChangeRequired(auth))) {
         return;
       }
       throw twoFactorSetupRequired();

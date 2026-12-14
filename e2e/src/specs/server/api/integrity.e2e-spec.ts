@@ -178,7 +178,7 @@ describe('/admin/integrity', () => {
             context.remaining();
             const credentials = { email: `${name}@example.com`, password: name };
             await createUserAdmin(
-              { userAdminCreateDto: { ...credentials, name } },
+              { userAdminCreateDto: { ...credentials, name, shouldChangePassword: false } },
               { headers: asBearerAuth(admin.accessToken), signal: context.signal },
             );
             users.push(await login({ loginCredentialDto: credentials }, { signal: context.signal }));

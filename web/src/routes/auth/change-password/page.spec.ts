@@ -48,6 +48,17 @@ describe('forced password change', () => {
     expect(takeAuthNotice()).toEqual({ kind: 'password-changed', email: 'user@nas' });
   });
 
+  it('keeps the page the person came for through the sign-out (FL-2100)', async () => {
+    render(Page, {
+      data: { local: false, statusUnavailable: false, destination: '/albums/1', meta: { title: 'Change password' } },
+    });
+    for (const label of [en.frameleaf_auth_new_password, en.frameleaf_auth_confirm_new_password]) {
+      await fireEvent.input(screen.getByLabelText(label), { target: { value: 'new-password' } });
+    }
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_auth_save_and_sign_in }));
+    await waitFor(() => expect(goto).toHaveBeenCalledWith('/auth/logout?continue=%2Falbums%2F1'));
+  });
+
   it('waits for a matching confirmation', async () => {
     render(Page, {
       data: { local: false, statusUnavailable: false, destination: '/photos', meta: { title: 'Change password' } },

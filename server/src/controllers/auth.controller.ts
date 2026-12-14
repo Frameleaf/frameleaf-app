@@ -29,7 +29,13 @@ import {
 } from 'src/dtos/auth.dto.js';
 import { UserAdminResponseDto } from 'src/dtos/user.dto.js';
 import { ApiTag, AuthCookie, AuthType, Permission } from 'src/enum.js';
-import { Auth, Authenticated, GetLoginDetails, RemoteSignInExempt } from 'src/middleware/auth.guard.js';
+import {
+  Auth,
+  Authenticated,
+  GetLoginDetails,
+  PasswordChangeExempt,
+  RemoteSignInExempt,
+} from 'src/middleware/auth.guard.js';
 import { RATE_LIMITS, RateLimited } from 'src/middleware/rate-limit.guard.js';
 import { AuthService, type LoginDetails } from 'src/services/auth.service.js';
 import { PasskeyService } from 'src/services/passkey.service.js';
@@ -209,6 +215,7 @@ export class AuthController {
   }
 
   @Post('validateToken')
+  @PasswordChangeExempt()
   @Endpoint({
     summary: 'Validate access token',
     description: 'Validate the current authorization method is still valid.',
@@ -221,6 +228,7 @@ export class AuthController {
   }
 
   @Post('change-password')
+  @PasswordChangeExempt()
   @Authenticated({ permission: Permission.AuthChangePassword })
   @HttpCode(HttpStatus.OK)
   @Endpoint({
@@ -260,6 +268,7 @@ export class AuthController {
   }
 
   @Post('logout')
+  @PasswordChangeExempt()
   @Authenticated()
   // FL-161: a session that is not a Frameleaf sign-in can still sign out through remote access
   @RemoteSignInExempt()
@@ -281,6 +290,7 @@ export class AuthController {
   }
 
   @Get('status')
+  @PasswordChangeExempt()
   // FL-34: reporting the session's state is not activity; it never extends an unlocked session
   @Authenticated({ refreshElevation: false })
   @Endpoint({

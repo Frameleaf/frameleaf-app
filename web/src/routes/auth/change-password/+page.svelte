@@ -46,7 +46,7 @@
       await updateMyUser({ userUpdateMeDto: { password } });
       // Changing the password ends this session: the sign-in page says so and fills the sign-in name in.
       setAuthNotice({ kind: 'password-changed', email: authManager.user.email || authManager.user.username || '' });
-      await goto(Route.logout());
+      await goto(Route.logout({ continue: data.destination === Route.photos() ? undefined : data.destination }));
     } catch (error) {
       errorMessage = getServerErrorMessage(error) || $t('frameleaf_auth_change_password_failed');
     } finally {

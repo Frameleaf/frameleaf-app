@@ -5,6 +5,7 @@ import {
   isHttpError,
   logout,
   type UserAdminResponseDto,
+  type UserMeResponseDto,
   type UserPreferencesResponseDto,
 } from '@frameleaf/sdk';
 import { untrack } from 'svelte';
@@ -32,12 +33,14 @@ import { revokeSessionView } from '$lib/utils/session-privacy';
 const sessionAlreadyEnded = (error: unknown) =>
   (isHttpError(error) && error.status === 401) || isFrameleafSignInRequired(error);
 
+type SignedInUser = UserAdminResponseDto & Pick<UserMeResponseDto, 'passwordChangeRequired'>;
+
 class AuthManager {
   isPurchased = $state(false);
   isSharedLink = $derived(isSharedLinkRoute(page.route?.id));
   params = $derived(this.isSharedLink ? { key: page.params.key, slug: page.params.slug } : {});
 
-  #user = $state<UserAdminResponseDto>();
+  #user = $state<SignedInUser>();
   #preferences = $state<UserPreferencesResponseDto>();
   #sessionGeneration = $state(0);
   #loading: Promise<void> | undefined;
@@ -175,7 +178,7 @@ class AuthManager {
     }
   }
 
-  setUser(user: UserAdminResponseDto) {
+  setUser(user: SignedInUser) {
     if (this.#user?.id !== user.id) {
       this.#sessionGeneration++;
       this.isPurchased = false;
