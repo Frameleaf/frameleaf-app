@@ -523,6 +523,9 @@ describe('QuickEditor', () => {
 
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
+      await fireEvent.input(screen.getByRole('slider', { name: 'frameleaf_editor_param_contrast' }), {
+        target: { value: '25' },
+      });
       await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_editor_save_version' }));
       await waitFor(() => expect(onClose).toHaveBeenCalledWith(false));
       await waitFor(() => expect(getAssetDevelop).toHaveBeenCalledTimes(2));
@@ -533,6 +536,54 @@ describe('QuickEditor', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('offers Save version and Revert only once there is something to save or revert (FL-2111)', async () => {
+    render(QuickEditor, { asset: photo, onClose: vi.fn() });
+    await ready();
+    const save = screen.getByRole('button', { name: 'frameleaf_editor_save_version' });
+    const contrast = screen.getByRole('slider', { name: 'frameleaf_editor_param_contrast' });
+    expect(save).toBeDisabled();
+    await fireEvent.input(contrast, { target: { value: '25' } });
+    expect(save).toBeEnabled();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_editor_more_actions' }));
+    const revert = await screen.findByRole('menuitem', { name: 'frameleaf_editor_reset_all' });
+    expect(revert).not.toHaveAttribute('aria-disabled');
+    await fireEvent.click(revert);
+    expect(save).toBeDisabled();
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_editor_more_actions' }));
+    expect(await screen.findByRole('menuitem', { name: 'frameleaf_editor_reset_all' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+  });
+
+  it('saves a return to Original over a newer saved edit that is not on show (FL-2111)', async () => {
+    const shown = revision({ assetId: photo.id, recipe: { version: 1 } });
+    const waiting = revision({
+      id: 'rev-2',
+      assetId: photo.id,
+      revision: 2,
+      recipe: { version: 1, contrast: 25 },
+      status: AssetDevelopRevisionStatus.Saved,
+    });
+    vi.mocked(getAssetDevelop).mockResolvedValue({
+      assetId: photo.id,
+      currentRevisionId: shown.id,
+      revisions: [waiting, shown],
+    });
+    render(QuickEditor, { asset: photo, onClose: vi.fn() });
+    await ready();
+    const save = screen.getByRole('button', { name: 'frameleaf_editor_save_version' });
+    expect(save).toBeDisabled();
+
+    await fireEvent.input(screen.getByRole('slider', { name: 'frameleaf_editor_param_contrast' }), {
+      target: { value: '40' },
+    });
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_editor_more_actions' }));
+    await fireEvent.click(await screen.findByRole('menuitem', { name: 'frameleaf_editor_reset_all' }));
+    expect(save).toBeEnabled();
   });
 
   it('discards unsaved edits at once with a toast, and closes quietly when clean', async () => {

@@ -4566,7 +4566,9 @@ describe(MediaHealthService.name, () => {
           sut as unknown as { validateAssetIntegrity: () => Promise<unknown> },
           'validateAssetIntegrity',
         ).mockResolvedValue(null);
-        await expect(sut.previewRepair(owner, { assetId: 'asset-1' })).rejects.toThrow('nothing to repair');
+        await expect(sut.previewRepair(owner, { assetId: 'asset-1' })).rejects.toMatchObject({
+          response: { code: 'nothing_to_repair', message: expect.stringContaining('nothing to repair') },
+        });
         expect(mediaHealthRepository.upsertFinding).not.toHaveBeenCalled();
       });
 
